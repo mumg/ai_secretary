@@ -49,6 +49,7 @@ android/**/build/
 *.keystore
 google-services.json
 /android/.kotlin/
+/android/play/
 /dataPack*.json
 /extensions/
 
