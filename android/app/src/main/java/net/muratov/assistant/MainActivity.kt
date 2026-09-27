@@ -82,7 +82,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import net.muratov.assistant.setup.SetupWizard
-import net.muratov.assistant.updates.UpdatePrompt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -135,7 +134,6 @@ class MainActivity : net.muratov.assistant.i18n.LocalizedActivity() {
         setContent {
             ImproverTheme {
                 var showSetup by rememberSaveable { mutableStateOf(!application.container.settings.isConfigured) }
-                UpdatePrompt(application.container.updates)
                 if (showSetup) {
                     SetupWizard(application.container.settings, onComplete = {
                         application.container.realtime.connectionSettingsChanged()

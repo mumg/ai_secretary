@@ -34,8 +34,6 @@ import net.muratov.assistant.i18n.tr
 import net.muratov.assistant.setup.SetupWizard
 import net.muratov.assistant.ui.ImproverTheme
 import net.muratov.assistant.ui.RelationshipSettings
-import net.muratov.assistant.updates.UpdatePanel
-import net.muratov.assistant.updates.UpdatePrompt
 
 class SettingsActivity : LocalizedActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
@@ -47,7 +45,6 @@ class SettingsActivity : LocalizedActivity() {
                 var showSetup by rememberSaveable { mutableStateOf(false) }
                 var connectionChanged by rememberSaveable { mutableStateOf(false) }
                 SideEffect { if (connectionChanged) setResult(Activity.RESULT_OK) }
-                UpdatePrompt(container.updates)
                 if (showSetup) {
                     BackHandler { showSetup = false }
                     SetupWizard(
@@ -81,7 +78,6 @@ class SettingsActivity : LocalizedActivity() {
                             Text(container.settings.serverUrl)
                             Button(onClick = { showSetup = true }) { Text(tr("Мастер подключения")) }
                             RelationshipSettings(container.repository)
-                            UpdatePanel(container.updates)
                             Button(onClick = {
                                 val channel = if (BuildConfig.PLAY_DISTRIBUTION) "google" else "rustore"
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://privacy.ai-secretary.co/$channel/")))
