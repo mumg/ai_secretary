@@ -570,7 +570,7 @@ func (q *request) prepareDiagnosticDraft(kind, originID, issue string, input M) 
 
 func diagnosticPromptPurposes(kind, issue string) []string {
 	if kind == "meeting_result" {
-		return []string{"meeting_delegations"}
+		return []string{"meeting_summary_facts", "meeting_summary", "meeting_delegations"}
 	}
 	if kind == "delegation" || issue == "false_delegation" || issue == "missing_delegation" || issue == "wrong_assignee" {
 		return []string{"message_analysis", "delegation_analysis"}

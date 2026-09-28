@@ -16,6 +16,7 @@
 Настройки хранятся в `settings.llm_prompt_corrections` и могут быть заданы в
 `secretary-config.json`. Поддерживаются ключи `message_analysis`,
 `task_extraction`, `delegation_analysis`, `meeting_delegations`,
+`meeting_summary_facts`, `meeting_summary`,
 `email_thread_match`, `meeting_topic_match`, `archive_reference_selection`,
 `archive_answer`, `task_formalization`, `due_date_resolution` и
 `diagnostic_redaction`. Максимум — 4000 символов на поле. Проверочный запрос

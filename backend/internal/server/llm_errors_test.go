@@ -73,6 +73,40 @@ func TestLLMTransmitsAuthoredSchemaOrder(t *testing.T) {
 	}
 }
 
+func TestLLMTransmitsPlainTranscriptWithoutJSONEncoding(t *testing.T) {
+	s := testServer(t)
+	transcript := "13:27:55 · Дмитрий\nПривет!\n\n13:50:14 · Михаил\nДобавим отдельную выгрузку НДС."
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var payload struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+		if len(payload.Messages) != 2 || payload.Messages[0].Content != "Составь резюме этой встречи." || payload.Messages[1].Content != transcript {
+			t.Errorf("model did not receive the plain original transcript: %+v", payload.Messages)
+		}
+		writeJSON(w, 200, M{"message": M{"content": "Добавить ежедневную выгрузку НДС."}})
+	}))
+	defer upstream.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": upstream.URL}}}, 200)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		answer := must(q.llm("Составь резюме этой встречи.", transcript, "", nil, "meeting_summary"))
+		if str(answer, "answer") != "Добавить ежедневную выгрузку НДС." {
+			t.Error(answer)
+		}
+		return true
+	})
+	if err != nil || calls != 1 {
+		t.Fatal("plain transcript request failed", err, calls)
+	}
+}
+
 func TestCorrectedLLMPromptUsesOnlySelectedPurpose(t *testing.T) {
 	corrections := M{"task_extraction": "Не назначай задачи по статусным письмам.", "delegation_analysis": "Другое требование."}
 	got := correctedLLMPrompt("Основной промпт", corrections, "task_extraction")

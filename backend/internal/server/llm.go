@@ -189,11 +189,20 @@ func (q *request) llmAttempt(system string, user any, schema string, emit func(s
 	if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(2026091101)"); e != nil {
 		return nil, e
 	}
-	data, e := json.Marshal(user)
-	if e != nil {
-		return nil, e
+	var userContent string
+	if plain, ok := user.(string); ok {
+		userContent = plain
+	} else {
+		data, marshalErr := json.Marshal(user)
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		userContent = string(data)
 	}
-	messages := []M{{"role": "system", "content": system}, {"role": "user", "content": string(data)}}
+	messages := []M{{"role": "user", "content": userContent}}
+	if system != "" {
+		messages = append([]M{{"role": "system", "content": system}}, messages...)
+	}
 	// Budget tokens for the answer, not Ollama's optional thinking channel.
 	// Otherwise short selection/matching calls can exhaust all 512 tokens
 	// before producing content, causing the same work to retry indefinitely.

@@ -76,6 +76,20 @@ func TestMTSReferenceQueryAndAmbiguity(t *testing.T) {
 	if !keysOverlap(keys, []string{"id:456"}) {
 		t.Fatal(keys)
 	}
+	calendarKeys := mtsKeys([]string{"https://my.mts-link.ru/j/74906197/1613065865/stream-new/182402990"})
+	if !keysOverlap(calendarKeys, []string{"id:182402990"}) || !keysOverlap(calendarKeys, []string{"id:1613065865"}) {
+		t.Fatal("stream-new occurrence IDs were lost", calendarKeys)
+	}
+	calendar := M{"title": "151298 Выгрузка данных из 1С НСИ по НДС", "starts_at": "2026-09-25T10:27:00Z", "ends_at": "2026-09-25T10:53:00Z", "status": "CONFIRMED", "mts_link_keys": calendarKeys, "body": "https://my.mts-link.ru/j/74906197/1613065865/stream-new/182402990"}
+	transcript := M{"title": "Постоянная встреча / Е. Шуманский", "starts_at": "2026-09-25T10:27:00Z", "ends_at": "2026-09-25T10:53:00Z", "event_session_id": "182402990", "mts_link_keys": []string{"id:182402990"}}
+	calendar["mts_link_keys"] = []string{} // A calendar event imported before stream-new support.
+	calendar["mts_link_keys"] = calendarReferenceKeys(calendar)
+	if transcriptOverlap(transcript, calendar) != 1 {
+		t.Fatal("the matching stream-new calendar occurrence was rejected")
+	}
+	if !matchingMTSStream(transcript, calendar) || mtsStreamID("https://my.mts-link.ru/j/74906197/1613065865/stream-new/182402990") != "182402990" {
+		t.Fatal("the exact MTS Link occurrence was not recognized")
+	}
 	result := M{"title": "Plan", "starts_at": "2026-09-17T10:00:00Z", "ends_at": "2026-09-17T11:00:00Z", "mts_link_keys": []string{"id:123"}}
 	meeting := copyMap(result)
 	meeting["status"] = "CONFIRMED"
@@ -283,5 +297,46 @@ func TestTranscriptCalendarRequiresUniqueTopicMatch(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLinkedTranscriptUsesCalendarTitleAndTime(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "PUT", "/api/v1/external-task-sources/source", M{"label": "Source"}, 200)
+	start := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	end := start.Add(30 * time.Minute)
+	var meetingID, resultID string
+	_, err := s.job(context.Background(), func(q *request) bool {
+		invitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": "calendar", "event_type": "meeting_invitation", "body": "Календарная встреча", "occurred_at": start, "content_hash": "invitation"})
+		meeting := q.insert("meetings", M{"source_id": "source", "source_event_id": invitation["id"], "external_uid": "calendar", "last_event_at": start, "title": "151298 Выгрузка данных из 1С НСИ по НДС", "starts_at": start, "ends_at": end})
+		transcript := q.insert("communication_events", M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Расшифровка", "occurred_at": end, "content_hash": "transcript", "raw_headers": M{"MTS-Link": M{"time_basis": "transcript"}}})
+		result := q.insert("meeting_results", M{"source_id": "source", "source_event_id": transcript["id"], "calendar_meeting_id": meeting["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Постоянная встреча / Е. Шуманский", "starts_at": start.Add(-3 * time.Minute), "ends_at": end.Add(-7 * time.Minute), "mts_link_keys": []string{"id:182402990"}})
+		meetingID, resultID = str(meeting, "id"), str(result, "id")
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/meeting-results?q=151298", "/api/v1/meeting-results/" + resultID} {
+		response := call(t, s, "GET", path, nil, 200).(map[string]any)
+		if items, ok := response["items"].([]any); ok {
+			if len(items) != 1 {
+				t.Fatalf("calendar title did not find its result: %v", response)
+			}
+			response = items[0].(map[string]any)
+		}
+		if response["title"] != "151298 Выгрузка данных из 1С НСИ по НДС" || response["time_basis"] != "session" || response["calendar_meeting_id"] != meetingID {
+			t.Fatalf("calendar metadata did not win: %v", response)
+		}
+		for field, want := range map[string]time.Time{"starts_at": start, "ends_at": end} {
+			got, parseErr := time.Parse(time.RFC3339, str(M(response), field))
+			if parseErr != nil || !got.Equal(want) {
+				t.Fatalf("%s = %v, want %v: %v", field, response[field], want, parseErr)
+			}
+		}
+	}
+	context := call(t, s, "GET", "/api/v1/meetings/"+meetingID+"/context", nil, 200).(map[string]any)
+	if context["meeting_result_id"] != resultID {
+		t.Fatalf("calendar detail does not link back to its result: %v", context)
 	}
 }

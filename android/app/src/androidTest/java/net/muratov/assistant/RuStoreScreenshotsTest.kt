@@ -53,9 +53,23 @@ class RuStoreScreenshotsTest {
         assumeTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.startsWith("sdk_"))
         val app = instrumentation.targetContext.applicationContext as ImproverApplication
         val previousLanguage = net.muratov.assistant.i18n.Language.preference
-        net.muratov.assistant.i18n.Language.set(app, "ru")
-        val fixtures = JSONObject(instrumentation.context.assets.open("rustore/fixtures.json").bufferedReader().use { it.readText() })
+        val locale = InstrumentationRegistry.getArguments().getString("screenshotLocale") ?: "ru"
+        require(locale in listOf("ru", "en", "zh"))
+        net.muratov.assistant.i18n.Language.set(app, locale)
+        val fixtures = JSONObject(instrumentation.context.assets.open(if (locale == "ru") "rustore/fixtures.json" else "rustore/fixtures-$locale.json").bufferedReader().use { it.readText() })
+        val dueAt = java.time.OffsetDateTime.now(java.time.ZoneId.of("Europe/Moscow"))
+            .plusDays(2).withHour(15).withMinute(0).withSecond(0).withNano(0).toString()
+        for (i in 0 until fixtures.getJSONArray("tasks").length()) {
+            fixtures.getJSONArray("tasks").getJSONObject(i).put("due_at", dueAt)
+        }
+        for (i in 0 until fixtures.getJSONArray("delegations").length()) {
+            fixtures.getJSONArray("delegations").getJSONObject(i).put("due_at", dueAt)
+        }
         val delegations = fixtures.getJSONArray("delegations")
+        val firstTask = fixtures.getJSONArray("tasks").getJSONObject(0).getString("title")
+        val firstDelegation = delegations.getJSONObject(0).getString("title")
+        val filteredOutDelegation = delegations.getJSONObject(1).getString("title")
+        val firstRecipient = fixtures.getJSONArray("recipients").getJSONObject(0).let { it.getString("assignee_name") + " · " + it.getString("assignee_email") }
         val session = ApiSession { _, _ ->
             OkHttpClient.Builder().addInterceptor { chain ->
                 val request = chain.request()
@@ -87,26 +101,25 @@ class RuStoreScreenshotsTest {
         val previousUrl = app.container.settings.serverUrl
         val previousAlias = app.container.settings.certificateAlias
         app.container.settings.serverUrl = "https://demo.invalid"
-        app.container.settings.certificateAlias = null
+        app.container.settings.certificateAlias = "screenshot-fixture"
         field.set(app.container.repository, session)
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
-                compose.waitUntil(15_000) { compose.onAllNodesWithText("Согласовать план запуска проекта").fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(15_000) { compose.onAllNodesWithText(firstTask).fetchSemanticsNodes().isNotEmpty() }
                 capture("01-tasks")
-                compose.onNodeWithText("Поручения").performClick()
-                compose.waitUntil(15_000) { compose.onAllNodesWithText("Подготовить презентацию проекта").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText(net.muratov.assistant.i18n.tr("Поручения")).performClick()
+                compose.waitUntil(15_000) { compose.onAllNodesWithText(firstDelegation).fetchSemanticsNodes().isNotEmpty() }
                 capture("02-delegations")
-                compose.onNodeWithText("Фильтры").performClick()
-                compose.onNodeWithText("Исполнитель: Все исполнители").performClick()
+                compose.onNodeWithContentDescription(net.muratov.assistant.i18n.tr("Фильтры")).performClick()
+                compose.onNodeWithText(net.muratov.assistant.i18n.tr("Исполнитель") + ": " + net.muratov.assistant.i18n.tr("Все исполнители")).performClick()
                 capture("03-recipient-filter")
-                compose.onNodeWithText("Анна Смирнова · anna@example.com").performClick()
-                compose.onNodeWithText("Готово").performClick()
-                compose.waitUntil(15_000) { compose.onAllNodesWithText("Согласовать бюджет запуска").fetchSemanticsNodes().isEmpty() }
+                compose.onNodeWithText(firstRecipient).performClick()
+                compose.onNodeWithText(net.muratov.assistant.i18n.tr("Готово")).performClick()
+                compose.waitUntil(15_000) { compose.onAllNodesWithText(filteredOutDelegation).fetchSemanticsNodes().isEmpty() }
                 capture("04-filtered-delegations")
-                compose.onNodeWithText("Подготовить презентацию проекта").performClick()
-                compose.waitUntil(15_000) { compose.onAllNodesWithText("Ожидаемый результат").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText(firstDelegation).performClick()
+                compose.waitUntil(15_000) { compose.onAllNodesWithText(net.muratov.assistant.i18n.tr("Ожидаемый результат")).fetchSemanticsNodes().isNotEmpty() }
                 capture("05-delegation-details")
-                compose.onNodeWithText("Назад").performClick()
             }
         } finally {
             net.muratov.assistant.i18n.Language.set(app, previousLanguage)

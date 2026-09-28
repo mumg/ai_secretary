@@ -1,0 +1,33 @@
+{
+  "version": "0.7.64",
+  "captured_on": "2026-09-28",
+  "renderer": "Google Chrome headless",
+  "locale": "zh-CN",
+  "data": "localized synthetic web fixtures",
+  "screenshots": [
+    {
+      "file": "chat.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "2e665410d9fb529215b6693dd87765253044153265c566e032c2371bb08e2bf7"
+    },
+    {
+      "file": "meeting-context.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "1d7a43133072ead0af5cf453cb82985804af2e53839bceb869aeba0c397e44a3"
+    },
+    {
+      "file": "status.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "0e7a1551c318149df29893ac7c8b04c1fb981bef8f54c2752508a72f6240498a"
+    },
+    {
+      "file": "tasks.png",
+      "width": 1440,
+      "height": 1000,
+      "sha256": "576995d6539f2dcfba3a7f1b335bb404f4e8faf8a91bb2988c15b2fa1e476a56"
+    }
+  ]
+}

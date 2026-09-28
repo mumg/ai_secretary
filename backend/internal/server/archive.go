@@ -42,6 +42,11 @@ func hash(value any) string {
 }
 func (q *request) meetingContext(id string, refresh bool) M {
 	m := q.one("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE m.id=$1 FOR UPDATE OF m", id)
+	linked := q.rows("SELECT id FROM meeting_results WHERE calendar_meeting_id=$1 AND parent_result_id IS NULL ORDER BY CASE origin_type WHEN 'mts_transcript' THEN 0 ELSE 1 END, starts_at DESC LIMIT 1", id)
+	var resultID any
+	if len(linked) > 0 {
+		resultID = linked[0]["id"]
+	}
 	fingerprint := hash([]any{m["title"], m["starts_at"], m["ends_at"], m["status"], m["organizer"], m["attendees"], m["source_event_id"], m["mts_link_keys"]})
 	q.exec(`INSERT INTO meeting_contexts (meeting_id,status,"references",meeting_fingerprint) VALUES ($1,'NOT_REQUESTED','[]',$2) ON CONFLICT(meeting_id) DO NOTHING`, id, fingerprint)
 	q.exec("UPDATE meeting_contexts SET meeting_fingerprint=$2,status='NOT_REQUESTED',input_fingerprint=NULL,generation=NULL,next_refresh_at=NULL,notify_after=NULL,error=NULL,updated_at=now() WHERE meeting_id=$1 AND meeting_fingerprint<>$2", id, fingerprint)
@@ -57,9 +62,16 @@ func (q *request) meetingContext(id string, refresh bool) M {
 	} else if ended {
 		status = "ENDED"
 	}
-	return M{"meeting": project("MeetingRead", m), "status": status, "summary": row["summary"], "references": row["references"], "generated_at": row["generated_at"], "error": row["error"], "stale": row["summary"] != nil && row["input_fingerprint"] == nil}
+	return M{"meeting": project("MeetingRead", m), "meeting_result_id": resultID, "status": status, "summary": row["summary"], "references": row["references"], "generated_at": row["generated_at"], "error": row["error"], "stale": row["summary"] != nil && row["input_fingerprint"] == nil}
 }
 func (q *request) resultRead(m M, detail bool) M {
+	if m["calendar_meeting_id"] != nil {
+		meeting := q.get("meetings", str(m, "calendar_meeting_id"))
+		m["title"] = meeting["title"]
+		m["starts_at"] = meeting["starts_at"]
+		m["ends_at"] = meeting["ends_at"]
+		m["time_basis"] = "session"
+	}
 	children := q.rows("SELECT r.*,e.author,e.occurred_at,e.participants,coalesce(s.label,r.source_id) AS source_label FROM meeting_results r JOIN communication_events e ON e.id=r.source_event_id LEFT JOIN communication_sources s ON s.id=r.source_id WHERE parent_result_id=$1 ORDER BY e.occurred_at", m["id"])
 	for _, key := range []string{"decisions", "agreements"} {
 		values := stringsArray(m[key])
@@ -79,8 +91,10 @@ func (q *request) resultRead(m M, detail bool) M {
 	}
 	m["supplement_count"] = len(children)
 	m["time_known"] = m["origin_type"] != "email_followup" || m["calendar_meeting_id"] != nil
-	m["time_basis"] = "session"
-	if obj(obj(m, "raw_headers"), "MTS-Link")["time_basis"] == "transcript" {
+	if m["time_basis"] == nil {
+		m["time_basis"] = "session"
+	}
+	if m["calendar_meeting_id"] == nil && obj(obj(m, "raw_headers"), "MTS-Link")["time_basis"] == "transcript" {
 		m["time_basis"] = "transcript"
 	}
 	summary := str(m, "summary")
@@ -203,10 +217,10 @@ func (s *Server) archiveRoutes() {
 	})
 	s.route("GET /api/v1/meetings/{id}/context", true, func(q *request) any { return q.meetingContext(q.id("id"), false) })
 	s.route("POST /api/v1/meetings/{id}/context/refresh", true, func(q *request) any { return q.meetingContext(q.id("id"), true) })
-	resultSQL := "SELECT r.*,e.analysis_state,e.raw_headers,e.occurred_at AS received_at,e.author,e.participants,coalesce(s.label,r.source_id) AS source_label FROM meeting_results r JOIN communication_events e ON e.id=r.source_event_id LEFT JOIN communication_sources s ON s.id=r.source_id WHERE r.parent_result_id IS NULL AND r.starts_at<=now()"
+	resultSQL := "SELECT r.*,e.analysis_state,e.raw_headers,e.occurred_at AS received_at,e.author,e.participants,coalesce(s.label,r.source_id) AS source_label FROM meeting_results r JOIN communication_events e ON e.id=r.source_event_id LEFT JOIN communication_sources s ON s.id=r.source_id LEFT JOIN meetings cm ON cm.id=r.calendar_meeting_id WHERE r.parent_result_id IS NULL AND coalesce(cm.starts_at,r.starts_at)<=now()"
 	s.route("GET /api/v1/meeting-results", false, func(q *request) any {
 		offset, limit, query := q.pagination()
-		rows := q.rows(resultSQL+" AND ($1='' OR "+searchClause("r", "$1")+" OR EXISTS(SELECT 1 FROM meeting_results c WHERE c.parent_result_id=r.id AND "+searchClause("c", "$1")+")) ORDER BY r.starts_at DESC,r.id DESC OFFSET $2 LIMIT $3", query, offset, limit+1)
+		rows := q.rows(resultSQL+" AND ($1='' OR "+searchClause("r", "$1")+" OR "+searchClause("cm", "$1")+" OR EXISTS(SELECT 1 FROM meeting_results c WHERE c.parent_result_id=r.id AND "+searchClause("c", "$1")+")) ORDER BY coalesce(cm.starts_at,r.starts_at) DESC,r.id DESC OFFSET $2 LIMIT $3", query, offset, limit+1)
 		out := []M{}
 		for _, r := range rows {
 			out = append(out, q.resultRead(r, false))
