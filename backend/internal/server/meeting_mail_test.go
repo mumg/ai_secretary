@@ -2,12 +2,57 @@ package server
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
+	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg=="
+	requests := []string{}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		request := string(data)
+		requests = append(requests, request)
+		response := `<m:SendItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode></m:SendItemResponseMessage>`
+		if strings.Contains(request, "<m:CreateItem ") {
+			response = `<m:CreateItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:Message><t:ItemId Id="draft-1" ChangeKey="key-1"/></t:Message></m:Items></m:CreateItemResponseMessage>`
+		} else if strings.Contains(request, "<m:CreateAttachment>") {
+			response = `<m:CreateAttachmentResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Attachments><t:FileAttachment><t:AttachmentId Id="attachment-1" RootItemChangeKey="key-2"/></t:FileAttachment></m:Attachments></m:CreateAttachmentResponseMessage>`
+		}
+		w.Header().Set("Content-Type", "text/xml")
+		w.Write([]byte(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><s:Body>` + response + `</s:Body></s:Envelope>`))
+	}))
+	defer upstream.Close()
+	s := testServer(t)
+	image := M{"id": "logo1", "name": "logo.png", "content_type": "image/png", "data": png}
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": false, "signature": "Regards\n[[image:logo1]]", "signature_images": []any{image}}}}, 200)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": upstream.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
+		start := time.Now().UTC().Add(-time.Hour)
+		invitation := q.insert("communication_events", M{"source_id": source["id"], "source_type": "exchange", "external_id": "invite", "event_type": "meeting_invitation", "body": "Review", "occurred_at": start, "content_hash": "invite"})
+		meeting := q.insert("meetings", M{"source_id": source["id"], "source_event_id": invitation["id"], "external_uid": "one", "last_event_at": start, "title": "Review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "organizer": M{"address": "owner@example.test"}, "attendees": []M{{"address": "guest@example.test"}}})
+		transcript := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Review", "occurred_at": start, "content_hash": "transcript"})
+		result := q.insert("meeting_results", M{"source_id": source["id"], "source_event_id": transcript["id"], "calendar_meeting_id": meeting["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "summary": "Agreed"})
+		mailing := q.queueMeetingMail(result, false)
+		if len(meetingAttendees(mailing["inline_images"])) != 1 {
+			t.Errorf("image was not saved with queued mail: %v", mailing)
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.dispatchMeetingMail(context.Background()) {
+		t.Fatal("queued mail not dispatched")
+	}
+	if len(requests) != 3 || !strings.Contains(requests[0], `MessageDisposition="SaveOnly"`) || !strings.Contains(requests[0], `BodyType="HTML"`) || !strings.Contains(requests[0], "cid:signature-logo1@ai-secretary") || !strings.Contains(requests[1], `<t:IsInline>true</t:IsInline>`) || !strings.Contains(requests[1], png) || !strings.Contains(requests[2], `SaveItemToFolder="true"`) || !strings.Contains(requests[2], `ChangeKey="key-2"`) {
+		t.Fatalf("unexpected Exchange image delivery sequence: %v", requests)
+	}
+}
 
 func TestMeetingSummaryMailIsSavedInSentAndSkippedOnImport(t *testing.T) {
 	var requestBody string

@@ -1,11 +1,37 @@
 package config
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestMeetingSignatureImageValidation(t *testing.T) {
+	c := Config{PublicURL: "https://localhost", LLMURL: "http://localhost:11434"}
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := Object{"id": "logo_1", "content_type": "image/png", "data": base64.StdEncoding.EncodeToString(png)}
+	p := c.Defaults()
+	Section(p, "meeting_results")["signature_images"] = []any{image}
+	if err := Validate(p); err != nil {
+		t.Fatal(err)
+	}
+	for _, broken := range []Object{
+		{"id": "../logo", "content_type": "image/png", "data": image["data"]},
+		{"id": "logo_1", "content_type": "image/svg+xml", "data": image["data"]},
+		{"id": "logo_1", "content_type": "image/png", "data": base64.StdEncoding.EncodeToString([]byte("not an image"))},
+	} {
+		bad := c.Defaults()
+		Section(bad, "meeting_results")["signature_images"] = []any{broken}
+		if Validate(bad) == nil {
+			t.Fatalf("invalid image accepted: %v", broken["id"])
+		}
+	}
+}
 
 func TestPythonEncryptedSecretCompatibility(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "master")

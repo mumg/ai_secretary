@@ -4,6 +4,83 @@ let settingsState = null;
 let sourcesState = [];
 let tagsState = [];
 let editingSourceId = null;
+let signatureImages = [];
+
+function signatureImageNode(image) {
+  const node = document.createElement("img");
+  node.dataset.signatureImage = image.id;
+  node.src = `data:${image.content_type};base64,${image.data}`;
+  node.alt = tr("Изображение в подписи");
+  node.contentEditable = "false";
+  return node;
+}
+
+function renderSignature(signature) {
+  const editor = $("meetingSignature");
+  editor.replaceChildren();
+  const parts = signature.split(/(\[\[image:[A-Za-z0-9_-]{1,64}\]\])/g);
+  for (const part of parts) {
+    const id = /^\[\[image:([A-Za-z0-9_-]{1,64})\]\]$/.exec(part)?.[1];
+    const image = signatureImages.find(item => item.id === id);
+    if (image) editor.append(signatureImageNode(image));
+    else if (part) editor.append(document.createTextNode(part));
+  }
+}
+
+function signatureText() {
+  const read = node => {
+    if (node.nodeType === 3) return node.textContent;
+    if (node.nodeType !== 1) return "";
+    if (node.tagName === "IMG") return node.dataset.signatureImage ? `[[image:${node.dataset.signatureImage}]]` : "";
+    if (node.tagName === "BR") return "\n";
+    const content = [...node.childNodes].map(read).join("");
+    return node.tagName === "DIV" || node.tagName === "P" ? content + (node.nextSibling ? "\n" : "") : content;
+  };
+  return [...$("meetingSignature").childNodes].map(read).join("").replaceAll("\u00a0", " ");
+}
+
+function insertSignatureNode(node, range) {
+  const editor = $("meetingSignature");
+  if (!range || !editor.contains(range.commonAncestorContainer)) {
+    editor.append(node);
+    return;
+  }
+  range.deleteContents();
+  range.insertNode(node);
+  range.setStartAfter(node);
+  range.collapse(true);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+$("meetingSignature").addEventListener("paste", async event => {
+  const items = [...(event.clipboardData?.items || [])];
+  const imageItem = items.find(item => item.kind === "file" && item.type.startsWith("image/"));
+  const range = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null;
+  event.preventDefault();
+  if (!imageItem) {
+    const text = event.clipboardData?.getData("text/plain") || "";
+    insertSignatureNode(document.createTextNode(text), range);
+    return;
+  }
+  try {
+    const file = imageItem.getAsFile();
+    if (!file || !["image/png", "image/jpeg", "image/gif"].includes(file.type) || file.size > 256 * 1024 || signatureImages.length >= 5) throw Error(tr("Вставьте PNG, JPEG или GIF до 256 КБ; не более пяти изображений"));
+    const dataURL = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(Error(tr("Не удалось прочитать изображение")));
+      reader.readAsDataURL(file);
+    });
+    const id = `image_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const image = {id, content_type: file.type, data: String(dataURL).split(",", 2)[1]};
+    signatureImages.push(image);
+    insertSignatureNode(signatureImageNode(image), range);
+  } catch (error) {
+    alert(error.message);
+  }
+});
 
 function addEmployeeRow(id, person = {name: "", emails: []}) {
   const row = document.createElement("tr");
@@ -159,7 +236,8 @@ function populateSettings(data) {
   setValue("nonWorkingDates", (s.calendar.non_working_dates || []).join(", "));
   setValue("workingDates", (s.calendar.working_dates || []).join(", "));
   $("meetingAutoSend").checked = s.meeting_results?.auto_send ?? false;
-  setValue("meetingSignature", s.meeting_results?.signature || "");
+  signatureImages = structuredClone(s.meeting_results?.signature_images || []);
+  renderSignature(s.meeting_results?.signature || "");
   setValue("llmUrl", s.llm.base_url);
   setValue("llmProvider", savedModelProvider(s.llm));
   modelSelectionEdited = false;
@@ -219,7 +297,9 @@ async function saveSettings(event) {
     s.calendar.daily_plan_time = $("planTime").value;
     s.calendar.non_working_dates = csv($("nonWorkingDates").value);
     s.calendar.working_dates = csv($("workingDates").value);
-    s.meeting_results = { auto_send: $("meetingAutoSend").checked, signature: $("meetingSignature").value };
+    const signature = signatureText();
+    if (signature.length > 4000) throw Error(tr("Подпись слишком длинная"));
+    s.meeting_results = { auto_send: $("meetingAutoSend").checked, signature, signature_images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
     s.communication_sources.initial_sync_days = Number($("initialDays").value);
     // Local installation switches the connection only after its model test succeeds.
     const provider = $("llmProvider").value;
