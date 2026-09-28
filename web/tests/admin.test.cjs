@@ -186,7 +186,9 @@ test('signature image is inserted at cursor and saved with the signature', async
     meeting_results: {auto_send: false}, mail_signature: {text: 'Regards', images: []},
   }};
   const writes = [];
+  let candidateList = [];
   w.fetch = async (url, options = {}) => {
+    if (url.endsWith('/signature-image-candidates')) return {ok: true, json: async () => candidateList};
     if (url.endsWith('/settings') && options.method === 'PUT') {
       writes.push(JSON.parse(options.body));
       state = {...state, settings: writes.at(-1).settings};
@@ -237,12 +239,25 @@ test('signature image is inserted at cursor and saved with the signature', async
   assert.equal(writes[3].settings.mail_signature.text, 'Outlook  signature');
   assert.deepEqual(writes[3].settings.mail_signature.images, []);
   field.replaceChildren();
+  candidateList = [{content_type: 'image/png', data: png.toString('base64'), uses: 48, width: 66, height: 66},
+    {content_type: 'image/png', data: png.toString('base64'), uses: 13, width: 40, height: 20}];
+  const recovered = new w.Event('paste', {cancelable: true});
+  recovered.clipboardData = {items: [], files: [],
+    getData: type => type === 'text/html' ? 'Outlook <img src="cid:unavailable" width="32" height="32"> signature' : 'Outlook signature'};
+  field.dispatchEvent(recovered);
+  await settle();
+  assert.equal(field.querySelectorAll('img').length, 1);
+  await w.saveSettings();
+  assert.equal(writes[4].settings.mail_signature.images.length, 1);
+  field.replaceChildren();
+  candidateList = [];
   const unavailableImage = new w.Event('paste', {cancelable: true});
   unavailableImage.clipboardData = {items: [], files: [],
     getData: type => type === 'text/html' ? 'Outlook <img src="cid:unavailable"> signature' : 'Outlook signature'};
   field.dispatchEvent(unavailableImage);
   await settle();
   assert.equal(field.querySelectorAll('img').length, 0);
+  assert.equal(field.querySelectorAll('[data-pending-signature-image]').length, 1);
   assert.match(w.document.getElementById('toast').textContent, /Outlook не передал данные изображения/);
 });
 

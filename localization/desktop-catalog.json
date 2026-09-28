@@ -726,5 +726,33 @@
   "Outlook не передал данные изображения. Скопируйте саму картинку и вставьте её отдельно.": {
     "en": "Outlook did not provide the image data. Copy the image itself and paste it separately.",
     "zh": "Outlook 未提供图片数据。请单独复制图片并粘贴。"
+  },
+  "Поиск изображения Outlook…": {
+    "en": "Finding Outlook image…",
+    "zh": "正在查找 Outlook 图片…"
+  },
+  "Изображение Outlook недоступно — вставьте его отдельно": {
+    "en": "Outlook image unavailable — paste it separately",
+    "zh": "无法获取 Outlook 图片——请单独粘贴"
+  },
+  "Изображение подписи восстановлено из отправленных писем": {
+    "en": "Signature image recovered from sent mail",
+    "zh": "已从已发送邮件中恢复签名图片"
+  },
+  "Выберите изображение подписи ниже": {
+    "en": "Choose a signature image below",
+    "zh": "请在下方选择签名图片"
+  },
+  "Изображение {0}": {
+    "en": "Image {0}",
+    "zh": "图片 {0}"
+  },
+  "Вариант {0}": {
+    "en": "Option {0}",
+    "zh": "选项 {0}"
+  },
+  "Выберите изображение подписи или удалите его заглушку": {
+    "en": "Choose a signature image or remove its placeholder",
+    "zh": "请选择签名图片或删除占位符"
   }
 }

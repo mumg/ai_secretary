@@ -194,6 +194,7 @@ func (s *Server) adminRoutes() {
 	s.mobileIdentityRoutes()
 	s.gatewayRoutes()
 	s.route("GET /api/v1/admin/settings", false, func(q *request) any { return q.settingsRead() })
+	s.route("GET /api/v1/admin/signature-image-candidates", false, func(q *request) any { return q.signatureImageCandidates() })
 	s.route("PUT /api/v1/admin/settings", true, func(q *request) any {
 		m := q.body()
 		if _, ok := m["settings"].(map[string]any); !ok {
