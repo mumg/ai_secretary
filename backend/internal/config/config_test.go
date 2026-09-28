@@ -16,7 +16,7 @@ func TestMeetingSignatureImageValidation(t *testing.T) {
 	}
 	image := Object{"id": "logo_1", "content_type": "image/png", "data": base64.StdEncoding.EncodeToString(png)}
 	p := c.Defaults()
-	Section(p, "meeting_results")["signature_images"] = []any{image}
+	Section(p, "mail_signature")["images"] = []any{image}
 	if err := Validate(p); err != nil {
 		t.Fatal(err)
 	}
@@ -26,10 +26,29 @@ func TestMeetingSignatureImageValidation(t *testing.T) {
 		{"id": "logo_1", "content_type": "image/png", "data": base64.StdEncoding.EncodeToString([]byte("not an image"))},
 	} {
 		bad := c.Defaults()
-		Section(bad, "meeting_results")["signature_images"] = []any{broken}
+		Section(bad, "mail_signature")["images"] = []any{broken}
 		if Validate(bad) == nil {
 			t.Fatalf("invalid image accepted: %v", broken["id"])
 		}
+	}
+}
+
+func TestLegacyMeetingSignatureMovesToSharedMailSignature(t *testing.T) {
+	c := Config{PublicURL: "https://localhost", LLMURL: "http://localhost:11434"}
+	legacy := Object{"meeting_results": Object{"signature": "Previously saved", "signature_images": []any{}}}
+	p := Merge(c.Defaults(), legacy)
+	MigrateMailSignature(p, legacy)
+	if Text(Section(p, "mail_signature"), "text") != "Previously saved" {
+		t.Fatal("old signature was not preserved")
+	}
+	if _, remains := Section(p, "meeting_results")["signature"]; remains {
+		t.Fatal("old signature was not removed from meeting settings")
+	}
+	newSignature := Object{"mail_signature": Object{"text": "Shared signature"}}
+	Merge(p, newSignature)
+	MigrateMailSignature(p, newSignature)
+	if Text(Section(p, "mail_signature"), "text") != "Shared signature" {
+		t.Fatal("new shared signature was replaced by old data")
 	}
 }
 

@@ -722,5 +722,9 @@
   "Подпись слишком длинная": {
     "en": "Signature is too long",
     "zh": "签名过长"
+  },
+  "Outlook не передал данные изображения. Скопируйте саму картинку и вставьте её отдельно.": {
+    "en": "Outlook did not provide the image data. Copy the image itself and paste it separately.",
+    "zh": "Outlook 未提供图片数据。请单独复制图片并粘贴。"
   }
 }

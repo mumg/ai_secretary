@@ -97,7 +97,7 @@ func PublicURL(s string) error {
 	return nil
 }
 func (c Config) Defaults() Object {
-	return Merge(Object{
+	base := Merge(Object{
 		"server":                 Object{"timezone": "Europe/Moscow", "public_url": c.PublicURL, "log_level": Env("LOG_LEVEL", "INFO")},
 		"calendar":               Object{"country": "RU", "workday_start": "10:00", "workday_end": "17:00", "daily_plan_time": "08:00", "auto_update": true, "weekend_due_policy": "previous_workday", "working_dates": []any{}, "non_working_dates": []any{}},
 		"llm":                    Object{"provider": "ollama", "base_url": c.LLMURL, "model": "qwen3.8:27b-q4_K_M", "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300)},
@@ -105,9 +105,27 @@ func (c Config) Defaults() Object {
 		"worker":                 Object{"poll_interval_seconds": float64(60), "batch_size": float64(10), "ranking_interval_seconds": float64(900)},
 		"notifications":          Object{"due_soon_minutes": float64(60), "overdue_repeat_hour": float64(10), "mode": "immediate", "quiet_hours_enabled": false, "quiet_start": "22:00", "quiet_end": "08:00", "daily_summary": true},
 		"document_parser":        Object{"timeout_seconds": float64(30), "max_bytes": float64(26214400), "max_characters": float64(100000)},
-		"meeting_results":        Object{"auto_send": false, "signature": "", "signature_images": []any{}},
+		"meeting_results":        Object{"auto_send": false},
+		"mail_signature":         Object{"text": "", "images": []any{}},
 		"communication_sources":  Object{"initial_sync_days": float64(30)}, "identity": Object{"names": []any{}}, "relationships": Object{"managers": []any{}, "reports": []any{}}, "analysis_filters": Object{"stop_words": []any{}, "excluded_addresses": []any{}},
 	}, c.Preconfiguration.Settings)
+	MigrateMailSignature(base, c.Preconfiguration.Settings)
+	return base
+}
+
+// MigrateMailSignature keeps signatures saved by releases that stored them under meeting_results.
+func MigrateMailSignature(base, incoming Object) {
+	if _, hasSignature := incoming["mail_signature"]; !hasSignature {
+		legacy := Section(incoming, "meeting_results")
+		if text, ok := legacy["signature"]; ok {
+			Section(base, "mail_signature")["text"] = text
+		}
+		if images, ok := legacy["signature_images"]; ok {
+			Section(base, "mail_signature")["images"] = images
+		}
+	}
+	delete(Section(base, "meeting_results"), "signature")
+	delete(Section(base, "meeting_results"), "signature_images")
 }
 func Section(o Object, k string) Object {
 	switch v := o[k].(type) {
@@ -174,13 +192,14 @@ func Validate(p Object) error {
 	if _, ok := meetingResults["auto_send"].(bool); !ok {
 		return errors.New("meeting_results.auto_send must be boolean")
 	}
-	signature, ok := meetingResults["signature"].(string)
+	mailSignature := Section(p, "mail_signature")
+	signature, ok := mailSignature["text"].(string)
 	if !ok || len([]rune(signature)) > 4000 || strings.ContainsRune(signature, 0) {
-		return errors.New("invalid meeting_results.signature")
+		return errors.New("invalid mail_signature.text")
 	}
-	images, ok := meetingResults["signature_images"].([]any)
+	images, ok := mailSignature["images"].([]any)
 	if !ok || len(images) > 5 {
-		return errors.New("invalid meeting_results.signature_images")
+		return errors.New("invalid mail_signature.images")
 	}
 	total := 0
 	seenImages := map[string]bool{}

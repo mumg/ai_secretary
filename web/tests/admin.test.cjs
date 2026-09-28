@@ -95,6 +95,8 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(el('notificationDaily').checked, true);
   assert.equal(el('meetingAutoSend').checked, false);
   assert.equal(el('meetingSignature').textContent, '');
+  assert.equal(el('timezone').tagName, 'SELECT');
+  assert.equal(el('timezone').value, 'UTC');
 
   el('meetingAutoSend').checked = true;
   el('meetingSignature').textContent = 'Best regards';
@@ -103,7 +105,8 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   el('llmApiKey').value = 'test-key-only';
   await w.saveSettings();
   assert.equal(writes[0].settings.llm.provider, 'openai');
-  assert.deepEqual(writes[0].settings.meeting_results, {auto_send: true, signature: 'Best regards', signature_images: []});
+  assert.deepEqual(writes[0].settings.meeting_results, {auto_send: true});
+  assert.deepEqual(writes[0].settings.mail_signature, {text: 'Best regards', images: []});
   assert.deepEqual(writes[0].settings.notifications, {
     due_soon_minutes: 60, overdue_repeat_hour: 10, mode: 'immediate',
     quiet_hours_enabled: false, quiet_start: '22:00', quiet_end: '08:00', daily_summary: true,
@@ -168,6 +171,8 @@ test('signature image is inserted at cursor and saved with the signature', async
   t.after(() => dom.window.close());
   const w = dom.window;
   w.structuredClone = structuredClone;
+  const alerts = [];
+  w.alert = message => alerts.push(message);
   let state = {settings: {
     identity: {names: []}, relationships: {managers: [], reports: []},
     server: {timezone: 'UTC', public_url: 'https://example.test'},
@@ -178,7 +183,7 @@ test('signature image is inserted at cursor and saved with the signature', async
     worker: {batch_size: 10, ranking_interval_seconds: 900, poll_interval_seconds: 60},
     notifications: {due_soon_minutes: 60, overdue_repeat_hour: 10},
     document_parser: {max_bytes: 1048576, max_characters: 10000, timeout_seconds: 30},
-    meeting_results: {auto_send: false, signature: 'Regards', signature_images: []},
+    meeting_results: {auto_send: false}, mail_signature: {text: 'Regards', images: []},
   }};
   const writes = [];
   w.fetch = async (url, options = {}) => {
@@ -199,19 +204,46 @@ test('signature image is inserted at cursor and saved with the signature', async
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==', 'base64');
   const file = new w.File([png], 'logo.png', {type: 'image/png'});
   const paste = new w.Event('paste', {cancelable: true});
-  paste.clipboardData = {items: [{kind: 'file', type: 'image/png', getAsFile: () => file}]};
+  paste.clipboardData = {items: [{kind: 'file', type: 'image/png', getAsFile: () => file}], getData: () => ''};
   field.dispatchEvent(paste);
   await settle();
   assert.equal(paste.defaultPrevented, true);
-  assert.equal(field.querySelectorAll('img').length, 1);
+  assert.equal(field.querySelectorAll('img').length, 1, alerts.join('; '));
   await w.saveSettings();
-  assert.match(writes[0].settings.meeting_results.signature, /^Regards\[\[image:image_\d+_[a-z0-9]+\]\]$/);
-  assert.equal(writes[0].settings.meeting_results.signature_images.length, 1);
-  assert.equal(writes[0].settings.meeting_results.signature_images[0].content_type, 'image/png');
+  assert.match(writes[0].settings.mail_signature.text, /^Regards\[\[image:image_\d+_[a-z0-9]+\]\]$/);
+  assert.equal(writes[0].settings.mail_signature.images.length, 1);
+  assert.equal(writes[0].settings.mail_signature.images[0].content_type, 'image/png');
+  field.replaceChildren();
+  const htmlPaste = new w.Event('paste', {cancelable: true});
+  htmlPaste.clipboardData = {items: [], files: [], getData: type => type === 'text/html'
+    ? `Hello <img src="data:image/png;base64,${png.toString('base64')}"> Regards`
+    : 'Hello Regards'};
+  field.dispatchEvent(htmlPaste);
+  await settle();
+  assert.equal(field.querySelectorAll('img').length, 1, alerts.join('; '));
+  await w.saveSettings();
+  assert.match(writes[1].settings.mail_signature.text, /^Hello \[\[image:image_\d+_[a-z0-9]+\]\] Regards$/);
+  assert.equal(writes[1].settings.mail_signature.images.length, 1);
+  field.replaceChildren();
+  const cidPaste = new w.Event('paste', {cancelable: true});
+  cidPaste.clipboardData = {items: [{kind: 'file', type: 'image/png', getAsFile: () => file}], files: [],
+    getData: type => type === 'text/html' ? 'Outlook <img src="cid:logo"> signature' : 'Outlook signature'};
+  field.dispatchEvent(cidPaste);
+  await settle();
+  await w.saveSettings();
+  assert.match(writes[2].settings.mail_signature.text, /^Outlook \[\[image:image_\d+_[a-z0-9]+\]\] signature$/);
   field.querySelector('img').remove();
   await w.saveSettings();
-  assert.equal(writes[1].settings.meeting_results.signature, 'Regards');
-  assert.deepEqual(writes[1].settings.meeting_results.signature_images, []);
+  assert.equal(writes[3].settings.mail_signature.text, 'Outlook  signature');
+  assert.deepEqual(writes[3].settings.mail_signature.images, []);
+  field.replaceChildren();
+  const unavailableImage = new w.Event('paste', {cancelable: true});
+  unavailableImage.clipboardData = {items: [], files: [],
+    getData: type => type === 'text/html' ? 'Outlook <img src="cid:unavailable"> signature' : 'Outlook signature'};
+  field.dispatchEvent(unavailableImage);
+  await settle();
+  assert.equal(field.querySelectorAll('img').length, 0);
+  assert.match(w.document.getElementById('toast').textContent, /Outlook не передал данные изображения/);
 });
 
 test('mobile QR is requested explicitly, never persisted, and erased on leaving the tab', async t => {

@@ -29,7 +29,7 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 	defer upstream.Close()
 	s := testServer(t)
 	image := M{"id": "logo1", "name": "logo.png", "content_type": "image/png", "data": png}
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": false, "signature": "Regards\n[[image:logo1]]", "signature_images": []any{image}}}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"mail_signature": M{"text": "Regards\n[[image:logo1]]", "images": []any{image}}}}, 200)
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": upstream.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
 		start := time.Now().UTC().Add(-time.Hour)
@@ -54,6 +54,35 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 	}
 }
 
+func TestPreviouslySavedMeetingSignatureBecomesSharedMailSignature(t *testing.T) {
+	s := testServer(t)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		q.insert("system_settings", M{"id": 1, "payload": M{"meeting_results": M{"signature": "Earlier signature", "auto_send": false}}})
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := call(t, s, "GET", "/api/v1/admin/settings", nil, 200).(map[string]any)["settings"].(map[string]any)
+	if str(obj(M(settings), "mail_signature"), "text") != "Earlier signature" {
+		t.Fatalf("old signature was not migrated: %v", settings["mail_signature"])
+	}
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"mail_signature": M{"text": "Shared signature"}}}, 200)
+	_, err = s.job(context.Background(), func(q *request) bool {
+		stored := obj(q.one("SELECT payload FROM system_settings WHERE id=1"), "payload")
+		if str(obj(stored, "mail_signature"), "text") != "Shared signature" {
+			t.Errorf("shared signature was not stored: %v", stored["mail_signature"])
+		}
+		if _, old := obj(stored, "meeting_results")["signature"]; old {
+			t.Error("legacy signature remains in meeting settings")
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMeetingSummaryMailIsSavedInSentAndSkippedOnImport(t *testing.T) {
 	var requestBody string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +94,7 @@ func TestMeetingSummaryMailIsSavedInSentAndSkippedOnImport(t *testing.T) {
 	}))
 	defer upstream.Close()
 	s := testServer(t)
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": true, "signature": "Best regards"}}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": true}, "mail_signature": M{"text": "Best regards"}}}, 200)
 	var resultID, mailID string
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": upstream.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
@@ -119,7 +148,7 @@ func TestMeetingSummaryMailIsSavedInSentAndSkippedOnImport(t *testing.T) {
 
 func TestMeetingSummaryAutoSendRequiresOrganizerAndDoesNotResendAfterEdit(t *testing.T) {
 	s := testServer(t)
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": true, "signature": "Signed"}}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": true}, "mail_signature": M{"text": "Signed"}}}, 200)
 	var resultID string
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"primary_smtp_address": "owner@example.test"}})

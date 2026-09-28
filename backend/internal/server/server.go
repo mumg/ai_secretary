@@ -245,7 +245,9 @@ func (q *request) settings() M {
 	p := q.server.Config.Defaults()
 	rows := q.rows("SELECT payload FROM system_settings WHERE id=1")
 	if len(rows) > 0 {
-		config.Merge(p, config.Object(obj(rows[0], "payload")))
+		payload := config.Object(obj(rows[0], "payload"))
+		config.Merge(p, payload)
+		config.MigrateMailSignature(p, payload)
 	}
 	if q.server.Config.LocalOnly {
 		config.Section(p, "server")["public_url"] = q.server.Config.PublicURL

@@ -206,7 +206,9 @@ func (s *Server) adminRoutes() {
 		}
 		validateRelationships(obj(obj(m, "settings"), "relationships"))
 		previous := q.settings()
-		p := config.Merge(config.Object(q.settings()), config.Object(obj(m, "settings")))
+		incoming := config.Object(obj(m, "settings"))
+		p := config.Merge(config.Object(q.settings()), incoming)
+		config.MigrateMailSignature(p, incoming)
 		if e := config.Validate(p); e != nil {
 			fail(422, e.Error())
 		}
