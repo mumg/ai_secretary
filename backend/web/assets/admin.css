@@ -137,6 +137,10 @@ textarea { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, m
 .signature-editor { min-height: 130px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); color: var(--ink); outline: none; }
 .signature-editor:focus { border-color: var(--accent); }
 .signature-editor img { display: inline-block; max-width: 100%; max-height: 180px; vertical-align: middle; }
+.signature-image-pending { display: inline-block; padding: 4px 8px; border: 1px dashed var(--warning); color: var(--warning); }
+.signature-candidates { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.signature-candidates button { display: grid; gap: 4px; justify-items: center; }
+.signature-candidates img { width: 90px; height: 60px; object-fit: contain; }
 .mts-auth-options { margin-top: 16px; font-size: 14px; }
 .mts-auth-options summary { cursor: pointer; color: var(--accent-dark); }
 .mts-auth-options button:disabled { cursor: not-allowed; opacity: .5; box-shadow: none; }

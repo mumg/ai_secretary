@@ -54,6 +54,7 @@ function signatureText() {
   const read = node => {
     if (node.nodeType === 3) return node.textContent;
     if (node.nodeType !== 1) return "";
+    if (node.dataset.pendingSignatureImage) return "";
     if (node.tagName === "IMG") return node.dataset.signatureImage ? `[[image:${node.dataset.signatureImage}]]` : "";
     if (node.tagName === "BR") return "\n";
     const content = [...node.childNodes].map(read).join("");
@@ -102,6 +103,7 @@ async function signaturePasteFragment(clipboard) {
   const imageFiles = [...(clipboard.files || []), ...[...(clipboard.items || [])].filter(item => item.kind === "file").map(item => item.getAsFile())]
     .filter((file, index, files) => file && file.type.startsWith("image/") && files.indexOf(file) === index);
   const fragment = document.createDocumentFragment();
+  const pending = [];
   if (!html) {
     if (imageFiles[0]) {
       const image = await signatureClipboardImage(imageFiles[0]);
@@ -111,13 +113,12 @@ async function signaturePasteFragment(clipboard) {
     } else {
       fragment.append(document.createTextNode(clipboard.getData("text/plain") || ""));
     }
-    return {fragment, missing: 0};
+    return {fragment, pending};
   }
   const template = document.createElement("template");
   template.innerHTML = html;
   const standardImages = template.content.querySelectorAll("img").length > 0;
   let fileIndex = 0;
-  let missing = 0;
   const append = async node => {
     if (node.nodeType === 3) {
       fragment.append(document.createTextNode(node.textContent));
@@ -136,25 +137,97 @@ async function signaturePasteFragment(clipboard) {
         image.id = `image_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
         signatureImages.push(image);
         fragment.append(signatureImageNode(image));
-      } else missing++;
+      } else {
+        const placeholder = document.createElement("span");
+        placeholder.className = "signature-image-pending";
+        placeholder.dataset.pendingSignatureImage = "true";
+        placeholder.contentEditable = "false";
+        placeholder.textContent = tr("Поиск изображения Outlook…");
+        pending.push({node: placeholder, width: Number(node.getAttribute("width")) || 0, height: Number(node.getAttribute("height")) || 0});
+        fragment.append(placeholder);
+      }
       return;
     }
     for (const child of node.childNodes) await append(child);
     if (["DIV", "P", "TR", "LI"].includes(node.tagName) && node.nextSibling) fragment.append(document.createTextNode("\n"));
   };
   for (const node of template.content.childNodes) await append(node);
-  return {fragment, missing};
+  return {fragment, pending};
+}
+
+function useSignatureCandidate(pending, candidate) {
+  if (signatureImages.length >= 5) {
+    toast(tr("Вставьте PNG, JPEG или GIF до 256 КБ; не более пяти изображений"), true);
+    return false;
+  }
+  const image = {id: `image_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`, content_type: candidate.content_type, data: candidate.data};
+  signatureImages.push(image);
+  pending.node.replaceWith(signatureImageNode(image));
+  return true;
+}
+
+async function restoreOutlookSignatureImages(pending) {
+  const candidates = await request("/signature-image-candidates");
+  if (!Array.isArray(candidates) || candidates.length === 0) {
+    $("signatureCandidates").hidden = true;
+    for (const item of pending) item.node.textContent = tr("Изображение Outlook недоступно — вставьте его отдельно");
+    toast(tr("Outlook не передал данные изображения. Скопируйте саму картинку и вставьте её отдельно."), true);
+    return;
+  }
+  const unresolved = [];
+  for (const item of pending) {
+    const matching = item.width && item.height ? candidates.filter(candidate =>
+      Math.abs(Math.log((candidate.width / candidate.height) / (item.width / item.height))) < 0.15) : [];
+    const ranked = matching.length ? matching : candidates;
+    const compatible = !item.width || !item.height || matching.length > 0;
+    if (compatible && signatureImages.length < 5 && Number(ranked[0].uses) >= 3 && (!ranked[1] || Number(ranked[0].uses) >= 3 * Number(ranked[1].uses))) {
+      useSignatureCandidate(item, ranked[0]);
+      toast(tr("Изображение подписи восстановлено из отправленных писем"));
+      continue;
+    }
+    item.node.textContent = tr("Выберите изображение подписи ниже");
+    unresolved.push({item, ranked});
+  }
+  const list = $("signatureCandidates");
+  const showChoices = () => {
+    list.replaceChildren();
+    if (!unresolved.length) {
+      list.hidden = true;
+      return;
+    }
+    const {item, ranked} = unresolved[0];
+    for (const [index, candidate] of ranked.entries()) {
+      const button = document.createElement("button");
+      button.type = "button";
+      const preview = document.createElement("img");
+      preview.src = `data:${candidate.content_type};base64,${candidate.data}`;
+      preview.alt = tr("Изображение {0}", index + 1);
+      const label = document.createElement("span");
+      label.textContent = tr("Вариант {0}", index + 1);
+      button.append(preview, label);
+      button.onclick = () => {
+        if (useSignatureCandidate(item, candidate)) {
+          unresolved.shift();
+          showChoices();
+        }
+      };
+      list.append(button);
+    }
+    list.hidden = false;
+  };
+  showChoices();
 }
 
 $("meetingSignature").addEventListener("paste", async event => {
   if (!event.clipboardData) return;
   const range = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null;
   event.preventDefault();
+  $("signatureCandidates").hidden = true;
   try {
     signatureImages = signatureImages.filter(image => signatureText().includes(`[[image:${image.id}]]`));
-    const {fragment, missing} = await signaturePasteFragment(event.clipboardData);
+    const {fragment, pending} = await signaturePasteFragment(event.clipboardData);
     insertSignatureNode(fragment, range);
-    if (missing) toast(tr("Outlook не передал данные изображения. Скопируйте саму картинку и вставьте её отдельно."), true);
+    if (pending.length) await restoreOutlookSignatureImages(pending);
   } catch (error) {
     toast(error.message, true);
   }
@@ -376,6 +449,7 @@ async function saveSettings(event) {
     s.calendar.non_working_dates = csv($("nonWorkingDates").value);
     s.calendar.working_dates = csv($("workingDates").value);
     const signature = signatureText();
+    if ($("meetingSignature").querySelector("[data-pending-signature-image]")) throw Error(tr("Выберите изображение подписи или удалите его заглушку"));
     if (signature.length > 4000) throw Error(tr("Подпись слишком длинная"));
     s.meeting_results = { auto_send: $("meetingAutoSend").checked };
     s.mail_signature = { text: signature, images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
