@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -134,8 +135,15 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 		return nil
 	}
 	subject, body := q.meetingMailContent(result, meeting)
+	images := []any{}
+	for _, value := range meetingAttendees(obj(q.settings(), "meeting_results")["signature_images"]) {
+		image := meetingPerson(value)
+		if strings.Contains(body, "[[image:"+str(image, "id")+"]]") {
+			images = append(images, image)
+		}
+	}
 	id := newID()
-	q.exec("INSERT INTO meeting_result_mailings(id,result_id,revision,source_id,recipients,subject,body) VALUES($1,$2,$3,$4,$5,$6,$7)", id, result["id"], result["edit_revision"], source["id"], must(json.Marshal(recipients)), subject, body)
+	q.exec("INSERT INTO meeting_result_mailings(id,result_id,revision,source_id,recipients,subject,body,inline_images) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", id, result["id"], result["edit_revision"], source["id"], must(json.Marshal(recipients)), subject, body, must(json.Marshal(images)))
 	return q.one("SELECT * FROM meeting_result_mailings WHERE id=$1", id)
 }
 
@@ -163,12 +171,61 @@ func (q *request) resultMailState(result M) {
 	result["needs_summary_send"] = boolean(result, "is_organizer") && str(result, "summary") != "" && result["send_status"] != "SENT"
 }
 
-func ewsMeetingMail(mailing, source M) string {
+var signatureImageMarker = regexp.MustCompile(`\[\[image:([A-Za-z0-9_-]{1,64})\]\]`)
+
+func meetingMailHTML(body string, images []any) string {
+	available := map[string]bool{}
+	for _, value := range images {
+		available[str(meetingPerson(value), "id")] = true
+	}
+	escaped := esc(body)
+	escaped = signatureImageMarker.ReplaceAllStringFunc(escaped, func(marker string) string {
+		id := marker[len("[[image:") : len(marker)-2]
+		if !available[id] {
+			return ""
+		}
+		return `<img src="cid:signature-` + id + `@ai-secretary" alt="Изображение в подписи" style="max-width:100%;height:auto">`
+	})
+	return `<html><body><div style="white-space:pre-wrap">` + escaped + `</div></body></html>`
+}
+
+func ewsMeetingMail(mailing, source M, withImages bool) string {
 	var recipients strings.Builder
 	for _, address := range stringsArray(mailing["recipients"]) {
 		recipients.WriteString("<t:Mailbox><t:EmailAddress>" + esc(address) + "</t:EmailAddress></t:Mailbox>")
 	}
-	return `<m:CreateItem MessageDisposition="SendAndSaveCopy"><m:SavedItemFolderId>` + ewsFolder(source, "sentitems") + `</m:SavedItemFolderId><m:Items><t:Message><t:Subject>` + esc(str(mailing, "subject")) + `</t:Subject><t:Body BodyType="Text">` + esc(str(mailing, "body")) + `</t:Body><t:ExtendedProperty><t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" PropertyName="X-AI-Secretary-Mail-ID" PropertyType="String"/><t:Value>` + esc(str(mailing, "id")) + `</t:Value></t:ExtendedProperty><t:ToRecipients>` + recipients.String() + `</t:ToRecipients></t:Message></m:Items></m:CreateItem>`
+	disposition, bodyType, body := "SendAndSaveCopy", "Text", str(mailing, "body")
+	folder := ewsFolder(source, "sentitems")
+	if withImages {
+		disposition, bodyType, body = "SaveOnly", "HTML", meetingMailHTML(body, meetingAttendees(mailing["inline_images"]))
+		folder = ewsFolder(source, "drafts")
+	}
+	return `<m:CreateItem MessageDisposition="` + disposition + `"><m:SavedItemFolderId>` + folder + `</m:SavedItemFolderId><m:Items><t:Message><t:Subject>` + esc(str(mailing, "subject")) + `</t:Subject><t:Body BodyType="` + bodyType + `">` + esc(body) + `</t:Body><t:ExtendedProperty><t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" PropertyName="X-AI-Secretary-Mail-ID" PropertyType="String"/><t:Value>` + esc(str(mailing, "id")) + `</t:Value></t:ExtendedProperty><t:ToRecipients>` + recipients.String() + `</t:ToRecipients></t:Message></m:Items></m:CreateItem>`
+}
+
+func ewsMeetingInlineAttachment(itemID, changeKey string, image M) string {
+	parent := `<t:ItemId Id="` + esc(itemID) + `"`
+	if changeKey != "" {
+		parent += ` ChangeKey="` + esc(changeKey) + `"`
+	}
+	parent += `/>`
+	id, media := str(image, "id"), str(image, "content_type")
+	ext := ".png"
+	if media == "image/jpeg" {
+		ext = ".jpg"
+	} else if media == "image/gif" {
+		ext = ".gif"
+	}
+	return `<m:CreateAttachment><m:ParentItemId>` + parent + `</m:ParentItemId><m:Attachments><t:FileAttachment><t:Name>signature-` + esc(id) + ext + `</t:Name><t:ContentType>` + esc(media) + `</t:ContentType><t:ContentId>signature-` + esc(id) + `@ai-secretary</t:ContentId><t:IsInline>true</t:IsInline><t:Content>` + esc(str(image, "data")) + `</t:Content></t:FileAttachment></m:Attachments></m:CreateAttachment>`
+}
+
+func ewsSendMeetingDraft(itemID, changeKey string, source M) string {
+	item := `<t:ItemId Id="` + esc(itemID) + `"`
+	if changeKey != "" {
+		item += ` ChangeKey="` + esc(changeKey) + `"`
+	}
+	item += `/>`
+	return `<m:SendItem SaveItemToFolder="true"><m:ItemIds>` + item + `</m:ItemIds><m:SavedItemFolderId>` + ewsFolder(source, "sentitems") + `</m:SavedItemFolderId></m:SendItem>`
 }
 
 func (s *Server) dispatchMeetingMail(ctx context.Context) bool {
@@ -191,7 +248,22 @@ func (s *Server) dispatchMeetingMail(ctx context.Context) bool {
 	_, err = s.job(ctx, func(q *request) bool {
 		mailing := q.one("SELECT * FROM meeting_result_mailings WHERE id=$1", id)
 		source := q.get("communication_sources", mailing["source_id"])
-		q.ews(source, ewsMeetingMail(mailing, source))
+		images := meetingAttendees(mailing["inline_images"])
+		response := q.ews(source, ewsMeetingMail(mailing, source, len(images) > 0))
+		if len(images) > 0 {
+			item := response.first("ItemId")
+			itemID, changeKey := item.Attr["Id"], item.Attr["ChangeKey"]
+			if itemID == "" {
+				panic(fmt.Errorf("Exchange did not return a draft item ID"))
+			}
+			for _, value := range images {
+				attachment := q.ews(source, ewsMeetingInlineAttachment(itemID, changeKey, meetingPerson(value)))
+				if next := attachment.first("AttachmentId").Attr["RootItemChangeKey"]; next != "" {
+					changeKey = next
+				}
+			}
+			q.ews(source, ewsSendMeetingDraft(itemID, changeKey, source))
+		}
 		q.exec("UPDATE meeting_result_mailings SET status='SENT',sent_at=now(),error=NULL WHERE id=$1 AND status='SENDING'", id)
 		return true
 	})

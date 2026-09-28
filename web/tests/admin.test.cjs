@@ -94,16 +94,16 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(el('notificationQuiet').checked, false);
   assert.equal(el('notificationDaily').checked, true);
   assert.equal(el('meetingAutoSend').checked, false);
-  assert.equal(el('meetingSignature').value, '');
+  assert.equal(el('meetingSignature').textContent, '');
 
   el('meetingAutoSend').checked = true;
-  el('meetingSignature').value = 'Best regards';
+  el('meetingSignature').textContent = 'Best regards';
   el('llmProvider').value = 'openai';
   el('llmUrl').value = 'https://model.example.test/v1';
   el('llmApiKey').value = 'test-key-only';
   await w.saveSettings();
   assert.equal(writes[0].settings.llm.provider, 'openai');
-  assert.deepEqual(writes[0].settings.meeting_results, {auto_send: true, signature: 'Best regards'});
+  assert.deepEqual(writes[0].settings.meeting_results, {auto_send: true, signature: 'Best regards', signature_images: []});
   assert.deepEqual(writes[0].settings.notifications, {
     due_soon_minutes: 60, overdue_repeat_hour: 10, mode: 'immediate',
     quiet_hours_enabled: false, quiet_start: '22:00', quiet_end: '08:00', daily_summary: true,
@@ -159,6 +159,59 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   w.populateSettings(structuredClone(state));
   assert.equal(el('firebaseSettings').hidden, false);
   assert.equal(el('publicUrl').disabled, false);
+});
+
+test('signature image is inserted at cursor and saved with the signature', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
+    url: 'http://localhost/admin', runScripts: 'outside-only',
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.structuredClone = structuredClone;
+  let state = {settings: {
+    identity: {names: []}, relationships: {managers: [], reports: []},
+    server: {timezone: 'UTC', public_url: 'https://example.test'},
+    calendar: {workday_start: '10:00', workday_end: '17:00', daily_plan_time: '08:00'},
+    communication_sources: {initial_sync_days: 30},
+    llm: {base_url: 'http://ollama:11434', model: 'qwen', context_length: 16384, temperature: 0.1,
+      auto_create_confidence: 0.85, possible_completion_confidence: 0.8, request_timeout_seconds: 300},
+    worker: {batch_size: 10, ranking_interval_seconds: 900, poll_interval_seconds: 60},
+    notifications: {due_soon_minutes: 60, overdue_repeat_hour: 10},
+    document_parser: {max_bytes: 1048576, max_characters: 10000, timeout_seconds: 30},
+    meeting_results: {auto_send: false, signature: 'Regards', signature_images: []},
+  }};
+  const writes = [];
+  w.fetch = async (url, options = {}) => {
+    if (url.endsWith('/settings') && options.method === 'PUT') {
+      writes.push(JSON.parse(options.body));
+      state = {...state, settings: writes.at(-1).settings};
+    }
+    return {ok: true, json: async () => url.endsWith('/settings') ? structuredClone(state) : []};
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8'));
+  await settle();
+  const field = w.document.getElementById('meetingSignature');
+  const range = w.document.createRange();
+  range.setStart(field.firstChild, 7);
+  range.collapse(true);
+  w.getSelection().removeAllRanges();
+  w.getSelection().addRange(range);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==', 'base64');
+  const file = new w.File([png], 'logo.png', {type: 'image/png'});
+  const paste = new w.Event('paste', {cancelable: true});
+  paste.clipboardData = {items: [{kind: 'file', type: 'image/png', getAsFile: () => file}]};
+  field.dispatchEvent(paste);
+  await settle();
+  assert.equal(paste.defaultPrevented, true);
+  assert.equal(field.querySelectorAll('img').length, 1);
+  await w.saveSettings();
+  assert.match(writes[0].settings.meeting_results.signature, /^Regards\[\[image:image_\d+_[a-z0-9]+\]\]$/);
+  assert.equal(writes[0].settings.meeting_results.signature_images.length, 1);
+  assert.equal(writes[0].settings.meeting_results.signature_images[0].content_type, 'image/png');
+  field.querySelector('img').remove();
+  await w.saveSettings();
+  assert.equal(writes[1].settings.meeting_results.signature, 'Regards');
+  assert.deepEqual(writes[1].settings.meeting_results.signature_images, []);
 });
 
 test('mobile QR is requested explicitly, never persisted, and erased on leaving the tab', async t => {

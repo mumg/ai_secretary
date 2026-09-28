@@ -702,5 +702,25 @@
   "Договорённости · по одной в строке": {
     "en": "Agreements · one per line",
     "zh": "约定 · 每行一项"
+  },
+  "Вставьте изображение из буфера обмена прямо в подпись (PNG, JPEG или GIF, до 256 КБ).": {
+    "en": "Paste an image directly into the signature (PNG, JPEG or GIF, up to 256 KB).",
+    "zh": "将图片直接粘贴到签名中（PNG、JPEG 或 GIF，最大 256 KB）。"
+  },
+  "Изображение в подписи": {
+    "en": "Image in signature",
+    "zh": "签名中的图片"
+  },
+  "Вставьте PNG, JPEG или GIF до 256 КБ; не более пяти изображений": {
+    "en": "Paste a PNG, JPEG or GIF up to 256 KB; no more than five images",
+    "zh": "请粘贴不超过 256 KB 的 PNG、JPEG 或 GIF；最多五张图片"
+  },
+  "Не удалось прочитать изображение": {
+    "en": "Could not read image",
+    "zh": "无法读取图片"
+  },
+  "Подпись слишком длинная": {
+    "en": "Signature is too long",
+    "zh": "签名过长"
   }
 }

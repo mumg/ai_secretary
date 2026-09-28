@@ -9,7 +9,7 @@
   <meta name="description" content="Настройки AI Секретаря">
   <title>AI Секретарь — Настройки</title>
   <link rel="icon" type="image/svg+xml" href="/admin/assets/secretary-robot.svg">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=20260926-issue-id">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=0.7.74">
   <link rel="stylesheet" href="/admin/assets/version.css?v=1">
   <script src="/admin/assets/version.js?v=1" defer></script>
 </head>
@@ -165,7 +165,7 @@
         </fieldset>
         <fieldset><legend>Итоги встреч</legend>
           <label class="toggle"><input id="meetingAutoSend" type="checkbox">Автоматически отправлять резюме организованных мной встреч</label>
-          <label>Подпись исходящих писем<textarea id="meetingSignature" rows="5" maxlength="4000" spellcheck="false"></textarea></label>
+          <div class="signature-field"><label id="meetingSignatureLabel" for="meetingSignature">Подпись исходящих писем</label><div id="meetingSignature" class="signature-editor" contenteditable="true" role="textbox" aria-labelledby="meetingSignatureLabel" aria-multiline="true" spellcheck="false"></div><small>Вставьте изображение из буфера обмена прямо в подпись (PNG, JPEG или GIF, до 256 КБ).</small></div>
           <p class="hint">Автоматическая отправка действует для новых результатов встреч. Резюме можно отправить вручную из карточки встречи.</p>
         </fieldset>
       </form>
@@ -330,7 +330,7 @@
     </form>
   </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/admin/assets/admin.js?v=20260926-issue-id" defer></script>
+  <script src="/admin/assets/admin.js?v=0.7.74" defer></script>
   <script src="/admin/assets/ollama-setup.js?v=7" defer></script>
   <script src="/admin/assets/mts-link-auth.js?v=20260923-setup-sso" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=3" defer></script>
