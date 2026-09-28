@@ -1958,6 +1958,13 @@
               ],
               "title": "Q"
             }
+          },
+          {
+            "name": "history",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string", "enum": ["1"]},
+            "description": "Include past calendar meetings, newest first"
           }
         ],
         "responses": {
@@ -2097,6 +2104,35 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/meeting-results/{result_id}/calendar-meeting": {
+      "put": {
+        "tags": ["meeting-results"],
+        "summary": "Link an email result to a calendar occurrence",
+        "operationId": "link_email_result_calendar_meeting",
+        "parameters": [
+          {"name": "result_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "properties": {"meeting_id": {"anyOf": [{"type": "string", "format": "uuid"}, {"type": "null"}]}},
+            "required": ["meeting_id"],
+            "additionalProperties": false
+          }}}
+        },
+        "responses": {
+          "200": {"description": "Saved link", "content": {"application/json": {"schema": {
+            "type": "object",
+            "properties": {
+              "calendar_meeting_id": {"anyOf": [{"type": "string", "format": "uuid"}, {"type": "null"}]},
+              "calendar_link_manual": {"type": "boolean"}
+            },
+            "required": ["calendar_meeting_id", "calendar_link_manual"]
+          }}}}
         }
       }
     },

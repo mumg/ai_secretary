@@ -157,6 +157,33 @@ test("calendar meeting opens its linked result", async (t) => {
   await settle();
   assert.ok(d.querySelector('#detail [data-open-kind="result"][data-open-id="result1"]'));
 });
+test("email result can be linked to a historical calendar meeting and unlinked", async (t) => {
+  const api = createAPI();
+  api.data.results.push({
+    ...api.data.results[0], id: "result2", origin_type: "email_followup",
+    title: "Синхронизация по проекту «Орион»", calendar_meeting_id: null,
+    participant_summaries: [],
+  });
+  const { d, w } = setup(t, api);
+  await settle();
+  click(d, '[data-tab="results"]');
+  await settle();
+  click(d, '[data-open-id="result2"]');
+  await settle();
+  click(d, '[data-action="link-meeting"]');
+  await settle();
+  assert.equal(d.querySelector("#meeting-link-dialog").open, true);
+  assert.ok(api.calls.some((call) => call.path === "/meetings" && call.query.includes("history=1")));
+  d.querySelector("#meeting-link-select").value = "meeting1";
+  d.querySelector("#meeting-link-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await settle();
+  assert.equal(api.data.results[1].calendar_meeting_id, "meeting1");
+  click(d, '[data-action="link-meeting"]');
+  await settle();
+  click(d, "#meeting-link-remove");
+  await settle();
+  assert.equal(api.data.results[1].calendar_meeting_id, null);
+});
 test("stale detail response cannot replace the selected record", async (t) => {
   const api = createAPI(),
     original = api.handle;

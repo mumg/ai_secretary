@@ -453,8 +453,14 @@ function createAPI(data = fixtures()) {
       }
       return ok(c);
     }
-    if (seg[0] === "meeting-results" && id)
-      return ok(data.results.find((r) => r.id === id));
+    if (seg[0] === "meeting-results" && id) {
+      const result = data.results.find((r) => r.id === id);
+      if (seg[2] === "calendar-meeting" && method === "PUT") {
+        result.calendar_meeting_id = body.meeting_id;
+        return ok({ calendar_meeting_id: body.meeting_id, calendar_link_manual: true });
+      }
+      return ok(result);
+    }
     if (seg[0] === "threads" && id)
       return ok(data.threads.find((t) => t.id === id));
     if (seg[0] === "events" && id) return ok({ ...data.source, id });
