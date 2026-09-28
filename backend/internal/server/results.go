@@ -4,11 +4,35 @@ import (
 	"math"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 var resultPrefix = regexp.MustCompile(`(?i)^(?:(?:итоги|результаты|протокол|резюме|follow[ -]?up|minutes)(?:\s+(?:встречи|совещания|собрания|meeting))?\s*[:—-]\s*)+`)
+var emailMeetingDate = regexp.MustCompile(`(?i)^[ \t]*(?:резюме|итоги|протокол)[ \t]+(?:встречи|совещания)[^\r\n]{0,100}?[ \t]+от[ \t]+(\d{1,2})\.(\d{1,2})(?:\.(\d{2}|\d{4}))?(?:\D|$)`)
+
+func emailResultDate(body string) (day, month, year int, found bool) {
+	for _, line := range strings.Split(cleanEmail(body), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		parts := emailMeetingDate.FindStringSubmatch(line)
+		if parts == nil {
+			return 0, 0, 0, false
+		}
+		day, _ = strconv.Atoi(parts[1])
+		month, _ = strconv.Atoi(parts[2])
+		if parts[3] != "" {
+			year, _ = strconv.Atoi(parts[3])
+			if year < 100 {
+				year += 2000
+			}
+		}
+		return day, month, year, true
+	}
+	return 0, 0, 0, false
+}
 
 func meetingTitle(s string) string {
 	for {
@@ -120,26 +144,40 @@ func (q *request) linkTranscript(result, event M, candidates []M) {
 	analysis["calendar_topic_match"] = M{"selected_meeting_id": selected, "candidates": evaluations}
 	q.update("communication_events", event["id"], M{"analysis_result": analysis})
 }
-func emailCalendar(event, result M, candidates []M) M {
+func emailCalendar(event, result M, candidates []M, loc *time.Location) M {
 	matches := []M{}
 	threaded := []M{}
+	inProgress := false
 	occurred := timestamp(event["occurred_at"])
 	if occurred == nil {
 		return nil
 	}
+	day, month, year, dated := emailResultDate(str(event, "body"))
 	for _, meeting := range candidates {
 		starts, ends := timestamp(meeting["starts_at"]), timestamp(meeting["ends_at"])
-		if starts == nil || ends == nil || meeting["status"] == "CANCELLED" || starts.Before(occurred.AddDate(0, 0, -45)) || ends.After(*occurred) || !keysOverlap(result["mts_link_keys"], meeting["mts_link_keys"]) {
+		if starts == nil || ends == nil || meeting["status"] == "CANCELLED" || starts.Before(occurred.AddDate(0, 0, -45)) || starts.After(*occurred) || !keysOverlap(result["mts_link_keys"], meeting["mts_link_keys"]) {
 			continue
 		}
 		title := meetingTitle(str(meeting, "title"))
 		if title == "" || (title != meetingTitle(str(result, "title")) && title != meetingTitle(str(event, "subject"))) {
 			continue
 		}
+		if dated {
+			y, m, d := starts.In(loc).Date()
+			if d != day || int(m) != month || (year != 0 && y != year) {
+				continue
+			}
+		} else if ends.After(*occurred) {
+			inProgress = true
+			continue
+		}
 		matches = append(matches, meeting)
 		if event["source_id"] == meeting["source_id"] && str(event, "thread_external_id") != "" && event["thread_external_id"] == meeting["thread_external_id"] {
 			threaded = append(threaded, meeting)
 		}
+	}
+	if inProgress && !dated {
+		return nil
 	}
 	if len(threaded) > 0 {
 		matches = threaded
@@ -170,7 +208,8 @@ func (q *request) recordEmailResult(event, analysis M) {
 		link = urls[0]
 	}
 	result := M{"source_id": event["source_id"], "source_event_id": event["id"], "origin_type": "email_followup", "title": bounded(title, 500), "starts_at": event["occurred_at"], "ends_at": event["occurred_at"], "owner_name": event["author"], "meeting_url": link, "mts_link_keys": q.mtsReferenceKeys(urls), "transcript_status": "email", "evidence": signal["evidence"], "summary": analysis["summary"], "decisions": stringsArray(analysis["decisions"]), "agreements": stringsArray(analysis["agreements"]), "analyzed_at": time.Now()}
-	if meeting := emailCalendar(event, result, q.calendarCandidates()); meeting != nil {
+	loc := must(time.LoadLocation(str(obj(q.settings(), "server"), "timezone")))
+	if meeting := emailCalendar(event, result, q.calendarCandidates(), loc); meeting != nil {
 		result["calendar_meeting_id"] = meeting["id"]
 		result["starts_at"] = meeting["starts_at"]
 		result["ends_at"] = meeting["ends_at"]
@@ -217,6 +256,7 @@ func (q *request) consolidateResults() {
 }
 func (q *request) refreshResultLinks(meeting M) {
 	candidates := q.calendarCandidates()
+	loc := must(time.LoadLocation(str(obj(q.settings(), "server"), "timezone")))
 	for _, result := range q.rows("SELECT * FROM meeting_results") {
 		if result["calendar_meeting_id"] != meeting["id"] && !keysOverlap(result["mts_link_keys"], meeting["mts_link_keys"]) {
 			continue
@@ -226,7 +266,7 @@ func (q *request) refreshResultLinks(meeting M) {
 			q.linkTranscript(result, event, candidates)
 		} else {
 			update := M{"calendar_meeting_id": nil, "parent_result_id": nil, "starts_at": event["occurred_at"], "ends_at": event["occurred_at"]}
-			if m := emailCalendar(event, result, candidates); m != nil {
+			if m := emailCalendar(event, result, candidates, loc); m != nil {
 				update["calendar_meeting_id"] = m["id"]
 				update["starts_at"] = m["starts_at"]
 				update["ends_at"] = m["ends_at"]
