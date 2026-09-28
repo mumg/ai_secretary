@@ -1,0 +1,35 @@
+{
+  "version": "0.7.64",
+  "build": 20,
+  "captured_on": "2026-09-28",
+  "device": "iPhone 18 Pro Max",
+  "simulator": "iOS 27.0",
+  "size_pixels": [
+    1320,
+    2868
+  ],
+  "locale": "zh-CN",
+  "data": "synthetic localized UI test fixtures",
+  "files": [
+    {
+      "file": "iphone-6.9/01-tasks.png",
+      "sha256": "5c4f07c5cd01ca0f49dfc3ace9cbac7b6b4b803f5b44b10ec940a71f3a5d5113"
+    },
+    {
+      "file": "iphone-6.9/02-task-detail.png",
+      "sha256": "9bd1387f525c7b5cbc941ae98bf940fcb2912076c3946e5fc6058a3430fc110d"
+    },
+    {
+      "file": "iphone-6.9/03-delegations.png",
+      "sha256": "57cdb68a7881be090d04ea62152674ab5b46c03020d16c555d7cf5536bf431e3"
+    },
+    {
+      "file": "iphone-6.9/04-delegation-detail.png",
+      "sha256": "f704a94b063faf1b80e6d7e67a6e6927fdca26974ca67b7b46efc942d1360b02"
+    },
+    {
+      "file": "iphone-6.9/06-chat.png",
+      "sha256": "6986db24b278c3d1c53aecc6a9def79fb91d3eeb03fb721e9ffe2838ff20ae1e"
+    }
+  ]
+}

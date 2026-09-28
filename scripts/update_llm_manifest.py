@@ -17,6 +17,8 @@ PROMPTS = (
     ("task_extraction", "extract_tasks", "TaskExtractionResult", "llm_contracts.json#prompts.extract_tasks"),
     ("delegation_analysis", "delegations", "DelegationAnalysis", "llm_contracts.json#prompts.delegations"),
     ("meeting_delegations", "delegations", "MeetingDelegationAnalysis", "llm_contracts.json#prompts.delegations"),
+    ("meeting_summary_facts", "meeting_summary_facts", "MeetingSummaryFacts", "llm_contracts.json#prompts.meeting_summary_facts"),
+    ("meeting_summary", "meeting_summary_direct", None, "llm_contracts.json#prompts.meeting_summary_direct"),
     ("email_thread_match", None, "EmailThreadMatch", "subjects.go"),
     ("meeting_topic_match", None, "MeetingTopicMatch", "results.go"),
 )
@@ -52,7 +54,7 @@ def snapshot(version, commit=None):
     prompts = []
     for request_type, key, schema_name, file in PROMPTS:
         prompt = contracts["prompts"][key] if key else literal_prompt(source(file, commit), request_type, schema_name)
-        response_schema = contracts["schemas"][schema_name]
+        response_schema = contracts["schemas"][schema_name] if schema_name else {}
         canonical = json.dumps(
             {"system_prompt": prompt, "response_schema": response_schema},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"),
@@ -60,7 +62,7 @@ def snapshot(version, commit=None):
         entry = {
             "request_type": request_type,
             "system_prompt": prompt,
-            "response_schema_name": schema_name,
+            "response_schema_name": schema_name or "",
             "response_schema": response_schema,
             "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
             "contract_sha256": hashlib.sha256(canonical).hexdigest(),

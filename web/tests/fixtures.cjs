@@ -173,6 +173,7 @@ function fixtures() {
       m.id,
       {
         meeting: m,
+        meeting_result_id: m.id === "meeting1" ? "result1" : null,
         status: m.id === "future" ? "NOT_REQUESTED" : "READY",
         summary: m.id === "future" ? null : summary,
         references: m.id === "future" ? [] : refs,

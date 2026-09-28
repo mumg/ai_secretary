@@ -102,7 +102,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		// Old failures must not consume every model slot during a large import.
 		rows := q.rows("SELECT * FROM communication_events WHERE (analysis_state='PENDING' AND (next_analysis_at IS NULL OR next_analysis_at<=now())) OR (analysis_state='PROCESSING' AND updated_at<now()-interval '15 minutes') ORDER BY CASE event_type WHEN 'meeting_invitation' THEN 0 WHEN 'meeting_transcript' THEN 1 ELSE 2 END,(analysis_model IS NOT NULL),analysis_attempts,occurred_at FOR NO KEY UPDATE SKIP LOCKED LIMIT 1")
 		if len(rows) == 0 {
-			rows = q.rows(`SELECT * FROM communication_events e WHERE analysis_state='COMPLETED' AND event_type<>'meeting_invitation' AND NOT is_mailing AND (next_analysis_at IS NULL OR next_analysis_at<=now()) AND (semantic_version<2 OR NULLIF(btrim(semantic_summary),'') IS NULL OR ((event_type='meeting_transcript' OR (event_type='email' AND analysis_result::jsonb->'meeting_result'->>'detected'='true')) AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND direction='OUTGOING' AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND (mailing_version<1 OR NOT (analysis_result::jsonb ? 'task_extraction_version') OR NOT (analysis_result::jsonb ? 'delegation_extraction_version')))) ORDER BY occurred_at ASC FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
+			rows = q.rows(`SELECT * FROM communication_events e WHERE analysis_state='COMPLETED' AND event_type<>'meeting_invitation' AND NOT is_mailing AND (next_analysis_at IS NULL OR next_analysis_at<=now()) AND (semantic_version<2 OR NULLIF(btrim(semantic_summary),'') IS NULL OR (event_type='meeting_transcript' AND analysis_result::jsonb->>'meeting_summary_version' IS DISTINCT FROM '2') OR ((event_type='meeting_transcript' OR (event_type='email' AND analysis_result::jsonb->'meeting_result'->>'detected'='true')) AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND direction='OUTGOING' AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND (mailing_version<1 OR NOT (analysis_result::jsonb ? 'task_extraction_version') OR NOT (analysis_result::jsonb ? 'delegation_extraction_version')))) ORDER BY occurred_at ASC FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
 		}
 		if len(rows) == 0 {
 			return false
@@ -344,6 +344,14 @@ func (q *request) analyzeEvent(event M) {
 				}
 			}
 		}
+	}
+	if event["event_type"] == "meeting_transcript" {
+		meetingSummary := q.summarizeMeeting(event, int(num(llm, "context_length")))
+		analysis["summary"] = meetingSummary["summary"]
+		analysis["thread_summary"] = meetingSummary["summary"]
+		analysis["decisions"] = meetingSummary["decisions"]
+		analysis["agreements"] = meetingSummary["agreements"]
+		analysis["meeting_summary_version"] = 2
 	}
 	update := M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_model": llm["model"], "analysis_result": analysis, "analyzed_at": now, "semantic_version": 2, "semantic_summary": bounded(str(analysis, "thread_summary"), 8000)}
 	analysis["assignment_signals"] = assignment

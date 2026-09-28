@@ -148,6 +148,15 @@ test("future meeting GET never requests generation; explicit button queues it", 
   );
   assert.equal(d.querySelector(".list-pane").hidden, false);
 });
+test("calendar meeting opens its linked result", async (t) => {
+  const { d } = setup(t);
+  await settle();
+  click(d, '[data-tab="meetings"]');
+  await settle();
+  click(d, '[data-open-id="meeting1"]');
+  await settle();
+  assert.ok(d.querySelector('#detail [data-open-kind="result"][data-open-id="result1"]'));
+});
 test("stale detail response cannot replace the selected record", async (t) => {
   const api = createAPI(),
     original = api.handle;

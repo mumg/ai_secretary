@@ -1,0 +1,176 @@
+{
+  "tasks": [
+    {
+      "id": "demo-task-0",
+      "title": "Agree on the project launch plan",
+      "description": "Review the milestones and deadlines before the team meeting.",
+      "status": "OPEN",
+      "priority": "HIGH",
+      "due_at": "2026-09-25T15:00:00+03:00",
+      "ranking_score": 95,
+      "ranking_reasons": [
+        "Agreed deadline",
+        "Affects the project launch"
+      ],
+      "reminders": [],
+      "updated_at": "2026-09-20T09:00:00+03:00",
+      "confidence": 0.98
+    },
+    {
+      "id": "demo-task-1",
+      "title": "Prepare questions for the meeting",
+      "description": "Clarify the budget, owners, and readiness criteria.",
+      "status": "OPEN",
+      "priority": "MEDIUM",
+      "due_at": "2026-09-25T15:00:00+03:00",
+      "ranking_score": 85,
+      "ranking_reasons": [
+        "Agreed deadline",
+        "Affects the project launch"
+      ],
+      "reminders": [],
+      "updated_at": "2026-09-20T09:00:00+03:00",
+      "confidence": 0.98
+    },
+    {
+      "id": "demo-task-2",
+      "title": "Review presentation materials",
+      "description": "Review the quarterly results and add comments.",
+      "status": "OPEN",
+      "priority": "MEDIUM",
+      "due_at": "2026-09-25T15:00:00+03:00",
+      "ranking_score": 75,
+      "ranking_reasons": [
+        "Agreed deadline",
+        "Affects the project launch"
+      ],
+      "reminders": [],
+      "updated_at": "2026-09-20T09:00:00+03:00",
+      "confidence": 0.98
+    },
+    {
+      "id": "demo-task-3",
+      "title": "Send the discussion summary",
+      "description": "Record the decisions and next steps.",
+      "status": "OPEN",
+      "priority": "LOW",
+      "due_at": "2026-09-25T15:00:00+03:00",
+      "ranking_score": 65,
+      "ranking_reasons": [
+        "Agreed deadline",
+        "Affects the project launch"
+      ],
+      "reminders": [],
+      "updated_at": "2026-09-20T09:00:00+03:00",
+      "confidence": 0.98
+    }
+  ],
+  "delegations": [
+    {
+      "id": "demo-delegation-0",
+      "title": "Prepare the project presentation",
+      "assignee_name": "Anna Smirnova",
+      "assignee_email": "anna@example.com",
+      "status": "IN_PROGRESS",
+      "description": "Summarize the team's quarterly results. Include key metrics and the plan for the next phase.",
+      "expected_result": "A 10-slide presentation with findings and a work plan.",
+      "due_at": "2026-09-25T18:00:00+03:00",
+      "source_event_id": null,
+      "evidence": "Anna, please prepare the project presentation by Friday. Include the quarterly results and the plan for the next phase.",
+      "history": [
+        {
+          "id": "h1",
+          "old_status": "ASSIGNED",
+          "new_status": "IN_PROGRESS",
+          "actor": "AI",
+          "explanation": "Demo example: the status was set in the sample dataset.",
+          "created_at": "2026-09-20T09:15:00+03:00",
+          "source_event_id": null
+        }
+      ]
+    },
+    {
+      "id": "demo-delegation-1",
+      "title": "Approve the launch budget",
+      "assignee_name": "Dmitry Volkov",
+      "assignee_email": "dmitry@example.com",
+      "status": "IN_REVIEW",
+      "description": "Review the estimate and approve the project launch expenses.",
+      "expected_result": "An approved estimate with comments.",
+      "due_at": "2026-09-25T18:00:00+03:00",
+      "source_event_id": null,
+      "evidence": "Review the estimate and approve the project launch expenses.",
+      "history": [
+        {
+          "id": "h1",
+          "old_status": "ASSIGNED",
+          "new_status": "IN_REVIEW",
+          "actor": "AI",
+          "explanation": "Demo example: the status was set in the sample dataset.",
+          "created_at": "2026-09-20T09:15:00+03:00",
+          "source_event_id": null
+        }
+      ]
+    },
+    {
+      "id": "demo-delegation-2",
+      "title": "Update the development plan",
+      "assignee_name": "Anna Smirnova",
+      "assignee_email": "anna@example.com",
+      "status": "ASSIGNED",
+      "description": "Confirm the milestones and deadlines with the development team.",
+      "expected_result": "A work plan with owners and deadlines.",
+      "due_at": "2026-09-25T18:00:00+03:00",
+      "source_event_id": null,
+      "evidence": "Confirm the milestones and deadlines with the development team.",
+      "history": [
+        {
+          "id": "h1",
+          "old_status": "ASSIGNED",
+          "new_status": "ASSIGNED",
+          "actor": "AI",
+          "explanation": "Demo example: the status was set in the sample dataset.",
+          "created_at": "2026-09-20T09:15:00+03:00",
+          "source_event_id": null
+        }
+      ]
+    },
+    {
+      "id": "demo-delegation-3",
+      "title": "Collect customer feedback",
+      "assignee_name": "Maria Sokolova",
+      "assignee_email": "maria@example.com",
+      "status": "COMPLETED",
+      "description": "Summarize the interviews and identify the main requests.",
+      "expected_result": "A short report with recommendations.",
+      "due_at": "2026-09-25T18:00:00+03:00",
+      "source_event_id": null,
+      "evidence": "Summarize the interviews and identify the main requests.",
+      "history": [
+        {
+          "id": "h1",
+          "old_status": "ASSIGNED",
+          "new_status": "COMPLETED",
+          "actor": "AI",
+          "explanation": "Demo example: the status was set in the sample dataset.",
+          "created_at": "2026-09-20T09:15:00+03:00",
+          "source_event_id": null
+        }
+      ]
+    }
+  ],
+  "recipients": [
+    {
+      "assignee_name": "Anna Smirnova",
+      "assignee_email": "anna@example.com"
+    },
+    {
+      "assignee_name": "Dmitry Volkov",
+      "assignee_email": "dmitry@example.com"
+    },
+    {
+      "assignee_name": "Maria Sokolova",
+      "assignee_email": "maria@example.com"
+    }
+  ]
+}

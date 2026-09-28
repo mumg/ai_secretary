@@ -1,0 +1,176 @@
+{
+  "tasks": [
+    {
+      "id": "demo-task-0",
+      "title": "商定项目发布计划",
+      "description": "在团队会议前检查各阶段和截止日期。",
+      "status": "OPEN",
+      "priority": "HIGH",
+      "due_at": "2026-09-25T15:00:00+03:00",
+      "ranking_score": 95,
+      "ranking_reasons": [
+        "已商定截止日期",
+        "影响项目发布"
+      ],
+      "reminders": [],
+      "updated_at": "2026-09-20T09:00:00+03:00",
+      "confidence": 0.98
+    },
+    {
+      "id": "demo-task-1",
+      "title": "准备会议问题",
+      "description": "确认预算、负责人和完成标准。",
+      "status": "OPEN",
+      "priority": "MEDIUM",
+      "due_at": "2026-09-25T15:00:00+03:00",
+      "ranking_score": 85,
+      "ranking_reasons": [
+        "已商定截止日期",
+        "影响项目发布"
+      ],
+      "reminders": [],
+      "updated_at": "2026-09-20T09:00:00+03:00",
+      "confidence": 0.98
+    },
+    {
+      "id": "demo-task-2",
+      "title": "检查演示文稿材料",
+      "description": "查看季度成果并添加意见。",
+      "status": "OPEN",
+      "priority": "MEDIUM",
+      "due_at": "2026-09-25T15:00:00+03:00",
+      "ranking_score": 75,
+      "ranking_reasons": [
+        "已商定截止日期",
+        "影响项目发布"
+      ],
+      "reminders": [],
+      "updated_at": "2026-09-20T09:00:00+03:00",
+      "confidence": 0.98
+    },
+    {
+      "id": "demo-task-3",
+      "title": "发送讨论纪要",
+      "description": "记录决定和后续步骤。",
+      "status": "OPEN",
+      "priority": "LOW",
+      "due_at": "2026-09-25T15:00:00+03:00",
+      "ranking_score": 65,
+      "ranking_reasons": [
+        "已商定截止日期",
+        "影响项目发布"
+      ],
+      "reminders": [],
+      "updated_at": "2026-09-20T09:00:00+03:00",
+      "confidence": 0.98
+    }
+  ],
+  "delegations": [
+    {
+      "id": "demo-delegation-0",
+      "title": "准备项目演示文稿",
+      "assignee_name": "安娜·斯米尔诺娃",
+      "assignee_email": "anna@example.com",
+      "status": "IN_PROGRESS",
+      "description": "总结团队的季度成果，加入关键指标和下一阶段计划。",
+      "expected_result": "一份包含结论和工作计划的 10 页演示文稿。",
+      "due_at": "2026-09-25T18:00:00+03:00",
+      "source_event_id": null,
+      "evidence": "安娜，请在周五前准备项目演示文稿，包括季度成果和下一阶段计划。",
+      "history": [
+        {
+          "id": "h1",
+          "old_status": "ASSIGNED",
+          "new_status": "IN_PROGRESS",
+          "actor": "AI",
+          "explanation": "演示示例：此状态来自示例数据集。",
+          "created_at": "2026-09-20T09:15:00+03:00",
+          "source_event_id": null
+        }
+      ]
+    },
+    {
+      "id": "demo-delegation-1",
+      "title": "批准发布预算",
+      "assignee_name": "德米特里·沃尔科夫",
+      "assignee_email": "dmitry@example.com",
+      "status": "IN_REVIEW",
+      "description": "检查预算表并批准项目发布费用。",
+      "expected_result": "附有意见的已批准预算表。",
+      "due_at": "2026-09-25T18:00:00+03:00",
+      "source_event_id": null,
+      "evidence": "检查预算表并批准项目发布费用。",
+      "history": [
+        {
+          "id": "h1",
+          "old_status": "ASSIGNED",
+          "new_status": "IN_REVIEW",
+          "actor": "AI",
+          "explanation": "演示示例：此状态来自示例数据集。",
+          "created_at": "2026-09-20T09:15:00+03:00",
+          "source_event_id": null
+        }
+      ]
+    },
+    {
+      "id": "demo-delegation-2",
+      "title": "更新开发计划",
+      "assignee_name": "安娜·斯米尔诺娃",
+      "assignee_email": "anna@example.com",
+      "status": "ASSIGNED",
+      "description": "与开发团队确认各阶段和截止日期。",
+      "expected_result": "注明负责人和截止日期的工作计划。",
+      "due_at": "2026-09-25T18:00:00+03:00",
+      "source_event_id": null,
+      "evidence": "与开发团队确认各阶段和截止日期。",
+      "history": [
+        {
+          "id": "h1",
+          "old_status": "ASSIGNED",
+          "new_status": "ASSIGNED",
+          "actor": "AI",
+          "explanation": "演示示例：此状态来自示例数据集。",
+          "created_at": "2026-09-20T09:15:00+03:00",
+          "source_event_id": null
+        }
+      ]
+    },
+    {
+      "id": "demo-delegation-3",
+      "title": "收集客户反馈",
+      "assignee_name": "玛丽亚·索科洛娃",
+      "assignee_email": "maria@example.com",
+      "status": "COMPLETED",
+      "description": "总结访谈结果，找出主要需求。",
+      "expected_result": "一份简短的建议报告。",
+      "due_at": "2026-09-25T18:00:00+03:00",
+      "source_event_id": null,
+      "evidence": "总结访谈结果，找出主要需求。",
+      "history": [
+        {
+          "id": "h1",
+          "old_status": "ASSIGNED",
+          "new_status": "COMPLETED",
+          "actor": "AI",
+          "explanation": "演示示例：此状态来自示例数据集。",
+          "created_at": "2026-09-20T09:15:00+03:00",
+          "source_event_id": null
+        }
+      ]
+    }
+  ],
+  "recipients": [
+    {
+      "assignee_name": "安娜·斯米尔诺娃",
+      "assignee_email": "anna@example.com"
+    },
+    {
+      "assignee_name": "德米特里·沃尔科夫",
+      "assignee_email": "dmitry@example.com"
+    },
+    {
+      "assignee_name": "玛丽亚·索科洛娃",
+      "assignee_email": "maria@example.com"
+    }
+  ]
+}

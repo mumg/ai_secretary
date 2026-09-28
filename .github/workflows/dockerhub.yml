@@ -69,6 +69,8 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write(f'version={version}\n')
           PY
+      - name: Validate changelog
+        run: python3 scripts/check_changelog.py
       - name: Extension packaging and updater tests
         run: |
           python browser-extension/build.py

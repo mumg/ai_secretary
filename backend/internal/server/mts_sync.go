@@ -145,9 +145,13 @@ func mtsKeys(values []string, known ...string) []string {
 		}
 		query := u.Query()
 		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-		valid := (len(parts) == 1 && regexp.MustCompile(`^\d+$`).MatchString(parts[0])) || ((len(parts) == 2 || len(parts) == 3) && strings.EqualFold(parts[0], "j")) || (len(parts) == 2 && regexp.MustCompile(`^(\d+|join|meetings|events|room)$`).MatchString(strings.ToLower(parts[0]))) || (len(parts) == 5 && strings.EqualFold(parts[0], "j") && strings.EqualFold(parts[3], "session"))
+		streamSession := len(parts) == 5 && strings.EqualFold(parts[0], "j") && strings.EqualFold(parts[3], "stream-new") && regexp.MustCompile(`^\d+$`).MatchString(parts[2]) && regexp.MustCompile(`^\d+$`).MatchString(parts[4])
+		valid := (len(parts) == 1 && regexp.MustCompile(`^\d+$`).MatchString(parts[0])) || ((len(parts) == 2 || len(parts) == 3) && strings.EqualFold(parts[0], "j")) || (len(parts) == 2 && regexp.MustCompile(`^(\d+|join|meetings|events|room)$`).MatchString(strings.ToLower(parts[0]))) || (len(parts) == 5 && strings.EqualFold(parts[0], "j") && strings.EqualFold(parts[3], "session")) || streamSession
 		if valid {
 			set["id:"+strings.ToLower(parts[len(parts)-1])] = true
+			if streamSession {
+				set["id:"+strings.ToLower(parts[2])] = true
+			}
 			u.RawQuery = ""
 			u.Fragment = ""
 			set["url:"+strings.ToLower(strings.TrimRight(u.String(), "/"))] = true
@@ -169,6 +173,17 @@ func mtsKeys(values []string, known ...string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+func mtsStreamID(link string) string {
+	u, err := url.Parse(link)
+	if err != nil || !strings.HasSuffix(strings.ToLower(u.Hostname()), ".mts-link.ru") {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 5 || !strings.EqualFold(parts[0], "j") || !strings.EqualFold(parts[3], "stream-new") || !regexp.MustCompile(`^\d+$`).MatchString(parts[4]) {
+		return ""
+	}
+	return parts[4]
 }
 func findPayloadURL(value any) string {
 	switch v := value.(type) {
@@ -410,6 +425,15 @@ func (q *request) mtsReferenceKeys(values []string, known ...string) []string {
 		if matched {
 			if len(ids) == 1 {
 				set["id:"+ids.sorted()[0]] = true
+			}
+			// Preserve the stream ID even when a configured pattern extracts
+			// only another component of the link. Time still disambiguates reuse.
+			if strings.Contains(link, "/stream-new/") {
+				for _, key := range mtsKeys([]string{link}) {
+					if strings.HasPrefix(key, "id:") {
+						set[key] = true
+					}
+				}
 			}
 		} else {
 			for _, key := range mtsKeys([]string{link}) {

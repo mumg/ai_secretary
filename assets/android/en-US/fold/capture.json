@@ -1,0 +1,40 @@
+{
+  "version": "0.7.64",
+  "captured_on": "2026-09-28",
+  "device": "Android emulator, unfolded Pixel Fold inner display resolution",
+  "os": "Android 17 / API 37",
+  "density_dpi": 390,
+  "data": "synthetic localized RuStore fixtures",
+  "screenshots": [
+    {
+      "file": "01-tasks.png",
+      "width": 2076,
+      "height": 2152,
+      "sha256": "5d7f200bbbb71d00513c7fc24d10cb2d1294823ff9e9336881925d0931671b8f"
+    },
+    {
+      "file": "02-delegations.png",
+      "width": 2076,
+      "height": 2152,
+      "sha256": "c137ead2af0d4914c5671dff594e5f5fa9a66ee3c9bb0d8e21b0c0a12d696495"
+    },
+    {
+      "file": "03-recipient-filter.png",
+      "width": 2076,
+      "height": 2152,
+      "sha256": "88d3536b127e9d3d316c8d64fee3b2c2e8dcf3cf5d0466144bdd9d24ec89f8a5"
+    },
+    {
+      "file": "04-filtered-delegations.png",
+      "width": 2076,
+      "height": 2152,
+      "sha256": "ab1fd35dc99eae687e6336b46bece7126d71ddd8565e2a1e1f6abf2c407135d8"
+    },
+    {
+      "file": "05-delegation-details.png",
+      "width": 2076,
+      "height": 2152,
+      "sha256": "8b0c102767e08541c2aad9fa64b56e7ed1ba06e6f091fc138766623c3d451117"
+    }
+  ]
+}

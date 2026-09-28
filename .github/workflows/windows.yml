@@ -30,6 +30,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Validate LLM prompt manifest
         run: python3 scripts/update_llm_manifest.py --check
+      - name: Validate changelog
+        run: python3 scripts/check_changelog.py
       - name: Validate release version
         id: mode
         env:

@@ -34,11 +34,11 @@
           if (globalThis.SecretaryTranslations?.[text]) node.nodeValue = node.nodeValue.replace(text, api.t(text));
           return;
         }
-        if (['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE'].includes(node.nodeName)) return;
         for (const attr of ['title', 'placeholder', 'aria-label', 'alt']) {
           const value = node.getAttribute?.(attr);
           if (value && globalThis.SecretaryTranslations?.[value]) node.setAttribute(attr, api.t(value));
         }
+        if (['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE'].includes(node.nodeName)) return;
         for (const child of node.childNodes || []) walk(child);
       };
       walk(root);

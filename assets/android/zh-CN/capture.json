@@ -1,0 +1,41 @@
+{
+  "version": "0.7.64",
+  "versionCode": 50,
+  "captured_on": "2026-09-28",
+  "device": "Pixel 9a emulator, 1080x1920, 420 dpi",
+  "os": "Android 37.1",
+  "locale": "zh-CN",
+  "data": "localized synthetic Android instrumentation fixtures",
+  "screenshots": [
+    {
+      "file": "phone/01-tasks.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "e3063d43b64de00d098df799512b566d6bc7cda371ae0da4970c13bb75101ba7"
+    },
+    {
+      "file": "phone/02-delegations.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "4c3f676226ee3e8606f4a4445cdcf3437f5dfae24f29bb421d1c1c4b2531e979"
+    },
+    {
+      "file": "phone/03-recipient-filter.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "595911189ea27644799b97fd58ab770e2312a62634ddd8cfe816b3813ea9cd18"
+    },
+    {
+      "file": "phone/04-filtered-delegations.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "a65b259d4e4fee08af23382b0e98b8b26af7a5796c8283c4a6ee061243982c79"
+    },
+    {
+      "file": "phone/05-delegation-details.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "c54d371fe11fcab49b347a3b468e53e855e16069b662c60df1b766266ba56890"
+    }
+  ]
+}

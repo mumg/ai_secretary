@@ -179,6 +179,11 @@ func TestMeetingResultDelegationsAndReplay(t *testing.T) {
 				var payload M
 				check(json.NewDecoder(r.Body).Decode(&payload))
 				result := M{"summary": body, "thread_summary": body, "tasks": []any{}, "mailing": M{"detected": false, "confidence": 1, "kind": "not_mailing"}, "meeting_result": M{"detected": true, "confidence": .99, "meeting_title": "Итоги", "evidence": body}, "agreements": []string{body}}
+				if kind == "meeting_transcript" && obj(obj(payload, "format"), "properties")["facts"] != nil {
+					result = M{"facts": []M{{"kind": "action", "text": quote, "evidence": quote}}}
+				} else if kind == "meeting_transcript" && obj(obj(payload, "format"), "properties")["decisions"] != nil {
+					result = M{"summary": "Резюме встречи", "decisions": []string{}, "agreements": []string{quote}}
+				}
 				if obj(obj(payload, "format"), "properties")["items"] != nil {
 					delegationCalls.Add(1)
 					var input M
