@@ -637,6 +637,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       `<h2>${e(x.title)}</h2>${topActions}<p class="muted">${e(resultTime(x))} · ${e(x.source_label)}</p><div class="tags">${badge(label(x.analysis_state), x.analysis_state === "FAILED" ? "error" : "green")}</div>${resultDelivery(x)}<h3>${tr("Участники")}</h3>${x.participants.length ? people(x.participants) : `<p class="muted">${tr("Участники не указаны.")}</p>`}<h3>${tr("Резюме")}</h3>${x.summary ? markdown(x.summary) : `<p class="muted">${x.analysis_state === "COMPLETED" ? tr("Резюме отсутствует.") : x.analysis_state === "FAILED" ? tr("Анализ завершился ошибкой.") : tr("Анализ ещё не завершён.")}</p>`}<h3>${tr("Решения")}</h3>${x.decisions.length ? markdown(x.decisions.map((v) => `- ${v}`).join("\n")) : `<p class="muted">${tr("Решения не выделены.")}</p>`}<h3>${tr("Договорённости")}</h3>${x.agreements.length ? markdown(x.agreements.map((v) => `- ${v}`).join("\n")) : `<p class="muted">${tr("Договорённости не выделены.")}</p>`}${originalAction}${x.participant_summaries.length ? `<h3>${tr("Дополнения участников")}</h3>` : ""}${x.participant_summaries.map((p) => `<article class="source"><strong>${e(p.author || tr("Автор не указан"))}</strong><p class="muted">${e(p.source_label)} · ${e(date(p.occurred_at))}</p>${markdown(p.summary)}${p.decisions.length ? `<h4>${tr("Решения")}</h4>${markdown(p.decisions.map((v) => `- ${v}`).join("\n"))}` : ""}${p.agreements.length ? `<h4>${tr("Договорённости")}</h4>${markdown(p.agreements.map((v) => `- ${v}`).join("\n"))}` : ""}${openButton("event", p.source_event_id, tr("Открыть оригинал дополнения"))}</article>`).join("")}`
     );
   }
+  function resultEditorHTML(x) {
+    return head(tr("Редактировать результаты")) +
+      `<form id="result-edit-form" class="result-editor" data-result-id="${e(x.id)}"><h2>${e(x.title)}</h2><label for="result-edit-summary">${tr("Резюме")}<textarea id="result-edit-summary" maxlength="30000">${e(x.summary || "")}</textarea></label><div class="result-editor-secondary"><label for="result-edit-decisions">${tr("Решения · по одному в строке")}<textarea id="result-edit-decisions">${e((x.decisions || []).join("\n"))}</textarea></label><label for="result-edit-agreements">${tr("Договорённости · по одной в строке")}<textarea id="result-edit-agreements">${e((x.agreements || []).join("\n"))}</textarea></label></div><p id="result-edit-error" class="inline-error" role="alert" hidden></p><div class="actions result-editor-actions"><button type="submit" class="primary">${tr("Сохранить")}</button><button type="button" data-action="cancel-result-edit">${tr("Отмена")}</button></div></form>`;
+  }
   function threadHTML(x) {
     return (
       head(tr("Переписка")) +
@@ -722,6 +726,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function setDetail(html, refs = [], preserve = false) {
     const scroll = $("detail").scrollTop;
+    $("detail").classList.remove("result-editing");
     $("detail").innerHTML = html;
     enhance($("detail"), refs);
     $("detail").scrollTop = preserve ? scroll : 0;
@@ -795,6 +800,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         JSON.stringify(data) !== JSON.stringify(state.detail);
       state.detail = data;
       state.detailKey = key;
+      if (selected.kind === "result" && $("result-edit-form")?.dataset.resultId === selected.id) return;
       if (changed)
         setDetail(
           (selected.kind === "delegation"
@@ -969,7 +975,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   let reminderTaskId = null,
     editTaskId = null,
     meetingLinkResultId = null,
-    editResultId = null,
     meetingSearchTimer = null,
     dialogFocus = null;
   function openDialog(id) {
@@ -984,26 +989,31 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     dialog.close();
     dialogFocus?.focus({ preventScroll: true });
   }
-  const resultEditDialog = document.createElement("dialog");
-  resultEditDialog.id = "result-edit-dialog";
-  resultEditDialog.innerHTML = `<form id="result-edit-form"><div class="dialog-heading"><h2>${tr("Редактировать результаты")}</h2><button type="button" data-close aria-label="${tr("Закрыть")}">×</button></div><label>${tr("Резюме")}<textarea id="result-edit-summary" rows="10" maxlength="30000"></textarea></label><label>${tr("Решения · по одному в строке")}<textarea id="result-edit-decisions" rows="5"></textarea></label><label>${tr("Договорённости · по одной в строке")}<textarea id="result-edit-agreements" rows="5"></textarea></label><p id="result-edit-error" class="inline-error" role="alert" hidden></p><div class="actions"><button type="submit" class="primary">${tr("Сохранить")}</button><button type="button" data-close>${tr("Отмена")}</button></div></form>`;
-  document.body.append(resultEditDialog);
-  $("result-edit-form").addEventListener("submit", async (ev) => {
+  $("detail").addEventListener("submit", async (ev) => {
+    if (ev.target.id !== "result-edit-form") return;
     ev.preventDefault();
-    const button = ev.submitter || $("result-edit-form").querySelector("[type=submit]");
-    if (button.disabled || !editResultId) return;
+    const form = ev.target;
+    const id = form.dataset.resultId;
+    const button = ev.submitter || form.querySelector("[type=submit]");
+    if (button.disabled || state.selected?.kind !== "result" || state.selected.id !== id) return;
     button.disabled = true;
+    form.querySelector('[data-action="cancel-result-edit"]').disabled = true;
     errorBox("result-edit-error", "");
     try {
       const lines = (id) => $(id).value.split("\n").map((line) => line.trim()).filter(Boolean);
-      await api(`/meeting-results/${editResultId}`, {method: "PATCH", body: JSON.stringify({summary: $("result-edit-summary").value.trim(), decisions: lines("result-edit-decisions"), agreements: lines("result-edit-agreements")})});
-      button.disabled = false;
-      closeDialog(resultEditDialog);
+      const updated = await api(`/meeting-results/${id}`, {method: "PATCH", body: JSON.stringify({summary: $("result-edit-summary").value.trim(), decisions: lines("result-edit-decisions"), agreements: lines("result-edit-agreements")})});
+      if (state.selected?.kind === "result" && state.selected.id === id) {
+        state.detail = updated;
+        setDetail(resultHTML(updated));
+      }
       toast(tr("Изменения сохранены"));
       await loadList({quiet: true});
-      if (state.selected?.kind === "result" && state.selected.id === editResultId) await loadDetail({quiet: true});
-    } catch (err) { errorBox("result-edit-error", failText(err)); }
-    finally { button.disabled = false; }
+      if (state.selected?.kind === "result" && state.selected.id === id) await loadDetail({quiet: true});
+    } catch (err) { if (form.isConnected) errorBox("result-edit-error", failText(err)); }
+    finally {
+      button.disabled = false;
+      form.querySelector('[data-action="cancel-result-edit"]').disabled = false;
+    }
   });
   const meetingLinkDialog = document.createElement("dialog");
   meetingLinkDialog.id = "meeting-link-dialog";
@@ -1086,12 +1096,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     const selected = state.selected;
     if (b.dataset.action === "edit-result" && selected?.kind === "result") {
-      editResultId = selected.id;
-      $("result-edit-summary").value = state.detail?.summary || "";
-      $("result-edit-decisions").value = (state.detail?.decisions || []).join("\n");
-      $("result-edit-agreements").value = (state.detail?.agreements || []).join("\n");
-      errorBox("result-edit-error", "");
-      openDialog("result-edit-dialog");
+      setDetail(resultEditorHTML(state.detail));
+      $("detail").classList.add("result-editing");
+      $("result-edit-summary").focus();
+      return;
+    }
+    if (b.dataset.action === "cancel-result-edit" && selected?.kind === "result") {
+      if (!$("result-edit-form")?.querySelector('[type="submit"]:disabled'))
+        setDetail(resultHTML(state.detail));
       return;
     }
     if (b.dataset.action === "send-result" && selected?.kind === "result") {
