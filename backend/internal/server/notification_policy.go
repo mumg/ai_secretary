@@ -113,7 +113,12 @@ func (q *request) notificationRelevant(n M) bool {
 		}
 	}
 	if kind == "MEETING_CONTEXT_READY" {
-		return len(q.rows("SELECT id FROM meetings WHERE id=$1 AND status<>'CANCELLED' AND ends_at>now()", id)) > 0
+		rows := q.rows("SELECT organizer,attendees FROM meetings WHERE id=$1 AND status<>'CANCELLED' AND ends_at>now()", id)
+		if len(rows) == 0 {
+			return false
+		}
+		_, visible := meetingForDisplay(rows[0], q.ownMeetingAddresses())
+		return visible
 	}
 	if kind == "CHAT_RESPONSE_READY" {
 		return len(q.rows("SELECT id FROM chat_requests WHERE id=$1 AND status='COMPLETED'", id)) > 0
