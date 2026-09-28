@@ -149,12 +149,16 @@ test("future meeting GET never requests generation; explicit button queues it", 
   assert.equal(d.querySelector(".list-pane").hidden, false);
 });
 test("calendar meeting opens its linked result", async (t) => {
-  const { d } = setup(t);
+  const api = createAPI();
+  const legacyAddress = "/O=EXAMPLE/OU=EXCHANGE ADMINISTRATIVE GROUP (FYDIBOHF23SPDLT)/CN=RECIPIENTS/CN=SAMPLE12345";
+  api.data.meetings[0].attendees.push({name: "Тестовый участник", address: legacyAddress});
+  const { d } = setup(t, api);
   await settle();
   click(d, '[data-tab="meetings"]');
   await settle();
   click(d, '[data-open-id="meeting1"]');
   await settle();
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /SAMPLE12345|Тестовый участник/);
   assert.ok(d.querySelector('#detail [data-open-kind="result"][data-open-id="result1"]'));
 });
 test("meeting result can be edited and queued for sending", async (t) => {

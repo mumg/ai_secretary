@@ -47,6 +47,11 @@ func hash(value any) string {
 }
 func (q *request) meetingContext(id string, refresh bool) M {
 	m := q.one("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE m.id=$1 FOR UPDATE OF m", id)
+	visible := false
+	m, visible = meetingForDisplay(m, q.ownMeetingAddresses())
+	if !visible {
+		fail(404, "Meeting not found")
+	}
 	linked := q.rows("SELECT id FROM meeting_results WHERE calendar_meeting_id=$1 AND parent_result_id IS NULL ORDER BY CASE origin_type WHEN 'mts_transcript' THEN 0 ELSE 1 END, starts_at DESC LIMIT 1", id)
 	var resultID any
 	needsSummarySend := false
@@ -151,6 +156,9 @@ func (q *request) resultRead(m M, detail bool) M {
 	unique := []any{}
 	seen := map[string]bool{}
 	for _, p := range participants {
+		if technicalMeetingPerson(p) {
+			continue
+		}
 		v, ok := p.(map[string]any)
 		if !ok {
 			continue
@@ -223,10 +231,32 @@ func (s *Server) archiveRoutes() {
 		if history {
 			condition, order = "m.starts_at<=now() AND ", "m.starts_at DESC,m.id DESC"
 		}
-		rows := q.rows("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE "+condition+"m.status<>'CANCELLED' AND ($1='' OR "+searchClause("m", "$1")+") ORDER BY "+order+" OFFSET $2 LIMIT $3", query, offset, limit+1)
+		sql := "SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE " + condition + "m.status<>'CANCELLED' AND ($1='' OR " + searchClause("m", "$1") + ") ORDER BY " + order + " OFFSET $2 LIMIT $3"
 		out := []M{}
-		for _, m := range rows {
-			out = append(out, project("MeetingRead", m))
+		own, visibleOffset := q.ownMeetingAddresses(), 0
+		for rawOffset := 0; len(out) <= limit; {
+			rows := q.rows(sql, query, rawOffset, 200)
+			if len(rows) == 0 {
+				break
+			}
+			rawOffset += len(rows)
+			for _, meeting := range rows {
+				m, visible := meetingForDisplay(meeting, own)
+				if !visible {
+					continue
+				}
+				if visibleOffset < offset {
+					visibleOffset++
+					continue
+				}
+				out = append(out, project("MeetingRead", m))
+				if len(out) > limit {
+					break
+				}
+			}
+			if len(rows) < 200 {
+				break
+			}
 		}
 		return page(out, offset, limit)
 	})

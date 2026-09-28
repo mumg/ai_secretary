@@ -233,8 +233,11 @@ func (s *Server) taskRoutes() {
 		plan["items"] = items
 		end := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
 		meetings := []M{}
+		own := q.ownMeetingAddresses()
 		for _, m := range q.rows("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE m.starts_at<$1 AND m.ends_at>$2 AND m.status<>'CANCELLED' ORDER BY m.starts_at,m.id", end, now) {
-			meetings = append(meetings, project("MeetingRead", m))
+			if visible, show := meetingForDisplay(m, own); show {
+				meetings = append(meetings, project("MeetingRead", visible))
+			}
 		}
 		plan["meetings"] = meetings
 		return project("DailyPlanRead", plan)

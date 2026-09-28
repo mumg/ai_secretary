@@ -203,6 +203,7 @@ func (q *request) exchangeCalendar(source M) int {
 	start, end := now.AddDate(0, 0, -30), now.AddDate(0, 0, 365)
 	count := 0
 	seen := map[string]bool{}
+	own := q.ownMeetingAddresses()
 	mailbox := func(node *xmlNode) M {
 		return M{"name": node.first("Name").Text, "address": node.first("EmailAddress").Text}
 	}
@@ -248,15 +249,14 @@ func (q *request) exchangeCalendar(source M) int {
 					attendees = append(attendees, mailbox(attendee))
 				}
 			}
-			self := strings.EqualFold(str(organizer, "address"), str(obj(source, "settings"), "primary_smtp_address"))
-			others := false
-			for _, a := range attendees {
-				if !strings.EqualFold(str(a, "address"), str(organizer, "address")) {
-					others = true
-				}
-			}
-			if self && !others {
+			people, visible := meetingForDisplay(M{"organizer": organizer, "attendees": attendees}, own)
+			if !visible {
 				continue
+			}
+			organizer = meetingPerson(people["organizer"])
+			attendees = []M{}
+			for _, attendee := range meetingAttendees(people["attendees"]) {
+				attendees = append(attendees, meetingPerson(attendee))
 			}
 			status, method := "CONFIRMED", "REQUEST"
 			if item.first("IsCancelled").Text == "true" {
@@ -267,12 +267,15 @@ func (q *request) exchangeCalendar(source M) int {
 				title = "Встреча"
 			}
 			body := item.first("Body").Text
-			calendar := M{"uid": uid, "series_uid": series, "title": bounded(title, 500), "starts_at": starts.Format(time.RFC3339), "ends_at": ends.Format(time.RFC3339), "all_day": item.first("IsAllDayEvent").Text == "true", "location": item.first("Location").Text, "organizer": organizer, "attendees": attendees, "status": status, "method": method, "calendar_view": true, "recurring": recurring}
+			calendar := M{"uid": uid, "series_uid": series, "title": bounded(title, 500), "starts_at": starts.Format(time.RFC3339), "ends_at": ends.Format(time.RFC3339), "all_day": item.first("IsAllDayEvent").Text == "true", "location": item.first("Location").Text, "organizer": people["organizer"], "attendees": attendees, "status": status, "method": method, "calendar_view": true, "recurring": recurring}
 			occurred := now
 			if modified := timestamp(item.first("LastModifiedTime").Text); modified != nil {
 				occurred = *modified
 			}
-			participants := append([]M{organizer}, attendees...)
+			participants := append([]M{}, attendees...)
+			if people["organizer"] != nil {
+				participants = append([]M{organizer}, participants...)
+			}
 			event := M{"source_id": sourceID, "source_type": "exchange", "external_id": external, "event_type": "meeting_invitation", "direction": "INTERNAL", "thread_external_id": "calendar-series:" + fmt.Sprintf("%x", sha256.Sum256([]byte(series))), "subject": bounded(title, 500), "author": organizer["address"], "participants": participants, "occurred_at": occurred, "body": body, "raw_headers": M{"Calendar-Event": calendar, "Calendar-View": true}, "content_hash": hash([]any{calendar, body})}
 			rows := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2", sourceID, external)
 			if len(rows) == 0 {

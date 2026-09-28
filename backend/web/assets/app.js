@@ -158,8 +158,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     `<div class="fact"><span>${e(title)}</span>${html || tr("Не указано")}</div>`;
   const head = (text) =>
     `<div class="detail-head"><span class="eyebrow">${e(text)}</span></div>`;
+  const technicalExchangeAddress = (value) => /^(?:(?:X500|EX):)?\/O=.*\/OU=.*\/CN=/i.test(String(value || "").trim());
   function people(values) {
-    return `<div class="participants">${(values || []).map((p) => (typeof p === "string" ? `<span class="person">${e(p)}</span>` : `<span class="person">${e(p.name || p.display_name || p.address || p.email || tr("Участник"))}${p.address || p.email ? `<small>${e(p.address || p.email)}</small>` : ""}</span>`)).join("")}</div>`;
+    return `<div class="participants">${(values || []).filter((p) => typeof p === "string" ? !technicalExchangeAddress(p) : ![p.name, p.address, p.email].some(technicalExchangeAddress)).map((p) => (typeof p === "string" ? `<span class="person">${e(p)}</span>` : `<span class="person">${e(p.name || p.display_name || p.address || p.email || tr("Участник"))}${p.address || p.email ? `<small>${e(p.address || p.email)}</small>` : ""}</span>`)).join("")}</div>`;
   }
   function toast(message, error = false) {
     $("toast").textContent = message;

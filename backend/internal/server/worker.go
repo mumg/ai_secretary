@@ -516,6 +516,12 @@ func (q *request) upsertMeeting(event M) {
 	if str(calendar, "uid") == "" {
 		return
 	}
+	visible := false
+	calendar, visible = meetingForDisplay(calendar, q.ownMeetingAddresses())
+	if !visible {
+		q.exec("UPDATE meetings SET status='CANCELLED',updated_at=now() WHERE source_id=$1 AND external_uid=$2", event["source_id"], calendar["uid"])
+		return
+	}
 	dateField(calendar, "starts_at", true)
 	dateField(calendar, "ends_at", true)
 	values := pick(calendar, "title", "starts_at", "ends_at", "all_day", "location", "organizer", "attendees", "status", "method")
@@ -577,12 +583,16 @@ func (s *Server) processChat(ctx context.Context) bool {
 func (s *Server) processContext(ctx context.Context) bool {
 	var meetingID any
 	worked, e := s.job(ctx, func(q *request) bool {
-		rows := q.rows("SELECT c.*,m.title FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
+		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
 		if len(rows) == 0 {
 			return false
 		}
 		m := rows[0]
 		meetingID = m["meeting_id"]
+		if _, visible := meetingForDisplay(m, q.ownMeetingAddresses()); !visible {
+			q.exec("UPDATE meeting_contexts SET status='NOT_REQUESTED',requested_at=NULL,next_refresh_at=NULL,notify_after=NULL,updated_at=now() WHERE meeting_id=$1", meetingID)
+			return true
+		}
 		q.exec("UPDATE meeting_contexts SET status='PROCESSING',started_at=now(),generation=$2 WHERE meeting_id=$1", m["meeting_id"], newID())
 		answer := q.archiveAnswer(M{"query": m["title"], "history": []any{}, "tag_ids": []any{}, "literal_topic": true, "before": q.now()}, nil)
 		q.exec(`UPDATE meeting_contexts SET status=CASE WHEN json_array_length($3::json)>0 THEN 'READY' ELSE 'EMPTY' END,summary=$2,"references"=$3,input_fingerprint=$4,generated_at=now(),notify_after=CASE WHEN requested_at IS NOT NULL THEN now() ELSE NULL END,next_refresh_at=now()+interval '15 minutes',error=NULL,updated_at=now() WHERE meeting_id=$1`, m["meeting_id"], answer["answer"], must(json.Marshal(answer["references"])), hash(answer))
@@ -690,7 +700,11 @@ func (s *Server) maintenance(ctx context.Context) bool {
 				q.rebuildPlan()
 			}
 		}
-		for _, m := range q.rows("SELECT id FROM meetings WHERE starts_at<$1 AND ends_at>$2 AND status<>'CANCELLED'", time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()), now) {
+		ownMeetings := q.ownMeetingAddresses()
+		for _, m := range q.rows("SELECT id,organizer,attendees FROM meetings WHERE starts_at<$1 AND ends_at>$2 AND status<>'CANCELLED'", time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()), now) {
+			if _, visible := meetingForDisplay(m, ownMeetings); !visible {
+				continue
+			}
 			q.meetingContext(str(m, "id"), false)
 			q.exec("UPDATE meeting_contexts SET status='PENDING',updated_at=now() WHERE meeting_id=$1 AND status='NOT_REQUESTED'", m["id"])
 		}
@@ -713,9 +727,10 @@ func (s *Server) maintenance(ctx context.Context) bool {
 				}
 			}
 		}
-		for _, context := range q.rows("SELECT c.meeting_id,m.status,m.ends_at FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE c.notify_after<=now() AND c.status IN ('READY','EMPTY') FOR UPDATE OF c SKIP LOCKED") {
+		for _, context := range q.rows("SELECT c.meeting_id,m.status,m.ends_at,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE c.notify_after<=now() AND c.status IN ('READY','EMPTY') FOR UPDATE OF c SKIP LOCKED") {
 			var next any = time.Now().Add(5 * time.Minute)
-			if context["status"] == "CANCELLED" || !timestamp(context["ends_at"]).After(time.Now()) || q.notify("MEETING_CONTEXT_READY", str(context, "meeting_id")) > 0 {
+			_, visible := meetingForDisplay(context, ownMeetings)
+			if !visible || context["status"] == "CANCELLED" || !timestamp(context["ends_at"]).After(time.Now()) || q.notify("MEETING_CONTEXT_READY", str(context, "meeting_id")) > 0 {
 				next = nil
 			}
 			q.exec("UPDATE meeting_contexts SET notify_after=$2 WHERE meeting_id=$1", context["meeting_id"], next)
