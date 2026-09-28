@@ -13,7 +13,7 @@ var uuidValue = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 
 func validUUID(value string) bool { return uuidValue.MatchString(value) }
 
-const visibleEvent = `e.event_type NOT IN ('meeting_invitation','meeting_transcript') AND e.analysis_state NOT IN ('SKIPPED','IGNORED') AND NOT e.is_mailing`
+const visibleEvent = `e.event_type NOT IN ('meeting_invitation','meeting_transcript') AND (e.analysis_state NOT IN ('SKIPPED','IGNORED') OR e.analysis_result::jsonb->>'generated_meeting_summary'='true') AND NOT e.is_mailing`
 
 func page(items []M, offset, limit int) M {
 	more := len(items) > limit
@@ -49,8 +49,12 @@ func (q *request) meetingContext(id string, refresh bool) M {
 	m := q.one("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE m.id=$1 FOR UPDATE OF m", id)
 	linked := q.rows("SELECT id FROM meeting_results WHERE calendar_meeting_id=$1 AND parent_result_id IS NULL ORDER BY CASE origin_type WHEN 'mts_transcript' THEN 0 ELSE 1 END, starts_at DESC LIMIT 1", id)
 	var resultID any
+	needsSummarySend := false
 	if len(linked) > 0 {
 		resultID = linked[0]["id"]
+		result := q.get("meeting_results", resultID)
+		q.resultMailState(result)
+		needsSummarySend = boolean(result, "needs_summary_send")
 	}
 	fingerprint := hash([]any{m["title"], m["starts_at"], m["ends_at"], m["status"], m["organizer"], m["attendees"], m["source_event_id"], m["mts_link_keys"]})
 	q.exec(`INSERT INTO meeting_contexts (meeting_id,status,"references",meeting_fingerprint) VALUES ($1,'NOT_REQUESTED','[]',$2) ON CONFLICT(meeting_id) DO NOTHING`, id, fingerprint)
@@ -67,7 +71,7 @@ func (q *request) meetingContext(id string, refresh bool) M {
 	} else if ended {
 		status = "ENDED"
 	}
-	return M{"meeting": project("MeetingRead", m), "meeting_result_id": resultID, "status": status, "summary": row["summary"], "references": row["references"], "generated_at": row["generated_at"], "error": row["error"], "stale": row["summary"] != nil && row["input_fingerprint"] == nil}
+	return M{"meeting": project("MeetingRead", m), "meeting_result_id": resultID, "needs_summary_send": needsSummarySend, "status": status, "summary": row["summary"], "references": row["references"], "generated_at": row["generated_at"], "error": row["error"], "stale": row["summary"] != nil && row["input_fingerprint"] == nil}
 }
 func (q *request) resultRead(m M, detail bool) M {
 	if m["calendar_meeting_id"] != nil {
@@ -122,6 +126,7 @@ func (q *request) resultRead(m M, detail bool) M {
 		summary = strings.Join(values[:min(3, len(values))], " • ")
 	}
 	m["brief_summary"] = bounded(clean(summary), 360)
+	q.resultMailState(m)
 	if !detail {
 		return project("MeetingResultRead", m)
 	}
@@ -238,6 +243,41 @@ func (s *Server) archiveRoutes() {
 		return page(out, offset, limit)
 	})
 	s.route("GET /api/v1/meeting-results/{id}", false, func(q *request) any { return q.resultRead(q.one(resultSQL+" AND r.id=$1", q.id("id")), true) })
+	s.route("PATCH /api/v1/meeting-results/{id}", true, func(q *request) any {
+		id := q.id("id")
+		result := q.one("SELECT * FROM meeting_results WHERE id=$1 FOR UPDATE", id)
+		body := q.body()
+		if len(body) != 3 {
+			fail(422, "Expected summary, decisions and agreements")
+		}
+		summary, ok := body["summary"].(string)
+		if !ok || len([]rune(summary)) > 30000 || strings.ContainsRune(summary, 0) {
+			fail(422, "Invalid summary")
+		}
+		for _, field := range []string{"decisions", "agreements"} {
+			items, ok := body[field].([]any)
+			if !ok || len(items) > 100 {
+				fail(422, "Invalid "+field)
+			}
+			for _, item := range items {
+				value, ok := item.(string)
+				if !ok || len([]rune(value)) > 2000 || strings.ContainsRune(value, 0) {
+					fail(422, "Invalid "+field)
+				}
+			}
+		}
+		if summary != str(result, "summary") || hash(body["decisions"]) != hash(result["decisions"]) || hash(body["agreements"]) != hash(result["agreements"]) {
+			q.exec("UPDATE meeting_result_mailings SET status='CANCELLED' WHERE result_id=$1 AND status='PENDING'", id)
+			q.update("meeting_results", id, M{"summary": summary, "decisions": body["decisions"], "agreements": body["agreements"], "edited_at": time.Now().UTC(), "edit_revision": int(num(result, "edit_revision")) + 1})
+		}
+		return q.resultRead(q.one(resultSQL+" AND r.id=$1", id), true)
+	})
+	s.route("POST /api/v1/meeting-results/{id}/send", true, func(q *request) any {
+		id := q.id("id")
+		result := q.one("SELECT * FROM meeting_results WHERE id=$1 FOR UPDATE", id)
+		mailing := q.queueMeetingMail(result, false)
+		return M{"status": mailing["status"], "requested_at": mailing["requested_at"]}
+	})
 	s.route("PUT /api/v1/meeting-results/{id}/calendar-meeting", true, func(q *request) any {
 		id := q.id("id")
 		result := q.get("meeting_results", id)
@@ -267,6 +307,11 @@ func (s *Server) archiveRoutes() {
 			event := q.get("communication_events", result["source_event_id"])
 			update["starts_at"] = event["occurred_at"]
 			update["ends_at"] = event["occurred_at"]
+		}
+		if result["calendar_meeting_id"] != meetingID {
+			q.exec("UPDATE meeting_result_mailings SET status='CANCELLED' WHERE result_id=$1 AND status='PENDING'", id)
+			update["edited_at"] = time.Now().UTC()
+			update["edit_revision"] = int(num(result, "edit_revision")) + 1
 		}
 		q.update("meeting_results", id, update)
 		q.consolidateResults()

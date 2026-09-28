@@ -158,6 +158,8 @@ function populateSettings(data) {
   setValue("initialDays", s.communication_sources.initial_sync_days);
   setValue("nonWorkingDates", (s.calendar.non_working_dates || []).join(", "));
   setValue("workingDates", (s.calendar.working_dates || []).join(", "));
+  $("meetingAutoSend").checked = s.meeting_results?.auto_send ?? false;
+  setValue("meetingSignature", s.meeting_results?.signature || "");
   setValue("llmUrl", s.llm.base_url);
   setValue("llmProvider", savedModelProvider(s.llm));
   modelSelectionEdited = false;
@@ -217,6 +219,7 @@ async function saveSettings(event) {
     s.calendar.daily_plan_time = $("planTime").value;
     s.calendar.non_working_dates = csv($("nonWorkingDates").value);
     s.calendar.working_dates = csv($("workingDates").value);
+    s.meeting_results = { auto_send: $("meetingAutoSend").checked, signature: $("meetingSignature").value };
     s.communication_sources.initial_sync_days = Number($("initialDays").value);
     // Local installation switches the connection only after its model test succeeds.
     const provider = $("llmProvider").value;

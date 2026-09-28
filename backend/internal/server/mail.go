@@ -85,7 +85,7 @@ func parseMail(raw []byte, uid string) (parsedMail, error) {
 		occurred = time.Now().UTC()
 	}
 	headers := M{}
-	for _, key := range []string{"Auto-Submitted", "Message-ID", "In-Reply-To", "Importance", "References", "Thread-Index", "Priority", "X-Priority", "X-MSMail-Priority", "Precedence", "X-Autoreply", "X-Autorespond", "List-Id", "List-Unsubscribe"} {
+	for _, key := range []string{"Auto-Submitted", "Message-ID", "In-Reply-To", "Importance", "References", "Thread-Index", "Priority", "X-Priority", "X-MSMail-Priority", "Precedence", "X-Autoreply", "X-Autorespond", "List-Id", "List-Unsubscribe", "X-AI-Secretary-Mail-ID"} {
 		headers[key] = reader.Header.Get(key)
 	}
 	external := str(headers, "Message-ID")
@@ -314,6 +314,22 @@ func (q *request) persistMail(source M, direction string, parsed parsedMail) boo
 	event["source_type"] = source["source_type"]
 	event["direction"] = direction
 	event["content_hash"] = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{str(event, "author"), pythonTimestamp(event["occurred_at"]), str(event, "subject"), str(event, "body")}, "\x00"))))
+	if direction == "OUTGOING" {
+		mailID := str(obj(event, "raw_headers"), "X-AI-Secretary-Mail-ID")
+		candidates := q.rows("SELECT id,result_id,body FROM meeting_result_mailings WHERE source_id=$1 AND (id::text=$2 OR subject=$3) AND requested_at>now()-interval '90 days' ORDER BY requested_at DESC LIMIT 30", source["id"], mailID, event["subject"])
+		for _, candidate := range candidates {
+			matched := mailID != "" && mailID == str(candidate, "id")
+			if !matched {
+				matched = strings.TrimSpace(strings.ReplaceAll(str(candidate, "body"), "\r\n", "\n")) == strings.TrimSpace(strings.ReplaceAll(str(event, "body"), "\r\n", "\n"))
+			}
+			if matched {
+				event["analysis_state"] = "SKIPPED"
+				event["analysis_result"] = M{"generated_meeting_summary": true, "meeting_result_id": candidate["result_id"]}
+				q.exec("UPDATE meeting_result_mailings SET status='SENT',sent_at=coalesce(sent_at,now()),error=NULL WHERE id=$1 AND status IN ('SENDING','UNKNOWN')", candidate["id"])
+				break
+			}
+		}
+	}
 	rows := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2", source["id"], event["external_id"])
 	if len(rows) > 0 {
 		old := rows[0]
@@ -323,8 +339,20 @@ func (q *request) persistMail(source M, direction string, parsed parsedMail) boo
 				changed = true
 			}
 		}
+		generated := event["analysis_state"] == "SKIPPED"
+		if generated && old["analysis_state"] != "SKIPPED" {
+			changed = true
+		}
 		if changed {
-			q.update("communication_events", old["id"], M{"event_type": event["event_type"], "raw_headers": event["raw_headers"], "analysis_state": "PENDING", "analysis_error": nil})
+			state := any("PENDING")
+			if generated {
+				state = "SKIPPED"
+			}
+			update := M{"event_type": event["event_type"], "raw_headers": event["raw_headers"], "analysis_state": state, "analysis_error": nil}
+			if generated {
+				update["analysis_result"] = event["analysis_result"]
+			}
+			q.update("communication_events", old["id"], update)
 		}
 		return changed
 	}

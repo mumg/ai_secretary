@@ -1135,6 +1135,23 @@
       "type": "CHAR(32)",
       "primary": false
     },
+    "edited_at": {
+      "nullable": true,
+      "type": "DATETIME",
+      "primary": false
+    },
+    "edit_revision": {
+      "nullable": false,
+      "type": "INTEGER",
+      "primary": false,
+      "default": 0
+    },
+    "auto_send_eligible": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "default": false
+    },
     "calendar_link_manual": {
       "nullable": false,
       "type": "BOOLEAN",

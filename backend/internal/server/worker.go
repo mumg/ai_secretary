@@ -92,6 +92,7 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("sources", 10*time.Second, s.syncSources)
 	loop("maintenance", 30*time.Second, s.maintenance)
 	loop("notifications", 10*time.Second, s.dispatchNotifications)
+	loop("meeting-mail", 5*time.Second, s.dispatchMeetingMail)
 	wg.Wait()
 }
 func (s *Server) processEvent(ctx context.Context) bool {
@@ -376,11 +377,14 @@ func (q *request) analyzeEvent(event M) {
 	}
 	event = q.update("communication_events", event["id"], update)
 	if event["event_type"] == "meeting_transcript" {
-		q.exec("UPDATE meeting_results SET summary=$2,decisions=$3,agreements=$4,analyzed_at=now(),updated_at=now() WHERE source_event_id=$1", event["id"], analysis["summary"], must(json.Marshal(update["semantic_decisions"])), must(json.Marshal(update["semantic_agreements"])))
+		q.exec("UPDATE meeting_results SET summary=$2,decisions=$3,agreements=$4,analyzed_at=now(),updated_at=now() WHERE source_event_id=$1 AND edited_at IS NULL", event["id"], analysis["summary"], must(json.Marshal(update["semantic_decisions"])), must(json.Marshal(update["semantic_agreements"])))
 		for _, result := range q.rows("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"]) {
 			q.linkTranscript(result, event, q.calendarCandidates())
 		}
 		q.consolidateResults()
+		for _, result := range q.rows("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"]) {
+			q.queueMeetingMail(result, true)
+		}
 	} else {
 		if !isMailing {
 			q.recordEmailResult(event, analysis)

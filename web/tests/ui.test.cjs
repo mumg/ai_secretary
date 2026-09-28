@@ -157,6 +157,27 @@ test("calendar meeting opens its linked result", async (t) => {
   await settle();
   assert.ok(d.querySelector('#detail [data-open-kind="result"][data-open-id="result1"]'));
 });
+test("meeting result can be edited and queued for sending", async (t) => {
+  const api = createAPI();
+  Object.assign(api.data.results[0], { is_organizer: true, needs_summary_send: true, send_status: "NOT_SENT", last_edited_at: null, sent_at: null });
+  const { d, w } = setup(t, api);
+  await settle();
+  click(d, '[data-tab="results"]');
+  await settle();
+  assert.ok(d.querySelector('#list .needs-summary-send[data-open-id="result1"]'));
+  click(d, '[data-open-id="result1"]');
+  await settle();
+  click(d, '[data-action="edit-result"]');
+  d.querySelector("#result-edit-summary").value = "Corrected meeting summary";
+  d.querySelector("#result-edit-form").dispatchEvent(new w.Event("submit", {cancelable: true}));
+  await settle();
+  assert.equal(api.data.results[0].summary, "Corrected meeting summary");
+  assert.match(d.querySelector("#detail").textContent, /Последнее редактирование/);
+  click(d, '[data-action="send-result"]');
+  await settle();
+  assert.equal(api.data.results[0].send_status, "PENDING");
+  assert.ok(api.calls.some((c) => c.path === "/meeting-results/result1/send" && c.method === "POST"));
+});
 test("email result can be linked to a historical calendar meeting and unlinked", async (t) => {
   const api = createAPI();
   api.data.results.push({

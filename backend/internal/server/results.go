@@ -317,4 +317,7 @@ func (q *request) refreshResultLinks(meeting M) {
 		}
 	}
 	q.consolidateResults()
+	for _, result := range q.rows("SELECT * FROM meeting_results WHERE calendar_meeting_id=$1 AND origin_type='mts_transcript'", meeting["id"]) {
+		q.queueMeetingMail(result, true)
+	}
 }
