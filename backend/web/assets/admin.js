@@ -6,6 +6,29 @@ let tagsState = [];
 let editingSourceId = null;
 let signatureImages = [];
 
+function populateTimezones(selected) {
+  const select = $("timezone");
+  if (!select.dataset.loaded) {
+    const preferred = ["UTC", "Europe/Kaliningrad", "Europe/Moscow", "Europe/Samara", "Asia/Yekaterinburg", "Asia/Omsk", "Asia/Novosibirsk", "Asia/Krasnoyarsk", "Asia/Irkutsk", "Asia/Yakutsk", "Asia/Vladivostok", "Asia/Magadan", "Asia/Kamchatka"];
+    const supported = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+    const zones = [...new Set([...preferred, ...supported])];
+    select.replaceChildren(...zones.map(zone => {
+      const option = document.createElement("option");
+      option.value = zone;
+      option.textContent = zone.replaceAll("_", " ");
+      return option;
+    }));
+    select.dataset.loaded = "true";
+  }
+  if (selected && ![...select.options].some(option => option.value === selected)) {
+    const option = document.createElement("option");
+    option.value = selected;
+    option.textContent = selected;
+    select.append(option);
+  }
+  select.value = selected || "Europe/Moscow";
+}
+
 function signatureImageNode(image) {
   const node = document.createElement("img");
   node.dataset.signatureImage = image.id;
@@ -45,40 +68,95 @@ function insertSignatureNode(node, range) {
     editor.append(node);
     return;
   }
+  const last = node.nodeType === 11 ? node.lastChild : node;
   range.deleteContents();
   range.insertNode(node);
-  range.setStartAfter(node);
+  if (last) range.setStartAfter(last);
   range.collapse(true);
   const selection = window.getSelection();
   selection.removeAllRanges();
   selection.addRange(range);
 }
 
+async function signatureClipboardImage(file) {
+  if (!file || !["image/png", "image/jpeg", "image/gif"].includes(file.type) || file.size > 256 * 1024) throw Error(tr("Вставьте PNG, JPEG или GIF до 256 КБ; не более пяти изображений"));
+  const dataURL = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(Error(tr("Не удалось прочитать изображение")));
+    reader.readAsDataURL(file);
+  });
+  return {content_type: file.type, data: String(dataURL).split(",", 2)[1]};
+}
+
+function signatureDataImage(source) {
+  const match = /^data:(image\/(?:png|jpeg|gif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(source || "");
+  if (!match) return null;
+  const data = match[2].replace(/\s/g, "");
+  if (data.length > 350000) throw Error(tr("Вставьте PNG, JPEG или GIF до 256 КБ; не более пяти изображений"));
+  return {content_type: match[1].toLowerCase(), data};
+}
+
+async function signaturePasteFragment(clipboard) {
+  const html = clipboard.getData("text/html");
+  const imageFiles = [...(clipboard.files || []), ...[...(clipboard.items || [])].filter(item => item.kind === "file").map(item => item.getAsFile())]
+    .filter((file, index, files) => file && file.type.startsWith("image/") && files.indexOf(file) === index);
+  const fragment = document.createDocumentFragment();
+  if (!html) {
+    if (imageFiles[0]) {
+      const image = await signatureClipboardImage(imageFiles[0]);
+      image.id = `image_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      signatureImages.push(image);
+      fragment.append(signatureImageNode(image));
+    } else {
+      fragment.append(document.createTextNode(clipboard.getData("text/plain") || ""));
+    }
+    return {fragment, missing: 0};
+  }
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const standardImages = template.content.querySelectorAll("img").length > 0;
+  let fileIndex = 0;
+  let missing = 0;
+  const append = async node => {
+    if (node.nodeType === 3) {
+      fragment.append(document.createTextNode(node.textContent));
+      return;
+    }
+    if (node.nodeType !== 1 || ["STYLE", "SCRIPT", "META", "HEAD", "TITLE"].includes(node.tagName)) return;
+    if (node.tagName === "BR") {
+      fragment.append(document.createTextNode("\n"));
+      return;
+    }
+    if (node.tagName === "IMG" || (!standardImages && node.tagName.toUpperCase() === "V:IMAGEDATA")) {
+      let image = signatureDataImage(node.getAttribute("src"));
+      if (!image && imageFiles[fileIndex]) image = await signatureClipboardImage(imageFiles[fileIndex++]);
+      if (image) {
+        if (signatureImages.length >= 5) throw Error(tr("Вставьте PNG, JPEG или GIF до 256 КБ; не более пяти изображений"));
+        image.id = `image_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        signatureImages.push(image);
+        fragment.append(signatureImageNode(image));
+      } else missing++;
+      return;
+    }
+    for (const child of node.childNodes) await append(child);
+    if (["DIV", "P", "TR", "LI"].includes(node.tagName) && node.nextSibling) fragment.append(document.createTextNode("\n"));
+  };
+  for (const node of template.content.childNodes) await append(node);
+  return {fragment, missing};
+}
+
 $("meetingSignature").addEventListener("paste", async event => {
-  const items = [...(event.clipboardData?.items || [])];
-  const imageItem = items.find(item => item.kind === "file" && item.type.startsWith("image/"));
+  if (!event.clipboardData) return;
   const range = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null;
   event.preventDefault();
-  if (!imageItem) {
-    const text = event.clipboardData?.getData("text/plain") || "";
-    insertSignatureNode(document.createTextNode(text), range);
-    return;
-  }
   try {
-    const file = imageItem.getAsFile();
-    if (!file || !["image/png", "image/jpeg", "image/gif"].includes(file.type) || file.size > 256 * 1024 || signatureImages.length >= 5) throw Error(tr("Вставьте PNG, JPEG или GIF до 256 КБ; не более пяти изображений"));
-    const dataURL = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(Error(tr("Не удалось прочитать изображение")));
-      reader.readAsDataURL(file);
-    });
-    const id = `image_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-    const image = {id, content_type: file.type, data: String(dataURL).split(",", 2)[1]};
-    signatureImages.push(image);
-    insertSignatureNode(signatureImageNode(image), range);
+    signatureImages = signatureImages.filter(image => signatureText().includes(`[[image:${image.id}]]`));
+    const {fragment, missing} = await signaturePasteFragment(event.clipboardData);
+    insertSignatureNode(fragment, range);
+    if (missing) toast(tr("Outlook не передал данные изображения. Скопируйте саму картинку и вставьте её отдельно."), true);
   } catch (error) {
-    alert(error.message);
+    toast(error.message, true);
   }
 });
 
@@ -227,7 +305,7 @@ function populateSettings(data) {
     for (const person of s.relationships?.[key] || []) addEmployeeRow(id, person);
   }
   setValue("identityNames", (s.identity.names || []).join(", "));
-  setValue("timezone", s.server.timezone);
+  populateTimezones(s.server.timezone);
   setValue("publicUrl", s.server.public_url);
   setValue("workStart", s.calendar.workday_start);
   setValue("workEnd", s.calendar.workday_end);
@@ -236,8 +314,8 @@ function populateSettings(data) {
   setValue("nonWorkingDates", (s.calendar.non_working_dates || []).join(", "));
   setValue("workingDates", (s.calendar.working_dates || []).join(", "));
   $("meetingAutoSend").checked = s.meeting_results?.auto_send ?? false;
-  signatureImages = structuredClone(s.meeting_results?.signature_images || []);
-  renderSignature(s.meeting_results?.signature || "");
+  signatureImages = structuredClone(s.mail_signature?.images || []);
+  renderSignature(s.mail_signature?.text || "");
   setValue("llmUrl", s.llm.base_url);
   setValue("llmProvider", savedModelProvider(s.llm));
   modelSelectionEdited = false;
@@ -299,7 +377,8 @@ async function saveSettings(event) {
     s.calendar.working_dates = csv($("workingDates").value);
     const signature = signatureText();
     if (signature.length > 4000) throw Error(tr("Подпись слишком длинная"));
-    s.meeting_results = { auto_send: $("meetingAutoSend").checked, signature, signature_images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
+    s.meeting_results = { auto_send: $("meetingAutoSend").checked };
+    s.mail_signature = { text: signature, images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
     s.communication_sources.initial_sync_days = Number($("initialDays").value);
     // Local installation switches the connection only after its model test succeeds.
     const provider = $("llmProvider").value;

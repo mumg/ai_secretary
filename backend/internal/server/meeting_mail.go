@@ -87,7 +87,7 @@ func (q *request) meetingMailContent(result, meeting M) (string, string) {
 			body.WriteString(str(summary, "author") + "\n" + str(summary, "summary") + "\n")
 		}
 	}
-	if signature := strings.TrimSpace(str(obj(q.settings(), "meeting_results"), "signature")); signature != "" {
+	if signature := strings.TrimSpace(str(obj(q.settings(), "mail_signature"), "text")); signature != "" {
 		body.WriteString("\n-- \n" + signature + "\n")
 	}
 	return subject, body.String()
@@ -136,7 +136,7 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 	}
 	subject, body := q.meetingMailContent(result, meeting)
 	images := []any{}
-	for _, value := range meetingAttendees(obj(q.settings(), "meeting_results")["signature_images"]) {
+	for _, value := range meetingAttendees(obj(q.settings(), "mail_signature")["images"]) {
 		image := meetingPerson(value)
 		if strings.Contains(body, "[[image:"+str(image, "id")+"]]") {
 			images = append(images, image)

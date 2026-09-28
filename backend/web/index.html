@@ -9,7 +9,7 @@
   <meta name="description" content="Настройки AI Секретаря">
   <title>AI Секретарь — Настройки</title>
   <link rel="icon" type="image/svg+xml" href="/admin/assets/secretary-robot.svg">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=0.7.74">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=0.7.75">
   <link rel="stylesheet" href="/admin/assets/version.css?v=1">
   <script src="/admin/assets/version.js?v=1" defer></script>
 </head>
@@ -153,7 +153,7 @@
             <button type="button" data-add-employee="relationshipReports">Добавить сотрудника</button>
           </section>
 <label>Имя и фамилия пользователя <small>варианты через запятую; почтовые адреса определяются из подключённых источников</small><input id="identityNames" autocomplete="off"></label>
-          <label>Часовой пояс<input id="timezone" value="Europe/Moscow"></label>
+          <label>Часовой пояс<select id="timezone"><option value="Europe/Moscow">Europe/Moscow</option></select></label>
 
         </fieldset>
         <fieldset><legend>Рабочий календарь</legend>
@@ -165,8 +165,10 @@
         </fieldset>
         <fieldset><legend>Итоги встреч</legend>
           <label class="toggle"><input id="meetingAutoSend" type="checkbox">Автоматически отправлять резюме организованных мной встреч</label>
-          <div class="signature-field"><label id="meetingSignatureLabel" for="meetingSignature">Подпись исходящих писем</label><div id="meetingSignature" class="signature-editor" contenteditable="true" role="textbox" aria-labelledby="meetingSignatureLabel" aria-multiline="true" spellcheck="false"></div><small>Вставьте изображение из буфера обмена прямо в подпись (PNG, JPEG или GIF, до 256 КБ).</small></div>
           <p class="hint">Автоматическая отправка действует для новых результатов встреч. Резюме можно отправить вручную из карточки встречи.</p>
+        </fieldset>
+        <fieldset><legend>Подпись исходящих писем</legend>
+          <div class="signature-field"><div id="meetingSignature" class="signature-editor" contenteditable="true" role="textbox" aria-label="Подпись исходящих писем" aria-multiline="true" spellcheck="false"></div><small>Вставьте изображение из буфера обмена прямо в подпись (PNG, JPEG или GIF, до 256 КБ).</small></div>
         </fieldset>
       </form>
       <div class="bottom-actions"><button class="primary save-settings">Сохранить настройки</button></div>
@@ -330,7 +332,7 @@
     </form>
   </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/admin/assets/admin.js?v=0.7.74" defer></script>
+  <script src="/admin/assets/admin.js?v=0.7.75" defer></script>
   <script src="/admin/assets/ollama-setup.js?v=7" defer></script>
   <script src="/admin/assets/mts-link-auth.js?v=20260923-setup-sso" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=3" defer></script>
