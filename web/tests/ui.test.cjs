@@ -160,7 +160,7 @@ test("calendar meeting opens its linked result", async (t) => {
 test("meeting result can be edited and queued for sending", async (t) => {
   const api = createAPI();
   Object.assign(api.data.results[0], { is_organizer: true, needs_summary_send: true, send_status: "NOT_SENT", last_edited_at: null, sent_at: null });
-  const { d, w } = setup(t, api);
+  const { d, w, sockets } = setup(t, api);
   await settle();
   click(d, '[data-tab="results"]');
   await settle();
@@ -175,8 +175,16 @@ test("meeting result can be edited and queued for sending", async (t) => {
   assert.equal(topActions.querySelector('[data-open-kind="event"]'), null);
   assert.ok(d.querySelector('#detail [data-open-kind="event"][data-open-id="event1"]'));
   click(d, '[data-action="edit-result"]');
+  assert.equal(d.querySelector("#result-edit-dialog"), null);
+  assert.ok(d.querySelector("#detail.result-editing #result-edit-form"));
+  assert.equal(d.querySelector("#result-edit-form").dataset.resultId, "result1");
+  assert.equal(d.querySelector("#result-edit-summary").value, api.data.results[0].summary);
   d.querySelector("#result-edit-summary").value = "Corrected meeting summary";
-  d.querySelector("#result-edit-form").dispatchEvent(new w.Event("submit", {cancelable: true}));
+  sockets[0].message({type: "changed", topics: ["results"]});
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await settle();
+  assert.equal(d.querySelector("#result-edit-summary").value, "Corrected meeting summary");
+  d.querySelector("#result-edit-form").dispatchEvent(new w.Event("submit", {bubbles: true, cancelable: true}));
   await settle();
   assert.equal(api.data.results[0].summary, "Corrected meeting summary");
   assert.match(d.querySelector("#detail").textContent, /Последнее редактирование/);
@@ -184,6 +192,11 @@ test("meeting result can be edited and queued for sending", async (t) => {
   await settle();
   assert.equal(api.data.results[0].send_status, "PENDING");
   assert.ok(api.calls.some((c) => c.path === "/meeting-results/result1/send" && c.method === "POST"));
+  click(d, '[data-action="edit-result"]');
+  d.querySelector("#result-edit-summary").value = "Discard this draft";
+  click(d, '[data-action="cancel-result-edit"]');
+  assert.equal(d.querySelector("#result-edit-form"), null);
+  assert.match(d.querySelector("#detail").textContent, /Corrected meeting summary/);
 });
 test("email result can be linked to a historical calendar meeting and unlinked", async (t) => {
   const api = createAPI();

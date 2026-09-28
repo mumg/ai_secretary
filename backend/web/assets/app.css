@@ -436,6 +436,52 @@ p {
   overflow-wrap: anywhere;
   scrollbar-gutter: stable;
 }
+.detail.result-editing {
+  display: flex;
+  flex-direction: column;
+}
+.result-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 680px;
+}
+.result-editor h2 {
+  margin: 0;
+}
+.result-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  font-weight: 600;
+}
+.result-editor > label {
+  flex: 1;
+  min-height: 260px;
+}
+.result-editor textarea {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  resize: vertical;
+  font-weight: 400;
+}
+.result-editor-secondary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  min-height: 190px;
+}
+.result-editor-actions {
+  position: sticky;
+  bottom: -28px;
+  margin: auto 0 -28px;
+  padding: 12px 0 28px;
+  background: var(--panel);
+}
 .detail-head {
   padding-bottom: 15px;
   margin-bottom: 22px;
@@ -866,6 +912,10 @@ dialog select {
   }
   .detail h2 {
     font-size: 22px;
+  }
+  .result-editor-secondary {
+    grid-template-columns: 1fr;
+    min-height: 350px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
