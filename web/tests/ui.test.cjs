@@ -167,6 +167,13 @@ test("meeting result can be edited and queued for sending", async (t) => {
   assert.ok(d.querySelector('#list .needs-summary-send[data-open-id="result1"]'));
   click(d, '[data-open-id="result1"]');
   await settle();
+  const resultTitle = d.querySelector("#detail h2");
+  const topActions = resultTitle.nextElementSibling;
+  assert.equal(topActions.className, "actions");
+  assert.ok(topActions.querySelector('[data-action="edit-result"]'));
+  assert.ok(topActions.querySelector('[data-action="send-result"]'));
+  assert.equal(topActions.querySelector('[data-open-kind="event"]'), null);
+  assert.ok(d.querySelector('#detail [data-open-kind="event"][data-open-id="event1"]'));
   click(d, '[data-action="edit-result"]');
   d.querySelector("#result-edit-summary").value = "Corrected meeting summary";
   d.querySelector("#result-edit-form").dispatchEvent(new w.Event("submit", {cancelable: true}));
