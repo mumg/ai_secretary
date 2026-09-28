@@ -4,9 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var uuidValue = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func validUUID(value string) bool { return uuidValue.MatchString(value) }
 
 const visibleEvent = `e.event_type NOT IN ('meeting_invitation','meeting_transcript') AND e.analysis_state NOT IN ('SKIPPED','IGNORED') AND NOT e.is_mailing`
 
@@ -208,7 +213,12 @@ func (s *Server) archiveRoutes() {
 	})
 	s.route("GET /api/v1/meetings", false, func(q *request) any {
 		offset, limit, query := q.pagination()
-		rows := q.rows("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND ($1='' OR "+searchClause("m", "$1")+") ORDER BY m.starts_at,m.id OFFSET $2 LIMIT $3", query, offset, limit+1)
+		history := q.r.URL.Query().Get("history") == "1"
+		condition, order := "m.ends_at>now() AND ", "m.starts_at,m.id"
+		if history {
+			condition, order = "m.starts_at<=now() AND ", "m.starts_at DESC,m.id DESC"
+		}
+		rows := q.rows("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE "+condition+"m.status<>'CANCELLED' AND ($1='' OR "+searchClause("m", "$1")+") ORDER BY "+order+" OFFSET $2 LIMIT $3", query, offset, limit+1)
 		out := []M{}
 		for _, m := range rows {
 			out = append(out, project("MeetingRead", m))
@@ -228,4 +238,38 @@ func (s *Server) archiveRoutes() {
 		return page(out, offset, limit)
 	})
 	s.route("GET /api/v1/meeting-results/{id}", false, func(q *request) any { return q.resultRead(q.one(resultSQL+" AND r.id=$1", q.id("id")), true) })
+	s.route("PUT /api/v1/meeting-results/{id}/calendar-meeting", true, func(q *request) any {
+		id := q.id("id")
+		result := q.get("meeting_results", id)
+		if result["origin_type"] != "email_followup" {
+			fail(409, "Only email meeting results can be linked manually")
+		}
+		body := q.body()
+		if len(body) != 1 {
+			fail(422, "Expected meeting_id")
+		}
+		var meetingID any
+		update := M{"calendar_meeting_id": nil, "calendar_link_manual": true, "parent_result_id": nil}
+		if raw := body["meeting_id"]; raw != nil {
+			value, ok := raw.(string)
+			if !ok || !validUUID(value) {
+				fail(422, "Invalid meeting ID")
+			}
+			meeting := q.get("meetings", value)
+			if meeting["status"] == "CANCELLED" || timestamp(meeting["starts_at"]).After(time.Now()) {
+				fail(409, "Only a past, non-cancelled meeting can be linked")
+			}
+			meetingID = value
+			update["calendar_meeting_id"] = value
+			update["starts_at"] = meeting["starts_at"]
+			update["ends_at"] = meeting["ends_at"]
+		} else {
+			event := q.get("communication_events", result["source_event_id"])
+			update["starts_at"] = event["occurred_at"]
+			update["ends_at"] = event["occurred_at"]
+		}
+		q.update("meeting_results", id, update)
+		q.consolidateResults()
+		return M{"calendar_meeting_id": meetingID, "calendar_link_manual": true}
+	})
 }

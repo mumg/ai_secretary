@@ -626,7 +626,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function resultHTML(x) {
     return (
       head(tr("Итоги встречи")) +
-      `<h2>${e(x.title)}</h2><p class="muted">${e(resultTime(x))} · ${e(x.source_label)}</p><div class="tags">${badge(label(x.analysis_state), x.analysis_state === "FAILED" ? "error" : "green")}</div><h3>${tr("Участники")}</h3>${x.participants.length ? people(x.participants) : `<p class="muted">${tr("Участники не указаны.")}</p>`}<h3>${tr("Резюме")}</h3>${x.summary ? markdown(x.summary) : `<p class="muted">${x.analysis_state === "COMPLETED" ? tr("Резюме отсутствует.") : x.analysis_state === "FAILED" ? tr("Анализ завершился ошибкой.") : tr("Анализ ещё не завершён.")}</p>`}<h3>${tr("Решения")}</h3>${x.decisions.length ? markdown(x.decisions.map((v) => `- ${v}`).join("\n")) : `<p class="muted">${tr("Решения не выделены.")}</p>`}<h3>${tr("Договорённости")}</h3>${x.agreements.length ? markdown(x.agreements.map((v) => `- ${v}`).join("\n")) : `<p class="muted">${tr("Договорённости не выделены.")}</p>`}<div class="actions">${openButton("event", x.source_event_id, tr("Открыть полный оригинал"))}${openButton("meeting", x.calendar_meeting_id, tr("Календарная встреча"))}${diagnosticAction("result", x)}</div>${x.participant_summaries.length ? `<h3>${tr("Дополнения участников")}</h3>` : ""}${x.participant_summaries.map((p) => `<article class="source"><strong>${e(p.author || tr("Автор не указан"))}</strong><p class="muted">${e(p.source_label)} · ${e(date(p.occurred_at))}</p>${markdown(p.summary)}${p.decisions.length ? `<h4>${tr("Решения")}</h4>${markdown(p.decisions.map((v) => `- ${v}`).join("\n"))}` : ""}${p.agreements.length ? `<h4>${tr("Договорённости")}</h4>${markdown(p.agreements.map((v) => `- ${v}`).join("\n"))}` : ""}${openButton("event", p.source_event_id, tr("Открыть оригинал дополнения"))}</article>`).join("")}`
+      `<h2>${e(x.title)}</h2><p class="muted">${e(resultTime(x))} · ${e(x.source_label)}</p><div class="tags">${badge(label(x.analysis_state), x.analysis_state === "FAILED" ? "error" : "green")}</div><h3>${tr("Участники")}</h3>${x.participants.length ? people(x.participants) : `<p class="muted">${tr("Участники не указаны.")}</p>`}<h3>${tr("Резюме")}</h3>${x.summary ? markdown(x.summary) : `<p class="muted">${x.analysis_state === "COMPLETED" ? tr("Резюме отсутствует.") : x.analysis_state === "FAILED" ? tr("Анализ завершился ошибкой.") : tr("Анализ ещё не завершён.")}</p>`}<h3>${tr("Решения")}</h3>${x.decisions.length ? markdown(x.decisions.map((v) => `- ${v}`).join("\n")) : `<p class="muted">${tr("Решения не выделены.")}</p>`}<h3>${tr("Договорённости")}</h3>${x.agreements.length ? markdown(x.agreements.map((v) => `- ${v}`).join("\n")) : `<p class="muted">${tr("Договорённости не выделены.")}</p>`}<div class="actions">${openButton("event", x.source_event_id, tr("Открыть полный оригинал"))}${openButton("meeting", x.calendar_meeting_id, tr("Календарная встреча"))}${x.origin_type === "email_followup" ? `<button data-action="link-meeting">${tr("Связать с календарной встречей")}</button>` : ""}${diagnosticAction("result", x)}</div>${x.participant_summaries.length ? `<h3>${tr("Дополнения участников")}</h3>` : ""}${x.participant_summaries.map((p) => `<article class="source"><strong>${e(p.author || tr("Автор не указан"))}</strong><p class="muted">${e(p.source_label)} · ${e(date(p.occurred_at))}</p>${markdown(p.summary)}${p.decisions.length ? `<h4>${tr("Решения")}</h4>${markdown(p.decisions.map((v) => `- ${v}`).join("\n"))}` : ""}${p.agreements.length ? `<h4>${tr("Договорённости")}</h4>${markdown(p.agreements.map((v) => `- ${v}`).join("\n"))}` : ""}${openButton("event", p.source_event_id, tr("Открыть оригинал дополнения"))}</article>`).join("")}`
     );
   }
   function threadHTML(x) {
@@ -960,6 +960,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   let reminderTaskId = null,
     editTaskId = null,
+    meetingLinkResultId = null,
+    meetingSearchTimer = null,
     dialogFocus = null;
   function openDialog(id) {
     dialogFocus = document.activeElement;
@@ -973,6 +975,47 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     dialog.close();
     dialogFocus?.focus({ preventScroll: true });
   }
+  const meetingLinkDialog = document.createElement("dialog");
+  meetingLinkDialog.id = "meeting-link-dialog";
+  meetingLinkDialog.innerHTML = `<form id="meeting-link-form"><div class="dialog-heading"><h2>${tr("Связать с календарной встречей")}</h2><button type="button" data-close aria-label="${tr("Закрыть")}">×</button></div><label>${tr("Поиск календарной встречи")}<input id="meeting-link-search" maxlength="200" autocomplete="off" /></label><label>${tr("Встреча")}<select id="meeting-link-select" size="8" required></select></label><p id="meeting-link-error" class="inline-error" role="alert" hidden></p><div class="actions"><button type="submit" class="primary">${tr("Связать")}</button><button type="button" id="meeting-link-remove">${tr("Отвязать")}</button><button type="button" data-close>${tr("Отмена")}</button></div></form>`;
+  document.body.append(meetingLinkDialog);
+  async function searchCalendarMeetings() {
+    if (!meetingLinkDialog.open) return;
+    const query = $("meeting-link-search").value.trim();
+    const select = $("meeting-link-select");
+    const selected = select.value;
+    try {
+      const data = await api(`/meetings?history=1&limit=100&q=${encodeURIComponent(query)}`);
+      if (!meetingLinkDialog.open || $("meeting-link-search").value.trim() !== query) return;
+      select.innerHTML = data.items.map((m) => `<option value="${e(m.id)}">${e(date(m.starts_at))} · ${e(m.title)}</option>`).join("");
+      if (data.items.some((m) => m.id === selected)) select.value = selected;
+      else if (data.items.some((m) => m.id === state.detail?.calendar_meeting_id)) select.value = state.detail.calendar_meeting_id;
+      errorBox("meeting-link-error", data.items.length ? "" : tr("Встречи не найдены"));
+    } catch (err) { errorBox("meeting-link-error", failText(err)); }
+  }
+  $("meeting-link-search").addEventListener("input", () => {
+    clearTimeout(meetingSearchTimer);
+    meetingSearchTimer = setTimeout(searchCalendarMeetings, 250);
+  });
+  async function saveMeetingLink(button, meetingId) {
+    if (button.disabled || !meetingLinkResultId) return;
+    button.disabled = true;
+    errorBox("meeting-link-error", "");
+    try {
+      await api(`/meeting-results/${meetingLinkResultId}/calendar-meeting`, {method: "PUT", body: JSON.stringify({meeting_id: meetingId})});
+      button.disabled = false;
+      closeDialog(meetingLinkDialog);
+      toast(tr("Связь с календарём сохранена"));
+      await loadList({quiet: true});
+      if (state.selected?.kind === "result" && state.selected.id === meetingLinkResultId) await loadDetail({quiet: true});
+    } catch (err) { errorBox("meeting-link-error", failText(err)); }
+    finally { button.disabled = false; }
+  }
+  $("meeting-link-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    saveMeetingLink(ev.submitter || $("meeting-link-form").querySelector("[type=submit]"), $("meeting-link-select").value);
+  });
+  $("meeting-link-remove").addEventListener("click", (ev) => saveMeetingLink(ev.currentTarget, null));
   async function action(event) {
     const b = event.target.closest("button");
     if (!b) return;
@@ -1012,6 +1055,16 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       return;
     }
     const selected = state.selected;
+    if (b.dataset.action === "link-meeting" && selected?.kind === "result") {
+      meetingLinkResultId = selected.id;
+      $("meeting-link-search").value = state.detail?.title || "";
+      $("meeting-link-select").innerHTML = "";
+      $("meeting-link-remove").disabled = !state.detail?.calendar_meeting_id;
+      errorBox("meeting-link-error", "");
+      openDialog("meeting-link-dialog");
+      await searchCalendarMeetings();
+      return;
+    }
     if (b.dataset.action === "diagnostic" && selected) {
       const back = `${location.pathname}${location.search}`;
       window.location.assign(`/app/report/new?kind=${encodeURIComponent(diagnosticKinds[selected.kind])}&id=${encodeURIComponent(selected.id)}&return=${encodeURIComponent(back)}`);

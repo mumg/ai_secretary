@@ -1135,6 +1135,12 @@
       "type": "CHAR(32)",
       "primary": false
     },
+    "calendar_link_manual": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "default": false
+    },
     "parent_result_id": {
       "nullable": true,
       "type": "CHAR(32)",
