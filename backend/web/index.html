@@ -163,6 +163,11 @@
           <label>Дополнительные нерабочие даты <small>YYYY-MM-DD, через запятую</small><input id="nonWorkingDates"></label>
           <label>Дополнительные рабочие даты <small>YYYY-MM-DD, через запятую</small><input id="workingDates"></label>
         </fieldset>
+        <fieldset><legend>Итоги встреч</legend>
+          <label class="toggle"><input id="meetingAutoSend" type="checkbox">Автоматически отправлять резюме организованных мной встреч</label>
+          <label>Подпись исходящих писем<textarea id="meetingSignature" rows="5" maxlength="4000" spellcheck="false"></textarea></label>
+          <p class="hint">Автоматическая отправка действует для новых результатов встреч. Резюме можно отправить вручную из карточки встречи.</p>
+        </fieldset>
       </form>
       <div class="bottom-actions"><button class="primary save-settings">Сохранить настройки</button></div>
     </section>

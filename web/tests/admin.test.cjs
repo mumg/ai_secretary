@@ -93,12 +93,17 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(el('notificationQuietEnd').value, '08:00');
   assert.equal(el('notificationQuiet').checked, false);
   assert.equal(el('notificationDaily').checked, true);
+  assert.equal(el('meetingAutoSend').checked, false);
+  assert.equal(el('meetingSignature').value, '');
 
+  el('meetingAutoSend').checked = true;
+  el('meetingSignature').value = 'Best regards';
   el('llmProvider').value = 'openai';
   el('llmUrl').value = 'https://model.example.test/v1';
   el('llmApiKey').value = 'test-key-only';
   await w.saveSettings();
   assert.equal(writes[0].settings.llm.provider, 'openai');
+  assert.deepEqual(writes[0].settings.meeting_results, {auto_send: true, signature: 'Best regards'});
   assert.deepEqual(writes[0].settings.notifications, {
     due_soon_minutes: 60, overdue_repeat_hour: 10, mode: 'immediate',
     quiet_hours_enabled: false, quiet_start: '22:00', quiet_end: '08:00', daily_summary: true,

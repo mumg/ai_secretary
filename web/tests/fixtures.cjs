@@ -455,6 +455,17 @@ function createAPI(data = fixtures()) {
     }
     if (seg[0] === "meeting-results" && id) {
       const result = data.results.find((r) => r.id === id);
+      if (seg[2] === "send" && method === "POST") {
+        result.send_status = "PENDING";
+        return ok({ status: "PENDING", requested_at: stamp() });
+      }
+      if (method === "PATCH") {
+        Object.assign(result, body);
+        result.last_edited_at = stamp();
+        result.edit_revision = (result.edit_revision || 0) + 1;
+        result.send_status = "NOT_SENT";
+        return ok(result);
+      }
       if (seg[2] === "calendar-meeting" && method === "PUT") {
         result.calendar_meeting_id = body.meeting_id;
         return ok({ calendar_meeting_id: body.meeting_id, calendar_link_manual: true });

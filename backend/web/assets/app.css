@@ -361,6 +361,7 @@ p {
   border-radius: 9px;
   overflow-wrap: anywhere;
 }
+.item.needs-summary-send { border-color: var(--amber); box-shadow: inset 3px 0 var(--amber); }
 .item.selected {
   border-color: #7abea1;
   background: #1c302c;
