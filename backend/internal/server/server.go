@@ -268,7 +268,9 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 		}
 		return M{"status": "ready", "database_schema_version": r["version"], "database_schema_revision": r["revision"]}
 	})
-	s.route("GET /api/v1/ui/config", false, func(q *request) any { return M{"timezone": obj(q.settings(), "server")["timezone"]} })
+	s.route("GET /api/v1/ui/config", false, func(q *request) any {
+		return M{"timezone": obj(q.settings(), "server")["timezone"], "outgoing_draft_only": boolean(obj(q.settings(), "mail_delivery"), "draft_only")}
+	})
 	s.live.subscribers = map[chan string]bool{}
 	s.live.version = M{"current_version": version, "latest_version": nil, "update_available": false, "checked_at": nil, "last_success_at": nil, "next_check_at": nil, "error": nil, "repository_url": "https://github.com/mumg/ai_secretary_releases"}
 	s.mux.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) {

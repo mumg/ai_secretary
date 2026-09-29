@@ -94,6 +94,7 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(el('notificationQuiet').checked, false);
   assert.equal(el('notificationDaily').checked, true);
   assert.equal(el('meetingAutoSend').checked, false);
+  assert.equal(el('outgoingDrafts').checked, true);
   assert.equal(el('meetingSignature').textContent, '');
   assert.equal(el('timezone').tagName, 'SELECT');
   assert.equal(el('timezone').value, 'UTC');
@@ -106,6 +107,7 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   await w.saveSettings();
   assert.equal(writes[0].settings.llm.provider, 'openai');
   assert.deepEqual(writes[0].settings.meeting_results, {auto_send: true});
+  assert.deepEqual(writes[0].settings.mail_delivery, {draft_only: true});
   assert.deepEqual(writes[0].settings.mail_signature, {text: 'Best regards', images: []});
   assert.deepEqual(writes[0].settings.notifications, {
     due_soon_minutes: 60, overdue_repeat_hour: 10, mode: 'immediate',
@@ -116,6 +118,7 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   el('notificationQuietStart').value = '23:30';
   el('notificationQuietEnd').value = '07:15';
   el('notificationDaily').checked = false;
+  el('outgoingDrafts').checked = false;
 
   assert.equal(writes[0].llm_api_key, 'test-key-only');
   assert.equal(el('llmApiKey').value, '');
@@ -123,6 +126,7 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(JSON.stringify(state.settings).includes('test-key-only'), false);
   await w.saveSettings();
   assert.equal(writes[1].llm_api_key, null);
+  assert.deepEqual(writes[1].settings.mail_delivery, {draft_only: false});
   assert.deepEqual(writes[1].settings.notifications, {
     due_soon_minutes: 60, overdue_repeat_hour: 10, mode: 'digest',
     quiet_hours_enabled: true, quiet_start: '23:30', quiet_end: '07:15', daily_summary: false,

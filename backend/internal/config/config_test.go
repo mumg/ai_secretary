@@ -130,3 +130,15 @@ func TestLLMPromptCorrectionsValidation(t *testing.T) {
 		t.Fatal("unknown prompt correction accepted")
 	}
 }
+
+func TestOutgoingMailDefaultsToDrafts(t *testing.T) {
+	c := Config{PublicURL: "https://localhost", LLMURL: "http://localhost:11434"}
+	settings := c.Defaults()
+	if Section(settings, "mail_delivery")["draft_only"] != true {
+		t.Fatal("outgoing mail must default to drafts")
+	}
+	Section(settings, "mail_delivery")["draft_only"] = "false"
+	if Validate(settings) == nil {
+		t.Fatal("invalid outgoing mail mode accepted")
+	}
+}

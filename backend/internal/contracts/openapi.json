@@ -2285,9 +2285,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
+                  "properties": {
+                    "timezone": {"type": "string"},
+                    "outgoing_draft_only": {"type": "boolean"}
                   },
+                  "required": ["timezone", "outgoing_draft_only"],
                   "type": "object",
                   "title": "Response Ui Config Api V1 Ui Config Get"
                 }

@@ -46,11 +46,32 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A later setting change must not turn an already queued draft into a send.
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"mail_delivery": M{"draft_only": false}}}, 200)
 	if !s.dispatchMeetingMail(context.Background()) {
 		t.Fatal("queued mail not dispatched")
 	}
-	if len(requests) != 3 || !strings.Contains(requests[0], `MessageDisposition="SaveOnly"`) || !strings.Contains(requests[0], `BodyType="HTML"`) || !strings.Contains(requests[0], "cid:signature-logo1@ai-secretary") || !strings.Contains(requests[1], `<t:IsInline>true</t:IsInline>`) || !strings.Contains(requests[1], png) || !strings.Contains(requests[2], `SaveItemToFolder="true"`) || !strings.Contains(requests[2], `ChangeKey="key-2"`) {
+	if len(requests) != 2 || !strings.Contains(requests[0], `MessageDisposition="SaveOnly"`) || !strings.Contains(requests[0], `BodyType="HTML"`) || !strings.Contains(requests[0], "cid:signature-logo1@ai-secretary") || !strings.Contains(requests[1], `<t:IsInline>true</t:IsInline>`) || !strings.Contains(requests[1], png) {
 		t.Fatalf("unexpected Exchange image delivery sequence: %v", requests)
+	}
+	policyJob(t, s, func(q *request) {
+		mailing := q.one("SELECT * FROM meeting_result_mailings ORDER BY requested_at DESC LIMIT 1")
+		if mailing["status"] != "DRAFT" || mailing["sent_at"] != nil {
+			t.Fatalf("draft was marked sent: %v", mailing["status"])
+		}
+	})
+}
+
+func TestMeetingMailMarkdownRendersSafeHTML(t *testing.T) {
+	body := "# Обзор\n\n## Резюме\n\n**Важный вывод** и [документ](https://example.test/doc).\n\n- Первый пункт\n- Второй пункт\n\n<script>alert(1)</script>"
+	html := meetingMailHTML(body, nil)
+	for _, expected := range []string{"<h1>Обзор</h1>", "<h2>Резюме</h2>", "<strong>Важный вывод</strong>", `<a href="https://example.test/doc">документ</a>`, "<li>Первый пункт</li>"} {
+		if !strings.Contains(html, expected) {
+			t.Fatalf("Markdown not rendered: %s", expected)
+		}
+	}
+	if strings.Contains(html, "<script>") {
+		t.Fatal("raw HTML from a meeting result reached the email")
 	}
 }
 
@@ -83,18 +104,18 @@ func TestPreviouslySavedMeetingSignatureBecomesSharedMailSignature(t *testing.T)
 	}
 }
 
-func TestMeetingSummaryMailIsSavedInSentAndSkippedOnImport(t *testing.T) {
+func TestMeetingSummaryMailSendsOnlyWhenDraftSettingDisabled(t *testing.T) {
 	var requestBody string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data := make([]byte, 65536)
 		n, _ := r.Body.Read(data)
 		requestBody = string(data[:n])
 		w.Header().Set("Content-Type", "text/xml")
-		w.Write([]byte(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><m:CreateItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"><m:ResponseMessages><m:CreateItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode></m:CreateItemResponseMessage></m:ResponseMessages></m:CreateItemResponse></s:Body></s:Envelope>`))
+		w.Write([]byte(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><m:CreateItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages><m:CreateItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:Message><t:ItemId Id="draft-1" ChangeKey="key-1"/></t:Message></m:Items></m:CreateItemResponseMessage></m:ResponseMessages></m:CreateItemResponse></s:Body></s:Envelope>`))
 	}))
 	defer upstream.Close()
 	s := testServer(t)
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": true}, "mail_signature": M{"text": "Best regards"}}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": true}, "mail_delivery": M{"draft_only": false}, "mail_signature": M{"text": "Best regards"}}}, 200)
 	var resultID, mailID string
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": upstream.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
@@ -128,7 +149,7 @@ func TestMeetingSummaryMailIsSavedInSentAndSkippedOnImport(t *testing.T) {
 	if !s.dispatchMeetingMail(context.Background()) {
 		t.Fatal("queued mail not dispatched")
 	}
-	if !strings.Contains(requestBody, `MessageDisposition="SendAndSaveCopy"`) || !strings.Contains(requestBody, `Id="sentitems"`) || !strings.Contains(requestBody, "Best regards") || !strings.Contains(requestBody, "guest@example.test") || strings.Contains(requestBody, `<t:EmailAddress>owner@example.test</t:EmailAddress></t:Mailbox></t:ToRecipients>`) {
+	if !strings.Contains(requestBody, `MessageDisposition="SendAndSaveCopy"`) || !strings.Contains(requestBody, `Id="sentitems"`) || !strings.Contains(requestBody, `BodyType="HTML"`) || !strings.Contains(requestBody, "Best regards") || !strings.Contains(requestBody, "guest@example.test") || strings.Contains(requestBody, `<t:EmailAddress>owner@example.test</t:EmailAddress></t:Mailbox></t:ToRecipients>`) {
 		t.Fatalf("unexpected EWS request: %s", requestBody)
 	}
 	_, err = s.job(context.Background(), func(q *request) bool {
@@ -136,16 +157,16 @@ func TestMeetingSummaryMailIsSavedInSentAndSkippedOnImport(t *testing.T) {
 		source := q.get("communication_sources", "mail")
 		parsed := parsedMail{Event: M{"external_id": "sent", "event_type": "email", "subject": mailing["subject"], "body": mailing["body"], "author": "owner@example.test", "occurred_at": time.Now().UTC(), "thread_external_id": "sent-thread", "raw_headers": M{"X-AI-Secretary-Mail-ID": mailID}}}
 		if !q.persistMail(source, "OUTGOING", parsed) {
-			t.Error("sent copy not saved")
+			t.Error("own mail copy not saved")
 		}
 		event := q.one("SELECT * FROM communication_events WHERE source_id='mail' AND external_id='sent'")
 		if event["analysis_state"] != "SKIPPED" || !boolean(obj(event, "analysis_result"), "generated_meeting_summary") {
-			t.Errorf("sent copy entered analysis: %v", event)
+			t.Errorf("own mail copy entered analysis: %v", event)
 		}
 		result := q.get("meeting_results", resultID)
 		q.resultMailState(result)
-		if result["send_status"] != "SENT" {
-			t.Errorf("send status not recorded: %v", result)
+		if result["send_status"] != "SENT" || mailing["sent_at"] == nil {
+			t.Errorf("sent status not recorded: %v", result)
 		}
 		return true
 	})
