@@ -55,11 +55,15 @@ func (q *request) meetingContext(id string, refresh bool) M {
 	linked := q.rows("SELECT id FROM meeting_results WHERE calendar_meeting_id=$1 AND parent_result_id IS NULL ORDER BY CASE origin_type WHEN 'mts_transcript' THEN 0 ELSE 1 END, starts_at DESC LIMIT 1", id)
 	var resultID any
 	needsSummarySend := false
+	resultHasSummary := false
+	resultSendStatus := "NOT_SENT"
 	if len(linked) > 0 {
 		resultID = linked[0]["id"]
 		result := q.get("meeting_results", resultID)
 		q.resultMailState(result)
 		needsSummarySend = boolean(result, "needs_summary_send")
+		resultHasSummary = str(result, "summary") != ""
+		resultSendStatus = str(result, "send_status")
 	}
 	fingerprint := hash([]any{m["title"], m["starts_at"], m["ends_at"], m["status"], m["organizer"], m["attendees"], m["source_event_id"], m["mts_link_keys"]})
 	q.exec(`INSERT INTO meeting_contexts (meeting_id,status,"references",meeting_fingerprint) VALUES ($1,'NOT_REQUESTED','[]',$2) ON CONFLICT(meeting_id) DO NOTHING`, id, fingerprint)
@@ -76,7 +80,7 @@ func (q *request) meetingContext(id string, refresh bool) M {
 	} else if ended {
 		status = "ENDED"
 	}
-	return M{"meeting": project("MeetingRead", m), "meeting_result_id": resultID, "needs_summary_send": needsSummarySend, "status": status, "summary": row["summary"], "references": row["references"], "generated_at": row["generated_at"], "error": row["error"], "stale": row["summary"] != nil && row["input_fingerprint"] == nil}
+	return M{"meeting": project("MeetingRead", m), "meeting_result_id": resultID, "meeting_result_has_summary": resultHasSummary, "meeting_result_send_status": resultSendStatus, "needs_summary_send": needsSummarySend, "status": status, "summary": row["summary"], "references": row["references"], "generated_at": row["generated_at"], "error": row["error"], "stale": row["summary"] != nil && row["input_fingerprint"] == nil}
 }
 func (q *request) resultRead(m M, detail bool) M {
 	if m["calendar_meeting_id"] != nil {
