@@ -151,6 +151,43 @@ func (q *request) resolveExchangeAddress(source M, address string, cache map[str
 	cache[key] = resolved
 	return resolved
 }
+
+func (q *request) backfillExchangeMeetingAddresses(source M, cache map[string]string) {
+	sourceID := str(source, "id")
+	const cursorKey = "exchange_legacy_address_backfill_v1"
+	if last := timestamp(q.cursor(sourceID, cursorKey)); last != nil && time.Since(*last) < 24*time.Hour {
+		return
+	}
+	for _, meeting := range q.rows("SELECT * FROM meetings WHERE source_id=$1 AND (organizer::text ILIKE '%/O=%' OR attendees::text ILIKE '%/O=%')", sourceID) {
+		updates := M{}
+		organizer := copyMap(meetingPerson(meeting["organizer"]))
+		if old := str(organizer, "address"); legacyExchangeAddress(old) {
+			if resolved := q.resolveExchangeAddress(source, old, cache); resolved != "" {
+				organizer["address"] = resolved
+				updates["organizer"] = organizer
+			}
+		}
+		attendees := meetingAttendees(meeting["attendees"])
+		changed := false
+		for i, value := range attendees {
+			person := copyMap(meetingPerson(value))
+			if old := str(person, "address"); legacyExchangeAddress(old) {
+				if resolved := q.resolveExchangeAddress(source, old, cache); resolved != "" {
+					person["address"] = resolved
+					attendees[i] = person
+					changed = true
+				}
+			}
+		}
+		if changed {
+			updates["attendees"] = attendees
+		}
+		if len(updates) > 0 {
+			q.update("meetings", meeting["id"], updates)
+		}
+	}
+	q.setCursor(sourceID, cursorKey, time.Now().UTC().Format(time.RFC3339))
+}
 func (q *request) exchangeSync(source M, testOnly bool) int {
 	if testOnly {
 		q.ews(source, `<m:GetFolder><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape><m:FolderIds>`+ewsFolder(source, "inbox")+ewsFolder(source, "sentitems")+`</m:FolderIds></m:GetFolder>`)
@@ -428,6 +465,7 @@ func (q *request) exchangeCalendar(source M) int {
 		q.update("communication_events", event["id"], M{"raw_headers": headers, "content_hash": hash(headers), "analysis_state": "PENDING", "analysis_error": nil, "next_analysis_at": nil})
 		count++
 	}
+	q.backfillExchangeMeetingAddresses(source, resolvedAddresses)
 	q.setCursor(sourceID, "exchange_calendar_sync", now.Format(time.RFC3339))
 	return count
 }

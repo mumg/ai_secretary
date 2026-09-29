@@ -108,3 +108,34 @@ func TestResolveExchangeAddressDoesNotGuessAmbiguousMailbox(t *testing.T) {
 		t.Fatalf("ambiguous lookup was not cached: %d", requests)
 	}
 }
+
+func TestExchangeCalendarBackfillsHistoricalMeetingAddresses(t *testing.T) {
+	ews := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := string(must(io.ReadAll(r.Body)))
+		switch {
+		case strings.Contains(body, "<m:FindItem "):
+			fmt.Fprint(w, `<s:Envelope><s:Body><m:FindItemResponse><m:ResponseMessages><m:FindItemResponseMessage><m:ResponseCode>NoError</m:ResponseCode><m:RootFolder IncludesLastItemInRange="true"><t:Items/></m:RootFolder></m:FindItemResponseMessage></m:ResponseMessages></m:FindItemResponse></s:Body></s:Envelope>`)
+		case strings.Contains(body, "<m:ResolveNames "):
+			fmt.Fprint(w, `<s:Envelope><s:Body><m:ResolveNamesResponse><m:ResponseMessages><m:ResolveNamesResponseMessage><m:ResponseCode>NoError</m:ResponseCode><m:ResolutionSet IncludesLastItemInRange="true"><t:Resolution><t:Mailbox><t:EmailAddress>owner@example.test</t:EmailAddress><t:RoutingType>SMTP</t:RoutingType></t:Mailbox></t:Resolution></m:ResolutionSet></m:ResolveNamesResponseMessage></m:ResponseMessages></m:ResolveNamesResponse></s:Body></s:Envelope>`)
+		default:
+			t.Errorf("unexpected EWS request: %s", body)
+		}
+	}))
+	defer ews.Close()
+	s := testServer(t)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		source := q.insert("communication_sources", M{"id": "exchange", "label": "Exchange", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": ews.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
+		past := time.Now().UTC().AddDate(0, 0, -60)
+		event := q.insert("communication_events", M{"source_id": "exchange", "source_type": "exchange", "external_id": "historical", "event_type": "meeting_invitation", "body": "Historical", "occurred_at": past, "content_hash": "historical"})
+		meeting := q.insert("meetings", M{"source_id": "exchange", "source_event_id": event["id"], "external_uid": "historical", "last_event_at": past, "title": "Historical", "starts_at": past, "ends_at": past.Add(time.Hour), "organizer": M{"name": "Owner Person", "address": sampleLegacyExchangeDN}, "attendees": []M{}})
+		q.exchangeCalendar(source)
+		stored := q.get("meetings", meeting["id"])
+		if got := str(obj(stored, "organizer"), "address"); got != "owner@example.test" {
+			t.Errorf("historical address not resolved: %s", got)
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
