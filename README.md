@@ -300,6 +300,16 @@ Docker-сборка включает этот файл в образ, поэто
 `python3 scripts/check_changelog.py`. Changelog описывает исходники; факт
 сборки, публикации и установки проверяется отдельно.
 
+Перед первым коммитом включите локальный Git-хук: `bash scripts/install-hooks.sh`.
+Он запускает `scripts/precommit.sh`: проверку staged diff, версий выпуска,
+changelog, манифеста LLM и локализации, а также Python, JavaScript, Go и Android
+тесты. При любой ошибке обычный `git commit` останавливается. Интеграционные
+Go-тесты используют `TEST_DATABASE_URL` или временный PostgreSQL в Docker;
+Python-зависимости для тестов устанавливаются в `.venv/precommit`.
+Скрипт можно запустить вручную: `bash scripts/precommit.sh`. Перед коммитом
+нужно добавить все изменения отслеживаемых файлов в index, чтобы проверенный
+код совпадал с коммитом.
+
 API-сервер в фоне проверяет
 [`main/version` на GitHub](https://github.com/mumg/ai_secretary/blob/main/version)
 при запуске и каждые 6 часов. Он читает текстовый файл через
