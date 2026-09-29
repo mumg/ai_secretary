@@ -695,6 +695,22 @@
     "en": "Send summary",
     "zh": "发送摘要"
   },
+  "Сохранить и отправить": {
+    "en": "Save and send",
+    "zh": "保存并发送"
+  },
+  "Сначала свяжите итоги с календарной встречей": {
+    "en": "Link the results to a calendar meeting first",
+    "zh": "请先将结果关联到日历会议"
+  },
+  "Итоги сохранены и поставлены в очередь на отправку": {
+    "en": "Results saved and queued for sending",
+    "zh": "结果已保存并加入发送队列"
+  },
+  "Итоги сохранены, но не отправлены: {0}": {
+    "en": "Results saved but not sent: {0}",
+    "zh": "结果已保存，但未发送：{0}"
+  },
   "Решения · по одному в строке": {
     "en": "Decisions · one per line",
     "zh": "决定 · 每行一项"

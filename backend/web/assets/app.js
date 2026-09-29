@@ -636,7 +636,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     return `<p class="muted">${e(labels[status] || status)}${e(detail)}</p>${x.send_error ? `<p class="inline-error">${e(x.send_error)}</p>` : ""}${x.last_edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(x.last_edited_at)))}</p>` : ""}`;
   }
   function resultHTML(x) {
-    const topActions = `<div class="actions"><button data-action="edit-result">${tr("Редактировать результаты")}</button>${x.calendar_meeting_id && x.summary && !["SENT", "PENDING", "SENDING", "UNKNOWN"].includes(x.send_status) ? `<button class="primary" data-action="send-result">${tr("Отправить резюме")}</button>` : ""}${openButton("meeting", x.calendar_meeting_id, tr("Календарная встреча"))}${x.origin_type === "email_followup" ? `<button data-action="link-meeting">${tr("Связать с календарной встречей")}</button>` : ""}${diagnosticAction("result", x)}</div>`;
+    const topActions = `<div class="actions"><button data-action="edit-result">${tr("Редактировать результаты")}</button>${x.summary && !["SENT", "PENDING", "SENDING", "UNKNOWN"].includes(x.send_status) ? `<button class="primary" data-action="send-result" ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${tr("Отправить резюме")}</button>` : ""}${openButton("meeting", x.calendar_meeting_id, tr("Календарная встреча"))}${["email_followup", "mts_transcript"].includes(x.origin_type) ? `<button data-action="link-meeting">${tr("Связать с календарной встречей")}</button>` : ""}${diagnosticAction("result", x)}</div>`;
     const originalAction = `<div class="actions">${openButton("event", x.source_event_id, tr("Открыть полный оригинал"))}</div>`;
     return (
       head(tr("Итоги встречи")) +
@@ -645,7 +645,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function resultEditorHTML(x) {
     return head(tr("Редактировать результаты")) +
-      `<form id="result-edit-form" class="result-editor" data-result-id="${e(x.id)}"><h2>${e(x.title)}</h2><label for="result-edit-summary">${tr("Резюме")}<textarea id="result-edit-summary" maxlength="30000">${e(x.summary || "")}</textarea></label><div class="result-editor-secondary"><label for="result-edit-decisions">${tr("Решения · по одному в строке")}<textarea id="result-edit-decisions">${e((x.decisions || []).join("\n"))}</textarea></label><label for="result-edit-agreements">${tr("Договорённости · по одной в строке")}<textarea id="result-edit-agreements">${e((x.agreements || []).join("\n"))}</textarea></label></div><p id="result-edit-error" class="inline-error" role="alert" hidden></p><div class="actions result-editor-actions"><button type="submit" class="primary">${tr("Сохранить")}</button><button type="button" data-action="cancel-result-edit">${tr("Отмена")}</button></div></form>`;
+      `<form id="result-edit-form" class="result-editor" data-result-id="${e(x.id)}"><h2>${e(x.title)}</h2><label for="result-edit-summary">${tr("Резюме")}<textarea id="result-edit-summary" maxlength="30000">${e(x.summary || "")}</textarea></label><div class="result-editor-secondary"><label for="result-edit-decisions">${tr("Решения · по одному в строке")}<textarea id="result-edit-decisions">${e((x.decisions || []).join("\n"))}</textarea></label><label for="result-edit-agreements">${tr("Договорённости · по одной в строке")}<textarea id="result-edit-agreements">${e((x.agreements || []).join("\n"))}</textarea></label></div><p id="result-edit-error" class="inline-error" role="alert" hidden></p><div class="actions result-editor-actions"><button type="submit" class="primary">${tr("Сохранить")}</button><button type="submit" data-save-send ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${tr("Сохранить и отправить")}</button><button type="button" data-action="cancel-result-edit">${tr("Отмена")}</button></div></form>`;
   }
   function threadHTML(x) {
     return (
@@ -1002,23 +1002,33 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const id = form.dataset.resultId;
     const button = ev.submitter || form.querySelector("[type=submit]");
     if (button.disabled || state.selected?.kind !== "result" || state.selected.id !== id) return;
-    button.disabled = true;
+    const sendAfterSave = button.hasAttribute("data-save-send");
+    const submitButtons = [...form.querySelectorAll('[type="submit"]')];
+    form.dataset.busy = "true";
+    submitButtons.forEach((item) => { item.disabled = true; });
     form.querySelector('[data-action="cancel-result-edit"]').disabled = true;
     errorBox("result-edit-error", "");
+    let saved = false;
     try {
       const lines = (id) => $(id).value.split("\n").map((line) => line.trim()).filter(Boolean);
       const updated = await api(`/meeting-results/${id}`, {method: "PATCH", body: JSON.stringify({summary: $("result-edit-summary").value.trim(), decisions: lines("result-edit-decisions"), agreements: lines("result-edit-agreements")})});
+      saved = true;
+      if (state.selected?.kind === "result" && state.selected.id === id) state.detail = updated;
+      if (sendAfterSave) await api(`/meeting-results/${id}/send`, {method: "POST"});
       if (state.selected?.kind === "result" && state.selected.id === id) {
         state.detail = updated;
         setDetail(resultHTML(updated));
       }
-      toast(tr("Изменения сохранены"));
+      toast(tr(sendAfterSave ? "Итоги сохранены и поставлены в очередь на отправку" : "Изменения сохранены"));
       await loadList({quiet: true});
       if (state.selected?.kind === "result" && state.selected.id === id) await loadDetail({quiet: true});
-    } catch (err) { if (form.isConnected) errorBox("result-edit-error", failText(err)); }
+    } catch (err) { if (form.isConnected) errorBox("result-edit-error", saved && sendAfterSave ? tr("Итоги сохранены, но не отправлены: {0}", failText(err)) : failText(err)); }
     finally {
-      button.disabled = false;
-      form.querySelector('[data-action="cancel-result-edit"]').disabled = false;
+      if (form.isConnected) {
+        delete form.dataset.busy;
+        submitButtons.forEach((item) => { item.disabled = item.hasAttribute("data-save-send") && !state.detail?.calendar_meeting_id; });
+        form.querySelector('[data-action="cancel-result-edit"]').disabled = false;
+      }
     }
   });
   $("detail").addEventListener("submit", async (ev) => {
@@ -1138,7 +1148,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       return;
     }
     if (b.dataset.action === "cancel-result-edit" && selected?.kind === "result") {
-      if (!$("result-edit-form")?.querySelector('[type="submit"]:disabled'))
+      if (!$("result-edit-form")?.dataset.busy)
         setDetail(resultHTML(state.detail));
       return;
     }
