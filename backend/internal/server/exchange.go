@@ -79,6 +79,10 @@ func esc(s string) string {
 	return b.String()
 }
 func (q *request) ews(source M, operation string) *xmlNode {
+	return q.ewsAllow(source, operation, nil)
+}
+
+func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) *xmlNode {
 	settings := obj(source, "settings")
 	password, _ := q.sourceTokens(source)
 	var transport http.RoundTripper = http.DefaultTransport
@@ -104,7 +108,7 @@ func (q *request) ews(source M, operation string) *xmlNode {
 	}
 	root := must(parseXML(must(io.ReadAll(io.LimitReader(response.Body, 64<<20)))))
 	for _, code := range root.all("ResponseCode") {
-		if code.Text != "NoError" {
+		if code.Text != "NoError" && !ignored[code.Text] {
 			panic(fmt.Errorf("Exchange error %s", code.Text))
 		}
 	}
@@ -207,6 +211,20 @@ func (q *request) exchangeCalendar(source M) int {
 	mailbox := func(node *xmlNode) M {
 		return M{"name": node.first("Name").Text, "address": node.first("EmailAddress").Text}
 	}
+	attendeesOf := func(item *xmlNode) []M {
+		attendees := []M{}
+		for _, name := range []string{"RequiredAttendees", "OptionalAttendees", "Resources"} {
+			for _, attendee := range item.first(name).all("Attendee") {
+				attendees = append(attendees, mailbox(attendee))
+			}
+		}
+		return attendees
+	}
+	type calendarItem struct {
+		find, detail                     *xmlNode
+		uid, series, external, changeKey string
+		previous                         M
+	}
 	for from := start; from.Before(end); {
 		to := from.AddDate(0, 0, 31)
 		if to.After(end) {
@@ -216,6 +234,7 @@ func (q *request) exchangeCalendar(source M) int {
 		if response.first("RootFolder").Attr["IncludesLastItemInRange"] == "false" {
 			panic(fmt.Errorf("Exchange calendar window exceeds 500 items; cursor not advanced"))
 		}
+		items := []*calendarItem{}
 		for _, item := range response.all("CalendarItem") {
 			starts, ends := timestamp(item.first("Start").Text), timestamp(item.first("End").Text)
 			if starts == nil || ends == nil {
@@ -238,16 +257,69 @@ func (q *request) exchangeCalendar(source M) int {
 				uid = string([]rune(series)[:min(len([]rune(series)), 512-len([]rune(suffix)))]) + suffix
 			}
 			external := "calendar:" + fmt.Sprintf("%x", sha256.Sum256([]byte(uid)))
+			rows := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2", sourceID, external)
+			entry := &calendarItem{find: item, uid: uid, series: series, external: external, changeKey: item.first("ItemId").Attr["ChangeKey"]}
+			if len(rows) > 0 {
+				entry.previous = rows[0]
+			}
+			items = append(items, entry)
+		}
+		// FindItem's calendar view can omit the attendee collections even with
+		// AllProperties. Retrieve full items in small batches, as EWS recommends.
+		pending := []*calendarItem{}
+		for _, entry := range items {
+			previous := obj(obj(entry.previous, "raw_headers"), "Calendar-Event")
+			if len(attendeesOf(entry.find)) > 0 || entry.find.first("ItemId").Attr["Id"] == "" ||
+				(entry.changeKey != "" && boolean(previous, "details_loaded") && str(previous, "exchange_change_key") == entry.changeKey) {
+				continue
+			}
+			pending = append(pending, entry)
+		}
+		for i := 0; i < len(pending); i += 10 {
+			batch := pending[i:min(i+10, len(pending))]
+			var ids strings.Builder
+			byID := map[string]*calendarItem{}
+			for _, entry := range batch {
+				id := entry.find.first("ItemId").Attr["Id"]
+				ids.WriteString(`<t:ItemId Id="` + esc(id) + `"/>`)
+				byID[id] = entry
+			}
+			details := q.ewsAllow(source, `<m:GetItem><m:ItemShape><t:BaseShape>AllProperties</t:BaseShape><t:BodyType>Text</t:BodyType></m:ItemShape><m:ItemIds>`+ids.String()+`</m:ItemIds></m:GetItem>`, map[string]bool{"ErrorItemNotFound": true, "ErrorCalendarOccurrenceIsDeletedFromRecurrence": true})
+			for _, item := range details.all("CalendarItem") {
+				if entry := byID[item.first("ItemId").Attr["Id"]]; entry != nil {
+					entry.detail = item
+				}
+			}
+		}
+		for _, entry := range items {
+			item, uid, series, external := entry.find, entry.uid, entry.series, entry.external
+			starts, ends := timestamp(item.first("Start").Text), timestamp(item.first("End").Text)
+			recurring := item.first("IsRecurring").Text == "true" || item.first("CalendarItemType").Text == "Occurrence" || item.first("CalendarItemType").Text == "Exception"
 			if seen[external] {
 				continue
 			}
 			seen[external] = true
 			organizer := mailbox(item.first("Organizer"))
-			attendees := []M{}
-			for _, name := range []string{"RequiredAttendees", "OptionalAttendees", "Resources"} {
-				for _, attendee := range item.first(name).all("Attendee") {
-					attendees = append(attendees, mailbox(attendee))
+			attendees := attendeesOf(item)
+			body := item.first("Body").Text
+			loaded := len(attendees) > 0
+			if entry.detail != nil {
+				if entry.detail.first("Organizer").Name != "" {
+					organizer = mailbox(entry.detail.first("Organizer"))
 				}
+				attendees = attendeesOf(entry.detail)
+				if entry.detail.first("Body").Name != "" {
+					body = entry.detail.first("Body").Text
+				}
+				loaded = true
+			} else if previous := obj(obj(entry.previous, "raw_headers"), "Calendar-Event"); entry.changeKey != "" && boolean(previous, "details_loaded") && str(previous, "exchange_change_key") == entry.changeKey {
+				organizer = meetingPerson(previous["organizer"])
+				attendees = []M{}
+				for _, attendee := range meetingAttendees(previous["attendees"]) {
+					attendees = append(attendees, meetingPerson(attendee))
+				}
+				body = str(entry.previous, "body")
+				loaded = true
 			}
 			people, visible := meetingForDisplay(M{"organizer": organizer, "attendees": attendees}, own)
 			if !visible {
@@ -266,8 +338,11 @@ func (q *request) exchangeCalendar(source M) int {
 			if title == "" {
 				title = "Встреча"
 			}
-			body := item.first("Body").Text
 			calendar := M{"uid": uid, "series_uid": series, "title": bounded(title, 500), "starts_at": starts.Format(time.RFC3339), "ends_at": ends.Format(time.RFC3339), "all_day": item.first("IsAllDayEvent").Text == "true", "location": item.first("Location").Text, "organizer": people["organizer"], "attendees": attendees, "status": status, "method": method, "calendar_view": true, "recurring": recurring}
+			if entry.changeKey != "" {
+				calendar["exchange_change_key"] = entry.changeKey
+				calendar["details_loaded"] = loaded
+			}
 			occurred := now
 			if modified := timestamp(item.first("LastModifiedTime").Text); modified != nil {
 				occurred = *modified
@@ -277,14 +352,13 @@ func (q *request) exchangeCalendar(source M) int {
 				participants = append([]M{organizer}, participants...)
 			}
 			event := M{"source_id": sourceID, "source_type": "exchange", "external_id": external, "event_type": "meeting_invitation", "direction": "INTERNAL", "thread_external_id": "calendar-series:" + fmt.Sprintf("%x", sha256.Sum256([]byte(series))), "subject": bounded(title, 500), "author": organizer["address"], "participants": participants, "occurred_at": occurred, "body": body, "raw_headers": M{"Calendar-Event": calendar, "Calendar-View": true}, "content_hash": hash([]any{calendar, body})}
-			rows := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2", sourceID, external)
-			if len(rows) == 0 {
+			if entry.previous == nil {
 				q.insert("communication_events", event)
 				count++
-			} else if rows[0]["content_hash"] != event["content_hash"] {
+			} else if entry.previous["content_hash"] != event["content_hash"] {
 				delete(event, "source_id")
 				event["analysis_state"] = "PENDING"
-				q.update("communication_events", rows[0]["id"], event)
+				q.update("communication_events", entry.previous["id"], event)
 				count++
 			}
 		}
