@@ -161,6 +161,25 @@ test("calendar meeting opens its linked result", async (t) => {
   assert.doesNotMatch(d.querySelector("#detail").textContent, /SAMPLE12345|Тестовый участник/);
   assert.ok(d.querySelector('#detail [data-open-kind="result"][data-open-id="result1"]'));
 });
+test("participant can send a linked meeting summary without an unsent warning", async (t) => {
+  const api = createAPI();
+  Object.assign(api.data.contexts.meeting1, {
+    meeting_result_has_summary: true,
+    meeting_result_send_status: "NOT_SENT",
+    needs_summary_send: false,
+  });
+  const {d} = setup(t, api);
+  await settle();
+  click(d, '[data-tab="meetings"]');
+  await settle();
+  click(d, '[data-open-id="meeting1"]');
+  await settle();
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /Резюме не отправлено/);
+  click(d, '[data-action="send-meeting-result"]');
+  await settle();
+  assert.equal(api.data.results[0].send_status, "PENDING");
+  assert.ok(api.calls.some((c) => c.path === "/meeting-results/result1/send" && c.method === "POST"));
+});
 test("meeting result can be edited and queued for sending", async (t) => {
   const api = createAPI();
   Object.assign(api.data.results[0], { is_organizer: true, needs_summary_send: true, send_status: "NOT_SENT", last_edited_at: null, sent_at: null });
@@ -204,17 +223,21 @@ test("meeting result can be edited and queued for sending", async (t) => {
 });
 test("meeting result editor saves and queues sending with one action", async (t) => {
   const api = createAPI();
-  Object.assign(api.data.results[0], {send_status: "NOT_SENT"});
+  Object.assign(api.data.results[0], {is_organizer: false, needs_summary_send: false, send_status: "NOT_SENT"});
   const {d, w} = setup(t, api);
   await settle();
   click(d, '[data-tab="results"]');
   await settle();
+  assert.equal(d.querySelector('#list .needs-summary-send[data-open-id="result1"]'), null);
   click(d, '[data-open-id="result1"]');
   await settle();
+  assert.equal(d.querySelector('[data-action="send-result"]').disabled, false);
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /Резюме не отправлено/);
   click(d, '[data-action="edit-result"]');
   d.querySelector("#result-edit-summary").value = "Updated summary";
   const submitter = d.querySelector("#result-edit-form [data-save-send]");
   assert.equal(submitter.disabled, false);
+  assert.ok(submitter.closest(".result-editor-actions").compareDocumentPosition(d.querySelector("#result-edit-summary")) & w.Node.DOCUMENT_POSITION_FOLLOWING);
   d.querySelector("#result-edit-form").dispatchEvent(new w.SubmitEvent("submit", {bubbles: true, cancelable: true, submitter}));
   await settle();
   assert.equal(api.data.results[0].summary, "Updated summary");

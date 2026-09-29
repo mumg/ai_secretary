@@ -107,6 +107,14 @@ func TestMeetingSummaryMailIsSavedInSentAndSkippedOnImport(t *testing.T) {
 		if q.queueMeetingMail(result, true) != nil {
 			t.Error("non-organizer queued an automatic email")
 		}
+		q.resultMailState(result)
+		if boolean(result, "is_organizer") || boolean(result, "needs_summary_send") {
+			t.Errorf("participant result incorrectly requires sending: %v", result)
+		}
+		context := q.meetingContext(str(meeting, "id"), false)
+		if boolean(context, "needs_summary_send") || !boolean(context, "meeting_result_has_summary") || context["meeting_result_send_status"] != "NOT_SENT" {
+			t.Errorf("participant's meeting must allow optional sending without warning: %v", context)
+		}
 		mailing := q.queueMeetingMail(result, false)
 		mailID = str(mailing, "id")
 		if again := q.queueMeetingMail(result, false); again["id"] != mailing["id"] {

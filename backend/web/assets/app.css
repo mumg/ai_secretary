@@ -493,6 +493,13 @@ p {
   padding: 12px 0 28px;
   background: var(--panel);
 }
+.result-editor:not(.task-editor) > .result-editor-actions {
+  top: -28px;
+  bottom: auto;
+  z-index: 2;
+  margin: 0 0 -8px;
+  padding: 12px 0;
+}
 .detail-head {
   padding-bottom: 15px;
   margin-bottom: 22px;

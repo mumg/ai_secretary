@@ -624,16 +624,19 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       ended =
         ["CANCELLED", "ENDED"].includes(data.status) ||
         Date.parse(m.ends_at) <= Date.now();
+    const sendAction = data.meeting_result_id && data.meeting_result_has_summary && !["SENT", "PENDING", "SENDING", "UNKNOWN"].includes(data.meeting_result_send_status)
+      ? `<button class="primary" data-action="send-meeting-result">${tr("Отправить резюме")}</button>` : "";
     return (
       head(tr("Подготовка к встрече")) +
-      `<h2>${e(m.title)}</h2><div class="tags">${badge(label(data.status), pending ? "blue" : data.status === "FAILED" ? "error" : "green")}${data.needs_summary_send ? badge(tr("Резюме не отправлено"), "warning") : ""}</div><div class="facts">${fact(tr("Время · {0}", state.zone), e(interval(m)))}${fact(tr("Организатор"), people(m.organizer ? [m.organizer] : []))}${fact(tr("Место"), e(m.location))}${fact(tr("Подключение"), link(m.mts_link_url, tr("Открыть встречу ↗")))}</div><h3>${tr("Участники")}</h3>${m.attendees.length ? people(m.attendees) : `<p class="muted">${tr("Участники не указаны.")}</p>`}<div class="actions">${!ended ? `<button class="primary" data-action="context" ${pending ? "disabled" : ""}>${pending ? tr("Контекст готовится…") : data.summary ? tr("Обновить контекст") : tr("Создать контекст")}</button>` : ""}${openButton("event", m.source_event_id, tr("Открыть приглашение"))}${openButton("result", data.meeting_result_id, tr("Итоги встречи"))}</div>${data.generated_at ? `<p class="muted">${tr("Подготовлено")} ${e(date(data.generated_at))}${pending ? tr(" · показана предыдущая версия") : ""}${data.stale ? tr(" · встреча изменилась, контекст устарел") : ""}</p>` : ""}${data.error ? `<p class="inline-error">${e(data.error)}</p>` : ""}${data.summary ? markdown(data.summary) : `<div class="callout">${ended ? tr("Сохранённого контекста нет.") : pending ? tr("Подготовка продолжается на сервере. Можно выбрать другую запись.") : tr("Контекст пока не запрашивался. Нажмите «Создать контекст», чтобы подготовить материалы.")}</div>`}${references(data.references)}`
+      `<h2>${e(m.title)}</h2><div class="tags">${badge(label(data.status), pending ? "blue" : data.status === "FAILED" ? "error" : "green")}${data.needs_summary_send ? badge(tr("Резюме не отправлено"), "warning") : ""}</div><div class="facts">${fact(tr("Время · {0}", state.zone), e(interval(m)))}${fact(tr("Организатор"), people(m.organizer ? [m.organizer] : []))}${fact(tr("Место"), e(m.location))}${fact(tr("Подключение"), link(m.mts_link_url, tr("Открыть встречу ↗")))}</div><h3>${tr("Участники")}</h3>${m.attendees.length ? people(m.attendees) : `<p class="muted">${tr("Участники не указаны.")}</p>`}<div class="actions">${!ended ? `<button class="primary" data-action="context" ${pending ? "disabled" : ""}>${pending ? tr("Контекст готовится…") : data.summary ? tr("Обновить контекст") : tr("Создать контекст")}</button>` : ""}${openButton("event", m.source_event_id, tr("Открыть приглашение"))}${openButton("result", data.meeting_result_id, tr("Итоги встречи"))}${sendAction}</div>${data.generated_at ? `<p class="muted">${tr("Подготовлено")} ${e(date(data.generated_at))}${pending ? tr(" · показана предыдущая версия") : ""}${data.stale ? tr(" · встреча изменилась, контекст устарел") : ""}</p>` : ""}${data.error ? `<p class="inline-error">${e(data.error)}</p>` : ""}${data.summary ? markdown(data.summary) : `<div class="callout">${ended ? tr("Сохранённого контекста нет.") : pending ? tr("Подготовка продолжается на сервере. Можно выбрать другую запись.") : tr("Контекст пока не запрашивался. Нажмите «Создать контекст», чтобы подготовить материалы.")}</div>`}${references(data.references)}`
     );
   }
   function resultDelivery(x) {
     const status = x.send_status || "NOT_SENT";
     const labels = {NOT_SENT: tr("Резюме не отправлено"), PENDING: tr("Отправка в очереди"), SENDING: tr("Отправляется"), SENT: tr("Резюме отправлено"), UNKNOWN: tr("Статус отправки требует проверки"), FAILED: tr("Ошибка отправки")};
     const detail = x.sent_at ? ` · ${tr("Последняя отправка: {0}", date(x.sent_at))}` : "";
-    return `<p class="muted">${e(labels[status] || status)}${e(detail)}</p>${x.send_error ? `<p class="inline-error">${e(x.send_error)}</p>` : ""}${x.last_edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(x.last_edited_at)))}</p>` : ""}`;
+    const delivery = status === "NOT_SENT" && !x.is_organizer ? "" : `<p class="muted">${e(labels[status] || status)}${e(detail)}</p>`;
+    return `${delivery}${x.send_error ? `<p class="inline-error">${e(x.send_error)}</p>` : ""}${x.last_edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(x.last_edited_at)))}</p>` : ""}`;
   }
   function resultHTML(x) {
     const topActions = `<div class="actions"><button data-action="edit-result">${tr("Редактировать результаты")}</button>${x.summary && !["SENT", "PENDING", "SENDING", "UNKNOWN"].includes(x.send_status) ? `<button class="primary" data-action="send-result" ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${tr("Отправить резюме")}</button>` : ""}${openButton("meeting", x.calendar_meeting_id, tr("Календарная встреча"))}${["email_followup", "mts_transcript"].includes(x.origin_type) ? `<button data-action="link-meeting">${tr("Связать с календарной встречей")}</button>` : ""}${diagnosticAction("result", x)}</div>`;
@@ -645,7 +648,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function resultEditorHTML(x) {
     return head(tr("Редактировать результаты")) +
-      `<form id="result-edit-form" class="result-editor" data-result-id="${e(x.id)}"><h2>${e(x.title)}</h2><label for="result-edit-summary">${tr("Резюме")}<textarea id="result-edit-summary" maxlength="30000">${e(x.summary || "")}</textarea></label><div class="result-editor-secondary"><label for="result-edit-decisions">${tr("Решения · по одному в строке")}<textarea id="result-edit-decisions">${e((x.decisions || []).join("\n"))}</textarea></label><label for="result-edit-agreements">${tr("Договорённости · по одной в строке")}<textarea id="result-edit-agreements">${e((x.agreements || []).join("\n"))}</textarea></label></div><p id="result-edit-error" class="inline-error" role="alert" hidden></p><div class="actions result-editor-actions"><button type="submit" class="primary">${tr("Сохранить")}</button><button type="submit" data-save-send ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${tr("Сохранить и отправить")}</button><button type="button" data-action="cancel-result-edit">${tr("Отмена")}</button></div></form>`;
+      `<form id="result-edit-form" class="result-editor" data-result-id="${e(x.id)}"><h2>${e(x.title)}</h2><div class="actions result-editor-actions"><button type="submit">${tr("Сохранить")}</button><button type="submit" class="primary" data-save-send ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${tr("Сохранить и отправить")}</button><button type="button" data-action="cancel-result-edit">${tr("Отмена")}</button></div><p id="result-edit-error" class="inline-error" role="alert" hidden></p><label for="result-edit-summary">${tr("Резюме")}<textarea id="result-edit-summary" maxlength="30000">${e(x.summary || "")}</textarea></label><div class="result-editor-secondary"><label for="result-edit-decisions">${tr("Решения · по одному в строке")}<textarea id="result-edit-decisions">${e((x.decisions || []).join("\n"))}</textarea></label><label for="result-edit-agreements">${tr("Договорённости · по одной в строке")}<textarea id="result-edit-agreements">${e((x.agreements || []).join("\n"))}</textarea></label></div></form>`;
   }
   function threadHTML(x) {
     return (
@@ -1205,6 +1208,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     if (b.dataset.action === "context" && selected.kind === "meeting")
       await mutate(b, `/meetings/${selected.id}/context/refresh`);
+    if (b.dataset.action === "send-meeting-result" && selected.kind === "meeting") {
+      const queued = await mutate(b, `/meeting-results/${state.detail.meeting_result_id}/send`);
+      if (queued) await loadDetail({quiet: true});
+      return;
+    }
     if (b.dataset.action === "more-events" && selected.kind === "thread") {
       b.disabled = true;
       const key = selectionKey(selected),
