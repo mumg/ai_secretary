@@ -643,33 +643,53 @@
     "en": "Meeting results",
     "zh": "会议结果"
   },
-  "Автоматически отправлять резюме организованных мной встреч": {
-    "en": "Automatically email summaries of meetings I organize",
-    "zh": "自动发送我组织的会议摘要"
+  "Автоматически готовить резюме организованных мной встреч": {
+    "en": "Automatically prepare summaries for meetings I organize",
+    "zh": "自动准备我组织的会议摘要"
   },
   "Подпись исходящих писем": {
     "en": "Outgoing email signature",
     "zh": "外发邮件签名"
   },
-  "Автоматическая отправка действует для новых результатов встреч. Резюме можно отправить вручную из карточки встречи.": {
-    "en": "Automatic sending applies to new meeting results. You can send a summary manually from its card.",
-    "zh": "自动发送仅适用于新的会议结果。您也可以在会议卡片中手动发送摘要。"
+  "Действие с письмом определяется настройкой почты ниже.": {
+    "en": "The mail setting below controls what happens to the message.",
+    "zh": "下方的邮件设置决定如何处理邮件。"
+  },
+  "Почта": {
+    "en": "Mail",
+    "zh": "邮件"
+  },
+  "Исходящие письма помещать в черновики": {
+    "en": "Save outgoing messages to Drafts",
+    "zh": "将发出的邮件保存到草稿箱"
+  },
+  "Пока переключатель включён, приложение не отправляет письма: они остаются в Exchange Drafts для проверки.": {
+    "en": "While enabled, the app does not send messages; they stay in Exchange Drafts for review.",
+    "zh": "启用后，应用不会发送邮件；邮件保留在 Exchange 草稿箱中供检查。"
   },
   "Резюме не отправлено": {
     "en": "Summary not sent",
     "zh": "摘要未发送"
   },
-  "Отправка в очереди": {
-    "en": "Queued for sending",
-    "zh": "等待发送"
+  "Письмо в очереди": {
+    "en": "Message queued",
+    "zh": "邮件已加入队列"
   },
-  "Отправляется": {
-    "en": "Sending",
-    "zh": "正在发送"
+  "Письмо обрабатывается": {
+    "en": "Processing message",
+    "zh": "正在处理邮件"
+  },
+  "Черновик создан в Exchange": {
+    "en": "Draft created in Exchange",
+    "zh": "已在 Exchange 中创建草稿"
   },
   "Резюме отправлено": {
     "en": "Summary sent",
     "zh": "摘要已发送"
+  },
+  "Ошибка подготовки письма": {
+    "en": "Could not prepare message",
+    "zh": "无法准备邮件"
   },
   "Статус отправки требует проверки": {
     "en": "Check sending status",
@@ -691,9 +711,17 @@
     "en": "Edit meeting results",
     "zh": "编辑会议结果"
   },
+  "Создать черновик письма": {
+    "en": "Create email draft",
+    "zh": "创建邮件草稿"
+  },
   "Отправить резюме": {
     "en": "Send summary",
     "zh": "发送摘要"
+  },
+  "Сохранить и создать черновик": {
+    "en": "Save and create draft",
+    "zh": "保存并创建草稿"
   },
   "Сохранить и отправить": {
     "en": "Save and send",
@@ -703,9 +731,17 @@
     "en": "Link the results to a calendar meeting first",
     "zh": "请先将结果关联到日历会议"
   },
+  "Итоги сохранены, черновик поставлен в очередь": {
+    "en": "Results saved and draft queued",
+    "zh": "结果已保存，草稿已加入队列"
+  },
   "Итоги сохранены и поставлены в очередь на отправку": {
     "en": "Results saved and queued for sending",
     "zh": "结果已保存并加入发送队列"
+  },
+  "Итоги сохранены, но черновик не создан: {0}": {
+    "en": "Results saved but draft was not created: {0}",
+    "zh": "结果已保存，但未创建草稿：{0}"
   },
   "Итоги сохранены, но не отправлены: {0}": {
     "en": "Results saved but not sent: {0}",

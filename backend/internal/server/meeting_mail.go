@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,10 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/renderer/html"
 )
 
 func (q *request) meetingMailSource(meeting M) M {
@@ -69,26 +74,26 @@ func (q *request) meetingMailContent(result, meeting M) (string, string) {
 	title := str(meeting, "title")
 	subject := "Итоги встречи: " + title
 	var body strings.Builder
-	body.WriteString(title + "\n" + start.In(loc).Format("02.01.2006 15:04") + "\n\n")
-	body.WriteString("Резюме\n" + strings.TrimSpace(str(result, "summary")) + "\n")
+	body.WriteString("# " + title + "\n\n" + start.In(loc).Format("02.01.2006 15:04") + "\n\n")
+	body.WriteString("## Резюме\n\n" + strings.TrimSpace(str(result, "summary")) + "\n")
 	for _, section := range []struct{ title, key string }{{"Решения", "decisions"}, {"Договорённости", "agreements"}} {
 		values := stringsArray(visible[section.key])
 		if len(values) == 0 {
 			continue
 		}
-		body.WriteString("\n" + section.title + "\n")
+		body.WriteString("\n## " + section.title + "\n\n")
 		for _, value := range values {
-			body.WriteString("• " + value + "\n")
+			body.WriteString("- " + strings.ReplaceAll(value, "\n", "\n  ") + "\n")
 		}
 	}
 	if summaries, ok := visible["participant_summaries"].([]M); result["origin_type"] == "mts_transcript" && ok && len(summaries) > 0 {
-		body.WriteString("\nДополнения участников\n")
+		body.WriteString("\n## Дополнения участников\n\n")
 		for _, summary := range summaries {
-			body.WriteString(str(summary, "author") + "\n" + str(summary, "summary") + "\n")
+			body.WriteString("### " + str(summary, "author") + "\n\n" + str(summary, "summary") + "\n\n")
 		}
 	}
 	if signature := strings.TrimSpace(str(obj(q.settings(), "mail_signature"), "text")); signature != "" {
-		body.WriteString("\n-- \n" + signature + "\n")
+		body.WriteString("\n---\n\n" + signature + "\n")
 	}
 	return subject, body.String()
 }
@@ -143,7 +148,7 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 		}
 	}
 	id := newID()
-	q.exec("INSERT INTO meeting_result_mailings(id,result_id,revision,source_id,recipients,subject,body,inline_images) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", id, result["id"], result["edit_revision"], source["id"], must(json.Marshal(recipients)), subject, body, must(json.Marshal(images)))
+	q.exec("INSERT INTO meeting_result_mailings(id,result_id,revision,source_id,recipients,subject,body,inline_images,draft_only) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", id, result["id"], result["edit_revision"], source["id"], must(json.Marshal(recipients)), subject, body, must(json.Marshal(images)), boolean(obj(q.settings(), "mail_delivery"), "draft_only"))
 	return q.one("SELECT * FROM meeting_result_mailings WHERE id=$1", id)
 }
 
@@ -168,39 +173,40 @@ func (q *request) resultMailState(result M) {
 	if result["calendar_meeting_id"] != nil {
 		result["is_organizer"] = q.meetingOrganizerIsOwner(q.get("meetings", result["calendar_meeting_id"]))
 	}
-	result["needs_summary_send"] = boolean(result, "is_organizer") && str(result, "summary") != "" && result["send_status"] != "SENT"
+	result["needs_summary_send"] = boolean(result, "is_organizer") && str(result, "summary") != "" && result["send_status"] != "SENT" && result["send_status"] != "DRAFT"
 }
 
 var signatureImageMarker = regexp.MustCompile(`\[\[image:([A-Za-z0-9_-]{1,64})\]\]`)
 
 func meetingMailHTML(body string, images []any) string {
+	var rendered bytes.Buffer
+	markdown := goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithRendererOptions(html.WithHardWraps()))
+	check(markdown.Convert([]byte(body), &rendered))
 	available := map[string]bool{}
 	for _, value := range images {
 		available[str(meetingPerson(value), "id")] = true
 	}
-	escaped := esc(body)
-	escaped = signatureImageMarker.ReplaceAllStringFunc(escaped, func(marker string) string {
+	content := signatureImageMarker.ReplaceAllStringFunc(rendered.String(), func(marker string) string {
 		id := marker[len("[[image:") : len(marker)-2]
 		if !available[id] {
 			return ""
 		}
 		return `<img src="cid:signature-` + id + `@ai-secretary" alt="Изображение в подписи" style="max-width:100%;height:auto">`
 	})
-	return `<html><body><div style="white-space:pre-wrap">` + escaped + `</div></body></html>`
+	return `<html><body><div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#202124">` + content + `</div></body></html>`
 }
 
-func ewsMeetingMail(mailing, source M, withImages bool) string {
+func ewsMeetingMail(mailing, source M, saveDraft bool) string {
 	var recipients strings.Builder
 	for _, address := range stringsArray(mailing["recipients"]) {
 		recipients.WriteString("<t:Mailbox><t:EmailAddress>" + esc(address) + "</t:EmailAddress></t:Mailbox>")
 	}
-	disposition, bodyType, body := "SendAndSaveCopy", "Text", str(mailing, "body")
-	folder := ewsFolder(source, "sentitems")
-	if withImages {
-		disposition, bodyType, body = "SaveOnly", "HTML", meetingMailHTML(body, meetingAttendees(mailing["inline_images"]))
-		folder = ewsFolder(source, "drafts")
+	body := meetingMailHTML(str(mailing, "body"), meetingAttendees(mailing["inline_images"]))
+	disposition, folder := "SendAndSaveCopy", "sentitems"
+	if saveDraft {
+		disposition, folder = "SaveOnly", "drafts"
 	}
-	return `<m:CreateItem MessageDisposition="` + disposition + `"><m:SavedItemFolderId>` + folder + `</m:SavedItemFolderId><m:Items><t:Message><t:Subject>` + esc(str(mailing, "subject")) + `</t:Subject><t:Body BodyType="` + bodyType + `">` + esc(body) + `</t:Body><t:ExtendedProperty><t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" PropertyName="X-AI-Secretary-Mail-ID" PropertyType="String"/><t:Value>` + esc(str(mailing, "id")) + `</t:Value></t:ExtendedProperty><t:ToRecipients>` + recipients.String() + `</t:ToRecipients></t:Message></m:Items></m:CreateItem>`
+	return `<m:CreateItem MessageDisposition="` + disposition + `"><m:SavedItemFolderId>` + ewsFolder(source, folder) + `</m:SavedItemFolderId><m:Items><t:Message><t:Subject>` + esc(str(mailing, "subject")) + `</t:Subject><t:Body BodyType="HTML">` + esc(body) + `</t:Body><t:ExtendedProperty><t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" PropertyName="X-AI-Secretary-Mail-ID" PropertyType="String"/><t:Value>` + esc(str(mailing, "id")) + `</t:Value></t:ExtendedProperty><t:ToRecipients>` + recipients.String() + `</t:ToRecipients></t:Message></m:Items></m:CreateItem>`
 }
 
 func ewsMeetingInlineAttachment(itemID, changeKey string, image M) string {
@@ -245,34 +251,59 @@ func (s *Server) dispatchMeetingMail(ctx context.Context) bool {
 		}
 		return false
 	}
+	stage := "создать черновик"
+	sentAttempted := false
 	_, err = s.job(ctx, func(q *request) bool {
 		mailing := q.one("SELECT * FROM meeting_result_mailings WHERE id=$1", id)
 		source := q.get("communication_sources", mailing["source_id"])
 		images := meetingAttendees(mailing["inline_images"])
-		response := q.ews(source, ewsMeetingMail(mailing, source, len(images) > 0))
-		if len(images) > 0 {
+		draftOnly := boolean(mailing, "draft_only")
+		if !draftOnly && len(images) == 0 {
+			stage, sentAttempted = "отправить письмо", true
+		}
+		response := q.ews(source, ewsMeetingMail(mailing, source, draftOnly || len(images) > 0))
+		itemID, changeKey := "", ""
+		if draftOnly || len(images) > 0 {
 			item := response.first("ItemId")
-			itemID, changeKey := item.Attr["Id"], item.Attr["ChangeKey"]
+			itemID, changeKey = item.Attr["Id"], item.Attr["ChangeKey"]
 			if itemID == "" {
 				panic(fmt.Errorf("Exchange did not return a draft item ID"))
 			}
+		}
+		if len(images) > 0 {
+			stage = "добавить изображение в черновик"
 			for _, value := range images {
 				attachment := q.ews(source, ewsMeetingInlineAttachment(itemID, changeKey, meetingPerson(value)))
 				if next := attachment.first("AttachmentId").Attr["RootItemChangeKey"]; next != "" {
 					changeKey = next
 				}
 			}
+		}
+		if !draftOnly && len(images) > 0 {
+			stage, sentAttempted = "отправить письмо", true
 			q.ews(source, ewsSendMeetingDraft(itemID, changeKey, source))
 		}
-		q.exec("UPDATE meeting_result_mailings SET status='SENT',sent_at=now(),error=NULL WHERE id=$1 AND status='SENDING'", id)
+		if draftOnly {
+			q.exec("UPDATE meeting_result_mailings SET status='DRAFT',error=NULL WHERE id=$1 AND status='SENDING'", id)
+		} else {
+			q.exec("UPDATE meeting_result_mailings SET status='SENT',sent_at=now(),error=NULL WHERE id=$1 AND status='SENDING'", id)
+		}
 		return true
 	})
 	if err != nil {
-		_, updateErr := s.Pool.Exec(context.WithoutCancel(ctx), "UPDATE meeting_result_mailings SET status='UNKNOWN',error='Не удалось подтвердить отправку. Проверьте папку Sent.' WHERE id=$1 AND status='SENDING'", id)
+		status := "FAILED"
+		if sentAttempted {
+			status = "UNKNOWN"
+		}
+		reason := ""
+		if strings.HasPrefix(err.Error(), "Exchange error ") || strings.HasPrefix(err.Error(), "Exchange HTTP ") {
+			reason = ": " + err.Error()
+		}
+		_, updateErr := s.Pool.Exec(context.WithoutCancel(ctx), "UPDATE meeting_result_mailings SET status=$2,error=$3 WHERE id=$1 AND status='SENDING'", id, status, "Не удалось "+stage+reason)
 		if updateErr != nil {
 			slog.Error("cannot record meeting mail status", "error_type", fmt.Sprintf("%T", updateErr))
 		}
-		slog.Warn("meeting mail delivery uncertain", "mailing_id", id, "error_type", fmt.Sprintf("%T", err))
+		slog.Warn("meeting mail delivery failed", "mailing_id", id, "stage", stage, "error_type", fmt.Sprintf("%T", err))
 	}
 	return true
 }
