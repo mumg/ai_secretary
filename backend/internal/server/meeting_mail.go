@@ -74,7 +74,7 @@ func (q *request) meetingMailContent(result, meeting M) (string, string) {
 	title := str(meeting, "title")
 	subject := "Итоги встречи: " + title
 	var body strings.Builder
-	body.WriteString("# " + title + "\n\n" + start.In(loc).Format("02.01.2006 15:04") + "\n\n")
+	body.WriteString(start.In(loc).Format("02.01.2006 15:04") + "\n\n")
 	body.WriteString("## Резюме\n\n" + strings.TrimSpace(str(result, "summary")) + "\n")
 	for _, section := range []struct{ title, key string }{{"Решения", "decisions"}, {"Договорённости", "agreements"}} {
 		values := stringsArray(visible[section.key])
@@ -210,7 +210,7 @@ func ewsMeetingMail(mailing, source M, saveDraft bool) string {
 }
 
 func ewsMeetingInlineAttachment(itemID, changeKey string, image M) string {
-	parent := `<t:ItemId Id="` + esc(itemID) + `"`
+	parent := `<m:ParentItemId Id="` + esc(itemID) + `"`
 	if changeKey != "" {
 		parent += ` ChangeKey="` + esc(changeKey) + `"`
 	}
@@ -222,7 +222,7 @@ func ewsMeetingInlineAttachment(itemID, changeKey string, image M) string {
 	} else if media == "image/gif" {
 		ext = ".gif"
 	}
-	return `<m:CreateAttachment><m:ParentItemId>` + parent + `</m:ParentItemId><m:Attachments><t:FileAttachment><t:Name>signature-` + esc(id) + ext + `</t:Name><t:ContentType>` + esc(media) + `</t:ContentType><t:ContentId>signature-` + esc(id) + `@ai-secretary</t:ContentId><t:IsInline>true</t:IsInline><t:Content>` + esc(str(image, "data")) + `</t:Content></t:FileAttachment></m:Attachments></m:CreateAttachment>`
+	return `<m:CreateAttachment>` + parent + `<m:Attachments><t:FileAttachment><t:Name>signature-` + esc(id) + ext + `</t:Name><t:ContentType>` + esc(media) + `</t:ContentType><t:ContentId>signature-` + esc(id) + `@ai-secretary</t:ContentId><t:IsInline>true</t:IsInline><t:Content>` + esc(str(image, "data")) + `</t:Content></t:FileAttachment></m:Attachments></m:CreateAttachment>`
 }
 
 func ewsSendMeetingDraft(itemID, changeKey string, source M) string {

@@ -41,6 +41,9 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 		if len(meetingAttendees(mailing["inline_images"])) != 1 {
 			t.Errorf("image was not saved with queued mail: %v", mailing)
 		}
+		if !strings.Contains(str(mailing, "subject"), "Review") || strings.Contains(str(mailing, "body"), "Review") {
+			t.Error("meeting title must appear in the subject, not the body")
+		}
 		return true
 	})
 	if err != nil {
@@ -53,6 +56,14 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 	}
 	if len(requests) != 2 || !strings.Contains(requests[0], `MessageDisposition="SaveOnly"`) || !strings.Contains(requests[0], `BodyType="HTML"`) || !strings.Contains(requests[0], "cid:signature-logo1@ai-secretary") || !strings.Contains(requests[1], `<t:IsInline>true</t:IsInline>`) || !strings.Contains(requests[1], png) {
 		t.Fatalf("unexpected Exchange image delivery sequence: %v", requests)
+	}
+	attachment, err := parseXML([]byte(requests[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := attachment.first("ParentItemId")
+	if parent.Attr["Id"] != "draft-1" || parent.Attr["ChangeKey"] != "key-1" || len(parent.Children) != 0 {
+		t.Fatalf("invalid EWS attachment parent item: %+v", parent)
 	}
 	policyJob(t, s, func(q *request) {
 		mailing := q.one("SELECT * FROM meeting_result_mailings ORDER BY requested_at DESC LIMIT 1")
