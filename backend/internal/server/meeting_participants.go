@@ -2,7 +2,7 @@ package server
 
 import "strings"
 
-func technicalExchangeAddress(value string) bool {
+func legacyExchangeAddress(value string) bool {
 	address := strings.ToUpper(strings.TrimSpace(value))
 	address = strings.TrimPrefix(strings.TrimPrefix(address, "X500:"), "EX:")
 	return strings.HasPrefix(address, "/O=") && strings.Contains(address, "/OU=") && strings.Contains(address, "/CN=")
@@ -12,23 +12,23 @@ func meetingPerson(value any) M {
 	return obj(M{"person": value}, "person")
 }
 
-func technicalMeetingPerson(value any) bool {
+func unidentifiedLegacyMeetingPerson(value any) bool {
 	person := meetingPerson(value)
 	name := strings.TrimSpace(str(person, "name"))
-	return technicalExchangeAddress(name) || (name == "" && (technicalExchangeAddress(str(person, "address")) || technicalExchangeAddress(str(person, "email"))))
+	return legacyExchangeAddress(name) || (name == "" && (legacyExchangeAddress(str(person, "address")) || legacyExchangeAddress(str(person, "email"))))
 }
 
 // Exchange may return a real person's display name with a legacy X.500 address.
 // Keep the person while stripping the address; only nameless legacy recipients are placeholders.
 func displayMeetingPerson(value any) (M, bool) {
 	person := copyMap(meetingPerson(value))
-	if technicalMeetingPerson(person) {
+	if unidentifiedLegacyMeetingPerson(person) {
 		return nil, false
 	}
-	if technicalExchangeAddress(str(person, "address")) {
+	if legacyExchangeAddress(str(person, "address")) {
 		delete(person, "address")
 	}
-	if technicalExchangeAddress(str(person, "email")) {
+	if legacyExchangeAddress(str(person, "email")) {
 		delete(person, "email")
 	}
 	return person, strings.TrimSpace(str(person, "name")) != "" || strings.TrimSpace(str(person, "address")) != "" || strings.TrimSpace(str(person, "email")) != ""
