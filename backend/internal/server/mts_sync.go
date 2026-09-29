@@ -277,9 +277,6 @@ func (q *request) mtsSync(source M, testOnly bool) int {
 		}
 		states := dataItems(q.mtsJSON(source, "/api/event-sessions/activity-sessions/transcript-states", query))
 		for _, state := range states {
-			if state["transcriptId"] == nil || boolean(state, "isDisabled") {
-				continue
-			}
 			var session M
 			for _, item := range batch {
 				if fmt.Sprint(item["id"]) == fmt.Sprint(state["eventSessionId"]) && (item["activitySessionId"] == nil || fmt.Sprint(item["activitySessionId"]) == fmt.Sprint(state["activitySessionId"])) {
@@ -287,104 +284,147 @@ func (q *request) mtsSync(source M, testOnly bool) int {
 					break
 				}
 			}
-			if session == nil {
-				continue
+			if session != nil && q.mtsImportTranscript(source, session, state, false) {
+				count++
 			}
-			transcriptID := strings.TrimSpace(fmt.Sprint(state["transcriptId"]))
-			if transcriptID == "" || transcriptID == "0" {
-				continue
+		}
+	}
+	cutoff := now.AddDate(0, 0, -int(num(obj(q.settings(), "communication_sources"), "initial_sync_days")))
+	for _, session := range sessions {
+		if !boolean(session, "isEndless") || !boolean(obj(session, "_entry"), "hasTranscripts") {
+			continue
+		}
+		for _, item := range q.mtsListedTranscripts(source, session, cutoff) {
+			state := M{"transcriptId": item["transcriptId"], "status": "ready", "isPublished": true, "visibility": item["visibility"]}
+			if q.mtsImportTranscript(source, session, state, true) {
+				count++
 			}
-			external := "transcript:" + transcriptID
-			if len(q.rows("SELECT id FROM communication_events WHERE source_id=$1 AND external_id=$2", source["id"], external)) > 0 {
-				continue
-			}
-			details, utterances, available := q.mtsTranscript(source, transcriptID)
-			if !available {
-				continue
-			}
-			starts, ends := timestamp(session["startsAt"]), timestamp(session["endsAt"])
-			basis := "session"
-			if starts == nil || ends == nil || !ends.After(*starts) {
-				starts, ends = nil, nil
-				if !boolean(state, "isPublished") || session["activitySessionId"] == nil || fmt.Sprint(session["activitySessionId"]) != fmt.Sprint(state["activitySessionId"]) {
-					continue
-				}
-				for _, u := range utterances {
-					if t := timestamp(u["dateTime"]); t != nil {
-						if starts == nil || t.Before(*starts) {
-							starts = t
-						}
-						if ends == nil || t.After(*ends) {
-							ends = t
-						}
-					}
-				}
-				basis = "transcript"
-			}
-			if starts == nil || ends == nil || !ends.After(*starts) {
-				continue
-			}
-			lines := []string{}
-			participants := []M{}
-			speakers := map[string]bool{}
-			for _, u := range utterances {
-				text := clean(str(u, "text"))
-				if text == "" {
-					continue
-				}
-				speaker := clean(str(u, "nickname"))
-				if speaker == "" {
-					speaker = "Участник"
-				}
-				prefix := speaker
-				if t := timestamp(u["dateTime"]); t != nil {
-					prefix = t.Format("15:04:05") + " · " + speaker
-				}
-				lines = append(lines, prefix+"\n"+text)
-				key := speaker
-				participant := M{"name": speaker, "role": "speaker"}
-				if u["userId"] != nil {
-					key = fmt.Sprint(u["userId"])
-					participant["external_id"] = key
-				}
-				if !speakers[key] && len(participants) < 200 {
-					speakers[key] = true
-					participants = append(participants, participant)
-				}
-			}
-			body := strings.Join(lines, "\n\n")
-			if body == "" {
-				continue
-			}
-			link := findPayloadURL(map[string]any(session))
-			title := str(details, "transcriptName")
-			if title == "" {
-				title = str(session, "name")
-			}
-			if title == "" {
-				title = "Результаты встречи"
-			}
-			created := timestamp(details["createdAt"])
-			if created == nil {
-				created = ends
-			}
-			eventSession := fmt.Sprint(session["id"])
-			activity := ""
-			if session["activitySessionId"] != nil {
-				activity = fmt.Sprint(session["activitySessionId"])
-			}
-			keys := q.mtsReferenceKeys([]string{link}, eventSession, activity)
-			header := M{"transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "status": state["status"], "visibility": state["visibility"], "is_published": state["isPublished"], "structured_utterances_only": true, "time_basis": basis}
-			event := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": external, "event_type": "meeting_transcript", "direction": "INCOMING", "thread_external_id": "mts-link:" + eventSession, "subject": bounded(title, 500), "author": details["ownerName"], "participants": participants, "occurred_at": *created, "body": body, "source_url": link, "raw_headers": M{"MTS-Link": header}, "content_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(body)))})
-			status := str(state, "status")
-			if status == "" {
-				status = "ready"
-			}
-			q.insert("meeting_results", M{"source_id": source["id"], "transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "source_event_id": event["id"], "origin_type": "mts_transcript", "title": bounded(title, 500), "starts_at": *starts, "ends_at": *ends, "owner_name": details["ownerName"], "meeting_url": link, "mts_link_keys": keys, "transcript_status": bounded(status, 64), "auto_send_eligible": boolean(obj(q.settings(), "meeting_results"), "auto_send")})
-			count++
 		}
 	}
 	return count
+}
+
+// Permanent rooms can have many transcripts but no activitySessionId. The
+// batch state endpoint does not enumerate their older transcript records.
+func (q *request) mtsListedTranscripts(source, session M, cutoff time.Time) []M {
+	path := "/api/event-sessions/" + url.PathEscape(fmt.Sprint(session["id"])) + "/transcript/list"
+	query := url.Values{"perPage": {"100"}}
+	listed := []M{}
+	previous := ""
+	for page := 0; page < 100; page++ {
+		response := q.mtsJSON(source, path, query)
+		for _, item := range dataItems(response) {
+			if created := timestamp(item["createdAt"]); created != nil && created.Before(cutoff) {
+				continue
+			}
+			listed = append(listed, item)
+		}
+		cursor := str(obj(response, "data"), "nextPageCursor")
+		if cursor == "" || cursor == previous {
+			break
+		}
+		previous = cursor
+		query.Set("cursor", cursor)
+	}
+	return listed
+}
+
+func (q *request) mtsImportTranscript(source, session, state M, listed bool) bool {
+	if state["transcriptId"] == nil || boolean(state, "isDisabled") {
+		return false
+	}
+	transcriptID := strings.TrimSpace(fmt.Sprint(state["transcriptId"]))
+	if transcriptID == "" || transcriptID == "0" {
+		return false
+	}
+	external := "transcript:" + transcriptID
+	if len(q.rows("SELECT id FROM communication_events WHERE source_id=$1 AND external_id=$2", source["id"], external)) > 0 {
+		return false
+	}
+	details, utterances, available := q.mtsTranscript(source, transcriptID)
+	if !available {
+		return false
+	}
+	starts, ends := timestamp(session["startsAt"]), timestamp(session["endsAt"])
+	basis := "session"
+	if listed || starts == nil || ends == nil || !ends.After(*starts) {
+		starts, ends = nil, nil
+		if !listed && (!boolean(state, "isPublished") || session["activitySessionId"] == nil || fmt.Sprint(session["activitySessionId"]) != fmt.Sprint(state["activitySessionId"])) {
+			return false
+		}
+		for _, u := range utterances {
+			if t := timestamp(u["dateTime"]); t != nil {
+				if starts == nil || t.Before(*starts) {
+					starts = t
+				}
+				if ends == nil || t.After(*ends) {
+					ends = t
+				}
+			}
+		}
+		basis = "transcript"
+	}
+	if starts == nil || ends == nil || !ends.After(*starts) {
+		return false
+	}
+	lines := []string{}
+	participants := []M{}
+	speakers := map[string]bool{}
+	for _, u := range utterances {
+		text := clean(str(u, "text"))
+		if text == "" {
+			continue
+		}
+		speaker := clean(str(u, "nickname"))
+		if speaker == "" {
+			speaker = "Участник"
+		}
+		prefix := speaker
+		if t := timestamp(u["dateTime"]); t != nil {
+			prefix = t.Format("15:04:05") + " · " + speaker
+		}
+		lines = append(lines, prefix+"\n"+text)
+		key := speaker
+		participant := M{"name": speaker, "role": "speaker"}
+		if u["userId"] != nil {
+			key = fmt.Sprint(u["userId"])
+			participant["external_id"] = key
+		}
+		if !speakers[key] && len(participants) < 200 {
+			speakers[key] = true
+			participants = append(participants, participant)
+		}
+	}
+	body := strings.Join(lines, "\n\n")
+	if body == "" {
+		return false
+	}
+	link := findPayloadURL(map[string]any(session))
+	title := str(details, "transcriptName")
+	if title == "" {
+		title = str(session, "name")
+	}
+	if title == "" {
+		title = "Результаты встречи"
+	}
+	created := timestamp(details["createdAt"])
+	if created == nil {
+		created = ends
+	}
+	eventSession := fmt.Sprint(session["id"])
+	activity := ""
+	if session["activitySessionId"] != nil {
+		activity = fmt.Sprint(session["activitySessionId"])
+	}
+	keys := q.mtsReferenceKeys([]string{link}, eventSession, activity)
+	header := M{"transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "status": state["status"], "visibility": state["visibility"], "is_published": state["isPublished"], "structured_utterances_only": true, "time_basis": basis}
+	event := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": external, "event_type": "meeting_transcript", "direction": "INCOMING", "thread_external_id": "mts-link:" + eventSession, "subject": bounded(title, 500), "author": details["ownerName"], "participants": participants, "occurred_at": *created, "body": body, "source_url": link, "raw_headers": M{"MTS-Link": header}, "content_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(body)))})
+	status := str(state, "status")
+	if status == "" {
+		status = "ready"
+	}
+	q.insert("meeting_results", M{"source_id": source["id"], "transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "source_event_id": event["id"], "origin_type": "mts_transcript", "title": bounded(title, 500), "starts_at": *starts, "ends_at": *ends, "owner_name": details["ownerName"], "meeting_url": link, "mts_link_keys": keys, "transcript_status": bounded(status, 64), "auto_send_eligible": boolean(obj(q.settings(), "meeting_results"), "auto_send")})
+	return true
 }
 
 func (q *request) mtsReferenceKeys(values []string, known ...string) []string {

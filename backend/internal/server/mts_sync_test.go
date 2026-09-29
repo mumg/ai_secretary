@@ -8,7 +8,64 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
+
+func TestEndlessRoomImportsTranscriptListWithoutActivitySession(t *testing.T) {
+	s := testServer(t)
+	now := time.Now().UTC()
+	started := now.Add(-time.Hour)
+	finished := now.Add(-30 * time.Minute)
+	var pageTwo bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/eventsessions/schedule":
+			writeJSON(w, 200, M{"data": M{"items": []any{}}})
+		case "/api/eventsessions/endless":
+			writeJSON(w, 200, M{"data": M{"items": []M{{"hasTranscripts": true, "link": "https://mts.mts-link.ru/j/MTC/123/session/456", "eventSession": M{"id": 456, "eventId": 123, "name": "Тестовая встреча", "isEndless": true, "startsAt": now.Add(-24 * time.Hour).Format(time.RFC3339)}}}}})
+		case "/api/event-sessions/activity-sessions/transcript-states":
+			writeJSON(w, 200, M{"data": []any{}})
+		case "/api/event-sessions/456/transcript/list":
+			if r.URL.Query().Get("cursor") == "next" {
+				pageTwo = true
+				writeJSON(w, 200, M{"data": M{"items": []M{{"transcriptId": 999, "createdAt": now.AddDate(0, 0, -40).Format(time.RFC3339)}}}})
+			} else {
+				writeJSON(w, 200, M{"data": M{"items": []M{{"transcriptId": 789, "createdAt": finished.Format(time.RFC3339)}}, "nextPageCursor": "next"}})
+			}
+		case "/api/transcript/789/details":
+			writeJSON(w, 200, M{"data": M{"transcriptName": "Тестовая встреча", "createdAt": finished.Format(time.RFC3339), "ownerName": "Тестовый пользователь"}})
+		case "/api/transcript/789":
+			writeJSON(w, 200, M{"data": M{"items": []M{{"nickname": "Участник А", "text": "Обсудили тестовый вопрос", "dateTime": started.Format(time.RFC3339)}, {"nickname": "Участник Б", "text": "Согласовали тестовое решение", "dateTime": finished.Format(time.RFC3339)}}}})
+		default:
+			t.Errorf("unexpected MTS endpoint: %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer upstream.Close()
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mts", "label": "MTS", "source_type": "mts_link", "settings": M{"base_url": upstream.URL}, "credential": "access"}, 201)
+	for i := 0; i < 2; i++ {
+		_, err := s.job(context.Background(), func(q *request) bool {
+			if imported := q.mtsSync(q.get("communication_sources", "mts"), false); imported != 1-i {
+				t.Errorf("sync %d imported %d transcripts", i, imported)
+			}
+			return true
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !pageTwo {
+		t.Fatal("transcript list cursor was not followed")
+	}
+	results := call(t, s, "GET", "/api/v1/meeting-results", nil, 200).(map[string]any)["items"].([]any)
+	if len(results) != 1 || results[0].(map[string]any)["title"] != "Тестовая встреча" {
+		t.Fatal("endless room transcript missing from results", results)
+	}
+	var basis string
+	if err := s.Pool.QueryRow(context.Background(), "SELECT raw_headers::jsonb->'MTS-Link'->>'time_basis' FROM communication_events WHERE external_id='transcript:789'").Scan(&basis); err != nil || basis != "transcript" {
+		t.Fatal("endless room time was not taken from transcript", basis, err)
+	}
+}
 
 func TestMTSSyncClearsErrorAfterRecovery(t *testing.T) {
 	s := testServer(t)

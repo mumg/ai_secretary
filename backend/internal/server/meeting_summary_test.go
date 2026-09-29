@@ -6,7 +6,7 @@ import (
 )
 
 func TestMeetingTranscriptChunksPreserveEveryCharacter(t *testing.T) {
-	body := "13:27:55 · Дмитрий\nПривет!\n\n" + strings.Repeat("13:40:00 · Михаил\nНДС в том же потоке.\n\n", 200) + "13:53:17 · Дмитрий\nДоговорились."
+	body := "13:27:55 · А\nПривет!\n\n" + strings.Repeat("13:40:00 · Б\nДанные каталога в том же потоке.\n\n", 200) + "13:53:17 · А\nДоговорились."
 	chunks := meetingTranscriptChunks(body, 4000)
 	if len(chunks) < 2 || strings.Join(chunks, "") != body {
 		t.Fatal("transcript was truncated or changed")
@@ -16,21 +16,21 @@ func TestMeetingTranscriptChunksPreserveEveryCharacter(t *testing.T) {
 			t.Fatal("chunk exceeds the model budget")
 		}
 	}
-	longUtterance := strings.Repeat("НДС🙂", 2200)
+	longUtterance := strings.Repeat("Данные🙂", 2200)
 	if strings.Join(meetingTranscriptChunks(longUtterance, 4000), "") != longUtterance {
 		t.Fatal("a long utterance was truncated")
 	}
 }
 
 func TestMeetingSummarySendsWholeTranscriptInOneRequest(t *testing.T) {
-	body := "13:27:55 · Дмитрий\nНачало встречи.\n\n" + strings.Repeat("13:40:00 · Михаил\nОбсуждаем существующую выгрузку НДС.\n\n", 440) + "13:53:17 · Дмитрий\nДобавим отдельное задание."
+	body := "13:27:55 · А\nНачало встречи.\n\n" + strings.Repeat("13:40:00 · Б\nОбсуждаем тестовый обмен каталогом.\n\n", 440) + "13:53:17 · А\nДобавим отдельное задание."
 	calls := 0
-	answer := summarizeMeetingWith(M{"subject": "НДС", "body": body}, 16384, func(prompt string, input any, schema, purpose string) M {
+	answer := summarizeMeetingWith(M{"subject": "Тестовый каталог", "body": body}, 16384, func(prompt string, input any, schema, purpose string) M {
 		calls++
 		if prompt != "Составь резюме этой встречи." || schema != "" || purpose != "meeting_summary" || input != body {
 			t.Fatalf("direct request differs from the full plain transcript: prompt=%q schema=%q purpose=%q", prompt, schema, purpose)
 		}
-		return M{"answer": "Существующий обмен сохранён; добавлена ежедневная выгрузка НДС."}
+		return M{"answer": "Тестовый обмен сохранён; добавлена ежедневная проверка каталога."}
 	})
 	if calls != 1 || !strings.Contains(str(answer, "summary"), "ежедневная") {
 		t.Fatalf("unexpected direct summary: calls=%d answer=%v", calls, answer)
@@ -40,8 +40,8 @@ func TestMeetingSummarySendsWholeTranscriptInOneRequest(t *testing.T) {
 func TestMeetingSummaryAnalyzesWholeLongTranscript(t *testing.T) {
 	parts := map[int]string{}
 	finalFacts := 0
-	body := "13:27:55 · Дмитрий\nНачало встречи.\n\n" + strings.Repeat("13:40:00 · Михаил\nОбсуждаем существующую выгрузку НДС.\n\n", 160) + "13:53:17 · Дмитрий\nДобавим отдельное задание."
-	answer := summarizeMeetingWith(M{"subject": "НДС", "body": body}, 4096, func(prompt string, value any, schema, purpose string) M {
+	body := "13:27:55 · А\nНачало встречи.\n\n" + strings.Repeat("13:40:00 · Б\nОбсуждаем тестовый обмен каталогом.\n\n", 160) + "13:53:17 · А\nДобавим отдельное задание."
+	answer := summarizeMeetingWith(M{"subject": "Тестовый каталог", "body": body}, 4096, func(prompt string, value any, schema, purpose string) M {
 		input := value.(M)
 		switch schema {
 		case "MeetingSummaryFacts":
@@ -51,7 +51,7 @@ func TestMeetingSummaryAnalyzesWholeLongTranscript(t *testing.T) {
 			return M{"facts": []any{M{"kind": "decision", "text": "Факт из части", "evidence": string([]rune(chunk)[:min(20, len([]rune(chunk)))])}}}
 		case "MeetingSummaryResult":
 			finalFacts = len(input["facts"].([]M))
-			return M{"summary": "Существующий обмен сохранён; добавлена ежедневная выгрузка НДС.", "decisions": []string{"Добавить выгрузку НДС"}, "agreements": []string{"Проверить объём"}}
+			return M{"summary": "Тестовый обмен сохранён; добавлена ежедневная проверка каталога.", "decisions": []string{"Добавить проверку каталога"}, "agreements": []string{"Проверить объём"}}
 		}
 		t.Fatalf("unexpected schema %s", schema)
 		return nil

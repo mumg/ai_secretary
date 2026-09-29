@@ -154,14 +154,14 @@ func TestDraftStatusEndpointHighlightsReadyWithoutSourceText(t *testing.T) {
 }
 
 func TestDiagnosticSignatureIsRedacted(t *testing.T) {
-	body := "Обсуждали Selfe.\nС уважением,\nСергей Сурков\nCluster Program lead (технологическая стратегия)\nИТ-кластер «Продажи и Обслуживание»\nМТС Веб Сервисы"
+	body := "Обсуждали ExampleCRM.\nС уважением,\nСергей Примеров\nCluster Program lead (технологическая стратегия)\nКоманда тестирования\nТестовая компания"
 	event := M{"author": "Другой отправитель", "subject": "Письмо", "body": body}
 	labels := diagnosticLabels(event, []M{event}, nil, nil, nil, nil)
-	labels["Selfe"] = "[SYSTEM_1]" // Entity returned by the structured LLM.
+	labels["ExampleCRM"] = "[SYSTEM_1]" // Entity returned by the structured LLM.
 	payload := M{"context": M{"events": []any{map[string]any{"body": body}}}}
 	diagnosticRedact(payload, labels)
 	encoded := string(must(json.Marshal(payload)))
-	for _, private := range []string{"Selfe", "Сергей Сурков", "Cluster Program lead", "ИТ-кластер", "МТС Веб Сервисы"} {
+	for _, private := range []string{"ExampleCRM", "Сергей Примеров", "Cluster Program lead", "ИТ-кластер", "Тестовая компания"} {
 		if strings.Contains(encoded, private) {
 			t.Fatalf("signature leaked: %s", private)
 		}
@@ -172,16 +172,16 @@ func TestDiagnosticSenderAndRecipientsUseRelationshipRoles(t *testing.T) {
 	event := M{
 		"author": "Руководитель <boss@example.test>",
 		"participants": []any{
-			map[string]any{"name": "Максим Муратов", "address": "me@example.test", "role": "to"},
+			map[string]any{"name": "Алексей Примеров", "address": "me@example.test", "role": "to"},
 			map[string]any{"name": "Подчинённый", "address": "report@example.test", "role": "cc"},
 		},
-		"body": "Руководитель просит Максим Муратов ответить Подчинённый.",
+		"body": "Руководитель просит Алексей Примеров ответить Подчинённый.",
 	}
 	relationships := M{
 		"managers": []any{map[string]any{"name": "Руководитель", "emails": []any{"boss@example.test"}}},
 		"reports":  []any{map[string]any{"name": "Подчинённый", "emails": []any{"report@example.test"}}},
 	}
-	labels := diagnosticLabels(event, []M{event}, nil, []string{"Максим Муратов"}, []string{"me@example.test"}, relationships)
+	labels := diagnosticLabels(event, []M{event}, nil, []string{"Алексей Примеров"}, []string{"me@example.test"}, relationships)
 	processed := M{"author": event["author"], "recipients": diagnosticRecipients(event), "body": event["body"]}
 	diagnosticRedact(processed, labels)
 	if str(processed, "author") != "[РУКОВОДИТЕЛЬ]" {
@@ -225,16 +225,16 @@ func TestDiagnosticOfficeAddressIsRedactedAsOneField(t *testing.T) {
 }
 
 func TestDiagnosticReviewDoesNotSendOriginal(t *testing.T) {
-	d := diagnosticDraft{State: "ready", Original: M{"body": "Сергей Сурков"}, Processed: []M{{"title": "Selfe"}}, JSON: `{"context":{"events":[{"body":"[PERSON_1]"}]},"issue":{"user_comment":"Ошибка","expected":"Нет задачи"}}`}
+	d := diagnosticDraft{State: "ready", Original: M{"body": "Сергей Примеров"}, Processed: []M{{"title": "ExampleCRM"}}, JSON: `{"context":{"events":[{"body":"[PERSON_1]"}]},"issue":{"user_comment":"Ошибка","expected":"Нет задачи"}}`}
 	ordinary := string(must(json.Marshal(diagnosticResponse("draft", d))))
-	if strings.Contains(ordinary, "Сергей Сурков") || strings.Contains(ordinary, "Selfe") {
+	if strings.Contains(ordinary, "Сергей Примеров") || strings.Contains(ordinary, "ExampleCRM") {
 		t.Fatal("original escaped through ordinary draft response")
 	}
 	review := diagnosticReviewResponse("draft", d)
-	if str(obj(review, "original"), "body") != "Сергей Сурков" {
+	if str(obj(review, "original"), "body") != "Сергей Примеров" {
 		t.Fatal("local review has no original")
 	}
-	if llmSchemas["DiagnosticRedaction"].Validate(map[string]any{"entities": []any{map[string]any{"text": "Selfe", "type": "SYSTEM"}}}) != nil {
+	if llmSchemas["DiagnosticRedaction"].Validate(map[string]any{"entities": []any{map[string]any{"text": "ExampleCRM", "type": "SYSTEM"}}}) != nil {
 		t.Fatal("redaction schema rejects valid entity")
 	}
 }

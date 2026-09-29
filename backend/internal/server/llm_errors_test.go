@@ -75,7 +75,7 @@ func TestLLMTransmitsAuthoredSchemaOrder(t *testing.T) {
 
 func TestLLMTransmitsPlainTranscriptWithoutJSONEncoding(t *testing.T) {
 	s := testServer(t)
-	transcript := "13:27:55 · Дмитрий\nПривет!\n\n13:50:14 · Михаил\nДобавим отдельную выгрузку НДС."
+	transcript := "13:27:55 · Участник А\nПривет!\n\n13:50:14 · Участник Б\nДобавим тестовый отчёт."
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -91,13 +91,13 @@ func TestLLMTransmitsPlainTranscriptWithoutJSONEncoding(t *testing.T) {
 		if len(payload.Messages) != 2 || payload.Messages[0].Content != "Составь резюме этой встречи." || payload.Messages[1].Content != transcript {
 			t.Errorf("model did not receive the plain original transcript: %+v", payload.Messages)
 		}
-		writeJSON(w, 200, M{"message": M{"content": "Добавить ежедневную выгрузку НДС."}})
+		writeJSON(w, 200, M{"message": M{"content": "Добавить ежедневный тестовый отчёт."}})
 	}))
 	defer upstream.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": upstream.URL}}}, 200)
 	_, err := s.job(context.Background(), func(q *request) bool {
 		answer := must(q.llm("Составь резюме этой встречи.", transcript, "", nil, "meeting_summary"))
-		if str(answer, "answer") != "Добавить ежедневную выгрузку НДС." {
+		if str(answer, "answer") != "Добавить ежедневный тестовый отчёт." {
 			t.Error(answer)
 		}
 		return true
