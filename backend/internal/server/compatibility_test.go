@@ -87,7 +87,7 @@ func TestMTSReferenceQueryAndAmbiguity(t *testing.T) {
 	if transcriptOverlap(transcript, calendar) != 1 {
 		t.Fatal("the matching stream-new calendar occurrence was rejected")
 	}
-	if !matchingMTSStream(transcript, calendar) || mtsStreamID("https://my.mts-link.ru/j/11111111/2222222222/stream-new/333333333") != "333333333" {
+	if !matchingMTSStream(transcript, calendar, nil) || mtsStreamID("https://my.mts-link.ru/j/11111111/2222222222/stream-new/333333333") != "333333333" {
 		t.Fatal("the exact MTS Link occurrence was not recognized")
 	}
 	result := M{"title": "Plan", "starts_at": "2026-09-17T10:00:00Z", "ends_at": "2026-09-17T11:00:00Z", "mts_link_keys": []string{"id:123"}}

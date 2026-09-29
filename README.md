@@ -841,7 +841,7 @@ Debug APK создаётся в `android/app/build/outputs/apk/debug/`. Инст
 получает адрес и ключ доступа, затем проверяет подключение.
 
 Подписанные APK публикуются через GitHub Actions в
-[Android Releases](https://github.com/mumg/ai_secretary/releases/tag/android-latest).
+[Android Releases](https://github.com/mumg/ai_secretary_releases/releases).
 Приложение автоматически проверяет новые версии и скачивает их по Wi-Fi;
 установка завершается системным подтверждением Android. Подробности настройки
 подписи, выпуска и обновления — в [Android README](android/README.md#публичные-apk-и-обновления).

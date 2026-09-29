@@ -65,6 +65,32 @@ func TestEndlessRoomImportsTranscriptListWithoutActivitySession(t *testing.T) {
 	if err := s.Pool.QueryRow(context.Background(), "SELECT raw_headers::jsonb->'MTS-Link'->>'time_basis' FROM communication_events WHERE external_id='transcript:789'").Scan(&basis); err != nil || basis != "transcript" {
 		t.Fatal("endless room time was not taken from transcript", basis, err)
 	}
+	_, err := s.job(context.Background(), func(q *request) bool {
+		event := q.one("SELECT * FROM communication_events WHERE external_id='transcript:789'")
+		result := q.one("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"])
+		invitation := q.insert("communication_events", M{"source_id": "mts", "source_type": "exchange", "external_id": "calendar-789", "event_type": "meeting_invitation", "body": "https://my.mts-link.ru/j/111/222/stream-new/123", "occurred_at": started, "content_hash": "calendar-789"})
+		meeting := q.insert("meetings", M{"source_id": "mts", "source_event_id": invitation["id"], "external_uid": "calendar-789", "last_event_at": started, "title": "Обсуждение тестового каталога", "starts_at": started.Add(-time.Minute), "ends_at": finished.Add(time.Minute), "status": "CONFIRMED", "mts_link_keys": []string{"id:123"}})
+		q.linkTranscript(result, event, q.calendarCandidates())
+		if got := q.get("meeting_results", result["id"]); got["calendar_meeting_id"] != meeting["id"] {
+			t.Error("exact occurrence ID was not linked", got)
+		}
+		// Simulate a transcript imported by an older release with only its
+		// permanent room ID; the next sync must repair its calendar link.
+		headers := obj(event, "raw_headers")
+		delete(obj(headers, "MTS-Link"), "event_id")
+		q.update("communication_events", event["id"], M{"raw_headers": headers})
+		q.update("meeting_results", result["id"], M{"calendar_meeting_id": nil, "mts_link_keys": []string{"id:456"}})
+		if imported := q.mtsSync(q.get("communication_sources", "mts"), false); imported != 0 {
+			t.Errorf("duplicate transcript imported: %d", imported)
+		}
+		if got := q.get("meeting_results", result["id"]); got["calendar_meeting_id"] != meeting["id"] {
+			t.Error("older transcript was not linked after resync", got)
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestMTSSyncClearsErrorAfterRecovery(t *testing.T) {

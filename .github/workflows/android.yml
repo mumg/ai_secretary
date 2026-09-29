@@ -3,12 +3,12 @@ name: Android
 on:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'scripts/publish_github_release.sh', '.github/workflows/android.yml']
     tags: ['android-v*']
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Опубликовать подписанный APK в GitHub Releases'
+        description: 'Опубликовать подписанный APK в ai_secretary_releases'
         type: boolean
         default: true
 
@@ -44,7 +44,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/android-v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -94,21 +94,15 @@ jobs:
         run: python3 android/scripts/release_metadata.py
       - name: Publish versioned release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           TAG: ${{ steps.metadata.outputs.tag }}
           VERSION: ${{ steps.metadata.outputs.version }}
           CODE: ${{ steps.metadata.outputs.code }}
         run: |
           set -euo pipefail
-          # Keep the original signed APK on a retry of the same commit.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            test "$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA" || {
-              echo "Release tag belongs to another commit; increase the Android version" >&2
-              exit 1
-            }
-          else
-            gh release create "$TAG" dist/android/* --target "$GITHUB_SHA" --title "Android $VERSION ($CODE)" --notes "Подписанное приложение AI Секретарь для Android 8.0+. При первом запуске откроется мастер подключения к вашему серверу." --latest=false
-          fi
+          bash scripts/publish_github_release.sh "$TAG" "Android $VERSION ($CODE)" \
+            "Подписанное приложение AI Секретарь для Android 8.0+. При первом запуске откроется мастер подключения к вашему серверу." \
+            dist/android/*
       - name: Remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/android-release.jks" android/app/google-services.json

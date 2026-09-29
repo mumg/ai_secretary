@@ -111,8 +111,8 @@ func calendarReferenceKeys(meeting M) []string {
 	}
 	return keys.sorted()
 }
-func matchingMTSStream(result, meeting M) bool {
-	ids := setOf([]string{str(result, "event_session_id"), str(result, "activity_session_id")})
+func matchingMTSStream(result, meeting, event M) bool {
+	ids := setOf([]string{str(result, "event_session_id"), str(result, "activity_session_id"), str(obj(obj(event, "raw_headers"), "MTS-Link"), "event_id")})
 	delete(ids, "")
 	for _, link := range mtsURLs(str(meeting, "mts_link_url"), str(meeting, "location"), str(meeting, "body")) {
 		if id := mtsStreamID(link); id != "" && ids[id] {
@@ -145,7 +145,7 @@ func (q *request) linkTranscript(result, event M, candidates []M) {
 		if ratio < 0 {
 			continue
 		}
-		if ratio >= .8 && matchingMTSStream(result, meeting) {
+		if ratio >= .8 && matchingMTSStream(result, meeting, event) {
 			evaluations = append(evaluations, M{"meeting_id": meeting["id"], "overlap_ratio": ratio, "matches": true, "confidence": 1, "evidence": "ID трансляции МТС Линк и время встречи"})
 			accepted = append(accepted, meeting)
 			continue
