@@ -296,8 +296,13 @@ func (q *request) analyzeEvent(event M) {
 	}
 	event = q.reconcileThread(event)
 	attachments := q.attachmentTexts(event)
-	contextRows := q.rows("SELECT id,occurred_at,author,direction,subject,body,participants FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND id<>$3 AND occurred_at<=$4 AND NOT is_mailing AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC LIMIT 8", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
+	contextRows := q.rows("SELECT id,occurred_at,author,direction,subject,body,participants,semantic_summary FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND id<>$3 AND occurred_at<=$4 AND NOT is_mailing AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC LIMIT 8", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
+	previousThreadSummary := ""
 	for _, row := range contextRows {
+		if previousThreadSummary == "" {
+			previousThreadSummary = str(row, "semantic_summary")
+		}
+		delete(row, "semantic_summary")
 		row["body"] = bounded(str(row, "body"), 4000)
 	}
 	tasks := q.rows("SELECT t.* FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE e.source_id=$1 AND e.thread_external_id=$2 AND t.status NOT IN ('CANCELLED','COMPLETED')", event["source_id"], event["thread_external_id"])
@@ -306,7 +311,7 @@ func (q *request) analyzeEvent(event M) {
 	settings := q.settings()
 	llm := obj(settings, "llm")
 	budget := max(8000, int(num(llm, "context_length"))*3)
-	payload := M{"current_datetime": now, "timezone": obj(settings, "server")["timezone"], "user_identity": M{"names": names, "addresses": addresses}, "assignment_signals": assignment, "workday": obj(settings, "calendar"), "source_type": event["source_type"], "event_type": event["event_type"], "direction": event["direction"], "subject": event["subject"], "author": event["author"], "participants": event["participants"], "body": bounded(str(event, "body"), budget/2), "attachments_text": attachments, "previous_events_in_thread": contextRows, "active_tasks_in_thread": tasks}
+	payload := M{"current_datetime": now, "timezone": obj(settings, "server")["timezone"], "user_identity": M{"names": names, "addresses": addresses}, "assignment_signals": assignment, "workday": obj(settings, "calendar"), "source_type": event["source_type"], "event_type": event["event_type"], "direction": event["direction"], "subject": event["subject"], "author": event["author"], "participants": event["participants"], "body": bounded(str(event, "body"), budget/2), "attachments_text": attachments, "previous_thread_summary": bounded(previousThreadSummary, 8000), "previous_events_in_thread": contextRows, "active_tasks_in_thread": tasks}
 	if event["event_type"] == "email" {
 		payload["body"] = bounded(cleanEmail(str(event, "body")), budget/2)
 	}

@@ -59,6 +59,44 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 	}
 }
 
+func TestThreadAnalysisCarriesEarlierSummary(t *testing.T) {
+	s := testServer(t)
+	var secondPayload M
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request M
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		messages, _ := request["messages"].([]any)
+		if len(messages) > 1 {
+			var input M
+			if err := json.Unmarshal([]byte(str(messages[1].(map[string]any), "content")), &input); err != nil {
+				t.Error(err)
+			}
+			if str(input, "body") == "Теперь согласовали срок." {
+				secondPayload = input
+			}
+		}
+		result := M{"summary": "Согласовали срок", "thread_summary": "Причина задержки — неполные данные. Теперь согласовали срок.", "tasks": []any{}, "mailing": M{"detected": false, "confidence": 1, "kind": "not_mailing"}}
+		writeJSON(w, 200, M{"message": M{"content": string(must(json.Marshal(result)))}})
+	}))
+	defer llm.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": llm.URL, "model": "test"}}}, 200)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	for i, body := range []string{"Причина задержки — неполные данные.", "Теперь согласовали срок."} {
+		call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": fmt.Sprintf("message-%d", i), "thread_external_id": "thread", "event_type": "email", "body": body, "subject": "Вопрос по данным", "author": "colleague@example.test", "occurred_at": time.Date(2026, 9, 17, 10, i, 0, 0, time.UTC)}, 202)
+		if !s.processEvent(context.Background()) {
+			t.Fatal("event was not processed")
+		}
+	}
+	if got := str(secondPayload, "previous_thread_summary"); got != "Причина задержки — неполные данные. Теперь согласовали срок." {
+		t.Fatalf("previous summary was not supplied: %q", got)
+	}
+	if len(secondPayload["previous_events_in_thread"].([]any)) != 1 {
+		t.Fatal("recent message context was lost")
+	}
+}
+
 func TestTaskCandidateRequiresEvidenceInCurrentEmail(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
