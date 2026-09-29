@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -117,6 +118,39 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 func ewsFolder(source M, name string) string {
 	return `<t:DistinguishedFolderId Id="` + esc(name) + `"><t:Mailbox><t:EmailAddress>` + esc(str(obj(source, "settings"), "primary_smtp_address")) + `</t:EmailAddress></t:Mailbox></t:DistinguishedFolderId>`
 }
+
+// ResolveNames accepts a legacy Exchange DN and returns its current SMTP
+// address. A display name alone is not a safe substitute: names are ambiguous.
+func (q *request) resolveExchangeAddress(source M, address string, cache map[string]string) string {
+	if !legacyExchangeAddress(address) {
+		return address
+	}
+	key := strings.ToLower(strings.TrimSpace(address))
+	if resolved, ok := cache[key]; ok {
+		return resolved
+	}
+	cache[key] = ""
+	defer func() {
+		// A directory lookup must not make calendar synchronization fail.
+		_ = recover()
+	}()
+	response := q.ewsAllow(source, `<m:ResolveNames ReturnFullContactData="false" SearchScope="ActiveDirectory"><m:UnresolvedEntry>`+esc(address)+`</m:UnresolvedEntry></m:ResolveNames>`, map[string]bool{"ErrorNameResolutionNoResults": true, "ErrorNameResolutionMultipleResults": true})
+	resolutions := response.all("Resolution")
+	if len(resolutions) != 1 || response.first("ResolutionSet").Attr["IncludesLastItemInRange"] == "false" {
+		return ""
+	}
+	mailbox := resolutions[0].first("Mailbox")
+	resolved := strings.TrimSpace(mailbox.first("EmailAddress").Text)
+	if routing := mailbox.first("RoutingType").Text; routing != "" && !strings.EqualFold(routing, "SMTP") {
+		return ""
+	}
+	parsed, err := mail.ParseAddress(resolved)
+	if err != nil || parsed.Address != resolved || legacyExchangeAddress(resolved) {
+		return ""
+	}
+	cache[key] = resolved
+	return resolved
+}
 func (q *request) exchangeSync(source M, testOnly bool) int {
 	if testOnly {
 		q.ews(source, `<m:GetFolder><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape><m:FolderIds>`+ewsFolder(source, "inbox")+ewsFolder(source, "sentitems")+`</m:FolderIds></m:GetFolder>`)
@@ -208,6 +242,7 @@ func (q *request) exchangeCalendar(source M) int {
 	count := 0
 	seen := map[string]bool{}
 	own := q.ownMeetingAddresses()
+	resolvedAddresses := map[string]string{}
 	mailbox := func(node *xmlNode) M {
 		return M{"name": node.first("Name").Text, "address": node.first("EmailAddress").Text}
 	}
@@ -269,8 +304,8 @@ func (q *request) exchangeCalendar(source M) int {
 		pending := []*calendarItem{}
 		for _, entry := range items {
 			previous := obj(obj(entry.previous, "raw_headers"), "Calendar-Event")
-			if len(attendeesOf(entry.find)) > 0 || entry.find.first("ItemId").Attr["Id"] == "" ||
-				(entry.changeKey != "" && boolean(previous, "details_loaded") && str(previous, "exchange_change_key") == entry.changeKey) {
+			if entry.find.first("ItemId").Attr["Id"] == "" ||
+				(entry.changeKey != "" && boolean(previous, "details_loaded") && boolean(previous, "legacy_address_checked") && str(previous, "exchange_change_key") == entry.changeKey) {
 				continue
 			}
 			pending = append(pending, entry)
@@ -321,6 +356,10 @@ func (q *request) exchangeCalendar(source M) int {
 				body = str(entry.previous, "body")
 				loaded = true
 			}
+			organizer["address"] = q.resolveExchangeAddress(source, str(organizer, "address"), resolvedAddresses)
+			for _, attendee := range attendees {
+				attendee["address"] = q.resolveExchangeAddress(source, str(attendee, "address"), resolvedAddresses)
+			}
 			people, visible := meetingForDisplay(M{"organizer": organizer, "attendees": attendees}, own)
 			if !visible {
 				continue
@@ -342,6 +381,7 @@ func (q *request) exchangeCalendar(source M) int {
 			if entry.changeKey != "" {
 				calendar["exchange_change_key"] = entry.changeKey
 				calendar["details_loaded"] = loaded
+				calendar["legacy_address_checked"] = entry.detail != nil || (boolean(obj(obj(entry.previous, "raw_headers"), "Calendar-Event"), "legacy_address_checked") && loaded)
 			}
 			occurred := now
 			if modified := timestamp(item.first("LastModifiedTime").Text); modified != nil {
@@ -356,6 +396,14 @@ func (q *request) exchangeCalendar(source M) int {
 				q.insert("communication_events", event)
 				count++
 			} else if entry.previous["content_hash"] != event["content_hash"] {
+				previousCalendar := copyMap(obj(obj(entry.previous, "raw_headers"), "Calendar-Event"))
+				delete(previousCalendar, "legacy_address_checked")
+				withoutMarker := copyMap(calendar)
+				delete(withoutMarker, "legacy_address_checked")
+				if hash([]any{previousCalendar, str(entry.previous, "body")}) == hash([]any{withoutMarker, body}) {
+					q.update("communication_events", entry.previous["id"], M{"raw_headers": event["raw_headers"], "content_hash": event["content_hash"]})
+					continue
+				}
 				delete(event, "source_id")
 				event["analysis_state"] = "PENDING"
 				q.update("communication_events", entry.previous["id"], event)

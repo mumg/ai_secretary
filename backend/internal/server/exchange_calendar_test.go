@@ -12,11 +12,12 @@ import (
 )
 
 func TestExchangeCalendarLoadsAttendeesFromGetItem(t *testing.T) {
+	colleagueDN := strings.Replace(sampleLegacyExchangeDN, "SAMPLE12345", "COLLEAGUE67890", 1)
 	s := testServer(t)
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"identity": M{"names": []string{"Owner Person"}}}}, 200)
 	start := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 	end := start.Add(time.Hour)
-	findCalls, getCalls := 0, 0
+	findCalls, getCalls, resolveCalls := 0, 0, 0
 	ews := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := string(must(io.ReadAll(r.Body)))
 		w.Header().Set("Content-Type", "text/xml")
@@ -33,7 +34,17 @@ func TestExchangeCalendarLoadsAttendeesFromGetItem(t *testing.T) {
 			if !strings.Contains(body, `Id="meeting-1"`) {
 				t.Errorf("wrong GetItem request: %s", body)
 			}
-			fmt.Fprint(w, `<s:Envelope><s:Body><m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:CalendarItem><t:ItemId Id="meeting-1" ChangeKey="change-1"/><t:Organizer><t:Mailbox><t:Name>Owner Person</t:Name><t:EmailAddress>`+sampleLegacyExchangeDN+`</t:EmailAddress></t:Mailbox></t:Organizer><t:RequiredAttendees><t:Attendee><t:Mailbox><t:Name>Colleague Person</t:Name><t:EmailAddress>colleague@example.test</t:EmailAddress></t:Mailbox></t:Attendee></t:RequiredAttendees></t:CalendarItem></m:Items></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse></s:Body></s:Envelope>`)
+			fmt.Fprint(w, `<s:Envelope><s:Body><m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:CalendarItem><t:ItemId Id="meeting-1" ChangeKey="change-1"/><t:Organizer><t:Mailbox><t:Name>Owner Person</t:Name><t:EmailAddress>`+sampleLegacyExchangeDN+`</t:EmailAddress></t:Mailbox></t:Organizer><t:RequiredAttendees><t:Attendee><t:Mailbox><t:Name>Colleague Person</t:Name><t:EmailAddress>`+colleagueDN+`</t:EmailAddress></t:Mailbox></t:Attendee></t:RequiredAttendees></t:CalendarItem></m:Items></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse></s:Body></s:Envelope>`)
+		case strings.Contains(body, "<m:ResolveNames "):
+			resolveCalls++
+			if !strings.Contains(body, sampleLegacyExchangeDN) && !strings.Contains(body, colleagueDN) {
+				t.Errorf("wrong ResolveNames request: %s", body)
+			}
+			email := "owner@example.test"
+			if strings.Contains(body, colleagueDN) {
+				email = "colleague@example.test"
+			}
+			fmt.Fprint(w, `<s:Envelope><s:Body><m:ResolveNamesResponse><m:ResponseMessages><m:ResolveNamesResponseMessage><m:ResponseCode>NoError</m:ResponseCode><m:ResolutionSet IncludesLastItemInRange="true"><t:Resolution><t:Mailbox><t:EmailAddress>`+email+`</t:EmailAddress><t:RoutingType>SMTP</t:RoutingType></t:Mailbox></t:Resolution></m:ResolutionSet></m:ResolveNamesResponseMessage></m:ResponseMessages></m:ResolveNamesResponse></s:Body></s:Envelope>`)
 		default:
 			t.Errorf("unexpected EWS request: %s", body)
 		}
@@ -52,8 +63,8 @@ func TestExchangeCalendarLoadsAttendeesFromGetItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if getCalls != 1 {
-		t.Fatalf("expected one full item request, got %d", getCalls)
+	if getCalls != 1 || resolveCalls != 2 {
+		t.Fatalf("expected one full item and two address lookups, got get=%d resolve=%d", getCalls, resolveCalls)
 	}
 	page := call(t, s, "GET", "/api/v1/meetings", nil, 200).(map[string]any)
 	items := page["items"].([]any)
@@ -62,7 +73,7 @@ func TestExchangeCalendarLoadsAttendeesFromGetItem(t *testing.T) {
 	}
 	meeting := items[0].(map[string]any)
 	attendees := meeting["attendees"].([]any)
-	if len(attendees) != 1 || attendees[0].(map[string]any)["name"] != "Colleague Person" || meeting["organizer"].(map[string]any)["address"] == sampleLegacyExchangeDN {
+	if len(attendees) != 1 || attendees[0].(map[string]any)["name"] != "Colleague Person" || attendees[0].(map[string]any)["address"] != "colleague@example.test" || meeting["organizer"].(map[string]any)["address"] != "owner@example.test" {
 		t.Fatalf("calendar attendees or organizer invalid: %v", meeting)
 	}
 	findCalls = 0
@@ -73,7 +84,27 @@ func TestExchangeCalendarLoadsAttendeesFromGetItem(t *testing.T) {
 		}
 		return true
 	})
-	if err != nil || getCalls != 1 {
-		t.Fatalf("unchanged calendar item fetched again: get_calls=%d error=%v", getCalls, err)
+	if err != nil || getCalls != 1 || resolveCalls != 2 {
+		t.Fatalf("unchanged calendar item fetched again: get_calls=%d resolve_calls=%d error=%v", getCalls, resolveCalls, err)
+	}
+}
+
+func TestResolveExchangeAddressDoesNotGuessAmbiguousMailbox(t *testing.T) {
+	requests := 0
+	ews := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		fmt.Fprint(w, `<s:Envelope><s:Body><m:ResolveNamesResponse><m:ResponseMessages><m:ResolveNamesResponseMessage><m:ResponseCode>ErrorNameResolutionMultipleResults</m:ResponseCode><m:ResolutionSet IncludesLastItemInRange="true"><t:Resolution><t:Mailbox><t:EmailAddress>first@example.test</t:EmailAddress></t:Mailbox></t:Resolution><t:Resolution><t:Mailbox><t:EmailAddress>second@example.test</t:EmailAddress></t:Mailbox></t:Resolution></m:ResolutionSet></m:ResolveNamesResponseMessage></m:ResponseMessages></m:ResolveNamesResponse></s:Body></s:Envelope>`)
+	}))
+	defer ews.Close()
+	q := &request{Context: context.Background()}
+	source := M{"settings": M{"ews_url": ews.URL, "auth_type": "noauth"}}
+	cache := map[string]string{}
+	for i := 0; i < 2; i++ {
+		if address := q.resolveExchangeAddress(source, sampleLegacyExchangeDN, cache); address != "" {
+			t.Fatalf("ambiguous mailbox was accepted: %s", address)
+		}
+	}
+	if requests != 1 {
+		t.Fatalf("ambiguous lookup was not cached: %d", requests)
 	}
 }
