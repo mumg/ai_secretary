@@ -413,6 +413,24 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 	}
 	validateTask(candidate, true)
 	evidence := clean(str(candidate, "evidence"))
+	if event["event_type"] == "email" {
+		quote := normalizedQuote(evidence)
+		current := cleanEmail(str(event, "body"))
+		if len([]rune(quote)) < 8 || !strings.Contains(strings.ToLower(clean(current)), strings.ToLower(evidence)) {
+			return
+		}
+		mentions := regexp.MustCompile(`(?:^|[\s(«"'])@([\pL][\pL-]*)`)
+		for _, line := range append(strings.Split(current, "\n"), evidence) {
+			if line != evidence && !strings.Contains(strings.ToLower(clean(line)), strings.ToLower(evidence)) {
+				continue
+			}
+			for _, mention := range mentions.FindAllStringSubmatch(line, -1) {
+				if ownerIdentity(mention[1], names, addresses, assignmentRoster(event, previous)) != "user" {
+					return
+				}
+			}
+		}
+	}
 	assignmentEvidence := clean(str(candidate, "assignment_evidence"))
 	owner := taskOwner(event, evidence, names, addresses, previous...)
 	if owner == "other" || owner == "stale" {
