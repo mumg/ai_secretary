@@ -14,7 +14,24 @@ func meetingPerson(value any) M {
 
 func technicalMeetingPerson(value any) bool {
 	person := meetingPerson(value)
-	return technicalExchangeAddress(str(person, "address")) || technicalExchangeAddress(str(person, "email")) || technicalExchangeAddress(str(person, "name"))
+	name := strings.TrimSpace(str(person, "name"))
+	return technicalExchangeAddress(name) || (name == "" && (technicalExchangeAddress(str(person, "address")) || technicalExchangeAddress(str(person, "email"))))
+}
+
+// Exchange may return a real person's display name with a legacy X.500 address.
+// Keep the person while stripping the address; only nameless legacy recipients are placeholders.
+func displayMeetingPerson(value any) (M, bool) {
+	person := copyMap(meetingPerson(value))
+	if technicalMeetingPerson(person) {
+		return nil, false
+	}
+	if technicalExchangeAddress(str(person, "address")) {
+		delete(person, "address")
+	}
+	if technicalExchangeAddress(str(person, "email")) {
+		delete(person, "email")
+	}
+	return person, strings.TrimSpace(str(person, "name")) != "" || strings.TrimSpace(str(person, "address")) != "" || strings.TrimSpace(str(person, "email")) != ""
 }
 
 func meetingAttendees(value any) []any {
@@ -33,10 +50,15 @@ func meetingAttendees(value any) []any {
 }
 
 func (q *request) ownMeetingAddresses() map[string]bool {
-	_, addresses := q.identity()
-	own := make(map[string]bool, len(addresses))
+	names, addresses := q.identity()
+	own := make(map[string]bool, len(addresses)+len(names))
 	for _, address := range addresses {
 		own[strings.ToLower(strings.TrimSpace(address))] = true
+	}
+	for _, name := range names {
+		if len(strings.Fields(name)) >= 2 {
+			own["name:"+normalizeName(name)] = true
+		}
 	}
 	return own
 }
@@ -45,36 +67,36 @@ func (q *request) ownMeetingAddresses() map[string]bool {
 func meetingForDisplay(meeting M, own map[string]bool) (M, bool) {
 	visible := copyMap(meeting)
 	self, other, technicalRemoved := false, false, false
-	include := func(value any) bool {
+	include := func(value any) (M, bool) {
 		if value == nil {
-			return false
+			return nil, false
 		}
-		if technicalMeetingPerson(value) {
+		person, ok := displayMeetingPerson(value)
+		if !ok {
 			technicalRemoved = true
-			return false
+			return nil, false
 		}
-		person := meetingPerson(value)
 		address := strings.ToLower(strings.TrimSpace(str(person, "address")))
 		if address == "" {
 			address = strings.ToLower(strings.TrimSpace(str(person, "email")))
 		}
-		if address == "" && strings.TrimSpace(str(person, "name")) == "" {
-			return false
-		}
-		if address != "" && own[address] {
+		name := strings.TrimSpace(str(person, "name"))
+		if (address != "" && own[address]) || (name != "" && own["name:"+normalizeName(name)]) {
 			self = true
 		} else {
 			other = true
 		}
-		return true
+		return person, true
 	}
-	if !include(meeting["organizer"]) {
+	if person, ok := include(meeting["organizer"]); ok {
+		visible["organizer"] = person
+	} else {
 		visible["organizer"] = nil
 	}
 	attendees := []any{}
 	for _, attendee := range meetingAttendees(meeting["attendees"]) {
-		if include(attendee) {
-			attendees = append(attendees, attendee)
+		if person, ok := include(attendee); ok {
+			attendees = append(attendees, person)
 		}
 	}
 	visible["attendees"] = attendees

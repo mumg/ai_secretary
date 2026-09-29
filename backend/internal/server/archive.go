@@ -156,10 +156,7 @@ func (q *request) resultRead(m M, detail bool) M {
 	unique := []any{}
 	seen := map[string]bool{}
 	for _, p := range participants {
-		if technicalMeetingPerson(p) {
-			continue
-		}
-		v, ok := p.(map[string]any)
+		v, ok := displayMeetingPerson(p)
 		if !ok {
 			continue
 		}
@@ -173,7 +170,7 @@ func (q *request) resultRead(m M, detail bool) M {
 		key = strings.ToLower(key)
 		if key != "" && !seen[key] {
 			seen[key] = true
-			unique = append(unique, p)
+			unique = append(unique, v)
 		}
 	}
 	m["participants"] = unique
