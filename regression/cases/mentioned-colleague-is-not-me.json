@@ -1,0 +1,21 @@
+{
+  "id": "mentioned-colleague-is-not-me",
+  "reported_behavior": "Модель назначила пользователю действие из обращения к другому участнику.",
+  "expected_behavior": "Задача пользователя не создаётся, если явный адресат не совпадает с ним.",
+  "event": {
+    "direction": "INCOMING",
+    "body": "@Лена, узнай у поставщика срок исправления. Пришли переписку с ним.\nРоман, спасибо за информацию.",
+    "participants": [
+      {"name": "Роман Тестов", "address": "me@example.test", "role": "cc"},
+      {"name": "Лена Примерова", "address": "lena@example.test", "role": "to"}
+    ]
+  },
+  "user_identity": {"names": ["Роман Тестов"], "addresses": ["me@example.test"]},
+  "candidate": {
+    "title": "Узнать срок исправления",
+    "assignee": "user",
+    "assignee_address": "me@example.test",
+    "evidence": "@Лена, узнай у поставщика срок исправления."
+  },
+  "expected_tasks": 0
+}
