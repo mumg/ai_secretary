@@ -59,6 +59,29 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 	}
 }
 
+func TestTaskCandidateRequiresEvidenceInCurrentEmail(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	policyJob(t, s, func(q *request) {
+		body := "Роман, подготовьте отчёт по смете.\n@Лена, подтвердите отсутствие возражений.\nFrom: colleague@example.test\nЛена, подтвердите отсутствие возражений."
+		event := q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "message", "event_type": "email", "direction": "INCOMING", "body": body, "participants": []M{{"name": "Роман Иванов", "address": "me@example.test", "role": "to"}, {"name": "Лена Петрова", "address": "colleague@example.test", "role": "to"}}, "occurred_at": time.Now().UTC(), "content_hash": "message"})
+		candidate := M{"title": "Подтвердить отсутствие возражений", "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99}
+		for _, evidence := range []string{"В старом письме Лена должна подтвердить отсутствие возражений", "Лена, подтвердите отсутствие возражений.", "@Лена, подтвердите отсутствие возражений."} {
+			candidate["evidence"] = evidence
+			q.taskCandidate(event, candidate, M{"eligible": true}, []string{"me@example.test"}, []string{"Роман Иванов"}, obj(q.settings(), "llm"))
+		}
+		if count := len(q.rows("SELECT id FROM tasks")); count != 0 {
+			t.Fatalf("unverified or quoted evidence created %d tasks", count)
+		}
+		candidate["title"] = "Подготовить отчёт"
+		candidate["evidence"] = "Роман, подготовьте отчёт по смете."
+		q.taskCandidate(event, candidate, M{"eligible": true}, []string{"me@example.test"}, []string{"Роман Иванов"}, obj(q.settings(), "llm"))
+		if count := len(q.rows("SELECT id FROM tasks")); count != 1 {
+			t.Fatalf("current message assignment created %d tasks", count)
+		}
+	})
+}
+
 func TestCompletedTaskIsNotRecreatedWhenSourceEventIsReanalyzed(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
