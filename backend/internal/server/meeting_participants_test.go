@@ -10,7 +10,7 @@ const legacyTechnicalAddress = "/O=EXAMPLE/OU=EXCHANGE ADMINISTRATIVE GROUP (FYD
 
 func TestMeetingForDisplayRemovesTechnicalExchangePeople(t *testing.T) {
 	own := map[string]bool{"owner@example.test": true}
-	solo := M{"organizer": M{"name": "Owner", "address": "owner@example.test"}, "attendees": []M{{"name": "Тестовый участник", "address": legacyTechnicalAddress}, {"name": "Owner", "address": "owner@example.test"}}}
+	solo := M{"organizer": M{"name": "Owner", "address": "owner@example.test"}, "attendees": []M{{"name": legacyTechnicalAddress, "address": legacyTechnicalAddress}, {"name": "Owner", "address": "owner@example.test"}}}
 	cleaned, visible := meetingForDisplay(solo, own)
 	if visible || len(meetingAttendees(cleaned["attendees"])) != 1 {
 		t.Fatalf("reservation was visible or technical participant remained: %v", cleaned)
@@ -20,14 +20,32 @@ func TestMeetingForDisplayRemovesTechnicalExchangePeople(t *testing.T) {
 	if !visible || len(meetingAttendees(cleaned["attendees"])) != 2 {
 		t.Fatalf("real meeting was hidden or participants were lost: %v", cleaned)
 	}
-	technicalOrganizer := M{"organizer": M{"name": "Technical", "address": legacyTechnicalAddress}, "attendees": []M{{"name": "Owner", "address": "owner@example.test"}}}
+	technicalOrganizer := M{"organizer": M{"name": "", "address": legacyTechnicalAddress}, "attendees": []M{{"name": "Owner", "address": "owner@example.test"}}}
 	cleaned, visible = meetingForDisplay(technicalOrganizer, own)
 	if visible || cleaned["organizer"] != nil {
 		t.Fatalf("technical organizer made a reservation visible: %v", cleaned)
 	}
-	cleaned, visible = meetingForDisplay(M{"organizer": M{"name": "Тестовый участник", "address": legacyTechnicalAddress}, "attendees": []M{}}, own)
+	cleaned, visible = meetingForDisplay(M{"organizer": M{"name": legacyTechnicalAddress, "address": legacyTechnicalAddress}, "attendees": []M{}}, own)
 	if visible {
 		t.Fatalf("technical-only calendar entry was visible: %v", cleaned)
+	}
+}
+
+func TestNamedLegacyExchangeOrganizerRemainsVisibleWithoutAddress(t *testing.T) {
+	own := map[string]bool{"owner@example.test": true, "name:owner person": true}
+	meeting := M{"organizer": M{"name": "Colleague Person", "address": legacyTechnicalAddress}, "attendees": []M{}}
+	cleaned, visible := meetingForDisplay(meeting, own)
+	if !visible || str(meetingPerson(cleaned["organizer"]), "name") != "Colleague Person" || str(meetingPerson(cleaned["organizer"]), "address") != "" {
+		t.Fatalf("named organizer was lost or legacy address leaked: %v", cleaned)
+	}
+	meeting["organizer"] = M{"name": "Owner Person", "address": legacyTechnicalAddress}
+	if _, visible = meetingForDisplay(meeting, own); visible {
+		t.Fatal("owner's personal calendar reservation remained visible")
+	}
+	meeting["attendees"] = []M{{"name": "Colleague Person", "address": legacyTechnicalAddress}}
+	cleaned, visible = meetingForDisplay(meeting, own)
+	if !visible || str(meetingPerson(meetingAttendees(cleaned["attendees"])[0]), "address") != "" {
+		t.Fatalf("named legacy attendee was lost or address leaked: %v", cleaned)
 	}
 }
 
@@ -41,15 +59,18 @@ func TestSavedCalendarReservationsAreHiddenWithoutReimport(t *testing.T) {
 			uid, title string
 			attendees  []M
 		}{
-			{"solo-one", "Reservation one", []M{{"name": "Тестовый участник", "address": legacyTechnicalAddress}}},
-			{"solo-two", "Reservation two", []M{{"name": "Technical", "address": "x500:" + legacyTechnicalAddress}}},
+			{"solo-one", "Reservation one", []M{{"name": legacyTechnicalAddress, "address": legacyTechnicalAddress}}},
+			{"solo-two", "Reservation two", []M{{"name": "", "address": "x500:" + legacyTechnicalAddress}}},
 			{"technical-only", "Reservation three", []M{}},
-			{"team", "Team meeting", []M{{"name": "Technical", "address": legacyTechnicalAddress}, {"name": "Colleague", "address": "colleague@example.test"}}},
+			{"team", "Team meeting", []M{{"name": "", "address": legacyTechnicalAddress}, {"name": "Colleague", "address": "colleague@example.test"}}},
+			{"named-legacy", "Named organizer meeting", []M{}},
 		} {
 			event := q.insert("communication_events", M{"source_id": source["id"], "source_type": "exchange", "external_id": spec.uid, "event_type": "meeting_invitation", "body": spec.title, "occurred_at": start, "content_hash": spec.uid})
 			organizer := M{"name": "Owner", "address": "owner@example.test"}
 			if spec.uid == "technical-only" {
-				organizer = M{"name": "Тестовый участник", "address": legacyTechnicalAddress}
+				organizer = M{"name": legacyTechnicalAddress, "address": legacyTechnicalAddress}
+			} else if spec.uid == "named-legacy" {
+				organizer = M{"name": "Colleague Person", "address": legacyTechnicalAddress}
 			}
 			meeting := q.insert("meetings", M{"source_id": source["id"], "source_event_id": event["id"], "external_uid": spec.uid, "last_event_at": start, "title": spec.title, "starts_at": start, "ends_at": end, "organizer": organizer, "attendees": spec.attendees})
 			if spec.uid == "solo-one" {
@@ -61,17 +82,28 @@ func TestSavedCalendarReservationsAreHiddenWithoutReimport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed := call(t, s, "GET", "/api/v1/meetings?limit=1", nil, 200).(map[string]any)
+	listed := call(t, s, "GET", "/api/v1/meetings?limit=10", nil, 200).(map[string]any)
 	items := listed["items"].([]any)
-	if len(items) != 1 || listed["has_more"] != false || items[0].(map[string]any)["title"] != "Team meeting" {
+	if len(items) != 2 || listed["has_more"] != false {
 		t.Fatalf("saved reservations are still listed: %v", listed)
 	}
-	attendees := items[0].(map[string]any)["attendees"].([]any)
+	byTitle := map[string]map[string]any{}
+	for _, item := range items {
+		meeting := item.(map[string]any)
+		byTitle[meeting["title"].(string)] = meeting
+	}
+	if byTitle["Team meeting"] == nil || byTitle["Named organizer meeting"] == nil {
+		t.Fatalf("real meeting missing: %v", listed)
+	}
+	if organizer := byTitle["Named organizer meeting"]["organizer"].(map[string]any); organizer["address"] == legacyTechnicalAddress {
+		t.Fatalf("legacy organizer address is visible: %v", organizer)
+	}
+	attendees := byTitle["Team meeting"]["attendees"].([]any)
 	if len(attendees) != 1 || attendees[0].(map[string]any)["address"] != "colleague@example.test" {
 		t.Fatalf("technical address is visible: %v", attendees)
 	}
 	plan := call(t, s, "GET", "/api/v1/plans/today", nil, 200).(map[string]any)
-	if meetings := plan["meetings"].([]any); len(meetings) != 1 {
+	if meetings := plan["meetings"].([]any); len(meetings) != 2 {
 		t.Fatalf("reservation remains in today's plan: %v", meetings)
 	}
 	call(t, s, "GET", "/api/v1/meetings/"+soloID+"/context", nil, 404)
