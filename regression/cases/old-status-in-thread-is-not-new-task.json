@@ -1,0 +1,20 @@
+{
+  "id": "old-status-in-thread-is-not-new-task",
+  "reported_behavior": "Модель взяла сообщение о недостающих требованиях из старого письма той же цепочки и предложила пользователю новую задачу после короткого ответа коллеги.",
+  "expected_behavior": "Статус и зависимость из прежней переписки не создают задачу по новому письму без нового явного назначения.",
+  "event": {
+    "direction": "INCOMING",
+    "body": "Привет! Спасибо за информацию.\n\nFrom: analyst@example.test\nКоллеги, обновление демонстрации готово.\n\nFrom: planner@example.test\nВопросы по показу обсудим на встрече.",
+    "participants": [
+      {"name": "Роман Тестов", "address": "me@example.test", "role": "cc"},
+      {"name": "Сергей Примеров", "address": "sergey@example.test", "role": "from"}
+    ]
+  },
+  "user_identity": {"names": ["Роман Тестов"], "addresses": ["me@example.test"]},
+  "candidate": {
+    "title": "Получить требования для оценки сроков разработки",
+    "assignee": "uncertain",
+    "evidence": "Пока не получены бизнес-требования и функциональные требования; сроки разработки определим после их анализа."
+  },
+  "expected_tasks": 0
+}
