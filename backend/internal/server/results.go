@@ -122,6 +122,9 @@ func matchingMTSStream(result, meeting, event M) bool {
 	return false
 }
 func (q *request) linkTranscript(result, event M, candidates []M) {
+	if boolean(result, "calendar_link_manual") {
+		return
+	}
 	joinURLs := stringSet{}
 	for _, meeting := range candidates {
 		for _, link := range mtsURLs(str(meeting, "mts_link_url"), str(meeting, "location"), str(meeting, "body")) {

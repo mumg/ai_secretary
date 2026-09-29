@@ -117,3 +117,34 @@ func TestManualEmailResultCalendarLinkSurvivesRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestManualTranscriptCalendarLinkSurvivesAutomaticMatching(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "PUT", "/api/v1/external-task-sources/source", M{"label": "Source"}, 200)
+	start := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	var meetingID, resultID string
+	_, err := s.job(context.Background(), func(q *request) bool {
+		invitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": "calendar-transcript", "event_type": "meeting_invitation", "body": "Review", "occurred_at": start, "content_hash": "calendar-transcript"})
+		meeting := q.insert("meetings", M{"source_id": "source", "source_event_id": invitation["id"], "external_uid": "calendar-transcript", "last_event_at": start, "title": "Review", "starts_at": start, "ends_at": start.Add(time.Hour), "status": "CONFIRMED", "mts_link_keys": []string{"id:other"}})
+		transcript := q.insert("communication_events", M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript-manual", "event_type": "meeting_transcript", "body": "Review", "occurred_at": start.Add(time.Hour), "content_hash": "transcript-manual"})
+		result := q.insert("meeting_results", M{"source_id": "source", "source_event_id": transcript["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Review", "starts_at": start.Add(time.Minute), "ends_at": start.Add(30 * time.Minute), "mts_link_keys": []string{"id:room"}})
+		meetingID, resultID = str(meeting, "id"), str(result, "id")
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, s, "PUT", "/api/v1/meeting-results/"+resultID+"/calendar-meeting", M{"meeting_id": meetingID}, 200)
+	_, err = s.job(context.Background(), func(q *request) bool {
+		result := q.get("meeting_results", resultID)
+		q.linkTranscript(result, q.get("communication_events", result["source_event_id"]), q.calendarCandidates())
+		result = q.get("meeting_results", resultID)
+		if result["calendar_meeting_id"] != meetingID || !boolean(result, "calendar_link_manual") || !timestamp(result["starts_at"]).Equal(start.Add(time.Minute)) {
+			t.Errorf("manual transcript link or original timing lost: %v", result)
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

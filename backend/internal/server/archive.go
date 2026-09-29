@@ -308,8 +308,8 @@ func (s *Server) archiveRoutes() {
 	s.route("PUT /api/v1/meeting-results/{id}/calendar-meeting", true, func(q *request) any {
 		id := q.id("id")
 		result := q.get("meeting_results", id)
-		if result["origin_type"] != "email_followup" {
-			fail(409, "Only email meeting results can be linked manually")
+		if result["origin_type"] != "email_followup" && result["origin_type"] != "mts_transcript" {
+			fail(409, "Only meeting results can be linked manually")
 		}
 		body := q.body()
 		if len(body) != 1 {
@@ -328,12 +328,16 @@ func (s *Server) archiveRoutes() {
 			}
 			meetingID = value
 			update["calendar_meeting_id"] = value
-			update["starts_at"] = meeting["starts_at"]
-			update["ends_at"] = meeting["ends_at"]
+			if result["origin_type"] == "email_followup" {
+				update["starts_at"] = meeting["starts_at"]
+				update["ends_at"] = meeting["ends_at"]
+			}
 		} else {
-			event := q.get("communication_events", result["source_event_id"])
-			update["starts_at"] = event["occurred_at"]
-			update["ends_at"] = event["occurred_at"]
+			if result["origin_type"] == "email_followup" {
+				event := q.get("communication_events", result["source_event_id"])
+				update["starts_at"] = event["occurred_at"]
+				update["ends_at"] = event["occurred_at"]
+			}
 		}
 		if result["calendar_meeting_id"] != meetingID {
 			q.exec("UPDATE meeting_result_mailings SET status='CANCELLED' WHERE result_id=$1 AND status='PENDING'", id)

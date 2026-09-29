@@ -202,6 +202,44 @@ test("meeting result can be edited and queued for sending", async (t) => {
   assert.equal(d.querySelector("#result-edit-form"), null);
   assert.match(d.querySelector("#detail").textContent, /Corrected meeting summary/);
 });
+test("meeting result editor saves and queues sending with one action", async (t) => {
+  const api = createAPI();
+  Object.assign(api.data.results[0], {send_status: "NOT_SENT"});
+  const {d, w} = setup(t, api);
+  await settle();
+  click(d, '[data-tab="results"]');
+  await settle();
+  click(d, '[data-open-id="result1"]');
+  await settle();
+  click(d, '[data-action="edit-result"]');
+  d.querySelector("#result-edit-summary").value = "Updated summary";
+  const submitter = d.querySelector("#result-edit-form [data-save-send]");
+  assert.equal(submitter.disabled, false);
+  d.querySelector("#result-edit-form").dispatchEvent(new w.SubmitEvent("submit", {bubbles: true, cancelable: true, submitter}));
+  await settle();
+  assert.equal(api.data.results[0].summary, "Updated summary");
+  assert.equal(api.data.results[0].send_status, "PENDING");
+  const writes = api.calls.filter((call) => call.path.startsWith("/meeting-results/result1") && ["PATCH", "POST"].includes(call.method));
+  assert.deepEqual(writes.map((call) => [call.method, call.path]), [["PATCH", "/meeting-results/result1"], ["POST", "/meeting-results/result1/send"]]);
+  assert.equal(d.querySelector("#result-edit-form"), null);
+});
+test("unlinked meeting result keeps send visible and offers calendar linking", async (t) => {
+  const api = createAPI();
+  api.data.results[0].calendar_meeting_id = null;
+  api.data.results[0].send_status = "NOT_SENT";
+  const {d} = setup(t, api);
+  await settle();
+  click(d, '[data-tab="results"]');
+  await settle();
+  click(d, '[data-open-id="result1"]');
+  await settle();
+  assert.equal(d.querySelector('[data-action="send-result"]').disabled, true);
+  assert.ok(d.querySelector('[data-action="link-meeting"]'));
+  click(d, '[data-action="edit-result"]');
+  assert.equal(d.querySelector("#result-edit-form [data-save-send]").disabled, true);
+  click(d, '[data-action="cancel-result-edit"]');
+  assert.equal(d.querySelector("#result-edit-form"), null);
+});
 test("email result can be linked to a historical calendar meeting and unlinked", async (t) => {
   const api = createAPI();
   api.data.results.push({
