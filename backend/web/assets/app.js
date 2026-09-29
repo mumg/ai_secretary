@@ -1300,10 +1300,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   $("load-more").onclick = () => {
     if (!listLoading) loadList({ more: true });
   };
-  $("refresh").onclick = () => {
-    document.querySelector(".view-menu").open = false;
-    refresh();
-  };
   $("health").onclick = () => switchTab("status");
   $("chat-toggle").onclick = () => openChat(!state.chat);
   $("chat-close").onclick = () => openChat(false);
@@ -1552,12 +1548,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();
-  });
-  document.addEventListener("keydown", (ev) => {
-    if (ev.altKey && ev.code === "KeyR") {
-      ev.preventDefault();
-      refresh();
-    }
   });
   let touch = null;
   $("list-scroll").addEventListener(

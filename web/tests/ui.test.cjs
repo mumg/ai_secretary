@@ -70,6 +70,7 @@ function click(d, selector) {
 test("initial plan, task action, same reading pane and API-confirmed completion", async (t) => {
   const { d, api } = setup(t);
   await settle();
+  assert.equal(d.querySelector(".view-menu, #refresh"), null);
   click(d, '[data-open-id="task1"]');
   await settle();
   assert.match(d.querySelector("#detail").textContent, /Основание назначения/);
@@ -342,7 +343,7 @@ test("failed refresh retains current list and provides a retry", async (t) => {
   const { d } = setup(t, api);
   await settle();
   fail = true;
-  click(d, "#refresh");
+  d.defaultView.dispatchEvent(new d.defaultView.Event("online"));
   await settle();
   assert.match(d.querySelector("#list").textContent, /Согласовать состав/);
   assert.equal(d.querySelector("#list-error").hidden, false);
