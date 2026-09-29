@@ -338,7 +338,29 @@ func (q *request) mtsImportTranscript(source, session, state M, listed bool) boo
 		return false
 	}
 	external := "transcript:" + transcriptID
-	if len(q.rows("SELECT id FROM communication_events WHERE source_id=$1 AND external_id=$2", source["id"], external)) > 0 {
+	eventID := ""
+	if session["eventId"] != nil {
+		eventID = fmt.Sprint(session["eventId"])
+	}
+	if existing := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2", source["id"], external); len(existing) > 0 {
+		// Older imports may have only the permanent room ID. Enrich them with
+		// the occurrence ID so a matching calendar event can be linked later.
+		if eventID != "" {
+			event := existing[0]
+			headers := obj(event, "raw_headers")
+			mts := obj(headers, "MTS-Link")
+			if str(mts, "event_id") != eventID {
+				mts["event_id"] = eventID
+				headers["MTS-Link"] = mts
+				event = q.update("communication_events", event["id"], M{"raw_headers": headers})
+				for _, result := range q.rows("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"]) {
+					keys := setOf(stringsArray(result["mts_link_keys"]))
+					keys["id:"+strings.ToLower(eventID)] = true
+					result = q.update("meeting_results", result["id"], M{"mts_link_keys": keys.sorted()})
+					q.linkTranscript(result, event, q.calendarCandidates())
+				}
+			}
+		}
 		return false
 	}
 	details, utterances, available := q.mtsTranscript(source, transcriptID)
@@ -416,8 +438,8 @@ func (q *request) mtsImportTranscript(source, session, state M, listed bool) boo
 	if session["activitySessionId"] != nil {
 		activity = fmt.Sprint(session["activitySessionId"])
 	}
-	keys := q.mtsReferenceKeys([]string{link}, eventSession, activity)
-	header := M{"transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "status": state["status"], "visibility": state["visibility"], "is_published": state["isPublished"], "structured_utterances_only": true, "time_basis": basis}
+	keys := q.mtsReferenceKeys([]string{link}, eventSession, activity, eventID)
+	header := M{"transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "event_id": eventID, "status": state["status"], "visibility": state["visibility"], "is_published": state["isPublished"], "structured_utterances_only": true, "time_basis": basis}
 	event := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": external, "event_type": "meeting_transcript", "direction": "INCOMING", "thread_external_id": "mts-link:" + eventSession, "subject": bounded(title, 500), "author": details["ownerName"], "participants": participants, "occurred_at": *created, "body": body, "source_url": link, "raw_headers": M{"MTS-Link": header}, "content_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(body)))})
 	status := str(state, "status")
 	if status == "" {

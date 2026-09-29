@@ -1,0 +1,70 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "publish_github_release.sh"
+
+
+class PublishReleaseTests(unittest.TestCase):
+    def run_publish(self, directory: Path, body: str | None) -> subprocess.CompletedProcess[str]:
+        gh = directory / "gh"
+        gh.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            "pathlib.Path(os.environ['CALLS']).open('a').write(json.dumps(args) + '\\n')\n"
+            "if args[:2] == ['release', 'view']:\n"
+            "    if os.environ.get('MOCK_BODY') == '__missing__': sys.exit(1)\n"
+            "    print(os.environ['MOCK_BODY'])\n"
+        )
+        gh.chmod(0o755)
+        asset = directory / "sample.dmg"
+        asset.write_bytes(b"release asset")
+        env = os.environ.copy()
+        env.update(
+            PATH=f"{directory}:{env['PATH']}",
+            CALLS=str(directory / "calls.jsonl"),
+            MOCK_BODY="__missing__" if body is None else body,
+            GH_TOKEN="test-token",
+            GITHUB_SHA="a" * 40,
+        )
+        return subprocess.run(
+            ["bash", str(SCRIPT), "macos-v0.7.83", "macOS 0.7.83", "Описание", str(asset)],
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def test_new_release_targets_release_repository_and_records_source_commit(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            result = self.run_publish(directory, None)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = [json.loads(line) for line in (directory / "calls.jsonl").read_text().splitlines()]
+            self.assertEqual(len(calls), 2)
+            create = calls[1]
+            self.assertEqual(create[:3], ["release", "create", "macos-v0.7.83"])
+            self.assertEqual(create[create.index("--repo") + 1], "mumg/ai_secretary_releases")
+            self.assertEqual(create[create.index("--target") + 1], "main")
+            self.assertIn("Source commit: " + "a" * 40, create[create.index("--notes") + 1])
+
+    def test_existing_release_is_reused_only_for_same_source_commit(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            same = self.run_publish(directory, "Описание\n\nSource commit: " + "a" * 40)
+            self.assertEqual(same.returncode, 0, same.stderr)
+            other = self.run_publish(directory, "Описание\n\nSource commit: " + "b" * 40)
+            self.assertNotEqual(other.returncode, 0)
+            self.assertIn("another source commit", other.stderr)
+            calls = [json.loads(line) for line in (directory / "calls.jsonl").read_text().splitlines()]
+            self.assertTrue(all(call[:2] == ["release", "view"] for call in calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

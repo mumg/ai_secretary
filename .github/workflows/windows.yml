@@ -3,12 +3,12 @@ name: Windows installer
 on:
   push:
     branches: [main]
-    paths: ['windows/**', 'macos/**', 'backend/**', 'browser-extension/**', 'document-parser/**', 'version', 'llm_manifest.json', 'scripts/update_llm_manifest.py', '.gitattributes', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'macos/**', 'backend/**', 'browser-extension/**', 'document-parser/**', 'version', 'llm_manifest.json', 'scripts/update_llm_manifest.py', 'scripts/publish_github_release.sh', '.gitattributes', '.github/workflows/windows.yml']
     tags: ['windows-v*']
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Опубликовать установщик в GitHub Releases'
+        description: 'Опубликовать установщик в ai_secretary_releases'
         type: boolean
         default: true
 
@@ -147,7 +147,7 @@ jobs:
       (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.prepare.outputs.source_run != ''))
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
       - uses: actions/checkout@v5
@@ -161,9 +161,11 @@ jobs:
         run: python3 windows/artifact.py verify --sha "$GITHUB_SHA"
       - name: Publish tested installer
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           set -euo pipefail
           version="$(cat version | tr -d '\r\n')"
           tag="windows-v$version"
-          gh release create "$tag" "dist/windows/AI-Secretary-Setup-$version-windows-x64.exe" dist/windows/SHA256SUMS --target "$GITHUB_SHA" --title "Windows $version" --notes "Установщик AI Секретаря для Windows x64. Включает Go-бинарники, PostgreSQL и службы Windows; Python не требуется. Настройка через мастер; Docker не требуется. См. windows/README.md. EXE пока не подписан сертификатом Authenticode." --latest=false
+          bash scripts/publish_github_release.sh "$tag" "Windows $version" \
+            "Установщик AI Секретаря для Windows x64. Настройка через мастер. Инструкция: https://github.com/mumg/ai_secretary/blob/main/windows/README.md. EXE пока не подписан сертификатом Authenticode." \
+            "dist/windows/AI-Secretary-Setup-$version-windows-x64.exe" dist/windows/SHA256SUMS

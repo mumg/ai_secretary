@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${GH_TOKEN:?Set RELEASES_TOKEN in the source repository Actions secrets}"
+: "${GITHUB_SHA:?GITHUB_SHA is required}"
+
+repo='mumg/ai_secretary_releases'
+tag="$1"
+title="$2"
+description="$3"
+shift 3
+
+if [[ "$#" -eq 0 ]]; then
+  echo 'At least one release asset is required' >&2
+  exit 1
+fi
+
+source_line="Source commit: $GITHUB_SHA"
+if release_body="$(gh release view "$tag" --repo "$repo" --json body --jq .body 2>/dev/null)"; then
+  if ! grep -Fxq "$source_line" <<< "$release_body"; then
+    echo "Release $tag already exists for another source commit" >&2
+    exit 1
+  fi
+  echo "Release $tag already exists for this source commit"
+  exit 0
+fi
+
+gh release create "$tag" "$@" --repo "$repo" --target main \
+  --title "$title" --latest=false \
+  --notes "$description"$'\n\n'"$source_line"
