@@ -895,6 +895,11 @@
       "type": "VARCHAR(500)",
       "primary": false
     },
+    "analysis_title": {
+      "nullable": true,
+      "type": "VARCHAR(500)",
+      "primary": false
+    },
     "description": {
       "nullable": true,
       "type": "TEXT",
@@ -957,6 +962,11 @@
       "default": false
     },
     "completed_at": {
+      "nullable": true,
+      "type": "DATETIME",
+      "primary": false
+    },
+    "edited_at": {
       "nullable": true,
       "type": "DATETIME",
       "primary": false

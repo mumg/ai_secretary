@@ -436,7 +436,8 @@ p {
   overflow-wrap: anywhere;
   scrollbar-gutter: stable;
 }
-.detail.result-editing {
+.detail.result-editing,
+.detail.task-editing {
   display: flex;
   flex-direction: column;
 }
@@ -449,6 +450,16 @@ p {
 }
 .result-editor h2 {
   margin: 0;
+}
+.task-editor > label:not(.task-description) {
+  flex: none;
+  min-height: 0;
+}
+.task-editor > label input {
+  width: 100%;
+}
+.task-editor .result-editor-secondary {
+  min-height: 0;
 }
 .result-editor label {
   display: flex;

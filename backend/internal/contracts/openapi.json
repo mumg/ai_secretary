@@ -5685,6 +5685,18 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited At"
           }
         },
         "type": "object",
@@ -5704,7 +5716,8 @@
           "completed_at",
           "reminders",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "edited_at"
         ],
         "title": "TaskRead"
       },

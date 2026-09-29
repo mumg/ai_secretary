@@ -420,6 +420,7 @@ function createAPI(data = fixtures()) {
       if (!t) return { ok: false, status: 404, json: async () => ({}) };
       if (method === "PATCH") {
         Object.assign(t, body);
+        t.edited_at = new Date().toISOString();
         return ok(t);
       }
       if (seg[2]) {
