@@ -310,32 +310,6 @@ p {
   padding: 4px;
   min-width: 0;
 }
-.view-menu {
-  position: relative;
-  margin-left: auto;
-}
-.view-menu summary {
-  list-style: none;
-  padding: 0 9px;
-  font-size: 22px;
-}
-.view-menu summary::-webkit-details-marker {
-  display: none;
-}
-.view-menu > div {
-  position: absolute;
-  z-index: 10;
-  right: 0;
-  width: 205px;
-  padding: 8px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.view-menu button {
-  width: 100%;
-  font-size: 12px;
-}
 .scroll-list {
   min-height: 0;
   overflow: auto;
