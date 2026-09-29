@@ -40,7 +40,8 @@
     "completed_at",
     "reminders",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "edited_at"
   ],
   "TaskSourceRead": [
     "id",

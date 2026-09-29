@@ -604,8 +604,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const rejectButton = `<button data-action="reject" title="${tr("Отказаться от задачи")}" aria-label="${tr("Отказаться от задачи")}">${tr("Отменить")}</button>`;
     return (
       head(tr("Задача")) +
-      `<h2>${e(t.title)}</h2><div class="tags">${badge(priorities[t.priority], t.priority.toLowerCase())}${badge(label(t.status))}</div><div class="actions"><button data-action="edit-task">${tr("Изменить приоритет и срок")}</button>${!closed(t) ? `${t.status === "NEEDS_CONFIRMATION" ? `<button class="primary" data-action="confirm">${tr("Подтвердить")}</button>` : `<button class="primary" data-action="complete">${tr("✓ Завершить")}</button>`}${rejectButton}<button data-action="remind">${tr("◷ Напомнить")}</button>` : ""}${diagnosticAction("task", data)}</div><div class="facts">${fact(tr("Срок"), e(t.due_at ? date(t.due_at) : tr("Без срока")))}${fact(tr("Статус"), e(label(t.status)))}${fact(tr("Приоритет"), e(priorities[t.priority]))}${fact(tr("Рейтинг"), e(t.ranking_score.toFixed(2)))}</div><h3>${tr("Что нужно сделать")}</h3>${t.description ? markdown(t.description) : `<p class="muted">${tr("Описание не указано.")}</p>`}${t.ranking_reasons.length ? `<h3>${tr("Почему задача в плане")}</h3><ul>${t.ranking_reasons.map((r) => `<li>${e(r)}</li>`).join("")}</ul>` : ""}${t.evidence ? `<h3>${tr("Основание назначения")}</h3><div class="callout text-body">${e(t.evidence)}</div>` : ""}<h3>${tr("Напоминания")}</h3>${t.reminders.length ? `<ul>${t.reminders.map((r) => `<li>${e(date(r.remind_at))} · ${r.sent_at ? tr("Отправлено") : r.enabled ? tr("Запланировано") : tr("Отключено")} ${!r.sent_at ? `<button class="link-button" data-remove-reminder="${e(r.id)}">${tr("Удалить")}</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">${tr("Напоминания не установлены.")}</p>`}<h3>${tr("Первоисточник")}</h3>${sourceHTML(data.source)}`
+      `<h2>${e(t.title)}</h2><div class="actions"><button data-action="edit-task">${tr("Изменить задачу")}</button>${!closed(t) ? `${t.status === "NEEDS_CONFIRMATION" ? `<button class="primary" data-action="confirm">${tr("Подтвердить")}</button>` : `<button class="primary" data-action="complete">${tr("✓ Завершить")}</button>`}${rejectButton}<button data-action="remind">${tr("◷ Напомнить")}</button>` : ""}${diagnosticAction("task", data)}</div><div class="tags">${badge(priorities[t.priority], t.priority.toLowerCase())}${badge(label(t.status))}</div>${t.edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(t.edited_at)))}</p>` : ""}<div class="facts">${fact(tr("Срок"), e(t.due_at ? date(t.due_at) : tr("Без срока")))}${fact(tr("Статус"), e(label(t.status)))}${fact(tr("Приоритет"), e(priorities[t.priority]))}${fact(tr("Рейтинг"), e(t.ranking_score.toFixed(2)))}</div><h3>${tr("Что нужно сделать")}</h3>${t.description ? markdown(t.description) : `<p class="muted">${tr("Описание не указано.")}</p>`}${t.ranking_reasons.length ? `<h3>${tr("Почему задача в плане")}</h3><ul>${t.ranking_reasons.map((r) => `<li>${e(r)}</li>`).join("")}</ul>` : ""}${t.evidence ? `<h3>${tr("Основание назначения")}</h3><div class="callout text-body">${e(t.evidence)}</div>` : ""}<h3>${tr("Напоминания")}</h3>${t.reminders.length ? `<ul>${t.reminders.map((r) => `<li>${e(date(r.remind_at))} · ${r.sent_at ? tr("Отправлено") : r.enabled ? tr("Запланировано") : tr("Отключено")} ${!r.sent_at ? `<button class="link-button" data-remove-reminder="${e(r.id)}">${tr("Удалить")}</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">${tr("Напоминания не установлены.")}</p>`}<h3>${tr("Первоисточник")}</h3>${sourceHTML(data.source)}`
     );
+  }
+  function taskEditorHTML(data) {
+    const t = data.task;
+    return head(tr("Изменить задачу")) +
+      `<form id="task-edit-form" class="result-editor task-editor" data-task-id="${e(t.id)}"><label for="task-edit-title">${tr("Название")}<input id="task-edit-title" maxlength="500" required value="${e(t.title)}"></label><label class="task-description" for="task-edit-description">${tr("Описание")}<textarea id="task-edit-description" maxlength="30000">${e(t.description || "")}</textarea></label><div class="result-editor-secondary"><label for="task-edit-priority">${tr("Приоритет")}<select id="task-edit-priority">${Object.entries(priorities).map(([value, title]) => `<option value="${value}" ${value === t.priority ? "selected" : ""}>${e(title)}</option>`).join("")}</select></label><label for="task-edit-due">${tr("Срок (необязательно)")}<input id="task-edit-due" type="datetime-local" value="${e(dateInput(t.due_at))}"></label></div><p id="task-edit-error" class="inline-error" role="alert" hidden></p><div class="actions result-editor-actions"><button type="submit" class="primary">${tr("Сохранить")}</button><button type="button" data-action="cancel-task-edit">${tr("Отмена")}</button></div></form>`;
   }
   function delegationHTML(d) {
     return (
@@ -727,7 +732,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function setDetail(html, refs = [], preserve = false) {
     const scroll = $("detail").scrollTop;
-    $("detail").classList.remove("result-editing");
+    $("detail").classList.remove("result-editing", "task-editing");
     $("detail").innerHTML = html;
     enhance($("detail"), refs);
     $("detail").scrollTop = preserve ? scroll : 0;
@@ -802,6 +807,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       state.detail = data;
       state.detailKey = key;
       if (selected.kind === "result" && $("result-edit-form")?.dataset.resultId === selected.id) return;
+      if (selected.kind === "task" && $("task-edit-form")?.dataset.taskId === selected.id) return;
       if (changed)
         setDetail(
           (selected.kind === "delegation"
@@ -974,7 +980,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
   }
   let reminderTaskId = null,
-    editTaskId = null,
     meetingLinkResultId = null,
     meetingSearchTimer = null,
     dialogFocus = null;
@@ -1014,6 +1019,36 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     finally {
       button.disabled = false;
       form.querySelector('[data-action="cancel-result-edit"]').disabled = false;
+    }
+  });
+  $("detail").addEventListener("submit", async (ev) => {
+    if (ev.target.id !== "task-edit-form") return;
+    ev.preventDefault();
+    const form = ev.target;
+    const id = form.dataset.taskId;
+    const button = ev.submitter || form.querySelector('[type="submit"]');
+    if (button.disabled || state.selected?.kind !== "task" || state.selected.id !== id) return;
+    button.disabled = true;
+    form.querySelector('[data-action="cancel-task-edit"]').disabled = true;
+    errorBox("task-edit-error", "");
+    try {
+      const updated = await api(`/tasks/${id}`, {method: "PATCH", body: JSON.stringify({
+        title: $("task-edit-title").value.trim(),
+        description: $("task-edit-description").value.trim(),
+        priority: $("task-edit-priority").value,
+        due_at: C.zonedISO($("task-edit-due").value, state.zone),
+      })});
+      if (state.selected?.kind === "task" && state.selected.id === id) {
+        state.detail = {...state.detail, task: updated};
+        setDetail(taskHTML(state.detail));
+      }
+      toast(tr("Изменения сохранены"));
+      await loadList({quiet: true});
+      if (state.selected?.kind === "task" && state.selected.id === id) await loadDetail({quiet: true});
+    } catch (err) { if (form.isConnected) errorBox("task-edit-error", failText(err)); }
+    finally {
+      button.disabled = false;
+      form.querySelector('[data-action="cancel-task-edit"]').disabled = false;
     }
   });
   const meetingLinkDialog = document.createElement("dialog");
@@ -1137,12 +1172,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     if (!selected) return;
     if (b.dataset.action === "edit-task" && selected.kind === "task") {
-      editTaskId = selected.id;
-      $("edit-task-name").textContent = state.detail.task.title;
-      $("edit-task-priority").value = state.detail.task.priority;
-      $("edit-task-due").value = dateInput(state.detail.task.due_at);
-      errorBox("edit-task-error", "");
-      openDialog("edit-task-dialog");
+      setDetail(taskEditorHTML(state.detail));
+      $("detail").classList.add("task-editing");
+      $("task-edit-title").focus();
+      return;
+    }
+    if (b.dataset.action === "cancel-task-edit" && selected.kind === "task") {
+      if (!$("task-edit-form")?.querySelector('[type="submit"]:disabled'))
+        setDetail(taskHTML(state.detail));
       return;
     }
     if (
@@ -1286,29 +1323,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       await selectRecord("task", task.id);
     } catch (err) {
       errorBox("task-form-error", failText(err));
-    } finally {
-      button.disabled = false;
-    }
-  };
-  $("edit-task-form").onsubmit = async (ev) => {
-    ev.preventDefault();
-    const button = ev.submitter || $("edit-task-form").querySelector("[type=submit]");
-    if (button.disabled || !editTaskId) return;
-    button.disabled = true;
-    errorBox("edit-task-error", "");
-    try {
-      await api(`/tasks/${editTaskId}`, { method: "PATCH", body: JSON.stringify({
-        priority: $("edit-task-priority").value,
-        due_at: C.zonedISO($("edit-task-due").value, state.zone),
-      }) });
-      button.disabled = false;
-      closeDialog($("edit-task-dialog"));
-      toast(tr("Изменения сохранены"));
-      await loadList({ quiet: true });
-      if (state.selected?.kind === "task" && state.selected.id === editTaskId)
-        await loadDetail({ quiet: true });
-    } catch (err) {
-      errorBox("edit-task-error", failText(err));
     } finally {
       button.disabled = false;
     }

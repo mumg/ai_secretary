@@ -433,7 +433,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 			return
 		}
 	}
-	duplicate := q.rows("SELECT t.* FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE lower(t.title)=lower($1) AND e.source_id=$2 AND (($3::text IS NOT NULL AND e.thread_external_id=$3) OR ($3::text IS NULL AND t.source_event_id=$4)) AND (t.status NOT IN ('CANCELLED','COMPLETED') OR t.source_event_id=$4) ORDER BY t.created_at,t.id LIMIT 1", candidate["title"], event["source_id"], event["thread_external_id"], event["id"])
+	duplicate := q.rows("SELECT t.* FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE lower(coalesce(t.analysis_title,t.title))=lower($1) AND e.source_id=$2 AND (($3::text IS NOT NULL AND e.thread_external_id=$3) OR ($3::text IS NULL AND t.source_event_id=$4)) AND (t.status NOT IN ('CANCELLED','COMPLETED') OR t.source_event_id=$4) ORDER BY t.created_at,t.id LIMIT 1", candidate["title"], event["source_id"], event["thread_external_id"], event["id"])
 	if len(duplicate) > 0 {
 		task := duplicate[0]
 		if event["event_type"] == "email" && event["direction"] == "INCOMING" && task["status"] != "CANCELLED" && task["status"] != "COMPLETED" && !boolean(task, "manually_created") {
@@ -441,7 +441,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 			incoming, old := timestamp(event["occurred_at"]), timestamp(previous["occurred_at"])
 			if incoming != nil && old != nil && incoming.After(*old) {
 				update := M{"source_event_id": event["id"], "evidence": candidate["evidence"], "confidence": candidate["confidence"]}
-				if str(candidate, "description") != "" {
+				if task["edited_at"] == nil && str(candidate, "description") != "" {
 					update["description"] = candidate["description"]
 				}
 				if task["due_at"] == nil {

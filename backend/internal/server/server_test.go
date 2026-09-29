@@ -97,6 +97,12 @@ func TestTaskLifecycle(t *testing.T) {
 	if created["reminders"] == nil {
 		t.Fatal("nil reminders")
 	}
+	edited := call(t, s, "PATCH", "/api/v1/tasks/"+id, M{"title": "Купить продукты", "description": "Составить список\nи сходить в магазин", "priority": "CRITICAL"}, 200).(map[string]any)
+	if edited["title"] != "Купить продукты" || edited["description"] != "Составить список\nи сходить в магазин" || edited["priority"] != "CRITICAL" || timestamp(edited["edited_at"]) == nil {
+		t.Fatal("task edit", edited)
+	}
+	call(t, s, "PATCH", "/api/v1/tasks/"+id, M{"description": 42}, 422)
+	call(t, s, "PATCH", "/api/v1/tasks/"+id, M{"title": "   "}, 422)
 	reminder := call(t, s, "POST", "/api/v1/tasks/"+id+"/reminders", M{"remind_at": "2026-09-18T10:00:00Z"}, 201).(map[string]any)
 	call(t, s, "POST", "/api/v1/tasks/"+id+"/confirm", M{}, 409)
 	call(t, s, "POST", "/api/v1/tasks/"+id+"/reject", M{}, 200)
@@ -114,7 +120,7 @@ func TestTaskLifecycle(t *testing.T) {
 	if len(active) != 0 {
 		t.Fatal(active)
 	}
-	closed := call(t, s, "GET", "/api/v1/tasks?include_closed=true&q=молоко", nil, 200).([]any)
+	closed := call(t, s, "GET", "/api/v1/tasks?include_closed=true&q=продукты", nil, 200).([]any)
 	if len(closed) != 1 {
 		t.Fatal(closed)
 	}

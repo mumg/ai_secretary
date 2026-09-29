@@ -1,0 +1,2 @@
+ALTER TABLE tasks ADD COLUMN edited_at TIMESTAMPTZ;
+ALTER TABLE tasks ADD COLUMN analysis_title VARCHAR(500);

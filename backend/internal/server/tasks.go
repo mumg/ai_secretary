@@ -149,10 +149,23 @@ func (s *Server) taskRoutes() {
 	})
 	s.route("PATCH /api/v1/tasks/{id}", true, func(q *request) any {
 		id := q.id("id")
-		q.get("tasks", id)
+		previous := q.get("tasks", id)
 		m := q.body()
 		validateTask(m, false)
 		v := pick(m, "title", "description", "priority", "status")
+		if description, ok := m["description"]; ok && description != nil {
+			textField(m, "description", 0, 30000, false)
+			v["description"] = strings.TrimSpace(description.(string))
+		}
+		if title, ok := m["title"]; ok && title != previous["title"] && previous["analysis_title"] == nil && previous["source_event_id"] != nil {
+			v["analysis_title"] = previous["title"]
+		}
+		for _, field := range []string{"title", "description", "priority", "due_at"} {
+			if _, ok := m[field]; ok {
+				v["edited_at"] = q.now()
+				break
+			}
+		}
 		if _, ok := m["priority"]; ok {
 			v["priority_source"] = "MANUAL"
 		}

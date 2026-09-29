@@ -86,6 +86,32 @@ func TestCompletedTaskIsNotRecreatedWhenSourceEventIsReanalyzed(t *testing.T) {
 		}
 	})
 }
+func TestEditedTaskSurvivesNewMessageInThread(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	at := time.Now().UTC()
+	var id string
+	policyJob(t, s, func(q *request) {
+		event := q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "first", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at, "content_hash": "first"})
+		candidate := M{"title": "Подготовить отчёт", "description": "Исходное описание", "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99, "evidence": "Подготовь отчёт", "assignment_evidence": "Подготовь отчёт"}
+		q.taskCandidate(event, candidate, M{"eligible": true}, []string{"me@example.test"}, nil, obj(q.settings(), "llm"))
+		rows := q.rows("SELECT id FROM tasks")
+		if len(rows) != 1 {
+			t.Fatalf("first analysis created %d tasks", len(rows))
+		}
+		id = str(rows[0], "id")
+	})
+	call(t, s, "PATCH", "/api/v1/tasks/"+id, M{"title": "Проверить отчёт", "description": "Исправленное описание"}, 200)
+	policyJob(t, s, func(q *request) {
+		event := q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "second", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at.Add(time.Minute), "content_hash": "second"})
+		candidate := M{"title": "Подготовить отчёт", "description": "Новое описание модели", "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99, "evidence": "Подготовь отчёт", "assignment_evidence": "Подготовь отчёт"}
+		q.taskCandidate(event, candidate, M{"eligible": true}, []string{"me@example.test"}, nil, obj(q.settings(), "llm"))
+		rows := q.rows("SELECT id,title,description,analysis_title FROM tasks")
+		if len(rows) != 1 || str(rows[0], "id") != id || str(rows[0], "title") != "Проверить отчёт" || str(rows[0], "description") != "Исправленное описание" || str(rows[0], "analysis_title") != "Подготовить отчёт" {
+			t.Fatal("manual task edit was lost or duplicated", rows)
+		}
+	})
+}
 func TestCalendarWorkerAndMIME(t *testing.T) {
 	s := testServer(t)
 	raw := []byte("From: sender@example.test\r\nTo: me@example.test\r\nSubject: Meeting\r\nMessage-ID: <m1>\r\nDate: Thu, 17 Sep 2026 10:00:00 +0300\r\nMIME-Version: 1.0\r\nContent-Type: text/calendar; method=REQUEST; charset=utf-8\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:meeting-1\r\nDTSTART;TZID=Europe/Moscow:20990917T103000\r\nDTEND;TZID=Europe/Moscow:20990917T113000\r\nSUMMARY:Рабочая встреча\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
