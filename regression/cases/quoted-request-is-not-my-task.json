@@ -1,0 +1,21 @@
+{
+  "id": "quoted-request-is-not-my-task",
+  "reported_behavior": "Модель превратила просьбу к другому участнику из старой переписки в задачу пользователя.",
+  "expected_behavior": "Задача пользователя не создаётся: в текущем письме такого назначения нет.",
+  "event": {
+    "direction": "INCOMING",
+    "body": "Коллеги, спасибо за уточнение. Проверю описание среды.\nFrom: colleague@example.test\nПавел, подтверди отсутствие возражений по среде.",
+    "participants": [
+      {"name": "Роман Тестов", "address": "me@example.test", "role": "cc"},
+      {"name": "Павел Примеров", "address": "pavel@example.test", "role": "to"}
+    ]
+  },
+  "user_identity": {"names": ["Роман Тестов"], "addresses": ["me@example.test"]},
+  "candidate": {
+    "title": "Подтвердить отсутствие возражений",
+    "assignee": "user",
+    "assignee_address": "me@example.test",
+    "evidence": "Павел, подтверди отсутствие возражений по среде."
+  },
+  "expected_tasks": 0
+}

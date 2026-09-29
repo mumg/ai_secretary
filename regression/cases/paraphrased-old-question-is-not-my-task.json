@@ -1,0 +1,21 @@
+{
+  "id": "paraphrased-old-question-is-not-my-task",
+  "reported_behavior": "Модель придумала формулировку задачи из вопроса к другому участнику старой переписки.",
+  "expected_behavior": "Пересказ без точной цитаты из текущего письма не создаёт задачу пользователя.",
+  "event": {
+    "direction": "INCOMING",
+    "body": "Коллеги, информацию по схеме получил.\nFrom: colleague@example.test\nПавел, нет возражений по среде?",
+    "participants": [
+      {"name": "Роман Тестов", "address": "me@example.test", "role": "cc"},
+      {"name": "Павел Примеров", "address": "pavel@example.test", "role": "to"}
+    ]
+  },
+  "user_identity": {"names": ["Роман Тестов"], "addresses": ["me@example.test"]},
+  "candidate": {
+    "title": "Подтвердить отсутствие возражений",
+    "assignee": "user",
+    "assignee_address": "me@example.test",
+    "evidence": "Подтвердить отсутствие возражений по среде"
+  },
+  "expected_tasks": 0
+}

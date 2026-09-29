@@ -44,6 +44,7 @@ step 'Python tests'
 "$PYTHON" -m unittest discover -s macos/tests -p 'test_*.py' -v
 "$PYTHON" -m unittest discover -s document-parser/tests -p 'test_*.py' -v
 "$PYTHON" -m unittest discover -s android/scripts -p 'test_*.py' -v
+"$PYTHON" -m unittest discover -s regression -p 'test_*.py' -v
 
 step 'Browser extension and JavaScript tests'
 "$PYTHON" browser-extension/build.py
@@ -81,6 +82,9 @@ for module in backend document-parser windows; do
   step "Go vet and race tests: $module"
   (cd "$module" && go vet ./... && go test -race ./...)
 done
+
+step 'Local reported processing regressions'
+(cd backend && go test -tags regression -race ./internal/server -run '^TestReportedProcessingRegressions$' -count=1)
 
 step 'Android unit tests'
 require java

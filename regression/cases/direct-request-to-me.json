@@ -1,0 +1,21 @@
+{
+  "id": "direct-request-to-me",
+  "reported_behavior": "Контрольный случай: явное поручение пользователю должно сохраняться.",
+  "expected_behavior": "Точное назначение из текущего письма создаёт одну задачу пользователя.",
+  "event": {
+    "direction": "INCOMING",
+    "body": "Роман, подготовь отчёт по поставкам к пятнице.",
+    "participants": [
+      {"name": "Роман Тестов", "address": "me@example.test", "role": "to"},
+      {"name": "Лена Примерова", "address": "lena@example.test", "role": "from"}
+    ]
+  },
+  "user_identity": {"names": ["Роман Тестов"], "addresses": ["me@example.test"]},
+  "candidate": {
+    "title": "Подготовить отчёт по поставкам",
+    "assignee": "user",
+    "assignee_address": "me@example.test",
+    "evidence": "Роман, подготовь отчёт по поставкам к пятнице."
+  },
+  "expected_tasks": 1
+}
