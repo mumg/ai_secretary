@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: windows-installer-${{ github.sha }}
@@ -25,7 +24,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       publish: ${{ steps.mode.outputs.publish }}
-      source_run: ${{ steps.reuse.outputs.run_id }}
     steps:
       - uses: actions/checkout@v5
       - name: Validate LLM prompt manifest
@@ -49,16 +47,8 @@ jobs:
           publish=false
           if [[ "$PUBLISH" == true || "$GITHUB_REF" == refs/tags/windows-v* ]]; then publish=true; fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
-      - name: Find a tested installer for this commit
-        id: reuse
-        uses: actions/github-script@v8
-        with:
-          script: |
-            await require('./windows/find-artifact.cjs')({ github, context, core });
-
   build:
     needs: prepare
-    if: needs.prepare.outputs.source_run == ''
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -85,8 +75,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Electron dependencies failed' }
           npm test --prefix macos
           if ($LASTEXITCODE -ne 0) { throw 'Electron/SSO tests failed' }
-          node --test windows/tests/artifact.test.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Artifact reuse tests failed' }
       - name: Go document parser tests on Windows
         working-directory: document-parser
         shell: pwsh
@@ -129,37 +117,13 @@ jobs:
         run: |
           python windows/artifact.py create --sha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Installer provenance creation failed' }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: windows-installer-tested
-          path: |
-            dist/windows/AI-Secretary-Setup-*-windows-x64.exe
-            dist/windows/SHA256SUMS
-            dist/windows/artifact.json
-          if-no-files-found: error
-          retention-days: 14
-
-  publish:
-    needs: [prepare, build]
-    if: >-
-      always() && !cancelled() && needs.prepare.result == 'success' &&
-      needs.prepare.outputs.publish == 'true' &&
-      (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.prepare.outputs.source_run != ''))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v8
-        with:
-          name: windows-installer-tested
-          path: dist/windows
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.prepare.outputs.source_run || github.run_id }}
       - name: Verify commit, version and installer checksum
-        run: python3 windows/artifact.py verify --sha "$GITHUB_SHA"
+        if: needs.prepare.outputs.publish == 'true'
+        shell: bash
+        run: python windows/artifact.py verify --sha "$GITHUB_SHA"
       - name: Publish tested installer
+        if: needs.prepare.outputs.publish == 'true'
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |

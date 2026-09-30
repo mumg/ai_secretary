@@ -20,7 +20,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: macos-${{ github.sha }}
@@ -32,7 +31,6 @@ jobs:
     outputs:
       signed: ${{ steps.signing-mode.outputs.signed }}
       publish: ${{ steps.signing-mode.outputs.publish }}
-      source_run: ${{ steps.reuse.outputs.run_id }}
     steps:
       - uses: actions/checkout@v5
       - name: Validate LLM prompt manifest
@@ -42,7 +40,7 @@ jobs:
       - name: Validate release tag
         env:
           PUBLISH: ${{ inputs.publish }}
-          SIGN: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.sign) }}
+          SIGN: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/macos-v') || (github.event_name == 'workflow_dispatch' && inputs.sign)) }}
         id: signing-mode
         run: |
           set -euo pipefail
@@ -58,17 +56,8 @@ jobs:
           publish=false
           if [[ "$PUBLISH" == true || "$GITHUB_REF" == refs/tags/macos-v* ]]; then publish=true; fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
-      - name: Find a tested signed DMG for this commit
-        if: steps.signing-mode.outputs.signed == 'true'
-        id: reuse
-        uses: actions/github-script@v8
-        with:
-          script: |
-            await require('./macos/find-artifact.cjs')({ github, context, core });
-
   build:
     needs: prepare
-    if: needs.prepare.outputs.source_run == ''
     env:
       MACOS_REQUIRE_SIGNING: ${{ needs.prepare.outputs.signed }}
     runs-on: macos-15
@@ -124,48 +113,11 @@ jobs:
       - name: Record signed artifact provenance
         if: needs.prepare.outputs.signed == 'true'
         run: python3 macos/artifact.py create --sha "$GITHUB_SHA"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ needs.prepare.outputs.signed == 'true' && 'macos-universal-dmg-signed' || 'macos-universal-dmg' }}
-          path: |
-            dist/macos/AI-Secretary-*-mac-universal.dmg
-            dist/macos/SHA256SUMS
-            dist/macos/artifact.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload notarization diagnostics
-        if: always() && needs.prepare.outputs.signed == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-notarization-logs
-          path: dist/macos/notarization/*.json
-          if-no-files-found: ignore
-          retention-days: 14
-      - name: Remove signing keychain
-        if: always() && needs.prepare.outputs.signed == 'true'
-        run: python3 macos/ci-signing.py cleanup
-
-  publish:
-    needs: [prepare, build]
-    if: >-
-      always() && !cancelled() && needs.prepare.result == 'success' &&
-      needs.prepare.outputs.publish == 'true' && needs.prepare.outputs.signed == 'true' &&
-      (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.prepare.outputs.source_run != ''))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v8
-        with:
-          name: macos-universal-dmg-signed
-          path: dist/macos
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.prepare.outputs.source_run || github.run_id }}
       - name: Verify commit, version and DMG checksum
+        if: needs.prepare.outputs.publish == 'true'
         run: python3 macos/artifact.py verify --sha "$GITHUB_SHA"
       - name: Publish tested DMG
+        if: needs.prepare.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
@@ -174,3 +126,6 @@ jobs:
           bash scripts/publish_github_release.sh "macos-v$release_version" "macOS $release_version" \
             "Universal DMG для Apple Silicon и Intel. Подписан Developer ID и нотариализован Apple. Инструкция: https://github.com/mumg/ai_secretary/blob/main/macos/README.md" \
             dist/macos/*.dmg dist/macos/SHA256SUMS
+      - name: Remove signing keychain
+        if: always() && needs.prepare.outputs.signed == 'true'
+        run: python3 macos/ci-signing.py cleanup

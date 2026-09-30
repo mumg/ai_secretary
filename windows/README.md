@@ -53,8 +53,8 @@ Go-бинарники, PostgreSQL 17 и Caddy остаются общими дл
 Скачайте `AI-Secretary-Setup-<version>-windows-x64.exe` из
 [GitHub Releases](https://github.com/mumg/ai_secretary_releases/releases) и запустите
 с правами администратора. Сборка EXE и smoke-тест установки выполняются workflow
-**Windows installer**. Сборки из обычных push доступны как Actions artifacts;
-публичные релизы создаются отдельным тегом или ручным запуском с `publish`.
+**Windows installer**. Публичные релизы создаются отдельным тегом или ручным
+запуском с `publish`; сборки из обычных push проверяются без сохранения EXE.
 
 Мастер предлагает выбрать:
 
@@ -238,13 +238,9 @@ Workflow `.github/workflows/windows.yml` собирает EXE на `windows-2022
 этих проверок тегом `windows-v<version>` (например `windows-v0.1.1`) либо через
 **Actions → Windows installer → Run workflow → main → publish**.
 
-Публикация использует artifact **windows-installer-tested** успешной сборки
-этого же workflow для того же commit SHA. Установщик повторно не собирается;
-перед публикацией проверяются версия, commit SHA и SHA-256 EXE. Артефакт создаётся
-только после smoke-теста установки, служб и сохранности данных на Windows.
-Запуски одного коммита сериализованы. Если подходящего артефакта нет или истёк
-срок хранения (14 дней), выполняются полная сборка и проверки. Старые артефакты
-**windows-installer** без `artifact.json` не переиспользуются.
+При публикации установщик собирается и проверяется в одном задании Windows.
+Перед загрузкой в репозиторий выпусков проверяются версия, commit SHA и SHA-256 EXE.
+Большой EXE не сохраняется как промежуточный артефакт GitHub Actions.
 
 
 Версия берётся из корневого файла `version`. Для нового публичного выпуска
