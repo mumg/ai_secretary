@@ -1052,7 +1052,7 @@ function renderGateway(state) {
   $("gatewayEnroll").hidden = ready || incomplete;
   $("gatewayEnroll").disabled = gatewayBusy || !state.installation_id;
   $("gatewayAddress").disabled = gatewayBusy;
-  for (const id of ["gatewayProxyURL", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = gatewayBusy;
+  for (const id of ["gatewayProxyURL", "gatewayProxyAuthMode", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = gatewayBusy;
   for (const id of ["gatewayToggle", "gatewayReregister"]) $(id).disabled = gatewayBusy;
 }
 let gatewayLoadSerial = 0;
@@ -1062,27 +1062,30 @@ async function loadGateway() {
   try {
     const state = await request("/gateway", { cache: "no-store" });
     if (serial === gatewayLoadSerial && !gatewayBusy) renderGateway(state);
-  } catch (error) { if (serial === gatewayLoadSerial) $("gatewayError").textContent = error.message; }
+  } catch (error) {
+    if (serial === gatewayLoadSerial) ($("proxyConnection").hidden ? $("gatewayError") : $("gatewayProxyError")).textContent = error.message;
+  }
 }
 async function gatewayAction(path, body, method = "POST") {
   if (gatewayBusy) return;
   gatewayBusy = true;
   ++gatewayLoadSerial;
   hideMobileIdentity();
-  $("gatewayError").textContent = "";
-  document.querySelectorAll("#gatewayConnection button").forEach(b => { b.disabled = true; });
+  const errorNode = path === "/gateway/proxy" ? $("gatewayProxyError") : $("gatewayError");
+  errorNode.textContent = "";
+  document.querySelectorAll("#gatewayConnection button, #proxyConnection button").forEach(b => { b.disabled = true; });
   $("gatewayAddress").disabled = true;
-  for (const id of ["gatewayProxyURL", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = true;
+  for (const id of ["gatewayProxyURL", "gatewayProxyAuthMode", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = true;
   try {
     renderGateway(await request(path, { method, body: body ? JSON.stringify(body) : undefined }));
     if (path === "/gateway/reregister") toast(tr("Новый UID и сертификаты получены. Подключите устройства по новому QR-коду"));
     document.dispatchEvent(new CustomEvent("secretary:widget-saved", { detail: { id: "connection" } }));
-  } catch (error) { $("gatewayError").textContent = error.message; }
+  } catch (error) { errorNode.textContent = error.message; }
   finally {
     gatewayBusy = false;
-    document.querySelectorAll("#gatewayConnection button").forEach(b => { b.disabled = false; });
+    document.querySelectorAll("#gatewayConnection button, #proxyConnection button").forEach(b => { b.disabled = false; });
     $("gatewayAddress").disabled = false;
-    for (const id of ["gatewayProxyURL", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = false;
+    for (const id of ["gatewayProxyURL", "gatewayProxyAuthMode", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = false;
     if (gatewayState) renderGateway(gatewayState);
     await loadGateway();
   }
@@ -1092,7 +1095,7 @@ $("gatewayProxyForm").addEventListener("submit", async event => {
   if (!$("gatewayProxyForm").reportValidity()) return;
   await gatewayAction("/gateway/proxy", {
     proxy_url: $("gatewayProxyURL").value.trim(),
-	proxy_auth_mode: $("gatewayProxyAuthMode").value,
+    proxy_auth_mode: $("gatewayProxyAuthMode").value,
     proxy_username: $("gatewayProxyAuthMode").value === "none" ? "" : $("gatewayProxyUsername").value.trim(),
     proxy_password: $("gatewayProxyAuthMode").value === "none" ? "" : $("gatewayProxyPassword").value,
     clear_password: $("gatewayProxyAuthMode").value === "none" || $("gatewayProxyClearPassword").checked,
@@ -1130,7 +1133,7 @@ connectionTabs.forEach((tab, index) => {
       item.setAttribute("aria-selected", String(selected)); item.tabIndex = selected ? 0 : -1;
       $(item.getAttribute("aria-controls")).hidden = !selected;
     });
-    if (tab.dataset.connection === "gateway") loadGateway();
+    if (tab.dataset.connection === "gateway" || tab.dataset.connection === "proxy") loadGateway();
   });
   tab.addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -1139,4 +1142,4 @@ connectionTabs.forEach((tab, index) => {
     connectionTabs[next].focus(); connectionTabs[next].click();
   });
 });
-setInterval(() => { if (!document.hidden && $("mobile").classList.contains("active") && !$("gatewayConnection").hidden) loadGateway(); }, 10000);
+setInterval(() => { if (!document.hidden && $("mobile").classList.contains("active") && (!$("gatewayConnection").hidden || !$("proxyConnection").hidden)) loadGateway(); }, 10000);

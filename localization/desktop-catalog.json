@@ -643,6 +643,18 @@
     "en": "Gateway proxy",
     "zh": "网关代理"
   },
+  "Прокси": {
+    "en": "Proxy",
+    "zh": "代理"
+  },
+  "Настройки подключения": {
+    "en": "Connection settings",
+    "zh": "连接设置"
+  },
+  "Выберите способ подключения телефона. При необходимости настройте прокси отдельно.": {
+    "en": "Choose how the phone connects. Configure a proxy separately if needed.",
+    "zh": "选择手机连接方式。如有需要，请单独配置代理。"
+  },
   "Авторизация прокси": {
     "en": "Proxy authentication",
     "zh": "代理身份验证"
