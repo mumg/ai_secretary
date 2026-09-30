@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <head>
-    <script src="/admin/assets/translations.js?v=20260926-issue-id" defer></script>
+    <script src="/admin/assets/translations.js?v=0.7.99" defer></script>
     <script src="/admin/assets/i18n.js" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -131,9 +131,9 @@
             <label>Пароль прокси<input id="gatewayProxyPassword" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить прежний"></label>
             <p id="gatewayProxyPasswordState" class="hint"></p>
             <label class="proxy-clear-password"><input id="gatewayProxyClearPassword" type="checkbox"><span>Удалить сохранённый пароль</span></label>
-            <button id="gatewayProxySave" type="submit" class="secondary">Сохранить прокси</button>
           </fieldset>
       </form>
+      <div class="bottom-actions"><button id="gatewayProxySave" type="submit" form="gatewayProxyForm" class="primary">Сохранить</button></div>
       <p id="gatewayProxyError" role="alert"></p>
     </section>
 

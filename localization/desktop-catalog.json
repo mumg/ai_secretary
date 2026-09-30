@@ -775,9 +775,9 @@
     "en": "Save and create draft",
     "zh": "保存并创建草稿"
   },
-  "Сохранить прокси": {
-    "en": "Save proxy",
-    "zh": "保存代理设置"
+  "Сохранить": {
+    "en": "Save",
+    "zh": "保存"
   },
   "Сразу": {
     "en": "Immediately",
