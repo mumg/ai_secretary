@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/xml"
 	"fmt"
@@ -83,13 +84,28 @@ func (q *request) ews(source M, operation string) *xmlNode {
 	return q.ewsAllow(source, operation, nil)
 }
 
+// NTLM is bound to a connection. IIS can advertise HTTP/2 before challenging
+// the request, but Windows authentication must finish over HTTP/1.1.
+func exchangeNTLMTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ForceAttemptHTTP2 = false
+	transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	transport.TLSClientConfig = &tls.Config{NextProtos: []string{"http/1.1"}}
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	transport.Protocols = protocols
+	return transport
+}
+
 func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) *xmlNode {
 	settings := obj(source, "settings")
 	password, _ := q.sourceTokens(source)
 	var transport http.RoundTripper = http.DefaultTransport
 	auth := strings.ToLower(str(settings, "auth_type"))
 	if auth == "" || auth == "ntlm" {
-		transport = ntlmssp.Negotiator{RoundTripper: http.DefaultTransport}
+		ntlmTransport := exchangeNTLMTransport()
+		defer ntlmTransport.CloseIdleConnections()
+		transport = ntlmssp.Negotiator{RoundTripper: ntlmTransport}
 	} else if auth == "digest" {
 		transport = &digest.Transport{Username: str(settings, "username"), Password: password}
 	} else if auth != "basic" && auth != "noauth" {
@@ -102,10 +118,16 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 		req.SetBasicAuth(str(settings, "username"), password)
 	}
 	client := http.Client{Transport: transport, Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response := must(client.Do(req))
+	response, err := client.Do(req)
+	if err != nil {
+		panic(&sourceFailure{message: "Не удалось связаться с Exchange. Проверьте адрес, VPN и сертификат сервера."})
+	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		panic(&sourceFailure{message: fmt.Sprintf("Exchange отклонил авторизацию (HTTP %d). Проверьте логин, пароль и способ входа.", response.StatusCode), httpStatus: response.StatusCode})
+	}
 	if response.StatusCode != 200 {
-		panic(fmt.Errorf("Exchange HTTP %d", response.StatusCode))
+		panic(&sourceFailure{message: fmt.Sprintf("Exchange вернул HTTP %d. Проверьте адрес EWS и доступность сервиса.", response.StatusCode), httpStatus: response.StatusCode})
 	}
 	root := must(parseXML(must(io.ReadAll(io.LimitReader(response.Body, 64<<20)))))
 	for _, code := range root.all("ResponseCode") {
