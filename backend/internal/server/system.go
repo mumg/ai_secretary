@@ -437,6 +437,9 @@ func (q *request) systemStatus() M {
 		out = append(out, M{"id": "source-" + str(r, "id"), "label": r["label"], "component_type": "event_loader", "status": status, "message": nil, "metrics": M{}, "observed_at": r["updated_at"], "expires_at": nil})
 	}
 	out = append(out, q.processingStatus(), q.semaphoreStatus(), q.llmStatus())
+	if gateway := q.server.gatewayComponent(); gateway != nil {
+		out = append(out, gateway)
+	}
 	overall := "OK"
 	severity := map[string]int{"OK": 0, "DISABLED": 0, "BUSY": 1, "UNKNOWN": 2, "DEGRADED": 3, "STALE": 3, "ERROR": 4}
 	for _, c := range out {

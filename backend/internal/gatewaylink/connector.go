@@ -55,6 +55,9 @@ func WriteSecret(path string, v []byte) error {
 	return err
 }
 func trustedHTTP(rootFile string, cert *tls.Certificate) (*http.Client, error) {
+	return trustedHTTPWithProxy(rootFile, cert, ProxySettings{})
+}
+func trustedHTTPWithProxy(rootFile string, cert *tls.Certificate, proxy ProxySettings) (*http.Client, error) {
 	pool, err := x509.SystemCertPool()
 	if err != nil {
 		pool = x509.NewCertPool()
@@ -72,9 +75,16 @@ func trustedHTTP(rootFile string, cert *tls.Certificate) (*http.Client, error) {
 	if cert != nil {
 		c.Certificates = []tls.Certificate{*cert}
 	}
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: c}, Timeout: 30 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, nil
+	transport, err := newRouteTransport(&http.Transport{TLSClientConfig: c, TLSHandshakeTimeout: 8 * time.Second}, proxy)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, nil
 }
 func Enroll(ctx context.Context, dir, base, id, rootFile string) error {
+	return EnrollWithProxy(ctx, dir, base, id, rootFile, ProxySettings{})
+}
+func EnrollWithProxy(ctx context.Context, dir, base, id, rootFile string, proxy ProxySettings) error {
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || !validID(id) {
 		return errors.New("invalid gateway origin or UID")
@@ -96,7 +106,7 @@ func Enroll(ctx context.Context, dir, base, id, rootFile string) error {
 			return err
 		}
 	}
-	h, err := trustedHTTP(rootFile, nil)
+	h, err := trustedHTTPWithProxy(rootFile, nil, proxy)
 	if err != nil {
 		return err
 	}
@@ -287,6 +297,9 @@ func WriteQR(dir string) error {
 	return WriteSecret(filepath.Join(dir, "mobile-qr.png"), png)
 }
 func Run(ctx context.Context, dir string, handler http.Handler, status func(bool)) error {
+	return RunWithProxy(ctx, dir, handler, status, ProxySettings{})
+}
+func RunWithProxy(ctx context.Context, dir string, handler http.Handler, status func(bool), proxy ProxySettings) error {
 	cfg, err := Load(dir)
 	if err != nil {
 		return err
@@ -295,7 +308,7 @@ func Run(ctx context.Context, dir string, handler http.Handler, status func(bool
 	if err != nil {
 		return err
 	}
-	h, err := trustedHTTP("", &ext)
+	h, err := trustedHTTPWithProxy("", &ext, proxy)
 	if err != nil {
 		return err
 	}

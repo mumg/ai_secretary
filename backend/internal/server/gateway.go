@@ -17,10 +17,11 @@ import (
 )
 
 type gatewaySettings struct {
-	ID               string `json:"installation_id"`
-	Address          string `json:"gateway"`
-	IsolatedIdentity bool   `json:"isolated_identity,omitempty"`
-	Enabled          bool   `json:"enabled"`
+	ID               string                    `json:"installation_id"`
+	Address          string                    `json:"gateway"`
+	IsolatedIdentity bool                      `json:"isolated_identity,omitempty"`
+	Enabled          bool                      `json:"enabled"`
+	Proxy            gatewaylink.ProxySettings `json:"proxy,omitempty"`
 }
 type gatewayState struct {
 	opMu          sync.Mutex // Serializes mutations while waiting for the old tunnel to stop.
@@ -53,6 +54,9 @@ func (s *Server) gatewayLoad() error {
 	}
 	if e == nil {
 		if e = json.Unmarshal(b, &s.gateway.settings); e != nil {
+			return e
+		}
+		if e = s.gateway.settings.Proxy.Validate(); e != nil {
 			return e
 		}
 	}
@@ -103,7 +107,25 @@ func (s *Server) gatewayStatus() M {
 			state = "connected"
 		}
 	}
-	return M{"installation_id": g.settings.ID, "gateway": g.settings.Address, "enabled": g.settings.Enabled, "state": state, "qr_available": s.gatewayReady(), "last_connected_at": g.lastConnected}
+	return M{"installation_id": g.settings.ID, "gateway": g.settings.Address, "enabled": g.settings.Enabled, "state": state, "qr_available": s.gatewayReady(), "last_connected_at": g.lastConnected,
+		"proxy_url": g.settings.Proxy.URL, "proxy_auth_mode": g.settings.Proxy.AuthMode, "proxy_username": g.settings.Proxy.Username, "proxy_password_set": g.settings.Proxy.Password != ""}
+}
+
+func (s *Server) gatewayComponent() M {
+	s.gateway.mu.Lock()
+	defer s.gateway.mu.Unlock()
+	if s.gatewayLoad() != nil || !s.gatewayReady() {
+		return nil
+	}
+	status, message := "DISABLED", "Доступ приостановлен"
+	if s.gateway.settings.Enabled {
+		status, message = "DEGRADED", "Соединение со шлюзом прервано"
+		if s.gateway.connected {
+			status, message = "OK", "Сервер подключён к шлюзу"
+		}
+	}
+	return M{"id": "gateway", "label": "Подключение через шлюз", "component_type": "gateway", "status": status,
+		"message": message, "metrics": M{}, "observed_at": time.Now().UTC(), "expires_at": nil}
 }
 
 // Only the mobile API is reachable from the tunnel. Settings and QR issuance
@@ -131,9 +153,10 @@ func (s *Server) gatewayRunLocked() {
 	g.done = make(chan struct{})
 	done := g.done
 	dir := s.gatewayDir()
+	proxy := g.settings.Proxy
 	go func() {
 		defer close(done)
-		_ = gatewaylink.Run(ctx, dir, s.gatewayHandler(), func(connected bool) {
+		_ = gatewaylink.RunWithProxy(ctx, dir, s.gatewayHandler(), func(connected bool) {
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			g.connected = connected
@@ -141,7 +164,7 @@ func (s *Server) gatewayRunLocked() {
 				now := time.Now()
 				g.lastConnected = &now
 			}
-		})
+		}, proxy)
 	}()
 }
 func (s *Server) startGateway(ctx context.Context) {
@@ -171,7 +194,13 @@ func (s *Server) gatewayRoutes() {
 			}
 			ctx, cancel := context.WithTimeout(q.Context, 40*time.Second)
 			defer cancel()
-			if e := s.registerGateway(ctx, address, operation == "reregister", gatewaylink.Enroll); e != nil {
+			enroll := func(ctx context.Context, dir, base, id, root string) error {
+				s.gateway.mu.Lock()
+				proxy := s.gateway.settings.Proxy
+				s.gateway.mu.Unlock()
+				return gatewaylink.EnrollWithProxy(ctx, dir, base, id, root, proxy)
+			}
+			if e := s.registerGateway(ctx, address, operation == "reregister", enroll); e != nil {
 				fail(409, e.Error())
 			}
 			s.gateway.mu.Lock()
@@ -179,6 +208,49 @@ func (s *Server) gatewayRoutes() {
 			return s.gatewayStatus()
 		})
 	}
+	s.route("PUT /api/v1/admin/gateway/proxy", false, func(q *request) any {
+		m := q.body()
+		address, addressOK := m["proxy_url"].(string)
+		username, usernameOK := m["proxy_username"].(string)
+		authMode, modeOK := m["proxy_auth_mode"].(string)
+		password, passwordOK := m["proxy_password"].(string)
+		clearPassword, _ := m["clear_password"].(bool)
+		if !addressOK || !usernameOK || (m["proxy_auth_mode"] != nil && !modeOK) || (m["proxy_password"] != nil && !passwordOK) {
+			fail(422, "Укажите адрес прокси и логин")
+		}
+		s.gateway.opMu.Lock()
+		defer s.gateway.opMu.Unlock()
+		s.gateway.mu.Lock()
+		defer s.gateway.mu.Unlock()
+		check(s.gatewayLoad())
+		previous := s.gateway.settings.Proxy
+		proxy := previous
+		proxy.URL = strings.TrimSpace(address)
+		proxy.AuthMode = authMode
+		if proxy.URL == "" {
+			proxy.AuthMode = ""
+		}
+		proxy.Username = strings.TrimSpace(username)
+		if proxy.URL == "" || clearPassword || proxy.Username != previous.Username {
+			proxy.Password = ""
+		}
+		if password != "" {
+			proxy.Password = password
+		}
+		if e := proxy.Validate(); e != nil {
+			fail(422, "Укажите HTTP(S)-адрес прокси без логина в URL; пароль требует логин")
+		}
+		s.gateway.settings.Proxy = proxy
+		if e := s.gatewaySave(); e != nil {
+			s.gateway.settings.Proxy = previous
+			check(e)
+		}
+		if proxy != previous {
+			s.gatewayStopLocked()
+			s.gatewayRunLocked()
+		}
+		return s.gatewayStatus()
+	})
 	s.route("PUT /api/v1/admin/gateway", false, func(q *request) any {
 		m := q.body()
 		enabled, ok := m["enabled"].(bool)
@@ -246,7 +318,7 @@ func (s *Server) registerGateway(ctx context.Context, address string, replace bo
 	}
 	previous := g.settings
 	oldDir := s.gatewayDir()
-	next := gatewaySettings{ID: previous.ID, Address: address, Enabled: true, IsolatedIdentity: true}
+	next := gatewaySettings{ID: previous.ID, Address: address, Enabled: true, IsolatedIdentity: true, Proxy: previous.Proxy}
 	_, oldDirError := os.Stat(oldDir)
 	if replace || (!ready && !errors.Is(oldDirError, os.ErrNotExist)) {
 		next.ID = newID()

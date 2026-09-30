@@ -106,7 +106,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const selectionKey = (s) => (s ? `${s.kind}:${s.id}` : "");
   const badge = (text, cls = "") =>
     `<span class="tag ${e(cls)}">${e(text)}</span>`;
-  const componentName = c => ({ processing: tr("Обработка"), "ollama-semaphore": tr("Семафор LLM"), "worker-main": tr("Фоновая обработка") }[c.id] || c.label);
+  const componentName = c => ({ processing: tr("Обработка"), "ollama-semaphore": tr("Семафор LLM"), "worker-main": tr("Фоновая обработка"), gateway: tr("Подключение через шлюз") }[c.id] || c.label);
   const label = (s) => statuses[s] || s || tr("Не указано");
   const delegationLabel = (s) => ({ COMPLETED: tr("Выполнено"), CANCELLED: tr("Отменено") }[s] || label(s));
   const closed = (t) => ["COMPLETED", "CANCELLED"].includes(t.status);
