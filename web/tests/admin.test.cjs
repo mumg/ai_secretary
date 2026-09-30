@@ -457,7 +457,7 @@ test('gateway proxy settings save without showing the password again', async t =
   assert.equal(el('gatewayProxySave').form, el('gatewayProxyForm'));
   assert.equal(el('gatewayProxySave').classList.contains('primary'), true);
   assert.equal(el('gatewayProxySave').closest('.bottom-actions').parentElement, el('proxy'));
-  assert.equal(el('gatewayProxySave').textContent, 'Сохранить');
+  assert.equal(el('gatewayProxySave').textContent, 'Сохранить настройки');
   assert.equal(el('gatewayProxyClearPassword').parentElement.querySelector('span').textContent, 'Удалить сохранённый пароль');
   el('gatewayProxyURL').value = 'http://proxy.test:8080';
   el('gatewayProxyUsername').value = 'employee';
