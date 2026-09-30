@@ -207,6 +207,10 @@ dialog::backdrop { background: #0009; }
 .connection-tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; padding: 5px; border: 1px solid var(--line); border-radius: 8px; width: fit-content; }
 .connection-tabs [aria-selected="true"] { background: #19352a; color: var(--accent); }
 #gatewayError { color: var(--danger, #b42318); }
+#gatewayProxyError { color: var(--danger, #b42318); }
+#gatewayProxyForm { max-width: 760px; grid-template-columns: minmax(0, 1fr); }
+.proxy-clear-password { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.proxy-clear-password input { width: auto; margin: 0; }
 #gatewayConnection > button { margin: 12px 8px 12px 0; }
 @media print { #gatewayQRResult { display: none !important; } }
 
