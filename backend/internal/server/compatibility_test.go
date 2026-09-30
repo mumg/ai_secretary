@@ -215,10 +215,28 @@ func TestExchangeConnectionAndSafeFailure(t *testing.T) {
 	if strings.Contains(str(failure, "detail"), "test-password") {
 		t.Fatal("secret in failure")
 	}
+	if !strings.Contains(str(failure, "detail"), "Не удалось связаться с Exchange") {
+		t.Fatalf("unexpected connection failure: %v", failure)
+	}
 	var message *string
 	s.Pool.QueryRow(context.Background(), "SELECT last_error FROM communication_sources WHERE id='exchange'").Scan(&message)
 	if message == nil {
 		t.Fatal("source failure not persisted")
+	}
+}
+
+func TestExchangeConnectionReportsAuthenticationFailure(t *testing.T) {
+	s := testServer(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", "NTLM")
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer upstream.Close()
+	source := M{"id": "exchange", "label": "Mail", "source_type": "exchange", "credential": "test-password", "settings": M{"ews_url": upstream.URL, "username": "test-user", "primary_smtp_address": "user@example.test", "auth_type": "ntlm"}}
+	call(t, s, "POST", "/api/v1/admin/sources", source, 201)
+	failure := call(t, s, "POST", "/api/v1/admin/sources/exchange/test", M{}, 502).(map[string]any)
+	if detail := str(failure, "detail"); !strings.Contains(detail, "HTTP 401") || strings.Contains(detail, "test-password") {
+		t.Fatalf("unexpected authentication failure: %v", failure)
 	}
 }
 func TestOpenAIStreamAndReferences(t *testing.T) {
