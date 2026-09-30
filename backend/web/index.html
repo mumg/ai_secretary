@@ -56,14 +56,14 @@
       <button class="tab" data-panel="analysisConfig">Конфигурация анализа</button>
       <button class="tab" data-panel="notifications">Уведомления</button>
       <button id="mobileTab" class="tab" data-panel="mobile">Удалённое подключение</button>
+      <button id="proxyTab" class="tab" data-panel="proxy">Прокси</button>
     </nav>
 
     <section id="mobile" class="panel" data-configuration-widget="connection">
-      <div class="section-heading"><div><h2>Удалённое подключение</h2><p>Выберите способ подключения телефона. При необходимости настройте прокси отдельно.</p></div></div>
-      <div class="connection-tabs" role="tablist" aria-label="Настройки подключения">
+      <div class="section-heading"><div><h2>Удалённое подключение</h2><p>Выберите способ подключения телефона.</p></div></div>
+      <div class="connection-tabs" role="tablist" aria-label="Способ подключения">
         <button id="directConnectionTab" class="tab" type="button" role="tab" aria-selected="true" aria-controls="directConnection" data-connection="direct">Прямое подключение</button>
         <button id="gatewayConnectionTab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="gatewayConnection" tabindex="-1" data-connection="gateway">Подключение через шлюз</button>
-        <button id="proxyConnectionTab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="proxyConnection" tabindex="-1" data-connection="proxy">Прокси</button>
       </div>
       <div id="directConnection" role="tabpanel" aria-labelledby="directConnectionTab">
         <p>Телефон подключается к публичному HTTPS-адресу вашего сервера.</p>
@@ -118,8 +118,11 @@
           <button id="gatewayHideQR" class="secondary" type="button">Скрыть QR-код</button>
         </div>
       </div>
-      <div id="proxyConnection" role="tabpanel" aria-labelledby="proxyConnectionTab" hidden>
-        <form id="gatewayProxyForm" class="settings-grid">
+    </section>
+
+    <section id="proxy" class="panel">
+      <div class="section-heading"><div><h2>Прокси</h2><p>Настройте доступ к шлюзу через прокси.</p></div></div>
+      <form id="gatewayProxyForm" class="settings-grid">
           <fieldset><legend>Прокси для подключения к шлюзу</legend>
             <p class="hint">Если прямой доступ недоступен, сервер автоматически попробует прокси. После смены сети маршрут проверяется снова. Настройка действует также для обращений и push-уведомлений.</p>
             <label>Адрес прокси<input id="gatewayProxyURL" type="url" placeholder="http://proxy.example:8080" autocomplete="url"></label>
@@ -130,9 +133,8 @@
             <label class="proxy-clear-password"><input id="gatewayProxyClearPassword" type="checkbox"><span>Удалить сохранённый пароль</span></label>
             <button id="gatewayProxySave" type="submit" class="secondary">Сохранить прокси</button>
           </fieldset>
-        </form>
-        <p id="gatewayProxyError" role="alert"></p>
-      </div>
+      </form>
+      <p id="gatewayProxyError" role="alert"></p>
     </section>
 
     <section id="sources" class="panel active" data-configuration-widget="sources">

@@ -647,13 +647,17 @@
     "en": "Proxy",
     "zh": "代理"
   },
-  "Настройки подключения": {
-    "en": "Connection settings",
-    "zh": "连接设置"
+  "Способ подключения": {
+    "en": "Connection method",
+    "zh": "连接方式"
   },
-  "Выберите способ подключения телефона. При необходимости настройте прокси отдельно.": {
-    "en": "Choose how the phone connects. Configure a proxy separately if needed.",
-    "zh": "选择手机连接方式。如有需要，请单独配置代理。"
+  "Выберите способ подключения телефона.": {
+    "en": "Choose how the phone connects.",
+    "zh": "选择手机连接方式。"
+  },
+  "Настройте доступ к шлюзу через прокси.": {
+    "en": "Configure access to the gateway through a proxy.",
+    "zh": "配置通过代理访问网关。"
   },
   "Авторизация прокси": {
     "en": "Proxy authentication",
