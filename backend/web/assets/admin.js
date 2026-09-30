@@ -967,7 +967,7 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
   hideMobileIdentity();
   document.querySelectorAll(".tab[data-panel], .panel").forEach((node) => node.classList.remove("active"));
   tab.classList.add("active"); $(tab.dataset.panel).classList.add("active");
-  if (tab.dataset.panel === "mobile") loadGateway();
+  if (tab.dataset.panel === "mobile" || tab.dataset.panel === "proxy") loadGateway();
 }));
 document.querySelectorAll(".save-settings").forEach((button) => button.addEventListener("click", saveSettings));
 $("addSource").addEventListener("click", () => openSourceDialog());
@@ -1063,7 +1063,7 @@ async function loadGateway() {
     const state = await request("/gateway", { cache: "no-store" });
     if (serial === gatewayLoadSerial && !gatewayBusy) renderGateway(state);
   } catch (error) {
-    if (serial === gatewayLoadSerial) ($("proxyConnection").hidden ? $("gatewayError") : $("gatewayProxyError")).textContent = error.message;
+    if (serial === gatewayLoadSerial) ($("proxy").classList.contains("active") ? $("gatewayProxyError") : $("gatewayError")).textContent = error.message;
   }
 }
 async function gatewayAction(path, body, method = "POST") {
@@ -1073,7 +1073,7 @@ async function gatewayAction(path, body, method = "POST") {
   hideMobileIdentity();
   const errorNode = path === "/gateway/proxy" ? $("gatewayProxyError") : $("gatewayError");
   errorNode.textContent = "";
-  document.querySelectorAll("#gatewayConnection button, #proxyConnection button").forEach(b => { b.disabled = true; });
+  document.querySelectorAll("#gatewayConnection button, #proxy button").forEach(b => { b.disabled = true; });
   $("gatewayAddress").disabled = true;
   for (const id of ["gatewayProxyURL", "gatewayProxyAuthMode", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = true;
   try {
@@ -1083,7 +1083,7 @@ async function gatewayAction(path, body, method = "POST") {
   } catch (error) { errorNode.textContent = error.message; }
   finally {
     gatewayBusy = false;
-    document.querySelectorAll("#gatewayConnection button, #proxyConnection button").forEach(b => { b.disabled = false; });
+    document.querySelectorAll("#gatewayConnection button, #proxy button").forEach(b => { b.disabled = false; });
     $("gatewayAddress").disabled = false;
     for (const id of ["gatewayProxyURL", "gatewayProxyAuthMode", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = false;
     if (gatewayState) renderGateway(gatewayState);
@@ -1133,7 +1133,7 @@ connectionTabs.forEach((tab, index) => {
       item.setAttribute("aria-selected", String(selected)); item.tabIndex = selected ? 0 : -1;
       $(item.getAttribute("aria-controls")).hidden = !selected;
     });
-    if (tab.dataset.connection === "gateway" || tab.dataset.connection === "proxy") loadGateway();
+    if (tab.dataset.connection === "gateway") loadGateway();
   });
   tab.addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -1142,4 +1142,4 @@ connectionTabs.forEach((tab, index) => {
     connectionTabs[next].focus(); connectionTabs[next].click();
   });
 });
-setInterval(() => { if (!document.hidden && $("mobile").classList.contains("active") && (!$("gatewayConnection").hidden || !$("proxyConnection").hidden)) loadGateway(); }, 10000);
+setInterval(() => { if (!document.hidden && ($("proxy").classList.contains("active") || ($("mobile").classList.contains("active") && !$("gatewayConnection").hidden))) loadGateway(); }, 10000);
