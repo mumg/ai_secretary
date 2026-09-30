@@ -19,7 +19,15 @@ type NotificationClient struct {
 	base   string
 }
 
+type GatewayDevice struct {
+	ID        string
+	TokenHash string
+}
+
 func NewNotificationClient(dir string) (*NotificationClient, error) {
+	return NewNotificationClientWithProxy(dir, ProxySettings{})
+}
+func NewNotificationClientWithProxy(dir string, proxy ProxySettings) (*NotificationClient, error) {
 	cfg, err := Load(dir)
 	if err != nil {
 		return nil, err
@@ -28,7 +36,7 @@ func NewNotificationClient(dir string) (*NotificationClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := trustedHTTP("", &pair)
+	client, err := trustedHTTPWithProxy("", &pair, proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -36,6 +44,18 @@ func NewNotificationClient(dir string) (*NotificationClient, error) {
 }
 func (c *NotificationClient) Close() { c.client.CloseIdleConnections() }
 func (c *NotificationClient) Devices(ctx context.Context) ([]string, error) {
+	devices, err := c.DevicesWithHashes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(devices))
+	for _, d := range devices {
+		ids = append(ids, d.ID)
+	}
+	return ids, nil
+}
+
+func (c *NotificationClient) DevicesWithHashes(ctx context.Context) ([]GatewayDevice, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", c.base+"/api/v1/devices", nil)
 	if err != nil {
 		return nil, err
@@ -50,17 +70,18 @@ func (c *NotificationClient) Devices(ctx context.Context) ([]string, error) {
 	}
 	var body struct {
 		Items []struct {
-			ID     string `json:"device_id"`
-			Active bool   `json:"active"`
+			ID        string `json:"device_id"`
+			Active    bool   `json:"active"`
+			TokenHash string `json:"token_hash"`
 		} `json:"items"`
 	}
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
 		return nil, err
 	}
-	ids := []string{}
+	ids := []GatewayDevice{}
 	for _, d := range body.Items {
 		if d.Active {
-			ids = append(ids, d.ID)
+			ids = append(ids, GatewayDevice{ID: d.ID, TokenHash: d.TokenHash})
 		}
 	}
 	return ids, nil

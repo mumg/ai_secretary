@@ -24,7 +24,7 @@ func (q *request) diagnosticClient() (*gatewaylink.DiagnosticClient, error) {
 	if !settings.Enabled {
 		return nil, os.ErrNotExist
 	}
-	return gatewaylink.NewDiagnosticClient(q.server.gatewaySettingsDir(settings))
+	return gatewaylink.NewDiagnosticClientWithProxy(q.server.gatewaySettingsDir(settings), settings.Proxy)
 }
 
 func (q *request) deliverDiagnostic(id string) M {

@@ -15,7 +15,7 @@ func TestNotificationClientRetriesStableOpaqueRequest(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/devices" {
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"items":[{"device_id":"active","active":true},{"device_id":"inactive","active":false}]}`))
+			w.Write([]byte(`{"items":[{"device_id":"active","active":true,"token_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},{"device_id":"inactive","active":false}]}`))
 			return
 		}
 		var body map[string]any
@@ -31,6 +31,10 @@ func TestNotificationClientRetriesStableOpaqueRequest(t *testing.T) {
 	ids, err := client.Devices(context.Background())
 	if err != nil || !reflect.DeepEqual(ids, []string{"active"}) {
 		t.Fatal(ids, err)
+	}
+	devices, err := client.DevicesWithHashes(context.Background())
+	if err != nil || len(devices) != 1 || devices[0].TokenHash != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+		t.Fatal(devices, err)
 	}
 	expiry := time.Now().Add(5 * time.Minute).UTC().Truncate(time.Second)
 	for i := 0; i < 2; i++ {

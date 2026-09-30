@@ -93,6 +93,18 @@
       <div id="gatewayConnection" role="tabpanel" aria-labelledby="gatewayConnectionTab" hidden>
         <p>Сервер сам подключается к шлюзу. Собственный домен и открытые входящие порты не требуются.</p>
         <p id="gatewayStatus" role="status" aria-live="polite">Состояние не загружено</p>
+        <form id="gatewayProxyForm" class="settings-grid">
+          <fieldset><legend>Прокси для подключения к шлюзу</legend>
+            <p class="hint">Если прямой доступ недоступен, сервер автоматически попробует прокси. После смены сети маршрут проверяется снова. Настройка действует также для обращений и push-уведомлений.</p>
+            <label>Адрес прокси<input id="gatewayProxyURL" type="url" placeholder="http://proxy.example:8080" autocomplete="url"></label>
+			<label>Авторизация прокси<select id="gatewayProxyAuthMode"><option value="none">Без авторизации</option><option value="basic">Логин и пароль (Basic)</option><option value="ntlm">Корпоративная (NTLM)</option></select></label>
+            <label>Логин прокси<input id="gatewayProxyUsername" autocomplete="username"></label>
+            <label>Пароль прокси<input id="gatewayProxyPassword" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить прежний"></label>
+            <label><input id="gatewayProxyClearPassword" type="checkbox"> Удалить сохранённый пароль</label>
+            <p id="gatewayProxyPasswordState" class="hint"></p>
+            <button id="gatewayProxySave" type="submit" class="secondary">Сохранить прокси</button>
+          </fieldset>
+        </form>
         <form id="gatewayForm" class="settings-grid">
           <fieldset><legend>Регистрация сервера</legend>
             <label>Адрес шлюза<input id="gatewayAddress" type="url" required value="https://connect.ai-secretary.co" autocomplete="url"></label>

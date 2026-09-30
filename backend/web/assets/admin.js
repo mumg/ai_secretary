@@ -1038,6 +1038,10 @@ function renderGateway(state) {
   $("gatewayUID").value = state.installation_id || "";
   // Polling must not overwrite an address the user is editing.
   if (state.gateway && (!previous || previous.gateway !== state.gateway)) $("gatewayAddress").value = state.gateway;
+  if (!previous || previous.proxy_url !== state.proxy_url) $("gatewayProxyURL").value = state.proxy_url || "";
+	if (!previous || previous.proxy_auth_mode !== state.proxy_auth_mode) $("gatewayProxyAuthMode").value = state.proxy_auth_mode || (state.proxy_username ? "basic" : "none");
+  if (!previous || previous.proxy_username !== state.proxy_username) $("gatewayProxyUsername").value = state.proxy_username || "";
+  $("gatewayProxyPasswordState").textContent = state.proxy_password_set ? tr("Пароль прокси сохранён") : tr("Пароль прокси не задан");
   const ready = Boolean(state.qr_available);
   const incomplete = state.state === "enrollment_incomplete";
   $("gatewayToggle").hidden = !ready;
@@ -1048,6 +1052,7 @@ function renderGateway(state) {
   $("gatewayEnroll").hidden = ready || incomplete;
   $("gatewayEnroll").disabled = gatewayBusy || !state.installation_id;
   $("gatewayAddress").disabled = gatewayBusy;
+  for (const id of ["gatewayProxyURL", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = gatewayBusy;
   for (const id of ["gatewayToggle", "gatewayReregister"]) $(id).disabled = gatewayBusy;
 }
 let gatewayLoadSerial = 0;
@@ -1067,6 +1072,7 @@ async function gatewayAction(path, body, method = "POST") {
   $("gatewayError").textContent = "";
   document.querySelectorAll("#gatewayConnection button").forEach(b => { b.disabled = true; });
   $("gatewayAddress").disabled = true;
+  for (const id of ["gatewayProxyURL", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = true;
   try {
     renderGateway(await request(path, { method, body: body ? JSON.stringify(body) : undefined }));
     if (path === "/gateway/reregister") toast(tr("Новый UID и сертификаты получены. Подключите устройства по новому QR-коду"));
@@ -1076,10 +1082,24 @@ async function gatewayAction(path, body, method = "POST") {
     gatewayBusy = false;
     document.querySelectorAll("#gatewayConnection button").forEach(b => { b.disabled = false; });
     $("gatewayAddress").disabled = false;
+    for (const id of ["gatewayProxyURL", "gatewayProxyUsername", "gatewayProxyPassword", "gatewayProxyClearPassword"]) $(id).disabled = false;
     if (gatewayState) renderGateway(gatewayState);
     await loadGateway();
   }
 }
+$("gatewayProxyForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!$("gatewayProxyForm").reportValidity()) return;
+  await gatewayAction("/gateway/proxy", {
+    proxy_url: $("gatewayProxyURL").value.trim(),
+	proxy_auth_mode: $("gatewayProxyAuthMode").value,
+    proxy_username: $("gatewayProxyAuthMode").value === "none" ? "" : $("gatewayProxyUsername").value.trim(),
+    proxy_password: $("gatewayProxyAuthMode").value === "none" ? "" : $("gatewayProxyPassword").value,
+    clear_password: $("gatewayProxyAuthMode").value === "none" || $("gatewayProxyClearPassword").checked,
+  }, "PUT");
+  $("gatewayProxyPassword").value = "";
+  $("gatewayProxyClearPassword").checked = false;
+});
 $("gatewayReregister").addEventListener("click", () => {
   if ($("gatewayForm").reportValidity()) gatewayAction("/gateway/reregister", { gateway: $("gatewayAddress").value.trim() });
 });

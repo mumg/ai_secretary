@@ -42,7 +42,7 @@ func (t *serverPushTransport) gateway() (*gatewaylink.NotificationClient, bool, 
 	if !cfg.Enabled {
 		return nil, false, nil
 	}
-	client, err := gatewaylink.NewNotificationClient(t.server.gatewaySettingsDir(cfg))
+	client, err := gatewaylink.NewNotificationClientWithProxy(t.server.gatewaySettingsDir(cfg), cfg.Proxy)
 	return client, true, err
 }
 func (t *serverPushTransport) Targets(ctx context.Context) ([]string, error) {
@@ -54,11 +54,16 @@ func (t *serverPushTransport) Targets(ctx context.Context) ([]string, error) {
 	}
 	if enabled {
 		defer client.Close()
-		ids, err := client.Devices(ctx)
-		for i := range ids {
-			ids[i] = "gateway:" + ids[i]
+		devices, err := client.DevicesWithHashes(ctx)
+		if err != nil {
+			return nil, err
 		}
-		return ids, err
+		ids := mergedPushTargets(devices, nil)
+		q := &request{Context: ctx, db: t.server.Pool, server: t.server}
+		if len(q.rows("SELECT id FROM system_settings WHERE id=1 AND firebase_credentials_encrypted IS NOT NULL AND firebase_credentials_encrypted<>''")) == 0 {
+			return ids, nil
+		}
+		return mergedPushTargets(devices, q.rows("SELECT id,encode(sha256(convert_to(fcm_token,'UTF8')),'hex') AS token_hash FROM devices WHERE active")), nil
 	}
 	if t.server.Config.LocalOnly {
 		return nil, nil
@@ -72,6 +77,26 @@ func (t *serverPushTransport) Targets(ctx context.Context) ([]string, error) {
 		ids = append(ids, "direct:"+str(d, "id"))
 	}
 	return ids, nil
+}
+
+func mergedPushTargets(gateway []gatewaylink.GatewayDevice, direct []M) []string {
+	ids := make([]string, 0, len(gateway)+len(direct))
+	knownTokens := make(map[string]bool, len(gateway))
+	for _, device := range gateway {
+		ids = append(ids, "gateway:"+device.ID)
+		if len(device.TokenHash) != 64 {
+			// An older gateway cannot identify duplicates. Keep its original
+			// behavior until the device inventory includes token fingerprints.
+			return ids
+		}
+		knownTokens[device.TokenHash] = true
+	}
+	for _, device := range direct {
+		if !knownTokens[str(device, "token_hash")] {
+			ids = append(ids, "direct:"+str(device, "id"))
+		}
+	}
+	return ids
 }
 func (t *serverPushTransport) Send(ctx context.Context, endpoint string, n pushNotice) error {
 	if strings.HasPrefix(endpoint, "gateway:") {

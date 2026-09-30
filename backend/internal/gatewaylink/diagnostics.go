@@ -32,6 +32,9 @@ type DiagnosticMessage struct {
 }
 
 func NewDiagnosticClient(dir string) (*DiagnosticClient, error) {
+	return NewDiagnosticClientWithProxy(dir, ProxySettings{})
+}
+func NewDiagnosticClientWithProxy(dir string, proxy ProxySettings) (*DiagnosticClient, error) {
 	cfg, err := Load(dir)
 	if err != nil {
 		return nil, err
@@ -44,7 +47,7 @@ func NewDiagnosticClient(dir string) (*DiagnosticClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := trustedHTTP("", &pair)
+	client, err := trustedHTTPWithProxy("", &pair, proxy)
 	if err != nil {
 		return nil, err
 	}

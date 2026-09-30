@@ -51,6 +51,77 @@ func TestGatewayLocalSetupPersistsAndDoesNotExposeAdmin(t *testing.T) {
 	}
 }
 
+func TestGatewayProxySettingsRemainPrivateAndCanBeChanged(t *testing.T) {
+	dir := t.TempDir()
+	s := New(nil, config.Config{DataDir: dir, LocalOnly: true}, "test")
+	request := func(method, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(method, "http://localhost/api/v1/admin/gateway/proxy", strings.NewReader(body)))
+		return w
+	}
+	w := request("PUT", `{"proxy_url":"http://proxy.example:8080","proxy_username":"employee","proxy_password":"secret"}`)
+	if w.Code != 200 || strings.Contains(w.Body.String(), `"proxy_password":"secret"`) || !strings.Contains(w.Body.String(), `"proxy_password_set":true`) {
+		t.Fatalf("proxy save leaked credentials or failed: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("PUT", `{"proxy_url":"http://employee:secret@proxy.example:8080","proxy_username":"","proxy_password":""}`); w.Code != 422 {
+		t.Fatalf("accepted credentials in URL: %d", w.Code)
+	}
+	w = request("PUT", `{"proxy_url":"http://proxy.example:8080","proxy_username":"employee","proxy_password":""}`)
+	if w.Code != 200 || s.gateway.settings.Proxy.Password != "secret" {
+		t.Fatal("empty password did not preserve existing credential")
+	}
+	s2 := New(nil, config.Config{DataDir: dir, LocalOnly: true}, "test")
+	if err := s2.gatewayLoad(); err != nil || s2.gateway.settings.Proxy.Password != "secret" {
+		t.Fatal("proxy credential not persisted", err)
+	}
+	w = request("PUT", `{"proxy_url":"http://proxy.example:8080","proxy_auth_mode":"ntlm","proxy_username":"DOMAIN\\employee","proxy_password":"secret"}`)
+	if w.Code != 200 || s.gateway.settings.Proxy.AuthMode != "ntlm" || strings.Contains(w.Body.String(), `"proxy_password":"secret"`) {
+		t.Fatal("NTLM proxy setting was not saved privately", w.Code, w.Body.String())
+	}
+	w = request("PUT", `{"proxy_url":"","proxy_username":"","clear_password":true}`)
+	if w.Code != 200 || s.gateway.settings.Proxy.URL != "" || s.gateway.settings.Proxy.Password != "" {
+		t.Fatal("proxy was not cleared")
+	}
+}
+
+func TestGatewayComponentOnlyForRegisteredConnection(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	status := func() string {
+		result := call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+		for _, item := range result["components"].([]any) {
+			component := item.(map[string]any)
+			if component["id"] == "gateway" {
+				return component["status"].(string)
+			}
+		}
+		return "missing"
+	}
+	if got := status(); got != "missing" {
+		t.Fatalf("unregistered gateway shown: %s", got)
+	}
+	if err := s.gatewayLoad(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(s.gatewayDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.gatewayDir(), "mobile-qr.png"), []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); got != "DISABLED" {
+		t.Fatalf("paused gateway: %s", got)
+	}
+	s.gateway.settings.Enabled = true
+	if got := status(); got != "DEGRADED" {
+		t.Fatalf("disconnected gateway: %s", got)
+	}
+	s.gateway.connected = true
+	if got := status(); got != "OK" {
+		t.Fatalf("connected gateway: %s", got)
+	}
+}
+
 func TestGatewayReregistrationKeepsOldIdentityUntilSuccess(t *testing.T) {
 	s := New(nil, config.Config{DataDir: t.TempDir(), LocalOnly: true}, "test")
 	if err := s.gatewayLoad(); err != nil {

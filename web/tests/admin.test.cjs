@@ -421,6 +421,41 @@ test('gateway enrolls without invitation and rotates the identity, clearing the 
   assert.deepEqual(writes[2].body, {gateway: 'https://connect.ai-secretary.co'});
 });
 
+test('gateway proxy settings save without showing the password again', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
+    url: 'http://localhost/admin', runScripts: 'outside-only', pretendToBeVisual: true,
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const el = id => w.document.getElementById(id);
+  let state = {state: 'connected', gateway: 'https://gateway.test', installation_id: 'test-uid', qr_available: true, enabled: true,
+    proxy_url: '', proxy_auth_mode: '', proxy_username: '', proxy_password_set: false};
+  const writes = [];
+  w.fetch = async (url, options = {}) => {
+    if (url.endsWith('/gateway/proxy')) {
+      const body = JSON.parse(options.body);
+      writes.push(body);
+      state = {...state, proxy_url: body.proxy_url, proxy_auth_mode: body.proxy_auth_mode, proxy_username: body.proxy_username, proxy_password_set: !!body.proxy_password};
+      return {ok: true, json: async () => state};
+    }
+    if (url.endsWith('/gateway')) return {ok: true, json: async () => state};
+    return {ok: true, json: async () => url.endsWith('/settings') ? {settings: {}} : []};
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8'));
+  await settle();
+  el('gatewayProxyURL').value = 'http://proxy.test:8080';
+  el('gatewayProxyUsername').value = 'employee';
+	 el('gatewayProxyAuthMode').value = 'ntlm';
+  el('gatewayProxyPassword').value = 'secret';
+  el('gatewayProxyForm').dispatchEvent(new w.Event('submit', {cancelable: true}));
+  await settle();
+  assert.deepEqual(writes[0], {proxy_url: 'http://proxy.test:8080', proxy_auth_mode: 'ntlm', proxy_username: 'employee', proxy_password: 'secret', clear_password: false});
+  assert.equal(el('gatewayProxyPassword').value, '');
+  assert.match(el('gatewayProxyPasswordState').textContent, /сохранён/);
+  assert.equal(w.localStorage.length, 0);
+  assert.equal(w.sessionStorage.length, 0);
+});
+
 test('employee tables preserve structured records, edit, add, delete and reject duplicates', async t => {
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
     url: 'http://localhost/admin', runScripts: 'outside-only',
