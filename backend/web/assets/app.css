@@ -952,9 +952,21 @@ dialog select {
 .queue-note { font-size: 12px; margin-bottom: 0; }
 @media (max-width: 1000px) { .queue-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .queue-panel { padding: 16px; } }
 
-/* Six sections remain reachable on narrow windows. */
-#tabs { overflow-x: auto; gap: 12px; }
-#tabs button { flex-shrink: 0; }
+/* Each section owns one equal-width part of the list pane, including its underline. */
+#tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0;
+  padding: 0;
+}
+#tabs button {
+  min-width: 0;
+  width: 100%;
+  padding: 12px 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 #delegation-filters:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 #delegation-filters label { min-width: 0; flex: 1 1 120px; }
 #delegation-filters select { width: 100%; }
