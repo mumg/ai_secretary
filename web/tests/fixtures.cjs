@@ -399,10 +399,12 @@ function createAPI(data = fixtures()) {
       ["/threads", "threads"],
     ])
       if (p === path) {
+        const query = (u.searchParams.get("q") || "").toLowerCase();
+        const fragments = query.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
         const rows = data[key].filter((t) =>
-            t.title
-              .toLowerCase()
-              .includes((u.searchParams.get("q") || "").toLowerCase()),
+            p === "/meetings" && u.searchParams.get("scope") === "all"
+              ? fragments.every((fragment) => t.title.toLowerCase().includes(fragment))
+              : t.title.toLowerCase().includes(query),
           ),
           offset = +(u.searchParams.get("offset") || 0),
           limit = +(u.searchParams.get("limit") || 30);

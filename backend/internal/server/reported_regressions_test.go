@@ -4,6 +4,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -62,7 +63,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				listed := call(t, s, "GET", "/api/v1/meetings?scope=all&q="+tc.SearchQuery, nil, 200).(map[string]any)["items"].([]any)
+				listed := call(t, s, "GET", "/api/v1/meetings?scope=all&q="+url.QueryEscape(tc.SearchQuery), nil, 200).(map[string]any)["items"].([]any)
 				if len(listed) != 1 {
 					t.Fatalf("future calendar meeting missing from partial link search: %v", listed)
 				}
