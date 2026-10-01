@@ -424,6 +424,10 @@ function createAPI(data = fixtures()) {
         return ok(t);
       }
       if (seg[2]) {
+        if (seg[2] === "viewed" && method === "PUT") {
+          t.viewed_at ??= new Date().toISOString();
+          return ok(t);
+        }
         if (seg[2] === "reminders")
           t.reminders.push({
             id: "reminder1",

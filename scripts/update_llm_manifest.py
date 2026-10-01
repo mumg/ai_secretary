@@ -19,6 +19,7 @@ PROMPTS = (
     ("meeting_delegations", "delegations", "MeetingDelegationAnalysis", "llm_contracts.json#prompts.delegations"),
     ("meeting_summary_facts", "meeting_summary_facts", "MeetingSummaryFacts", "llm_contracts.json#prompts.meeting_summary_facts"),
     ("meeting_summary", "meeting_summary_direct", None, "llm_contracts.json#prompts.meeting_summary_direct"),
+    ("thread_topics", "thread_topics", "ThreadTopicAnalysis", "llm_contracts.json#prompts.thread_topics"),
     ("email_thread_match", None, "EmailThreadMatch", "subjects.go"),
     ("meeting_topic_match", None, "MeetingTopicMatch", "results.go"),
 )
@@ -150,7 +151,9 @@ def main():
     old = releases.get(current_version)
     if old:
         if not prompts_match(old["prompts"], current["prompts"]):
-            raise ValueError(f"{current_version} is immutable; raise version before changing LLM prompts")
+            if old.get("state") != "planned" or old.get("source_commit"):
+                raise ValueError(f"{current_version} is immutable; raise version before changing LLM prompts")
+            releases[current_version] = current
     elif (baseline := latest_snapshot(releases, current_version)) is None or not prompts_match(baseline["prompts"], current["prompts"]):
         releases[current_version] = current
     if args.finalize and current_version in releases:

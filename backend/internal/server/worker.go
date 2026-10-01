@@ -87,6 +87,7 @@ func (s *Server) Worker(ctx context.Context) {
 		}()
 	}
 	loop("events", 2*time.Second, s.processEvent)
+	loop("thread-topics", 10*time.Second, s.processThreadTopics)
 	loop("chat", 2*time.Second, s.processChat)
 	loop("contexts", 15*time.Second, s.processContext)
 	loop("sources", 10*time.Second, s.syncSources)
@@ -517,6 +518,11 @@ func (q *request) rebuildThread(event, analysis M) {
 			summarizedAt = message["analyzed_at"]
 			break
 		}
+	}
+	// A new message must not replace the structured overview with the older
+	// per-event free-form summary while the topic worker catches up.
+	if previous := q.rows("SELECT summary,summary_model,summarized_at,topic_summary_version FROM conversation_threads WHERE source_id=$1 AND thread_external_id=$2", event["source_id"], event["thread_external_id"]); len(previous) > 0 && str(previous[0], "topic_summary_version") != "" {
+		summary, summaryModel, summarizedAt = previous[0]["summary"], previous[0]["summary_model"], previous[0]["summarized_at"]
 	}
 	last = copyMap(last)
 	last["subject"] = subjectTitle(str(last, "subject"))

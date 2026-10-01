@@ -23,6 +23,7 @@ data class MeetingsUiState(
     val error: String? = null,
     val query: String = "",
     val refreshing: Boolean = false,
+    val history: Boolean = false,
 )
 
 class MeetingsViewModel(private val repository: TaskRepository) : ViewModel() {
@@ -52,11 +53,18 @@ class MeetingsViewModel(private val repository: TaskRepository) : ViewModel() {
         val query = value.take(200)
         if (query == mutableState.value.query) return
         loadJob?.cancel()
-        mutableState.value = MeetingsUiState(query = query)
+        mutableState.value = MeetingsUiState(query = query, history = mutableState.value.history)
         loadJob = viewModelScope.launch {
             delay(300)
             loadPage(mutableState.value)
         }
+    }
+
+    fun setHistory(value: Boolean) {
+        if (mutableState.value.history == value) return
+        loadJob?.cancel()
+        mutableState.value = MeetingsUiState(query = mutableState.value.query, history = value)
+        loadNext()
     }
 
     fun loadNext() {
@@ -77,6 +85,7 @@ class MeetingsViewModel(private val repository: TaskRepository) : ViewModel() {
                 offset = offset,
                 limit = target.coerceAtMost(100),
                 query = current.query.trim().ifBlank { null },
+                history = current.history,
             )
             val received = page.items.toMutableList()
             while (replace && page.hasMore && received.size < target && page.items.isNotEmpty()) {
@@ -85,6 +94,7 @@ class MeetingsViewModel(private val repository: TaskRepository) : ViewModel() {
                     offset = offset,
                     limit = (target - received.size).coerceAtMost(100),
                     query = current.query.trim().ifBlank { null },
+                    history = current.history,
                 )
                 received.addAll(page.items)
             }
@@ -94,6 +104,7 @@ class MeetingsViewModel(private val repository: TaskRepository) : ViewModel() {
                 loading = false,
                 hasMore = page.hasMore,
                 query = current.query,
+                history = current.history,
                 refreshing = false,
             )
         } catch (exception: CancellationException) {

@@ -11,6 +11,18 @@ import retrofit2.http.Query
 import retrofit2.http.Streaming
 
 interface ImproverApi {
+    @GET("api/v1/system/capabilities")
+    suspend fun capabilities(): ApiCapabilitiesDto
+    @GET("api/v1/mobile/replica/{kind}")
+    suspend fun replica(@Path("kind") kind: String, @Query("days") days: Int,
+        @Query("limit") limit: Int = 30, @Query("after") after: String? = null,
+        @Query("snapshot") snapshot: String? = null): ReplicaPageDto
+
+    @PUT("api/v1/tasks/{id}/viewed")
+    suspend fun taskViewed(@Path("id") id: String): TaskDto
+
+    @PUT("api/v1/delegations/{id}/viewed")
+    suspend fun delegationViewed(@Path("id") id: String): DelegationDto
     @GET("api/v1/delegations")
     suspend fun delegations(@Query("q") query: String, @Query("assignee") assignee: String, @Query("status") status: String, @Query("due") due: String, @Query("offset") offset: Int, @Query("limit") limit: Int = 30, @Query("archive") archive: String? = null): DelegationPage
     @GET("api/v1/delegations/{id}")
@@ -96,6 +108,7 @@ interface ImproverApi {
         @Query("offset") offset: Int,
         @Query("limit") limit: Int = 20,
         @Query("q") query: String? = null,
+        @Query("history") history: String? = null,
     ): MeetingPageDto
 
     @GET("api/v1/meetings/{id}/context")

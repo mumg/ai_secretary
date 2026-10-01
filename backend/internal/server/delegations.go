@@ -3,7 +3,9 @@ package server
 import (
 	"github.com/mumg/ai_secretary/backend/internal/config"
 	"net/mail"
+	"regexp"
 	"strings"
+	"time"
 )
 
 func validateRelationships(m M) {
@@ -109,6 +111,16 @@ func (s *Server) delegationRoutes() {
 		d["history"] = q.rows("SELECT * FROM delegation_history WHERE delegation_id=$1 ORDER BY created_at,id", d["id"])
 		return d
 	})
+	s.route("PUT /api/v1/delegations/{id}/viewed", true, func(q *request) any {
+		id := q.id("id")
+		delegation := q.get("delegations", id)
+		if delegation["viewed_at"] == nil {
+			q.exec("UPDATE delegations SET viewed_at=$2 WHERE id=$1 AND viewed_at IS NULL", id, time.Now().UTC())
+			delegation = q.get("delegations", id)
+		}
+		delete(delegation, "search_vector")
+		return delegation
+	})
 	s.route("PATCH /api/v1/delegations/{id}", true, func(q *request) any {
 		id := q.id("id")
 		q.get("delegations", id)
@@ -129,6 +141,83 @@ func meetingDelegationSource(event M) bool {
 	}
 	signal := obj(obj(event, "analysis_result"), "meeting_result")
 	return event["event_type"] == "email" && boolean(signal, "detected") && num(signal, "confidence") >= .78
+}
+
+func delegationNameInEvidence(evidence, name string) bool {
+	if hasName(evidence, name) {
+		return true
+	}
+	tokens := regexp.MustCompile(`[\pL\pN_-]+`).FindAllString(normalizeName(name), -1)
+	words := regexp.MustCompile(`[\pL\pN_-]+`).FindAllString(normalizeName(evidence), -1)
+	if len(tokens) < 2 {
+		return false
+	}
+	for _, token := range tokens {
+		runes := []rune(token)
+		if len(runes) < 4 {
+			return false
+		}
+		prefix := string(runes[:len(runes)-1])
+		found := false
+		for _, word := range words {
+			found = found || strings.HasPrefix(word, prefix)
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// Reassignment requires a message from the current assignee and an explicit,
+// independently identifiable new assignee. A CC or a quoted old message is
+// insufficient evidence of a transfer.
+func (q *request) delegationTransfer(event, candidate, current M, body, evidence string) (string, string, bool) {
+	if event["event_type"] != "email" || event["direction"] != "INCOMING" || candidate["reassigned"] != true || candidate["is_new"] != false {
+		return "", "", false
+	}
+	oldEmail := strings.ToLower(strings.TrimSpace(str(current, "assignee_email")))
+	author, err := mail.ParseAddress(str(event, "author"))
+	if err != nil || oldEmail == "" || !strings.EqualFold(author.Address, oldEmail) ||
+		!strings.Contains(clean(cleanEmail(body)), evidence) {
+		return "", "", false
+	}
+	email := strings.ToLower(strings.TrimSpace(str(candidate, "assignee_email")))
+	name := clean(str(candidate, "assignee_name"))
+	parsed, err := mail.ParseAddress(email)
+	if err != nil || email == "" || parsed.Address != email || email == oldEmail || name == "" {
+		return "", "", false
+	}
+	_, addresses := q.identity()
+	for _, address := range addresses {
+		if strings.EqualFold(email, address) {
+			return "", "", false
+		}
+	}
+	// The person must occur in the actual transfer statement, not only in To/Cc.
+	if !strings.Contains(strings.ToLower(evidence), email) && !delegationNameInEvidence(evidence, name) {
+		return "", "", false
+	}
+	for _, person := range roster(event) {
+		if (strings.EqualFold(str(person, "address"), email) || strings.EqualFold(str(person, "email"), email)) && nameMatches(name, str(person, "name")) {
+			return name, email, true
+		}
+	}
+	for _, group := range []string{"reports", "managers"} {
+		people, _ := obj(q.settings(), "relationships")[group].([]any)
+		for _, value := range people {
+			person, ok := value.(map[string]any)
+			if !ok || !nameMatches(name, str(person, "name")) {
+				continue
+			}
+			for _, address := range stringsArray(person["emails"]) {
+				if strings.EqualFold(email, address) {
+					return str(person, "name"), email, true
+				}
+			}
+		}
+	}
+	return "", "", false
 }
 
 // A model verdict alone is insufficient: the assignment must be grounded in
@@ -319,17 +408,32 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 			// Replies may already have been processed before this older assignment was discovered.
 			q.exec("UPDATE communication_events SET analysis_state='PENDING',next_analysis_at=NULL WHERE source_id=$1 AND thread_external_id=$2 AND direction='INCOMING' AND event_type='email' AND occurred_at>$3 AND analysis_state='COMPLETED' AND NOT is_mailing", event["source_id"], event["thread_external_id"], event["occurred_at"])
 		} else if event["direction"] == "INCOMING" && target != nil {
+			current := q.one("SELECT * FROM delegations WHERE id=$1 FOR UPDATE", target["id"])
+			at := timestamp(event["occurred_at"])
+			if at == nil || current["status"] == "COMPLETED" || current["status"] == "CANCELLED" ||
+				len(q.rows("SELECT id FROM delegation_history WHERE delegation_id=$1 AND source_event_id=$2", target["id"], event["id"])) > 0 {
+				continue
+			}
+			if name, email, ok := q.delegationTransfer(event, c, current, body, evidence); ok {
+				last := timestamp(current["last_content_event_at"])
+				statusAt := timestamp(current["last_status_event_at"])
+				manualAt := timestamp(current["manual_status_at"])
+				if (last != nil && !at.After(*last)) || (statusAt != nil && !at.After(*statusAt)) || (manualAt != nil && !at.After(*manualAt)) {
+					continue
+				}
+				q.insert("delegation_history", M{"delegation_id": target["id"], "source_event_id": event["id"], "old_status": current["status"], "new_status": "ASSIGNED", "old_assignee_name": current["assignee_name"], "old_assignee_email": current["assignee_email"], "new_assignee_name": name, "new_assignee_email": email, "actor": "AI", "explanation": evidence})
+				q.update("delegations", target["id"], M{"assignee_name": name, "assignee_email": email, "status": "ASSIGNED", "last_content_event_at": event["occurred_at"], "last_status_event_at": event["occurred_at"]})
+				continue
+			}
+			if c["reassigned"] == true {
+				continue
+			}
 			status := str(c, "status")
 			if status != "IN_PROGRESS" && status != "IN_REVIEW" && status != "CANCELLED" {
 				continue
 			}
 			// Never reopen closed assignments or infer acceptance from an employee's report.
-			current := q.one("SELECT * FROM delegations WHERE id=$1 FOR UPDATE", target["id"])
 			if current["status"] == "COMPLETED" || current["status"] == "CANCELLED" || current["status"] == status {
-				continue
-			}
-			at := timestamp(event["occurred_at"])
-			if at == nil {
 				continue
 			}
 			stale := false

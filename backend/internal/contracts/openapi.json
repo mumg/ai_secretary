@@ -2153,6 +2153,60 @@
         }
       }
     },
+    "/api/v1/mobile/replica/{kind}": {
+      "get": {
+        "tags": ["mobile"],
+        "summary": "Bounded mobile snapshot section",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["tasks", "delegations", "meetings", "results", "threads"]}},
+          {"name": "days", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 365}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 50}},
+          {"name": "after", "in": "query", "schema": {"type": "string", "format": "uuid"}},
+          {"name": "snapshot", "in": "query", "schema": {"type": "string", "format": "date-time"}}
+        ],
+        "responses": {"200": {"description": "Replica page", "content": {"application/json": {"schema": {
+          "type": "object",
+          "properties": {
+            "kind": {"type": "string"}, "snapshot": {"type": "string", "format": "date-time"},
+            "total": {"type": "integer"}, "items": {"type": "array", "items": {"type": "object",
+              "properties": {"id": {"type": "string", "format": "uuid"}, "summary": {"type": "object"}, "detail": {"type": "object"}},
+              "required": ["id", "summary", "detail"]}},
+            "next_after": {"type": "string"}, "has_more": {"type": "boolean"}
+          },
+          "required": ["kind", "snapshot", "total", "items", "next_after", "has_more"]
+        }}}}}
+      }
+    },
+    "/api/v1/tasks/{id}/viewed": {
+      "put": {"tags": ["tasks"], "summary": "Mark task viewed", "responses": {
+        "200": {"description": "Task", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TaskRead"}}}
+      }}}
+    },
+    "/api/v1/delegations/{id}/viewed": {
+      "put": {"tags": ["delegations"], "summary": "Mark delegation viewed", "responses": {
+        "200": {"description": "Delegation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DelegationRead"}}}
+      }}}
+    },
+    "/api/v1/system/capabilities": {
+      "get": {
+        "tags": ["system-status"],
+        "summary": "API compatibility and optional features",
+        "responses": {
+          "200": {"description": "API capabilities", "content": {"application/json": {"schema": {
+            "type": "object",
+            "properties": {
+              "api_level": {"type": "integer", "minimum": 1},
+              "min_client_api_level": {"type": "integer", "minimum": 1},
+              "features": {"type": "object", "properties": {
+                "mobile_replica": {"type": "boolean"},
+                "viewed_state": {"type": "boolean"}
+              }, "required": ["mobile_replica", "viewed_state"]}
+            },
+            "required": ["api_level", "min_client_api_level", "features"]
+          }}}}
+        }
+      }
+    },
     "/api/v1/system/version": {
       "get": {
         "tags": [
@@ -3451,6 +3505,11 @@
             ],
             "title": "Summary"
           },
+          "topic_summary_status": {"type": "string"},
+          "topic_summary_version": {"type": ["string", "null"]},
+          "topics": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+          "topic_changes": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
+          "topic_summary_error": {"type": ["string", "null"]},
           "event_count": {
             "type": "integer",
             "title": "Event Count"
@@ -3596,6 +3655,8 @@
             ],
             "title": "Summary"
           },
+          "topic_summary_status": {"type": "string"},
+          "topic_summary_version": {"type": ["string", "null"]},
           "event_count": {
             "type": "integer",
             "title": "Event Count"
@@ -5699,6 +5760,10 @@
               }
             ],
             "title": "Edited At"
+          },
+          "viewed_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
           }
         },
         "type": "object",
@@ -5719,7 +5784,8 @@
           "reminders",
           "created_at",
           "updated_at",
-          "edited_at"
+          "edited_at",
+          "viewed_at"
         ],
         "title": "TaskRead"
       },
@@ -6083,6 +6149,10 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "viewed_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
           },
           "description": {
             "type": [

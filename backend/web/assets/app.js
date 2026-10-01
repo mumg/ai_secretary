@@ -368,7 +368,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         preview: tr(x.message || ""),
         tags: badge(label(x.status), C.healthClass(x.status)),
       };
-    return `<button class="item${row.kind === "result" && x.needs_summary_send ? " needs-summary-send" : ""}${selectionKey(state.selected) === selectionKey({ kind: row.kind, id: x.id }) ? " selected" : ""}" data-open-kind="${row.kind}" data-open-id="${e(x.id)}" aria-pressed="${selectionKey(state.selected) === `${row.kind}:${x.id}`}"><span class="item-title">${e(c.title)}</span><span class="item-sub">${e(c.sub)}</span>${c.tags ? `<span class="tags">${c.tags}</span>` : ""}${c.preview ? `<span class="item-preview">${e(C.plainText(c.preview))}</span>` : ""}</button>`;
+    const unread = (row.kind === "task" || row.kind === "delegation") &&
+      Object.prototype.hasOwnProperty.call(x, "viewed_at") && !x.viewed_at;
+    return `<button class="item${unread ? " is-new" : ""}${row.kind === "result" && x.needs_summary_send ? " needs-summary-send" : ""}${selectionKey(state.selected) === selectionKey({ kind: row.kind, id: x.id }) ? " selected" : ""}" data-open-kind="${row.kind}" data-open-id="${e(x.id)}" aria-pressed="${selectionKey(state.selected) === `${row.kind}:${x.id}`}"><span class="item-title">${e(c.title)}</span><span class="item-sub">${e(c.sub)}</span>${unread ? `<span class="new-marker" aria-label="${tr("Новое")}">${tr("Новое")}</span>` : ""}${c.tags ? `<span class="tags">${c.tags}</span>` : ""}${c.preview ? `<span class="item-preview">${e(C.plainText(c.preview))}</span>` : ""}</button>`;
   }
   let renderedList = "";
   function renderList() {
@@ -616,7 +618,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function delegationHTML(d) {
     return (
       head(tr("Поручение · выявлено ИИ")) +
-      `<h2>${e(d.title)}</h2><div class="tags">${badge(delegationLabel(d.status))}</div><div class="facts">${fact(tr("Исполнитель"), e(d.assignee_name || d.assignee_email || tr("Не определён")))}${fact("Email", e(d.assignee_email))}${fact(tr("Срок"), e(date(d.due_at)))}</div>${markdown(d.description || "")}<h3>${tr("Ожидаемый результат")}</h3>${markdown(d.expected_result || tr("Не указан"))}<h3>${tr("Основание")}</h3><div class="text-body">${e(d.evidence)}</div>${openButton("event", d.source_event_id, tr("Открыть исходное письмо"))}<h3>${tr("Изменить статус")}</h3><div class="actions">${["ASSIGNED", "IN_PROGRESS", "IN_REVIEW", "COMPLETED", "CANCELLED"].map((s) => `<button data-delegation-status="${s}" ${s === d.status ? "disabled" : ""}>${s === "COMPLETED" ? tr("Принять результат") : e(delegationLabel(s))}</button>`).join("")}${diagnosticAction("delegation", d)}</div><h3>${tr("История изменений")}</h3>${(d.history || []).map((h) => `<article class="source"><strong>${e((h.old_status ? delegationLabel(h.old_status) + " → " : "") + delegationLabel(h.new_status))}</strong><p>${e(date(h.created_at))} · ${h.actor === "USER" ? tr("Пользователь") : tr("ИИ")}</p><div class="text-body">${e(h.explanation)}</div>${openButton("event", h.source_event_id, tr("Письмо-основание"))}</article>`).join("")}`
+      `<h2>${e(d.title)}</h2><div class="tags">${badge(delegationLabel(d.status))}</div><div class="facts">${fact(tr("Исполнитель"), e(d.assignee_name || d.assignee_email || tr("Не определён")))}${fact("Email", e(d.assignee_email))}${fact(tr("Срок"), e(date(d.due_at)))}</div>${markdown(d.description || "")}<h3>${tr("Ожидаемый результат")}</h3>${markdown(d.expected_result || tr("Не указан"))}<h3>${tr("Основание")}</h3><div class="text-body">${e(d.evidence)}</div>${openButton("event", d.source_event_id, tr("Открыть исходное письмо"))}<h3>${tr("Изменить статус")}</h3><div class="actions">${["ASSIGNED", "IN_PROGRESS", "IN_REVIEW", "COMPLETED", "CANCELLED"].map((s) => `<button data-delegation-status="${s}" ${s === d.status ? "disabled" : ""}>${s === "COMPLETED" ? tr("Принять результат") : e(delegationLabel(s))}</button>`).join("")}${diagnosticAction("delegation", d)}</div><h3>${tr("История изменений")}</h3>${(d.history || []).map((h) => `<article class="source"><strong>${e(h.new_assignee_name || h.new_assignee_email ? `${h.old_assignee_name || h.old_assignee_email || tr("Не определён")} → ${h.new_assignee_name || h.new_assignee_email}` : (h.old_status ? delegationLabel(h.old_status) + " → " : "") + delegationLabel(h.new_status))}</strong><p>${e(date(h.created_at))} · ${h.actor === "USER" ? tr("Пользователь") : tr("ИИ")}</p><div class="text-body">${e(h.explanation)}</div>${openButton("event", h.source_event_id, tr("Письмо-основание"))}</article>`).join("")}`
     );
   }
   function meetingHTML(data) {
@@ -652,10 +654,28 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       `<form id="result-edit-form" class="result-editor" data-result-id="${e(x.id)}"><h2>${e(x.title)}</h2><div class="actions result-editor-actions"><button type="submit">${tr("Сохранить")}</button><button type="submit" class="primary" data-save-send ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${state.outgoingDraftOnly ? tr("Сохранить и создать черновик") : tr("Сохранить и отправить")}</button><button type="button" data-action="cancel-result-edit">${tr("Отмена")}</button></div><p id="result-edit-error" class="inline-error" role="alert" hidden></p><label for="result-edit-summary">${tr("Резюме")}<textarea id="result-edit-summary" maxlength="30000">${e(x.summary || "")}</textarea></label><div class="result-editor-secondary"><label for="result-edit-decisions">${tr("Решения · по одному в строке")}<textarea id="result-edit-decisions">${e((x.decisions || []).join("\n"))}</textarea></label><label for="result-edit-agreements">${tr("Договорённости · по одной в строке")}<textarea id="result-edit-agreements">${e((x.agreements || []).join("\n"))}</textarea></label></div></form>`;
   }
   function threadHTML(x) {
-    return (
-      head(tr("Переписка")) +
-      `<h2>${e(x.title || tr("Без темы"))}</h2><p class="muted">${e(x.source_label)} · ${x.event_count} ${tr("сообщений ·")} ${e(date(x.first_event_at))} — ${e(date(x.last_event_at))}</p>${people(x.participants)}<h3>${tr("Резюме Qwen")}</h3>${x.summary ? markdown(x.summary) : `<p class="muted">${tr("Резюме ещё не сформировано.")}</p>`}<h3>${tr("Сообщения · сначала новые")}</h3>${x.events.map((ev) => `<article class="source"><strong>${e(ev.subject || tr("Без темы"))}</strong><p class="muted">${e(ev.author || tr("Автор не указан"))} · ${e(date(ev.occurred_at))}</p>${ev.analysis_error ? `<p class="inline-error" role="alert">${e(ev.analysis_error)}</p>` : ""}<div class="text-body">${e(ev.preview)}</div>${openButton("event", ev.id, tr("Читать полное сообщение"))}</article>`).join("")}<p class="muted">${tr("Показано")} ${x.events.length} ${tr("из")} ${x.event_count}</p>${x.has_more_events ? `<button data-action="more-events">${tr("Загрузить следующие сообщения")}</button>` : ""}`
-    );
+    const topics = Array.isArray(x.topics) ? x.topics : [];
+    const changes = Array.isArray(x.topic_changes) ? x.topic_changes : [];
+    const referenceList = (items) => (items || []).map((item) =>
+      `<li><span>${e(item.text)}</span>${openButton("event", item.event_id, tr("Открыть письмо"))}</li>`).join("");
+    const section = (title, items) => items?.length
+      ? `<section><h4>${tr(title)}</h4><ul class="topic-references">${referenceList(items)}</ul></section>` : "";
+    const history = (items) => items.map((item) =>
+      `<li><span class="muted">${e(date(item.occurred_at))}</span> ${e(item.text)}${openButton("event", item.event_id, tr("Открыть письмо"))}</li>`).join("");
+    const topicCards = topics.map((topic) => {
+      const related = changes.filter((item) => item.topic === topic.title);
+      return `<article class="source thread-topic"><h3>${e(topic.title)}</h3><h4>${tr("Текущее состояние")}</h4>${markdown(topic.current_state || "")}${section("Решения", topic.decisions)}${section("Открытые вопросы", topic.open_questions)}${section("Следующие шаги", topic.next_steps)}${related.length ? `<section><h4>${tr("История изменений")}</h4><ul class="topic-references">${history(related)}</ul></section>` : ""}</article>`;
+    }).join("");
+    const unmatched = changes.filter((item) => !topics.some((topic) => topic.title === item.topic));
+    const status = x.topic_summary_status === "FAILED" ? `<p class="inline-error">${e(x.topic_summary_error || tr("Не удалось обновить резюме переписки"))}</p>`
+      : x.topic_summary_status === "PROCESSING" ? `<p class="muted">${tr("Темы переписки обновляются")}</p>`
+      : x.topic_summary_status !== "READY" ? `<p class="muted">${tr("Темы переписки подготавливаются")}</p>` : "";
+    return head(tr("Переписка")) +
+      `<h2>${e(x.title || tr("Без темы"))}</h2><p class="muted">${e(x.source_label)} · ${x.event_count} ${tr("сообщений ·")} ${e(date(x.first_event_at))} — ${e(date(x.last_event_at))}</p>${people(x.participants)}` +
+      `<h3>${tr("Текущий итог")}</h3>${x.topic_summary_version ? markdown(x.summary || "") : status || `<p class="muted">${tr("Резюме ещё не сформировано.")}</p>`}${x.topic_summary_version ? status : ""}` +
+      `<h3>${tr("Темы переписки")}</h3>${topicCards || `<p class="muted">${tr("Темы пока не выделены")}</p>`}` +
+      `${unmatched.length ? `<h3>${tr("Другие изменения")}</h3><ul class="topic-references">${history(unmatched)}</ul>` : ""}` +
+      `<h3>${tr("Сообщения · сначала новые")}</h3>${x.events.map((ev) => `<article class="source"><strong>${e(ev.subject || tr("Без темы"))}</strong><p class="muted">${e(ev.author || tr("Автор не указан"))} · ${e(date(ev.occurred_at))}</p>${ev.analysis_error ? `<p class="inline-error" role="alert">${e(ev.analysis_error)}</p>` : ""}<div class="text-body">${e(ev.preview)}</div>${openButton("event", ev.id, tr("Читать полное сообщение"))}</article>`).join("")}<p class="muted">${tr("Показано")} ${x.events.length} ${tr("из")} ${x.event_count}</p>${x.has_more_events ? `<button data-action="more-events">${tr("Загрузить следующие сообщения")}</button>` : ""}`;
   }
   function formatMetric(value) {
     return typeof value === "number"
@@ -843,6 +863,18 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     chrome();
     renderList();
     await loadDetail();
+    if (kind === "task" || kind === "delegation") await acknowledge(kind, id);
+  }
+  async function acknowledge(kind, id) {
+    const row = view().rows.find((item) => item.kind === kind && item.value.id === id);
+    if (!row || !Object.prototype.hasOwnProperty.call(row.value, "viewed_at") || row.value.viewed_at) return;
+    const response = await api(`/${kind === "task" ? "tasks" : "delegations"}/${id}/viewed`, { method: "PUT" });
+    row.value.viewed_at = response.viewed_at;
+    if (state.selected?.kind === kind && state.selected.id === id && state.detail) {
+      if (kind === "task") state.detail.task.viewed_at = response.viewed_at;
+      else state.detail.viewed_at = response.viewed_at;
+    }
+    renderList();
   }
   async function switchTab(tab) {
     clearTimeout(searchTimer);
@@ -1117,6 +1149,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       return;
     }
     if (b.dataset.openKind) {
+      if (event.detail > 0 && b.closest("#list") && b.classList.contains("is-new")) {
+        clearTimeout(openTimer);
+        openTimer = setTimeout(() => {
+          openTimer = null;
+          selectRecord(b.dataset.openKind, b.dataset.openId).catch((err) => toast(failText(err), true));
+        }, 240);
+        return;
+      }
       await selectRecord(b.dataset.openKind, b.dataset.openId);
       return;
     }
@@ -1241,6 +1281,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       }
     }
   }
+  let openTimer = null;
+  document.addEventListener("dblclick", (event) => {
+    const b = event.target.closest("#list .item.is-new[data-open-kind]");
+    if (!b) return;
+    clearTimeout(openTimer);
+    openTimer = null;
+    acknowledge(b.dataset.openKind, b.dataset.openId).catch((err) => toast(failText(err), true));
+  });
   document.addEventListener("click", (event) => {
     action(event).catch((err) => toast(failText(err), true));
   });

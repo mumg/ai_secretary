@@ -11,6 +11,10 @@
     "en": " · showing previous version",
     "zh": " · 显示上一版本"
   },
+  " · синхронизация {0}%": {
+    "en": " · syncing {0}%",
+    "zh": " · 正在同步 {0}%"
+  },
   " Архив проверен: исключено {0}, возвращено в очередь {1}.": {
     "en": " Archive checked: {0} excluded, {1} requeued.",
     "zh": " 已检查归档：排除 {0} 条，重新排队 {1} 条。"
@@ -242,6 +246,10 @@
   "{0} · время окончания неизвестно": {
     "en": "{0} · end time unknown",
     "zh": "{0} · 结束时间未知"
+  },
+  "{0} дней": {
+    "en": "{0} days",
+    "zh": "{0} 天"
   },
   "{0} записей{1}": {
     "en": "Records: {0}{1}",
@@ -755,6 +763,10 @@
     "en": "Data",
     "zh": "数据"
   },
+  "Данные для просмотра без сети": {
+    "en": "Data available offline",
+    "zh": "离线可查看的数据"
+  },
   "Данные и резервные копии сохранятся. Следующий запуск приложения восстановит службы.": {
     "en": "Data and backups will be preserved. The next app launch will restore the services.",
     "zh": "数据和备份将保留。下次启动应用时将恢复服务。"
@@ -938,6 +950,10 @@
   "Другая ошибка": {
     "en": "Other error",
     "zh": "其他错误"
+  },
+  "Другие изменения": {
+    "en": "Other changes",
+    "zh": "其他变更"
   },
   "Если расширение уже установлено, нажмите его значок в панели браузера, чтобы подключить к странице.": {
     "en": "If the extension is already installed, click its icon in the browser toolbar to connect it to this page.",
@@ -1751,6 +1767,10 @@
     "en": "Could not load the draft",
     "zh": "无法加载草稿"
   },
+  "Не удалось закрыть AI Секретарь перед обновлением. Закройте приложение и запустите установщик повторно.": {
+    "en": "Could not close AI Secretary before updating. Close the application and run the installer again.",
+    "zh": "更新前无法关闭 AI 秘书。请关闭应用程序并重新运行安装程序。"
+  },
   "Не удалось запустить камеру": {
     "en": "Could not start camera",
     "zh": "无法启动相机"
@@ -1790,6 +1810,10 @@
   "Не удалось обновить": {
     "en": "Could not update",
     "zh": "无法更新"
+  },
+  "Не удалось обновить резюме переписки": {
+    "en": "Could not update the conversation summary",
+    "zh": "无法更新对话摘要"
   },
   "Не удалось остановить и удалить службы. Файлы программы сохраняются.": {
     "en": "Could not stop and remove services. Program files are preserved.",
@@ -2083,6 +2107,10 @@
     "en": "No employees",
     "zh": "暂无员工"
   },
+  "Нет сохранённых данных для просмотра без сети": {
+    "en": "No saved data is available offline",
+    "zh": "没有可供离线查看的已保存数据"
+  },
   "Неудачные попытки и исключённые события в скорость не входят.": {
     "en": "Failed attempts and excluded events are not included in the processing rate.",
     "zh": "处理速率不包含失败的尝试和被排除的事件。"
@@ -2102,6 +2130,10 @@
   "Новая задача": {
     "en": "New task",
     "zh": "新建任务"
+  },
+  "Новое": {
+    "en": "New",
+    "zh": "新内容"
   },
   "Новые версии": {
     "en": "New releases",
@@ -2447,6 +2479,10 @@
     "en": "Opening corporate sign-in…",
     "zh": "正在打开企业登录…"
   },
+  "Открытые вопросы": {
+    "en": "Open questions",
+    "zh": "待解决问题"
+  },
   "Открыть {0}": {
     "en": "Open {0}",
     "zh": "打开{0}"
@@ -2479,6 +2515,10 @@
     "en": "Open original email",
     "zh": "打开原始邮件"
   },
+  "Открыть магазин приложений": {
+    "en": "Open app store",
+    "zh": "打开应用商店"
+  },
   "Открыть настройку источников и модели": {
     "en": "Open source and model settings",
     "zh": "打开来源和模型设置"
@@ -2494,6 +2534,10 @@
   "Открыть оригинал дополнения": {
     "en": "Open original supplement",
     "zh": "打开补充原文"
+  },
+  "Открыть письмо": {
+    "en": "Open message",
+    "zh": "打开邮件"
   },
   "Открыть полный оригинал": {
     "en": "Open full original",
@@ -3051,6 +3095,10 @@
     "en": "Source link parsing rules",
     "zh": "来源链接解析规则"
   },
+  "Предстоящие": {
+    "en": "Upcoming",
+    "zh": "即将举行"
+  },
   "Предстоящие встречи": {
     "en": "Upcoming meetings",
     "zh": "即将举行的会议"
@@ -3238,6 +3286,14 @@
   "Прочитать источники Improver": {
     "en": "Read Improver sources",
     "zh": "读取 Improver 来源"
+  },
+  "Прошедшие": {
+    "en": "Past",
+    "zh": "已结束"
+  },
+  "Прошедших встреч нет": {
+    "en": "No past meetings",
+    "zh": "没有已结束的会议"
   },
   "Прямое подключение": {
     "en": "Direct connection",
@@ -3543,6 +3599,10 @@
     "en": "The server connects to the gateway itself. No domain name or open inbound ports are required.",
     "zh": "服务器会主动连接网关。无需域名或开放入站端口。"
   },
+  "Серверу требуется уровень API {0}. Это приложение поддерживает уровень {1}.": {
+    "en": "The server requires API level {0}. This app supports level {1}.",
+    "zh": "服务器要求 API 级别 {0}，此应用支持级别 {1}。"
+  },
   "Сертификат и пароль сохранены в": {
     "en": "Certificate and password saved in",
     "zh": "证书和密码已保存到"
@@ -3606,6 +3666,10 @@
   "Скрыть QR-код": {
     "en": "Hide QR code",
     "zh": "隐藏二维码"
+  },
+  "Следующие шаги": {
+    "en": "Next steps",
+    "zh": "后续步骤"
   },
   "Слишком большой QR-пакет": {
     "en": "QR package is too large",
@@ -3967,6 +4031,14 @@
     "en": "Message text is empty",
     "zh": "消息文本为空"
   },
+  "Текущее состояние": {
+    "en": "Current status",
+    "zh": "当前状态"
+  },
+  "Текущий итог": {
+    "en": "Current overview",
+    "zh": "当前概况"
+  },
   "Телефон подключается к публичному HTTPS-адресу вашего сервера.": {
     "en": "Your phone connects to your server's public HTTPS address.",
     "zh": "手机将连接到您服务器的公共 HTTPS 地址。"
@@ -3978,6 +4050,26 @@
   "Температура": {
     "en": "Temperature",
     "zh": "温度"
+  },
+  "Темы и состояние переписки": {
+    "en": "Conversation topics and status",
+    "zh": "对话主题与状态"
+  },
+  "Темы переписки": {
+    "en": "Conversation topics",
+    "zh": "对话主题"
+  },
+  "Темы переписки обновляются": {
+    "en": "Updating conversation topics",
+    "zh": "正在更新对话主题"
+  },
+  "Темы переписки подготавливаются": {
+    "en": "Preparing conversation topics",
+    "zh": "正在准备对话主题"
+  },
+  "Темы пока не выделены": {
+    "en": "No topics identified yet",
+    "zh": "尚未识别主题"
   },
   "Тип": {
     "en": "Type",
@@ -4006,6 +4098,10 @@
   "Требуется ключ EC": {
     "en": "An EC key is required",
     "zh": "需要 EC 密钥"
+  },
+  "Требуется обновление приложения": {
+    "en": "App update required",
+    "zh": "需要更新应用"
   },
   "Туннель закрыт": {
     "en": "Tunnel closed",
@@ -4203,6 +4299,10 @@
     "en": "Cold backup created:",
     "zh": "已创建冷备份："
   },
+  "Хранить {0} дней": {
+    "en": "Keep for {0} days",
+    "zh": "保留 {0} 天"
+  },
   "Часовой пояс": {
     "en": "Time zone",
     "zh": "时区"
@@ -4274,6 +4374,10 @@
   "Этот ключ выдан для другого сервера. Отсканируйте его QR-код.": {
     "en": "This key was issued for a different server. Scan its QR code.",
     "zh": "此密钥属于其他服务器。请扫描对应的二维码。"
+  },
+  "Этот сервер пока не поддерживает сохранение данных для просмотра без сети.": {
+    "en": "This server does not yet support saving data for offline viewing.",
+    "zh": "此服务器暂不支持保存数据供离线查看。"
   },
   "Я проверил содержимое и согласен отправить отчёт": {
     "en": "I reviewed the content and agree to send this report",

@@ -41,7 +41,8 @@
     "reminders",
     "created_at",
     "updated_at",
-    "edited_at"
+    "edited_at",
+    "viewed_at"
   ],
   "TaskSourceRead": [
     "id",
@@ -224,6 +225,8 @@
     "title",
     "participants",
     "summary",
+    "topic_summary_status",
+    "topic_summary_version",
     "event_count",
     "first_event_at",
     "last_event_at",
@@ -254,6 +257,11 @@
     "title",
     "participants",
     "summary",
+    "topic_summary_status",
+    "topic_summary_version",
+    "topics",
+    "topic_changes",
+    "topic_summary_error",
     "event_count",
     "first_event_at",
     "last_event_at",

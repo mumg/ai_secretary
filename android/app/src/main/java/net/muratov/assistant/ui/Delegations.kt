@@ -4,6 +4,8 @@ import net.muratov.assistant.i18n.tr
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +44,16 @@ class DelegationsViewModel(private val repository: TaskRepository): ViewModel() 
     private val mutable = MutableStateFlow(DelegationState())
     val state = mutable.asStateFlow()
     private var job: Job? = null
+    fun markViewed(id: String) {
+        mutable.value = mutable.value.copy(items = mutable.value.items.map {
+            if (it.id == id) it.copy(viewedAt = java.time.Instant.now().toString()) else it
+        })
+        viewModelScope.launch {
+            try { repository.markViewed("delegations", id) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* next refresh restores server state */ }
+        }
+    }
     init { observeRealtime("delegations") { load() }; load() }
     fun filters(query: String = mutable.value.query, assignee: String = mutable.value.assignee, status: String = mutable.value.status, due: String = mutable.value.due) {
         mutable.value = mutable.value.copy(query=query.take(200),assignee=assignee,status=status,due=due,items=emptyList())
@@ -112,7 +124,7 @@ private suspend fun <T> retryUnknownHost(action: suspend () -> T): T {
             items(s.items,key={it.id}) { d ->
                 DelegationCard(d, onOpen = {
                     context.startActivity(DelegationDetailActivity.intent(context, d.id))
-                })
+                }, onViewed = { vm.markViewed(d.id) })
             }
             if(s.items.isEmpty() && !s.loading && s.error == null) item {Text(tr("Поручения не найдены"), Modifier.padding(top = 24.dp))}
             if(s.more) item {TextButton(onClick={vm.load(more=true)},enabled=!s.loading) {Text(tr("Загрузить ещё"))}}
@@ -135,8 +147,9 @@ private suspend fun <T> retryUnknownHost(action: suspend () -> T): T {
         )
     }
 }
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DelegationCard(delegation: DelegationDto, onOpen: () -> Unit) {
+private fun DelegationCard(delegation: DelegationDto, onOpen: () -> Unit, onViewed: () -> Unit) {
     val due = remember(delegation.dueAt) {
         delegation.dueAt?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
     }
@@ -148,10 +161,10 @@ private fun DelegationCard(delegation: DelegationDto, onOpen: () -> Unit) {
         else -> MaterialTheme.colorScheme.secondary
     }
     Card(
-        onClick = onOpen,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onDoubleClick = onViewed),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        border = BorderStroke(if (delegation.viewedAt == null) 2.dp else 1.dp,
+            if (delegation.viewedAt == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.Top) {
@@ -160,6 +173,8 @@ private fun DelegationCard(delegation: DelegationDto, onOpen: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(delegation.title, style = MaterialTheme.typography.titleMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (delegation.viewedAt == null) Text(tr("Новое"), color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium)
                 Text(delegation.assigneeName.ifBlank {
                     delegation.assigneeEmail.ifBlank { tr("Исполнитель не определён") }
                 }, modifier = Modifier.padding(top = 3.dp),

@@ -20,8 +20,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.remember
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,6 +80,25 @@ class SettingsActivity : LocalizedActivity() {
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             LanguageSetting()
+                            val apiCompatibility by container.repository.compatibility.collectAsState()
+                            var replicaMenu by remember { mutableStateOf(false) }
+                            var replicaDays by remember { mutableStateOf(container.settings.replicaDays) }
+                            Text(tr("Данные для просмотра без сети"))
+                            if (apiCompatibility.checked && !apiCompatibility.supports("mobile_replica"))
+                                Text(tr("Этот сервер пока не поддерживает сохранение данных для просмотра без сети."))
+                            androidx.compose.foundation.layout.Box {
+                                OutlinedButton(onClick = { replicaMenu = true }) { Text(tr("Хранить {0} дней", replicaDays)) }
+                                DropdownMenu(expanded = replicaMenu, onDismissRequest = { replicaMenu = false }) {
+                                    listOf(7, 30, 90, 180).forEach { days ->
+                                        DropdownMenuItem(text = { Text(tr("{0} дней", days)) }, onClick = {
+                                            replicaMenu = false
+                                            replicaDays = days
+                                            container.settings.replicaDays = days
+                                            connectionChanged = true
+                                        })
+                                    }
+                                }
+                            }
                             Text(container.settings.serverUrl)
                             Button(onClick = { showSetup = true }) { Text(tr("Мастер подключения")) }
                             RelationshipSettings(container.repository)
