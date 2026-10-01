@@ -18,7 +18,8 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 		rows := q.rows(`SELECT t.*, stats.message_count FROM conversation_threads t
 			CROSS JOIN LATERAL (SELECT count(*) AS message_count FROM communication_events e
 				WHERE e.source_id=t.source_id AND e.thread_external_id=t.thread_external_id
-				AND e.event_type='email' AND e.analysis_state='COMPLETED' AND NOT e.is_mailing) stats
+				AND e.event_type='email' AND e.analysis_state='COMPLETED' AND NOT e.is_mailing
+				AND upper(coalesce(e.raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY') stats
 			WHERE stats.message_count>0 AND
 				(t.topic_summary_target_version IS DISTINCT FROM $1 OR
 				 t.topic_summary_target_count IS DISTINCT FROM stats.message_count OR
@@ -112,7 +113,9 @@ func threadMessageBatches(parts []M) [][]M {
 func (q *request) analyzeThreadTopics(thread M) M {
 	events := q.rows(`SELECT id,occurred_at,author,subject,body FROM communication_events
 		WHERE source_id=$1 AND thread_external_id=$2 AND event_type='email'
-		AND analysis_state='COMPLETED' AND NOT is_mailing ORDER BY occurred_at,id`, thread["source_id"], thread["thread_external_id"])
+		AND analysis_state='COMPLETED' AND NOT is_mailing
+		AND upper(coalesce(raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY'
+		ORDER BY occurred_at,id`, thread["source_id"], thread["thread_external_id"])
 	if len(events) == 0 {
 		return M{"overview": "", "topics": []any{}, "changes": []any{}}
 	}

@@ -202,7 +202,10 @@ func (q *request) filtered(event M) M {
 	if regexp.MustCompile(`(?i)^\s*(automatic\s+reply|auto[ -]?reply|out\s+of\s+office|ooo|автоматический\s+ответ|автоответ|нет\s+на\s+рабочем\s+месте)\s*[:\-]`).MatchString(subject) {
 		return M{"kind": "automatic_reply", "value": subject, "state": "IGNORED"}
 	}
-	if strings.EqualFold(str(headers, "Calendar-Method"), "REPLY") || regexp.MustCompile(`(?i)^\s*(accepted|declined|tentative|принято|отклонено|предварительно|под вопросом)\s*:`).MatchString(subject) {
+	if strings.EqualFold(str(headers, "Calendar-Method"), "REPLY") {
+		return M{"kind": "meeting_response", "value": subject, "state": "IGNORED"}
+	}
+	if regexp.MustCompile(`(?i)^\s*(accepted|declined|tentative|принято|отклонено|предварительно|под вопросом)\s*:`).MatchString(subject) {
 		if !regexp.MustCompile(`(?i)(итоги|по итогам|протокол|договорил|решили|решения|follow.up|agreed|decided|action items)`).MatchString(str(event, "body")) {
 			return M{"kind": "meeting_response", "value": subject, "state": "IGNORED"}
 		}

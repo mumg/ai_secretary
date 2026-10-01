@@ -22,6 +22,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 		path := path
 		t.Run(filepath.Base(path), func(t *testing.T) {
 			var tc struct {
+				Kind             string `json:"kind"`
 				ID               string `json:"id"`
 				ReportedBehavior string `json:"reported_behavior"`
 				ExpectedBehavior string `json:"expected_behavior"`
@@ -34,8 +35,9 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					Names     []string `json:"names"`
 					Addresses []string `json:"addresses"`
 				} `json:"user_identity"`
-				Candidate     M    `json:"candidate"`
-				ExpectedTasks *int `json:"expected_tasks"`
+				Candidate     M      `json:"candidate"`
+				ExpectedTasks *int   `json:"expected_tasks"`
+				Subject       string `json:"subject"`
 			}
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -43,6 +45,29 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
+			}
+			if tc.Kind == "calendar_response" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Subject == "" {
+					t.Fatal("incomplete calendar response regression case")
+				}
+				s := testServer(t)
+				source := call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201).(map[string]any)
+				raw := "From: Example <example@example.test>\r\nTo: me@example.test\r\nSubject: " + tc.Subject + "\r\nMessage-ID: <calendar-response@example.test>\r\nDate: Thu, 1 Oct 2026 10:00:00 +0300\r\nContent-Type: text/calendar; method=REPLY; charset=utf-8\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nBEGIN:VEVENT\r\nUID:example-event\r\nDTSTART:20261001T080000Z\r\nPARTSTAT:ACCEPTED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+				parsed, err := parseMail([]byte(raw), tc.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.job(t.Context(), func(q *request) bool { return q.persistMail(source, "OUTGOING", parsed) }); err != nil {
+					t.Fatal(err)
+				}
+				if list := call(t, s, "GET", "/api/v1/threads", nil, 200).(map[string]any)["items"].([]any); len(list) != 0 {
+					t.Fatalf("calendar response appeared in conversations: %v", list)
+				}
+				var state string
+				if err := s.Pool.QueryRow(t.Context(), "SELECT analysis_state FROM communication_events WHERE external_id='<calendar-response@example.test>'").Scan(&state); err != nil || state != "IGNORED" {
+					t.Fatalf("calendar response was queued for analysis: %s %v", state, err)
+				}
+				return
 			}
 			if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Event.Body == "" || len(tc.UserIdentity.Addresses) == 0 || tc.ExpectedTasks == nil {
 				t.Fatal("incomplete regression case")
