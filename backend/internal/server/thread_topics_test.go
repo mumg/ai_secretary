@@ -77,7 +77,8 @@ func TestThreadTopicsRebuildOncePerVersionAndMessage(t *testing.T) {
 			}
 			changes = append(changes, M{"topic": topic, "kind": "update", "text": body, "event_id": message["event_id"], "evidence": body})
 		}
-		result := M{"overview": "Текущий итог по интеграции", "topics": []M{{"title": "Формат обмена", "current_state": "Формат подтверждён", "decisions": []M{{"text": "Формат подтверждён", "event_id": formatID}}, "open_questions": []M{}, "next_steps": []M{}}, {"title": "Срок внедрения", "current_state": "Срок открыт", "decisions": []M{}, "open_questions": []M{{"text": "Когда будет готово?", "event_id": scheduleID}}, "next_steps": []M{}}}, "changes": changes}
+		changes = append(changes, M{"topic": "Формат обмена", "kind": "update", "text": "Неподтверждённый пункт", "event_id": current[0].(map[string]any)["event_id"], "evidence": "Цитаты нет в письме"})
+		result := M{"overview": "Текущий итог по интеграции", "topics": []M{{"title": "Формат обмена", "current_state": "Формат подтверждён", "decisions": []M{{"text": "Формат подтверждён", "event_id": formatID}, {"text": "Ссылка на чужое письмо", "event_id": "unknown"}}, "open_questions": []M{}, "next_steps": []M{}}, {"title": "Срок внедрения", "current_state": "Срок открыт", "decisions": []M{}, "open_questions": []M{{"text": "Когда будет готово?", "event_id": scheduleID}}, "next_steps": []M{}}}, "changes": changes}
 		requests.Add(1)
 		writeJSON(w, 200, M{"message": M{"content": string(must(json.Marshal(result)))}})
 	}))
@@ -103,6 +104,18 @@ func TestThreadTopicsRebuildOncePerVersionAndMessage(t *testing.T) {
 		thread := call(t, s, "GET", "/api/v1/threads/"+threadID, nil, 200).(map[string]any)
 		if thread["topic_summary_status"] != "READY" || thread["topic_summary_version"] != wantVersion || thread["summary"] != "Текущий итог по интеграции" || len(thread["topics"].([]any)) != 2 || len(thread["topic_changes"].([]any)) != wantChanges {
 			t.Fatal(thread)
+		}
+		for _, value := range thread["topic_changes"].([]any) {
+			if str(value.(map[string]any), "text") == "Неподтверждённый пункт" {
+				t.Fatal("change without a source quote was retained")
+			}
+		}
+		for _, value := range thread["topics"].([]any) {
+			for _, decision := range value.(map[string]any)["decisions"].([]any) {
+				if str(decision.(map[string]any), "event_id") == "unknown" {
+					t.Fatal("decision with an unknown source was retained")
+				}
+			}
 		}
 	}
 	assertReady(s.Version, 2)

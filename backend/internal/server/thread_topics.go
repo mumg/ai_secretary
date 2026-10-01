@@ -141,19 +141,18 @@ func (q *request) analyzeThreadTopics(thread M) M {
 		for _, value := range values {
 			topic, ok := value.(map[string]any)
 			if !ok || clean(str(topic, "title")) == "" || clean(str(topic, "current_state")) == "" {
-				panic(fmt.Errorf("invalid thread topic"))
+				continue
 			}
 			for _, field := range []string{"decisions", "open_questions", "next_steps"} {
-				refs, ok := topic[field].([]any)
-				if !ok {
-					panic(fmt.Errorf("invalid thread topic references"))
-				}
+				refs, _ := topic[field].([]any)
+				verified := []any{}
 				for _, ref := range refs {
 					item, ok := ref.(map[string]any)
-					if !ok || !known[str(item, "event_id")] || clean(str(item, "text")) == "" {
-						panic(fmt.Errorf("unverified thread topic reference"))
+					if ok && known[str(item, "event_id")] && clean(str(item, "text")) != "" {
+						verified = append(verified, item)
 					}
 				}
+				topic[field] = verified
 			}
 			topics = append(topics, topic)
 		}
@@ -165,7 +164,7 @@ func (q *request) analyzeThreadTopics(thread M) M {
 			change, ok := value.(map[string]any)
 			if !ok || !current[str(change, "event_id")] || clean(str(change, "topic")) == "" || clean(str(change, "text")) == "" ||
 				clean(str(change, "evidence")) == "" || !strings.Contains(clean(bodies[str(change, "event_id")]), clean(str(change, "evidence"))) {
-				panic(fmt.Errorf("unverified thread topic change"))
+				continue
 			}
 			key := str(change, "event_id") + "\x00" + str(change, "topic") + "\x00" + str(change, "kind") + "\x00" + str(change, "text")
 			if !seen[key] {
