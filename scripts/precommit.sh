@@ -66,7 +66,7 @@ if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
   docker run --rm -d --name "$DB_CONTAINER" -e POSTGRES_PASSWORD=test \
     -e POSTGRES_DB=precommit -p 127.0.0.1::5432 postgres:17.6-alpine >/dev/null
   for attempt in {1..30}; do
-    if docker exec "$DB_CONTAINER" pg_isready -U postgres -d precommit >/dev/null 2>&1; then break; fi
+    if docker exec "$DB_CONTAINER" psql -U postgres -d precommit -Atqc 'SELECT 1' >/dev/null 2>&1; then break; fi
     if [[ "$attempt" == 30 ]]; then echo 'PostgreSQL did not become ready' >&2; exit 1; fi
     sleep 1
   done

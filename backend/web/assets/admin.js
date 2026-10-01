@@ -386,8 +386,7 @@ function populateSettings(data) {
   setValue("initialDays", s.communication_sources.initial_sync_days);
   setValue("nonWorkingDates", (s.calendar.non_working_dates || []).join(", "));
   setValue("workingDates", (s.calendar.working_dates || []).join(", "));
-  $("meetingAutoSend").checked = s.meeting_results?.auto_send ?? false;
-  $("outgoingDrafts").checked = s.mail_delivery?.draft_only ?? true;
+  setValue("meetingAutomation", s.meeting_results?.automation ?? "none");
   signatureImages = structuredClone(s.mail_signature?.images || []);
   renderSignature(s.mail_signature?.text || "");
   setValue("llmUrl", s.llm.base_url);
@@ -452,8 +451,8 @@ async function saveSettings(event) {
     const signature = signatureText();
     if ($("meetingSignature").querySelector("[data-pending-signature-image]")) throw Error(tr("Выберите изображение подписи или удалите его заглушку"));
     if (signature.length > 4000) throw Error(tr("Подпись слишком длинная"));
-    s.meeting_results = { auto_send: $("meetingAutoSend").checked };
-    s.mail_delivery = { draft_only: $("outgoingDrafts").checked };
+    s.meeting_results = { automation: $("meetingAutomation").value };
+    delete s.mail_delivery;
     s.mail_signature = { text: signature, images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
     s.communication_sources.initial_sync_days = Number($("initialDays").value);
     // Local installation switches the connection only after its model test succeeds.

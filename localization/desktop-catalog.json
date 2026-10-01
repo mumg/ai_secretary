@@ -47,6 +47,22 @@
     "en": "Automatically prepare summaries for meetings I organize",
     "zh": "自动准备我组织的会议摘要"
   },
+  "Автоматизация резюме организованных мной встреч": {
+    "en": "Summary automation for meetings I organize",
+    "zh": "我组织的会议摘要自动化"
+  },
+  "Нет": {
+    "en": "No",
+    "zh": "无"
+  },
+  "Рассылать": {
+    "en": "Send automatically",
+    "zh": "自动发送"
+  },
+  "Поместить в черновики": {
+    "en": "Save to Drafts",
+    "zh": "保存到草稿箱"
+  },
   "Адрес прокси": {
     "en": "Proxy address",
     "zh": "代理地址"

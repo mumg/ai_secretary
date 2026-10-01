@@ -38,6 +38,9 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 		transcript := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Review", "occurred_at": start, "content_hash": "transcript"})
 		result := q.insert("meeting_results", M{"source_id": source["id"], "source_event_id": transcript["id"], "calendar_meeting_id": meeting["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "summary": "Agreed"})
 		mailing := q.queueMeetingMail(result, false)
+		if boolean(mailing, "draft_only") {
+			t.Error("manual send was queued as a draft")
+		}
 		if len(meetingAttendees(mailing["inline_images"])) != 1 {
 			t.Errorf("image was not saved with queued mail: %v", mailing)
 		}
@@ -49,12 +52,12 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A later setting change must not turn an already queued draft into a send.
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"mail_delivery": M{"draft_only": false}}}, 200)
+	// A later automation change must not alter a queued manual send.
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"automation": "draft"}}}, 200)
 	if !s.dispatchMeetingMail(context.Background()) {
 		t.Fatal("queued mail not dispatched")
 	}
-	if len(requests) != 2 || !strings.Contains(requests[0], `MessageDisposition="SaveOnly"`) || !strings.Contains(requests[0], `BodyType="HTML"`) || !strings.Contains(requests[0], "cid:signature-logo1@ai-secretary") || !strings.Contains(requests[1], `<t:IsInline>true</t:IsInline>`) || !strings.Contains(requests[1], png) {
+	if len(requests) != 3 || !strings.Contains(requests[0], `MessageDisposition="SaveOnly"`) || !strings.Contains(requests[0], `BodyType="HTML"`) || !strings.Contains(requests[0], "cid:signature-logo1@ai-secretary") || !strings.Contains(requests[1], `<t:IsInline>true</t:IsInline>`) || !strings.Contains(requests[1], png) || !strings.Contains(requests[2], "<m:SendItem ") {
 		t.Fatalf("unexpected Exchange image delivery sequence: %v", requests)
 	}
 	attachment, err := parseXML([]byte(requests[1]))
@@ -67,8 +70,8 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 	}
 	policyJob(t, s, func(q *request) {
 		mailing := q.one("SELECT * FROM meeting_result_mailings ORDER BY requested_at DESC LIMIT 1")
-		if mailing["status"] != "DRAFT" || mailing["sent_at"] != nil {
-			t.Fatalf("draft was marked sent: %v", mailing["status"])
+		if mailing["status"] != "SENT" || mailing["sent_at"] == nil {
+			t.Fatalf("manual send was not sent: %v", mailing["status"])
 		}
 	})
 }
@@ -115,7 +118,7 @@ func TestPreviouslySavedMeetingSignatureBecomesSharedMailSignature(t *testing.T)
 	}
 }
 
-func TestMeetingSummaryMailSendsOnlyWhenDraftSettingDisabled(t *testing.T) {
+func TestMeetingSummaryManualMailSendsRegardlessOfAutomation(t *testing.T) {
 	var requestBody string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data := make([]byte, 65536)
@@ -126,7 +129,7 @@ func TestMeetingSummaryMailSendsOnlyWhenDraftSettingDisabled(t *testing.T) {
 	}))
 	defer upstream.Close()
 	s := testServer(t)
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": true}, "mail_delivery": M{"draft_only": false}, "mail_signature": M{"text": "Best regards"}}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"automation": "send"}, "mail_signature": M{"text": "Best regards"}}}, 200)
 	var resultID, mailID string
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": upstream.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
@@ -188,7 +191,7 @@ func TestMeetingSummaryMailSendsOnlyWhenDraftSettingDisabled(t *testing.T) {
 
 func TestMeetingSummaryAutoSendRequiresOrganizerAndDoesNotResendAfterEdit(t *testing.T) {
 	s := testServer(t)
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"auto_send": true}, "mail_signature": M{"text": "Signed"}}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"meeting_results": M{"automation": "draft"}, "mail_signature": M{"text": "Signed"}}}, 200)
 	var resultID string
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"primary_smtp_address": "owner@example.test"}})
@@ -198,7 +201,7 @@ func TestMeetingSummaryAutoSendRequiresOrganizerAndDoesNotResendAfterEdit(t *tes
 		transcript := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Review", "occurred_at": time.Now().UTC(), "content_hash": "transcript"})
 		result := q.insert("meeting_results", M{"source_id": source["id"], "source_event_id": transcript["id"], "calendar_meeting_id": meeting["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Project review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "summary": "Agreed on rollout", "auto_send_eligible": true})
 		resultID = str(result, "id")
-		if mailing := q.queueMeetingMail(result, true); mailing == nil || mailing["status"] != "PENDING" || !strings.Contains(str(mailing, "body"), "Signed") {
+		if mailing := q.queueMeetingMail(result, true); mailing == nil || mailing["status"] != "PENDING" || !boolean(mailing, "draft_only") || !strings.Contains(str(mailing, "body"), "Signed") {
 			t.Errorf("organizer's summary not queued with signature: %v", mailing)
 		}
 		return true

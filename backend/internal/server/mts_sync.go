@@ -454,7 +454,7 @@ func (q *request) mtsImportTranscript(source, session, state M, listed bool) boo
 	if status == "" {
 		status = "ready"
 	}
-	q.insert("meeting_results", M{"source_id": source["id"], "transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "source_event_id": event["id"], "origin_type": "mts_transcript", "title": bounded(title, 500), "starts_at": *starts, "ends_at": *ends, "owner_name": details["ownerName"], "meeting_url": link, "mts_link_keys": keys, "transcript_status": bounded(status, 64), "auto_send_eligible": boolean(obj(q.settings(), "meeting_results"), "auto_send")})
+	q.insert("meeting_results", M{"source_id": source["id"], "transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "source_event_id": event["id"], "origin_type": "mts_transcript", "title": bounded(title, 500), "starts_at": *starts, "ends_at": *ends, "owner_name": details["ownerName"], "meeting_url": link, "mts_link_keys": keys, "transcript_status": bounded(status, 64), "auto_send_eligible": str(obj(q.settings(), "meeting_results"), "automation") != "none"})
 	return true
 }
 
