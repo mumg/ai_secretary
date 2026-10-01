@@ -228,11 +228,18 @@ func (s *Server) archiveRoutes() {
 	s.route("GET /api/v1/meetings", false, func(q *request) any {
 		offset, limit, query := q.pagination()
 		history := q.r.URL.Query().Get("history") == "1"
+		linkSearch := q.r.URL.Query().Get("scope") == "all"
 		condition, order := "m.ends_at>now() AND ", "m.starts_at,m.id"
-		if history {
+		if linkSearch {
+			condition, order = "", "abs(extract(epoch from (m.starts_at-now()))),m.id"
+		} else if history {
 			condition, order = "m.starts_at<=now() AND ", "m.starts_at DESC,m.id DESC"
 		}
-		sql := "SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE " + condition + "m.status<>'CANCELLED' AND ($1='' OR " + searchClause("m", "$1") + ") ORDER BY " + order + " OFFSET $2 LIMIT $3"
+		search := searchClause("m", "$1")
+		if linkSearch {
+			search = "position(lower($1) in lower(m.title))>0 OR " + search
+		}
+		sql := "SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE " + condition + "m.status<>'CANCELLED' AND ($1='' OR " + search + ") ORDER BY " + order + " OFFSET $2 LIMIT $3"
 		out := []M{}
 		own, visibleOffset := q.ownMeetingAddresses(), 0
 		for rawOffset := 0; len(out) <= limit; {

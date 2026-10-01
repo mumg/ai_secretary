@@ -38,6 +38,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				Candidate     M      `json:"candidate"`
 				ExpectedTasks *int   `json:"expected_tasks"`
 				Subject       string `json:"subject"`
+				SearchQuery   string `json:"search_query"`
 			}
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -45,6 +46,27 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
+			}
+			if tc.Kind == "meeting_link_search" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Subject == "" || tc.SearchQuery == "" {
+					t.Fatal("incomplete meeting link search regression case")
+				}
+				s := testServer(t)
+				call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": false}, 201)
+				start := time.Now().UTC().Add(72 * time.Hour)
+				_, err := s.job(t.Context(), func(q *request) bool {
+					event := q.insert("communication_events", M{"source_id": "mail", "source_type": "exchange", "external_id": tc.ID, "event_type": "meeting_invitation", "body": tc.Subject, "occurred_at": start, "content_hash": tc.ID})
+					q.insert("meetings", M{"source_id": "mail", "source_event_id": event["id"], "external_uid": tc.ID, "last_event_at": start, "title": tc.Subject, "starts_at": start, "ends_at": start.Add(time.Hour), "organizer": M{"name": "Сотрудник Примеров", "address": "colleague@example.test"}})
+					return true
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				listed := call(t, s, "GET", "/api/v1/meetings?scope=all&q="+tc.SearchQuery, nil, 200).(map[string]any)["items"].([]any)
+				if len(listed) != 1 {
+					t.Fatalf("future calendar meeting missing from partial link search: %v", listed)
+				}
+				return
 			}
 			if tc.Kind == "calendar_response" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Subject == "" {

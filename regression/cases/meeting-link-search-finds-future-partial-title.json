@@ -1,0 +1,8 @@
+{
+  "kind": "meeting_link_search",
+  "id": "meeting-link-search-finds-future-partial-title",
+  "reported_behavior": "Поиск в форме привязки итогов не находил запланированное собрание по части названия.",
+  "expected_behavior": "Форма находит собрания без ограничения по дате и по неполному названию.",
+  "subject": "Обзор новой схемы обмена",
+  "search_query": "схем"
+}

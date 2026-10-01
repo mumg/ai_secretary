@@ -306,7 +306,17 @@ test("email result can be linked to a historical calendar meeting and unlinked",
   click(d, '[data-action="link-meeting"]');
   await settle();
   assert.equal(d.querySelector("#meeting-link-dialog").open, true);
-  assert.ok(api.calls.some((call) => call.path === "/meetings" && call.query.includes("history=1")));
+  assert.equal(d.querySelector("#meeting-link-search").value, "");
+  assert.ok(api.calls.some((call) => call.path === "/meetings" && call.query.includes("scope=all") && call.query.includes("q=")));
+  d.querySelector("#meeting-link-search").value = "архитектур";
+  d.querySelector("#meeting-link-search").dispatchEvent(new w.Event("input"));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await settle();
+  assert.ok([...d.querySelectorAll("#meeting-link-select option")].some((option) => option.value === "meeting2"));
+  d.querySelector("#meeting-link-search").value = "";
+  d.querySelector("#meeting-link-search").dispatchEvent(new w.Event("input"));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await settle();
   d.querySelector("#meeting-link-select").value = "meeting1";
   d.querySelector("#meeting-link-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
   await settle();

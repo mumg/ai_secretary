@@ -1107,7 +1107,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const select = $("meeting-link-select");
     const selected = select.value;
     try {
-      const data = await api(`/meetings?history=1&limit=100&q=${encodeURIComponent(query)}`);
+      const data = await api(`/meetings?scope=all&limit=100&q=${encodeURIComponent(query)}`);
       if (!meetingLinkDialog.open || $("meeting-link-search").value.trim() !== query) return;
       select.innerHTML = data.items.map((m) => `<option value="${e(m.id)}">${e(date(m.starts_at))} · ${e(m.title)}</option>`).join("");
       if (data.items.some((m) => m.id === selected)) select.value = selected;
@@ -1203,11 +1203,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     if (b.dataset.action === "link-meeting" && selected?.kind === "result") {
       meetingLinkResultId = selected.id;
-      $("meeting-link-search").value = state.detail?.title || "";
+      $("meeting-link-search").value = "";
       $("meeting-link-select").innerHTML = "";
       $("meeting-link-remove").disabled = !state.detail?.calendar_meeting_id;
       errorBox("meeting-link-error", "");
       openDialog("meeting-link-dialog");
+      $("meeting-link-search").focus();
       await searchCalendarMeetings();
       return;
     }
