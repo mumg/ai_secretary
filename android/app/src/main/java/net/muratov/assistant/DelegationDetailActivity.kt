@@ -32,7 +32,13 @@ class DelegationDetailActivity: net.muratov.assistant.i18n.LocalizedActivity() {
             var data by remember { mutableStateOf<DelegationDto?>(null) }; var error by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }
             var refreshing by remember { mutableStateOf(false) }
             val scope=rememberCoroutineScope()
-            suspend fun load() { try { data=repository.delegation(id);error=null } catch(e: CancellationException) {throw e} catch(e: Exception) {error=e.message} }
+            suspend fun load() { try {
+                data=repository.delegation(id);error=null
+                if (data?.viewedAt == null) {
+                    repository.markViewed("delegations", id)
+                    data = data?.copy(viewedAt = java.time.Instant.now().toString())
+                }
+            } catch(e: CancellationException) {throw e} catch(e: Exception) {error=e.message} }
             val revisions by net.muratov.assistant.notifications.RealtimeState.revisions.collectAsState()
             LaunchedEffect(id, revisions["delegations"], revisions["all"]) {load()}
             Scaffold(topBar = {
@@ -68,8 +74,11 @@ class DelegationDetailActivity: net.muratov.assistant.i18n.LocalizedActivity() {
                             scope.launch {busy=true;try {repository.delegationStatus(id,status);load()} catch(e: CancellationException) {throw e} catch(e: Exception) {error=e.message} finally {busy=false}}
                         }
                         Text(tr("История изменений"),style=MaterialTheme.typography.titleMedium)
-                        d.history.forEach { h ->
-                            Text("${h.oldStatus?.let { (delegationStatuses[it] ?: it) + " → " } ?: ""}${delegationStatuses[h.newStatus]} · ${if(h.actor=="USER") tr("Пользователь") else tr("ИИ")} · ${h.createdAt}")
+                        d.history.orEmpty().forEach { h ->
+                            val oldAssignee = h.oldAssigneeName?.ifBlank { h.oldAssigneeEmail.orEmpty() } ?: h.oldAssigneeEmail.orEmpty()
+                            val newAssignee = h.newAssigneeName?.ifBlank { h.newAssigneeEmail.orEmpty() } ?: h.newAssigneeEmail.orEmpty()
+                            val change = if (newAssignee.isNotBlank()) "${oldAssignee.ifBlank { tr("Не определён") }} → $newAssignee" else "${h.oldStatus?.let { (delegationStatuses[it] ?: it) + " → " } ?: ""}${delegationStatuses[h.newStatus]}"
+                            Text("$change · ${if(h.actor=="USER") tr("Пользователь") else tr("ИИ")} · ${h.createdAt}")
                             Text(h.explanation)
                             h.sourceEventId?.let { event -> TextButton(onClick={startActivity(EventDetailActivity.intent(this@DelegationDetailActivity,event,null))}) {Text(tr("Письмо-основание"))} }
                         }

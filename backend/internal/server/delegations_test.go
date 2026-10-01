@@ -86,6 +86,55 @@ func TestDelegationLifecycleSearchAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDelegationTransferByCurrentAssignee(t *testing.T) {
+	s := testServer(t)
+	base := time.Now().UTC().Add(-4 * time.Hour)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false, "settings": M{"username": "owner@example.test", "initial_assignment_days": 30}}, 201)
+	apply := func(event M, candidate M) {
+		t.Helper()
+		policyJob(t, s, func(q *request) {
+			q.applyDelegationAnalysis(event, M{"items": []any{map[string]any(candidate)}}, q.rows("SELECT * FROM delegations"), str(event, "body"))
+		})
+	}
+	original := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "assign", "event_type": "email", "direction": "OUTGOING", "thread_external_id": "transfer-thread", "author": "owner@example.test", "body": "Иван, подготовь отчёт.", "occurred_at": base.Format(time.RFC3339)}, 202).(map[string]any)
+	apply(original, M{"delegation_id": "", "is_new": true, "title": "Подготовить отчёт", "assignee_name": "Иван Петров", "assignee_email": "ivan@example.test", "evidence": original["body"], "confidence": .99, "status": "ASSIGNED"})
+	id := str(call(t, s, "GET", "/api/v1/delegations", nil, 200).(map[string]any)["items"].([]any)[0].(map[string]any), "id")
+	transfer := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "transfer", "event_type": "email", "direction": "INCOMING", "thread_external_id": "transfer-thread", "author": "Иван Петров <ivan@example.test>", "participants": []M{{"name": "Анна Смирнова", "address": "anna@example.test"}}, "body": "Передал подготовку отчёта Анне Смирновой, она теперь отвечает за результат.", "occurred_at": base.Add(time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+	candidate := M{"delegation_id": id, "is_new": false, "reassigned": true, "assignee_name": "Анна Смирнова", "assignee_email": "anna@example.test", "evidence": transfer["body"], "confidence": .99, "status": "ASSIGNED"}
+	apply(transfer, candidate)
+	apply(transfer, candidate)
+	detail := call(t, s, "GET", "/api/v1/delegations/"+id, nil, 200).(map[string]any)
+	if detail["assignee_email"] != "anna@example.test" || detail["status"] != "ASSIGNED" || len(detail["history"].([]any)) != 2 {
+		t.Fatal(detail)
+	}
+	history := detail["history"].([]any)[1].(map[string]any)
+	if history["old_assignee_email"] != "ivan@example.test" || history["new_assignee_email"] != "anna@example.test" {
+		t.Fatal(history)
+	}
+	for _, test := range []struct {
+		author, body, occurred string
+		flag                   bool
+	}{
+		{"ivan@example.test", "Передал подготовку отчёта Борису Орлову.", base.Add(2 * time.Hour).Format(time.RFC3339), true},
+		{"anna@example.test", "Обсудила отчёт с Борисом Орловым.", base.Add(3 * time.Hour).Format(time.RFC3339), false},
+		{"anna@example.test", "Приняла к сведению.\nFrom: ivan@example.test\nПередал подготовку отчёта Борису Орлову.", base.Add(3 * time.Hour).Format(time.RFC3339), true},
+		{"anna@example.test", "Передала подготовку отчёта Борису Орлову.", base.Add(30 * time.Minute).Format(time.RFC3339), true},
+	} {
+		event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": test.body, "event_type": "email", "direction": "INCOMING", "thread_external_id": "transfer-thread", "author": test.author, "participants": []M{{"name": "Борис Орлов", "address": "boris@example.test"}}, "body": test.body, "occurred_at": test.occurred}, 202).(map[string]any)
+		apply(event, M{"delegation_id": id, "is_new": false, "reassigned": test.flag, "assignee_name": "Борис Орлов", "assignee_email": "boris@example.test", "evidence": test.body, "confidence": .99, "status": "ASSIGNED"})
+	}
+	detail = call(t, s, "GET", "/api/v1/delegations/"+id, nil, 200).(map[string]any)
+	if detail["assignee_email"] != "anna@example.test" || len(detail["history"].([]any)) != 2 {
+		t.Fatal("unproven transfer changed assignee", detail)
+	}
+	next := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "next-transfer", "event_type": "email", "direction": "INCOMING", "thread_external_id": "transfer-thread", "author": "anna@example.test", "participants": []M{{"name": "Борис Орлов", "address": "boris@example.test"}}, "body": "Передала подготовку отчёта Борису Орлову.", "occurred_at": base.Add(4 * time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+	apply(next, M{"delegation_id": id, "is_new": false, "reassigned": true, "assignee_name": "Борис Орлов", "assignee_email": "boris@example.test", "evidence": next["body"], "confidence": .99, "status": "ASSIGNED"})
+	detail = call(t, s, "GET", "/api/v1/delegations/"+id, nil, 200).(map[string]any)
+	if detail["assignee_email"] != "boris@example.test" || len(detail["history"].([]any)) != 3 {
+		t.Fatal("second transfer not applied", detail)
+	}
+}
 func TestRelationshipsValidationAndPersistence(t *testing.T) {
 	s := testServer(t)
 	value := M{"managers": []M{{"name": "Начальник", "emails": []string{"BOSS@example.test", "boss2@example.test"}}}, "reports": []M{}}

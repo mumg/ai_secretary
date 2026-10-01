@@ -138,3 +138,6 @@ chinese.Text860db1a699=卸载 AI 秘书
 russian.Text7c627bb9c1=Открыть настройку источников и модели
 english.Text7c627bb9c1=Open source and model settings
 chinese.Text7c627bb9c1=打开来源和模型设置
+russian.Text0fd472c8a9=Не удалось закрыть AI Секретарь перед обновлением. Закройте приложение и запустите установщик повторно.
+english.Text0fd472c8a9=Could not close AI Secretary before updating. Close the application and run the installer again.
+chinese.Text0fd472c8a9=更新前无法关闭 AI 秘书。请关闭应用程序并重新运行安装程序。

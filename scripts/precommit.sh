@@ -83,7 +83,7 @@ for module in backend document-parser windows; do
 done
 
 step 'Local reported processing regressions'
-(cd backend && go test -tags regression -race ./internal/server -run '^TestReportedProcessingRegressions$' -count=1)
+(cd backend && go test -tags regression -race ./internal/server -run '^TestReported' -count=1)
 
 step 'Android unit tests'
 require java

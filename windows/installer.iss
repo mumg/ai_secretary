@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.7.100"
+  #define AppVersion "0.7.101"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\dist\windows\payload"
@@ -44,6 +44,7 @@ Name: "chinese"; MessagesFile: "languages\ChineseSimplified.isl"
 
 [Files]
 Source: "{#PayloadDir}\setup\secretary-setup.exe"; Flags: dontcopy
+Source: "close-interface.ps1"; Flags: dontcopy
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Policy-delivered configuration survives upgrades and uninstall/reinstall.
@@ -292,6 +293,17 @@ begin
     NeedsRestart := True;
     Result := CustomMessage('Text42b1f3d51c');
     Exit;
+  end;
+  if FileExists(Root + '\desktop\AI Secretary.exe') then begin
+    ExtractTemporaryFile('close-interface.ps1');
+    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' +
+      Q(ExpandConstant('{tmp}\close-interface.ps1')) + ' -Application ' +
+      Q(Root + '\desktop\AI Secretary.exe');
+    if not RunHelper(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Params, ExpandConstant('{tmp}')) then begin
+      Result := CustomMessage('Text0fd472c8a9') + #13#10 + HelperError;
+      Exit;
+    end;
   end;
   SavedData := ExistingInstallation;
   if SavedData then begin

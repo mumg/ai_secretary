@@ -23,6 +23,7 @@ data class TaskDto(
     @SerializedName("ranking_reasons") val rankingReasons: List<String>,
     val reminders: List<ReminderDto>,
     @SerializedName("updated_at") val updatedAt: String,
+    @SerializedName("viewed_at") val viewedAt: String? = null,
 )
 
 data class TaskSourceDto(
@@ -279,12 +280,35 @@ data class ConversationThreadDetailDto(
     val title: String?,
     val participants: List<Map<String, String>>,
     val summary: String?,
+    val topics: List<ConversationTopicDto>?,
+    @SerializedName("topic_changes") val topicChanges: List<ConversationTopicChangeDto>?,
+    @SerializedName("topic_summary_status") val topicSummaryStatus: String?,
     @SerializedName("event_count") val eventCount: Int,
     @SerializedName("first_event_at") val firstEventAt: String,
     @SerializedName("last_event_at") val lastEventAt: String,
     @SerializedName("summarized_at") val summarizedAt: String?,
     val events: List<ConversationEventDto>,
     @SerializedName("has_more_events") val hasMoreEvents: Boolean,
+)
+
+data class ConversationTopicReferenceDto(
+    val text: String,
+    @SerializedName("event_id") val eventId: String,
+)
+
+data class ConversationTopicDto(
+    val title: String,
+    @SerializedName("current_state") val currentState: String,
+    val decisions: List<ConversationTopicReferenceDto>?,
+    @SerializedName("open_questions") val openQuestions: List<ConversationTopicReferenceDto>?,
+    @SerializedName("next_steps") val nextSteps: List<ConversationTopicReferenceDto>?,
+)
+
+data class ConversationTopicChangeDto(
+    val topic: String,
+    val text: String,
+    @SerializedName("event_id") val eventId: String,
+    @SerializedName("occurred_at") val occurredAt: String?,
 )
 
 data class ComponentStatusDto(

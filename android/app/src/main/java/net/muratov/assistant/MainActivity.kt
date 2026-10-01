@@ -7,6 +7,7 @@ import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -58,6 +59,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -142,6 +144,30 @@ class MainActivity : net.muratov.assistant.i18n.LocalizedActivity() {
                     }, onCancel = if (application.container.settings.isConfigured) ({ showSetup = false }) else null)
                     return@ImproverTheme
                 }
+                val apiCompatibility by application.container.repository.compatibility.collectAsState()
+                val apiConnected by net.muratov.assistant.notifications.RealtimeState.connected.collectAsState()
+                LaunchedEffect(apiConnected) {
+                    runCatching { application.container.repository.checkCompatibility() }
+                }
+                if (apiCompatibility.updateRequired) {
+                    Column(Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(tr("Требуется обновление приложения"), style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(12.dp))
+                        Text(tr("Серверу требуется уровень API {0}. Это приложение поддерживает уровень {1}.",
+                            apiCompatibility.minClientApiLevel,
+                            net.muratov.assistant.data.TaskRepository.CLIENT_API_LEVEL))
+                        Spacer(Modifier.height(20.dp))
+                        Button(onClick = {
+                            val url = if (BuildConfig.PLAY_DISTRIBUTION)
+                                "https://play.google.com/store/apps/details?id=net.muratov.assistant"
+                            else "https://www.rustore.ru/catalog/app/net.muratov.assistant"
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }) { Text(tr("Открыть магазин приложений")) }
+                    }
+                    return@ImproverTheme
+                }
                 val taskViewModel: TaskViewModel = viewModel(
                     factory = TaskViewModel.Factory(application.container.repository),
                 )
@@ -157,6 +183,18 @@ class MainActivity : net.muratov.assistant.i18n.LocalizedActivity() {
                 val systemStatusViewModel: SystemStatusViewModel = viewModel(
                     factory = SystemStatusViewModel.Factory(application.container.repository),
                 )
+                val replicaConnected by net.muratov.assistant.notifications.RealtimeState.connected.collectAsState()
+                val httpConnection by systemStatusViewModel.state.collectAsState()
+                val canSync = replicaConnected || httpConnection.serverReachable == true
+                LaunchedEffect(canSync, application.container.settings.replicaDays) {
+                    if (canSync) try {
+                        application.container.repository.syncReplica()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // The cached snapshot remains available until the next reconnect.
+                    }
+                }
                 ImproverScreen(
                     viewModel = taskViewModel,
                     threadsViewModel = threadsViewModel,
@@ -212,6 +250,7 @@ private fun ImproverScreen(
     val taskSearchError by viewModel.searchError.collectAsState()
     val systemStatus by systemStatusViewModel.state.collectAsState()
     val realtimeConnected by net.muratov.assistant.notifications.RealtimeState.connected.collectAsState()
+    val replicaProgress by (LocalContext.current.applicationContext as ImproverApplication).container.repository.replicaProgress.collectAsState()
     val currentTime = rememberMinuteClock()
     val visibleTodayMeetings = remember(todayMeetings, currentTime) {
         todayMeetings.filter { meetingIsUpcoming(it, currentTime) }
@@ -337,6 +376,7 @@ private fun ImproverScreen(
                     actions = {
                         ServerConnectionIndicator(
                             connected = if (realtimeConnected) true else systemStatus.serverReachable,
+                            progress = replicaProgress,
                             onClick = onSettings,
                         )
                         SystemHealthIndicator(
@@ -500,6 +540,11 @@ private fun ImproverScreen(
                         TaskCard(
                             task = task,
                             onOpen = { onOpenTask(task.id) },
+                            onViewed = { pagerScope.launch {
+                                try { (context.applicationContext as ImproverApplication).container.repository.markViewed("tasks", task.id) }
+                                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                catch (_: Exception) { /* the list remains available */ }
+                            } },
                             onComplete = { viewModel.complete(task.id) },
                             onConfirm = { viewModel.confirm(task.id) },
                             onReject = { viewModel.reject(task.id) },
@@ -575,19 +620,22 @@ private enum class HomeTab {
 }
 
 @Composable
-private fun ServerConnectionIndicator(connected: Boolean?, onClick: () -> Unit) {
+private fun ServerConnectionIndicator(connected: Boolean?, progress: net.muratov.assistant.data.TaskRepository.ReplicaProgress?, onClick: () -> Unit) {
     val description = when (connected) {
         true -> tr("Работает")
         false -> tr("Нет соединения")
         null -> tr("Проверяем сервер…")
     }
-    IconButton(onClick = onClick) {
-        Icon(
-            imageVector = Icons.Default.SyncAlt,
-            contentDescription = tr("Сервер") + ": " + description,
-            tint = if (connected == null) MaterialTheme.colorScheme.onSurfaceVariant else overallStatusColor(if (connected) "OK" else "ERROR"),
-            modifier = Modifier.size(22.dp),
-        )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (progress != null) Text("${progress.completed * 100 / progress.total.coerceAtLeast(1)}%", style = MaterialTheme.typography.labelSmall)
+        IconButton(onClick = onClick) {
+            Icon(
+                imageVector = Icons.Default.SyncAlt,
+                contentDescription = tr("Сервер") + ": " + description + if (progress != null) tr(" · синхронизация {0}%", progress.completed * 100 / progress.total.coerceAtLeast(1)) else "",
+                tint = if (connected == null) MaterialTheme.colorScheme.onSurfaceVariant else overallStatusColor(if (connected) "OK" else "ERROR"),
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 
@@ -811,8 +859,8 @@ private fun MeetingList(
     val state by viewModel.state.collectAsState()
     val listState = rememberLazyListState()
     val currentTime = rememberMinuteClock()
-    val visibleMeetings = remember(state.items, currentTime) {
-        state.items.filter { meetingIsUpcoming(it, currentTime) }
+    val visibleMeetings = remember(state.items, state.history, currentTime) {
+        if (state.history) state.items else state.items.filter { meetingIsUpcoming(it, currentTime) }
     }
     androidx.compose.runtime.LaunchedEffect(listState, viewModel) {
         snapshotFlow {
@@ -826,6 +874,10 @@ private fun MeetingList(
         }
     }
     Column(modifier = modifier.padding(horizontal = 16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !state.history, onClick = { viewModel.setHistory(false) }, label = { Text(tr("Предстоящие")) })
+            FilterChip(selected = state.history, onClick = { viewModel.setHistory(true) }, label = { Text(tr("Прошедшие")) })
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f),
@@ -844,7 +896,7 @@ private fun MeetingList(
                 item {
                     Text(
                         if (state.query.isBlank()) {
-                            tr("Предстоящих встреч нет")
+                            if (state.history) tr("Прошедших встреч нет") else tr("Предстоящих встреч нет")
                         } else {
                             tr("По запросу встречи не найдены")
                         },
@@ -1350,10 +1402,12 @@ private fun RightThumbActionBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TaskCard(
     task: TaskEntity,
     onOpen: () -> Unit,
+    onViewed: () -> Unit,
     onComplete: () -> Unit,
     onConfirm: () -> Unit,
     onReject: () -> Unit,
@@ -1362,13 +1416,13 @@ private fun TaskCard(
     val priority = priorityVisual(task.priority)
     val rankingReasons = visibleRankingReasons(task.rankingReasons)
     Card(
-        onClick = onOpen,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onDoubleClick = onViewed),
         colors = CardDefaults.cardColors(
             containerColor = priority.container,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        border = BorderStroke(1.dp, priority.accent.copy(alpha = 0.42f)),
+        border = BorderStroke(if (task.viewedAt == null) 2.dp else 1.dp,
+            if (task.viewedAt == null) MaterialTheme.colorScheme.primary else priority.accent.copy(alpha = 0.42f)),
     ) {
         Column(
             Modifier
@@ -1377,6 +1431,8 @@ private fun TaskCard(
         ) {
             Column(Modifier.fillMaxWidth().padding(end = 8.dp)) {
                 Text(task.title, style = MaterialTheme.typography.titleMedium)
+                if (task.viewedAt == null) Text(tr("Новое"), color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium)
                 Surface(
                     color = priority.accent.copy(alpha = 0.16f),
                     contentColor = priority.accent,

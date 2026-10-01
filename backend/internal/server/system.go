@@ -342,6 +342,17 @@ func (q *request) component(id string, m M) M {
 }
 func (s *Server) systemRoutes() {
 	s.mux.HandleFunc("GET /api/v1/realtime", s.realtime)
+	s.route("GET /api/v1/system/capabilities", false, func(q *request) any {
+		q.w.Header().Set("Cache-Control", "no-store")
+		return M{
+			"api_level":            2,
+			"min_client_api_level": 1,
+			"features": M{
+				"mobile_replica": true,
+				"viewed_state":   true,
+			},
+		}
+	})
 	s.route("GET /api/v1/system/version", false, func(q *request) any {
 		q.w.Header().Set("Cache-Control", "no-store")
 		s.live.versionMu.Lock()

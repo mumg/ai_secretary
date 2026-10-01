@@ -1,0 +1,11 @@
+ALTER TABLE conversation_threads ADD COLUMN topics JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE conversation_threads ADD COLUMN topic_changes JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE conversation_threads ADD COLUMN topic_summary_status TEXT NOT NULL DEFAULT 'PENDING';
+ALTER TABLE conversation_threads ADD COLUMN topic_summary_version TEXT;
+ALTER TABLE conversation_threads ADD COLUMN topic_summary_event_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversation_threads ADD COLUMN topic_summary_target_version TEXT;
+ALTER TABLE conversation_threads ADD COLUMN topic_summary_target_count INTEGER;
+ALTER TABLE conversation_threads ADD COLUMN topic_summary_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversation_threads ADD COLUMN topic_summary_retry_at TIMESTAMPTZ;
+ALTER TABLE conversation_threads ADD COLUMN topic_summary_error TEXT;
+CREATE INDEX ix_conversation_threads_topic_summary ON conversation_threads(topic_summary_status, topic_summary_retry_at);

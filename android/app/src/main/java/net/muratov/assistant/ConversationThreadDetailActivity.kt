@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import net.muratov.assistant.data.remote.ConversationEventDto
 import net.muratov.assistant.data.remote.ConversationThreadDetailDto
+import net.muratov.assistant.data.remote.ConversationTopicDto
+import net.muratov.assistant.data.remote.ConversationTopicReferenceDto
 import net.muratov.assistant.ui.ConversationThreadDetailUiState
 import net.muratov.assistant.ui.ConversationThreadDetailViewModel
 import net.muratov.assistant.ui.ImproverTheme
@@ -156,13 +158,24 @@ private fun ConversationThreadDetailContent(
                 participantNames(detail.participants).takeIf(String::isNotBlank)?.let {
                     DetailField(tr("Участники"), it)
                 }
-                Text(tr("Резюме Qwen"), style = MaterialTheme.typography.titleMedium)
+                Text(tr("Текущий итог"), style = MaterialTheme.typography.titleMedium)
                 SelectionContainer {
                     Text(
                         detail.summary?.takeIf(String::isNotBlank)
                             ?: tr("Резюме переписки пока не сформировано"),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+                if (detail.topicSummaryStatus == "PROCESSING" || detail.topicSummaryStatus == "PENDING") {
+                    Text(tr("Темы переписки обновляются"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!detail.topics.isNullOrEmpty()) {
+                    Text(tr("Темы переписки"), style = MaterialTheme.typography.titleMedium)
+                    detail.topics.forEach { topic ->
+                        ConversationTopicCard(topic, detail.topicChanges.orEmpty().filter { it.topic == topic.title }) { eventId ->
+                            onOpenEvent(eventId, detail.sourceLabel)
+                        }
+                    }
                 }
                 Text(
                     tr("Сообщения ({0})" , detail.eventCount),
@@ -183,6 +196,40 @@ private fun ConversationThreadDetailContent(
             }
         }
         item { Box(Modifier.padding(bottom = 16.dp)) }
+    }
+}
+
+@Composable
+private fun ConversationTopicCard(
+    topic: ConversationTopicDto,
+    changes: List<net.muratov.assistant.data.remote.ConversationTopicChangeDto>,
+    onOpenEvent: (String) -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(topic.title, style = MaterialTheme.typography.titleMedium)
+            Text(tr("Текущее состояние"), style = MaterialTheme.typography.titleSmall)
+            SelectionContainer { Text(topic.currentState) }
+            @Composable fun references(title: String, values: List<ConversationTopicReferenceDto>?) {
+                if (!values.isNullOrEmpty()) {
+                    Text(tr(title), style = MaterialTheme.typography.titleSmall)
+                    values.forEach { value ->
+                        SelectionContainer { Text(value.text) }
+                        Button(onClick = { onOpenEvent(value.eventId) }) { Text(tr("Открыть письмо")) }
+                    }
+                }
+            }
+            references("Решения", topic.decisions)
+            references("Открытые вопросы", topic.openQuestions)
+            references("Следующие шаги", topic.nextSteps)
+            if (changes.isNotEmpty()) {
+                Text(tr("История изменений"), style = MaterialTheme.typography.titleSmall)
+                changes.forEach { change ->
+                    Text("${formatThreadDate(change.occurredAt.orEmpty())} · ${change.text}")
+                    Button(onClick = { onOpenEvent(change.eventId) }) { Text(tr("Открыть письмо")) }
+                }
+            }
+        }
     }
 }
 

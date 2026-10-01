@@ -1,0 +1,116 @@
+package server
+
+import (
+	"time"
+)
+
+// A bounded, keyset-paginated snapshot lets each mobile section finish independently.
+// Clients replace a section only after its final page has been stored. A new snapshot
+// reconciles records deleted or moved outside the selected history window.
+func (s *Server) mobileReplicaRoutes() {
+	s.route("GET /api/v1/mobile/replica/{kind}", false, func(q *request) any {
+		kind := q.r.PathValue("kind")
+		if kind != "tasks" && kind != "delegations" && kind != "meetings" && kind != "results" && kind != "threads" {
+			fail(404, "Unknown replica section")
+		}
+		days := q.paramInt("days", 30, 1, 365)
+		limit := q.paramInt("limit", 20, 1, 50)
+		after := q.r.URL.Query().Get("after")
+		if after != "" && !validUUID(after) {
+			fail(422, "Invalid cursor")
+		}
+		if after == "" {
+			after = "00000000-0000-0000-0000-000000000000"
+		}
+		snapshot := time.Now().UTC()
+		if supplied := q.r.URL.Query().Get("snapshot"); supplied != "" {
+			parsed, err := time.Parse(time.RFC3339Nano, supplied)
+			if err != nil || parsed.After(time.Now().Add(time.Minute)) {
+				fail(422, "Invalid snapshot")
+			}
+			snapshot = parsed.UTC()
+		}
+		cutoff := snapshot.AddDate(0, 0, -days)
+		var rows []M
+		var total M
+		switch kind {
+		case "tasks":
+			condition := "created_at<=$1 AND (status NOT IN ('COMPLETED','CANCELLED') OR coalesce(completed_at,updated_at)>=$2)"
+			total = q.one("SELECT count(*) AS n FROM tasks WHERE "+condition, snapshot, cutoff)
+			rows = q.rows("SELECT * FROM tasks WHERE "+condition+" AND id>$3::uuid ORDER BY id LIMIT $4", snapshot, cutoff, after, limit+1)
+		case "delegations":
+			condition := "created_at<=$1 AND (status NOT IN ('COMPLETED','CANCELLED') OR updated_at>=$2)"
+			total = q.one("SELECT count(*) AS n FROM delegations WHERE "+condition, snapshot, cutoff)
+			rows = q.rows("SELECT * FROM delegations WHERE "+condition+" AND id>$3::uuid ORDER BY id LIMIT $4", snapshot, cutoff, after, limit+1)
+		case "meetings":
+			condition := "m.created_at<=$1 AND m.starts_at>=$2 AND m.status<>'CANCELLED'"
+			total = q.one("SELECT count(*) AS n FROM meetings m WHERE "+condition, snapshot, cutoff)
+			rows = q.rows("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE "+condition+" AND m.id>$3::uuid ORDER BY m.id LIMIT $4", snapshot, cutoff, after, limit+1)
+		case "results":
+			condition := "r.created_at<=$1 AND coalesce(cm.starts_at,r.starts_at)>=$2 AND r.parent_result_id IS NULL"
+			total = q.one("SELECT count(*) AS n FROM meeting_results r LEFT JOIN meetings cm ON cm.id=r.calendar_meeting_id WHERE "+condition, snapshot, cutoff)
+			rows = q.rows("SELECT r.*,e.analysis_state,e.raw_headers,e.occurred_at AS received_at,e.author,e.participants,coalesce(s.label,r.source_id) AS source_label FROM meeting_results r JOIN communication_events e ON e.id=r.source_event_id LEFT JOIN communication_sources s ON s.id=r.source_id LEFT JOIN meetings cm ON cm.id=r.calendar_meeting_id WHERE "+condition+" AND r.id>$3::uuid ORDER BY r.id LIMIT $4", snapshot, cutoff, after, limit+1)
+		case "threads":
+			condition := "t.created_at<=$1 AND t.last_event_at>=$2 AND EXISTS (SELECT 1 FROM communication_events e WHERE e.source_id=t.source_id AND e.thread_external_id=t.thread_external_id AND " + visibleEvent + ")"
+			total = q.one("SELECT count(*) AS n FROM conversation_threads t WHERE "+condition, snapshot, cutoff)
+			rows = q.rows("SELECT t.*,coalesce(s.label,t.source_id) AS source_label FROM conversation_threads t LEFT JOIN communication_sources s ON s.id=t.source_id WHERE "+condition+" AND t.id>$3::uuid ORDER BY t.id LIMIT $4", snapshot, cutoff, after, limit+1)
+		}
+		more := len(rows) > limit
+		if more {
+			rows = rows[:limit]
+		}
+		items := []M{}
+		own := q.ownMeetingAddresses()
+		for _, row := range rows {
+			id := str(row, "id")
+			var summary, detail M
+			switch kind {
+			case "tasks":
+				summary = q.taskRead(row)
+				var source any
+				if row["source_event_id"] != nil {
+					e := q.get("communication_events", row["source_event_id"])
+					e["source_label"] = q.get("communication_sources", e["source_id"])["label"]
+					source = project("TaskSourceRead", e)
+				}
+				detail = M{"task": summary, "source": source}
+			case "delegations":
+				delete(row, "search_vector")
+				summary = row
+				detail = copyMap(row)
+				detail["history"] = q.rows("SELECT * FROM delegation_history WHERE delegation_id=$1 ORDER BY created_at,id", id)
+			case "meetings":
+				visible, ok := meetingForDisplay(row, own)
+				if !ok {
+					continue
+				}
+				summary = project("MeetingRead", visible)
+				context := q.rows("SELECT * FROM meeting_contexts WHERE meeting_id=$1", id)
+				detail = M{"meeting": summary, "status": "NOT_REQUESTED", "summary": nil, "references": []any{}, "generated_at": nil, "error": nil}
+				if len(context) != 0 {
+					for _, key := range []string{"status", "summary", "references", "generated_at", "error"} {
+						detail[key] = context[0][key]
+					}
+				}
+			case "results":
+				summary = q.resultRead(copyMap(row), false)
+				detail = q.resultRead(row, true)
+			case "threads":
+				summary = project("ConversationThreadRead", row)
+				detail = project("ConversationThreadDetail", row)
+				events := q.rows("SELECT e.id,e.source_id,e.source_type,e.event_type,e.direction,e.subject,e.author,e.participants,e.occurred_at,e.body,e.source_url FROM communication_events e WHERE e.source_id=$1 AND e.thread_external_id=$2 AND "+visibleEvent+" AND e.occurred_at>=$3 AND e.occurred_at<=$4 ORDER BY e.occurred_at DESC,e.id DESC", row["source_id"], row["thread_external_id"], cutoff, snapshot)
+				for _, e := range events {
+					e["preview"] = bounded(str(e, "body"), 1000)
+				}
+				detail["events"] = events
+				detail["has_more_events"] = false
+			}
+			items = append(items, M{"id": id, "summary": summary, "detail": detail})
+		}
+		next := ""
+		if more && len(rows) > 0 {
+			next = str(rows[len(rows)-1], "id")
+		}
+		return M{"kind": kind, "snapshot": snapshot, "total": total["n"], "items": items, "next_after": next, "has_more": more}
+	})
+}

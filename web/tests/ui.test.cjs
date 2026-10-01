@@ -82,6 +82,32 @@ test("initial plan, task action, same reading pane and API-confirmed completion"
   assert.match(d.querySelector("#detail").textContent, /Завершена/);
   assert.ok(!d.querySelector('#list [data-open-id="task1"]'));
 });
+test("new task is highlighted; double click acknowledges without opening details", async (t) => {
+  const api = createAPI();
+  api.data.tasks[0].viewed_at = null;
+  const { d, w } = setup(t, api);
+  await settle();
+  const item = d.querySelector('#list [data-open-id="task1"]');
+  assert.ok(item.classList.contains("is-new"));
+  item.dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1 }));
+  item.dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 2 }));
+  item.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true, detail: 2 }));
+  await settle();
+  assert.ok(api.calls.some((call) => call.path === "/tasks/task1/viewed" && call.method === "PUT"));
+  assert.equal(d.querySelector("#detail [data-action=complete]"), null);
+  assert.equal(d.querySelector('#list [data-open-id="task1"]').classList.contains("is-new"), false);
+});
+test("opening a new task also synchronizes its viewed state", async (t) => {
+  const api = createAPI();
+  api.data.tasks[0].viewed_at = null;
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '#list [data-open-id="task1"]');
+  await settle();
+  assert.ok(d.querySelector("#detail [data-action=complete]"));
+  assert.ok(api.calls.some((call) => call.path === "/tasks/task1/viewed" && call.method === "PUT"));
+  assert.equal(d.querySelector('#list [data-open-id="task1"]').classList.contains("is-new"), false);
+});
 test("completed task moves from active list into archive", async (t) => {
   const { d, api } = setup(t);
   await settle();
@@ -606,6 +632,27 @@ test("failed analysis is shown on its thread message, not system monitoring", as
   click(d, '#detail [data-open-id="processing"]');
   await settle();
   assert.doesNotMatch(d.querySelector("#detail").textContent, /events_failed|chat_failed|contexts_failed|Ошибки:/);
+});
+
+test("thread topics keep independent states and open their source messages", async (t) => {
+  const api = createAPI();
+  const thread = api.data.threads[0];
+  thread.summary = "Обсуждаются формат и срок интеграции.";
+  thread.topic_summary_status = "READY";
+  thread.topic_summary_version = "0.7.101";
+  thread.topics = [
+    { title: "Формат", current_state: "Формат согласован", decisions: [{ text: "Использовать JSON", event_id: "event1" }], open_questions: [], next_steps: [] },
+    { title: "Срок", current_state: "Дата ещё не согласована", decisions: [], open_questions: [{ text: "Когда будет готово?", event_id: "event1" }], next_steps: [] },
+  ];
+  thread.topic_changes = [{ topic: "Формат", text: "Формат согласован", event_id: "event1", occurred_at: new Date().toISOString() }];
+  const { d } = setup(t, api, "#tab=threads&kind=thread&id=thread1");
+  await settle();
+  assert.equal(d.querySelectorAll(".thread-topic").length, 2);
+  assert.match(d.querySelectorAll(".thread-topic")[0].textContent, /Формат согласован|Использовать JSON/);
+  assert.match(d.querySelectorAll(".thread-topic")[1].textContent, /Дата ещё не согласована/);
+  click(d, '.thread-topic [data-open-id="event1"]');
+  await settle();
+  assert.match(d.querySelector("#detail").textContent, /Согласование сервисов для пилота/);
 });
 
 test("delegations filter, search, manual acceptance, history and source links", async (t) => {

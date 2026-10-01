@@ -18,4 +18,5 @@ data class TaskEntity(
     val sourceEventId: String?,
     val hasActiveReminder: Boolean,
     val updatedAt: String,
+    val viewedAt: String?,
 )

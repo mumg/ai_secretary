@@ -42,7 +42,14 @@ class TaskDetailViewModel(
         loadJob = viewModelScope.launch {
             if (!silent) _state.value = _state.value.copy(loading = true, error = null)
             runCatching { repository.detail(taskId) }
-                .onSuccess { _state.value = TaskDetailUiState(loading = false, detail = it) }
+                .onSuccess {
+                    _state.value = TaskDetailUiState(loading = false, detail = it)
+                    if (it.task.viewedAt == null) launch {
+                        try { repository.markViewed("tasks", taskId) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { /* keep the detail visible */ }
+                    }
+                }
                 .onFailure {
                     if (it is CancellationException) throw it
                     _state.value = _state.value.copy(
