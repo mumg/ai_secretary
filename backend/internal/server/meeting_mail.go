@@ -105,7 +105,8 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 		}
 		return nil
 	}
-	if automatic && (!boolean(obj(q.settings(), "meeting_results"), "auto_send") || !boolean(result, "auto_send_eligible") || result["origin_type"] != "mts_transcript") {
+	mode := str(obj(q.settings(), "meeting_results"), "automation")
+	if automatic && (mode == "none" || !boolean(result, "auto_send_eligible") || result["origin_type"] != "mts_transcript") {
 		return nil
 	}
 	meeting := q.get("meetings", result["calendar_meeting_id"])
@@ -148,7 +149,7 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 		}
 	}
 	id := newID()
-	q.exec("INSERT INTO meeting_result_mailings(id,result_id,revision,source_id,recipients,subject,body,inline_images,draft_only) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", id, result["id"], result["edit_revision"], source["id"], must(json.Marshal(recipients)), subject, body, must(json.Marshal(images)), boolean(obj(q.settings(), "mail_delivery"), "draft_only"))
+	q.exec("INSERT INTO meeting_result_mailings(id,result_id,revision,source_id,recipients,subject,body,inline_images,draft_only) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", id, result["id"], result["edit_revision"], source["id"], must(json.Marshal(recipients)), subject, body, must(json.Marshal(images)), automatic && mode == "draft")
 	return q.one("SELECT * FROM meeting_result_mailings WHERE id=$1", id)
 }
 

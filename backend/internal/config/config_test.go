@@ -131,14 +131,39 @@ func TestLLMPromptCorrectionsValidation(t *testing.T) {
 	}
 }
 
-func TestOutgoingMailDefaultsToDrafts(t *testing.T) {
+func TestMeetingAutomationModesAndLegacySettings(t *testing.T) {
 	c := Config{PublicURL: "https://localhost", LLMURL: "http://localhost:11434"}
 	settings := c.Defaults()
-	if Section(settings, "mail_delivery")["draft_only"] != true {
-		t.Fatal("outgoing mail must default to drafts")
+	if Text(Section(settings, "meeting_results"), "automation") != "none" {
+		t.Fatal("meeting automation must default to none")
 	}
-	Section(settings, "mail_delivery")["draft_only"] = "false"
+	for _, mode := range []string{"none", "send", "draft"} {
+		Section(settings, "meeting_results")["automation"] = mode
+		if err := Validate(settings); err != nil {
+			t.Fatalf("valid mode %s rejected: %v", mode, err)
+		}
+	}
+	Section(settings, "meeting_results")["automation"] = "unknown"
 	if Validate(settings) == nil {
-		t.Fatal("invalid outgoing mail mode accepted")
+		t.Fatal("invalid meeting automation mode accepted")
+	}
+	for _, example := range []struct {
+		enabled, draft bool
+		want           string
+	}{
+		{false, true, "none"}, {true, true, "draft"}, {true, false, "send"},
+	} {
+		legacy := Object{"meeting_results": Object{"auto_send": example.enabled}, "mail_delivery": Object{"draft_only": example.draft}}
+		merged := Merge(c.Defaults(), legacy)
+		MigrateMeetingAutomation(merged, legacy)
+		if got := Text(Section(merged, "meeting_results"), "automation"); got != example.want {
+			t.Fatalf("legacy automation: got %s, want %s", got, example.want)
+		}
+		if _, old := Section(merged, "meeting_results")["auto_send"]; old {
+			t.Fatal("legacy auto_send remains")
+		}
+		if _, old := merged["mail_delivery"]; old {
+			t.Fatal("legacy mail_delivery remains")
+		}
 	}
 }

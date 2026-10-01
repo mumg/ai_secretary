@@ -210,6 +210,7 @@ func (s *Server) adminRoutes() {
 		incoming := config.Object(obj(m, "settings"))
 		p := config.Merge(config.Object(q.settings()), incoming)
 		config.MigrateMailSignature(p, incoming)
+		config.MigrateMeetingAutomation(p, incoming)
 		if e := config.Validate(p); e != nil {
 			fail(422, e.Error())
 		}

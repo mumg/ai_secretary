@@ -105,13 +105,33 @@ func (c Config) Defaults() Object {
 		"worker":                 Object{"poll_interval_seconds": float64(60), "batch_size": float64(10), "ranking_interval_seconds": float64(900)},
 		"notifications":          Object{"due_soon_minutes": float64(60), "overdue_repeat_hour": float64(10), "mode": "immediate", "quiet_hours_enabled": false, "quiet_start": "22:00", "quiet_end": "08:00", "daily_summary": true},
 		"document_parser":        Object{"timeout_seconds": float64(30), "max_bytes": float64(26214400), "max_characters": float64(100000)},
-		"meeting_results":        Object{"auto_send": false},
-		"mail_delivery":          Object{"draft_only": true},
+		"meeting_results":        Object{"automation": "none"},
 		"mail_signature":         Object{"text": "", "images": []any{}},
 		"communication_sources":  Object{"initial_sync_days": float64(30)}, "identity": Object{"names": []any{}}, "relationships": Object{"managers": []any{}, "reports": []any{}}, "analysis_filters": Object{"stop_words": []any{}, "excluded_addresses": []any{}},
 	}, c.Preconfiguration.Settings)
 	MigrateMailSignature(base, c.Preconfiguration.Settings)
+	MigrateMeetingAutomation(base, c.Preconfiguration.Settings)
 	return base
+}
+
+// MigrateMeetingAutomation preserves the old auto-send and draft-only settings.
+func MigrateMeetingAutomation(base, incoming Object) {
+	meeting := Section(base, "meeting_results")
+	legacy := Section(incoming, "meeting_results")
+	if _, explicit := legacy["automation"]; !explicit {
+		if enabled, ok := legacy["auto_send"].(bool); ok {
+			mode := "none"
+			if enabled {
+				mode = "draft"
+				if Section(incoming, "mail_delivery")["draft_only"] == false {
+					mode = "send"
+				}
+			}
+			meeting["automation"] = mode
+		}
+	}
+	delete(meeting, "auto_send")
+	delete(base, "mail_delivery")
 }
 
 // MigrateMailSignature keeps signatures saved by releases that stored them under meeting_results.
@@ -190,11 +210,8 @@ func Validate(p Object) error {
 		return e
 	}
 	meetingResults := Section(p, "meeting_results")
-	if _, ok := meetingResults["auto_send"].(bool); !ok {
-		return errors.New("meeting_results.auto_send must be boolean")
-	}
-	if _, ok := Section(p, "mail_delivery")["draft_only"].(bool); !ok {
-		return errors.New("mail_delivery.draft_only must be boolean")
+	if mode := Text(meetingResults, "automation"); mode != "none" && mode != "send" && mode != "draft" {
+		return errors.New("meeting_results.automation must be none, send, or draft")
 	}
 	mailSignature := Section(p, "mail_signature")
 	signature, ok := mailSignature["text"].(string)

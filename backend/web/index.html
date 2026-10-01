@@ -182,12 +182,11 @@
           <label>Дополнительные рабочие даты <small>YYYY-MM-DD, через запятую</small><input id="workingDates"></label>
         </fieldset>
         <fieldset><legend>Итоги встреч</legend>
-          <label class="toggle"><input id="meetingAutoSend" type="checkbox">Автоматически готовить резюме организованных мной встреч</label>
-          <p class="hint">Действие с письмом определяется настройкой почты ниже.</p>
+          <label>Автоматизация резюме организованных мной встреч
+            <select id="meetingAutomation"><option value="none">Нет</option><option value="send">Рассылать</option><option value="draft">Поместить в черновики</option></select>
+          </label>
         </fieldset>
         <fieldset><legend>Почта</legend>
-          <label class="toggle"><input id="outgoingDrafts" type="checkbox">Исходящие письма помещать в черновики</label>
-          <p class="hint">Пока переключатель включён, приложение не отправляет письма: они остаются в Exchange Drafts для проверки.</p>
           <h3>Подпись исходящих писем</h3>
           <div class="signature-field"><div id="meetingSignature" class="signature-editor" contenteditable="true" role="textbox" aria-label="Подпись исходящих писем" aria-multiline="true" spellcheck="false"></div><small>Вставьте изображение из буфера обмена прямо в подпись (PNG, JPEG или GIF, до 256 КБ).</small></div>
           <div id="signatureCandidates" class="signature-candidates" hidden></div>
