@@ -330,6 +330,12 @@ func (q *request) persistMail(source M, direction string, parsed parsedMail) boo
 			}
 		}
 	}
+	// Calendar RSVP messages are not correspondence. Mark them before the
+	// pending-mail indexer can create a conversation from the response.
+	if strings.EqualFold(str(obj(event, "raw_headers"), "Calendar-Method"), "REPLY") {
+		event["analysis_state"] = "IGNORED"
+		event["analysis_result"] = M{"skipped": true, "filter": M{"kind": "meeting_response", "value": event["subject"]}}
+	}
 	rows := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2", source["id"], event["external_id"])
 	if len(rows) > 0 {
 		old := rows[0]
@@ -339,20 +345,23 @@ func (q *request) persistMail(source M, direction string, parsed parsedMail) boo
 				changed = true
 			}
 		}
-		generated := event["analysis_state"] == "SKIPPED"
-		if generated && old["analysis_state"] != "SKIPPED" {
+		preclassified := event["analysis_state"] == "SKIPPED" || event["analysis_state"] == "IGNORED"
+		if preclassified && old["analysis_state"] != event["analysis_state"] {
 			changed = true
 		}
 		if changed {
 			state := any("PENDING")
-			if generated {
-				state = "SKIPPED"
+			if preclassified {
+				state = event["analysis_state"]
 			}
 			update := M{"event_type": event["event_type"], "raw_headers": event["raw_headers"], "analysis_state": state, "analysis_error": nil}
-			if generated {
+			if preclassified {
 				update["analysis_result"] = event["analysis_result"]
 			}
-			q.update("communication_events", old["id"], update)
+			old = q.update("communication_events", old["id"], update)
+			if preclassified {
+				q.rebuildThread(old, M{})
+			}
 		}
 		return changed
 	}
@@ -379,7 +388,7 @@ func (q *request) persistMail(source M, direction string, parsed parsedMail) boo
 		check(os.WriteFile(path, attachment.Data, 0600))
 		q.insert("attachments", M{"event_id": row["id"], "filename": attachment.Filename, "media_type": attachment.MediaType, "size_bytes": len(attachment.Data), "sha256": digest, "storage_path": path})
 	}
-	if row["event_type"] == "email" {
+	if row["event_type"] == "email" && row["analysis_state"] != "IGNORED" {
 		q.rebuildThread(row, M{})
 	}
 	return true

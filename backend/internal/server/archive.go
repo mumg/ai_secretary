@@ -13,7 +13,7 @@ var uuidValue = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 
 func validUUID(value string) bool { return uuidValue.MatchString(value) }
 
-const visibleEvent = `e.event_type NOT IN ('meeting_invitation','meeting_transcript') AND (e.analysis_state NOT IN ('SKIPPED','IGNORED') OR e.analysis_result::jsonb->>'generated_meeting_summary'='true') AND NOT e.is_mailing`
+const visibleEvent = `e.event_type NOT IN ('meeting_invitation','meeting_transcript') AND upper(coalesce(e.raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY' AND (e.analysis_state NOT IN ('SKIPPED','IGNORED') OR e.analysis_result::jsonb->>'generated_meeting_summary'='true') AND NOT e.is_mailing`
 
 func page(items []M, offset, limit int) M {
 	more := len(items) > limit
