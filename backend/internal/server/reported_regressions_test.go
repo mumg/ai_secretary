@@ -41,6 +41,9 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				Subject       string `json:"subject"`
 				SearchQuery   string `json:"search_query"`
 				SeriesUID     string `json:"series_uid"`
+				LocationURL   string `json:"location_url"`
+				BodyURL       string `json:"body_url"`
+				TranscriptURL string `json:"transcript_url"`
 			}
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -67,6 +70,23 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				unrelated["raw_headers"] = M{"Calendar-Event": M{"uid": unrelated["external_uid"], "series_uid": "different-series", "calendar_view": true}}
 				if got := uniqueTranscriptCalendar([]M{base, unrelated}); got != nil {
 					t.Fatalf("distinct meetings were merged: %v", got)
+				}
+				return
+			}
+			if tc.Kind == "mts_multiple_meeting_ids" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.LocationURL == "" || tc.BodyURL == "" || tc.TranscriptURL == "" {
+					t.Fatal("incomplete MTS multi-ID regression case")
+				}
+				meeting := M{"location": tc.LocationURL, "body": tc.BodyURL, "title": tc.Subject, "starts_at": "2026-09-25T10:00:00Z", "ends_at": "2026-09-25T11:00:00Z", "status": "CONFIRMED"}
+				meeting["mts_link_keys"] = calendarReferenceKeys(meeting)
+				for _, link := range []string{tc.LocationURL, tc.BodyURL} {
+					if !keysOverlap(meeting["mts_link_keys"], mtsKeys([]string{link})) {
+						t.Fatalf("calendar ID from %s was lost", link)
+					}
+				}
+				result := M{"title": "Fwd: Re: " + tc.Subject, "starts_at": "2026-09-25T10:59:00Z", "ends_at": "2026-09-25T11:15:00Z", "mts_link_keys": mtsKeys([]string{tc.TranscriptURL})}
+				if overlap := transcriptOverlap(result, meeting); overlap <= 0 || meetingTitle(str(result, "title")) != meetingTitle(str(meeting, "title")) {
+					t.Fatalf("short overlap and forwarded subject were not matched: %v", overlap)
 				}
 				return
 			}

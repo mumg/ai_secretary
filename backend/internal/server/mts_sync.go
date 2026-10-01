@@ -145,8 +145,17 @@ func mtsKeys(values []string, known ...string) []string {
 		}
 		query := u.Query()
 		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+		// Calendar invitations can contain a short MTC join URL or the same
+		// URL followed by a session-specific path. The meeting ID is the
+		// segment immediately after /j/MTC/, never the final path segment.
+		mtcMeeting := strings.EqualFold(u.Hostname(), "mts.mts-link.ru") && len(parts) >= 3 &&
+			strings.EqualFold(parts[0], "j") && strings.EqualFold(parts[1], "MTC") &&
+			regexp.MustCompile(`^\d+$`).MatchString(parts[2])
+		if mtcMeeting {
+			set["id:"+parts[2]] = true
+		}
 		streamSession := len(parts) == 5 && strings.EqualFold(parts[0], "j") && strings.EqualFold(parts[3], "stream-new") && regexp.MustCompile(`^\d+$`).MatchString(parts[2]) && regexp.MustCompile(`^\d+$`).MatchString(parts[4])
-		valid := (len(parts) == 1 && regexp.MustCompile(`^\d+$`).MatchString(parts[0])) || ((len(parts) == 2 || len(parts) == 3) && strings.EqualFold(parts[0], "j")) || (len(parts) == 2 && regexp.MustCompile(`^(\d+|join|meetings|events|room)$`).MatchString(strings.ToLower(parts[0]))) || (len(parts) == 5 && strings.EqualFold(parts[0], "j") && strings.EqualFold(parts[3], "session")) || streamSession
+		valid := !mtcMeeting && ((len(parts) == 1 && regexp.MustCompile(`^\d+$`).MatchString(parts[0])) || ((len(parts) == 2 || len(parts) == 3) && strings.EqualFold(parts[0], "j")) || (len(parts) == 2 && regexp.MustCompile(`^(\d+|join|meetings|events|room)$`).MatchString(strings.ToLower(parts[0]))) || (len(parts) == 5 && strings.EqualFold(parts[0], "j") && strings.EqualFold(parts[3], "session")) || streamSession)
 		if valid {
 			set["id:"+strings.ToLower(parts[len(parts)-1])] = true
 			if streamSession {
@@ -454,7 +463,6 @@ func (q *request) mtsReferenceKeys(values []string, known ...string) []string {
 	sources := q.rows("SELECT settings FROM communication_sources WHERE enabled AND source_type='mts_link'")
 	for _, link := range mtsURLs(values...) {
 		ids := stringSet{}
-		matched := false
 		if len(link) <= 4096 {
 			for _, source := range sources {
 				rules := stringsArray(obj(source, "settings")["link_patterns"])
@@ -479,28 +487,18 @@ func (q *request) mtsReferenceKeys(values []string, known ...string) []string {
 						continue
 					}
 					ids[strings.ToLower(id)] = true
-					matched = true
 					break
 				}
 			}
 		}
-		if matched {
-			if len(ids) == 1 {
-				set["id:"+ids.sorted()[0]] = true
-			}
-			// Preserve the stream ID even when a configured pattern extracts
-			// only another component of the link. Time still disambiguates reuse.
-			if strings.Contains(link, "/stream-new/") {
-				for _, key := range mtsKeys([]string{link}) {
-					if strings.HasPrefix(key, "id:") {
-						set[key] = true
-					}
-				}
-			}
-		} else {
-			for _, key := range mtsKeys([]string{link}) {
-				set[key] = true
-			}
+		for _, id := range ids.sorted() {
+			set["id:"+id] = true
+		}
+		// Each link may carry multiple usable IDs (for example a meeting ID
+		// in the path and an event session ID in the query). A configured
+		// pattern adds an ID; it does not hide the other IDs in the same link.
+		for _, key := range mtsKeys([]string{link}) {
+			set[key] = true
 		}
 	}
 	return set.sorted()
