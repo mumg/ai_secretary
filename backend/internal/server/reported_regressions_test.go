@@ -40,6 +40,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				ExpectedTasks *int   `json:"expected_tasks"`
 				Subject       string `json:"subject"`
 				SearchQuery   string `json:"search_query"`
+				SeriesUID     string `json:"series_uid"`
 			}
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -47,6 +48,27 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
+			}
+			if tc.Kind == "recurring_calendar_duplicate" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Subject == "" || tc.SeriesUID == "" {
+					t.Fatal("incomplete recurring calendar regression case")
+				}
+				base := M{"id": "series", "source_id": "mail", "external_uid": tc.SeriesUID, "title": tc.Subject, "starts_at": "2026-09-25T12:00:00Z", "ends_at": "2026-09-25T13:00:00Z", "mts_link_keys": []string{"id:meeting-room"}}
+				occurrence := copyMap(base)
+				occurrence["id"] = "occurrence"
+				occurrence["external_uid"] = tc.SeriesUID + "::2026-09-25T12:00:00Z"
+				occurrence["raw_headers"] = M{"Calendar-Event": M{"uid": occurrence["external_uid"], "series_uid": tc.SeriesUID, "calendar_view": true}}
+				if got := uniqueTranscriptCalendar([]M{base, occurrence}); got != "occurrence" {
+					t.Fatalf("calendar occurrence not selected: %v", got)
+				}
+				unrelated := copyMap(occurrence)
+				unrelated["id"] = "different-series"
+				unrelated["external_uid"] = "different-series::2026-09-25T12:00:00Z"
+				unrelated["raw_headers"] = M{"Calendar-Event": M{"uid": unrelated["external_uid"], "series_uid": "different-series", "calendar_view": true}}
+				if got := uniqueTranscriptCalendar([]M{base, unrelated}); got != nil {
+					t.Fatalf("distinct meetings were merged: %v", got)
+				}
+				return
 			}
 			if tc.Kind == "meeting_link_search" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Subject == "" || tc.SearchQuery == "" {

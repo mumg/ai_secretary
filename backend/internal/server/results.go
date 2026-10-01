@@ -121,6 +121,55 @@ func matchingMTSStream(result, meeting, event M) bool {
 	}
 	return false
 }
+func calendarSeriesID(meeting M) string {
+	calendar := obj(obj(meeting, "raw_headers"), "Calendar-Event")
+	if series := str(calendar, "series_uid"); series != "" {
+		return series
+	}
+	uid := str(meeting, "external_uid")
+	if index := strings.Index(uid, "::"); index >= 0 {
+		return uid[:index]
+	}
+	return uid
+}
+func sameCalendarOccurrence(a, b M) bool {
+	as, ae, bs, be := timestamp(a["starts_at"]), timestamp(a["ends_at"]), timestamp(b["starts_at"]), timestamp(b["ends_at"])
+	return str(a, "source_id") != "" && a["source_id"] == b["source_id"] &&
+		calendarSeriesID(a) != "" && calendarSeriesID(a) == calendarSeriesID(b) &&
+		meetingTitle(str(a, "title")) != "" && meetingTitle(str(a, "title")) == meetingTitle(str(b, "title")) &&
+		as != nil && ae != nil && bs != nil && be != nil && as.Equal(*bs) && ae.Equal(*be) &&
+		keysOverlap(a["mts_link_keys"], b["mts_link_keys"])
+}
+func calendarOccurrencePriority(meeting M) int {
+	calendar := obj(obj(meeting, "raw_headers"), "Calendar-Event")
+	priority := 0
+	if boolean(calendar, "calendar_view") || boolean(obj(meeting, "raw_headers"), "Calendar-View") {
+		priority += 4
+	}
+	if series := str(calendar, "series_uid"); series != "" && str(calendar, "uid") != series {
+		priority += 2
+	}
+	if boolean(calendar, "details_loaded") {
+		priority++
+	}
+	return priority
+}
+func uniqueTranscriptCalendar(accepted []M) any {
+	if len(accepted) == 0 {
+		return nil
+	}
+	selected := accepted[0]
+	for _, meeting := range accepted[1:] {
+		if !sameCalendarOccurrence(selected, meeting) {
+			return nil
+		}
+		if calendarOccurrencePriority(meeting) > calendarOccurrencePriority(selected) ||
+			(calendarOccurrencePriority(meeting) == calendarOccurrencePriority(selected) && str(meeting, "id") < str(selected, "id")) {
+			selected = meeting
+		}
+	}
+	return selected["id"]
+}
 func (q *request) linkTranscript(result, event M, candidates []M) {
 	if boolean(result, "calendar_link_manual") {
 		return
@@ -161,10 +210,7 @@ func (q *request) linkTranscript(result, event M, candidates []M) {
 			}
 		}
 	}
-	var selected any
-	if len(accepted) == 1 {
-		selected = accepted[0]["id"]
-	}
+	selected := uniqueTranscriptCalendar(accepted)
 	q.update("meeting_results", result["id"], M{"calendar_meeting_id": selected, "parent_result_id": nil})
 	analysis := obj(event, "analysis_result")
 	analysis["calendar_topic_match"] = M{"selected_meeting_id": selected, "candidates": evaluations}
