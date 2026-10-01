@@ -1,0 +1,10 @@
+{
+  "kind": "mts_multiple_meeting_ids",
+  "id": "mts-multiple-meeting-ids",
+  "reported_behavior": "Расшифровка не привязывалась к календарю, когда место встречи и тело приглашения содержали разные ссылки МТС Линк.",
+  "expected_behavior": "Все ID встречи извлекаются и проверяются; достаточно пересечения одного ID, времени и нормализованного названия.",
+  "subject": "Обзор платформы",
+  "location_url": "https://mts.mts-link.ru/j/MTC/111",
+  "body_url": "https://mts.mts-link.ru/j/MTC/222/session/456?source=mail",
+  "transcript_url": "https://mts.mts-link.ru/j/MTC/222"
+}

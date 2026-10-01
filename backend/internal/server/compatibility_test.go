@@ -76,6 +76,14 @@ func TestMTSReferenceQueryAndAmbiguity(t *testing.T) {
 	if !keysOverlap(keys, []string{"id:456"}) {
 		t.Fatal(keys)
 	}
+	for _, link := range []string{
+		"https://mts.mts-link.ru/j/MTC/20012569225",
+		"https://mts.mts-link.ru/j/MTC/20012569225/session/456?source=calendar#join",
+	} {
+		if !keysOverlap(mtsKeys([]string{link}), []string{"id:20012569225"}) {
+			t.Fatalf("MTC meeting ID missing from %q", link)
+		}
+	}
 	calendarKeys := mtsKeys([]string{"https://my.mts-link.ru/j/11111111/2222222222/stream-new/333333333"})
 	if !keysOverlap(calendarKeys, []string{"id:333333333"}) || !keysOverlap(calendarKeys, []string{"id:2222222222"}) {
 		t.Fatal("stream-new occurrence IDs were lost", calendarKeys)
@@ -100,6 +108,48 @@ func TestMTSReferenceQueryAndAmbiguity(t *testing.T) {
 	meeting["ends_at"] = "2026-09-18T11:00:00Z"
 	if transcriptOverlap(result, meeting) >= 0 {
 		t.Fatal("reused room linked to another occurrence")
+	}
+}
+func TestTranscriptMatchesAnyCalendarLinkWithShortOverlap(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "PUT", "/api/v1/external-task-sources/source", M{"label": "Source"}, 200)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mts", "label": "MTS", "source_type": "mts_link", "settings": M{"base_url": "https://example.test", "link_patterns": []string{mtsPattern}}, "credential": "test-token"}, 201)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		if keys := q.mtsReferenceKeys([]string{"https://mts.mts-link.ru/j/MTC/222?eventSessionId=456"}); !keysOverlap(keys, []string{"id:222"}) || !keysOverlap(keys, []string{"id:456"}) {
+			t.Errorf("configured MTS pattern dropped an ID: %v", keys)
+		}
+		start := "2026-09-25T10:00:00Z"
+		end := "2026-09-25T11:00:00Z"
+		invitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": "calendar-one", "event_type": "meeting_invitation", "body": "Приглашение: https://mts.mts-link.ru/j/MTC/222/session/456?source=mail", "occurred_at": start, "content_hash": "calendar-one"})
+		meeting := q.insert("meetings", M{"source_id": "source", "source_event_id": invitation["id"], "external_uid": "calendar-one", "last_event_at": start, "title": "Обзор платформы", "starts_at": start, "ends_at": end, "location": "https://mts.mts-link.ru/j/MTC/111", "organizer": M{"name": "Ивлев Олег Александрович"}})
+		otherInvitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": "calendar-two", "event_type": "meeting_invitation", "body": "https://mts.mts-link.ru/j/MTC/222", "occurred_at": start, "content_hash": "calendar-two"})
+		q.insert("meetings", M{"source_id": "source", "source_event_id": otherInvitation["id"], "external_uid": "calendar-two", "last_event_at": start, "title": "Разбор инцидента", "starts_at": start, "ends_at": end, "organizer": M{"name": "Другой Сотрудник"}})
+		transcript := q.insert("communication_events", M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Обсудили платформу", "occurred_at": end, "content_hash": "transcript"})
+		result := q.insert("meeting_results", M{"source_id": "source", "source_event_id": transcript["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Fwd: Re: Обзор платформы", "starts_at": "2026-09-25T10:59:00Z", "ends_at": "2026-09-25T11:20:00Z", "owner_name": "Олег Ивлев", "mts_link_keys": []string{"id:222"}})
+		candidates := q.calendarCandidates()
+		var gotKeys []string
+		for _, candidate := range candidates {
+			if candidate["id"] == meeting["id"] {
+				gotKeys = stringsArray(candidate["mts_link_keys"])
+			}
+		}
+		if !keysOverlap(gotKeys, []string{"id:111"}) || !keysOverlap(gotKeys, []string{"id:222"}) {
+			t.Errorf("not all calendar IDs extracted: %v", gotKeys)
+		}
+		q.linkTranscript(result, transcript, candidates)
+		if got := q.get("meeting_results", result["id"]); got["calendar_meeting_id"] != meeting["id"] {
+			t.Errorf("matching title and one-minute overlap did not select calendar meeting: %v", got["calendar_meeting_id"])
+		}
+		q.update("meeting_results", result["id"], M{"title": "Постоянное собрание"})
+		result = q.get("meeting_results", result["id"])
+		q.linkTranscript(result, transcript, candidates)
+		if got := q.get("meeting_results", result["id"]); got["calendar_meeting_id"] != meeting["id"] {
+			t.Errorf("organizer fallback did not select calendar meeting: %v", got["calendar_meeting_id"])
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 func TestRealtimeOverflowCoalesces(t *testing.T) {
