@@ -6,10 +6,51 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestExchangeCalendarIncludesOlderMeetingForManualLink(t *testing.T) {
+	meetingStart := time.Now().UTC().AddDate(0, 0, -60).Truncate(time.Second)
+	meetingEnd := meetingStart.Add(time.Hour)
+	attribute := regexp.MustCompile(`(?:StartDate|EndDate)="([^"]+)"`)
+	seen := false
+	ews := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := string(must(io.ReadAll(r.Body)))
+		if !strings.Contains(body, "<m:FindItem ") {
+			t.Errorf("unexpected EWS request: %s", body)
+			return
+		}
+		bounds := attribute.FindAllStringSubmatch(body, -1)
+		item := ""
+		if len(bounds) == 2 {
+			from, fromErr := time.Parse(time.RFC3339, bounds[0][1])
+			to, toErr := time.Parse(time.RFC3339, bounds[1][1])
+			if fromErr == nil && toErr == nil && !meetingStart.Before(from) && meetingStart.Before(to) {
+				seen = true
+				item = fmt.Sprintf(`<t:CalendarItem><t:UID>training-review-uid</t:UID><t:Subject>Обзор учебной платформы</t:Subject><t:Start>%s</t:Start><t:End>%s</t:End><t:Organizer><t:Mailbox><t:Name>Сотрудник Примеров</t:Name><t:EmailAddress>owner@example.test</t:EmailAddress></t:Mailbox></t:Organizer><t:RequiredAttendees><t:Attendee><t:Mailbox><t:Name>Коллега Примеров</t:Name><t:EmailAddress>colleague@example.test</t:EmailAddress></t:Mailbox></t:Attendee></t:RequiredAttendees></t:CalendarItem>`, meetingStart.Format(time.RFC3339), meetingEnd.Format(time.RFC3339))
+			}
+		}
+		fmt.Fprintf(w, `<s:Envelope><s:Body><m:FindItemResponse><m:ResponseMessages><m:FindItemResponseMessage><m:ResponseCode>NoError</m:ResponseCode><m:RootFolder IncludesLastItemInRange="true"><t:Items>%s</t:Items></m:RootFolder></m:FindItemResponseMessage></m:ResponseMessages></m:FindItemResponse></s:Body></s:Envelope>`, item)
+	}))
+	defer ews.Close()
+	s := testServer(t)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		source := q.insert("communication_sources", M{"id": "exchange", "label": "Exchange", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": ews.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
+		if count := q.exchangeCalendar(source); count != 1 {
+			t.Errorf("historical calendar meeting not imported: %d", count)
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !seen {
+		t.Fatal("Exchange calendar was not queried for a meeting 60 days ago")
+	}
+}
 
 func TestExchangeCalendarLoadsAttendeesFromGetItem(t *testing.T) {
 	colleagueDN := strings.Replace(sampleLegacyExchangeDN, "SAMPLE12345", "COLLEAGUE67890", 1)

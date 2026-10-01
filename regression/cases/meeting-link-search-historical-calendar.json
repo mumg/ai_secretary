@@ -1,0 +1,9 @@
+{
+  "kind": "meeting_link_search",
+  "id": "meeting-link-search-historical-calendar",
+  "reported_behavior": "Календарная встреча старше 30 дней не находилась в форме ручной привязки по части названия.",
+  "expected_behavior": "Историческая календарная встреча загружается из Exchange и доступна в поиске формы привязки.",
+  "subject": "Обзор обучающей платформы в тестовом контуре",
+  "search_query": "в тестовом контуре",
+  "days_ago": 60
+}
