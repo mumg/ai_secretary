@@ -318,6 +318,47 @@ func TestTranscriptCalendarRequiresUniqueTopicMatch(t *testing.T) {
 	}
 }
 
+func TestTranscriptPrefersRecurringCalendarOccurrence(t *testing.T) {
+	s := testServer(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, M{"message": M{"content": `{"matches":true,"confidence":1,"evidence":"same topic"}`}})
+	}))
+	defer upstream.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": upstream.URL, "model": "test"}}}, 200)
+	call(t, s, "PUT", "/api/v1/external-task-sources/source", M{"label": "Source"}, 200)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		var occurrence M
+		for _, spec := range []struct {
+			id, uid string
+			view    bool
+		}{
+			{"series", "example-series", false},
+			{"occurrence", "example-series::2026-09-25T10:00:00Z", true},
+		} {
+			calendar := M{"uid": spec.uid, "title": "Обзор платформы", "starts_at": "2026-09-25T10:00:00Z", "ends_at": "2026-09-25T11:00:00Z"}
+			if spec.view {
+				calendar["series_uid"] = "example-series"
+				calendar["calendar_view"] = true
+			}
+			invitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": spec.id, "event_type": "meeting_invitation", "body": "Обзор платформы", "occurred_at": "2026-09-25T09:00:00Z", "content_hash": spec.id, "raw_headers": M{"Calendar-Event": calendar}})
+			meeting := q.insert("meetings", M{"source_id": "source", "source_event_id": invitation["id"], "external_uid": spec.uid, "last_event_at": "2026-09-25T09:00:00Z", "title": "Обзор платформы", "starts_at": "2026-09-25T10:00:00Z", "ends_at": "2026-09-25T11:00:00Z", "mts_link_keys": []string{"id:12345"}})
+			if spec.view {
+				occurrence = meeting
+			}
+		}
+		transcript := q.insert("communication_events", M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Обзор платформы", "occurred_at": "2026-09-25T11:00:00Z", "content_hash": "transcript", "semantic_summary": "Обсудили платформу", "analysis_result": M{"summary": "Обсудили платформу"}})
+		result := q.insert("meeting_results", M{"source_id": "source", "source_event_id": transcript["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Обзор платформы", "starts_at": "2026-09-25T10:05:00Z", "ends_at": "2026-09-25T10:45:00Z", "mts_link_keys": []string{"id:12345"}})
+		q.linkTranscript(result, transcript, q.calendarCandidates())
+		if got := q.get("meeting_results", result["id"]); got["calendar_meeting_id"] != occurrence["id"] {
+			t.Errorf("recurring occurrence not linked: %v", got["calendar_meeting_id"])
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLinkedTranscriptUsesCalendarTitleAndTime(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "PUT", "/api/v1/external-task-sources/source", M{"label": "Source"}, 200)
