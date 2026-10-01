@@ -40,6 +40,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				ExpectedTasks *int   `json:"expected_tasks"`
 				Subject       string `json:"subject"`
 				SearchQuery   string `json:"search_query"`
+				DaysAgo       int    `json:"days_ago"`
 				SeriesUID     string `json:"series_uid"`
 				LocationURL   string `json:"location_url"`
 				BodyURL       string `json:"body_url"`
@@ -97,6 +98,9 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				s := testServer(t)
 				call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": false}, 201)
 				start := time.Now().UTC().Add(72 * time.Hour)
+				if tc.DaysAgo > 0 {
+					start = time.Now().UTC().AddDate(0, 0, -tc.DaysAgo)
+				}
 				_, err := s.job(t.Context(), func(q *request) bool {
 					event := q.insert("communication_events", M{"source_id": "mail", "source_type": "exchange", "external_id": tc.ID, "event_type": "meeting_invitation", "body": tc.Subject, "occurred_at": start, "content_hash": tc.ID})
 					q.insert("meetings", M{"source_id": "mail", "source_event_id": event["id"], "external_uid": tc.ID, "last_event_at": start, "title": tc.Subject, "starts_at": start, "ends_at": start.Add(time.Hour), "organizer": M{"name": "Сотрудник Примеров", "address": "colleague@example.test"}})

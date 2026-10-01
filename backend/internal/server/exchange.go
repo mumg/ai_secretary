@@ -297,7 +297,9 @@ func (q *request) exchangeCalendar(source M) int {
 		return 0
 	}
 	now := time.Now().UTC()
-	start, end := now.AddDate(0, 0, -30), now.AddDate(0, 0, 365)
+	// Calendar invitations may need manual linking after the mail-sync depth
+	// has elapsed. Keep a wider calendar window for older meeting results.
+	start, end := now.AddDate(0, 0, -90), now.AddDate(0, 0, 365)
 	count := 0
 	seen := map[string]bool{}
 	own := q.ownMeetingAddresses()
