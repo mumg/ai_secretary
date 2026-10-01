@@ -237,7 +237,7 @@ func (s *Server) archiveRoutes() {
 		}
 		search := searchClause("m", "$1")
 		if linkSearch {
-			search = "position(lower($1) in lower(m.title))>0 OR " + search
+			search = "NOT EXISTS (SELECT 1 FROM regexp_split_to_table(lower($1), '[^[:alnum:]]+') AS fragment WHERE fragment<>'' AND position(fragment in lower(m.title))=0) OR " + search
 		}
 		sql := "SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE " + condition + "m.status<>'CANCELLED' AND ($1='' OR " + search + ") ORDER BY " + order + " OFFSET $2 LIMIT $3"
 		out := []M{}

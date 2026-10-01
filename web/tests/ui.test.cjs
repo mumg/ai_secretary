@@ -308,7 +308,7 @@ test("email result can be linked to a historical calendar meeting and unlinked",
   assert.equal(d.querySelector("#meeting-link-dialog").open, true);
   assert.equal(d.querySelector("#meeting-link-search").value, "");
   assert.ok(api.calls.some((call) => call.path === "/meetings" && call.query.includes("scope=all") && call.query.includes("q=")));
-  d.querySelector("#meeting-link-search").value = "архитектур";
+  d.querySelector("#meeting-link-search").value = "интеграц архитект";
   d.querySelector("#meeting-link-search").dispatchEvent(new w.Event("input"));
   await new Promise((resolve) => setTimeout(resolve, 300));
   await settle();
