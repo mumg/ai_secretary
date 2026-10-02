@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Руководство — AI Секретарь</title>
+  <link rel="icon" type="image/svg+xml" href="/app/assets/secretary-robot.svg">
+  <link rel="stylesheet" href="/app/assets/help.css">
+  <script src="/app/assets/translations.js" defer></script>
+  <script src="/app/assets/i18n.js" defer></script>
+  <script src="/app/assets/markdown-it.min.js" defer></script>
+  <script src="/app/assets/help.js" defer></script>
+</head>
+<body>
+  <header class="help-header">
+    <a id="help-back" class="help-back" href="/app/" aria-label="Назад в приложение">←</a>
+    <img src="/app/assets/secretary-robot.svg" alt="" width="32" height="32">
+    <strong>AI Секретарь</strong>
+    <span id="help-title">Руководство</span>
+    <a id="help-settings" href="/admin">Настройки</a>
+  </header>
+  <main class="help-layout">
+    <aside class="help-sidebar" aria-label="Разделы руководства">
+      <label id="help-search-label" for="help-search">Поиск по руководству</label>
+      <input id="help-search" type="search" autocomplete="off" placeholder="Название или описание функции">
+      <p id="help-count" aria-live="polite"></p>
+      <nav id="help-toc" aria-label="Содержание"></nav>
+    </aside>
+    <article id="help-content" class="help-content" aria-live="polite">
+      <p id="help-loading">Загрузка руководства…</p>
+    </article>
+  </main>
+</body>
+</html>

@@ -296,6 +296,12 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, filepath.Join(c.WebDir, "reports.html"))
 	})
+	for _, path := range []string{"/app/help", "/admin/help"} {
+		s.mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeFile(w, r, filepath.Join(c.WebDir, "help.html"))
+		})
+	}
 	s.mux.HandleFunc("GET /app/report/new", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, filepath.Join(c.WebDir, "report-new.html"))

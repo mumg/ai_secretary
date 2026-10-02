@@ -26,6 +26,7 @@ python3 windows/build.py --check-version
 python3 scripts/check_changelog.py
 python3 scripts/update_llm_manifest.py --check
 python3 localization/generate.py --check
+python3 scripts/sync_user_guide.py --check
 
 step 'Python test environment'
 PYTHON="${PRECOMMIT_PYTHON:-$ROOT/.venv/precommit/bin/python}"
