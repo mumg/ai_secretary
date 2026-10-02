@@ -15,6 +15,19 @@ if [[ "$#" -eq 0 ]]; then
   exit 1
 fi
 
+# Release repository tags contain only its public README. Reject source archives
+# and unexpected files even if a workflow accidentally includes them in a glob.
+for asset in "$@"; do
+  if [[ ! -f "$asset" ]]; then
+    echo "Release asset is missing or is not a regular file: $asset" >&2
+    exit 1
+  fi
+  case "${asset##*/}" in
+    *.dmg|*.exe|*.apk|*.aab|SHA256SUMS) ;;
+    *) echo "Source or unsupported release asset refused: $asset" >&2; exit 1 ;;
+  esac
+done
+
 source_line="Source commit: $GITHUB_SHA"
 if release_body="$(gh release view "$tag" --repo "$repo" --json body --jq .body 2>/dev/null)"; then
   if ! grep -Fxq "$source_line" <<< "$release_body"; then

@@ -6,6 +6,57 @@ const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '../../backend/web');
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
+test('plugin tab uploads a package and manages access without exposing saved secrets', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
+    url: 'http://localhost/admin', runScripts: 'outside-only',
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const calls = [];
+  let plugins = [];
+  w.confirm = () => true;
+  w.fetch = async (url, options = {}) => {
+    calls.push([url, options.method || 'GET']);
+    if (url.endsWith('/plugins/packages')) {
+      assert.equal(options.headers['Content-Type'], 'application/octet-stream');
+      plugins = [{ id: 'sample_chat', label: 'Sample chat', package_version: '1.0.0', enabled: true,
+        permissions: ['conversations.write'] }];
+      return { ok: true, json: async () => ({ ...plugins[0], secret: 'one-time-secret' }) };
+    }
+    if (url.endsWith('/plugins')) return { ok: true, json: async () => ({ items: plugins }) };
+    if (url.endsWith('/plugins/sample_chat/disable')) plugins[0].enabled = false;
+    if (url.endsWith('/plugins/sample_chat/enable')) plugins[0].enabled = true;
+    if (url.endsWith('/plugins/sample_chat') && options.method === 'DELETE') plugins = [];
+    return { ok: true, status: options.method === 'DELETE' ? 204 : 200,
+      json: async () => url.endsWith('/sources') || url.endsWith('/tags') ? [] : {} };
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8'));
+  w.document.querySelector('[data-panel="plugins"]').click();
+  await settle();
+  assert.match(w.document.getElementById('pluginList').textContent, /Плагины ещё не загружены/);
+  const input = w.document.getElementById('pluginPackage');
+  Object.defineProperty(input, 'files', { configurable: true,
+    value: [new w.File(['sample package'], 'sample.secretary-plugin', { type: 'application/octet-stream' })] });
+  w.document.getElementById('pluginUploadForm').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal(w.document.getElementById('pluginSecret').value, 'one-time-secret');
+  assert.match(w.document.getElementById('pluginList').textContent, /Sample chat/);
+  w.document.querySelector('[data-plugin-action="disable"]').click();
+  await settle();
+  assert.match(w.document.getElementById('pluginList').textContent, /Доступ выключен/);
+  w.document.querySelector('[data-plugin-action="enable"]').click();
+  await settle();
+  assert.match(w.document.getElementById('pluginList').textContent, /Доступ разрешён/);
+  w.document.querySelector('[data-plugin-action="delete"]').click();
+  await settle();
+  assert.equal(plugins.length, 0);
+  assert.equal(w.document.getElementById('pluginSecret').value, '');
+  assert.deepEqual(calls.filter(([, method]) => method === 'POST').map(([url]) => url), [
+    '/api/v1/admin/plugins/packages', '/api/v1/admin/plugins/sample_chat/disable',
+    '/api/v1/admin/plugins/sample_chat/enable',
+  ]);
+});
+
 test('wizard source Save persists and tests again while keeping the form open after failure', async t => {
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
     url: 'http://localhost/admin', runScripts: 'outside-only',

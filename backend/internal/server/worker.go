@@ -645,7 +645,7 @@ func (s *Server) processContext(ctx context.Context) bool {
 }
 func (s *Server) syncSources(ctx context.Context) bool {
 	_, e := s.job(ctx, func(q *request) bool {
-		sources := q.rows("SELECT * FROM communication_sources WHERE enabled AND source_type<>'external_tasks' ORDER BY label")
+		sources := q.rows("SELECT * FROM communication_sources WHERE enabled AND source_type NOT IN ('external_tasks','plugin') ORDER BY label")
 		for _, source := range sources {
 			interval := num(obj(source, "settings"), "poll_interval_seconds")
 			if interval == 0 {

@@ -278,6 +278,10 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(contracts.OpenAPI)
 	})
+	s.mux.HandleFunc("GET /plugin-openapi.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(contracts.PluginOpenAPI)
+	})
 	s.routes()
 	for _, prefix := range []string{"/app/assets/", "/admin/assets/"} {
 		s.mux.Handle("GET "+prefix, http.StripPrefix(prefix, http.FileServer(http.Dir(filepath.Join(c.WebDir, "assets")))))

@@ -2,6 +2,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
 const $ = (id) => document.getElementById(id);
 let settingsState = null;
 let sourcesState = [];
+let pluginsState = [];
 let tagsState = [];
 let editingSourceId = null;
 let signatureImages = [];
@@ -559,6 +560,92 @@ async function loadSources() {
   } catch (error) { toast(error.message, true); }
 }
 
+function showPluginError(message = "") {
+  const node = $("pluginError");
+  node.textContent = message;
+  node.hidden = !message;
+}
+
+function showPluginSecret(secret) {
+  $("pluginSecret").value = secret;
+  $("pluginSecretResult").hidden = false;
+}
+
+function renderPlugins() {
+  const list = $("pluginList");
+  if (!pluginsState.length) {
+    list.innerHTML = `<div class="empty">${tr("Плагины ещё не загружены")}</div>`;
+    return;
+  }
+  list.innerHTML = pluginsState.map(plugin => `
+    <article class="source-card" data-plugin-id="${escapeAttr(plugin.id)}">
+      <div class="source-card-header"><div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}</p></div>
+        <span class="badge ${plugin.enabled ? "" : "off"}">${plugin.enabled ? tr("Доступ разрешён") : tr("Доступ выключен")}</span></div>
+      <p class="plugin-permissions">${tr("Полномочия:")} ${escapeText((plugin.permissions || []).join(", "))}</p>
+      <div class="card-actions">
+        <button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button>
+        <button type="button" data-plugin-action="rotate-key" data-id="${escapeAttr(plugin.id)}">${tr("Сменить ключ")}</button>
+        <button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>
+      </div>
+    </article>`).join("");
+}
+
+async function loadPlugins() {
+  try {
+    const result = await request("/plugins", { cache: "no-store" });
+    pluginsState = result.items || [];
+    renderPlugins();
+    showPluginError();
+  } catch (error) { showPluginError(error.message); }
+}
+
+async function uploadPlugin(event) {
+  event.preventDefault();
+  const file = $("pluginPackage").files?.[0];
+  if (!file || !file.name.toLowerCase().endsWith(".secretary-plugin")) {
+    showPluginError(tr("Выберите пакет .secretary-plugin"));
+    return;
+  }
+  const button = $("pluginUploadButton");
+  button.disabled = true;
+  showPluginError();
+  $("pluginSecretResult").hidden = true;
+  $("pluginSecret").value = "";
+  try {
+    const response = await fetch("/api/v1/admin/plugins/packages", {
+      method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Plugin-Filename": file.name }, body: file,
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.detail || tr("Не удалось загрузить плагин"));
+    $("pluginUploadForm").reset();
+    showPluginSecret(result.secret);
+    await loadPlugins();
+  } catch (error) { showPluginError(error.message); }
+  finally { button.disabled = false; }
+}
+
+async function pluginAction(event) {
+  const button = event.target.closest("[data-plugin-action]");
+  if (!button) return;
+  const id = button.dataset.id;
+  const action = button.dataset.pluginAction;
+  if (action === "delete" && !confirm(tr("Удалить плагин «{0}»? Его ключ будет отозван.", id))) return;
+  button.disabled = true;
+  showPluginError();
+  try {
+    const result = await request(`/plugins/${encodeURIComponent(id)}${action === "delete" ? "" : "/" + action}`, {
+      method: action === "delete" ? "DELETE" : "POST",
+    });
+    if (action === "rotate-key") showPluginSecret(result.secret);
+    if (action === "delete") {
+      $("pluginSecretResult").hidden = true;
+      $("pluginSecret").value = "";
+    }
+    await loadPlugins();
+  } catch (error) { showPluginError(error.message); }
+  finally { button.disabled = false; }
+}
+
 function renderTags() {
   const list = $("tagList");
   if (!tagsState.length) {
@@ -967,7 +1054,14 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
   document.querySelectorAll(".tab[data-panel], .panel").forEach((node) => node.classList.remove("active"));
   tab.classList.add("active"); $(tab.dataset.panel).classList.add("active");
   if (tab.dataset.panel === "mobile" || tab.dataset.panel === "proxy") loadGateway();
+  if (tab.dataset.panel === "plugins") loadPlugins();
 }));
+$("pluginUploadForm").addEventListener("submit", uploadPlugin);
+$("pluginList").addEventListener("click", pluginAction);
+$("pluginCopySecret").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("pluginSecret").value); toast(tr("Ключ скопирован")); }
+  catch { showPluginError(tr("Не удалось скопировать ключ")); }
+});
 document.querySelectorAll(".save-settings").forEach((button) => button.addEventListener("click", saveSettings));
 $("addSource").addEventListener("click", () => openSourceDialog());
 $("closeDialog").addEventListener("click", () => $("sourceDialog").close());
