@@ -36,15 +36,21 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					Names     []string `json:"names"`
 					Addresses []string `json:"addresses"`
 				} `json:"user_identity"`
-				Candidate     M      `json:"candidate"`
-				ExpectedTasks *int   `json:"expected_tasks"`
-				Subject       string `json:"subject"`
-				SearchQuery   string `json:"search_query"`
-				DaysAgo       int    `json:"days_ago"`
-				SeriesUID     string `json:"series_uid"`
-				LocationURL   string `json:"location_url"`
-				BodyURL       string `json:"body_url"`
-				TranscriptURL string `json:"transcript_url"`
+				Candidate              M      `json:"candidate"`
+				ExpectedTasks          *int   `json:"expected_tasks"`
+				Assignment             string `json:"assignment"`
+				Assignee               M      `json:"assignee"`
+				Mention                string `json:"mention"`
+				AmbiguousParticipant   M      `json:"ambiguous_participant"`
+				CompletionReport       string `json:"completion_report"`
+				CompletionConfirmation string `json:"completion_confirmation"`
+				Subject                string `json:"subject"`
+				SearchQuery            string `json:"search_query"`
+				DaysAgo                int    `json:"days_ago"`
+				SeriesUID              string `json:"series_uid"`
+				LocationURL            string `json:"location_url"`
+				BodyURL                string `json:"body_url"`
+				TranscriptURL          string `json:"transcript_url"`
 			}
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -52,6 +58,60 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
+			}
+			if tc.Kind == "delegation_short_name_transfer" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Assignment == "" ||
+					tc.Event.Body == "" || tc.Mention == "" || tc.CompletionReport == "" || tc.CompletionConfirmation == "" || str(tc.Assignee, "email") == "" ||
+					str(tc.Candidate, "assignee_email") == "" || len(tc.Event.Participants) == 0 {
+					t.Fatal("incomplete delegation transfer regression case")
+				}
+				s := testServer(t)
+				call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false, "settings": M{"username": "me@example.test", "initial_assignment_days": 30}}, 201)
+				base := time.Now().UTC().Add(-2 * time.Hour)
+				assignment := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-assignment", "event_type": "email", "direction": "OUTGOING", "thread_external_id": tc.ID, "author": "me@example.test", "body": tc.Assignment, "occurred_at": base.Format(time.RFC3339)}, 202).(map[string]any)
+				policyJob(t, s, func(q *request) {
+					q.applyDelegationAnalysis(assignment, M{"items": []any{map[string]any(M{"delegation_id": "", "is_new": true, "title": "Донести приоритетность проверки отчётов", "assignee_name": tc.Assignee["name"], "assignee_email": tc.Assignee["email"], "evidence": tc.Assignment, "confidence": .99, "status": "ASSIGNED"})}}, nil, tc.Assignment)
+				})
+				items := call(t, s, "GET", "/api/v1/delegations", nil, 200).(map[string]any)["items"].([]any)
+				if len(items) != 1 {
+					t.Fatal("initial delegation missing", items)
+				}
+				id := str(items[0].(map[string]any), "id")
+				mention := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-mention", "event_type": "email", "direction": "INCOMING", "thread_external_id": tc.ID, "author": tc.Assignee["email"], "participants": tc.Event.Participants, "body": tc.Mention, "occurred_at": base.Add(30 * time.Minute).Format(time.RFC3339)}, 202).(map[string]any)
+				policyJob(t, s, func(q *request) {
+					q.applyDelegationAnalysis(mention, M{"items": []any{map[string]any(M{"delegation_id": id, "is_new": false, "reassigned": false, "assignee_name": tc.Candidate["assignee_name"], "assignee_email": tc.Candidate["assignee_email"], "evidence": tc.Mention, "confidence": .99, "status": "ASSIGNED"})}}, q.rows("SELECT * FROM delegations"), tc.Mention)
+				})
+				if current := call(t, s, "GET", "/api/v1/delegations/"+id, nil, 200).(map[string]any); current["assignee_email"] != tc.Assignee["email"] {
+					t.Fatal("mere mention changed the assignee", current)
+				}
+				reply := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-reply", "event_type": "email", "direction": "INCOMING", "thread_external_id": tc.ID, "author": tc.Assignee["email"], "participants": tc.Event.Participants, "body": tc.Event.Body, "occurred_at": base.Add(time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+				policyJob(t, s, func(q *request) {
+					q.applyDelegationAnalysis(reply, M{"items": []any{map[string]any(M{"delegation_id": id, "is_new": false, "reassigned": true, "assignee_name": tc.Candidate["assignee_name"], "assignee_email": tc.Candidate["assignee_email"], "evidence": tc.Event.Body, "confidence": .99, "status": "IN_PROGRESS"})}}, q.rows("SELECT * FROM delegations"), tc.Event.Body)
+				})
+				detail := call(t, s, "GET", "/api/v1/delegations/"+id, nil, 200).(map[string]any)
+				if detail["assignee_email"] != tc.Candidate["assignee_email"] || detail["status"] != "IN_PROGRESS" || len(detail["history"].([]any)) != 2 {
+					t.Fatal("explicit short-name transfer was not applied", detail)
+				}
+				ambiguous := copyMap(reply)
+				ambiguous["participants"] = append(append([]M{}, tc.Event.Participants...), tc.AmbiguousParticipant)
+				if delegationUniqueParticipantInEvidence(ambiguous, tc.Event.Body, str(tc.Candidate, "assignee_name"), str(tc.Candidate, "assignee_email")) {
+					t.Fatal("ambiguous first name was treated as a transfer")
+				}
+				report := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-report", "event_type": "email", "direction": "INCOMING", "thread_external_id": tc.ID, "author": tc.Candidate["assignee_email"], "body": tc.CompletionReport, "occurred_at": base.Add(90 * time.Minute).Format(time.RFC3339)}, 202).(map[string]any)
+				policyJob(t, s, func(q *request) {
+					q.applyDelegationAnalysis(report, M{"items": []any{map[string]any(M{"delegation_id": id, "is_new": false, "reassigned": false, "evidence": tc.CompletionReport, "confidence": .99, "status": "IN_REVIEW"})}}, q.rows("SELECT * FROM delegations"), tc.CompletionReport)
+				})
+				if current := call(t, s, "GET", "/api/v1/delegations/"+id, nil, 200).(map[string]any); current["status"] != "IN_REVIEW" {
+					t.Fatal("employee completion bypassed user review", current)
+				}
+				confirmation := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-confirmation", "event_type": "email", "direction": "OUTGOING", "thread_external_id": tc.ID, "author": "me@example.test", "body": tc.CompletionConfirmation, "occurred_at": base.Add(2 * time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+				policyJob(t, s, func(q *request) {
+					q.applyDelegationAnalysis(confirmation, M{"items": []any{map[string]any(M{"delegation_id": id, "is_new": false, "reassigned": false, "evidence": tc.CompletionConfirmation, "confidence": .99, "status": "COMPLETED"})}}, q.rows("SELECT * FROM delegations"), tc.CompletionConfirmation)
+				})
+				if current := call(t, s, "GET", "/api/v1/delegations/"+id, nil, 200).(map[string]any); current["status"] != "COMPLETED" {
+					t.Fatal("user confirmation did not complete the delegation", current)
+				}
+				return
 			}
 			if tc.Kind == "recurring_calendar_duplicate" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Subject == "" || tc.SeriesUID == "" {
