@@ -580,8 +580,9 @@ function renderPlugins() {
   list.innerHTML = pluginsState.map(plugin => `
     <article class="source-card" data-plugin-id="${escapeAttr(plugin.id)}">
       <div class="source-card-header"><div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}</p></div>
-        <span class="badge ${plugin.enabled ? "" : "off"}">${plugin.enabled ? tr("Доступ разрешён") : tr("Доступ выключен")}</span></div>
+        <span class="badge ${plugin.enabled && plugin.runtime_state === "RUNNING" ? "" : "off"}">${!plugin.enabled ? tr("Выключен") : plugin.runtime_state === "RUNNING" ? tr("Работает") : plugin.runtime_state === "ERROR" ? tr("Ошибка запуска") : tr("Ожидает запуска")}</span></div>
       <p class="plugin-permissions">${tr("Полномочия:")} ${escapeText((plugin.permissions || []).join(", "))}</p>
+      ${plugin.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       <div class="card-actions">
         <button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button>
         <button type="button" data-plugin-action="rotate-key" data-id="${escapeAttr(plugin.id)}">${tr("Сменить ключ")}</button>
@@ -1236,3 +1237,4 @@ connectionTabs.forEach((tab, index) => {
   });
 });
 setInterval(() => { if (!document.hidden && ($("proxy").classList.contains("active") || ($("mobile").classList.contains("active") && !$("gatewayConnection").hidden))) loadGateway(); }, 10000);
+setInterval(() => { if (!document.hidden && $("plugins").classList.contains("active")) loadPlugins(); }, 5000);

@@ -131,6 +131,9 @@ def build(cross=False):
     extract(vendors["postgres"], payload / "postgres", "pgsql/",
             ("bin", "lib", "share", "server_license.txt", "commandlinetools_3rd_party_licenses.txt"))
     extract(vendors["caddy"], payload / "caddy")
+    extract(vendors["node"], payload / "bin", "node-v24.14.0-win-x64/", ("node.exe", "LICENSE"))
+    if not (payload / "bin/node.exe").is_file():
+        raise RuntimeError("Node.js runtime is missing from the Windows installer")
     (payload / "vendor").mkdir()
     for name in ("winsw", "vcredist"):
         shutil.copyfile(vendors[name], payload / "vendor" / entries[name]["filename"])

@@ -94,6 +94,8 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("maintenance", 30*time.Second, s.maintenance)
 	loop("notifications", 10*time.Second, s.dispatchNotifications)
 	loop("meeting-mail", 5*time.Second, s.dispatchMeetingMail)
+	wg.Add(1)
+	go func() { defer wg.Done(); s.supervisePlugins(ctx) }()
 	wg.Wait()
 }
 func (s *Server) processEvent(ctx context.Context) bool {

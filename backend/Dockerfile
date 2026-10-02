@@ -18,7 +18,7 @@ COPY browser-extension /extension
 RUN python /extension/build.py --output /tmp/extension.zip --backend-web /web
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates \
+RUN apk add --no-cache ca-certificates nodejs \
     && addgroup -S -g 10001 improver \
     && adduser -S -D -u 10001 -G improver improver \
     && mkdir -p /data/attachments /app \

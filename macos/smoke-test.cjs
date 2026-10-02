@@ -10,6 +10,7 @@ async function main() {
   const payload = path.resolve(process.argv[2] || 'dist/macos/payload');
   const data = await fs.mkdtemp(path.join(os.homedir(), 'Library/Application Support/AI Secretary smoke тест & '));
   const services = new Services({ payload, data, label: `net.muratov.secretary.smoke.${process.pid}`, progress: console.log });
+  assert.equal((await run(path.join(payload, 'bin/node'), ['--version'])).trim(), 'v24.14.0');
   const c = { publicHost: '' }, used = [];
   for (const key of ['apiPort', 'parserPort', 'databasePort', 'httpsPort', 'httpPort']) {
     c[key] = await availablePort(0, used); used.push(c[key]);
