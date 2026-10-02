@@ -23,10 +23,15 @@
   </header>
   <main class="help-layout">
     <aside class="help-sidebar" aria-label="Разделы руководства">
+      <div class="help-views" role="group" aria-label="Содержание справки">
+        <button id="help-guide-tab" type="button" aria-pressed="true">Руководство</button>
+        <button id="help-changelog-tab" type="button" aria-pressed="false">История изменений</button>
+      </div>
       <label id="help-search-label" for="help-search">Поиск по руководству</label>
       <input id="help-search" type="search" autocomplete="off" placeholder="Название или описание функции">
       <p id="help-count" aria-live="polite"></p>
       <nav id="help-toc" aria-label="Содержание"></nav>
+      <p id="help-empty" hidden></p>
     </aside>
     <article id="help-content" class="help-content" aria-live="polite">
       <p id="help-loading">Загрузка руководства…</p>

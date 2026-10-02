@@ -17,7 +17,7 @@ func TestBuiltInHelpIsServedFromAppAndAdmin(t *testing.T) {
 			t.Fatalf("%s: help page unavailable (%d)", path, w.Code)
 		}
 	}
-	for _, path := range []string{"/app/assets/user-guide.ru.md", "/app/assets/user-guide.en.md", "/app/assets/user-guide.zh.md"} {
+	for _, path := range []string{"/app/assets/user-guide.ru.md", "/app/assets/user-guide.en.md", "/app/assets/user-guide.zh.md", "/app/assets/changelog.md"} {
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 || len(w.Body.Bytes()) < 1000 {
