@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -34,7 +35,10 @@ type Server struct {
 	live    liveState
 	gateway gatewayState
 	push    notificationTransport
-	reports struct {
+	// Alternate long meeting transcripts with other events so a slow model
+	// cannot keep mail waiting behind an entire transcript import.
+	eventPreferTranscript atomic.Bool
+	reports               struct {
 		sync.Mutex
 		drafts map[string]diagnosticDraft
 	}

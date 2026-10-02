@@ -316,6 +316,30 @@ func TestLLMFailureIsRetriedWithoutLosingEvent(t *testing.T) {
 	}
 }
 
+func TestEventQueueAlternatesMailAndMeetingTranscripts(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	base := time.Now().UTC().Add(-time.Hour)
+	ids := make([]string, 0, 4)
+	for i, kind := range []string{"meeting_transcript", "meeting_transcript", "email", "email"} {
+		event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": fmt.Sprintf("fair-%d", i), "event_type": kind, "direction": "INCOMING", "body": "Тестовое сообщение", "occurred_at": base.Add(time.Duration(i) * time.Minute).Format(time.RFC3339)}, 202).(map[string]any)
+		id := str(event, "id")
+		ids = append(ids, id)
+		if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET raw_headers=$2 WHERE id=$1", id, `{"Auto-Submitted":"auto-replied"}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, expected := range []int{2, 0, 3, 1} {
+		if !s.processEvent(context.Background()) {
+			t.Fatal("queued event was not processed")
+		}
+		var state string
+		if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_state FROM communication_events WHERE id=$1", ids[expected]).Scan(&state); err != nil || state != "IGNORED" {
+			t.Fatalf("event %d was not selected in turn: state=%q err=%v", expected, state, err)
+		}
+	}
+}
+
 func TestAbandonedEventClaimRecovered(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)

@@ -104,7 +104,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 	worked, e := s.job(ctx, func(q *request) bool {
 		// Give each queued message a turn before retrying the same failed mail.
 		// Old failures must not consume every model slot during a large import.
-		rows := q.rows("SELECT * FROM communication_events WHERE (analysis_state='PENDING' AND (next_analysis_at IS NULL OR next_analysis_at<=now())) OR (analysis_state='PROCESSING' AND updated_at<now()-interval '15 minutes') ORDER BY CASE event_type WHEN 'meeting_invitation' THEN 0 WHEN 'meeting_transcript' THEN 1 ELSE 2 END,(analysis_model IS NOT NULL),analysis_attempts,occurred_at FOR NO KEY UPDATE SKIP LOCKED LIMIT 1")
+		rows := q.rows("SELECT * FROM communication_events WHERE (analysis_state='PENDING' AND (next_analysis_at IS NULL OR next_analysis_at<=now())) OR (analysis_state='PROCESSING' AND updated_at<now()-interval '15 minutes') ORDER BY CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,(analysis_model IS NOT NULL),analysis_attempts,occurred_at FOR NO KEY UPDATE SKIP LOCKED LIMIT 1", s.eventPreferTranscript.Load())
 		if len(rows) == 0 {
 			rows = q.rows(`SELECT * FROM communication_events e WHERE analysis_state='COMPLETED' AND event_type<>'meeting_invitation' AND NOT is_mailing AND (next_analysis_at IS NULL OR next_analysis_at<=now()) AND (semantic_version<2 OR NULLIF(btrim(semantic_summary),'') IS NULL OR (event_type='meeting_transcript' AND analysis_result::jsonb->>'meeting_summary_version' IS DISTINCT FROM '2') OR ((event_type='meeting_transcript' OR (event_type='email' AND analysis_result::jsonb->'meeting_result'->>'detected'='true')) AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND direction='OUTGOING' AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND (mailing_version<1 OR NOT (analysis_result::jsonb ? 'task_extraction_version') OR NOT (analysis_result::jsonb ? 'delegation_extraction_version')))) ORDER BY occurred_at ASC FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
 		}
@@ -112,6 +112,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 			return false
 		}
 		event := rows[0]
+		s.eventPreferTranscript.Store(event["event_type"] != "meeting_transcript")
 		eventID = event["id"]
 		attempts = int(num(event, "analysis_attempts")) + 1
 		q.update("communication_events", eventID, M{"analysis_state": "PROCESSING", "analysis_attempts": attempts, "analysis_error": nil, "next_analysis_at": nil})
