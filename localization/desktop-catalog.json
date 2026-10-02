@@ -898,5 +898,9 @@
   "Я проверил обезличенную версию и согласен отправить обращение": {
     "en": "I reviewed the anonymized version and agree to send the report",
     "zh": "我已检查匿名版本并同意发送反馈"
+  },
+  "Справка": {
+    "en": "Help",
+    "zh": "帮助"
   }
 }

@@ -1,0 +1,96 @@
+# AI Secretary User Guide
+
+AI Secretary collects work messages and meeting events, identifies your tasks and assignments to other people, prepares meeting context, and keeps decisions traceable to their sources. Data is stored on your personal server. Available features depend on the connected sources, installation mode, and server version.
+
+## Getting started
+
+1. Open **Settings → Sources** and connect work mail or another source. Exchange uses EWS, ordinary mail uses IMAP, MTS Link supplies meetings and transcripts, and the external task API is a separate source.
+2. Under **User and calendar**, enter the names by which you are addressed, your managers and direct reports, and your time zone. These details help distinguish your tasks from assignments to others.
+3. Under **Analysis configuration**, select Ollama, an OpenAI-compatible API, or local Ollama. Save and verify the connection. Automatic analysis cannot finish without a working model.
+4. Watch the initial import on **Status**. Source history supplies context; the time range in which imported events may create tasks and assignments is set separately for each source.
+
+If installation includes `secretary-config.json` with setup steps, a wizard opens automatically. Save and verify each requested source, user setting, and model. Background workers start after the wizard is finished. The wizard stays hidden once all required sources are configured.
+
+## Main screen and search
+
+The left pane has **Tasks**, **Assignments**, **Meetings**, **Results**, **Threads**, and **Status**. Select a record to read its details on the right. Search works within the current section and accepts partial names and words from the middle of a phrase. The list and detail pane scroll independently. **Load more** fetches another page.
+
+New tasks and assignments remain highlighted until acknowledged. Opening one acknowledges it; a double tap or double click can acknowledge a new item without opening its details. This state synchronizes across connected devices. On Android, a configured local copy remains readable when the server is offline.
+
+## Tasks
+
+**Today's plan** contains active tasks ordered by relevance; you can switch sorting to priority and due date. **Archive** contains completed and cancelled tasks. In a task, review its description, priority, due date, source message, assignment evidence, and ranking reasons before confirming an AI suggestion.
+
+Actions include **Confirm**, **Complete**, **Cancel**, **Remind**, and **Edit task**. The editor fills the reading pane and changes title, description, priority, and due date. Scheduled reminders can be removed before delivery. **New task** creates a task manually; closing the form keeps the entered draft. Mobile apps can turn a dictated note into a task: speech is recognized on the device and the model formats the task.
+
+## Assignments
+
+An assignment has an assignee, expected outcome, evidence, and a history of changes. Filter by assignee, status, or due date. You can mark it in progress, send it for review, accept completion, or cancel it. Terminal assignments move to **Archive**. When an assignee delegates work in a later message, the system may update the assignee; inspect the source and change history if the assignment looks wrong.
+
+## Meetings and preparation
+
+**Meetings** shows calendar time, organizer, attendees, location, and joining link. For an upcoming event, **Create context** collects related messages, tasks, and earlier meeting results. Calendar changes can make that context stale, in which case you can refresh it. The original invitation is available from the meeting detail.
+
+MTS Link transcripts and emailed follow-ups are matched to calendar events using meeting links and IDs, time, title, and other evidence. The calendar event's title and time take precedence over transcript metadata. If automatic matching fails, open the result and choose **Link to calendar meeting**. Search accepts part of a title; confirm the selected meeting by date and participants.
+
+## Meeting results and outgoing mail
+
+**Results** shows summaries, decisions, agreements, participants, and the complete original. The model analyzes the full transcript when preparing a transcript summary. Edit a result in the reading pane; the last edit date is recorded. **Save and send** saves your changes and queues a message. A participant who was not the organizer may also send the result manually.
+
+Under **User and calendar → Meeting results**, set **Summary automation for meetings I organize** to **No**, **Send automatically**, or **Save to Drafts**. It applies to eligible new results of meetings you organize. A manual **Send summary** action sends mail regardless of the automation setting. The shared mail signature may include an image. Sent messages appear in Sent and do not enter analysis again as new assignments. Delivery status distinguishes queued mail, drafts, sent mail, and failures.
+
+## Threads and archive chat
+
+**Threads** groups related messages. Each thread shows its current overview, individual topics, decisions, open questions, next steps, and a history of changes. Messages appear newest first and can be opened in full. The overview is updated for new messages and when a changed analysis algorithm explicitly triggers reanalysis.
+
+**Chat with Qwen** answers questions using the saved archive and may cite messages or meeting results. Select a citation to inspect its source. Enter sends a question; Shift+Enter inserts a line break. Verify consequential answers against their cited sources: a model answer is not proof that another person acted.
+
+## Status and notifications
+
+**Status** reports the state of sources, model, workers, and processing queues: pending, processing, completed, and excluded events. The connection indicator shows server reachability. A busy model is not necessarily broken. For a failed source, check its credentials, VPN or proxy, and run its connection check in Settings.
+
+Under **Settings → Notifications**, choose immediate delivery, 15-minute digests, or important events only. Quiet hours delay notifications; daily digests and overdue reminders have separate controls. History imported when a source is first connected does not produce a flood of notifications. Mobile notifications also require Android or iOS permission.
+
+## Sources and tags
+
+Under **Settings → Sources**, add, verify, pause, edit, or remove a source. Mail sources need a server address, credentials, and secure-connection settings. MTS Link supports SSO; manually entered access tokens have a limited lifetime. **Task and assignment creation depth**, measured in days, prevents older imported events from generating new assignments while keeping them available as context.
+
+You can configure meeting-link extraction rules and test a URL in the source form. **Tags** group sources. Removing a source removes its active component status; previously imported archive records may remain according to installation settings.
+
+## Attachments and SSO sign-in
+
+The local document parser extracts text from PDF, DOCX, and XLSX attachments. Their contents can contribute to search, context, and message analysis while the original file remains associated with its message. A protected, image-only, or unsupported attachment may yield no text, so inspect the source message when the model appears to have missed information from it.
+
+For MTS Link, the Windows and macOS desktop apps open SSO sign-in in a browser. In a regular browser, install the AI Secretary extension, open Settings, enable the extension for that tab, and choose **Sign in with SSO**. Repeat sign-in in the source settings when authorization expires. Do not share tokens from the form.
+
+## Identity, calendar, and signature
+
+Enter every form of your name plus your managers and direct reports with their email addresses. The system uses this for task ownership, assignment detection, and report anonymization. The time zone controls display and workday planning. Workday hours, daily plan time, and additional working or nonworking dates affect scheduling; they do not rewrite source timestamps.
+
+Edit the shared outgoing signature under Mail. You can paste text from Outlook and paste an image into the editor. If Outlook provides only an image reference, copy the image itself separately. The signature is used in outgoing mail created by the application.
+
+## Models and personal corrections
+
+**Analysis configuration** supports remote Ollama, OpenAI-compatible APIs, and local Ollama. OpenAI-compatible services require a URL, model name, and key. Local setup checks computer resources, then installs Ollama and downloads a model while showing progress. Context length, timeout, confidence thresholds, and attachment processing also affect analysis.
+
+**Personal corrections** append narrow instructions to particular model requests without replacing the base prompt. Test a precise correction on later events. Temporary support corrections may carry an `issue_id` and retire when a release containing that fix is installed. Stop phrases and excluded email addresses prevent selected messages from entering automatic analysis.
+
+## Phones, offline copy, and remote access
+
+Under **Remote connection**, use direct HTTPS access or the gateway. The server displays a QR code containing the connection key; Android and iOS pair by scanning it with the **camera**. Address entry and scanning a saved image are unavailable. Treat the QR code like a password. Phone settings also offer connection changes, notification state, and manager/direct-report lists.
+
+Android keeps a local read-only copy of tasks, assignments, meetings, results, and threads. Choose 7, 30, 90, or 180 days on the phone. Synchronization progress appears beside the connection indicator after connectivity returns. Actions requiring the server must wait for connectivity. If a mobile version is too old for a new API, the app requests an update while retaining functions supported by the older contract.
+
+Under **Proxy**, configure gateway access for restricted networks. Automatic route selection, no authentication, Basic, and corporate NTLM are supported. Proxy settings affect gateway and support-report connectivity as the machine moves between networks.
+
+## Support reports and analysis feedback
+
+On the web, open a task, assignment, source message, or meeting result and choose **Report an analysis error**. The server prepares a draft in the background. Return to **Reports** to compare the original, the system output, and the anonymized copy. Edit any remaining names, addresses, organizations, system names, or signatures. Describe the actual incorrect behavior and expected behavior, then confirm submission. A submitted report has an ID and a trackable status.
+
+**Technical support** creates a report for an application problem without LLM analysis. You supply the problem and expected behavior; these fields are sent without anonymization, as the UI explicitly warns. Drafts can be cancelled and reports deleted. Replies and proposed corrections appear on the Reports page. Reports are managed in the web app.
+
+## Security, updates, and troubleshooting
+
+Server and phone access depends on the installation's security settings and the issued connection key. Never share QR codes or model secrets. Review anonymized report fields before submission. Disconnecting a phone removes its key and local data.
+
+The app checks for new versions but does not install mobile executables itself: update Android through its store and iOS through TestFlight or the App Store. Use your organization's installer or update procedure for desktop and server releases. When something fails, check **Status**, then the source and model connections. For a wrong AI result, use **Report an analysis error** with its source rather than sharing screenshots containing personal data.

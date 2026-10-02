@@ -102,6 +102,9 @@ class SettingsActivity : LocalizedActivity() {
                             Text(container.settings.serverUrl)
                             Button(onClick = { showSetup = true }) { Text(tr("Мастер подключения")) }
                             RelationshipSettings(container.repository)
+                            Button(onClick = { startActivity(Intent(this@SettingsActivity, HelpActivity::class.java)) }) {
+                                Text(tr("Руководство"))
+                            }
                             Button(onClick = {
                                 val channel = if (BuildConfig.PLAY_DISTRIBUTION) "google" else "rustore"
                                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://privacy.ai-secretary.co/$channel/")))
