@@ -1,0 +1,22 @@
+{
+  "kind": "delegation_short_name_transfer",
+  "id": "delegation-short-name-transfer",
+  "reported_behavior": "Текущий исполнитель сообщил, что работу выполнит коллега, названный по имени и указанный в копии, но поручение осталось у прежнего исполнителя.",
+  "expected_behavior": "Однозначное имя участника и явная передача работы меняют исполнителя существующего поручения; простое упоминание и неоднозначное имя не меняют его.",
+  "assignment": "Илья, донеси приоритетность проверки отчётов до рабочей группы.",
+  "assignee": {"name": "Илья Примеров", "email": "ilya@example.test"},
+  "event": {
+    "direction": "INCOMING",
+    "body": "Егор оперативно сделает, у него эта задача сейчас в фокусе.",
+    "participants": [
+      {"name": "Илья Примеров", "address": "ilya@example.test", "role": "from"},
+      {"name": "Егор Мирный", "address": "egor@example.test", "role": "cc"},
+      {"name": "Роман Тестов", "address": "me@example.test", "role": "to"}
+    ]
+  },
+  "candidate": {"assignee_name": "Егор Мирный", "assignee_email": "egor@example.test"},
+  "mention": "Обсудил отчёты с Егором.",
+  "ambiguous_participant": {"name": "Егор Другой", "address": "another-egor@example.test", "role": "cc"},
+  "completion_report": "Проверку отчётов закончил, результаты приложил.",
+  "completion_confirmation": "Результат проверил и принимаю. Поручение выполнено."
+}

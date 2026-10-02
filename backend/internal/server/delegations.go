@@ -169,6 +169,32 @@ func delegationNameInEvidence(evidence, name string) bool {
 	return true
 }
 
+// The model decides whether a reply transfers work. This check only resolves
+// a first-name mention to one unambiguous participant of that message.
+func delegationUniqueParticipantInEvidence(event M, evidence, name, email string) bool {
+	people := roster(event)
+	for _, person := range people {
+		if !strings.EqualFold(str(person, "address"), email) || !nameMatches(name, str(person, "name")) {
+			continue
+		}
+		for _, token := range regexp.MustCompile(`[\pL\pN_-]+`).FindAllString(normalizeName(str(person, "name")), -1) {
+			if len([]rune(token)) < 4 || !hasName(evidence, token) {
+				continue
+			}
+			matches := map[string]bool{}
+			for _, other := range people {
+				if hasName(str(other, "name"), token) {
+					matches[strings.ToLower(str(other, "address"))] = true
+				}
+			}
+			if len(matches) == 1 && matches[strings.ToLower(email)] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Reassignment requires a message from the current assignee and an explicit,
 // independently identifiable new assignee. A CC or a quoted old message is
 // insufficient evidence of a transfer.
@@ -195,7 +221,8 @@ func (q *request) delegationTransfer(event, candidate, current M, body, evidence
 		}
 	}
 	// The person must occur in the actual transfer statement, not only in To/Cc.
-	if !strings.Contains(strings.ToLower(evidence), email) && !delegationNameInEvidence(evidence, name) {
+	if !strings.Contains(strings.ToLower(evidence), email) && !delegationNameInEvidence(evidence, name) &&
+		!delegationUniqueParticipantInEvidence(event, evidence, name, email) {
 		return "", "", false
 	}
 	for _, person := range roster(event) {
@@ -323,20 +350,42 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 			// Replies can refer to existing work; only an explicit new assignment creates a record.
 			if target != nil {
 				if len(q.rows("SELECT id FROM delegation_history WHERE delegation_id=$1 AND source_event_id=$2", target["id"], event["id"])) == 0 {
-					at, last := timestamp(event["occurred_at"]), timestamp(target["last_content_event_at"])
-					if at != nil && (last == nil || at.After(*last)) {
+					current := q.one("SELECT * FROM delegations WHERE id=$1 FOR UPDATE", target["id"])
+					at, last := timestamp(event["occurred_at"]), timestamp(current["last_content_event_at"])
+					if at != nil {
 						changes := M{}
-						for _, key := range []string{"description", "expected_result"} {
-							if str(c, key) != "" {
-								changes[key] = c[key]
+						if last == nil || at.After(*last) {
+							for _, key := range []string{"description", "expected_result"} {
+								if str(c, key) != "" {
+									changes[key] = c[key]
+								}
+							}
+							changes["last_content_event_at"] = event["occurred_at"]
+							if c["due_at"] != nil {
+								changes["due_at"] = q.normalizeDue(c["due_at"])
 							}
 						}
-						changes["last_content_event_at"] = event["occurred_at"]
-						if c["due_at"] != nil {
-							changes["due_at"] = q.normalizeDue(c["due_at"])
+						status := str(current, "status")
+						if event["direction"] == "OUTGOING" && !meetingDelegationSource(event) && c["is_new"] == false &&
+							c["reassigned"] != true && str(c, "status") == "COMPLETED" && status != "COMPLETED" && status != "CANCELLED" {
+							_, addresses := q.identity()
+							author, err := mail.ParseAddress(str(event, "author"))
+							for _, address := range addresses {
+								if err == nil && strings.EqualFold(author.Address, address) {
+									statusAt, manualAt := timestamp(current["last_status_event_at"]), timestamp(current["manual_status_at"])
+									if (statusAt == nil || at.After(*statusAt)) && (manualAt == nil || at.After(*manualAt)) {
+										status = "COMPLETED"
+										changes["status"] = status
+										changes["last_status_event_at"] = event["occurred_at"]
+									}
+									break
+								}
+							}
 						}
-						q.update("delegations", target["id"], changes)
-						q.insert("delegation_history", M{"delegation_id": target["id"], "source_event_id": event["id"], "old_status": target["status"], "new_status": target["status"], "actor": "AI", "explanation": evidence})
+						if len(changes) > 0 {
+							q.update("delegations", target["id"], changes)
+							q.insert("delegation_history", M{"delegation_id": target["id"], "source_event_id": event["id"], "old_status": current["status"], "new_status": status, "actor": "AI", "explanation": evidence})
+						}
 					}
 				}
 				continue
@@ -421,8 +470,12 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 				if (last != nil && !at.After(*last)) || (statusAt != nil && !at.After(*statusAt)) || (manualAt != nil && !at.After(*manualAt)) {
 					continue
 				}
-				q.insert("delegation_history", M{"delegation_id": target["id"], "source_event_id": event["id"], "old_status": current["status"], "new_status": "ASSIGNED", "old_assignee_name": current["assignee_name"], "old_assignee_email": current["assignee_email"], "new_assignee_name": name, "new_assignee_email": email, "actor": "AI", "explanation": evidence})
-				q.update("delegations", target["id"], M{"assignee_name": name, "assignee_email": email, "status": "ASSIGNED", "last_content_event_at": event["occurred_at"], "last_status_event_at": event["occurred_at"]})
+				transferStatus := "ASSIGNED"
+				if str(c, "status") == "IN_PROGRESS" {
+					transferStatus = "IN_PROGRESS"
+				}
+				q.insert("delegation_history", M{"delegation_id": target["id"], "source_event_id": event["id"], "old_status": current["status"], "new_status": transferStatus, "old_assignee_name": current["assignee_name"], "old_assignee_email": current["assignee_email"], "new_assignee_name": name, "new_assignee_email": email, "actor": "AI", "explanation": evidence})
+				q.update("delegations", target["id"], M{"assignee_name": name, "assignee_email": email, "status": transferStatus, "last_content_event_at": event["occurred_at"], "last_status_event_at": event["occurred_at"]})
 				continue
 			}
 			if c["reassigned"] == true {
