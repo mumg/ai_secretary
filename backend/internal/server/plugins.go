@@ -51,10 +51,11 @@ func pluginPermissions(value any) []string {
 func pluginPublic(row M) M {
 	return M{"id": row["id"], "source_id": row["source_id"], "label": row["label"],
 		"permissions": row["permissions"], "enabled": row["enabled"], "created_at": row["created_at"],
-		"package_version": row["package_version"], "package_sha256": row["package_sha256"]}
+		"package_version": row["package_version"], "package_sha256": row["package_sha256"],
+		"runtime_state": row["runtime_state"], "runtime_error": row["runtime_error"]}
 }
 
-const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,s.label"
+const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.runtime_state,p.runtime_error,s.label"
 
 func (q *request) pluginSource(id, label string) string {
 	source := "plugin_" + id
@@ -170,13 +171,13 @@ func (s *Server) pluginRoutes() {
 		}
 		secret := pluginSecret()
 		source := q.pluginSource(manifest.ID, manifest.Label)
-		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,package_version,package_sha256,package_manifest,package_bytes)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, manifest.ID, source, must(s.Config.Encrypt(secret)),
+		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,package_version,package_sha256,package_manifest,package_bytes)
+			VALUES($1,$2,$3,$4,false,$5,$6,$7,$8)`, manifest.ID, source, must(s.Config.Encrypt(secret)),
 			must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw)
 		q.w.Header().Set("Cache-Control", "no-store")
 		q.status = http.StatusCreated
 		return M{"id": manifest.ID, "source_id": source, "package_version": manifest.Version,
-			"package_sha256": digest, "permissions": manifest.Permissions, "enabled": true, "secret": secret}
+			"package_sha256": digest, "permissions": manifest.Permissions, "enabled": false, "secret": secret}
 	})
 	s.route("POST /api/v1/admin/plugins/{plugin}/rotate-key", true, func(q *request) any {
 		id := q.r.PathValue("plugin")
@@ -194,7 +195,7 @@ func (s *Server) pluginRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
-		q.exec("UPDATE plugin_installations SET enabled=false,updated_at=now() WHERE id=$1", id)
+		q.exec("UPDATE plugin_installations SET enabled=false,runtime_state='STOPPED',runtime_error='',updated_at=now() WHERE id=$1", id)
 		row := q.one("SELECT "+pluginListColumns+" FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1", id)
 		return pluginPublic(row)
 	})

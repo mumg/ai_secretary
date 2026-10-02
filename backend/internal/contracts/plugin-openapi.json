@@ -61,6 +61,13 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "runtime_state": {
+                            "type": "string",
+                            "enum": ["STOPPED", "RUNNING", "ERROR"]
+                          },
+                          "runtime_error": {
+                            "type": "string"
                           }
                         }
                       }
@@ -257,6 +264,13 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "runtime_state": {
+                      "type": "string",
+                      "enum": ["STOPPED", "RUNNING", "ERROR"]
+                    },
+                    "runtime_error": {
+                      "type": "string"
                     }
                   }
                 }
@@ -477,6 +491,13 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "runtime_state": {
+                      "type": "string",
+                      "enum": ["STOPPED", "RUNNING", "ERROR"]
+                    },
+                    "runtime_error": {
+                      "type": "string"
                     }
                   }
                 }

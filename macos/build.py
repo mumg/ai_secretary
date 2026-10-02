@@ -212,6 +212,21 @@ def build(payload_only=False):
         target.chmod(0o755)
         slices.append(target)
     run('lipo', '-create', *slices, '-output', payload / 'bin/caddy')
+    slices = []
+    for arch, folder in [('arm64', 'node-v24.14.0-darwin-arm64'), ('amd64', 'node-v24.14.0-darwin-x64')]:
+        archive = download(vendor[f'node-{arch}'])
+        target = OUT / f'node-{arch}'
+        with tarfile.open(archive) as source:
+            with target.open('wb') as output:
+                shutil.copyfileobj(source.extractfile(f'{folder}/bin/node'), output)
+            license_file = payload / 'third_party/node/LICENSE'
+            license_file.parent.mkdir(parents=True, exist_ok=True)
+            if not license_file.exists():
+                license_file.write_bytes(source.extractfile(f'{folder}/LICENSE').read())
+        target.chmod(0o755)
+        slices.append(target)
+    run('lipo', '-create', *slices, '-output', payload / 'bin/node')
+    (payload / 'bin/node').chmod(0o755)
     shutil.copytree(ROOT / 'backend/web', payload / 'web', ignore=shutil.ignore_patterns('downloads', '.DS_Store'))
     run(sys.executable, ROOT / 'browser-extension/build.py', '--output', OUT / 'ai-secretary-extension.zip', '--backend-web', payload / 'web')
     shutil.copy2(HERE / 'ca.cnf', payload / 'ca.cnf')

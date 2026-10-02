@@ -6,6 +6,7 @@ Electron — MIT License и лицензии Chromium: файлы LICENSE и LIC
 PostgreSQL — PostgreSQL License: https://www.postgresql.org/about/licence/
 WinSW — MIT License: https://github.com/winsw/winsw/blob/v2.12.0/LICENSE.txt
 Caddy — Apache License 2.0: https://github.com/caddyserver/caddy/blob/v2.10.2/LICENSE
+Node.js — лицензии Node.js и включённых компонентов: файл bin/LICENSE, https://nodejs.org/en/about/license/
 Microsoft Visual C++ Redistributable — условия Microsoft: https://visualstudio.microsoft.com/license-terms/
 
 Python runtime и пакеты Python не включены. Исходники приложения:

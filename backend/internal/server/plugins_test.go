@@ -3,12 +3,17 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,10 +153,18 @@ func TestPluginPackageUploadAndDelete(t *testing.T) {
 	if created["package_version"] != "1.0.0" || len(str(created, "secret")) != 64 {
 		t.Fatal(created)
 	}
+	if created["enabled"] != false {
+		t.Fatal("new packages must require explicit activation", created)
+	}
 	plugins := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
 	if len(plugins) != 1 || plugins[0].(map[string]any)["secret"] != nil {
 		t.Fatal(plugins)
 	}
+	signedPluginCall(t, s, "sample_chat", str(created, "secret"), "package_nonce_00000", M{"messages": []M{{
+		"external_id": "sample-1", "thread_external_id": "sample-thread", "body": "A neutral project update",
+		"subject": "Project update", "occurred_at": "2026-10-01T10:00:00Z",
+	}}}, 403)
+	call(t, s, "POST", "/api/v1/admin/plugins/sample_chat/enable", M{}, 200)
 	signedPluginCall(t, s, "sample_chat", str(created, "secret"), "package_nonce_00001", M{"messages": []M{{
 		"external_id": "sample-1", "thread_external_id": "sample-thread", "body": "A neutral project update",
 		"subject": "Project update", "occurred_at": "2026-10-01T10:00:00Z",
@@ -185,5 +198,124 @@ func TestPluginPackageUploadAndDelete(t *testing.T) {
 		!nativePluginFile("assets/tool", []byte("\x7fELF")) ||
 		!nativePluginFile("assets/tool", []byte("MZ")) {
 		t.Fatal("native package content was accepted")
+	}
+}
+
+func TestPluginSupervisorStartsAndStopsPackagedNode(t *testing.T) {
+	node := os.Getenv("SECRETARY_PLUGIN_NODE")
+	var err error
+	if node == "" {
+		node, err = exec.LookPath("node")
+	}
+	if err != nil {
+		t.Skip("Node.js is not installed on the test host")
+	}
+	t.Setenv("SECRETARY_PLUGIN_NODE", node)
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	httpServer := httptest.NewServer(s)
+	defer httpServer.Close()
+	s.Config.Listen = strings.TrimPrefix(httpServer.URL, "http://")
+	module := []byte(`import { createHash, createHmac, randomBytes } from 'node:crypto';
+const id = process.env.SECRETARY_PLUGIN_ID;
+const path = '/api/v1/plugins/' + id + '/conversations:batch';
+const body = JSON.stringify({messages:[{external_id:'sample-1',thread_external_id:'sample-thread',
+  body:'A neutral project update',subject:'Project update',occurred_at:'2026-10-01T10:00:00Z'}]});
+const timestamp = String(Math.floor(Date.now()/1000));
+const nonce = randomBytes(16).toString('hex');
+const digest = createHash('sha256').update(body).digest('hex');
+const signature = createHmac('sha256',process.env.SECRETARY_PLUGIN_SECRET)
+  .update([timestamp,nonce,'POST',path,digest].join('\n')).digest('hex');
+const response = await fetch(process.env.SECRETARY_PLUGIN_BASE_URL+path,{method:'POST',body,
+  headers:{'X-Plugin-Timestamp':timestamp,'X-Plugin-Nonce':nonce,'X-Plugin-Signature':signature}});
+if (response.status !== 202) throw Error('plugin API rejected the message');
+setInterval(() => {}, 1000);
+`)
+	sum := sha256.Sum256(module)
+	manifest := M{"id": "runnable_chat", "label": "Runnable chat", "version": "1.0.0", "api_version": "0.1.0",
+		"permissions": []string{"conversations.write"}, "runtime": "nodejs", "entrypoint": "dist/index.mjs",
+		"sha256": M{"dist/index.mjs": hex.EncodeToString(sum[:])}}
+	var body bytes.Buffer
+	archive := zip.NewWriter(&body)
+	for name, data := range map[string][]byte{"manifest.json": must(json.Marshal(manifest)), "dist/index.mjs": module} {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		header.SetMode(0600)
+		writer := must(archive.CreateHeader(header))
+		_, _ = writer.Write(data)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(body.Bytes()))
+	request.Header.Set("Content-Type", "application/octet-stream")
+	request.Header.Set("X-Plugin-Filename", "runnable.secretary-plugin")
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, request)
+	if response.Code != 201 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	call(t, s, "POST", "/api/v1/admin/plugins/runnable_chat/enable", M{}, 200)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.supervisePlugins(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var state string
+		if err := s.Pool.QueryRow(context.Background(), "SELECT runtime_state FROM plugin_installations WHERE id='runnable_chat'").Scan(&state); err != nil {
+			t.Fatal(err)
+		}
+		if state == "RUNNING" {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	var state string
+	if err := s.Pool.QueryRow(context.Background(), "SELECT runtime_state FROM plugin_installations WHERE id='runnable_chat'").Scan(&state); err != nil || state != "RUNNING" {
+		t.Fatalf("plugin did not start: %s, %v", state, err)
+	}
+	deadline = time.Now().Add(10 * time.Second)
+	var imported int
+	for time.Now().Before(deadline) {
+		if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM communication_events WHERE source_id='plugin_runnable_chat'").Scan(&imported); err != nil {
+			t.Fatal(err)
+		}
+		if imported == 1 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if imported != 1 {
+		t.Fatal("plugin did not send its message through the signed API")
+	}
+	call(t, s, "POST", "/api/v1/admin/plugins/runnable_chat/disable", M{}, 200)
+	deadline = time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		entries, _ := os.ReadDir(filepath.Join(s.Config.DataDir, "plugins"))
+		if len(entries) == 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("disabled plugin process was not stopped and cleaned up")
+}
+
+func TestPluginExtractionRejectsChangedStoredPackage(t *testing.T) {
+	raw := testPluginPackage(t, "")
+	digest := sha256.Sum256(raw)
+	root := filepath.Join(t.TempDir(), "plugins")
+	if _, _, err := extractPluginPackage(root, "sample_chat", strings.Repeat("0", 64), raw); err == nil {
+		t.Fatal("changed stored package was accepted")
+	}
+	directory, manifest, err := extractPluginPackage(root, "sample_chat", hex.EncodeToString(digest[:]), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	if manifest.Entrypoint != "dist/index.mjs" {
+		t.Fatal(manifest.Entrypoint)
+	}
+	if data, err := os.ReadFile(filepath.Join(directory, "dist", "index.mjs")); err != nil || !bytes.Contains(data, []byte("export default")) {
+		t.Fatal("verified plugin entrypoint was not extracted", err)
 	}
 }

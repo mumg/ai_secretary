@@ -35,6 +35,7 @@ function Run-Installer([switch]$ExpectRemoval) {
     $Parser = Invoke-RestMethod 'http://127.0.0.1:18080/health' -TimeoutSec 15
     & "$InstallRoot\setup\secretary-setup.exe" check-runtime --root $InstallRoot
     if ($LASTEXITCODE -ne 0) { throw 'Bundled native runtime check failed' }
+    if ((& "$InstallRoot\bin\node.exe" --version) -ne 'v24.14.0') { throw 'Bundled plugin Node.js is missing or has the wrong version' }
     if (Test-Path "$InstallRoot\python") { throw 'Installer still contains a Python runtime' }
     if (Get-ChildItem $InstallRoot -Recurse -Filter '*.py') { throw 'Installer still contains Python source' }
     if ((& "$InstallRoot\setup\secretary-setup.exe" version) -ne (Get-Content "$InstallRoot\version" -Raw).Trim()) { throw 'Setup helper version mismatch' }

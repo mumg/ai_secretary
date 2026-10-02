@@ -19,13 +19,13 @@ test('plugin tab uploads a package and manages access without exposing saved sec
     calls.push([url, options.method || 'GET']);
     if (url.endsWith('/plugins/packages')) {
       assert.equal(options.headers['Content-Type'], 'application/octet-stream');
-      plugins = [{ id: 'sample_chat', label: 'Sample chat', package_version: '1.0.0', enabled: true,
+      plugins = [{ id: 'sample_chat', label: 'Sample chat', package_version: '1.0.0', enabled: false, runtime_state: 'STOPPED',
         permissions: ['conversations.write'] }];
       return { ok: true, json: async () => ({ ...plugins[0], secret: 'one-time-secret' }) };
     }
     if (url.endsWith('/plugins')) return { ok: true, json: async () => ({ items: plugins }) };
-    if (url.endsWith('/plugins/sample_chat/disable')) plugins[0].enabled = false;
-    if (url.endsWith('/plugins/sample_chat/enable')) plugins[0].enabled = true;
+    if (url.endsWith('/plugins/sample_chat/disable')) { plugins[0].enabled = false; plugins[0].runtime_state = 'STOPPED'; }
+    if (url.endsWith('/plugins/sample_chat/enable')) { plugins[0].enabled = true; plugins[0].runtime_state = 'RUNNING'; }
     if (url.endsWith('/plugins/sample_chat') && options.method === 'DELETE') plugins = [];
     return { ok: true, status: options.method === 'DELETE' ? 204 : 200,
       json: async () => url.endsWith('/sources') || url.endsWith('/tags') ? [] : {} };
@@ -41,19 +41,20 @@ test('plugin tab uploads a package and manages access without exposing saved sec
   await settle();
   assert.equal(w.document.getElementById('pluginSecret').value, 'one-time-secret');
   assert.match(w.document.getElementById('pluginList').textContent, /Sample chat/);
-  w.document.querySelector('[data-plugin-action="disable"]').click();
-  await settle();
-  assert.match(w.document.getElementById('pluginList').textContent, /Доступ выключен/);
+  assert.match(w.document.getElementById('pluginList').textContent, /Выключен/);
   w.document.querySelector('[data-plugin-action="enable"]').click();
   await settle();
-  assert.match(w.document.getElementById('pluginList').textContent, /Доступ разрешён/);
+  assert.match(w.document.getElementById('pluginList').textContent, /Работает/);
+  w.document.querySelector('[data-plugin-action="disable"]').click();
+  await settle();
+  assert.match(w.document.getElementById('pluginList').textContent, /Выключен/);
   w.document.querySelector('[data-plugin-action="delete"]').click();
   await settle();
   assert.equal(plugins.length, 0);
   assert.equal(w.document.getElementById('pluginSecret').value, '');
   assert.deepEqual(calls.filter(([, method]) => method === 'POST').map(([url]) => url), [
-    '/api/v1/admin/plugins/packages', '/api/v1/admin/plugins/sample_chat/disable',
-    '/api/v1/admin/plugins/sample_chat/enable',
+    '/api/v1/admin/plugins/packages', '/api/v1/admin/plugins/sample_chat/enable',
+    '/api/v1/admin/plugins/sample_chat/disable',
   ]);
 });
 
