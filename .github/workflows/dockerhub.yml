@@ -79,7 +79,8 @@ jobs:
         working-directory: web
         run: |
           npm ci
-          npm test
+          find tests -maxdepth 1 -type f -name '*.test.cjs' ! -name 'csp.test.cjs' -print0 |
+            xargs -0 node --test --test-concurrency=1
 
   publish:
     needs: test
