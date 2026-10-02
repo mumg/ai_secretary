@@ -17,5 +17,3 @@ services:
   cert-init:
     image: mumg/ai_secretary:${SECRETARY_IMAGE_TAG:-latest}-cert-init
     build: !reset null
-  extensions:
-    profiles: [integrations]

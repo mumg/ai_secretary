@@ -19,5 +19,3 @@ services:
     profiles: ["network-services"]
   proxy:
     profiles: ["network-services"]
-  extensions:
-    profiles: ["network-services"]

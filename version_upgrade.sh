@@ -108,8 +108,6 @@ def main():
     containers = json.loads(output("docker", "inspect", *ids))
     running = {c["Config"]["Labels"].get("com.docker.compose.service"): c for c in containers
                if c["Config"]["Labels"].get("com.docker.compose.oneoff", "False").lower() == "false"}
-    if registry_mode and "extensions" in running:
-        command += ["--profile", "integrations"]
     if not {"api", "worker", "db"} <= running.keys():
         fail("Перед обновлением должны быть запущены api, worker и db.")
     services = [s for s in ("api", "worker", "document-parser", "proxy", "extensions") if s in running]
@@ -146,6 +144,12 @@ def main():
             if registry_overlay not in files:
                 command += ["-f", str(registry_overlay)]
         after = compose_config(command)
+        retired = [service for service in services if service not in after["services"]]
+        if any(service != "extensions" for service in retired):
+            fail("В новой Compose-конфигурации отсутствует работающий сервис.")
+        if retired:
+            announce("Прежний контейнер extensions будет остановлен; задачи Tabs продолжит плагин после его настройки.")
+        services = [service for service in services if service in after["services"]]
         for service in ("api", "worker", "db", "migrate", *services):
             if service not in after["services"]:
                 fail(f"В новой Compose-конфигурации отсутствует {service}.")
@@ -154,7 +158,10 @@ def main():
             current = after["services"][service]
             if previous.get("volumes", []) != current.get("volumes", []):
                 fail(f"Изменились подключения данных сервиса {service}; требуется ручное обновление.")
-        if before.get("volumes", {}) != after.get("volumes", {}):
+        previous_volumes = dict(before.get("volumes", {}))
+        if retired:
+            previous_volumes.pop("extensions_data", None)
+        if previous_volumes != after.get("volumes", {}):
             fail("Изменились определения Docker volumes; требуется ручное обновление.")
         if any(before.get(key, {}) != after.get(key, {}) for key in ("networks", "secrets")):
             fail("Изменились сети или подключения секретов; требуется ручное обновление.")
@@ -250,7 +257,8 @@ def main():
             subprocess.run(["docker", "start", *(running[s]["Id"] for s in writers)], check=False)
         elif migration_started:
             announce("Ошибка после начала миграций. Останавливаем приложение; автоматический откат базы не выполняется.")
-            subprocess.run([*command, "stop", "--timeout", "60", *writers], check=False)
+            subprocess.run([*command, "stop", "--timeout", "60",
+                            *(service for service in writers if service in after["services"])], check=False)
         announce(f"Материалы для восстановления: {backup}. См. README: «Обновление одной командой».")
         raise
 

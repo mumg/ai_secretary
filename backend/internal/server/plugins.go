@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -19,6 +21,7 @@ import (
 )
 
 const pluginConversationWrite = "conversations.write"
+const pluginTaskWrite = "tasks.write"
 
 var pluginNonce = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 
@@ -32,14 +35,14 @@ func pluginSecret() string {
 
 func pluginPermissions(value any) []string {
 	items, ok := value.([]any)
-	if !ok || len(items) == 0 || len(items) > 2 {
+	if !ok || len(items) == 0 || len(items) > 3 {
 		fail(422, "Invalid plugin permissions")
 	}
 	seen := map[string]bool{}
 	permissions := []string{}
 	for _, item := range items {
 		permission, ok := item.(string)
-		if !ok || (permission != pluginConversationWrite && permission != "auth.interactive") || seen[permission] {
+		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != "auth.interactive") || seen[permission] {
 			fail(422, "Invalid plugin permission")
 		}
 		seen[permission] = true
@@ -49,15 +52,58 @@ func pluginPermissions(value any) []string {
 }
 
 func pluginPublic(row M) M {
-	return M{"id": row["id"], "source_id": row["source_id"], "label": row["label"],
+	public := M{"id": row["id"], "source_id": row["source_id"], "label": row["label"],
 		"permissions": row["permissions"], "enabled": row["enabled"], "created_at": row["created_at"],
 		"package_version": row["package_version"], "package_sha256": row["package_sha256"],
 		"runtime_state": row["runtime_state"], "runtime_error": row["runtime_error"]}
+	public["settings_fields"] = obj(row, "package_manifest")["settings_fields"]
+	public["auth_flows"] = obj(row, "package_manifest")["auth_flows"]
+	return public
 }
 
-const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.runtime_state,p.runtime_error,s.label"
+const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.package_manifest,p.runtime_state,p.runtime_error,s.label"
 
-func (q *request) pluginSource(id, label string) string {
+func (s *Server) pluginSettingsPath(id string) string {
+	return filepath.Join(s.Config.DataDir, "plugin-configs", id+".json")
+}
+
+func (s *Server) pluginSettingsConfigured(id string) bool {
+	_, err := os.Stat(s.pluginSettingsPath(id))
+	return err == nil
+}
+
+func (s *Server) pluginAuthConfigured(id string, flows []any) bool {
+	var settings map[string]string
+	content, err := os.ReadFile(s.pluginSettingsPath(id))
+	if err != nil || json.Unmarshal(content, &settings) != nil {
+		return false
+	}
+	for _, raw := range flows {
+		flow, ok := raw.(map[string]any)
+		if ok && (settings[str(M(flow), "credential_field")] != "" ||
+			settings[str(M(flow), "cookie_field")] != "") {
+			return true
+		}
+	}
+	return false
+}
+
+func (q *request) pluginSource(id, label, adopt string) string {
+	if adopt != "" {
+		if !sourceID.MatchString(adopt) {
+			fail(422, "Invalid adopted source ID")
+		}
+		rows := q.rows("SELECT source_type FROM communication_sources WHERE id=$1 FOR UPDATE", adopt)
+		if len(rows) != 0 {
+			if rows[0]["source_type"] != "external_tasks" {
+				fail(409, "Only an external task source can be adopted")
+			}
+			if len(q.rows("SELECT id FROM plugin_installations WHERE source_id=$1", adopt)) != 0 {
+				fail(409, "Source is already assigned to a plugin")
+			}
+			return adopt
+		}
+	}
 	source := "plugin_" + id
 	// A deleted plugin leaves its source row to preserve imported conversations.
 	// Reinstallation revives that row without granting access to any other type.
@@ -87,7 +133,8 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 		fail(403, "Plugin is disabled")
 	}
 	source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
-	if !boolean(source, "enabled") || str(source, "source_type") != "plugin" {
+	if !boolean(source, "enabled") || (str(source, "source_type") != "plugin" &&
+		!(permission == pluginTaskWrite && str(source, "source_type") == "external_tasks")) {
 		fail(403, "Plugin source is disabled")
 	}
 	allowed := false
@@ -129,12 +176,106 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 }
 
 func (s *Server) pluginRoutes() {
+	s.route("POST /api/v1/plugins/{plugin}/status", true, func(q *request) any {
+		plugin, raw := q.signedPlugin(pluginTaskWrite)
+		var body M
+		if json.Unmarshal(raw, &body) != nil || body == nil {
+			fail(422, "Invalid plugin status")
+		}
+		enum(body, "status", "OK", "BUSY", "DEGRADED", "ERROR", "UNKNOWN")
+		if body["status"] == nil {
+			fail(422, "status is required")
+		}
+		if body["message"] != nil {
+			textField(body, "message", 0, 2000, false)
+		}
+		body["label"] = plugin["label"]
+		body["component_type"] = "external_loader"
+		body["ttl_seconds"] = 120
+		return q.component("plugin-"+str(plugin, "id"), body)
+	})
+	s.route("POST /api/v1/plugins/{plugin}/tasks:batch", true, func(q *request) any {
+		plugin, raw := q.signedPlugin(pluginTaskWrite)
+		var body M
+		if json.Unmarshal(raw, &body) != nil || body == nil {
+			fail(422, "Invalid task batch")
+		}
+		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
+		return q.ingestExternalTasks(source, body, true)
+	})
 	s.route("GET /api/v1/admin/plugins", false, func(q *request) any {
 		items := []M{}
 		for _, row := range q.rows(`SELECT ` + pluginListColumns + ` FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id ORDER BY p.id`) {
-			items = append(items, pluginPublic(row))
+			item := pluginPublic(row)
+			item["settings_configured"] = s.pluginSettingsConfigured(str(row, "id"))
+			if flows, ok := item["auth_flows"].([]any); ok && len(flows) > 0 {
+				item["auth_configured"] = s.pluginAuthConfigured(str(row, "id"), flows)
+			}
+			items = append(items, item)
 		}
 		return M{"items": items}
+	})
+	s.route("PUT /api/v1/admin/plugins/{plugin}/settings", true, func(q *request) any {
+		id := q.r.PathValue("plugin")
+		if !sourceID.MatchString(id) {
+			fail(404, "Plugin not found")
+		}
+		row := q.one("SELECT package_manifest FROM plugin_installations WHERE id=$1", id)
+		fields, ok := obj(row, "package_manifest")["settings_fields"].([]any)
+		if !ok || len(fields) == 0 {
+			fail(409, "Plugin has no settings")
+		}
+		body := q.body()
+		values, ok := body["values"].(map[string]any)
+		if !ok {
+			fail(422, "Invalid plugin settings")
+		}
+		allowed := map[string]bool{}
+		for _, field := range fields {
+			allowed[str(M(field.(map[string]any)), "id")] = true
+		}
+		path := s.pluginSettingsPath(id)
+		current := map[string]string{}
+		if saved, err := os.ReadFile(path); err == nil {
+			if json.Unmarshal(saved, &current) != nil {
+				fail(409, "Stored plugin settings are invalid")
+			}
+		} else if !os.IsNotExist(err) {
+			fail(500, "Cannot read plugin settings")
+		}
+		for key, value := range values {
+			setting, valid := value.(string)
+			if !allowed[key] || !valid || len(setting) > 65536 {
+				fail(422, "Invalid plugin setting")
+			}
+			if setting != "" {
+				current[key] = setting
+			}
+		}
+		if len(current) == 0 {
+			fail(422, "At least one setting is required")
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			fail(500, "Cannot save plugin settings")
+		}
+		temp, err := os.CreateTemp(filepath.Dir(path), id+"-*.json")
+		if err != nil {
+			fail(500, "Cannot save plugin settings")
+		}
+		defer os.Remove(temp.Name())
+		defer temp.Close()
+		_ = temp.Chmod(0600)
+		encoded, _ := json.Marshal(current)
+		if _, err = temp.Write(encoded); err != nil {
+			fail(500, "Cannot save plugin settings")
+		}
+		if err = temp.Close(); err != nil {
+			fail(500, "Cannot save plugin settings")
+		}
+		if err = os.Rename(temp.Name(), path); err != nil {
+			fail(500, "Cannot save plugin settings")
+		}
+		return M{"id": id, "settings_configured": true}
 	})
 	s.route("POST /api/v1/admin/plugins", true, func(q *request) any {
 		m := q.body()
@@ -145,7 +286,7 @@ func (s *Server) pluginRoutes() {
 			fail(422, "Invalid plugin ID")
 		}
 		permissions := pluginPermissions(m["permissions"])
-		source := q.pluginSource(id, clean(str(m, "label")))
+		source := q.pluginSource(id, clean(str(m, "label")), "")
 		secret := pluginSecret()
 		encrypted := must(s.Config.Encrypt(secret))
 		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions)
@@ -170,7 +311,7 @@ func (s *Server) pluginRoutes() {
 			fail(422, "Invalid plugin package or checksum")
 		}
 		secret := pluginSecret()
-		source := q.pluginSource(manifest.ID, manifest.Label)
+		source := q.pluginSource(manifest.ID, manifest.Label, manifest.AdoptSourceID)
 		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,package_version,package_sha256,package_manifest,package_bytes)
 			VALUES($1,$2,$3,$4,false,$5,$6,$7,$8)`, manifest.ID, source, must(s.Config.Encrypt(secret)),
 			must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw)
@@ -216,6 +357,7 @@ func (s *Server) pluginRoutes() {
 		row := q.one("SELECT source_id FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
 		q.exec("DELETE FROM plugin_installations WHERE id=$1", id)
 		q.exec("UPDATE communication_sources SET enabled=false,configuration_deleted=true,updated_at=now() WHERE id=$1 AND source_type='plugin'", row["source_id"])
+		_ = os.Remove(s.pluginSettingsPath(id))
 		q.status = http.StatusNoContent
 		return nil
 	})

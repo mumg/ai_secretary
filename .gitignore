@@ -51,7 +51,20 @@ google-services.json
 /android/.kotlin/
 /android/play/
 /dataPack*.json
-/extensions/
+!/extensions/
+/extensions/*
+!/extensions/tasks_tabs_new_services/
+/extensions/tasks_tabs_new_services/*
+!/extensions/tasks_tabs_new_services/README.md
+!/extensions/tasks_tabs_new_services/build_plugin.py
+!/extensions/tasks_tabs_new_services/plugin.mjs
+!/extensions/tasks_tabs_new_services/sdk/
+/extensions/tasks_tabs_new_services/sdk/*
+!/extensions/tasks_tabs_new_services/sdk/LICENSE
+!/extensions/tasks_tabs_new_services/sdk/index.mjs
+!/extensions/tasks_tabs_new_services/tests/
+/extensions/tasks_tabs_new_services/tests/*
+!/extensions/tasks_tabs_new_services/tests/plugin.test.mjs
 
 # Embedded Go migrations are source code.
 !/backend/internal/store/migrations/*.sql

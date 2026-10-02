@@ -54,8 +54,8 @@ func pluginAPIOrigin(listen string) (string, error) {
 	return "http://" + net.JoinHostPort("127.0.0.1", port), nil
 }
 
-func pluginNodeArgs(node, directory, entrypoint string) []string {
-	args := []string{"--permission", "--allow-fs-read=" + directory}
+func pluginNodeArgs(node, directory, entrypoint, configFile string) []string {
+	args := []string{"--permission", "--allow-fs-read=" + directory, "--allow-fs-read=" + configFile}
 	// Node 25+ also restricts network access under --permission. Source plugins
 	// need outbound HTTP; the signed API still enforces their granted actions.
 	if output, err := exec.Command(node, "--version").Output(); err == nil {
@@ -160,11 +160,22 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		_ = os.RemoveAll(directory)
 		return nil, err
 	}
+	configRoot := filepath.Join(s.Config.DataDir, "plugin-configs")
+	if err = os.MkdirAll(configRoot, 0700); err != nil {
+		_ = os.RemoveAll(directory)
+		return nil, err
+	}
+	if configRoot, err = filepath.EvalSymlinks(configRoot); err != nil {
+		_ = os.RemoveAll(directory)
+		return nil, err
+	}
+	configFile := filepath.Join(configRoot, id+".json")
 	childCtx, cancel := context.WithCancel(ctx)
-	command := exec.CommandContext(childCtx, node, pluginNodeArgs(node, directory, manifest.Entrypoint)...)
+	command := exec.CommandContext(childCtx, node, pluginNodeArgs(node, directory, manifest.Entrypoint, configFile)...)
 	command.Dir = directory
 	command.Env = []string{"SECRETARY_PLUGIN_ID=" + id, "SECRETARY_PLUGIN_SECRET=" + secret,
-		"SECRETARY_PLUGIN_BASE_URL=" + origin, "HOME=" + directory, "TMPDIR=" + directory}
+		"SECRETARY_PLUGIN_BASE_URL=" + origin, "SECRETARY_PLUGIN_CONFIG_FILE=" + configFile,
+		"HOME=" + directory, "TMPDIR=" + directory}
 	if runtime.GOOS == "windows" {
 		for _, name := range []string{"SystemRoot", "WINDIR"} {
 			if value := os.Getenv(name); value != "" {

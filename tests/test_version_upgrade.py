@@ -24,6 +24,7 @@ db_env = {'POSTGRES_DB': 'improver', 'POSTGRES_USER': 'improver',
           'POSTGRES_PASSWORD_FILE': '/run/secrets/postgres_password'}
 names = ['api', 'worker', 'db', 'document-parser']
 if os.environ.get('UPGRADE_TEST_PROXY'): names.append('proxy')
+if os.environ.get('UPGRADE_TEST_EXTENSIONS'): names.append('extensions')
 if a[0] == 'ps':
     print('api-id' if 'label=com.docker.compose.service=api' in a else '\n'.join(s+'-id' for s in names))
 elif a[0] == 'inspect':
@@ -47,12 +48,17 @@ elif a[0] == 'compose':
         services['db'] = {'image': 'postgres:17', 'environment': db_env}
         services['document-parser'] = {'build': {'context': str(root/'document-parser')}}
         services['proxy'] = {'image': 'caddy:2'}
+        volumes = {'app_data': {'name':'test_secretary_app_data'}}
+        if os.environ.get('UPGRADE_TEST_EXTENSIONS') and (root / 'version').read_text().strip() == '0.1.0':
+            services['extensions'] = {'image': 'old-extensions:local', 'volumes': [
+                {'type': 'volume', 'source': 'extensions_data', 'target': '/state'}]}
+            volumes['extensions_data'] = {'name':'test_secretary_extensions_data'}
         if str(root/'compose.dockerhub.yaml') in a:
             tag = os.environ.get('SECRETARY_IMAGE_TAG', 'latest')
             for s in ['api','worker','migrate','document-parser']:
                 services[s].pop('build', None)
                 services[s]['image'] = 'mumg/ai_secretary:'+tag+('-document-parser' if s=='document-parser' else '')
-        print(json.dumps({'services': services, 'volumes': {'app_data': {'name':'test_secretary_app_data'}}}))
+        print(json.dumps({'services': services, 'volumes': volumes}))
     elif 'build' in a and fail == 'build': sys.exit(42)
     elif 'exec' in a and 'db' in a:
         if fail == 'dump': sys.exit(42)
@@ -151,6 +157,17 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual((self.install/'version').read_text().strip(), '0.1.0')
         self.assertFalse(any('stop' in c['args'] or 'build' in c['args'] for c in self.commands()))
         self.assertFalse((self.install/'.upgrade-backups').exists())
+
+    def test_old_extensions_writer_is_retired_during_upgrade(self):
+        self.env['UPGRADE_TEST_EXTENSIONS'] = '1'
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        commands = self.commands()
+        stopped = next(c['args'] for c in commands if c['args'][0] == 'stop')
+        launched = next(c['args'] for c in commands if 'up' in c['args'])
+        self.assertIn('extensions-id', stopped)
+        self.assertNotIn('extensions', launched)
+        self.assertIn('api', launched)
 
     def test_dockerhub_pulls_exact_commit_without_building(self):
         result = self.execute('--dockerhub')

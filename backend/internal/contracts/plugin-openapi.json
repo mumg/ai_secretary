@@ -64,10 +64,56 @@
                           },
                           "runtime_state": {
                             "type": "string",
-                            "enum": ["STOPPED", "RUNNING", "ERROR"]
+                            "enum": [
+                              "STOPPED",
+                              "RUNNING",
+                              "ERROR"
+                            ]
                           },
                           "runtime_error": {
                             "type": "string"
+                          },
+                          "settings_fields": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "secret": {
+                                  "type": "boolean"
+                                },
+                                "multiline": {
+                                  "type": "boolean"
+                                },
+                                "hidden": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          },
+                          "settings_configured": {
+                            "type": "boolean"
+                          },
+                          "auth_configured": {
+                            "type": "boolean"
+                          },
+                          "auth_flows": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "description": "Interactive sign-in flows declared by the installed plugin package; desktop applications present these without a built-in provider-specific handler.",
+                            "items": {
+                              "$ref": "#/components/schemas/PluginAuthFlow"
+                            }
                           }
                         }
                       }
@@ -114,7 +160,8 @@
                     "items": {
                       "enum": [
                         "conversations.write",
-                        "auth.interactive"
+                        "auth.interactive",
+                        "tasks.write"
                       ]
                     }
                   }
@@ -267,7 +314,11 @@
                     },
                     "runtime_state": {
                       "type": "string",
-                      "enum": ["STOPPED", "RUNNING", "ERROR"]
+                      "enum": [
+                        "STOPPED",
+                        "RUNNING",
+                        "ERROR"
+                      ]
                     },
                     "runtime_error": {
                       "type": "string"
@@ -494,7 +545,11 @@
                     },
                     "runtime_state": {
                       "type": "string",
-                      "enum": ["STOPPED", "RUNNING", "ERROR"]
+                      "enum": [
+                        "STOPPED",
+                        "RUNNING",
+                        "ERROR"
+                      ]
                     },
                     "runtime_error": {
                       "type": "string"
@@ -602,6 +657,349 @@
           }
         }
       }
+    },
+    "/api/v1/plugins/{plugin}/tasks:batch": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Create tasks from a signed plugin without reopening previously imported tasks",
+        "operationId": "ingest_plugin_tasks",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "tasks"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "tasks": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "external_id",
+                        "title"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "external_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        "status": {
+                          "enum": [
+                            "NEEDS_CONFIRMATION",
+                            "NEW",
+                            "IN_PROGRESS",
+                            "POSSIBLY_COMPLETED",
+                            "COMPLETED",
+                            "CANCELLED"
+                          ]
+                        },
+                        "priority": {
+                          "enum": [
+                            "LOW",
+                            "NORMAL",
+                            "HIGH",
+                            "CRITICAL"
+                          ]
+                        },
+                        "due_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "source_url": {
+                          "type": "string",
+                          "maxLength": 4000
+                        },
+                        "evidence": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "occurred_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "source_updated_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  },
+                  "close_missing": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "source_id",
+                    "created",
+                    "updated",
+                    "unchanged",
+                    "items"
+                  ],
+                  "properties": {
+                    "source_id": {
+                      "type": "string"
+                    },
+                    "created": {
+                      "type": "integer"
+                    },
+                    "updated": {
+                      "type": "integer"
+                    },
+                    "unchanged": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "external_id",
+                          "task_id",
+                          "action",
+                          "status",
+                          "active"
+                        ],
+                        "properties": {
+                          "external_id": {
+                            "type": "string"
+                          },
+                          "task_id": {
+                            "type": "string"
+                          },
+                          "action": {
+                            "enum": [
+                              "created",
+                              "updated",
+                              "unchanged"
+                            ]
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "active": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ]
+      }
+    },
+    "/api/v1/plugins/{plugin}/status": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Report status of this task source",
+        "operationId": "report_plugin_status",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "OK",
+                      "BUSY",
+                      "DEGRADED",
+                      "ERROR",
+                      "UNKNOWN"
+                    ]
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Status recorded"
+          }
+        },
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/plugins/{plugin}/settings": {
+      "put": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Save plugin settings without returning secrets",
+        "operationId": "save_plugin_settings",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "values"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "values": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Settings saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "settings_configured": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -611,6 +1009,92 @@
         "in": "header",
         "name": "X-Plugin-Signature",
         "description": "Lowercase hex HMAC-SHA256 of timestamp, nonce, HTTP method, escaped path, and SHA-256 of the raw body, joined with LF. X-Plugin-Timestamp (Unix seconds) and X-Plugin-Nonce are required."
+      }
+    },
+    "schemas": {
+      "PluginAuthFlow": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "start_url",
+          "capture",
+          "credential_field"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "start_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "capture": {
+            "type": "object",
+            "required": [
+              "kind",
+              "origin"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "local_storage_token",
+                  "redirect_query",
+                  "response_location_query"
+                ]
+              },
+              "origin": {
+                "type": "string",
+                "format": "uri",
+                "description": "Exact HTTPS origin from which credentials may be captured."
+              },
+              "storage_key": {
+                "type": "string"
+              },
+              "token_field": {
+                "type": "string"
+              },
+              "callback_url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "parameter": {
+                "type": "string"
+              }
+            }
+          },
+          "verification": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "description": "Optional HTTPS GET endpoint on capture.origin."
+              },
+              "json_path": {
+                "type": "string"
+              },
+              "equals": {
+                "type": "string"
+              }
+            }
+          },
+          "credential_field": {
+            "type": "string",
+            "description": "Hidden secret settings field receiving the captured value."
+          },
+          "cookie_field": {
+            "type": "string",
+            "description": "Optional hidden secret settings field receiving cookies from capture.origin."
+          },
+          "value_prefix": {
+            "type": "string"
+          }
+        }
       }
     }
   }

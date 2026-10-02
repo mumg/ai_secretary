@@ -88,10 +88,9 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .plugin-upload-form input { flex: 1 1 280px; margin: 0; }
 .plugin-upload-form button { flex: 0 0 auto; }
 .plugin-permissions { color: var(--muted); margin: 12px 0; overflow-wrap: anywhere; }
-.plugin-secret-result { border: 1px solid var(--warning); border-radius: 8px; padding: 14px; margin: 18px 0; }
-.plugin-secret-result[hidden] { display: none; }
-.plugin-secret-line { display: flex; gap: 8px; }
-.plugin-secret-line input { margin: 0; }
+.plugin-settings { display: grid; gap: 10px; margin: 12px 0; }
+.plugin-settings label { display: grid; gap: 5px; font-size: 13px; }
+.plugin-settings input, .plugin-settings textarea { width: 100%; }
 .source-card-header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .source-card h3 { margin: 0 0 3px; font-size: 17px; }
 .source-card p { margin: 0; font-size: 13px; color: var(--muted); }

@@ -53,12 +53,16 @@ func testPluginPackage(t *testing.T, digest string) []byte {
 }
 
 func signedPluginCall(t *testing.T, s *Server, id, secret, nonce string, body any, want int) map[string]any {
+	return signedPluginPathCall(t, s, id, secret, nonce, "conversations:batch", body, want)
+}
+
+func signedPluginPathCall(t *testing.T, s *Server, id, secret, nonce, resource string, body any, want int) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := "/api/v1/plugins/" + id + "/conversations:batch"
+	path := "/api/v1/plugins/" + id + "/" + resource
 	r := httptest.NewRequest("POST", path, bytes.NewReader(raw))
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 	digest := sha256.Sum256(raw)
@@ -77,6 +81,178 @@ func signedPluginCall(t *testing.T, s *Server, id, secret, nonce string, body an
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestPluginTasksDoNotReopenCompletedTask(t *testing.T) {
+	s := testServer(t)
+	created := call(t, s, "POST", "/api/v1/admin/plugins", M{
+		"id": "task_source", "label": "Sample task source", "permissions": []string{"tasks.write"},
+	}, 201).(map[string]any)
+	secret := str(created, "secret")
+	first := M{"tasks": []M{{"external_id": "sample-1", "title": "Review neutral request",
+		"status": "NEW", "priority": "HIGH", "due_at": "2026-10-10T10:00:00Z"}}, "close_missing": false}
+	result := signedPluginPathCall(t, s, "task_source", secret, "task_nonce_00000001", "tasks:batch", first, 200)
+	if result["created"] != float64(1) {
+		t.Fatal(result)
+	}
+	taskID := result["items"].([]any)[0].(map[string]any)["task_id"]
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE tasks SET status='COMPLETED' WHERE id=$1", taskID); err != nil {
+		t.Fatal(err)
+	}
+	second := M{"tasks": []M{{"external_id": "sample-1", "title": "Changed source title",
+		"status": "NEW", "priority": "HIGH", "due_at": "2026-10-20T10:00:00Z"}}, "close_missing": false}
+	result = signedPluginPathCall(t, s, "task_source", secret, "task_nonce_00000002", "tasks:batch", second, 200)
+	if result["unchanged"] != float64(1) || result["items"].([]any)[0].(map[string]any)["status"] != "COMPLETED" {
+		t.Fatal("plugin reopened a completed task", result)
+	}
+	signedPluginPathCall(t, s, "task_source", secret, "task_nonce_00000003", "status",
+		M{"status": "BUSY", "message": "Loading sample data"}, 200)
+	var status string
+	if err := s.Pool.QueryRow(context.Background(), "SELECT status FROM component_statuses WHERE id='plugin-task_source'").Scan(&status); err != nil || status != "BUSY" {
+		t.Fatal("plugin status was not recorded", status, err)
+	}
+	signedPluginPathCall(t, s, "task_source", secret, "task_nonce_00000004", "conversations:batch", M{"messages": []any{}}, 403)
+}
+
+func TestTaskPluginAdoptsExistingExternalSource(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	call(t, s, "PUT", "/api/v1/external-task-sources/legacy_tasks", M{
+		"label": "Legacy tasks", "enabled": true,
+	}, 200)
+	previous := call(t, s, "POST", "/api/v1/external-task-sources/legacy_tasks/tasks:batch", M{
+		"tasks": []M{{"external_id": "sample-1", "title": "Legacy sample task"}},
+	}, 200).(map[string]any)
+	oldID := previous["items"].([]any)[0].(map[string]any)["task_id"]
+	module := []byte("export default async function run() {}\n")
+	digest := sha256.Sum256(module)
+	manifest := M{"id": "task_plugin", "label": "Sample task plugin", "version": "1.0.0",
+		"api_version": "0.1.0", "runtime": "nodejs", "permissions": []string{"tasks.write"},
+		"entrypoint": "plugin.mjs", "adopt_source_id": "legacy_tasks",
+		"settings_fields": []M{{"id": "cookie", "label": "Sample cookie", "secret": true}},
+		"sha256":          M{"plugin.mjs": hex.EncodeToString(digest[:])}}
+	var buffer bytes.Buffer
+	archive := zip.NewWriter(&buffer)
+	for name, content := range map[string][]byte{"manifest.json": must(json.Marshal(manifest)), "plugin.mjs": module} {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		header.SetMode(0600)
+		_, _ = must(archive.CreateHeader(header)).Write(content)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(buffer.Bytes()))
+	request.Header.Set("Content-Type", "application/octet-stream")
+	request.Header.Set("X-Plugin-Filename", "sample.secretary-plugin")
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, request)
+	if response.Code != 201 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	var installed M
+	if err := json.Unmarshal(response.Body.Bytes(), &installed); err != nil {
+		t.Fatal(err)
+	}
+	if installed["source_id"] != "legacy_tasks" {
+		t.Fatal("existing source was not adopted", installed)
+	}
+	call(t, s, "POST", "/api/v1/external-task-sources/legacy_tasks/tasks:batch", M{
+		"tasks": []M{{"external_id": "sample-2", "title": "Legacy writer after adoption"}},
+	}, 409)
+	call(t, s, "PUT", "/api/v1/admin/plugins/task_plugin/settings", M{
+		"values": M{"cookie": "sample=secret"},
+	}, 200)
+	listed := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
+	if len(listed) != 1 || listed[0].(map[string]any)["settings_configured"] != true {
+		t.Fatal("plugin settings were not recorded", listed)
+	}
+	listedJSON := string(must(json.Marshal(listed)))
+	if strings.Contains(listedJSON, "sample=secret") {
+		t.Fatal("plugin settings leaked through listing")
+	}
+	file := s.pluginSettingsPath("task_plugin")
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("plugin settings permissions are not private", err, info)
+	}
+	call(t, s, "POST", "/api/v1/admin/plugins/task_plugin/enable", M{}, 200)
+	imported := signedPluginPathCall(t, s, "task_plugin", str(installed, "secret"),
+		"adopt_nonce_000001", "tasks:batch", M{"tasks": []M{{
+			"external_id": "sample-1", "title": "New title after adoption", "status": "NEW",
+		}}}, 200)
+	if imported["unchanged"] != float64(1) || imported["items"].([]any)[0].(map[string]any)["task_id"] != oldID {
+		t.Fatal("adoption duplicated or changed the task", imported)
+	}
+}
+
+func TestLocallyBuiltTabsPluginPackage(t *testing.T) {
+	path := os.Getenv("TEST_TABS_PLUGIN_PACKAGE")
+	if path == "" {
+		t.Skip("set TEST_TABS_PLUGIN_PACKAGE for a local package check")
+	}
+	packageBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := inspectPluginPackage(packageBytes)
+	if err != nil || manifest.ID != "tabs_new_services" ||
+		manifest.AdoptSourceID != "mts-tabs-new-services-sales" ||
+		len(manifest.AuthFlows) != 1 || manifest.AuthFlows[0].Capture.Kind != "local_storage_token" ||
+		len(manifest.Permissions) != 2 || manifest.Permissions[0] != pluginTaskWrite ||
+		manifest.Permissions[1] != "auth.interactive" {
+		t.Fatal("built Tabs plugin package is invalid", err)
+	}
+	for _, field := range manifest.SettingsFields {
+		if (field.ID == "cookie" || field.ID == "authorization") && !field.Hidden {
+			t.Fatal("Tabs authorization must be hidden from the desktop form")
+		}
+	}
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	request := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(packageBytes))
+	request.Header.Set("Content-Type", "application/octet-stream")
+	request.Header.Set("X-Plugin-Filename", "tabs.secretary-plugin")
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, request)
+	if response.Code != 201 {
+		t.Fatal("Tabs package upload failed", response.Code, response.Body.String())
+	}
+	items := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
+	if len(items) != 1 || len(items[0].(map[string]any)["auth_flows"].([]any)) != 1 ||
+		items[0].(map[string]any)["auth_configured"] != false {
+		t.Fatal("registered authentication flow is missing", items)
+	}
+	call(t, s, "PUT", "/api/v1/admin/plugins/tabs_new_services/settings", M{
+		"values": M{"cluster": "Sample cluster", "authorization": "Bearer fictional-test-token"},
+	}, 200)
+	items = call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
+	if items[0].(map[string]any)["auth_configured"] != true ||
+		strings.Contains(string(must(json.Marshal(items))), "fictional-test-token") {
+		t.Fatal("auth state is missing or credentials leaked", items)
+	}
+}
+
+func TestPluginAuthFlowValidationAllowsDeclaredInterceptsOnly(t *testing.T) {
+	fields := map[string]pluginSettingsField{
+		"auth_code": {ID: "auth_code", Label: "Authorization code", Secret: true, Hidden: true},
+	}
+	flow := pluginAuthFlow{ID: "company_sso", Label: "Company sign-in",
+		StartURL: "https://login.example.test/start", CredentialField: "auth_code",
+		Capture: pluginAuthCapture{Kind: "response_location_query", Origin: "https://login.example.test",
+			CallbackURL: "customapp://mobile/login", Parameter: "authCode"}}
+	if !validPluginAuthFlow(flow, fields) {
+		t.Fatal("registered response interception was rejected")
+	}
+	flow.Capture.Origin = "https://login.example.test.evil.test"
+	flow.Verification = pluginAuthVerify{URL: "https://login.example.test/verify", JSONPath: "status", Equals: "ok"}
+	if validPluginAuthFlow(flow, fields) {
+		t.Fatal("verification across undeclared origins was accepted")
+	}
+	flow.Capture.Origin = "https://login.example.test"
+	fields["auth_code"] = pluginSettingsField{ID: "auth_code", Label: "Authorization code", Secret: true}
+	if validPluginAuthFlow(flow, fields) {
+		t.Fatal("visible credential field was accepted")
+	}
 }
 
 func TestPluginConversationSignatureScopeAndReplay(t *testing.T) {
@@ -213,10 +389,19 @@ func TestPluginSupervisorStartsAndStopsPackagedNode(t *testing.T) {
 	t.Setenv("SECRETARY_PLUGIN_NODE", node)
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(s.Config.DataDir, "plugin-configs"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.pluginSettingsPath("runnable_chat"), []byte(`{"ready":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	httpServer := httptest.NewServer(s)
 	defer httpServer.Close()
 	s.Config.Listen = strings.TrimPrefix(httpServer.URL, "http://")
 	module := []byte(`import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+if (JSON.parse(await readFile(process.env.SECRETARY_PLUGIN_CONFIG_FILE, 'utf8')).ready !== true)
+  throw Error('plugin configuration unavailable');
 const id = process.env.SECRETARY_PLUGIN_ID;
 const path = '/api/v1/plugins/' + id + '/conversations:batch';
 const body = JSON.stringify({messages:[{external_id:'sample-1',thread_external_id:'sample-thread',

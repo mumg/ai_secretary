@@ -3,6 +3,8 @@ const $ = (id) => document.getElementById(id);
 let settingsState = null;
 let sourcesState = [];
 let pluginsState = [];
+let pluginAuthAvailable = false;
+let pluginAuthRequestId = null;
 let tagsState = [];
 let editingSourceId = null;
 let signatureImages = [];
@@ -566,9 +568,10 @@ function showPluginError(message = "") {
   node.hidden = !message;
 }
 
-function showPluginSecret(secret) {
-  $("pluginSecret").value = secret;
-  $("pluginSecretResult").hidden = false;
+function samePluginForm(oldForm, newForm) {
+  if (!oldForm || !newForm || oldForm.dataset.pluginSettings !== newForm.dataset.pluginSettings) return false;
+  const fields = form => [...form.querySelectorAll("[name]")].map(field => `${field.tagName}:${field.name}:${field.type}`);
+  return JSON.stringify(fields(oldForm)) === JSON.stringify(fields(newForm));
 }
 
 function renderPlugins() {
@@ -577,18 +580,47 @@ function renderPlugins() {
     list.innerHTML = `<div class="empty">${tr("Плагины ещё не загружены")}</div>`;
     return;
   }
-  list.innerHTML = pluginsState.map(plugin => `
+  const rendered = document.createElement("div");
+  rendered.innerHTML = pluginsState.map(plugin => `
     <article class="source-card" data-plugin-id="${escapeAttr(plugin.id)}">
       <div class="source-card-header"><div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}</p></div>
         <span class="badge ${plugin.enabled && plugin.runtime_state === "RUNNING" ? "" : "off"}">${!plugin.enabled ? tr("Выключен") : plugin.runtime_state === "RUNNING" ? tr("Работает") : plugin.runtime_state === "ERROR" ? tr("Ошибка запуска") : tr("Ожидает запуска")}</span></div>
       <p class="plugin-permissions">${tr("Полномочия:")} ${escapeText((plugin.permissions || []).join(", "))}</p>
+      ${(plugin.auth_flows || []).length && pluginAuthAvailable ? `<div class="plugin-settings"><p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p>${plugin.auth_flows.map(flow => `<button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(plugin.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`).join("")}</div>` : ""}
+      ${(plugin.settings_fields || []).some(field => !field.hidden || !pluginAuthAvailable || !(plugin.auth_flows || []).length) ? `<form class="plugin-settings" data-plugin-settings="${escapeAttr(plugin.id)}">
+        <p>${plugin.settings_configured ? tr("Настройки сохранены") : tr("Укажите настройки плагина")}</p>
+        ${(plugin.settings_fields || []).filter(field => !field.hidden || !pluginAuthAvailable || !(plugin.auth_flows || []).length).map(field => `<label>${escapeText(field.label)}
+          ${field.multiline ? `<textarea name="${escapeAttr(field.id)}" rows="3" autocomplete="off"></textarea>` :
+          `<input name="${escapeAttr(field.id)}" type="${field.secret ? "password" : "text"}" autocomplete="off">`}</label>`).join("")}
+        <button type="submit">${tr("Сохранить настройки")}</button>
+      </form>` : ""}
       ${plugin.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       <div class="card-actions">
         <button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button>
-        <button type="button" data-plugin-action="rotate-key" data-id="${escapeAttr(plugin.id)}">${tr("Сменить ключ")}</button>
         <button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>
       </div>
     </article>`).join("");
+  list.querySelector(".empty")?.remove();
+  const existing = new Map([...list.querySelectorAll("[data-plugin-id]")].map(card => [card.dataset.pluginId, card]));
+  for (const fresh of [...rendered.children]) {
+    const card = existing.get(fresh.dataset.pluginId);
+    if (!card) { list.append(fresh); continue; }
+    existing.delete(fresh.dataset.pluginId);
+    const oldForm = card.querySelector(":scope > form[data-plugin-settings]");
+    const newForm = fresh.querySelector(":scope > form[data-plugin-settings]");
+    if (!samePluginForm(oldForm, newForm)) { card.replaceWith(fresh); continue; }
+    oldForm.querySelector("p").textContent = newForm.querySelector("p").textContent;
+    const before = [], after = [];
+    let passedForm = false;
+    for (const child of [...fresh.children]) {
+      if (child === newForm) { passedForm = true; continue; }
+      (passedForm ? after : before).push(child);
+    }
+    for (const child of [...card.children]) if (child !== oldForm) child.remove();
+    for (const child of before) card.insertBefore(child, oldForm);
+    card.append(...after);
+  }
+  for (const card of existing.values()) card.remove();
 }
 
 async function loadPlugins() {
@@ -610,8 +642,6 @@ async function uploadPlugin(event) {
   const button = $("pluginUploadButton");
   button.disabled = true;
   showPluginError();
-  $("pluginSecretResult").hidden = true;
-  $("pluginSecret").value = "";
   try {
     const response = await fetch("/api/v1/admin/plugins/packages", {
       method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Plugin-Filename": file.name }, body: file,
@@ -619,7 +649,6 @@ async function uploadPlugin(event) {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.detail || tr("Не удалось загрузить плагин"));
     $("pluginUploadForm").reset();
-    showPluginSecret(result.secret);
     await loadPlugins();
   } catch (error) { showPluginError(error.message); }
   finally { button.disabled = false; }
@@ -630,18 +659,40 @@ async function pluginAction(event) {
   if (!button) return;
   const id = button.dataset.id;
   const action = button.dataset.pluginAction;
+  if (action === "plugin-auth") {
+    if (!pluginAuthAvailable || !pluginsState.some(plugin => plugin.id === id &&
+      plugin.auth_flows?.some(flow => flow.id === button.dataset.flowId))) return;
+    pluginAuthRequestId = crypto.randomUUID();
+    button.disabled = true;
+    showPluginError("");
+    window.postMessage({ channel: "improver-plugin-auth-v1", from: "admin", action: "start",
+      flowId: pluginAuthRequestId, pluginId: id, authFlowId: button.dataset.flowId }, location.origin);
+    return;
+  }
   if (action === "delete" && !confirm(tr("Удалить плагин «{0}»? Его ключ будет отозван.", id))) return;
   button.disabled = true;
   showPluginError();
   try {
-    const result = await request(`/plugins/${encodeURIComponent(id)}${action === "delete" ? "" : "/" + action}`, {
+    await request(`/plugins/${encodeURIComponent(id)}${action === "delete" ? "" : "/" + action}`, {
       method: action === "delete" ? "DELETE" : "POST",
     });
-    if (action === "rotate-key") showPluginSecret(result.secret);
-    if (action === "delete") {
-      $("pluginSecretResult").hidden = true;
-      $("pluginSecret").value = "";
-    }
+    await loadPlugins();
+  } catch (error) { showPluginError(error.message); }
+  finally { button.disabled = false; }
+}
+
+async function savePluginSettings(event) {
+  const form = event.target.closest("[data-plugin-settings]");
+  if (!form) return;
+  event.preventDefault();
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const values = Object.fromEntries([...new FormData(form)].filter(([, value]) => String(value).trim()));
+    await request(`/plugins/${encodeURIComponent(form.dataset.pluginSettings)}/settings`, {
+      method: "PUT", body: JSON.stringify({ values }),
+    });
+    form.reset();
     await loadPlugins();
   } catch (error) { showPluginError(error.message); }
   finally { button.disabled = false; }
@@ -1059,10 +1110,22 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
 }));
 $("pluginUploadForm").addEventListener("submit", uploadPlugin);
 $("pluginList").addEventListener("click", pluginAction);
-$("pluginCopySecret").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText($("pluginSecret").value); toast(tr("Ключ скопирован")); }
-  catch { showPluginError(tr("Не удалось скопировать ключ")); }
+$("pluginList").addEventListener("submit", savePluginSettings);
+window.addEventListener("message", event => {
+  const data = event.data;
+  if (event.source !== window || event.origin !== location.origin ||
+      data?.channel !== "improver-plugin-auth-v1" || data.from !== "desktop" ||
+      data.transport !== "desktop") return;
+  if (data.action === "ready") { pluginAuthAvailable = true; renderPlugins(); return; }
+  if (!pluginAuthRequestId || data.flowId !== pluginAuthRequestId) return;
+  if (data.action === "complete") { pluginAuthRequestId = null; void loadPlugins(); }
+  else if (data.action === "cancelled" || data.action === "error") {
+    pluginAuthRequestId = null;
+    if (data.action === "error") showPluginError(data.message || tr("Не удалось войти в плагин"));
+    renderPlugins();
+  }
 });
+window.postMessage({ channel: "improver-plugin-auth-v1", from: "admin", action: "ping" }, location.origin);
 document.querySelectorAll(".save-settings").forEach((button) => button.addEventListener("click", saveSettings));
 $("addSource").addEventListener("click", () => openSourceDialog());
 $("closeDialog").addEventListener("click", () => $("sourceDialog").close());

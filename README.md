@@ -441,7 +441,7 @@ fi
 
 ```bash
 docker compose -f compose.yaml -f compose.local-web.yaml \
-  --profile network-services stop proxy cert-init extensions
+  --profile network-services stop proxy cert-init
 ```
 
 Запуск:
@@ -528,8 +528,8 @@ Persistent volumes PostgreSQL и приложения, `/opt/secretary/secrets` 
 приложения. Если публикация ещё не завершилась, обновление остановится с ошибкой,
 а текущая версия продолжит работать. После первого перехода режим Docker Hub
 сохраняется в списке Compose-файлов; повторно указывать `--dockerhub` не требуется.
-Локальные интеграции `extensions`, если они уже запущены, продолжают собираться
-из их исходников на сервере.
+Прежний контейнер `extensions` больше не входит в Compose. Если он остался от
+предыдущей установки, остановите его перед активацией плагина Tabs.
 
 Из корня **уже развёрнутой Git-копии** запустите:
 
@@ -625,10 +625,9 @@ docker compose -f compose.yaml -f compose.dockerhub.yaml up -d
 Для локального WEB-режима добавьте `-f compose.local-web.yaml` **перед**
 `-f compose.dockerhub.yaml`; для существующего HTTPS-контура аналогично добавьте
 рабочий файл `compose.letsencrypt.yaml`. Нужен Docker Compose 2.24.4+.
-Overlay убирает локальную сборку трёх опубликованных компонентов.
-Частные интеграции из `extensions/` в Docker Hub не публикуются; при новой
-установке они доступны отдельно через профиль `integrations` и требуют своих
-исходников и настроек на сервере.
+Overlay убирает локальную сборку трёх опубликованных компонентов. Частные
+интеграции собираются как пакеты плагинов и устанавливаются через вкладку
+«Плагины» в настройках; их исходники не входят в Docker Hub.
 
 Workflow [`.github/workflows/dockerhub.yml`](.github/workflows/dockerhub.yml)
 проверяет исходники и собирает образы для `linux/amd64` и `linux/arm64`.
@@ -656,18 +655,16 @@ workflow для `main` также доступен через Actions. Для в
 `version_upgrade.sh --dockerhub` нужен образ с Git SHA, опубликованный workflow
 после отправки этих исходников в GitHub.
 
-Интеграции размещаются в `extensions/` и собираются отдельным
-`extensions/Dockerfile`. Контейнер `extensions` включён в основной Compose.
-Для обновления только расширений на `192.168.9.108`:
+Частная интеграция Tabs собирается локально как `.secretary-plugin`:
 
 ```bash
 bash infra/deploy-extensions.sh
 ```
 
-Скрипт использует SSH (`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_DIR`), запускает тесты,
-переносит исходники расширений и публичный Compose, затем пересобирает только
-контейнер `extensions`. Настройка Bearer-авторизации Tabs и mTLS Секретаря описана в
-[инструкции расширения](extensions/tasks_tabs_new_services/README.md).
+Скрипт проверяет парсер и создаёт пакет в `dist/`; загрузите его в настройках
+«Плагины». Перед включением остановите прежний контейнер `extensions`, если он
+работал. Настройка доступа Tabs и перенос существующего источника описаны в
+[руководстве плагинов](docs/plugins.md).
 
 ## Компоненты
 
@@ -679,7 +676,7 @@ bash infra/deploy-extensions.sh
 - `proxy` — Caddy, TLS и обязательный mTLS;
 - `api` — Go HTTP-сервер и встроенная веб-панель администрирования;
 - `worker` — синхронизация и LLM-конвейер;
-- `extensions` — импорт новых согласований сервисов из Tabs каждые 15 минут;
+- плагин Tabs в `worker` — импорт новых согласований сервисов каждые 15 минут;
 - `db` — PostgreSQL;
 - `document-parser` — изолированное извлечение текста из PDF/DOCX/XLSX;
 - Ollama — внешняя локальная зависимость и в Compose не входит;
