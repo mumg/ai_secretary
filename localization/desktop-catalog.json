@@ -902,5 +902,89 @@
   "Справка": {
     "en": "Help",
     "zh": "帮助"
+  },
+  "Активировать": {
+    "en": "Activate",
+    "zh": "启用"
+  },
+  "Включение разрешает плагину обмен данными по подписанному API. Запуск JS-плагина в отдельном Node.js пока не настроен.": {
+    "en": "Enabling allows the plugin to exchange data through the signed API. Running the JavaScript plugin in a separate Node.js process is not configured yet.",
+    "zh": "启用后，插件可通过签名 API 交换数据。尚未配置在独立 Node.js 进程中运行 JavaScript 插件。"
+  },
+  "Выберите пакет .secretary-plugin": {
+    "en": "Choose a .secretary-plugin package",
+    "zh": "请选择 .secretary-plugin 插件包"
+  },
+  "Деактивировать": {
+    "en": "Deactivate",
+    "zh": "停用"
+  },
+  "Доступ выключен": {
+    "en": "Access disabled",
+    "zh": "已禁用访问"
+  },
+  "Доступ разрешён": {
+    "en": "Access enabled",
+    "zh": "已启用访问"
+  },
+  "Загрузите пакет плагина и управляйте его доступом к Секретарю.": {
+    "en": "Upload a plugin package and manage its access to Secretary.",
+    "zh": "上传插件包并管理其对秘书的访问权限。"
+  },
+  "Загрузить плагин": {
+    "en": "Upload plugin",
+    "zh": "上传插件"
+  },
+  "Ключ плагина": {
+    "en": "Plugin key",
+    "zh": "插件密钥"
+  },
+  "Ключ плагина показан один раз": {
+    "en": "The plugin key is shown only once",
+    "zh": "插件密钥只显示一次"
+  },
+  "Ключ скопирован": {
+    "en": "Key copied",
+    "zh": "密钥已复制"
+  },
+  "Не удалось загрузить плагин": {
+    "en": "Could not upload the plugin",
+    "zh": "无法上传插件"
+  },
+  "Не удалось скопировать ключ": {
+    "en": "Could not copy the key",
+    "zh": "无法复制密钥"
+  },
+  "Пакет .secretary-plugin": {
+    "en": ".secretary-plugin package",
+    "zh": ".secretary-plugin 插件包"
+  },
+  "Передайте его процессу плагина и сохраните в защищённом месте. Повторно получить ключ нельзя; при необходимости выпустите новый.": {
+    "en": "Pass it to the plugin process and keep it secure. It cannot be retrieved again; rotate it if needed.",
+    "zh": "请将密钥交给插件进程并妥善保管。密钥无法再次查看；如有需要，请更换。"
+  },
+  "Плагины": {
+    "en": "Plugins",
+    "zh": "插件"
+  },
+  "Плагины ещё не загружены": {
+    "en": "No plugins uploaded yet",
+    "zh": "尚未上传插件"
+  },
+  "Полномочия:": {
+    "en": "Permissions:",
+    "zh": "权限："
+  },
+  "Скопировать": {
+    "en": "Copy",
+    "zh": "复制"
+  },
+  "Сменить ключ": {
+    "en": "Rotate key",
+    "zh": "更换密钥"
+  },
+  "Удалить плагин «{0}»? Его ключ будет отозван.": {
+    "en": "Delete plugin “{0}”? Its key will be revoked.",
+    "zh": "删除插件“{0}”？其密钥将被撤销。"
   }
 }

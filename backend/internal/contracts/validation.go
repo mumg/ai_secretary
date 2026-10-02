@@ -12,22 +12,30 @@ import (
 
 //go:embed openapi.json
 var OpenAPI []byte
+
+//go:embed plugin-openapi.json
+var PluginOpenAPI []byte
 var requests map[string]*jsonschema.Schema
 var responses map[string]map[string]*jsonschema.Schema
 var pathParameter = regexp.MustCompile(`\{[^}]+\}`)
 
 func PathKey(pattern string) string { return pathParameter.ReplaceAllString(pattern, "{}") }
 func init() {
-	var doc map[string]any
-	if err := json.Unmarshal(OpenAPI, &doc); err != nil {
-		panic(err)
-	}
-	compiler := jsonschema.NewCompiler()
-	if err := compiler.AddResource("https://improver.invalid/openapi.json", doc); err != nil {
-		panic(err)
-	}
 	requests = map[string]*jsonschema.Schema{}
 	responses = map[string]map[string]*jsonschema.Schema{}
+	loadContract("openapi.json", OpenAPI)
+	loadContract("plugin-openapi.json", PluginOpenAPI)
+}
+func loadContract(name string, document []byte) {
+	var doc map[string]any
+	if err := json.Unmarshal(document, &doc); err != nil {
+		panic(err)
+	}
+	base := "https://improver.invalid/" + name
+	compiler := jsonschema.NewCompiler()
+	if err := compiler.AddResource(base, doc); err != nil {
+		panic(err)
+	}
 	for path, operations := range doc["paths"].(map[string]any) {
 		for method, operation := range operations.(map[string]any) {
 			op, ok := operation.(map[string]any)
@@ -35,6 +43,9 @@ func init() {
 				continue
 			}
 			key := PathKey(strings.ToUpper(method) + " " + path)
+			if _, exists := responses[key]; exists {
+				panic("duplicate API operation across contracts: " + key)
+			}
 			escaped := strings.NewReplacer("~", "~0", "/", "~1").Replace(path)
 			if definitions, ok := op["responses"].(map[string]any); ok {
 				responses[key] = map[string]*jsonschema.Schema{}
@@ -42,7 +53,7 @@ func init() {
 					response, _ := definition.(map[string]any)
 					content, _ := response["content"].(map[string]any)
 					if content["application/json"] != nil {
-						schema, err := compiler.Compile("https://improver.invalid/openapi.json#/paths/" + escaped + "/" + method + "/responses/" + status + "/content/application~1json/schema")
+						schema, err := compiler.Compile(base + "#/paths/" + escaped + "/" + method + "/responses/" + status + "/content/application~1json/schema")
 						if err != nil {
 							panic(err)
 						}
@@ -59,7 +70,7 @@ func init() {
 				continue
 			}
 			escaped = strings.NewReplacer("~", "~0", "/", "~1").Replace(path)
-			schema, err := compiler.Compile("https://improver.invalid/openapi.json#/paths/" + escaped + "/" + method + "/requestBody/content/application~1json/schema")
+			schema, err := compiler.Compile(base + "#/paths/" + escaped + "/" + method + "/requestBody/content/application~1json/schema")
 			if err != nil {
 				panic(err)
 			}

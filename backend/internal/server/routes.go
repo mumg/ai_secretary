@@ -7,6 +7,7 @@ func (s *Server) routes() {
 	s.archiveRoutes()
 	s.mobileReplicaRoutes()
 	s.externalRoutes()
+	s.pluginRoutes()
 	s.llmRoutes()
 	s.systemRoutes()
 	s.mtsAuthRoutes()
