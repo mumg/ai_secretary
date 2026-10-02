@@ -161,6 +161,21 @@ func TestDelegationModelContract(t *testing.T) {
 		if !strings.Contains(text, "relationships") || !strings.Contains(text, "existing_delegations") {
 			t.Error("missing assignment context")
 		}
+		var input M
+		if err := json.Unmarshal([]byte(text), &input); err != nil {
+			t.Error(err)
+		}
+		if input["direction"] == "INCOMING" {
+			if strings.Contains(str(input, "body"), "quoted old request") || input["previous_events_in_thread"] != nil {
+				t.Error("incoming reply included unrelated thread history")
+			}
+			active, _ := input["existing_delegations"].([]any)
+			if len(active) != 1 || obj(active[0].(map[string]any), "analysis_result")["summary"] != nil {
+				t.Error("incoming reply lost the current delegation or included analysis internals")
+			}
+			writeJSON(w, 200, M{"message": M{"content": `{"items":[]}`}})
+			return
+		}
 		candidate := M{"delegation_id": "", "is_new": true, "title": "Подготовить отчёт", "description": "Отчёт", "expected_result": "Отчёт", "assignee_name": "Иван", "assignee_email": "ivan@example.test", "due_at": nil, "evidence": event["body"], "confidence": 0.99, "status": "ASSIGNED"}
 		writeJSON(w, 200, M{"message": M{"content": string(must(json.Marshal(M{"items": []M{candidate}})))}})
 	}))
@@ -175,6 +190,14 @@ func TestDelegationModelContract(t *testing.T) {
 	}
 	if items := call(t, s, "GET", "/api/v1/delegations", nil, 200).(map[string]any)["items"].([]any); len(items) != 1 {
 		t.Fatal(items)
+	}
+	reply := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "reply-model", "event_type": "email", "direction": "INCOMING", "thread_external_id": "thread", "author": "ivan@example.test", "body": "Георгий выполнит работу.\nFrom: me@example.test\nquoted old request", "occurred_at": "2026-09-18T10:00:00Z"}, 202).(map[string]any)
+	_, err = s.job(context.Background(), func(q *request) bool {
+		q.analyzeDelegations(reply, M{"direction": "INCOMING", "body": reply["body"], "previous_events_in_thread": []M{{"body": strings.Repeat("quoted old request", 1000)}}, "relationships": M{}})
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
