@@ -122,7 +122,7 @@ test('cancelled download cannot execute installer and concurrent clicks do not d
 test('desktop package definitions include installer code and pinned release metadata', () => {
   const fsSync=require('node:fs');
   for(const config of [require('../electron-builder.cjs'),require('../../windows/electron-builder.cjs')]) {
-    for(const file of ['ollama.cjs','ollama-system.cjs','ollama-release.json']) {
+    for(const file of ['ollama.cjs','ollama-system.cjs','ollama-release.json','plugin-auth.cjs']) {
       assert.ok(config.files.includes(file));assert.ok(fsSync.existsSync(path.join(__dirname,'..',file)));
     }
   }

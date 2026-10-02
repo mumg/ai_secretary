@@ -1034,5 +1034,61 @@
   "Ожидает запуска": {
     "en": "Waiting to start",
     "zh": "等待启动"
+  },
+  "Настройки сохранены": {
+    "en": "Settings saved",
+    "zh": "设置已保存"
+  },
+  "Укажите настройки плагина": {
+    "en": "Enter plugin settings",
+    "zh": "填写插件设置"
+  },
+  "Вход в Tabs": {
+    "en": "Sign in to Tabs",
+    "zh": "登录 Tabs"
+  },
+  "Время входа в Tabs истекло. Повторите попытку.": {
+    "en": "Tabs sign-in timed out. Try again.",
+    "zh": "Tabs 登录超时。请重试。"
+  },
+  "Не удалось открыть Tabs. Проверьте VPN и повторите попытку.": {
+    "en": "Could not open Tabs. Check the VPN and try again.",
+    "zh": "无法打开 Tabs。请检查 VPN 后重试。"
+  },
+  "Не удалось сохранить вход в Tabs. Повторите попытку.": {
+    "en": "Could not save Tabs sign-in. Try again.",
+    "zh": "无法保存 Tabs 登录信息。请重试。"
+  },
+  "Вход в Tabs выполнен": {
+    "en": "Signed in to Tabs",
+    "zh": "已登录 Tabs"
+  },
+  "Для загрузки задач войдите в Tabs": {
+    "en": "Sign in to Tabs to load tasks",
+    "zh": "登录 Tabs 以加载任务"
+  },
+  "Не удалось войти в Tabs": {
+    "en": "Could not sign in to Tabs",
+    "zh": "无法登录 Tabs"
+  },
+  "Вход в плагин выполнен": {
+    "en": "Signed in to plugin",
+    "zh": "已登录插件"
+  },
+  "Для работы плагина выполните вход": {
+    "en": "Sign in to use this plugin",
+    "zh": "登录以使用此插件"
+  },
+  "Не удалось войти в плагин": {
+    "en": "Could not sign in to plugin",
+    "zh": "无法登录插件"
+  },
+  "Сценарий входа плагина недоступен.": {
+    "en": "Plugin sign-in flow is unavailable.",
+    "zh": "插件登录流程不可用。"
+  },
+  "Не удалось сохранить вход плагина. Повторите попытку.": {
+    "en": "Could not save plugin sign-in. Try again.",
+    "zh": "无法保存插件登录信息。请重试。"
   }
 }

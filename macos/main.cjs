@@ -10,6 +10,7 @@ const os = require('node:os');
 const { Services } = require('./services.cjs');
 const { WindowsServices } = require('./windows-services.cjs');
 const { MtsAuth } = require('./mts-auth.cjs');
+const { PluginAuth } = require('./plugin-auth.cjs');
 const { OllamaManager, downloadFetcher, registerIPC: registerOllamaIPC } = require('./ollama.cjs');
 const isWindows = process.platform === 'win32';
 
@@ -63,6 +64,7 @@ function createWindow() {
   });
   window.webContents.on('will-attach-webview', event => event.preventDefault());
   new MtsAuth(electron, window, () => origin);
+  new PluginAuth(electron, window, () => origin);
   return window.loadFile(splash).then(() => localizeSplash());
 }
 async function start() {
@@ -103,6 +105,18 @@ async function start() {
           };
           window.addEventListener('message', listener);
           window.postMessage({ channel: 'improver-mts-sso-v1', from: 'admin', action: 'ping' }, location.origin);
+        })`);
+        state.pluginAuth = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('Plugin authentication bridge unavailable')), 5000);
+          const listener = event => {
+            if (event.source === window && event.origin === location.origin &&
+                event.data?.channel === 'improver-plugin-auth-v1' && event.data?.action === 'ready' &&
+                event.data?.transport === 'desktop') {
+              clearTimeout(timer); window.removeEventListener('message', listener); resolve(true);
+            }
+          };
+          window.addEventListener('message', listener);
+          window.postMessage({ channel: 'improver-plugin-auth-v1', from: 'admin', action: 'ping' }, location.origin);
         })`);
         await fs.writeFile(path.join(smokeRoot, 'electron-smoke.json'), JSON.stringify(state));
         app.exit(0); return;

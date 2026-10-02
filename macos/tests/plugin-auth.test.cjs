@@ -1,0 +1,119 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { PluginAuth, candidateValues, cookieHeader, declaredFlow, callbackValue } = require('../plugin-auth.cjs');
+
+const origin = 'http://127.0.0.1:18000';
+const requestId = 'd5452c0a-99d1-4c3f-a1dc-6205806f7401';
+const tabsFlow = {
+  id: 'corporate_sso', label: 'Corporate SSO', start_url: 'https://tabs.example.test/workbench',
+  capture: { kind: 'local_storage_token', origin: 'https://tabs.example.test',
+    storage_key: 'auth-token', token_field: 'token' },
+  verification: { url: 'https://tabs.example.test/api/data', json_path: 'data.id', equals: 'sample-sheet' },
+  credential_field: 'authorization', cookie_field: 'cookie', value_prefix: 'Bearer ',
+};
+
+function fixture(spec = tabsFlow, { valid = true } = {}) {
+  const windows = [], saved = [], sent = [];
+  const owner = new EventEmitter(); owner.isDestroyed = () => false;
+  owner.webContents = new EventEmitter();
+  owner.webContents.mainFrame = { url: `${origin}/admin` };
+  owner.webContents.getURL = () => owner.webContents.mainFrame.url;
+  owner.webContents.send = (_, message) => sent.push(message);
+  class Popup extends EventEmitter {
+    constructor(options) {
+      super(); this.options = options; this.webContents = new EventEmitter();
+      this.webContents.getURL = () => this.url;
+      this.webContents.executeJavaScript = async () => JSON.stringify({ space: { user: { token: 'fictional-test-token-12345' } } });
+      this.webContents.setWindowOpenHandler = handler => { this.open = handler; };
+      windows.push(this);
+    }
+    removeMenu() {}
+    isDestroyed() { return Boolean(this.destroyed); }
+    destroy() { this.destroyed = true; this.emit('closed'); }
+    loadURL(url) { this.url = url; return Promise.resolve(); }
+  }
+  const partition = {
+    setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
+    webRequest: { onHeadersReceived(...args) { partition.interceptor = args.at(-1); } },
+    cookies: { get: async () => [{ name: 'session', value: 'fictional-cookie', domain: '.tabs.example.test' }] },
+    fetch: async () => ({ ok: valid, headers: { get: () => null }, json: async () => ({ data: { id: 'sample-sheet' } }) }),
+  };
+  const ipcMain = new EventEmitter();
+  const fetcher = async (url, options) => {
+    if (url.endsWith('/api/v1/admin/plugins')) return { ok: true, json: async () => ({ items: [{
+      id: 'sample_plugin', permissions: ['tasks.write', 'auth.interactive'], auth_flows: [spec],
+    }] }) };
+    saved.push({ url, options }); return { ok: true };
+  };
+  const auth = new PluginAuth({ BrowserWindow: Popup, session: { fromPartition: () => partition },
+    ipcMain, fetcher }, owner, () => origin);
+  const event = { sender: owner.webContents, senderFrame: owner.webContents.mainFrame };
+  return { auth, event, windows, saved, sent, partition };
+}
+
+test('registered flow and captures reject undeclared or lookalike origins', () => {
+  const plugin = { id: 'sample_plugin', permissions: ['auth.interactive'], auth_flows: [tabsFlow] };
+  assert.equal(declaredFlow(plugin, 'corporate_sso'), tabsFlow);
+  assert.equal(declaredFlow({ ...plugin, permissions: [] }, 'corporate_sso'), null);
+  assert.equal(declaredFlow({ ...plugin, auth_flows: [{ ...tabsFlow, start_url: 'http://tabs.example.test' }] }, 'corporate_sso'), null);
+  assert.deepEqual(candidateValues(JSON.stringify({ nested: { token: 'fictional-test-token-12345' } }), 'token'), ['fictional-test-token-12345']);
+  assert.equal(cookieHeader([{ name: 'safe', value: 'value', domain: '.tabs.example.test' },
+    { name: 'evil', value: 'value', domain: 'tabs.example.test.evil.test' }], 'tabs.example.test'), 'safe=value');
+  const redirect = { callback_url: 'https://login.example.test/callback', parameter: 'code' };
+  assert.equal(callbackValue('https://login.example.test/callback?code=fake-code', redirect), 'fake-code');
+  assert.equal(callbackValue('https://login.example.test.evil.test/callback?code=fake-code', redirect), null);
+});
+
+test('desktop host verifies declared plugin SSO and keeps credentials out of renderer', async () => {
+  const f = fixture();
+  const message = { action: 'start', flowId: requestId, pluginId: 'sample_plugin', authFlowId: 'corporate_sso' };
+  f.auth.handle({ ...f.event, senderFrame: { url: `${origin}/admin` } }, message);
+  assert.equal(f.windows.length, 0);
+  f.auth.handle(f.event, { ...message, authFlowId: 'unknown' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.windows.length, 0);
+  f.auth.handle(f.event, message);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.windows.length, 1);
+  assert.equal(f.windows[0].options.webPreferences.sandbox, true);
+  assert.equal(f.windows[0].options.webPreferences.nodeIntegration, false);
+  assert.equal(f.windows[0].options.webPreferences.preload, undefined);
+  await f.auth.check(f.auth.flow);
+  assert.equal(f.saved.length, 1);
+  assert.equal(f.saved[0].url, `${origin}/api/v1/admin/plugins/sample_plugin/settings`);
+  assert.deepEqual(JSON.parse(f.saved[0].options.body), { values: {
+    authorization: 'Bearer fictional-test-token-12345', cookie: 'session=fictional-cookie',
+  } });
+  assert.equal(f.sent.at(-1).action, 'complete');
+  assert.doesNotMatch(JSON.stringify(f.sent), /fictional-test-token|fictional-cookie/);
+});
+
+test('another plugin can register response-location interception without desktop code changes', async () => {
+  const spec = { id: 'company_sso', label: 'Company sign-in', start_url: 'https://login.example.test/start',
+    capture: { kind: 'response_location_query', origin: 'https://login.example.test',
+      callback_url: 'customapp://mobile/login', parameter: 'authCode' },
+    verification: {}, credential_field: 'auth_code', value_prefix: '',
+  };
+  const f = fixture(spec);
+  f.auth.handle(f.event, { action: 'start', flowId: requestId, pluginId: 'sample_plugin', authFlowId: 'company_sso' });
+  await new Promise(resolve => setImmediate(resolve));
+  let intercepted;
+  f.partition.interceptor({ url: 'https://login.example.test/finish', statusCode: 302,
+    responseHeaders: { Location: ['customapp://mobile/login?authCode=fake-code'] } },
+  result => { intercepted = result; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(intercepted, { cancel: true });
+  assert.deepEqual(JSON.parse(f.saved[0].options.body), { values: { auth_code: 'fake-code' } });
+  assert.equal(f.sent.at(-1).action, 'complete');
+  assert.doesNotMatch(JSON.stringify(f.sent), /fake-code/);
+});
+
+test('unverified session is never saved', async () => {
+  const f = fixture(tabsFlow, { valid: false });
+  f.auth.handle(f.event, { action: 'start', flowId: requestId, pluginId: 'sample_plugin', authFlowId: 'corporate_sso' });
+  await new Promise(resolve => setImmediate(resolve));
+  await f.auth.check(f.auth.flow);
+  assert.equal(f.saved.length, 0);
+  await f.auth.finish({ action: 'cancelled' });
+});

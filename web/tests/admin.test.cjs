@@ -20,10 +20,15 @@ test('plugin tab uploads a package and manages access without exposing saved sec
     if (url.endsWith('/plugins/packages')) {
       assert.equal(options.headers['Content-Type'], 'application/octet-stream');
       plugins = [{ id: 'sample_chat', label: 'Sample chat', package_version: '1.0.0', enabled: false, runtime_state: 'STOPPED',
+        settings_fields: [{ id: 'cookie', label: 'Sample cookie', secret: true }], settings_configured: false,
         permissions: ['conversations.write'] }];
       return { ok: true, json: async () => ({ ...plugins[0], secret: 'one-time-secret' }) };
     }
     if (url.endsWith('/plugins')) return { ok: true, json: async () => ({ items: plugins }) };
+    if (url.endsWith('/plugins/sample_chat/settings')) {
+      assert.deepEqual(JSON.parse(options.body), { values: { cookie: 'sample=token' } });
+      plugins[0].settings_configured = true;
+    }
     if (url.endsWith('/plugins/sample_chat/disable')) { plugins[0].enabled = false; plugins[0].runtime_state = 'STOPPED'; }
     if (url.endsWith('/plugins/sample_chat/enable')) { plugins[0].enabled = true; plugins[0].runtime_state = 'RUNNING'; }
     if (url.endsWith('/plugins/sample_chat') && options.method === 'DELETE') plugins = [];
@@ -39,8 +44,15 @@ test('plugin tab uploads a package and manages access without exposing saved sec
     value: [new w.File(['sample package'], 'sample.secretary-plugin', { type: 'application/octet-stream' })] });
   w.document.getElementById('pluginUploadForm').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
   await settle();
-  assert.equal(w.document.getElementById('pluginSecret').value, 'one-time-secret');
+  assert.equal(w.document.getElementById('pluginSecret'), null);
+  assert.doesNotMatch(w.document.body.textContent, /one-time-secret|Ключ плагина показан один раз/);
   assert.match(w.document.getElementById('pluginList').textContent, /Sample chat/);
+  const settingsForm = w.document.querySelector('[data-plugin-settings="sample_chat"]');
+  settingsForm.querySelector('input[name="cookie"]').value = 'sample=token';
+  settingsForm.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+  assert.match(w.document.getElementById('pluginList').textContent, /Настройки сохранены/);
+  assert.doesNotMatch(w.document.getElementById('pluginList').textContent, /sample=token/);
   assert.match(w.document.getElementById('pluginList').textContent, /Выключен/);
   w.document.querySelector('[data-plugin-action="enable"]').click();
   await settle();
@@ -51,11 +63,48 @@ test('plugin tab uploads a package and manages access without exposing saved sec
   w.document.querySelector('[data-plugin-action="delete"]').click();
   await settle();
   assert.equal(plugins.length, 0);
-  assert.equal(w.document.getElementById('pluginSecret').value, '');
+  assert.equal(w.document.querySelector('[data-plugin-action="rotate-key"]'), null);
   assert.deepEqual(calls.filter(([, method]) => method === 'POST').map(([url]) => url), [
     '/api/v1/admin/plugins/packages', '/api/v1/admin/plugins/sample_chat/enable',
     '/api/v1/admin/plugins/sample_chat/disable',
   ]);
+});
+
+test('registered plugin SSO is offered only by desktop bridge and hides credential inputs there', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
+    url: 'http://127.0.0.1:18000/admin', runScripts: 'outside-only',
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  let runtimeState = 'STOPPED';
+  w.fetch = async url => ({ ok: true, json: async () => url.endsWith('/plugins') ? { items: [{
+    id: 'tabs_new_services', label: 'Tabs', enabled: runtimeState === 'RUNNING', runtime_state: runtimeState,
+    permissions: ['auth.interactive'], auth_flows: [{ id: 'corporate_sso', label: 'Sign in with SSO' }], auth_configured: false,
+    settings_fields: [{ id: 'cluster', label: 'Cluster' },
+      { id: 'authorization', label: 'Authorization', secret: true, hidden: true }],
+  }] } : {} });
+  w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8'));
+  w.document.querySelector('[data-panel="plugins"]').click();
+  await settle();
+  assert.equal(w.document.querySelector('[data-plugin-action="plugin-auth"]'), null);
+  assert.ok(w.document.querySelector('input[name="authorization"]'));
+  w.dispatchEvent(new w.MessageEvent('message', { source: w, origin: w.location.origin,
+    data: { channel: 'improver-plugin-auth-v1', from: 'desktop', transport: 'desktop', action: 'ready' } }));
+  assert.ok(w.document.querySelector('[data-plugin-action="plugin-auth"]'));
+  assert.equal(w.document.querySelector('input[name="authorization"]'), null);
+  const cluster = w.document.querySelector('input[name="cluster"]');
+  assert.ok(cluster);
+  cluster.value = 'Example cluster';
+  cluster.focus();
+  cluster.setSelectionRange(4, 4);
+  runtimeState = 'RUNNING';
+  await w.eval('loadPlugins()');
+  assert.equal(w.document.querySelector('input[name="cluster"]'), cluster,
+    'status polling must keep the same input element');
+  assert.equal(cluster.value, 'Example cluster');
+  assert.equal(w.document.activeElement, cluster);
+  assert.equal(cluster.selectionStart, 4);
+  assert.match(w.document.querySelector('[data-plugin-id="tabs_new_services"] .badge').textContent, /Работает/);
 });
 
 test('wizard source Save persists and tests again while keeping the form open after failure', async t => {
