@@ -311,6 +311,20 @@ func (q *request) analyzeDelegations(event, payload M) {
 	input["existing_delegations"] = existing
 	input["event_type"] = event["event_type"]
 	input["is_meeting_result"] = meeting
+	if event["direction"] == "INCOMING" && !meeting {
+		// A long thread can drown out the current reply. Existing records already
+		// carry the assignment context needed to identify the work being updated.
+		input["body"] = bounded(cleanEmail(str(payload, "body")), 6000)
+		input["attachments_text"] = bounded(str(payload, "attachments_text"), 2000)
+		delete(input, "previous_events_in_thread")
+		active := make([]M, 0, len(existing))
+		for _, delegation := range existing {
+			if delegation["status"] != "COMPLETED" && delegation["status"] != "CANCELLED" {
+				active = append(active, pick(delegation, "id", "title", "description", "expected_result", "assignee_name", "assignee_email", "status", "evidence"))
+			}
+		}
+		input["existing_delegations"] = active
+	}
 	schema := "DelegationAnalysis"
 	if meeting {
 		schema = "MeetingDelegationAnalysis"
