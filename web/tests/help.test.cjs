@@ -17,7 +17,9 @@ test('built-in guide renders safely and filters sections in the selected languag
   const requested = [];
   w.fetch = async url => {
     requested.push(url);
-    return {ok: true, text: async () => '# Guide\n\nIntro.\n\n## Tasks\n\nCreate a task. <script>bad()</script>\n\n## Meetings\n\nReview a meeting.'};
+    return {ok: true, text: async () => url.endsWith('changelog.md')
+      ? '# Changes\n\n## [0.7.113]\n\nNew guide history.'
+      : '# Guide\n\nIntro.\n\n## Tasks\n\nCreate a task. <script>bad()</script>\n\n## Meetings\n\nReview a meeting.'};
   };
   w.eval(fs.readFileSync(path.join(root, 'assets/markdown-it.min.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'assets/i18n.js'), 'utf8'));
@@ -33,4 +35,10 @@ test('built-in guide renders safely and filters sections in the selected languag
   assert.equal(w.document.getElementById('section-1').hidden, true);
   assert.equal(w.document.getElementById('section-2').hidden, false);
   assert.equal(w.document.getElementById('help-count').textContent, 'Sections: 1');
+  w.document.getElementById('help-changelog-tab').click();
+  await settle();
+  assert.deepEqual(requested, ['/app/assets/user-guide.en.md', '/app/assets/changelog.md']);
+  assert.equal(w.document.getElementById('help-changelog-tab').getAttribute('aria-pressed'), 'true');
+  assert.equal(w.document.querySelector('#help-toc a').textContent, '[0.7.113]');
+  assert.equal(w.document.getElementById('help-search-label').textContent, 'Search the changelog');
 });

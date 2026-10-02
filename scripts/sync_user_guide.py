@@ -30,8 +30,15 @@ def main() -> None:
                     raise SystemExit(f"Outdated user guide bundle: {target}")
             else:
                 target.write_bytes(content)
+    changelog = (ROOT / "CHANGELOG.md").read_bytes()
+    changelog_target = ROOT / "backend/web/assets/changelog.md"
+    if args.check:
+        if not changelog_target.exists() or changelog_target.read_bytes() != changelog:
+            raise SystemExit(f"Outdated changelog bundle: {changelog_target}")
+    else:
+        changelog_target.write_bytes(changelog)
     if not args.check:
-        print("User guide bundled for web, Android, and iOS")
+        print("User guide and changelog bundled")
 
 
 if __name__ == "__main__":
