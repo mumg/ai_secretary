@@ -986,5 +986,37 @@
   "Удалить плагин «{0}»? Его ключ будет отозван.": {
     "en": "Delete plugin “{0}”? Its key will be revoked.",
     "zh": "删除插件“{0}”？其密钥将被撤销。"
+  },
+  "Установить приложение для Android": {
+    "en": "Install the Android app",
+    "zh": "安装 Android 应用"
+  },
+  "Наведите камеру телефона на QR-код, чтобы открыть AI Секретарь в RuStore.": {
+    "en": "Scan the QR code with your phone to open AI Secretary in RuStore.",
+    "zh": "使用手机扫描二维码，在 RuStore 中打开 AI 秘书。"
+  },
+  "Открыть в RuStore": {
+    "en": "Open in RuStore",
+    "zh": "在 RuStore 中打开"
+  },
+  "Открыть AI Секретарь в RuStore": {
+    "en": "Open AI Secretary in RuStore",
+    "zh": "在 RuStore 中打开 AI 秘书"
+  },
+  "QR-код для установки приложения AI Секретарь из RuStore": {
+    "en": "QR code to install AI Secretary from RuStore",
+    "zh": "从 RuStore 安装 AI 秘书的二维码"
+  },
+  "Мобильное приложение": {
+    "en": "Mobile app",
+    "zh": "移动应用"
+  },
+  "Подключите телефон или установите мобильное приложение.": {
+    "en": "Connect your phone or install the mobile app.",
+    "zh": "连接手机或安装移动应用。"
+  },
+  "Разделы удалённого подключения": {
+    "en": "Remote connection sections",
+    "zh": "远程连接栏目"
   }
 }

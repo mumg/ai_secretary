@@ -410,6 +410,16 @@ test('connection tabs isolate direct settings, identify gateway QR and clear lat
   assert.equal(el('gatewayShowQR').disabled, false);
   el('gatewayShowQR').click();
   await settle();
+  el('mobileAppTab').click();
+  assert.equal(el('mobileApp').hidden, false);
+  assert.equal(el('gatewayConnection').hidden, true);
+  assert.equal(el('directConnection').hidden, true);
+  assert.equal(el('mobileAppTab').getAttribute('aria-selected'), 'true');
+  assert.equal(el('mobileApp').querySelector('img').getAttribute('src'), '/admin/assets/rustore-install-qr.png');
+  assert.equal(el('mobileApp').querySelector('a').href, 'https://www.rustore.ru/catalog/app/net.muratov.assistant');
+  assert.equal(el('gatewayQR').getAttribute('src'), null);
+  el('mobileAppTab').dispatchEvent(new w.KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
+  assert.equal(el('directConnection').hidden, false);
   el('directConnectionTab').click();
   releaseQR();
   await settle();
