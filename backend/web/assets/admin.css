@@ -210,6 +210,12 @@ dialog::backdrop { background: #0009; }
 
 
 .mobile-identity-qr { display: block; width: min(100%, 620px); height: auto; image-rendering: pixelated; background: white; }
+.mobile-install { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 0 0 24px; padding: 20px; border: 1px solid var(--line); border-radius: 8px; }
+.mobile-install h3 { margin: 0 0 8px; }
+.mobile-install p { margin: 0 0 12px; }
+.mobile-install img { display: block; width: 246px; max-width: 100%; height: auto; background: white; }
+.mobile-install > a { flex: 0 0 246px; max-width: 100%; }
+@media (max-width: 560px) { .mobile-install { flex-direction: column; align-items: flex-start; } }
 #mobileIdentityError { color: var(--danger, #b42318); }
 @media print { #mobileIdentityResult { display: none !important; } }
 

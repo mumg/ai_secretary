@@ -61,10 +61,11 @@
     </nav>
 
     <section id="mobile" class="panel" data-configuration-widget="connection">
-      <div class="section-heading"><div><h2>Удалённое подключение</h2><p>Выберите способ подключения телефона.</p></div></div>
-      <div class="connection-tabs" role="tablist" aria-label="Способ подключения">
+      <div class="section-heading"><div><h2>Удалённое подключение</h2><p>Подключите телефон или установите мобильное приложение.</p></div></div>
+      <div class="connection-tabs" role="tablist" aria-label="Разделы удалённого подключения">
         <button id="directConnectionTab" class="tab" type="button" role="tab" aria-selected="true" aria-controls="directConnection" data-connection="direct">Прямое подключение</button>
         <button id="gatewayConnectionTab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="gatewayConnection" tabindex="-1" data-connection="gateway">Подключение через шлюз</button>
+        <button id="mobileAppTab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="mobileApp" tabindex="-1" data-connection="app">Мобильное приложение</button>
       </div>
       <div id="directConnection" role="tabpanel" aria-labelledby="directConnectionTab">
         <p>Телефон подключается к публичному HTTPS-адресу вашего сервера.</p>
@@ -118,6 +119,12 @@
           <p>В Android выберите «Сканировать QR-код». Код скроется через 2 минуты; это не отзывает доступ.</p>
           <button id="gatewayHideQR" class="secondary" type="button">Скрыть QR-код</button>
         </div>
+      </div>
+      <div id="mobileApp" role="tabpanel" aria-labelledby="mobileAppTab" hidden>
+        <section class="mobile-install" aria-labelledby="androidInstallTitle" data-platform="android">
+          <div><h3 id="androidInstallTitle">Установить приложение для Android</h3><p>Наведите камеру телефона на QR-код, чтобы открыть AI Секретарь в RuStore.</p><a href="https://www.rustore.ru/catalog/app/net.muratov.assistant" target="_blank" rel="noopener noreferrer">Открыть в RuStore</a></div>
+          <a href="https://www.rustore.ru/catalog/app/net.muratov.assistant" target="_blank" rel="noopener noreferrer" aria-label="Открыть AI Секретарь в RuStore"><img src="/admin/assets/rustore-install-qr.png" alt="QR-код для установки приложения AI Секретарь из RuStore" width="246" height="246"></a>
+        </section>
       </div>
     </section>
 
