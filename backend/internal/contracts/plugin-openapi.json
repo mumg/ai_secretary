@@ -90,6 +90,9 @@
                                 "secret": {
                                   "type": "boolean"
                                 },
+                                "required": {
+                                  "type": "boolean"
+                                },
                                 "multiline": {
                                   "type": "boolean"
                                 },
@@ -102,6 +105,16 @@
                           "settings_configured": {
                             "type": "boolean"
                           },
+                          "settings_values": {
+                            "type": "object",
+                            "description": "Saved values of visible non-secret settings fields only",
+                            "additionalProperties": { "type": "string" }
+                          },
+                          "configured_fields": {
+                            "type": "array",
+                            "description": "IDs of saved secret or hidden fields; their values are never returned",
+                            "items": { "type": "string" }
+                          },
                           "auth_configured": {
                             "type": "boolean"
                           },
@@ -113,6 +126,44 @@
                             "description": "Interactive sign-in flows declared by the installed plugin package; desktop applications present these without a built-in provider-specific handler.",
                             "items": {
                               "$ref": "#/components/schemas/PluginAuthFlow"
+                            }
+                          },
+                          "resource_rules": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "description": "Active-at-enable literal prefixes for task and document resources; conflicts require owner confirmation.",
+                            "items": {
+                              "$ref": "#/components/schemas/PluginResourceRule"
+                            }
+                          },
+                          "package_id": {
+                            "type": "string",
+                            "description": "Installed package identity; equals id for a legacy single-source plugin"
+                          },
+                          "capability_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Declared source capability for this independent connection"
+                          },
+                          "is_template": {
+                            "type": "boolean",
+                            "description": "Package template that can create multiple source instances"
+                          },
+                          "icon_url": {
+                            "type": "string",
+                            "description": "Verified PNG declared by package or source capability"
+                          },
+                          "source_capabilities": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "items": {
+                              "$ref": "#/components/schemas/PluginSourceCapability"
                             }
                           }
                         }
@@ -161,7 +212,8 @@
                       "enum": [
                         "conversations.write",
                         "auth.interactive",
-                        "tasks.write"
+                        "tasks.write",
+                        "resources.read"
                       ]
                     }
                   }
@@ -567,7 +619,7 @@
         "tags": [
           "plugins"
         ],
-        "summary": "Upload validated .secretary-plugin package and provision identity",
+        "summary": "Install package or update a single-source plugin in place with a newer compatible version",
         "operationId": "upload_plugin_package",
         "parameters": [
           {
@@ -591,6 +643,9 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Existing single-source package updated; source identity preserved and plugin disabled until reactivation"
+          },
           "201": {
             "description": "Installed package and one-time secret",
             "content": {
@@ -639,7 +694,7 @@
         "tags": [
           "plugins"
         ],
-        "summary": "Delete plugin package and revoke its identity",
+        "summary": "Remove a source instance, or a package together with all its source instances and saved credentials; imported records remain in history",
         "operationId": "delete_plugin",
         "parameters": [
           {
@@ -922,6 +977,16 @@
                   "message": {
                     "type": "string",
                     "maxLength": 2000
+                  },
+                  "metrics": {
+                    "type": "object",
+                    "maxProperties": 24,
+                    "description": "Non-negative numeric counters for this source's latest poll. Names starting with source_ are reserved for server counters.",
+                    "additionalProperties": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1000000000000
+                    }
                   }
                 }
               }
@@ -945,7 +1010,7 @@
         "tags": [
           "plugins"
         ],
-        "summary": "Save plugin settings without returning secrets",
+        "summary": "Save settings for one plugin-backed source instance without returning secrets",
         "operationId": "save_plugin_settings",
         "parameters": [
           {
@@ -997,6 +1062,358 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/resource-jobs:claim": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Claim queued availability, get, or search requests for a resource plugin",
+        "operationId": "claim_plugin_resource_jobs",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Claim stale or conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/resource-jobs:complete": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Complete a leased resource request",
+        "operationId": "complete_plugin_resource_job",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "claim_id",
+                  "status"
+                ],
+                "properties": {
+                  "event_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "reference": {
+                    "type": "string"
+                  },
+                  "claim_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "status": {
+                    "enum": [
+                      "available",
+                      "unavailable",
+                      "auth_required",
+                      "forbidden",
+                      "not_found"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "resource": {
+                    "$ref": "#/components/schemas/ExternalResource"
+                  },
+                  "search_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "For a search job; use event_id and reference for availability/get jobs"
+                  },
+                  "results": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "$ref": "#/components/schemas/ExternalResource"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Claim stale or conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/resource-availability": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Wake requests waiting for this plugin after access recovers",
+        "operationId": "notify_plugin_resource_availability",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "available"
+                ],
+                "properties": {
+                  "available": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Claim stale or conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugins/{plugin}/resources:search": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Queue an explicit search; search results never replace linked source requirements",
+        "operationId": "queue_plugin_resource_search",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Search queued"
+          },
+          "409": {
+            "description": "Search not supported or plugin disabled"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugins/resource-searches/{id}": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Read a queued resource search result",
+        "operationId": "get_plugin_resource_search",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search state, results, and detail"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugins/{plugin}/sources": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Create an independent source instance from a declared package capability",
+        "operationId": "create_plugin_source_instance",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "capability_id",
+                  "label"
+                ],
+                "properties": {
+                  "capability_id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "resource_rules": {
+                    "type": "array",
+                    "maxItems": 16,
+                    "items": {
+                      "$ref": "#/components/schemas/PluginResourceRule"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Independent source instance created disabled, with its own source ID and signing identity"
+          },
+          "409": {
+            "description": "Package is not a source template"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugin-icons/{plugin}": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Read verified PNG icon declared by plugin package or source capability",
+        "operationId": "get_plugin_icon",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PNG icon",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No icon"
           }
         }
       }
@@ -1093,6 +1510,169 @@
           },
           "value_prefix": {
             "type": "string"
+          }
+        }
+      },
+      "PluginResourceRule": {
+        "type": "object",
+        "required": [
+          "prefix",
+          "type",
+          "operations"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "description": "HTTPS URL or task/document identifier prefix."
+          },
+          "type": {
+            "enum": [
+              "task",
+              "document"
+            ]
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "availability",
+                "get",
+                "search"
+              ]
+            }
+          }
+        }
+      },
+      "ExternalResource": {
+        "type": "object",
+        "required": [
+          "type",
+          "title",
+          "content",
+          "url",
+          "version",
+          "updated_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "task",
+              "document"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "version": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "relation",
+                "reference"
+              ],
+              "properties": {
+                "relation": {
+                  "enum": [
+                    "parent",
+                    "related",
+                    "references",
+                    "attachment"
+                  ]
+                },
+                "reference": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PluginSourceCapability": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "permissions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "conversations.write",
+                "tasks.write",
+                "resources.read",
+                "auth.interactive"
+              ]
+            }
+          },
+          "settings_fields": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "secret": {
+                  "type": "boolean"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "multiline": {
+                  "type": "boolean"
+                },
+                "hidden": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "auth_flows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginAuthFlow"
+            }
+          },
+          "resource_rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginResourceRule"
+            }
+          },
+          "icon": {
+            "type": "string",
+            "description": "PNG member path within verified package; inherits package icon when omitted"
           }
         }
       }

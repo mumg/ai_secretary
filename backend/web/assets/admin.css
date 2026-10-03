@@ -92,6 +92,8 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .plugin-settings label { display: grid; gap: 5px; font-size: 13px; }
 .plugin-settings input, .plugin-settings textarea { width: 100%; }
 .source-card-header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.plugin-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.plugin-icon { width: 42px; height: 42px; flex: none; object-fit: contain; border-radius: 8px; }
 .source-card h3 { margin: 0 0 3px; font-size: 17px; }
 .source-card p { margin: 0; font-size: 13px; color: var(--muted); }
 .source-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 13px; }

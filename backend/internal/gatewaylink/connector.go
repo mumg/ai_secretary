@@ -317,15 +317,10 @@ func RunWithProxy(ctx context.Context, dir string, handler http.Handler, status 
 	if err != nil {
 		return err
 	}
-	roots := x509.NewCertPool()
-	b, err := os.ReadFile(filepath.Join(dir, "inner-client.crt"))
-	if err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "inner-client.crt")); err != nil {
 		return err
 	}
-	if !roots.AppendCertsFromPEM(b) {
-		return errors.New("invalid inner client identity")
-	}
-	tc := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{inner}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
+	tc := DesktopTLSConfig(dir, inner)
 	backoff := time.Second
 	for {
 		if ctx.Err() != nil {

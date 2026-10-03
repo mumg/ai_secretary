@@ -14,14 +14,17 @@ test('plugin tab uploads a package and manages access without exposing saved sec
   const w = dom.window;
   const calls = [];
   let plugins = [];
+  let sources = [];
   w.confirm = () => true;
   w.fetch = async (url, options = {}) => {
     calls.push([url, options.method || 'GET']);
     if (url.endsWith('/plugins/packages')) {
       assert.equal(options.headers['Content-Type'], 'application/octet-stream');
       plugins = [{ id: 'sample_chat', label: 'Sample chat', package_version: '1.0.0', enabled: false, runtime_state: 'STOPPED',
+        source_id: 'plugin_sample_chat', package_id: 'sample_chat',
         settings_fields: [{ id: 'cookie', label: 'Sample cookie', secret: true }], settings_configured: false,
         permissions: ['conversations.write'] }];
+      sources = [{ id: 'plugin_sample_chat', label: 'Sample chat', source_type: 'plugin', enabled: true, tags: [], settings: {} }];
       return { ok: true, json: async () => ({ ...plugins[0], secret: 'one-time-secret' }) };
     }
     if (url.endsWith('/plugins')) return { ok: true, json: async () => ({ items: plugins }) };
@@ -31,9 +34,9 @@ test('plugin tab uploads a package and manages access without exposing saved sec
     }
     if (url.endsWith('/plugins/sample_chat/disable')) { plugins[0].enabled = false; plugins[0].runtime_state = 'STOPPED'; }
     if (url.endsWith('/plugins/sample_chat/enable')) { plugins[0].enabled = true; plugins[0].runtime_state = 'RUNNING'; }
-    if (url.endsWith('/plugins/sample_chat') && options.method === 'DELETE') plugins = [];
+    if (url.endsWith('/plugins/sample_chat') && options.method === 'DELETE') { plugins = []; sources = []; }
     return { ok: true, status: options.method === 'DELETE' ? 204 : 200,
-      json: async () => url.endsWith('/sources') || url.endsWith('/tags') ? [] : {} };
+      json: async () => url.endsWith('/sources') ? sources : url.endsWith('/tags') ? [] : {} };
   };
   w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8'));
   w.document.querySelector('[data-panel="plugins"]').click();
@@ -47,27 +50,111 @@ test('plugin tab uploads a package and manages access without exposing saved sec
   assert.equal(w.document.getElementById('pluginSecret'), null);
   assert.doesNotMatch(w.document.body.textContent, /one-time-secret|Ключ плагина показан один раз/);
   assert.match(w.document.getElementById('pluginList').textContent, /Sample chat/);
-  const settingsForm = w.document.querySelector('[data-plugin-settings="sample_chat"]');
+  assert.equal(w.document.querySelector('#pluginList [data-plugin-settings]'), null);
+  const settingsForm = w.document.querySelector('#sourceList [data-plugin-settings="sample_chat"]');
   settingsForm.querySelector('input[name="cookie"]').value = 'sample=token';
   settingsForm.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
   await settle();
-  assert.match(w.document.getElementById('pluginList').textContent, /Настройки сохранены/);
+  assert.match(w.document.getElementById('sourceList').textContent, /Настройки сохранены/);
+  assert.equal(w.document.querySelector('#sourceList [data-plugin-settings="sample_chat"] [name="cookie"]').value,
+    'sample=token', 'saving must not clear the current editor');
   assert.doesNotMatch(w.document.getElementById('pluginList').textContent, /sample=token/);
-  assert.match(w.document.getElementById('pluginList').textContent, /Выключен/);
-  w.document.querySelector('[data-plugin-action="enable"]').click();
+  assert.match(w.document.getElementById('sourceList').textContent, /ВЫКЛЮЧЕН/);
+  w.document.querySelector('#sourceList [data-plugin-action="enable"]').click();
   await settle();
-  assert.match(w.document.getElementById('pluginList').textContent, /Работает/);
-  w.document.querySelector('[data-plugin-action="disable"]').click();
+  assert.match(w.document.getElementById('sourceList').textContent, /ВКЛЮЧЁН/);
+  w.document.querySelector('#sourceList [data-plugin-action="disable"]').click();
   await settle();
-  assert.match(w.document.getElementById('pluginList').textContent, /Выключен/);
-  w.document.querySelector('[data-plugin-action="delete"]').click();
+  assert.match(w.document.getElementById('sourceList').textContent, /ВЫКЛЮЧЕН/);
+  w.document.querySelector('#pluginList [data-plugin-action="delete"]').click();
   await settle();
   assert.equal(plugins.length, 0);
+  assert.equal(sources.length, 0);
   assert.equal(w.document.querySelector('[data-plugin-action="rotate-key"]'), null);
   assert.deepEqual(calls.filter(([, method]) => method === 'POST').map(([url]) => url), [
     '/api/v1/admin/plugins/packages', '/api/v1/admin/plugins/sample_chat/enable',
     '/api/v1/admin/plugins/sample_chat/disable',
   ]);
+});
+
+test('one plugin package adds independent sources and displays its declared icon', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
+    url: 'http://localhost/admin', runScripts: 'outside-only',
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  w.checkMtsExtension = () => {};
+  const items = [{id:'example_wiki', label:'Example wiki', package_id:'example_wiki', is_template:true,
+    icon_url:'/api/v1/admin/plugin-icons/example_wiki', enabled:false, permissions:['resources.read'],
+    source_capabilities:[{id:'wiki',label:'Wiki',permissions:['resources.read'],settings_fields:[
+      {id:'url',label:'Address'}, {id:'token',label:'Token',secret:true}]}]}];
+  const sources = [];
+  const requests = [];
+  w.fetch = async (url, options = {}) => {
+    if (url.endsWith('/plugins')) return {ok:true,json:async()=>({items})};
+    if (url.endsWith('/plugins/example_wiki/sources')) {
+      requests.push(JSON.parse(options.body));
+      items.push({id:`src_${requests.length}`,label:requests.at(-1).label,package_id:'example_wiki',
+        capability_id:'wiki',source_id:`plugin_src_${requests.length}`,enabled:false,permissions:['resources.read'],
+        settings_fields:[{id:'url',label:'Address'},{id:'token',label:'Token',secret:true}],
+        icon_url:`/api/v1/admin/plugin-icons/src_${requests.length}`});
+      sources.push({id:`plugin_src_${requests.length}`,label:requests.at(-1).label,
+        source_type:'plugin',enabled:false,tags:[],settings:{}});
+    }
+    if (url.endsWith('/plugins/src_1/settings')) {
+      const values = JSON.parse(options.body).values;
+      items[1].settings_values = {url: values.url};
+      items[1].configured_fields = ['token'];
+      items[1].settings_configured = true;
+    }
+    if (url.endsWith('/sources')) return {ok:true,json:async()=>sources};
+    return {ok:true,json:async()=>({})};
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8'));
+  w.document.querySelector('[data-panel="plugins"]').click();
+  await settle();
+  const card = w.document.querySelector('[data-plugin-id="example_wiki"]');
+  assert.equal(card.querySelector('img.plugin-icon').getAttribute('src'), '/api/v1/admin/plugin-icons/example_wiki');
+  assert.equal(card.querySelector('form, input, select, [data-plugin-action="enable"]'), null);
+  w.document.getElementById('addSource').click();
+  const type = w.document.getElementById('sourceType');
+  type.value = 'plugin:example_wiki:wiki';
+  type.dispatchEvent(new w.Event('change', {bubbles:true}));
+  assert.equal(w.document.getElementById('nativeSourceFields').hidden, true);
+  assert.equal(w.document.getElementById('pluginSourceFields').hidden, false);
+  w.document.getElementById('pluginSourceLabel').value = 'Wiki A';
+  w.document.getElementById('pluginSourcePrefix').value = 'https://a.example.test/docs/';
+  w.document.getElementById('sourceForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.deepEqual(requests[0], {capability_id:'wiki',label:'Wiki A',resource_rules:[{
+    prefix:'https://a.example.test/docs/',type:'document',operations:['availability','get','search']}]});
+  assert.equal(w.document.querySelector('[data-plugin-id="src_1"]'), null);
+  assert.ok(w.document.querySelector('[data-configuration-widget="source:plugin_src_1"]'));
+  w.document.getElementById('addSource').click();
+  type.value = 'plugin:example_wiki:wiki';
+  type.dispatchEvent(new w.Event('change', {bubbles:true}));
+  w.document.getElementById('pluginSourceLabel').value = 'Wiki B';
+  w.document.getElementById('sourceForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  const first = w.document.querySelector('[data-plugin-settings="src_1"]');
+  const second = w.document.querySelector('[data-plugin-settings="src_2"]');
+  assert.ok(first && second);
+  first.querySelector('[name="token"]').value = 'first-example-token';
+  assert.equal(second.querySelector('[name="token"]').value, '');
+  first.querySelector('[name="url"]').value = 'https://a.example.test';
+  first.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.equal(first.querySelector('[name="url"]').value, 'https://a.example.test');
+  assert.equal(first.querySelector('[name="token"]').value, 'first-example-token');
+  w.document.querySelector('[data-configuration-widget="source:plugin_src_1"]').remove();
+  await w.eval('loadSources()');
+  const restored = w.document.querySelector('[data-plugin-settings="src_1"]');
+  assert.equal(restored.querySelector('[name="url"]').value, 'https://a.example.test');
+  assert.equal(restored.querySelector('[name="token"]').value, '');
+  assert.match(restored.querySelector('[name="token"]').placeholder, /Ключ сохранён/);
+  assert.equal(second.querySelector('[name="url"]').value, '');
 });
 
 test('registered plugin SSO is offered only by desktop bridge and hides credential inputs there', async t => {
@@ -78,13 +165,14 @@ test('registered plugin SSO is offered only by desktop bridge and hides credenti
   const w = dom.window;
   let runtimeState = 'STOPPED';
   w.fetch = async url => ({ ok: true, json: async () => url.endsWith('/plugins') ? { items: [{
-    id: 'tabs_new_services', label: 'Tabs', enabled: runtimeState === 'RUNNING', runtime_state: runtimeState,
+    id: 'tabs_new_services', source_id: 'plugin_tabs_new_services', label: 'Tabs',
+    enabled: runtimeState === 'RUNNING', runtime_state: runtimeState,
     permissions: ['auth.interactive'], auth_flows: [{ id: 'corporate_sso', label: 'Sign in with SSO' }], auth_configured: false,
     settings_fields: [{ id: 'cluster', label: 'Cluster' },
       { id: 'authorization', label: 'Authorization', secret: true, hidden: true }],
-  }] } : {} });
+  }] } : url.endsWith('/sources') ? [{id:'plugin_tabs_new_services',label:'Tabs',source_type:'plugin',
+    enabled:false,tags:[],settings:{}}] : {} });
   w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8'));
-  w.document.querySelector('[data-panel="plugins"]').click();
   await settle();
   assert.equal(w.document.querySelector('[data-plugin-action="plugin-auth"]'), null);
   assert.ok(w.document.querySelector('input[name="authorization"]'));
@@ -98,13 +186,13 @@ test('registered plugin SSO is offered only by desktop bridge and hides credenti
   cluster.focus();
   cluster.setSelectionRange(4, 4);
   runtimeState = 'RUNNING';
-  await w.eval('loadPlugins()');
+  await w.eval('loadSources()');
   assert.equal(w.document.querySelector('input[name="cluster"]'), cluster,
     'status polling must keep the same input element');
   assert.equal(cluster.value, 'Example cluster');
   assert.equal(w.document.activeElement, cluster);
   assert.equal(cluster.selectionStart, 4);
-  assert.match(w.document.querySelector('[data-plugin-id="tabs_new_services"] .badge').textContent, /Работает/);
+  assert.match(w.document.querySelector('[data-configuration-widget="source:plugin_tabs_new_services"] .badge').textContent, /ВКЛЮЧЁН/);
 });
 
 test('wizard source Save persists and tests again while keeping the form open after failure', async t => {
@@ -188,6 +276,7 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(el('llmApiKey').value, '');
   assert.equal(el('llmKeyState').textContent, 'Ключ сохранён');
   assert.equal(el('llmProvider').value, 'ollama');
+  assert.equal(el('llmParallel').value, '1');
   // An older server can omit the notification policy fields.
   assert.equal(el('notificationMode').value, 'immediate');
   assert.equal(el('notificationQuietStart').value, '22:00');
@@ -204,9 +293,11 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   el('meetingSignature').textContent = 'Best regards';
   el('llmProvider').value = 'openai';
   el('llmUrl').value = 'https://model.example.test/v1';
+  el('llmParallel').value = '4';
   el('llmApiKey').value = 'test-key-only';
   await w.saveSettings();
   assert.equal(writes[0].settings.llm.provider, 'openai');
+  assert.equal(writes[0].settings.llm.max_parallel_requests, 4);
   assert.deepEqual(writes[0].settings.meeting_results, {automation: 'draft'});
   assert.equal(writes[0].settings.mail_delivery, undefined);
   assert.deepEqual(writes[0].settings.mail_signature, {text: 'Best regards', images: []});

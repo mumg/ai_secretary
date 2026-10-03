@@ -124,7 +124,7 @@ jobs:
           set -euo pipefail
           release_version="$(tr -d '\r\n' < version)"
           bash scripts/publish_github_release.sh "macos-v$release_version" "macOS $release_version" \
-            "Universal DMG для Apple Silicon и Intel. Подписан Developer ID и нотариализован Apple. Инструкция: https://github.com/mumg/ai_secretary/blob/main/macos/README.md" \
+            "AI Секретарь для macOS на Apple Silicon и Intel. Подписан Developer ID и нотариализован Apple." \
             dist/macos/*.dmg dist/macos/SHA256SUMS
       - name: Remove signing keychain
         if: always() && needs.prepare.outputs.signed == 'true'

@@ -131,5 +131,5 @@ jobs:
           version="$(cat version | tr -d '\r\n')"
           tag="windows-v$version"
           bash scripts/publish_github_release.sh "$tag" "Windows $version" \
-            "Установщик AI Секретаря для Windows x64. Настройка через мастер. Инструкция: https://github.com/mumg/ai_secretary/blob/main/windows/README.md. EXE пока не подписан сертификатом Authenticode." \
+            "AI Секретарь для Windows x64. Первоначальная настройка выполняется в приложении." \
             "dist/windows/AI-Secretary-Setup-$version-windows-x64.exe" dist/windows/SHA256SUMS

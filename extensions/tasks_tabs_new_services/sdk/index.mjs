@@ -179,11 +179,17 @@ export class PluginClient {
     return result;
   }
 
-  async reportStatus(status, message = '', { signal } = {}) {
+  async reportStatus(status, message = '', { signal, metrics } = {}) {
     if (typeof this.statusTransport !== 'function') throw new TypeError('status transport is unavailable');
     if (!['OK', 'BUSY', 'DEGRADED', 'ERROR', 'UNKNOWN'].includes(status) ||
         typeof message !== 'string' || message.length > 2000) throw new TypeError('invalid plugin status');
-    return this.statusTransport({ status, message }, { signal });
+    if (metrics !== undefined && (!metrics || typeof metrics !== 'object' || Array.isArray(metrics) ||
+        Object.keys(metrics).length > 24 || Object.entries(metrics).some(([key, value]) =>
+          !/^[a-z][a-z0-9_]{0,63}$/.test(key) || key.startsWith('source_') ||
+          typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1e12))) {
+      throw new TypeError('invalid plugin metrics');
+    }
+    return this.statusTransport({ status, message, ...(metrics === undefined ? {} : { metrics }) }, { signal });
   }
 }
 

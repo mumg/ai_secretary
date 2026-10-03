@@ -14,5 +14,5 @@ node --test "$source_dir/tests/plugin.test.mjs"
 python3 "$source_dir/build_plugin.py" \
   --output "$repo_dir/dist/tabs-new-services.secretary-plugin"
 
-echo 'Upload the package on the Plugins settings tab, configure Tabs credentials, then activate it.'
+echo 'Upload and activate the package on Plugins; add Tabs sources and set each cluster and API_KEY on Sources.'
 echo 'Stop the former extensions container before activation if it is still running.'

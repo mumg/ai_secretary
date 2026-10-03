@@ -285,7 +285,9 @@ async function request(path, options = {}) {
     const detail = Array.isArray(body.detail)
       ? body.detail.map((item) => item.msg || String(item)).join("; ")
       : body.detail;
-    throw new Error(detail || tr("Ошибка {0}", response.status));
+    const error = new Error(detail || tr("Ошибка {0}", response.status));
+    error.status = response.status;
+    throw error;
   }
   return response.status === 204 ? null : response.json();
 }
@@ -405,6 +407,7 @@ function populateSettings(data) {
   setValue("autoConfidence", s.llm.auto_create_confidence);
   setValue("completionConfidence", s.llm.possible_completion_confidence);
   setValue("llmTimeout", s.llm.request_timeout_seconds);
+  setValue("llmParallel", s.llm.max_parallel_requests ?? 1);
   document.querySelectorAll("[data-llm-correction]").forEach(field => {
     field.value = s.llm_prompt_corrections?.[field.dataset.llmCorrection] || "";
   });
@@ -414,6 +417,8 @@ function populateSettings(data) {
   setValue("parserTimeout", s.document_parser.timeout_seconds);
   setValue("analysisStopWords", (s.analysis_filters?.stop_words || []).join("\n"));
   setValue("analysisExcludedAddresses", (s.analysis_filters?.excluded_addresses || []).join("\n"));
+  setValue("workRoleTitle", s.work_role?.title || "");
+  setValue("workRoleCriteria", (s.work_role?.criteria || []).join("\n"));
   setValue("dueSoonMinutes", s.notifications.due_soon_minutes);
   setValue("overdueHour", s.notifications.overdue_repeat_hour);
   setValue("notificationMode", s.notifications.mode ?? "immediate");
@@ -470,6 +475,7 @@ async function saveSettings(event) {
     s.llm.auto_create_confidence = Number($("autoConfidence").value);
     s.llm.possible_completion_confidence = Number($("completionConfidence").value);
     s.llm.request_timeout_seconds = Number($("llmTimeout").value);
+    s.llm.max_parallel_requests = Number($("llmParallel").value);
     s.llm_prompt_corrections = s.llm_prompt_corrections || {};
     document.querySelectorAll("[data-llm-correction]").forEach(field => {
       s.llm_prompt_corrections[field.dataset.llmCorrection] = field.value.trim();
@@ -481,6 +487,7 @@ async function saveSettings(event) {
     s.analysis_filters = s.analysis_filters || {};
     s.analysis_filters.stop_words = listValues($("analysisStopWords").value);
     s.analysis_filters.excluded_addresses = listValues($("analysisExcludedAddresses").value);
+    s.work_role = {title: $("workRoleTitle").value.trim(), criteria: $("workRoleCriteria").value.split("\n").map(value => value.trim()).filter(Boolean)};
     s.notifications.due_soon_minutes = Number($("dueSoonMinutes").value);
     s.notifications.overdue_repeat_hour = Number($("overdueHour").value);
     s.notifications.mode = $("notificationMode").value;
@@ -490,7 +497,8 @@ async function saveSettings(event) {
     s.notifications.daily_summary = $("notificationDaily").checked;
     s.worker.ranking_interval_seconds = Number($("rankingInterval").value);
     s.worker.poll_interval_seconds = Number($("pollInterval").value);
-    const llmChanged = JSON.stringify(settingsState.llm) !== JSON.stringify(s.llm) ||
+    const modelConnection = value => { const copy = { ...value }; delete copy.max_parallel_requests; return copy; };
+    const llmChanged = JSON.stringify(modelConnection(settingsState.llm)) !== JSON.stringify(modelConnection(s.llm)) ||
       Boolean($("llmApiKey").value.trim()) || $("clearLlmApiKey").checked;
     const result = await request("/settings", { method: "PUT", body: JSON.stringify({
       settings: s,
@@ -522,8 +530,9 @@ async function saveSettings(event) {
   } catch (error) { toast(error.message, true); }
 }
 
-const sourceKind = { imap: "IMAP", exchange: "Exchange EWS", mts_link: tr("МТС Линк"), external_tasks: tr("Внешний API задач") };
+const sourceKind = { imap: "IMAP", exchange: "Exchange EWS", mts_link: tr("МТС Линк"), external_tasks: tr("Внешний API задач"), plugin: tr("Источник плагина") };
 function sourceEndpoint(source) {
+  if (pluginsState.some(plugin => !plugin.is_template && plugin.source_id === source.id)) return tr("Источник плагина");
   return source.settings.host || source.settings.ews_url || source.settings.base_url || tr("Адрес не указан");
 }
 function escapeText(value) {
@@ -532,30 +541,70 @@ function escapeText(value) {
 function escapeAttr(value) {
   return escapeText(value).replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
+function pluginSettingsMarkup(plugin) {
+  return `${(plugin.resource_rules || []).length ? `<p class="plugin-permissions">${tr("Внешние ресурсы:")} ${(plugin.resource_rules || []).map(rule => escapeText(`${rule.type}: ${rule.prefix}`)).join(", ")}</p>` : ""}
+    ${(plugin.auth_flows || []).length && pluginAuthAvailable ? `<div class="plugin-settings"><p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p>${plugin.auth_flows.map(flow => `<button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(plugin.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`).join("")}</div>` : ""}
+    ${(plugin.settings_fields || []).some(field => !field.hidden || !pluginAuthAvailable || !(plugin.auth_flows || []).length) ? `<form class="plugin-settings" data-plugin-settings="${escapeAttr(plugin.id)}">
+      <p>${plugin.settings_configured ? tr("Настройки сохранены") : tr("Укажите настройки источника")}</p>
+      ${(plugin.settings_fields || []).filter(field => !field.hidden || !pluginAuthAvailable || !(plugin.auth_flows || []).length).map(field => `<label>${escapeText(field.label)}
+        ${field.multiline ? `<textarea name="${escapeAttr(field.id)}" rows="3" autocomplete="off">${escapeText(plugin.settings_values?.[field.id] || "")}</textarea>` :
+        `<input name="${escapeAttr(field.id)}" type="${field.secret ? "password" : "text"}" value="${field.secret ? "" : escapeAttr(plugin.settings_values?.[field.id] || "")}" ${field.secret && plugin.configured_fields?.includes(field.id) ? `placeholder="${escapeAttr(tr("Ключ сохранён · введите новый для замены"))}"` : ""} autocomplete="off">`}</label>`).join("")}
+      <button type="submit">${tr("Сохранить настройки")}</button>
+    </form>` : ""}`;
+}
 function renderSources() {
   const list = $("sourceList");
   if (!sourcesState.length) {
     list.innerHTML = `<div class="empty">${tr("Источников пока нет. Подключите почту или коммуникационную платформу.")}</div>`;
     return;
   }
-  list.innerHTML = sourcesState.map((source) => `
+  const rendered = document.createElement("div");
+  rendered.innerHTML = sourcesState.map((source) => {
+    const plugin = pluginsState.find(item => !item.is_template && item.source_id === source.id);
+    const enabled = plugin ? plugin.enabled : source.enabled;
+    return `
     <article class="source-card" data-configuration-widget="source:${escapeAttr(source.id)}">
-      <div class="source-card-header"><div><h3>${escapeText(source.label)}</h3><p>${sourceKind[source.source_type] || source.source_type}</p></div><span class="badge ${source.enabled ? "" : "off"}">${source.enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</span></div>
+      <div class="source-card-header"><div class="plugin-heading">${plugin?.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(source.label)}</h3><p>${plugin ? escapeText(pluginsState.find(item => item.id === plugin.package_id)?.label || plugin.package_id || tr("Источник плагина")) : sourceKind[source.source_type] || source.source_type}</p></div></div><span class="badge ${enabled ? "" : "off"}">${enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</span></div>
       ${source.tags.length ? `<div class="source-tags">${source.tags.map((tag) => `<span>${escapeText(tag.name)}</span>`).join("")}</div>` : ""}
       <div class="source-details"><div>${tr("Подключение")}<strong>${escapeText(sourceEndpoint(source))}</strong></div><div>${tr("Последняя синхронизация")}<strong>${source.last_sync_at ? new Date(source.last_sync_at).toLocaleString() : tr("ещё не запускалась")}</strong></div></div>
       ${source.source_type === "mts_link" ? `<p class="credential-state">${source.refresh_token_configured ? tr("SSO подключён · токены обновляются автоматически") : tr("Автоматическое обновление токенов не настроено")}</p>` : ""}
-      <p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>
+      ${!plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
+      ${plugin?.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       ${source.last_error ? `<div class="source-error">${tr("Последняя ошибка:")} ${escapeText(source.last_error)}</div>` : ""}
-      <div class="card-actions">${source.source_type === "mts_link" ? `<button data-action="mts-sso" data-id="${source.id}">${tr("Войти через SSO")}</button>` : ""}<button data-action="test" data-id="${source.id}">${tr("Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button></div>
-    </article>`).join("");
+      <div class="card-actions">${plugin ? `<button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `${source.source_type === "mts_link" ? `<button data-action="mts-sso" data-id="${source.id}">${tr("Войти через SSO")}</button>` : ""}<button data-action="test" data-id="${source.id}">${tr("Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
+    </article>`; }).join("");
+  const existing = new Map([...list.querySelectorAll("[data-configuration-widget]")]
+    .map(card => [card.dataset.configurationWidget, card]));
+  list.querySelector(".empty")?.remove();
+  for (const fresh of [...rendered.children]) {
+    const card = existing.get(fresh.dataset.configurationWidget);
+    if (!card) { list.append(fresh); continue; }
+    existing.delete(fresh.dataset.configurationWidget);
+    const oldForm = card.querySelector(":scope > form[data-plugin-settings]");
+    const newForm = fresh.querySelector(":scope > form[data-plugin-settings]");
+    if (!samePluginForm(oldForm, newForm)) { card.replaceWith(fresh); continue; }
+    oldForm.querySelector("p").textContent = newForm.querySelector("p").textContent;
+    const before = [], after = [];
+    let passedForm = false;
+    for (const child of [...fresh.children]) {
+      if (child === newForm) { passedForm = true; continue; }
+      (passedForm ? after : before).push(child);
+    }
+    for (const child of [...card.children]) if (child !== oldForm) child.remove();
+    for (const child of before) card.insertBefore(child, oldForm);
+    card.append(...after);
+  }
+  for (const card of existing.values()) card.remove();
   sourcesState.forEach(source => window.ConfigurationWidgets?.get(`source:${source.id}`));
 }
 
 async function loadSources() {
   try {
-    const [sources, status] = await Promise.all([
-      request("/sources"), request("/configuration-widgets").catch(() => ({ widgets: {} })),
+    const [sources, status, plugins] = await Promise.all([
+      request("/sources"), request("/configuration-widgets").catch(() => ({ widgets: {} })), request("/plugins"),
     ]);
+    pluginsState = plugins.items || [];
+    refreshSourceTypeOptions();
     sourcesState = sources.map(source => ({ ...source,
       configuration_verified: Boolean(status.widgets?.[`source:${source.id}`]?.verified) }));
     renderSources();
@@ -576,58 +625,25 @@ function samePluginForm(oldForm, newForm) {
 
 function renderPlugins() {
   const list = $("pluginList");
-  if (!pluginsState.length) {
+  const packages = pluginsState.filter(plugin => plugin.is_template || !plugin.package_id || plugin.id === plugin.package_id);
+  if (!packages.length) {
     list.innerHTML = `<div class="empty">${tr("Плагины ещё не загружены")}</div>`;
     return;
   }
-  const rendered = document.createElement("div");
-  rendered.innerHTML = pluginsState.map(plugin => `
+  list.innerHTML = packages.map(plugin => `
     <article class="source-card" data-plugin-id="${escapeAttr(plugin.id)}">
-      <div class="source-card-header"><div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}</p></div>
-        <span class="badge ${plugin.enabled && plugin.runtime_state === "RUNNING" ? "" : "off"}">${!plugin.enabled ? tr("Выключен") : plugin.runtime_state === "RUNNING" ? tr("Работает") : plugin.runtime_state === "ERROR" ? tr("Ошибка запуска") : tr("Ожидает запуска")}</span></div>
-      <p class="plugin-permissions">${tr("Полномочия:")} ${escapeText((plugin.permissions || []).join(", "))}</p>
-      ${(plugin.auth_flows || []).length && pluginAuthAvailable ? `<div class="plugin-settings"><p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p>${plugin.auth_flows.map(flow => `<button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(plugin.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`).join("")}</div>` : ""}
-      ${(plugin.settings_fields || []).some(field => !field.hidden || !pluginAuthAvailable || !(plugin.auth_flows || []).length) ? `<form class="plugin-settings" data-plugin-settings="${escapeAttr(plugin.id)}">
-        <p>${plugin.settings_configured ? tr("Настройки сохранены") : tr("Укажите настройки плагина")}</p>
-        ${(plugin.settings_fields || []).filter(field => !field.hidden || !pluginAuthAvailable || !(plugin.auth_flows || []).length).map(field => `<label>${escapeText(field.label)}
-          ${field.multiline ? `<textarea name="${escapeAttr(field.id)}" rows="3" autocomplete="off"></textarea>` :
-          `<input name="${escapeAttr(field.id)}" type="${field.secret ? "password" : "text"}" autocomplete="off">`}</label>`).join("")}
-        <button type="submit">${tr("Сохранить настройки")}</button>
-      </form>` : ""}
-      ${plugin.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
-      <div class="card-actions">
-        <button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button>
-        <button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>
-      </div>
+      <div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
+        </div>
+      <div class="card-actions"><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
     </article>`).join("");
-  list.querySelector(".empty")?.remove();
-  const existing = new Map([...list.querySelectorAll("[data-plugin-id]")].map(card => [card.dataset.pluginId, card]));
-  for (const fresh of [...rendered.children]) {
-    const card = existing.get(fresh.dataset.pluginId);
-    if (!card) { list.append(fresh); continue; }
-    existing.delete(fresh.dataset.pluginId);
-    const oldForm = card.querySelector(":scope > form[data-plugin-settings]");
-    const newForm = fresh.querySelector(":scope > form[data-plugin-settings]");
-    if (!samePluginForm(oldForm, newForm)) { card.replaceWith(fresh); continue; }
-    oldForm.querySelector("p").textContent = newForm.querySelector("p").textContent;
-    const before = [], after = [];
-    let passedForm = false;
-    for (const child of [...fresh.children]) {
-      if (child === newForm) { passedForm = true; continue; }
-      (passedForm ? after : before).push(child);
-    }
-    for (const child of [...card.children]) if (child !== oldForm) child.remove();
-    for (const child of before) card.insertBefore(child, oldForm);
-    card.append(...after);
-  }
-  for (const card of existing.values()) card.remove();
 }
 
-async function loadPlugins() {
+async function loadPlugins(force = false) {
   try {
     const result = await request("/plugins", { cache: "no-store" });
     pluginsState = result.items || [];
     renderPlugins();
+    refreshSourceTypeOptions();
     showPluginError();
   } catch (error) { showPluginError(error.message); }
 }
@@ -649,7 +665,7 @@ async function uploadPlugin(event) {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.detail || tr("Не удалось загрузить плагин"));
     $("pluginUploadForm").reset();
-    await loadPlugins();
+    await Promise.all([loadPlugins(true), loadSources()]);
   } catch (error) { showPluginError(error.message); }
   finally { button.disabled = false; }
 }
@@ -669,15 +685,26 @@ async function pluginAction(event) {
       flowId: pluginAuthRequestId, pluginId: id, authFlowId: button.dataset.flowId }, location.origin);
     return;
   }
-  if (action === "delete" && !confirm(tr("Удалить плагин «{0}»? Его ключ будет отозван.", id))) return;
+  if (action === "delete") {
+    const plugin = pluginsState.find(item => item.id === id);
+    const message = plugin?.is_template || !plugin?.package_id || plugin.package_id === id ?
+      tr("Удалить плагин «{0}» и все его источники? Их настройки будут удалены.", plugin?.label || id) :
+      tr("Удалить источник «{0}»? Его настройки будут удалены.", plugin?.label || id);
+    if (!confirm(message)) return;
+  }
   button.disabled = true;
   showPluginError();
   try {
-    await request(`/plugins/${encodeURIComponent(id)}${action === "delete" ? "" : "/" + action}`, {
-      method: action === "delete" ? "DELETE" : "POST",
-    });
-    await loadPlugins();
-  } catch (error) { showPluginError(error.message); }
+    const path = `/plugins/${encodeURIComponent(id)}${action === "delete" ? "" : "/" + action}`;
+    try {
+      await request(path, {method: action === "delete" ? "DELETE" : "POST"});
+    } catch (error) {
+      if (action !== "enable" || error.status !== 409 || !error.message.includes("Конфликт правил ресурсов") ||
+        !confirm(`${error.message}\n${tr("Передать правила этому плагину?")}`)) throw error;
+      await request(path, {method: "POST", body: JSON.stringify({replace_conflicting_rules: true})});
+    }
+    await Promise.all([loadPlugins(true), loadSources()]);
+  } catch (error) { if (button.closest("#sourceList")) toast(error.message, true); else showPluginError(error.message); }
   finally { button.disabled = false; }
 }
 
@@ -692,10 +719,45 @@ async function savePluginSettings(event) {
     await request(`/plugins/${encodeURIComponent(form.dataset.pluginSettings)}/settings`, {
       method: "PUT", body: JSON.stringify({ values }),
     });
-    form.reset();
-    await loadPlugins();
-  } catch (error) { showPluginError(error.message); }
+    await Promise.all([loadPlugins(true), loadSources()]);
+  } catch (error) { toast(error.message, true); }
   finally { button.disabled = false; }
+}
+
+function selectedPluginCapability() {
+  const value = $("sourceType").value;
+  if (!value.startsWith("plugin:")) return null;
+  const [, packageID, capabilityID] = value.split(":");
+  const plugin = pluginsState.find(item => item.id === packageID && item.is_template);
+  const capability = plugin?.source_capabilities?.find(item => item.id === capabilityID);
+  return capability ? {plugin, capability} : null;
+}
+
+function refreshSourceTypeOptions() {
+  const select = $("sourceType");
+  const current = select.value;
+  select.querySelectorAll('option[data-plugin-option]').forEach(option => option.remove());
+  for (const plugin of pluginsState.filter(item => item.is_template)) {
+    for (const capability of plugin.source_capabilities || []) {
+      const option = new Option(`${plugin.label || plugin.id} — ${capability.label}`, `plugin:${plugin.id}:${capability.id}`);
+      option.dataset.pluginOption = "";
+      select.add(option);
+    }
+  }
+  if ([...select.options].some(option => option.value === current)) select.value = current;
+  if ($("sourceDialog").open) setSourceDialogMode();
+}
+
+function setSourceDialogMode() {
+  const selected = selectedPluginCapability();
+  const isPlugin = Boolean(selected);
+  $("nativeSourceFields").hidden = isPlugin;
+  $("pluginSourceFields").hidden = !isPlugin;
+  $("nativeSourceFields").querySelectorAll("input, select, textarea, button").forEach(input => { input.disabled = isPlugin; });
+  $("pluginSourceLabel").disabled = !isPlugin;
+  $("pluginSourceLabel").required = isPlugin;
+  $("pluginSourceResourceFields").hidden = !selected?.capability.permissions?.includes("resources.read");
+  $("sourceSubmit").textContent = isPlugin ? tr("Добавить источник") : tr("Сохранить источник");
 }
 
 function renderTags() {
@@ -795,6 +857,7 @@ function defaultSourceLinkPatterns(type) {
 
 function openSourceDialog(source = null) {
   sourceLinkCheckSerial++;
+  refreshSourceTypeOptions();
   editingSourceId = source?.id || null;
   setSourceFormError();
   $("sourceDialogTitle").textContent = source ? tr("Изменить источник") : tr("Подключить источник");
@@ -818,6 +881,9 @@ function openSourceDialog(source = null) {
   $("sourceFields").innerHTML = sourceFields($("sourceType").value, source?.settings || {});
   const authType = document.querySelector('#sourceFields [data-setting="auth_type"]');
   if (authType) authType.value = source?.settings?.auth_type || "ntlm";
+  $("pluginSourceLabel").value = "";
+  $("pluginSourcePrefix").value = "";
+  setSourceDialogMode();
   $("sourceDialog").showModal();
   checkMtsExtension();
 }
@@ -859,6 +925,28 @@ async function testSourceLink() {
 
 async function saveSource(event) {
   event.preventDefault();
+  const selected = selectedPluginCapability();
+  if (selected) {
+    setSourceFormError();
+    const submit = $("sourceSubmit");
+    submit.disabled = true;
+    submit.textContent = tr("Сохраняем…");
+    try {
+      const body = {capability_id: selected.capability.id, label: $("pluginSourceLabel").value.trim()};
+      const prefix = $("pluginSourcePrefix").value.trim();
+      if (prefix && selected.capability.permissions?.includes("resources.read")) body.resource_rules = [{
+        prefix, type: $("pluginSourceResourceType").value, operations: ["availability", "get", "search"]}];
+      await request(`/plugins/${encodeURIComponent(selected.plugin.id)}/sources`, {
+        method: "POST", body: JSON.stringify(body),
+      });
+      $("sourceDialog").close();
+      await loadSources();
+      renderPlugins();
+      toast(tr("Источник добавлен. Укажите его настройки подключения."));
+    } catch (error) { setSourceFormError(error.message); }
+    finally { submit.disabled = false; submit.textContent = tr("Добавить источник"); }
+    return;
+  }
   if (!$("sourceAssignmentDays").reportValidity()) return;
   setSourceFormError();
   const submit = $("sourceSubmit");
@@ -1110,19 +1198,18 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
 }));
 $("pluginUploadForm").addEventListener("submit", uploadPlugin);
 $("pluginList").addEventListener("click", pluginAction);
-$("pluginList").addEventListener("submit", savePluginSettings);
 window.addEventListener("message", event => {
   const data = event.data;
   if (event.source !== window || event.origin !== location.origin ||
       data?.channel !== "improver-plugin-auth-v1" || data.from !== "desktop" ||
       data.transport !== "desktop") return;
-  if (data.action === "ready") { pluginAuthAvailable = true; renderPlugins(); return; }
+  if (data.action === "ready") { pluginAuthAvailable = true; renderSources(); return; }
   if (!pluginAuthRequestId || data.flowId !== pluginAuthRequestId) return;
-  if (data.action === "complete") { pluginAuthRequestId = null; void loadPlugins(); }
+  if (data.action === "complete") { pluginAuthRequestId = null; void loadSources(); }
   else if (data.action === "cancelled" || data.action === "error") {
     pluginAuthRequestId = null;
-    if (data.action === "error") showPluginError(data.message || tr("Не удалось войти в плагин"));
-    renderPlugins();
+    if (data.action === "error") toast(data.message || tr("Не удалось войти в плагин"), true);
+    renderSources();
   }
 });
 window.postMessage({ channel: "improver-plugin-auth-v1", from: "admin", action: "ping" }, location.origin);
@@ -1132,6 +1219,11 @@ $("closeDialog").addEventListener("click", () => $("sourceDialog").close());
 $("cancelDialog").addEventListener("click", () => $("sourceDialog").close());
 $("sourceType").addEventListener("change", (event) => {
   sourceLinkCheckSerial++;
+  if (selectedPluginCapability()) {
+    setSourceDialogMode();
+    setSourceFormError();
+    return;
+  }
   sourceLinkDrafts[sourceLinkType] = $("sourceLinkPatterns").value;
   sourceLinkType = event.target.value;
   $("sourceLinkPatterns").value = sourceLinkDrafts[sourceLinkType] ?? defaultSourceLinkPatterns(sourceLinkType).join("\n");
@@ -1139,6 +1231,7 @@ $("sourceType").addEventListener("change", (event) => {
   $("sourceLinkTestResult").textContent = "";
   setSourceFormError();
   $("sourceFields").innerHTML = sourceFields(sourceLinkType);
+  setSourceDialogMode();
   checkMtsExtension();
 });
 $("sourceForm").addEventListener("input", () => setSourceFormError());
@@ -1152,6 +1245,8 @@ $("sourceLinkExample").addEventListener("click", () => {
   $("sourceLinkTestResult").textContent = tr("Пример добавлен. Проверьте ссылку и сохраните источник.");
 });
 $("sourceList").addEventListener("click", sourceAction);
+$("sourceList").addEventListener("click", pluginAction);
+$("sourceList").addEventListener("submit", savePluginSettings);
 $("tagCreateForm").addEventListener("submit", createTag);
 $("tagList").addEventListener("click", tagAction);
 registerModelContextTools();
@@ -1204,6 +1299,7 @@ function renderGateway(state) {
   $("gatewayToggle").hidden = !ready;
   $("gatewayToggle").textContent = state.enabled ? tr("Приостановить доступ") : tr("Возобновить доступ");
   $("gatewayShowQR").disabled = gatewayBusy || !ready;
+  $("gatewayDesktopCreate").disabled = gatewayBusy || !ready;
   $("gatewayReregister").hidden = !ready && !incomplete;
   $("gatewayRecovery").hidden = !ready && !incomplete;
   $("gatewayEnroll").hidden = ready || incomplete;
@@ -1218,7 +1314,10 @@ async function loadGateway() {
   const serial = ++gatewayLoadSerial;
   try {
     const state = await request("/gateway", { cache: "no-store" });
-    if (serial === gatewayLoadSerial && !gatewayBusy) renderGateway(state);
+    if (serial === gatewayLoadSerial && !gatewayBusy) {
+      renderGateway(state);
+      if (state.qr_available) await loadDesktopClients();
+    }
   } catch (error) {
     if (serial === gatewayLoadSerial) ($("proxy").classList.contains("active") ? $("gatewayProxyError") : $("gatewayError")).textContent = error.message;
   }
@@ -1278,6 +1377,47 @@ $("gatewayShowQR").addEventListener("click", async () => {
     $("gatewayQR").src = result.qr_image;
     $("gatewayQRResult").hidden = false;
     mobileQRTimer = setTimeout(hideMobileIdentity, 120000);
+  } catch (error) { $("gatewayError").textContent = error.message; }
+});
+async function loadDesktopClients() {
+  const container = $("gatewayDesktopClients");
+  try {
+    const result = await request("/gateway/desktop", { cache: "no-store" });
+    container.replaceChildren(...(result.clients || []).map(client => {
+      const row = document.createElement("div");
+      row.className = "connection-qr-actions";
+      const label = document.createElement("span");
+      label.textContent = `${client.id} · ${client.revoked ? tr("Доступ отозван") : tr("Подключён")}`;
+      row.append(label);
+      if (!client.revoked) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = tr("Отозвать доступ");
+        button.addEventListener("click", async () => {
+          try {
+            await request(`/gateway/desktop/${encodeURIComponent(client.id)}/revoke`, { method: "POST" });
+            await loadDesktopClients();
+          } catch (error) { $("gatewayError").textContent = error.message; }
+        });
+        row.append(button);
+      }
+      return row;
+    }));
+  } catch (error) { container.textContent = error.message; }
+}
+$("gatewayDesktopCreate").addEventListener("click", async () => {
+  try {
+    const result = await request("/gateway/desktop", { method: "POST", cache: "no-store" });
+    const bundle = result.connection_file;
+    const blob = new Blob([JSON.stringify(bundle)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `AI-Secretary-${bundle.id}.secretary-connection`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    await loadDesktopClients();
   } catch (error) { $("gatewayError").textContent = error.message; }
 });
 $("gatewayHideQR").addEventListener("click", hideMobileIdentity);

@@ -3,8 +3,10 @@ import https from 'node:https';
 import { PluginClient, createSignedTransport } from './sdk/index.mjs';
 
 export const DATASHEET_ID = 'dstnDMrn5AA7AWGZa3';
-export const TABS_URL = `https://tabs.mts.ru/nest/v1/datasheets/${DATASHEET_ID}/dataPack`;
+export const TABS_URL = 'https://tabs.mts.ru/workbench';
+export const TABS_API_URL = `https://tabs.mts.ru/fusion/v1/datasheets/${DATASHEET_ID}/records`;
 export const APPROVAL_STATUS = 'Новый запрос';
+const PAGE_SIZE = 500;
 const moscowParts = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Europe/Moscow', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
@@ -33,73 +35,44 @@ export function nextRun(instant) {
 
 function text(value) { return typeof value === 'string' ? value.trim() : ''; }
 
-export class DataPack {
-  constructor(payload) {
+function values(value) {
+  if (value == null) return [];
+  if (Array.isArray(value)) return value.flatMap(values);
+  if (typeof value === 'string') return [value.trim()];
+  if (typeof value === 'number' && Number.isFinite(value)) return [String(value)];
+  throw new DataError('Unsupported Tabs API field value');
+}
+
+export class RecordsPage {
+  constructor(payload, pageNum) {
+    const data = payload?.data;
     if (payload?.success !== true || payload.code !== 200 ||
-        payload.data?.snapshot?.datasheetId !== DATASHEET_ID) throw new DataError('Invalid Tabs dataPack');
-    this.snapshot = payload.data.snapshot;
-    this.tables = Object.fromEntries(Object.entries(payload.data.foreignDatasheetMap || {}).map(
-      ([id, entry]) => [id, entry.snapshot]));
-    this.tables[DATASHEET_ID] = this.snapshot;
-  }
-
-  fieldId(name) {
-    const matches = Object.entries(this.snapshot.meta?.fieldMap || {}).filter(([, field]) =>
-      text(field.name).replace(/\s+/g, ' ') === name);
-    if (matches.length !== 1) throw new DataError(`Missing or ambiguous Tabs field: ${name}`);
-    return matches[0][0];
-  }
-
-  value(tableId, recordId, fieldId, depth = 0) {
-    if (depth > 10) throw new DataError('Tabs lookup depth exceeded');
-    const table = this.tables[tableId];
-    const record = table?.recordMap?.[recordId];
-    const field = table?.meta?.fieldMap?.[fieldId];
-    if (!record || !field) throw new DataError('Missing referenced Tabs record or field');
-    const raw = record.data?.[fieldId];
-    const prop = field.property || {};
-    if (field.type === 14) {
-      const linkId = prop.relatedLinkFieldId;
-      const link = table.meta.fieldMap[linkId];
-      const refs = record.data?.[linkId] || [];
-      if (!link || !Array.isArray(refs)) throw new DataError('Invalid Tabs lookup');
-      return refs.flatMap(ref => this.value(link.property.foreignDatasheetId,
-        ref, prop.lookUpTargetFieldId, depth + 1));
+        !Number.isSafeInteger(data?.total) || data.total < 0 ||
+        data.pageNum !== pageNum || !Array.isArray(data.records) ||
+        data.records.length > PAGE_SIZE || data.records.length > data.total) {
+      throw new DataError('Invalid Tabs records response');
     }
-    if (field.type === 20) {
-      const number = record.recordMeta?.fieldUpdatedMap?.[fieldId]?.autoNumber;
-      return number == null ? [] : [String(number)];
-    }
-    if (raw == null) return [];
-    if (field.type === 3) {
-      const option = prop.options?.find(item => item.id === raw);
-      if (!option) throw new DataError('Unknown Tabs select option');
-      return [option.name];
-    }
-    if ([1, 19].includes(field.type)) {
-      if (!Array.isArray(raw) || raw.some(part => typeof part?.text !== 'string')) {
-        throw new DataError('Invalid Tabs text fragments');
-      }
-      return [raw.map(part => part.text).join('').trim()];
-    }
-    throw new DataError(`Unsupported Tabs field type: ${field.type}`);
+    this.total = data.total;
+    this.records = data.records;
   }
 
   candidates(cluster) {
     if (!text(cluster)) throw new DataError('Tabs cluster is not configured');
-    const fields = Object.fromEntries(['Статус согласования', 'Кластер продукта', 'Название сервиса',
-      'Описание сервиса', 'Номер согласования'].map(name => [name, this.fieldId(name)]));
     const found = [];
-    for (const [id, record] of Object.entries(this.snapshot.recordMap || {})) {
-      const values = name => this.value(DATASHEET_ID, id, fields[name]);
-      if (values('Статус согласования')[0] !== APPROVAL_STATUS ||
-          !values('Кластер продукта').includes(cluster)) continue;
-      const name = values('Название сервиса')[0];
-      const number = values('Номер согласования')[0];
+    for (const record of this.records) {
+      if (!record || typeof record.recordId !== 'string' || !record.recordId ||
+          !record.fields || typeof record.fields !== 'object' || Array.isArray(record.fields)) {
+        throw new DataError('Invalid Tabs record');
+      }
+      const field = name => values(record.fields[name]);
+      if (field('Статус согласования')[0] !== APPROVAL_STATUS ||
+          !field('Кластер продукта').includes(cluster)) continue;
+      const name = field('Название сервиса')[0];
+      const number = field('Номер согласования')[0];
       if (!name || !number || !Number.isFinite(record.createdAt) || !Number.isFinite(record.updatedAt)) {
         throw new DataError('Incomplete matching Tabs approval');
       }
-      found.push({ id, number, name, description: values('Описание сервиса').join('\n'),
+      found.push({ id: record.recordId, number, name, description: field('Описание сервиса').join('\n'),
         createdAt: record.createdAt, updatedAt: record.updatedAt });
     }
     return found;
@@ -125,22 +98,24 @@ export function makeTask(record, detectedAt, cluster) {
 export async function loadConfig(path) {
   const config = JSON.parse(await readFile(path, 'utf8'));
   if (!config || typeof config !== 'object' || Array.isArray(config) ||
-      !['cookie', 'authorization'].some(key => text(config[key])) ||
-      !text(config.cluster) || config.cluster.length > 255 ||
-      ['cookie', 'authorization', 'cluster'].some(key =>
-        config[key] !== undefined && typeof config[key] !== 'string')) {
+      !text(config.api_key) || !text(config.cluster) || config.cluster.length > 255 ||
+      typeof config.api_key !== 'string' || /[\r\n]/.test(config.api_key) ||
+      typeof config.cluster !== 'string') {
     throw new DataError('Tabs settings are missing or invalid');
   }
+  config.api_key = config.api_key.trim();
   config.cluster = config.cluster.trim();
   return config;
 }
 
-export function fetchDataPack(config, { signal } = {}) {
+export function fetchRecordsPage(config, pageNum, { signal, get = https.get } = {}) {
   return new Promise((resolve, reject) => {
-    const headers = { Accept: 'application/json' };
-    if (config.cookie) headers.Cookie = config.cookie;
-    if (config.authorization) headers.Authorization = config.authorization;
-    const request = https.get(TABS_URL, { headers, timeout: 60_000, signal }, response => {
+    const url = new URL(TABS_API_URL);
+    url.searchParams.set('fieldKey', 'name');
+    url.searchParams.set('pageSize', String(PAGE_SIZE));
+    url.searchParams.set('pageNum', String(pageNum));
+    const headers = { Accept: 'application/json', Authorization: `Bearer ${config.api_key}` };
+    const request = get(url, { headers, timeout: 60_000, signal }, response => {
       if (response.statusCode !== 200) {
         response.resume();
         reject(new DataError(`Tabs HTTP ${response.statusCode}`));
@@ -165,13 +140,36 @@ export function fetchDataPack(config, { signal } = {}) {
 
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
-export async function poll(client, config, now = new Date(), fetcher = fetchDataPack) {
-  const records = new DataPack(await fetcher(config)).candidates(config.cluster);
-  const result = await client.sendTasks(records.map(record => makeTask(record, now, config.cluster)));
-  return { candidates: records.length, created: result.created, unchanged: result.unchanged };
+export async function poll(client, config, now = new Date(), fetcher = fetchRecordsPage) {
+  const candidates = [];
+  const seen = new Set();
+  const seenFields = new Set();
+  let total;
+  for (let pageNum = 1; pageNum <= 1000; pageNum++) {
+    const page = new RecordsPage(await fetcher(config, pageNum), pageNum);
+    candidates.push(...page.candidates(config.cluster));
+    if (total === undefined) total = page.total;
+    if (page.total !== total || (page.records.length === 0 && seen.size < total)) {
+      throw new DataError('Tabs records changed during pagination');
+    }
+    for (const record of page.records) {
+      if (seen.has(record.recordId)) throw new DataError('Duplicate Tabs record across pages');
+      seen.add(record.recordId);
+      for (const name of Object.keys(record.fields)) seenFields.add(name);
+    }
+    if (seen.size === total) break;
+    if (seen.size > total || pageNum === 1000) throw new DataError('Incomplete Tabs records pagination');
+  }
+  if (total > 0 && ['Статус согласования', 'Кластер продукта', 'Название сервиса',
+    'Номер согласования'].some(name => !seenFields.has(name))) {
+    throw new DataError('Required Tabs API fields are missing');
+  }
+  const result = await client.sendTasks(candidates.map(record => makeTask(record, now, config.cluster)));
+  return { records: total || 0, candidates: candidates.length, created: result.created || 0,
+    updated: result.updated || 0, unchanged: result.unchanged || 0 };
 }
 
-export async function run({ client, configFile, clock = () => new Date(), fetcher = fetchDataPack,
+export async function run({ client, configFile, clock = () => new Date(), fetcher = fetchRecordsPage,
   sleep = pause, signal } = {}) {
   let target = isWorkTime(clock()) ? clock() : nextRun(clock());
   while (!signal?.aborted) {
@@ -190,7 +188,10 @@ export async function run({ client, configFile, clock = () => new Date(), fetche
       let result;
       try { result = await poll(client, config, now, fetcher); }
       finally { clearInterval(heartbeat); }
-      await client.reportStatus('OK', `Найдено ${result.candidates}; добавлено ${result.created}`);
+      await client.reportStatus('OK', `Найдено ${result.candidates}; добавлено ${result.created}`, {
+        metrics: { poll_records: result.records, poll_candidates: result.candidates,
+          poll_created: result.created, poll_updated: result.updated, poll_unchanged: result.unchanged },
+      });
     } catch (error) {
       const message = error instanceof DataError && /HTTP 40[13]/.test(error.message) ?
         'Ошибка авторизации TABS' : error?.code === 'ENOENT' ?

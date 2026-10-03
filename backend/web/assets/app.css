@@ -155,6 +155,9 @@ select:focus {
 .busy .dot {
   background: var(--blue);
 }
+.no-data .dot {
+  background: var(--muted);
+}
 .connection {
   padding: 8px 24px;
   background: #3a3227;

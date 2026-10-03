@@ -33,6 +33,25 @@ func TestMeetingSignatureImageValidation(t *testing.T) {
 	}
 }
 
+func TestLLMParallelRequestLimit(t *testing.T) {
+	c := Config{PublicURL: "https://localhost", LLMURL: "http://localhost:11434"}
+	settings := c.Defaults()
+	llm := Section(settings, "llm")
+	if Number(llm, "max_parallel_requests") != 1 {
+		t.Fatal("LLM concurrency must default to one")
+	}
+	for _, value := range []float64{0, 1.5, 17} {
+		llm["max_parallel_requests"] = value
+		if Validate(settings) == nil {
+			t.Fatalf("invalid LLM concurrency %v accepted", value)
+		}
+	}
+	llm["max_parallel_requests"] = float64(4)
+	if err := Validate(settings); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLegacyMeetingSignatureMovesToSharedMailSignature(t *testing.T) {
 	c := Config{PublicURL: "https://localhost", LLMURL: "http://localhost:11434"}
 	legacy := Object{"meeting_results": Object{"signature": "Previously saved", "signature_images": []any{}}}

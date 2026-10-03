@@ -47,7 +47,7 @@ Under **User and calendar → Meeting results**, set **Summary automation for me
 
 ## Status and notifications
 
-**Status** reports the state of sources, model, workers, and processing queues: pending, processing, completed, and excluded events. The connection indicator shows server reachability. A busy model is not necessarily broken. For a failed source, check its credentials, VPN or proxy, and run its connection check in Settings.
+**Status** reports the state of sources, model, workers, and processing queues: pending, processing, completed, and excluded events. Each source, including plugins, shows its own imported-record and task counts; plugins can also report their latest poll counters. Receiving no new data is not a warning. The **LLM semaphore** shows occupied slots and capacity; set the concurrent-request limit from 1 to 16 under **Settings → Model**. The connection indicator shows server reachability. A busy model is not necessarily broken. For a failed source, check its credentials, VPN or proxy, and run its connection check in Settings.
 
 Under **Settings → Notifications**, choose immediate delivery, 15-minute digests, or important events only. Quiet hours delay notifications; daily digests and overdue reminders have separate controls. History imported when a source is first connected does not produce a flood of notifications. Mobile notifications also require Android or iOS permission.
 
@@ -56,6 +56,8 @@ Under **Settings → Notifications**, choose immediate delivery, 15-minute diges
 Under **Settings → Sources**, add, verify, pause, edit, or remove a source. Mail sources need a server address, credentials, and secure-connection settings. MTS Link supports SSO; manually entered access tokens have a limited lifetime. **Task and assignment creation depth**, measured in days, prevents older imported events from generating new assignments while keeping them available as context.
 
 You can configure meeting-link extraction rules and test a URL in the source form. **Tags** group sources. Removing a source removes its active component status; previously imported archive records may remain according to installation settings.
+
+On the **Plugins** tab, upload or remove a package. On the **Sources** tab, select **Connect source** and choose a type provided by the package. Each connection gets its own card for credentials, sign-in and activation. One package can serve multiple independently configured sources. Removing a package removes all its sources and saved credentials from settings; previously imported messages and tasks remain in history.
 
 ## Attachments and SSO sign-in
 

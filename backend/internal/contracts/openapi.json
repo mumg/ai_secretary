@@ -2625,6 +2625,32 @@
         }
       }
     },
+    "/api/v1/admin/gateway/desktop": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List issued light desktop identities without secrets",
+        "operationId": "gateway_desktop_list",
+        "responses": {"200": {"description": "Desktop identities and revocation state"}}
+      },
+      "post": {
+        "tags": ["admin"],
+        "summary": "Issue a one-time downloadable light desktop connection file",
+        "operationId": "gateway_desktop_issue",
+        "responses": {
+          "200": {"description": "Secret connection file; do not cache or log"},
+          "409": {"description": "Gateway is not registered"}
+        }
+      }
+    },
+    "/api/v1/admin/gateway/desktop/{id}/revoke": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Revoke one light desktop client without changing mobile access",
+        "operationId": "gateway_desktop_revoke",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {"200": {"description": "Access revoked"}, "404": {"description": "Client not found"}}
+      }
+    },
     "/api/v1/admin/gateway/reregister": {
       "post": {
         "tags": [

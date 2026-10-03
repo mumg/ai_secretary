@@ -261,7 +261,10 @@ func (s *Server) adminRoutes() {
 		} else {
 			q.update("system_settings", 1, v)
 		}
-		if hash(previous["llm"]) != hash(p["llm"]) || key != "" || boolean(m, "clear_llm_api_key") {
+		previousModel, nextModel := copyMap(obj(previous, "llm")), copyMap(obj(M(p), "llm"))
+		delete(previousModel, "max_parallel_requests")
+		delete(nextModel, "max_parallel_requests")
+		if hash(previousModel) != hash(nextModel) || key != "" || boolean(m, "clear_llm_api_key") {
 			q.exec("UPDATE setup_wizard_state SET llm_verified=false,updated_at=now() WHERE id=1")
 		}
 		if hash(previous["identity"]) != hash(p["identity"]) || hash(previous["relationships"]) != hash(p["relationships"]) {
@@ -278,7 +281,10 @@ func (s *Server) adminRoutes() {
 	})
 	s.route("GET /api/v1/admin/sources", false, func(q *request) any {
 		out := []M{}
-		for _, r := range q.rows("SELECT * FROM communication_sources ORDER BY label") {
+		for _, r := range q.rows(`SELECT * FROM communication_sources s
+			WHERE NOT s.configuration_deleted
+			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)
+			ORDER BY s.label`) {
 			out = append(out, q.sourceRead(r, false))
 		}
 		return out
@@ -296,6 +302,9 @@ func (s *Server) adminRoutes() {
 	s.route("DELETE /api/v1/admin/sources/{source}", true, func(q *request) any {
 		id := q.r.PathValue("source")
 		row := q.get("communication_sources", id)
+		if len(q.rows("SELECT id FROM plugin_installations WHERE source_id=$1", id)) > 0 {
+			fail(409, "Управляйте этим источником во вкладке Плагины")
+		}
 		if boolean(row, "preconfigured") {
 			q.exec("UPDATE communication_sources SET configuration_deleted=true,enabled=false WHERE id=$1", id)
 		} else {

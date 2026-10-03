@@ -19,6 +19,7 @@ __pycache__/
 .venv/
 node_modules/
 dist/
+/light-desktop/bin/
 build/
 /backend/web/downloads/
 /demo/
@@ -58,6 +59,9 @@ google-services.json
 !/extensions/tasks_tabs_new_services/README.md
 !/extensions/tasks_tabs_new_services/build_plugin.py
 !/extensions/tasks_tabs_new_services/plugin.mjs
+!/extensions/tasks_tabs_new_services/assets/
+/extensions/tasks_tabs_new_services/assets/*
+!/extensions/tasks_tabs_new_services/assets/tabs-icon.png
 !/extensions/tasks_tabs_new_services/sdk/
 /extensions/tasks_tabs_new_services/sdk/*
 !/extensions/tasks_tabs_new_services/sdk/LICENSE

@@ -100,7 +100,7 @@ func (c Config) Defaults() Object {
 	base := Merge(Object{
 		"server":                 Object{"timezone": "Europe/Moscow", "public_url": c.PublicURL, "log_level": Env("LOG_LEVEL", "INFO")},
 		"calendar":               Object{"country": "RU", "workday_start": "10:00", "workday_end": "17:00", "daily_plan_time": "08:00", "auto_update": true, "weekend_due_policy": "previous_workday", "working_dates": []any{}, "non_working_dates": []any{}},
-		"llm":                    Object{"provider": "ollama", "base_url": c.LLMURL, "model": "qwen3.8:27b-q4_K_M", "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300)},
+		"llm":                    Object{"provider": "ollama", "base_url": c.LLMURL, "model": "qwen3.8:27b-q4_K_M", "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300), "max_parallel_requests": float64(1)},
 		"llm_prompt_corrections": Object{"message_analysis": "", "task_extraction": "", "delegation_analysis": "", "meeting_delegations": "", "meeting_summary_facts": "", "meeting_summary": "", "thread_topics": "", "email_thread_match": "", "meeting_topic_match": "", "archive_reference_selection": "", "archive_answer": "", "task_formalization": "", "due_date_resolution": "", "diagnostic_redaction": ""},
 		"worker":                 Object{"poll_interval_seconds": float64(60), "batch_size": float64(10), "ranking_interval_seconds": float64(900)},
 		"notifications":          Object{"due_soon_minutes": float64(60), "overdue_repeat_hour": float64(10), "mode": "immediate", "quiet_hours_enabled": false, "quiet_start": "22:00", "quiet_end": "08:00", "daily_summary": true},
@@ -108,6 +108,7 @@ func (c Config) Defaults() Object {
 		"meeting_results":        Object{"automation": "none"},
 		"mail_signature":         Object{"text": "", "images": []any{}},
 		"communication_sources":  Object{"initial_sync_days": float64(30)}, "identity": Object{"names": []any{}}, "relationships": Object{"managers": []any{}, "reports": []any{}}, "analysis_filters": Object{"stop_words": []any{}, "excluded_addresses": []any{}},
+		"work_role": Object{"title": "", "criteria": []any{}},
 	}, c.Preconfiguration.Settings)
 	MigrateMailSignature(base, c.Preconfiguration.Settings)
 	MigrateMeetingAutomation(base, c.Preconfiguration.Settings)
@@ -183,6 +184,21 @@ func Merge(base, over Object) Object {
 	return base
 }
 func Validate(p Object) error {
+	role := Section(p, "work_role")
+	title, ok := role["title"].(string)
+	if !ok || len([]rune(title)) > 200 || strings.ContainsRune(title, 0) {
+		return errors.New("invalid work_role.title")
+	}
+	criteria, ok := role["criteria"].([]any)
+	if !ok || len(criteria) > 20 {
+		return errors.New("invalid work_role.criteria")
+	}
+	for _, value := range criteria {
+		criterion, valid := value.(string)
+		if !valid || len([]rune(criterion)) > 500 || strings.ContainsRune(criterion, 0) {
+			return errors.New("invalid work_role.criteria")
+		}
+	}
 	corrections, ok := p["llm_prompt_corrections"].(Object)
 	if !ok {
 		if raw, valid := p["llm_prompt_corrections"].(map[string]any); valid {
@@ -300,12 +316,16 @@ func Validate(p Object) error {
 	limits := []struct {
 		s, k     string
 		min, max float64
-	}{{"llm", "context_length", 4096, 131072}, {"llm", "temperature", 0, 2}, {"llm", "request_timeout_seconds", 10, 1800}, {"llm", "auto_create_confidence", 0, 1}, {"llm", "possible_completion_confidence", 0, 1}, {"worker", "poll_interval_seconds", 10, 86400}, {"worker", "batch_size", 1, 100}, {"worker", "ranking_interval_seconds", 60, 86400}, {"notifications", "due_soon_minutes", 1, 10080}, {"notifications", "overdue_repeat_hour", 0, 23}, {"document_parser", "timeout_seconds", 5, 300}, {"document_parser", "max_bytes", 1048576, 26214400}, {"document_parser", "max_characters", 1000, 100000}, {"communication_sources", "initial_sync_days", 1, 365}}
+	}{{"llm", "context_length", 4096, 131072}, {"llm", "temperature", 0, 2}, {"llm", "request_timeout_seconds", 10, 1800}, {"llm", "max_parallel_requests", 1, 16}, {"llm", "auto_create_confidence", 0, 1}, {"llm", "possible_completion_confidence", 0, 1}, {"worker", "poll_interval_seconds", 10, 86400}, {"worker", "batch_size", 1, 100}, {"worker", "ranking_interval_seconds", 60, 86400}, {"notifications", "due_soon_minutes", 1, 10080}, {"notifications", "overdue_repeat_hour", 0, 23}, {"document_parser", "timeout_seconds", 5, 300}, {"document_parser", "max_bytes", 1048576, 26214400}, {"document_parser", "max_characters", 1000, 100000}, {"communication_sources", "initial_sync_days", 1, 365}}
 	for _, l := range limits {
 		v := Number(Section(p, l.s), l.k)
 		if v < l.min || v > l.max {
 			return fmt.Errorf("%s.%s out of range", l.s, l.k)
 		}
+	}
+	parallel := Number(Section(p, "llm"), "max_parallel_requests")
+	if parallel != float64(int(parallel)) {
+		return errors.New("llm.max_parallel_requests must be an integer")
 	}
 	return nil
 }

@@ -144,6 +144,8 @@ func (s *Server) taskRoutes() {
 			e := q.get("communication_events", t["source_event_id"])
 			e["source_label"] = q.get("communication_sources", e["source_id"])["label"]
 			source = project("TaskSourceRead", e)
+			source.(M)["external_context"] = q.externalContextRead(e["id"])
+			source.(M)["context_summary"] = str(obj(e, "analysis_result"), "summary")
 		}
 		return M{"task": q.taskRead(t), "source": source}
 	})
@@ -275,7 +277,13 @@ func (s *Server) taskRoutes() {
 		q.exec("INSERT INTO devices (id,label,fcm_token,language,active,last_seen_at) VALUES ($1,$2,$3,$4,true,now()) ON CONFLICT(fcm_token) DO UPDATE SET label=EXCLUDED.label,language=EXCLUDED.language,active=true,last_seen_at=now(),updated_at=now()", newID(), m["label"], m["fcm_token"], m["language"])
 		return project("DeviceRead", q.one("SELECT * FROM devices WHERE fcm_token=$1", m["fcm_token"]))
 	})
-	s.route("GET /api/v1/events/{id}", false, func(q *request) any { return project("EventRead", q.get("communication_events", q.id("id"))) })
+	s.route("GET /api/v1/events/{id}", false, func(q *request) any {
+		event := q.get("communication_events", q.id("id"))
+		read := project("EventRead", event)
+		read["external_context"] = q.externalContextRead(event["id"])
+		read["context_summary"] = str(obj(event, "analysis_result"), "summary")
+		return read
+	})
 	s.route("POST /api/v1/events", true, func(q *request) any {
 		m := q.body()
 		for k, max := range map[string]int{"source_id": 128, "source_type": 32, "external_id": 512} {

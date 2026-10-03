@@ -24,6 +24,8 @@ def validate_version():
         raise RuntimeError(f"Invalid release version in version: {version!r}")
     package = json.loads((ROOT / "macos/package.json").read_text(encoding="utf-8"))
     lock = json.loads((ROOT / "macos/package-lock.json").read_text(encoding="utf-8"))
+    light_package = json.loads((ROOT / "light-desktop/package.json").read_text(encoding="utf-8"))
+    light_lock = json.loads((ROOT / "light-desktop/package-lock.json").read_text(encoding="utf-8"))
     backend = tomllib.loads((ROOT / "backend/pyproject.toml").read_text(encoding="utf-8"))
     installer = re.search(r'^\s*#define\s+AppVersion\s+"([^"]+)"',
                           (ROOT / "windows/installer.iss").read_text(encoding="utf-8"), re.MULTILINE)
@@ -31,6 +33,9 @@ def validate_version():
         "macos/package.json": package.get("version"),
         "macos/package-lock.json (version)": lock.get("version"),
         'macos/package-lock.json (packages[""].version)': lock.get("packages", {}).get("", {}).get("version"),
+        "light-desktop/package.json": light_package.get("version"),
+        "light-desktop/package-lock.json (version)": light_lock.get("version"),
+        'light-desktop/package-lock.json (packages[""].version)': light_lock.get("packages", {}).get("", {}).get("version"),
         "backend/pyproject.toml": backend.get("project", {}).get("version"),
         "windows/installer.iss (AppVersion)": installer.group(1) if installer else None,
     }

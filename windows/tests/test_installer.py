@@ -37,6 +37,7 @@ class InstallerBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for name in ('version', 'macos/package.json', 'macos/package-lock.json',
+                         'light-desktop/package.json', 'light-desktop/package-lock.json',
                          'backend/pyproject.toml', 'windows/installer.iss'):
                 target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -47,7 +48,9 @@ class InstallerBuildTests(unittest.TestCase):
                     builder.validate_version()
             message = str(error.exception)
             self.assertIn("version='0.0.0'", message)
-            for name in ('macos/package.json', 'macos/package-lock.json', 'backend/pyproject.toml', 'windows/installer.iss'):
+            for name in ('macos/package.json', 'macos/package-lock.json',
+                         'light-desktop/package.json', 'light-desktop/package-lock.json',
+                         'backend/pyproject.toml', 'windows/installer.iss'):
                 self.assertIn(name, message)
 
     def test_version_validation_precedes_downloads_and_payload_changes(self):
