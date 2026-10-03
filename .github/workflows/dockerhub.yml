@@ -35,6 +35,10 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             document-parser/go.sum
+      - name: Install PostgreSQL search extension
+        env:
+          PGPASSWORD: test
+        run: psql -h localhost -U postgres -d postgres -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public'
       - name: Go server tests
         working-directory: backend
         env:

@@ -34,16 +34,16 @@ def metadata(directory: Path, platform: str, version: str, commit: str) -> dict:
 
 def create(directory: Path, platform: str, version: str, commit: str) -> dict:
     result = metadata(directory, platform, version, commit)
-    (directory / "SHA256SUMS").write_text(result["checksum"] + "\n")
-    (directory / "artifact.json").write_text(json.dumps(result, indent=2) + "\n")
+    (directory / "SHA256SUMS").write_text(result["checksum"] + "\n", encoding="utf-8")
+    (directory / "artifact.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 
 
 def verify(directory: Path, platform: str, version: str, commit: str) -> dict:
     expected = metadata(directory, platform, version, commit)
-    if (directory / "SHA256SUMS").read_text().strip() != expected["checksum"]:
+    if (directory / "SHA256SUMS").read_text(encoding="utf-8").strip() != expected["checksum"]:
         raise ValueError("Remote installer checksum mismatch")
-    if json.loads((directory / "artifact.json").read_text()) != expected:
+    if json.loads((directory / "artifact.json").read_text(encoding="utf-8")) != expected:
         raise ValueError("Remote installer provenance mismatch")
     return expected
 
@@ -54,7 +54,7 @@ if __name__ == "__main__":
     parser.add_argument("--platform", choices=("mac", "win"), required=True)
     parser.add_argument("--sha", required=True)
     args = parser.parse_args()
-    version = (ROOT / "version").read_text().strip()
+    version = (ROOT / "version").read_text(encoding="utf-8").strip()
     directory = ROOT / "dist/light-desktop"
     result = (create if args.action == "create" else verify)(directory, args.platform, version, args.sha)
     print(f"Remote artifact {args.action}: {result['file']}")
