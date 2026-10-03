@@ -21,9 +21,9 @@ def run(*args: str, cwd: Path = HERE, env: dict[str, str] | None = None) -> None
 
 
 def check_version() -> str:
-    version = (ROOT / "version").read_text().strip()
-    package = json.loads((HERE / "package.json").read_text())
-    lock = json.loads((HERE / "package-lock.json").read_text())
+    version = (ROOT / "version").read_text(encoding="utf-8").strip()
+    package = json.loads((HERE / "package.json").read_text(encoding="utf-8"))
+    lock = json.loads((HERE / "package-lock.json").read_text(encoding="utf-8"))
     if (package["version"] != version or lock["version"] != version
             or lock["packages"][""]["version"] != version):
         raise ValueError("Light desktop version differs from root version")
