@@ -132,6 +132,16 @@ func (s *Server) gatewayComponent() M {
 // remain available exclusively through the existing local/protected listener.
 func (s *Server) gatewayHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS != nil {
+			raw := make([][]byte, 0, len(r.TLS.PeerCertificates))
+			for _, cert := range r.TLS.PeerCertificates {
+				raw = append(raw, cert.Raw)
+			}
+			if gatewaylink.VerifyInnerClient(s.gatewayDir(), raw) != nil {
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return
+			}
+		}
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/api/v1/admin" || strings.HasPrefix(r.URL.Path, "/api/v1/admin/") || r.Header.Get("Origin") != "" {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
@@ -284,6 +294,39 @@ func (s *Server) gatewayRoutes() {
 		}
 		png := must(gatewaylink.QRImage(s.gatewayDir()))
 		return M{"qr_image": "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)}
+	})
+	s.route("GET /api/v1/admin/gateway/desktop", false, func(q *request) any {
+		s.gateway.mu.Lock()
+		defer s.gateway.mu.Unlock()
+		check(s.gatewayLoad())
+		if !s.gatewayReady() {
+			return M{"clients": []any{}}
+		}
+		clients := must(gatewaylink.ListDesktopIdentities(s.gatewayDir()))
+		return M{"clients": clients}
+	})
+	s.route("POST /api/v1/admin/gateway/desktop", false, func(q *request) any {
+		s.gateway.mu.Lock()
+		defer s.gateway.mu.Unlock()
+		q.w.Header().Set("Cache-Control", "no-store")
+		q.w.Header().Set("Pragma", "no-cache")
+		check(s.gatewayLoad())
+		if !s.gatewayReady() {
+			fail(409, "Сначала зарегистрируйте сервер")
+		}
+		bundle := must(gatewaylink.IssueDesktopIdentity(s.gatewayDir(), newID()))
+		return M{"connection_file": bundle}
+	})
+	s.route("POST /api/v1/admin/gateway/desktop/{id}/revoke", false, func(q *request) any {
+		s.gateway.mu.Lock()
+		defer s.gateway.mu.Unlock()
+		check(s.gatewayLoad())
+		if e := gatewaylink.RevokeDesktopIdentity(s.gatewayDir(), q.r.PathValue("id")); errors.Is(e, os.ErrNotExist) {
+			fail(404, "Клиент не найден")
+		} else {
+			check(e)
+		}
+		return M{"revoked": true}
 	})
 }
 

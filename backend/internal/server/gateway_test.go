@@ -35,7 +35,7 @@ func TestGatewayLocalSetupPersistsAndDoesNotExposeAdmin(t *testing.T) {
 	if e := s2.gatewayLoad(); e != nil || s2.gateway.settings.ID != id {
 		t.Fatal("UID not persisted", e)
 	}
-	for _, path := range []string{"/admin/", "/api/v1/admin/settings", "/api/v1/admin/gateway/qr", "/api/v1/admin/mobile-identity"} {
+	for _, path := range []string{"/admin/", "/api/v1/admin/settings", "/api/v1/admin/gateway/qr", "/api/v1/admin/gateway/desktop", "/api/v1/admin/mobile-identity"} {
 		w := httptest.NewRecorder()
 		s.gatewayHandler().ServeHTTP(w, httptest.NewRequest("POST", "https://gateway.test"+path, strings.NewReader("{}")))
 		if w.Code != 403 {
@@ -45,6 +45,10 @@ func TestGatewayLocalSetupPersistsAndDoesNotExposeAdmin(t *testing.T) {
 	w := request("POST", "/api/v1/admin/gateway/qr", "")
 	if w.Code != 409 {
 		t.Fatal(w.Code)
+	}
+	w = request("POST", "/api/v1/admin/gateway/desktop", "")
+	if w.Code != 409 {
+		t.Fatal("desktop file issued without gateway registration", w.Code)
 	}
 	if s.gatewayDir() != filepath.Join(dir, "gateway") {
 		t.Fatal(s.gatewayDir())

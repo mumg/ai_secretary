@@ -14,7 +14,10 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 //go:embed llm_contracts.json
@@ -23,6 +26,48 @@ var llmDefinitions M
 
 var llmSchemas map[string]*jsonschema.Schema
 var llmWireSchemas map[string]json.RawMessage
+
+const llmLockBase = 2026091101
+
+var llmWaiting atomic.Int64
+
+func acquireLLMSlot(ctx context.Context, tx pgx.Tx, capacity int) error {
+	if capacity < 1 {
+		capacity = 1
+	}
+	if capacity == 1 {
+		_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", llmLockBase)
+		return err
+	}
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	waiting := false
+	defer func() {
+		if waiting {
+			llmWaiting.Add(-1)
+		}
+	}()
+	for {
+		for slot := 0; slot < capacity; slot++ {
+			var acquired bool
+			if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", llmLockBase+slot).Scan(&acquired); err != nil {
+				return err
+			}
+			if acquired {
+				return nil
+			}
+		}
+		if !waiting {
+			llmWaiting.Add(1)
+			waiting = true
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
 
 // Restrict references to supplied records; new assignments have no database ID yet.
 var delegationIDProperty = regexp.MustCompile(`"delegation_id"\s*:\s*\{[^{}]*\}`)
@@ -186,7 +231,7 @@ func (q *request) llmAttempt(system string, user any, schema string, emit func(s
 		return nil, e
 	}
 	defer tx.Rollback(context.Background())
-	if _, e = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(2026091101)"); e != nil {
+	if e = acquireLLMSlot(ctx, tx, int(num(cfg, "max_parallel_requests"))); e != nil {
 		return nil, e
 	}
 	var userContent string

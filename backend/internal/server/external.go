@@ -3,7 +3,7 @@ package server
 func (s *Server) externalRoutes() {
 	s.route("GET /api/v1/external-task-sources", false, func(q *request) any {
 		out := []M{}
-		for _, m := range q.rows("SELECT * FROM communication_sources WHERE source_type='external_tasks' ORDER BY label") {
+		for _, m := range q.rows("SELECT * FROM communication_sources WHERE source_type='external_tasks' AND NOT configuration_deleted ORDER BY label") {
 			out = append(out, q.sourceRead(m, true))
 		}
 		return out
@@ -45,7 +45,7 @@ func (s *Server) externalRoutes() {
 			fail(422, "Invalid source_id")
 		}
 		source := q.one("SELECT * FROM communication_sources WHERE id=$1 AND source_type='external_tasks' FOR UPDATE", id)
-		if !boolean(source, "enabled") {
+		if !boolean(source, "enabled") || boolean(source, "configuration_deleted") {
 			fail(409, "External task source is disabled")
 		}
 		if len(q.rows("SELECT id FROM plugin_installations WHERE source_id=$1", id)) != 0 {
@@ -136,6 +136,10 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 				description = m["title"]
 			}
 			ev := M{"subject": m["title"], "body": description, "source_url": m["source_url"], "occurred_at": occurred, "raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"]}}, "content_hash": digest, "analysis_state": "SKIPPED", "analysis_result": M{"external_task": true}, "analysis_error": nil, "analysis_attempts": 0, "next_analysis_at": nil, "semantic_summary": description, "semantic_categories": []any{source["label"]}, "semantic_keywords": []any{}, "semantic_people": []any{}, "semantic_organizations": []any{}, "semantic_decisions": []any{}, "semantic_agreements": []any{}}
+			if len(extractResourceReferences(str(m, "title")+"\n"+str(ev, "body")+"\n"+str(m, "source_url"), q.activeResourceRules())) > 0 {
+				ev["analysis_state"] = "PENDING"
+				ev["analysis_result"] = M{"external_task": true, "context_pending": true}
+			}
 			if event == nil {
 				action = "created"
 				ev["source_id"] = id

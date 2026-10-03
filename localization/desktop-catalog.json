@@ -1,4 +1,18 @@
 {
+  "Параллельных запросов к LLM": {"en": "Parallel LLM requests", "zh": "并行语言模型请求数"},
+  "Записей": {"en": "Records", "zh": "记录数"},
+  "Новых за сутки": {"en": "New in 24 hours", "zh": "24 小时内新增"},
+  "Ожидают анализа": {"en": "Awaiting analysis", "zh": "待分析"},
+  "Ошибок анализа": {"en": "Analysis failures", "zh": "分析失败"},
+  "Задач": {"en": "Tasks", "zh": "任务数"},
+  "Активных задач": {"en": "Active tasks", "zh": "进行中的任务"},
+  "Переписок": {"en": "Conversations", "zh": "对话数"},
+  "Итогов встреч": {"en": "Meeting results", "zh": "会议结果数"},
+  "Записей при опросе": {"en": "Records in poll", "zh": "本次轮询记录数"},
+  "Подходящих записей": {"en": "Matching records", "zh": "匹配记录数"},
+  "Добавлено": {"en": "Added", "zh": "已添加"},
+  "Обновлено": {"en": "Updated", "zh": "已更新"},
+  "Без изменений": {"en": "Unchanged", "zh": "未变化"},
   "ID обращения": {
     "en": "Report ID",
     "zh": "反馈编号"
@@ -1043,6 +1057,26 @@
     "en": "Enter plugin settings",
     "zh": "填写插件设置"
   },
+  "Укажите настройки источника": {
+    "en": "Enter source settings",
+    "zh": "填写来源设置"
+  },
+  "Ключ сохранён · введите новый для замены": {
+    "en": "Key saved · enter a new one to replace it",
+    "zh": "密钥已保存 · 输入新密钥以替换"
+  },
+  "Загружайте и удаляйте пакеты. Подключение и настройка выполняются в «Источниках».": {
+    "en": "Upload and remove packages. Connect and configure them in Sources.",
+    "zh": "上传或删除插件包。请在“来源”中连接和配置。"
+  },
+  "После добавления настройки подключения появятся в карточке этого источника.": {
+    "en": "After adding it, configure the connection in this source's card.",
+    "zh": "添加后，请在此来源的卡片中配置连接。"
+  },
+  "Источник добавлен. Укажите его настройки подключения.": {
+    "en": "Source added. Enter its connection settings.",
+    "zh": "来源已添加。请填写连接设置。"
+  },
   "Вход в Tabs": {
     "en": "Sign in to Tabs",
     "zh": "登录 Tabs"
@@ -1090,5 +1124,133 @@
   "Не удалось сохранить вход плагина. Повторите попытку.": {
     "en": "Could not save plugin sign-in. Try again.",
     "zh": "无法保存插件登录信息。请重试。"
+  },
+  "Лёгкий клиент для компьютера": {
+    "en": "Light desktop client",
+    "zh": "轻量桌面客户端"
+  },
+  "Скачайте файл подключения и откройте его в лёгком приложении для Windows или macOS. Файл содержит секретный ключ: храните его как пароль.": {
+    "en": "Download the connection file and open it in the light Windows or macOS app. It contains a secret key; protect it like a password.",
+    "zh": "下载连接文件并在 Windows 或 macOS 轻量应用中打开。文件包含密钥，请像保护密码一样妥善保管。"
+  },
+  "Скачать файл подключения": {
+    "en": "Download connection file",
+    "zh": "下载连接文件"
+  },
+  "Доступ отозван": {
+    "en": "Access revoked",
+    "zh": "访问已撤销"
+  },
+  "Подключён": {
+    "en": "Connected",
+    "zh": "已连接"
+  },
+  "Отозвать доступ": {
+    "en": "Revoke access",
+    "zh": "撤销访问"
+  },
+  "Рабочая роль для анализа связанных задач и документов": {
+    "en": "Work role for linked task and document analysis",
+    "zh": "关联任务和文档分析的工作角色"
+  },
+  "Критерии проверки": {
+    "en": "Review criteria",
+    "zh": "审核标准"
+  },
+  "по одному в строке; применяются при анализе внешних материалов": {
+    "en": "One per line; used when analyzing external materials",
+    "zh": "每行一项；用于分析外部材料"
+  },
+  "Связанные материалы": {
+    "en": "Linked materials",
+    "zh": "关联材料"
+  },
+  "Вывод по связанным материалам": {
+    "en": "Findings from linked materials",
+    "zh": "关联材料分析结论"
+  },
+  "Получено": {
+    "en": "Retrieved",
+    "zh": "已获取"
+  },
+  "Открыть источник ↗": {
+    "en": "Open source ↗",
+    "zh": "打开来源 ↗"
+  },
+  "Ожидание доступа": {
+    "en": "Waiting for access",
+    "zh": "等待访问权限"
+  },
+  "Проверка доступа": {
+    "en": "Checking access",
+    "zh": "检查访问权限"
+  },
+  "Источник не подключён": {
+    "en": "Source not connected",
+    "zh": "来源未连接"
+  },
+  "Нет прав": {
+    "en": "Access denied",
+    "zh": "无访问权限"
+  },
+  "Ресурс не найден": {
+    "en": "Resource not found",
+    "zh": "未找到资源"
+  },
+  "Источник плагина": {
+    "en": "Plugin source",
+    "zh": "插件来源"
+  },
+  "Готов к добавлению источников": {
+    "en": "Ready to add sources",
+    "zh": "可添加来源"
+  },
+  "Подключённых источников: {0}": {
+    "en": "Connected sources: {0}",
+    "zh": "已连接的来源：{0}"
+  },
+  "Тип источника": {
+    "en": "Source type",
+    "zh": "来源类型"
+  },
+  "Название источника": {
+    "en": "Source name",
+    "zh": "来源名称"
+  },
+  "Префикс ресурсов, если нужен": {
+    "en": "Resource prefix, if needed",
+    "zh": "资源前缀（如需）"
+  },
+  "Тип ресурсов": {
+    "en": "Resource type",
+    "zh": "资源类型"
+  },
+  "Документы": {
+    "en": "Documents",
+    "zh": "文档"
+  },
+  "Задачи": {
+    "en": "Tasks",
+    "zh": "任务"
+  },
+  "Добавить источник": {
+    "en": "Add source",
+    "zh": "添加来源"
+  },
+  "Настраивается во вкладке Плагины": {
+    "en": "Configured in the Plugins tab",
+    "zh": "在插件选项卡中配置"
+  },
+  "Открыть настройки плагина": {
+    "en": "Open plugin settings",
+    "zh": "打开插件设置"
+  },
+  "Удалить плагин «{0}» и все его источники? Их настройки будут удалены.": {
+    "en": "Delete plugin “{0}” and all its sources? Their settings will be removed.",
+    "zh": "删除插件“{0}”及其所有来源？其设置将被移除。"
+  },
+  "Удалить источник «{0}»? Его настройки будут удалены.": {
+    "en": "Delete source “{0}”? Its settings will be removed.",
+    "zh": "删除来源“{0}”？其设置将被移除。"
   }
 }

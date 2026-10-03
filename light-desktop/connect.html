@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<title>AI Secretary Remote</title><style>
+body{font:16px system-ui,sans-serif;margin:0;background:#101824;color:#f0f5fa;display:grid;place-items:center;min-height:100vh}
+main{width:min(540px,calc(100vw - 48px));padding:32px;border:1px solid #405063;border-radius:16px;background:#1b2937}
+h1{margin:0 0 12px}p{line-height:1.5;color:#c9d5e0}button{border:0;border-radius:8px;padding:12px 18px;background:#77c8f8;color:#102335;font:inherit;cursor:pointer}button:disabled{opacity:.5}#error{color:#ffb5a9}
+</style></head><body><main><h1>AI Secretary Remote</h1><p id="instructions">Для подключения выберите файл, полученный в настройках основного приложения.</p><button id="import" type="button">Выбрать файл подключения</button><p id="status" role="status"></p><p id="error" role="alert"></p></main><script src="connect.cjs"></script></body></html>

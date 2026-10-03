@@ -8,10 +8,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +26,10 @@ import (
 )
 
 func testPluginPackage(t *testing.T, digest string) []byte {
+	return testPluginPackageVersion(t, digest, "1.0.0")
+}
+
+func testPluginPackageVersion(t *testing.T, digest, version string) []byte {
 	t.Helper()
 	module := []byte("export default async function run() { return 'ready'; }\n")
 	dependency := []byte("export const marker = 'sample';\n")
@@ -29,7 +38,7 @@ func testPluginPackage(t *testing.T, digest string) []byte {
 		digest = hex.EncodeToString(sum[:])
 	}
 	dependencySum := sha256.Sum256(dependency)
-	manifest := M{"id": "sample_chat", "label": "Sample chat", "version": "1.0.0", "api_version": "0.1.0",
+	manifest := M{"id": "sample_chat", "label": "Sample chat", "version": version, "api_version": "0.1.0",
 		"permissions": []string{"conversations.write"}, "runtime": "nodejs", "entrypoint": "dist/index.mjs",
 		"sha256": M{"dist/index.mjs": digest, "node_modules/sample/index.mjs": hex.EncodeToString(dependencySum[:])}}
 	var buffer bytes.Buffer
@@ -50,6 +59,44 @@ func testPluginPackage(t *testing.T, digest string) []byte {
 		t.Fatal(err)
 	}
 	return buffer.Bytes()
+}
+
+func rewritePluginManifest(t *testing.T, raw []byte, edit func(M)) []byte {
+	t.Helper()
+	archive, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	writer := zip.NewWriter(&output)
+	for _, file := range archive.File {
+		reader, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(reader)
+		_ = reader.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if file.Name == "manifest.json" {
+			var manifest M
+			if err := json.Unmarshal(content, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			edit(manifest)
+			content = must(json.Marshal(manifest))
+		}
+		header := &zip.FileHeader{Name: file.Name, Method: zip.Deflate}
+		header.SetMode(0600)
+		if _, err := must(writer.CreateHeader(header)).Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return output.Bytes()
 }
 
 func signedPluginCall(t *testing.T, s *Server, id, secret, nonce string, body any, want int) map[string]any {
@@ -83,6 +130,31 @@ func signedPluginPathCall(t *testing.T, s *Server, id, secret, nonce, resource s
 	return result
 }
 
+func TestConversationPluginCanReportSourceStatistics(t *testing.T) {
+	s := testServer(t)
+	created := call(t, s, "POST", "/api/v1/admin/plugins", M{
+		"id": "conversation_source", "label": "Sample conversation source", "permissions": []string{"conversations.write"},
+	}, 201).(map[string]any)
+	signedPluginPathCall(t, s, "conversation_source", str(created, "secret"), "conversation_status_01", "status",
+		M{"status": "OK", "metrics": M{"poll_records": 0}}, 200)
+	status := call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+	found := false
+	for _, raw := range status["components"].([]any) {
+		component := raw.(map[string]any)
+		if component["id"] != "plugin-conversation_source" {
+			continue
+		}
+		found = true
+		metrics := component["metrics"].(map[string]any)
+		if metrics["poll_records"] != float64(0) || metrics["source_events"] != float64(0) {
+			t.Fatal("conversation source statistics missing", metrics)
+		}
+	}
+	if !found {
+		t.Fatal("conversation source missing from monitoring")
+	}
+}
+
 func TestPluginTasksDoNotReopenCompletedTask(t *testing.T) {
 	s := testServer(t)
 	created := call(t, s, "POST", "/api/v1/admin/plugins", M{
@@ -106,11 +178,29 @@ func TestPluginTasksDoNotReopenCompletedTask(t *testing.T) {
 		t.Fatal("plugin reopened a completed task", result)
 	}
 	signedPluginPathCall(t, s, "task_source", secret, "task_nonce_00000003", "status",
-		M{"status": "BUSY", "message": "Loading sample data"}, 200)
+		M{"status": "BUSY", "message": "Loading sample data", "metrics": M{"poll_records": 3, "poll_created": 1}}, 200)
 	var status string
 	if err := s.Pool.QueryRow(context.Background(), "SELECT status FROM component_statuses WHERE id='plugin-task_source'").Scan(&status); err != nil || status != "BUSY" {
 		t.Fatal("plugin status was not recorded", status, err)
 	}
+	monitoring := call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+	seen := false
+	for _, raw := range monitoring["components"].([]any) {
+		component := raw.(map[string]any)
+		if component["id"] != "plugin-task_source" {
+			continue
+		}
+		seen = true
+		metrics := component["metrics"].(map[string]any)
+		if metrics["source_tasks"] != float64(1) || metrics["poll_records"] != float64(3) {
+			t.Fatal("plugin source statistics are incomplete", metrics)
+		}
+	}
+	if !seen {
+		t.Fatal("plugin source missing from monitoring")
+	}
+	signedPluginPathCall(t, s, "task_source", secret, "task_nonce_00000005", "status",
+		M{"status": "OK", "metrics": M{"source_tasks": 999}}, 422)
 	signedPluginPathCall(t, s, "task_source", secret, "task_nonce_00000004", "conversations:batch", M{"messages": []any{}}, 403)
 }
 
@@ -196,16 +286,15 @@ func TestLocallyBuiltTabsPluginPackage(t *testing.T) {
 	}
 	manifest, _, err := inspectPluginPackage(packageBytes)
 	if err != nil || manifest.ID != "tabs_new_services" ||
-		manifest.AdoptSourceID != "mts-tabs-new-services-sales" ||
-		len(manifest.AuthFlows) != 1 || manifest.AuthFlows[0].Capture.Kind != "local_storage_token" ||
-		len(manifest.Permissions) != 2 || manifest.Permissions[0] != pluginTaskWrite ||
-		manifest.Permissions[1] != "auth.interactive" {
+		manifest.AdoptSourceID != "" ||
+		manifest.Version != "1.4.1" || manifest.Icon != "assets/tabs-icon.png" || len(manifest.AuthFlows) != 0 ||
+		len(manifest.Permissions) != 1 || manifest.Permissions[0] != pluginTaskWrite ||
+		len(manifest.SettingsFields) != 0 || len(manifest.SourceCapabilities) != 1 ||
+		manifest.SourceCapabilities[0].ID != "approvals" ||
+		len(manifest.SourceCapabilities[0].SettingsFields) != 2 ||
+		manifest.SourceCapabilities[0].SettingsFields[1].ID != "api_key" ||
+		!manifest.SourceCapabilities[0].SettingsFields[1].Secret {
 		t.Fatal("built Tabs plugin package is invalid", err)
-	}
-	for _, field := range manifest.SettingsFields {
-		if (field.ID == "cookie" || field.ID == "authorization") && !field.Hidden {
-			t.Fatal("Tabs authorization must be hidden from the desktop form")
-		}
 	}
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
@@ -218,17 +307,112 @@ func TestLocallyBuiltTabsPluginPackage(t *testing.T) {
 		t.Fatal("Tabs package upload failed", response.Code, response.Body.String())
 	}
 	items := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
-	if len(items) != 1 || len(items[0].(map[string]any)["auth_flows"].([]any)) != 1 ||
-		items[0].(map[string]any)["auth_configured"] != false {
-		t.Fatal("registered authentication flow is missing", items)
+	if len(items) != 1 || items[0].(map[string]any)["is_template"] != true {
+		t.Fatal("Tabs must install as a source template", items)
 	}
-	call(t, s, "PUT", "/api/v1/admin/plugins/tabs_new_services/settings", M{
-		"values": M{"cluster": "Sample cluster", "authorization": "Bearer fictional-test-token"},
-	}, 200)
+	if items[0].(map[string]any)["icon_url"] != "/api/v1/admin/plugin-icons/tabs_new_services" {
+		t.Fatal("Tabs icon URL is missing", items)
+	}
+	iconResponse := httptest.NewRecorder()
+	s.ServeHTTP(iconResponse, httptest.NewRequest("GET", "/api/v1/admin/plugin-icons/tabs_new_services", nil))
+	if iconResponse.Code != 200 || iconResponse.Header().Get("Content-Type") != "image/png" || len(iconResponse.Body.Bytes()) == 0 {
+		t.Fatal("Tabs icon could not be loaded", iconResponse.Code)
+	}
+	first := call(t, s, "POST", "/api/v1/admin/plugins/tabs_new_services/sources", M{
+		"capability_id": "approvals", "label": "Tabs A"}, 201).(map[string]any)
+	second := call(t, s, "POST", "/api/v1/admin/plugins/tabs_new_services/sources", M{
+		"capability_id": "approvals", "label": "Tabs B"}, 201).(map[string]any)
+	for _, item := range []struct{ id, cluster, key string }{
+		{first["id"].(string), "Example cluster A", "fictional-first-key"},
+		{second["id"].(string), "Example cluster B", "fictional-second-key"},
+	} {
+		call(t, s, "PUT", "/api/v1/admin/plugins/"+item.id+"/settings", M{
+			"values": M{"cluster": item.cluster, "api_key": item.key},
+		}, 200)
+	}
+	saved, err := os.ReadFile(s.pluginSettingsPath(first["id"].(string)))
+	if err != nil || !bytes.Contains(saved, []byte("fictional-first-key")) || bytes.Contains(saved, []byte("fictional-second-key")) {
+		t.Fatal("source settings are not independent", err)
+	}
 	items = call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
-	if items[0].(map[string]any)["auth_configured"] != true ||
-		strings.Contains(string(must(json.Marshal(items))), "fictional-test-token") {
-		t.Fatal("auth state is missing or credentials leaked", items)
+	if len(items) != 3 || strings.Contains(string(must(json.Marshal(items))), "fictional-first-key") ||
+		strings.Contains(string(must(json.Marshal(items))), "fictional-second-key") {
+		t.Fatal("source settings leaked", items)
+	}
+	for _, expected := range []struct{ id, cluster string }{
+		{first["id"].(string), "Example cluster A"},
+		{second["id"].(string), "Example cluster B"},
+	} {
+		var source map[string]any
+		for _, raw := range items {
+			candidate := raw.(map[string]any)
+			if candidate["id"] == expected.id {
+				source = candidate
+				break
+			}
+		}
+		if source == nil || source["settings_values"].(map[string]any)["cluster"] != expected.cluster ||
+			len(source["settings_values"].(map[string]any)) != 1 ||
+			!slices.Contains(source["configured_fields"].([]any), "api_key") {
+			t.Fatal("visible settings or secret presence were not restored", source)
+		}
+	}
+}
+
+func TestTabsLegacyPackageMigratesToIndependentSource(t *testing.T) {
+	path := os.Getenv("TEST_TABS_PLUGIN_PACKAGE")
+	if path == "" {
+		t.Skip("set TEST_TABS_PLUGIN_PACKAGE for a local package check")
+	}
+	modern, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := rewritePluginManifest(t, modern, func(m M) {
+		capability := m["source_capabilities"].([]any)[0].(map[string]any)
+		m["version"] = "1.3.1"
+		m["adopt_source_id"] = "legacy_tabs_source"
+		m["settings_fields"] = capability["settings_fields"]
+		delete(m, "source_capabilities")
+	})
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	call(t, s, "PUT", "/api/v1/external-task-sources/legacy_tabs_source", M{"label": "Legacy example"}, 200)
+	upload := func(raw []byte, want int) M {
+		request := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(raw))
+		request.Header.Set("Content-Type", "application/octet-stream")
+		request.Header.Set("X-Plugin-Filename", "tabs.secretary-plugin")
+		response := httptest.NewRecorder()
+		s.ServeHTTP(response, request)
+		if response.Code != want {
+			t.Fatal(response.Code, response.Body.String())
+		}
+		var result M
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	upload(legacy, 201)
+	call(t, s, "PUT", "/api/v1/admin/plugins/tabs_new_services/settings", M{
+		"values": M{"cluster": "Legacy cluster", "api_key": "fictional-legacy-key"},
+	}, 200)
+	updated := upload(modern, 200)
+	instanceID := str(updated, "instance_id")
+	if instanceID == "" || updated["source_id"] != "legacy_tabs_source" {
+		t.Fatal("legacy source identity was lost", updated)
+	}
+	saved, err := os.ReadFile(s.pluginSettingsPath(instanceID))
+	if err != nil || !bytes.Contains(saved, []byte("fictional-legacy-key")) {
+		t.Fatal("legacy source settings were lost", err)
+	}
+	items := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
+	if len(items) != 2 || items[0].(map[string]any)["id"] == items[1].(map[string]any)["id"] {
+		t.Fatal("package and source were not separated", items)
+	}
+	upload(rewritePluginManifest(t, modern, func(m M) { m["version"] = "1.4.1" }), 200)
+	if _, err := os.ReadFile(s.pluginSettingsPath(instanceID)); err != nil {
+		t.Fatal("source settings disappeared during package update", err)
 	}
 }
 
@@ -345,10 +529,37 @@ func TestPluginPackageUploadAndDelete(t *testing.T) {
 		"external_id": "sample-1", "thread_external_id": "sample-thread", "body": "A neutral project update",
 		"subject": "Project update", "occurred_at": "2026-10-01T10:00:00Z",
 	}}}, 202)
+	newPackage := testPluginPackageVersion(t, "", "1.1.0")
+	updated := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(newPackage))
+	updated.Header.Set("Content-Type", "application/octet-stream")
+	updated.Header.Set("X-Plugin-Filename", "sample.secretary-plugin")
+	updateResult := httptest.NewRecorder()
+	s.ServeHTTP(updateResult, updated)
+	if updateResult.Code != 200 {
+		t.Fatal("plugin update failed", updateResult.Code, updateResult.Body.String())
+	}
+	var update M
+	if err := json.Unmarshal(updateResult.Body.Bytes(), &update); err != nil {
+		t.Fatal(err)
+	}
+	if update["source_id"] != created["source_id"] || update["enabled"] != false ||
+		update["package_version"] != "1.1.0" {
+		t.Fatal("update lost source identity or did not stop the old plugin", update)
+	}
+	call(t, s, "POST", "/api/v1/admin/plugins/sample_chat/enable", M{}, 200)
+	if got := signedPluginCall(t, s, "sample_chat", str(created, "secret"), "package_nonce_00003", M{"messages": []M{{
+		"external_id": "sample-1", "thread_external_id": "sample-thread", "body": "A neutral project update",
+		"subject": "Project update", "occurred_at": "2026-10-01T10:00:00Z",
+	}}}, 202); got["unchanged"] != float64(1) {
+		t.Fatal("plugin update duplicated an imported message", got)
+	}
 	call(t, s, "DELETE", "/api/v1/admin/plugins/sample_chat", nil, 204)
 	plugins = call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
 	if len(plugins) != 0 {
 		t.Fatal(plugins)
+	}
+	if sources := call(t, s, "GET", "/api/v1/admin/sources", nil, 200).([]any); len(sources) != 0 {
+		t.Fatal("removed plugin left a visible source", sources)
 	}
 	signedPluginCall(t, s, "sample_chat", str(created, "secret"), "package_nonce_00002", M{"messages": []any{}}, 404)
 	threads := call(t, s, "GET", "/api/v1/threads", nil, 200).(map[string]any)["items"].([]any)
@@ -489,10 +700,10 @@ func TestPluginExtractionRejectsChangedStoredPackage(t *testing.T) {
 	raw := testPluginPackage(t, "")
 	digest := sha256.Sum256(raw)
 	root := filepath.Join(t.TempDir(), "plugins")
-	if _, _, err := extractPluginPackage(root, "sample_chat", strings.Repeat("0", 64), raw); err == nil {
+	if _, _, err := extractPluginPackage(root, "sample_chat", "sample_chat", strings.Repeat("0", 64), raw); err == nil {
 		t.Fatal("changed stored package was accepted")
 	}
-	directory, manifest, err := extractPluginPackage(root, "sample_chat", hex.EncodeToString(digest[:]), raw)
+	directory, manifest, err := extractPluginPackage(root, "sample_chat", "sample_chat", hex.EncodeToString(digest[:]), raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,5 +713,143 @@ func TestPluginExtractionRejectsChangedStoredPackage(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(directory, "dist", "index.mjs")); err != nil || !bytes.Contains(data, []byte("export default")) {
 		t.Fatal("verified plugin entrypoint was not extracted", err)
+	}
+}
+
+func TestPluginPackageCreatesIndependentSourceInstancesAndIcon(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	module := []byte("if (process.env.SECRETARY_PLUGIN_CAPABILITY_ID !== 'wiki' || process.env.SECRETARY_PLUGIN_PACKAGE_ID !== 'multi_wiki') throw Error('wrong capability'); setInterval(() => {}, 1000);\n")
+	var icon bytes.Buffer
+	bitmap := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	bitmap.Set(0, 0, color.RGBA{R: 20, G: 90, B: 150, A: 255})
+	if err := png.Encode(&icon, bitmap); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{"plugin.mjs": module, "icon.png": icon.Bytes()}
+	checksums := M{}
+	for name, data := range files {
+		sum := sha256.Sum256(data)
+		checksums[name] = hex.EncodeToString(sum[:])
+	}
+	manifest := M{"id": "multi_wiki", "label": "Sample wiki", "version": "1.0.0", "api_version": "0.1.0",
+		"runtime": "nodejs", "entrypoint": "plugin.mjs", "icon": "icon.png", "sha256": checksums,
+		"permissions": []string{pluginResourceRead},
+		"source_capabilities": []M{{"id": "wiki", "label": "Wiki connection",
+			"permissions":     []string{pluginResourceRead},
+			"settings_fields": []M{{"id": "url", "label": "Address"}, {"id": "token", "label": "Token", "secret": true}}}},
+	}
+	files["manifest.json"] = must(json.Marshal(manifest))
+	var body bytes.Buffer
+	archive := zip.NewWriter(&body)
+	for name, data := range files {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		header.SetMode(0600)
+		if _, err := must(archive.CreateHeader(header)).Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(body.Bytes()))
+	request.Header.Set("Content-Type", "application/octet-stream")
+	request.Header.Set("X-Plugin-Filename", "wiki.secretary-plugin")
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, request)
+	if response.Code != 201 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	iconResponse := httptest.NewRecorder()
+	s.ServeHTTP(iconResponse, httptest.NewRequest("GET", "/api/v1/admin/plugin-icons/multi_wiki", nil))
+	if iconResponse.Code != 200 || iconResponse.Header().Get("Content-Type") != "image/png" ||
+		!bytes.Equal(iconResponse.Body.Bytes(), icon.Bytes()) {
+		t.Fatal("plugin icon unavailable")
+	}
+	first := call(t, s, "POST", "/api/v1/admin/plugins/multi_wiki/sources", M{
+		"capability_id": "wiki", "label": "Wiki A", "resource_rules": []M{{"prefix": "https://a.example.test/docs/",
+			"type": "document", "operations": []string{"availability", "get"}}},
+	}, 201).(map[string]any)
+	second := call(t, s, "POST", "/api/v1/admin/plugins/multi_wiki/sources", M{
+		"capability_id": "wiki", "label": "Wiki B", "resource_rules": []M{{"prefix": "https://b.example.test/docs/",
+			"type": "document", "operations": []string{"availability", "get"}}},
+	}, 201).(map[string]any)
+	if first["id"] == second["id"] || first["source_id"] == second["source_id"] {
+		t.Fatal("source instances not isolated")
+	}
+	for _, item := range []struct{ id, token string }{{first["id"].(string), "token-a"}, {second["id"].(string), "token-b"}} {
+		call(t, s, "PUT", "/api/v1/admin/plugins/"+item.id+"/settings", M{"values": M{"url": "https://wiki.example.test", "token": item.token}}, 200)
+		call(t, s, "POST", "/api/v1/admin/plugins/"+item.id+"/enable", M{}, 200)
+	}
+	settingsA, err := os.ReadFile(s.pluginSettingsPath(first["id"].(string)))
+	if err != nil || !bytes.Contains(settingsA, []byte("token-a")) || bytes.Contains(settingsA, []byte("token-b")) {
+		t.Fatal("first settings leaked", err)
+	}
+	settingsB, err := os.ReadFile(s.pluginSettingsPath(second["id"].(string)))
+	if err != nil || !bytes.Contains(settingsB, []byte("token-b")) || bytes.Contains(settingsB, []byte("token-a")) {
+		t.Fatal("second settings leaked", err)
+	}
+	var keyA, keyB string
+	if err := s.Pool.QueryRow(context.Background(), "SELECT secret_encrypted FROM plugin_installations WHERE id=$1", first["id"]).Scan(&keyA); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Pool.QueryRow(context.Background(), "SELECT secret_encrypted FROM plugin_installations WHERE id=$1", second["id"]).Scan(&keyB); err != nil {
+		t.Fatal(err)
+	}
+	if keyA == keyB {
+		t.Fatal("plugin instances share signing identity")
+	}
+	listed := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
+	if len(listed) != 3 {
+		t.Fatal(listed)
+	}
+	call(t, s, "POST", "/api/v1/admin/plugins/"+first["id"].(string)+"/disable", M{}, 200)
+	var active int
+	if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM plugin_resource_rules WHERE active AND plugin_id=$1", second["id"]).Scan(&active); err != nil || active != 1 {
+		t.Fatal("other source was disabled", err)
+	}
+	if node, err := exec.LookPath("node"); err == nil {
+		t.Setenv("SECRETARY_PLUGIN_NODE", node)
+		httpServer := httptest.NewServer(s)
+		defer httpServer.Close()
+		s.Config.Listen = strings.TrimPrefix(httpServer.URL, "http://")
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { s.supervisePlugins(ctx); close(done) }()
+		defer func() { cancel(); <-done }()
+		deadline := time.Now().Add(10 * time.Second)
+		var running int
+		for time.Now().Before(deadline) {
+			if err := s.Pool.QueryRow(context.Background(), `SELECT count(*) FROM plugin_installations
+				WHERE package_id='multi_wiki' AND runtime_state='RUNNING'`).Scan(&running); err != nil {
+				t.Fatal(err)
+			}
+			if running == 1 {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if running != 1 {
+			t.Fatal("enabled source did not start separately")
+		}
+	}
+	call(t, s, "DELETE", "/api/v1/admin/plugins/"+first["id"].(string), nil, 204)
+	if listed := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any); len(listed) != 2 {
+		t.Fatal("deleting one source removed another connection", listed)
+	}
+	if sources := call(t, s, "GET", "/api/v1/admin/sources", nil, 200).([]any); len(sources) != 1 {
+		t.Fatal("deleted source is still visible", sources)
+	}
+	call(t, s, "DELETE", "/api/v1/admin/plugins/multi_wiki", nil, 204)
+	if listed := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any); len(listed) != 0 {
+		t.Fatal("plugin package left child instances", listed)
+	}
+	if sources := call(t, s, "GET", "/api/v1/admin/sources", nil, 200).([]any); len(sources) != 0 {
+		t.Fatal("plugin package left visible sources", sources)
+	}
+	for _, id := range []string{first["id"].(string), second["id"].(string)} {
+		if _, err := os.Stat(s.pluginSettingsPath(id)); !os.IsNotExist(err) {
+			t.Fatal("removed source settings remain", id, err)
+		}
 	}
 }

@@ -433,32 +433,134 @@ func (s *Server) systemRoutes() {
 
 func (q *request) systemStatus() M {
 	out := []M{}
-	for _, r := range q.rows("SELECT c.* FROM component_statuses c WHERE c.component_type<>'event_loader' OR EXISTS (SELECT 1 FROM communication_sources s WHERE c.id='source-'||s.id AND s.source_type<>'external_tasks') ORDER BY c.id") {
-		out = append(out, q.statusRead(r))
+	sources := q.rows(`SELECT s.*,p.id AS plugin_id,p.enabled AS plugin_enabled FROM communication_sources s
+		LEFT JOIN plugin_installations p ON p.source_id=s.id
+		WHERE NOT s.configuration_deleted AND (p.id IS NULL OR NOT p.is_template) ORDER BY s.label`)
+	statistics := q.sourceStatistics()
+	componentSources := map[string]M{}
+	for _, source := range sources {
+		id := "source-" + str(source, "id")
+		if source["plugin_id"] != nil {
+			id = "plugin-" + str(source, "plugin_id")
+		}
+		componentSources[id] = source
 	}
-	for _, r := range q.rows("SELECT * FROM communication_sources WHERE source_type<>'external_tasks' AND NOT EXISTS(SELECT 1 FROM component_statuses c WHERE c.id='source-'||communication_sources.id)") {
+	seen := map[string]bool{}
+	for _, row := range q.rows("SELECT * FROM component_statuses ORDER BY id") {
+		id := str(row, "id")
+		source, isSource := componentSources[id]
+		if (str(row, "component_type") == "event_loader" || strings.HasPrefix(id, "plugin-")) && !isSource {
+			continue
+		}
+		if isSource {
+			row["label"] = source["label"]
+			row["metrics"] = mergeSourceMetrics(obj(row, "metrics"), statistics[str(source, "id")])
+			if !boolean(source, "enabled") || (source["plugin_id"] != nil && !boolean(source, "plugin_enabled")) {
+				row["status"] = "DISABLED"
+				row["message"] = nil
+				row["expires_at"] = nil
+			}
+			seen[id] = true
+		}
+		out = append(out, q.statusRead(row))
+	}
+	for _, r := range sources {
+		id := "source-" + str(r, "id")
+		if r["plugin_id"] != nil {
+			id = "plugin-" + str(r, "plugin_id")
+		}
+		if seen[id] {
+			continue
+		}
 		status := "UNKNOWN"
-		if !boolean(r, "enabled") {
+		if !boolean(r, "enabled") || (r["plugin_id"] != nil && !boolean(r, "plugin_enabled")) {
 			status = "DISABLED"
 		} else if r["last_error"] != nil {
 			status = "ERROR"
 		} else if r["last_sync_at"] != nil {
 			status = "OK"
 		}
-		out = append(out, M{"id": "source-" + str(r, "id"), "label": r["label"], "component_type": "event_loader", "status": status, "message": nil, "metrics": M{}, "observed_at": r["updated_at"], "expires_at": nil})
+		componentType := "event_loader"
+		if r["plugin_id"] != nil {
+			componentType = "external_loader"
+		}
+		out = append(out, M{"id": id, "label": r["label"], "component_type": componentType, "status": status,
+			"message": r["last_error"], "metrics": mergeSourceMetrics(nil, statistics[str(r, "id")]),
+			"observed_at": r["updated_at"], "expires_at": nil})
 	}
 	out = append(out, q.processingStatus(), q.semaphoreStatus(), q.llmStatus())
 	if gateway := q.server.gatewayComponent(); gateway != nil {
 		out = append(out, gateway)
 	}
 	overall := "OK"
-	severity := map[string]int{"OK": 0, "DISABLED": 0, "BUSY": 1, "UNKNOWN": 2, "DEGRADED": 3, "STALE": 3, "ERROR": 4}
 	for _, c := range out {
-		if severity[str(c, "status")] > severity[overall] {
+		if componentSeverity(c) > componentSeverity(M{"status": overall}) {
 			overall = str(c, "status")
 		}
 	}
 	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out}
+}
+
+// Source counters are computed from persisted records, independently of the
+// most recent poll. This also covers plugins that have not reported status yet.
+func (q *request) sourceStatistics() map[string]M {
+	stats := map[string]M{}
+	add := func(sourceID string, row M) {
+		if stats[sourceID] == nil {
+			stats[sourceID] = M{}
+		}
+		for key, value := range row {
+			if key != "source_id" {
+				stats[sourceID][key] = value
+			}
+		}
+	}
+	for _, row := range q.rows(`SELECT source_id,count(*) AS source_events,
+		count(*) FILTER (WHERE created_at>=now()-interval '24 hours') AS source_events_24h,
+		count(*) FILTER (WHERE analysis_state IN ('PENDING','PROCESSING')) AS source_pending,
+		count(*) FILTER (WHERE analysis_state='FAILED') AS source_failed
+		FROM communication_events GROUP BY source_id`) {
+		add(str(row, "source_id"), row)
+	}
+	for _, row := range q.rows(`SELECT e.source_id,count(*) AS source_tasks,
+		count(*) FILTER (WHERE t.status NOT IN ('COMPLETED','CANCELLED')) AS source_tasks_active
+		FROM tasks t JOIN communication_events e ON e.id=t.source_event_id GROUP BY e.source_id`) {
+		add(str(row, "source_id"), row)
+	}
+	for _, row := range q.rows("SELECT source_id,count(*) AS source_threads FROM conversation_threads GROUP BY source_id") {
+		add(str(row, "source_id"), row)
+	}
+	for _, row := range q.rows("SELECT source_id,count(*) AS source_meeting_results FROM meeting_results GROUP BY source_id") {
+		add(str(row, "source_id"), row)
+	}
+	return stats
+}
+
+func mergeSourceMetrics(reported, persisted M) M {
+	metrics := M{}
+	for key, value := range reported {
+		metrics[key] = value
+	}
+	for key, value := range persisted {
+		metrics[key] = value
+	}
+	for _, key := range []string{"source_events", "source_events_24h", "source_pending", "source_failed",
+		"source_tasks", "source_tasks_active", "source_threads", "source_meeting_results"} {
+		if metrics[key] == nil {
+			metrics[key] = 0
+		}
+	}
+	return metrics
+}
+
+func componentSeverity(component M) int {
+	status := str(component, "status")
+	if status == "UNKNOWN" && (str(component, "component_type") == "event_loader" ||
+		str(component, "component_type") == "external_loader") {
+		return 0 // An empty or not-yet-polled source is not a failure.
+	}
+	return map[string]int{"OK": 0, "DISABLED": 0, "BUSY": 1, "UNKNOWN": 2,
+		"DEGRADED": 3, "STALE": 3, "ERROR": 4}[status]
 }
 
 // Reuse snapshots across sockets; probing model health must not multiply by
@@ -525,8 +627,15 @@ func (q *request) processingStatus() M {
 	return M{"id": "processing", "label": "Обработка", "component_type": "processing", "status": status, "message": message, "metrics": metrics, "observed_at": time.Now(), "expires_at": nil}
 }
 func (q *request) semaphoreStatus() M {
-	metrics := q.one("SELECT count(*) FILTER(WHERE granted) AS in_use,count(*) FILTER(WHERE NOT granted) AS waiting FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=2026091101")
-	metrics["capacity"] = 1
+	capacity := int(num(obj(q.settings(), "llm"), "max_parallel_requests"))
+	if capacity < 1 {
+		capacity = 1
+	}
+	metrics := q.one("SELECT count(*) FILTER(WHERE granted) AS in_use,count(*) FILTER(WHERE NOT granted) AS waiting FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid BETWEEN $1 AND $2", llmLockBase, llmLockBase+15)
+	if capacity > 1 {
+		metrics["waiting"] = llmWaiting.Load()
+	}
+	metrics["capacity"] = capacity
 	metrics["interactive_ready"] = q.one("SELECT count(*) AS n FROM chat_requests WHERE status='PENDING' AND (next_attempt_at IS NULL OR next_attempt_at<=now())")["n"]
 	status := "OK"
 	if num(metrics, "in_use")+num(metrics, "waiting") > 0 {

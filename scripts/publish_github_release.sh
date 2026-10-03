@@ -10,6 +10,11 @@ title="$2"
 description="$3"
 shift 3
 
+if [[ "$description" == *'Инструкция:'* || "$description" == *'EXE пока не подписан сертификатом Authenticode.'* ]]; then
+  echo 'Release notes contain retired installation boilerplate' >&2
+  exit 1
+fi
+
 if [[ "$#" -eq 0 ]]; then
   echo 'At least one release asset is required' >&2
   exit 1

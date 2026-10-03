@@ -247,10 +247,7 @@ func startTestConnector(t *testing.T, g *testGateway, dir string) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	roots := x509.NewCertPool()
-	b, _ := os.ReadFile(filepath.Join(dir, "inner-client.crt"))
-	roots.AppendCertsFromPEM(b)
-	tc := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{inner}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
+	tc := DesktopTLSConfig(dir, inner)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	ready := make(chan struct{})

@@ -69,14 +69,14 @@ func pluginNodeArgs(node, directory, entrypoint, configFile string) []string {
 
 // Extraction always starts from verified package bytes. Never reuse a previous
 // directory: a local file might have been changed after the last launch.
-func extractPluginPackage(root, id, expected string, raw []byte) (string, pluginManifest, error) {
+func extractPluginPackage(root, id, packageID, expected string, raw []byte) (string, pluginManifest, error) {
 	var empty pluginManifest
 	digest := sha256.Sum256(raw)
 	if hex.EncodeToString(digest[:]) != expected {
 		return "", empty, errors.New("package digest mismatch")
 	}
 	manifest, _, err := inspectPluginPackage(raw)
-	if err != nil || manifest.ID != id {
+	if err != nil || manifest.ID != packageID {
 		return "", empty, errors.New("invalid stored plugin package")
 	}
 	if err = os.MkdirAll(root, 0700); err != nil {
@@ -142,11 +142,12 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		return nil, errors.New("Node.js runtime unavailable")
 	}
 	var raw []byte
-	if err := s.Pool.QueryRow(ctx, `SELECT package_bytes FROM plugin_installations
-		WHERE id=$1 AND enabled=true AND package_sha256=$2`, id, digest).Scan(&raw); err != nil {
+	var packageID, capabilityID string
+	if err := s.Pool.QueryRow(ctx, `SELECT package_bytes,package_id,coalesce(capability_id,'') FROM plugin_installations
+		WHERE id=$1 AND enabled=true AND package_sha256=$2`, id, digest).Scan(&raw, &packageID, &capabilityID); err != nil {
 		return nil, err
 	}
-	directory, manifest, err := extractPluginPackage(filepath.Join(s.Config.DataDir, "plugins"), id, digest, raw)
+	directory, manifest, err := extractPluginPackage(filepath.Join(s.Config.DataDir, "plugins"), id, packageID, digest, raw)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +176,7 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 	command.Dir = directory
 	command.Env = []string{"SECRETARY_PLUGIN_ID=" + id, "SECRETARY_PLUGIN_SECRET=" + secret,
 		"SECRETARY_PLUGIN_BASE_URL=" + origin, "SECRETARY_PLUGIN_CONFIG_FILE=" + configFile,
+		"SECRETARY_PLUGIN_PACKAGE_ID=" + packageID, "SECRETARY_PLUGIN_CAPABILITY_ID=" + capabilityID,
 		"HOME=" + directory, "TMPDIR=" + directory}
 	if runtime.GOOS == "windows" {
 		for _, name := range []string{"SystemRoot", "WINDIR"} {
@@ -210,7 +212,7 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 	for ctx.Err() == nil {
 		rows, err := store.Rows(ctx, s.Pool, `SELECT p.id,p.package_sha256,p.secret_encrypted FROM plugin_installations p
 			JOIN communication_sources s ON s.id=p.source_id WHERE p.enabled AND s.enabled
-			AND p.package_bytes IS NOT NULL ORDER BY p.id`)
+			AND NOT p.is_template AND p.package_bytes IS NOT NULL ORDER BY p.id`)
 		if err != nil {
 			slog.Warn("plugin supervisor query failed", "error_type", fmt.Sprintf("%T", err))
 		} else {

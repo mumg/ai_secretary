@@ -1,0 +1,104 @@
+name: AI Secretary Remote Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ['windows-v*', 'remote-windows-v*']
+    paths: ['light-desktop/**', 'backend/**', 'windows/assets/**', 'version', 'scripts/publish_github_release.sh', '.github/workflows/remote-windows.yml']
+  pull_request:
+    paths: ['light-desktop/**', 'backend/**', 'windows/assets/**', 'version', 'scripts/publish_github_release.sh', '.github/workflows/remote-windows.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Опубликовать проверенный установщик AI Secretary Remote'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remote-windows-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate version and release tag
+        id: mode
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          python3 windows/build.py --check-version
+          version="$(tr -d '\r\n' < version)"
+          case "$GITHUB_REF" in
+            refs/tags/windows-v*|refs/tags/remote-windows-v*)
+              if [[ "$GITHUB_REF" != "refs/tags/windows-v$version" && "$GITHUB_REF" != "refs/tags/remote-windows-v$version" ]]; then
+                echo 'Remote Windows tag must match the root version' >&2; exit 1
+              fi ;;
+            refs/tags/*) echo 'Unsupported release tag' >&2; exit 1 ;;
+          esac
+          if [[ "$PUBLISH" == true && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo 'Manual publishing is allowed only from main' >&2; exit 1
+          fi
+          publish=false
+          if [[ "$PUBLISH" == true || "$GITHUB_REF" == refs/tags/* ]]; then publish=true; fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+  build:
+    needs: prepare
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: light-desktop/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - name: Install and test Remote client
+        shell: pwsh
+        run: |
+          npm ci --prefix light-desktop --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Remote dependencies failed' }
+          npm test --prefix light-desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Remote JavaScript checks failed' }
+          python -m unittest discover -s light-desktop/tests -p 'test_*.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Remote artifact checks failed' }
+          go -C backend test ./internal/gatewaylink ./cmd/secretary-light-bridge
+          if ($LASTEXITCODE -ne 0) { throw 'Remote bridge tests failed' }
+      - name: Build Windows Remote installer
+        shell: pwsh
+        run: |
+          python light-desktop/build.py --platform win
+          if ($LASTEXITCODE -ne 0) { throw 'Remote installer build failed' }
+      - name: Verify version, executable and checksum
+        shell: pwsh
+        run: |
+          python light-desktop/artifact.py create --platform win --sha $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Remote installer verification failed' }
+          python light-desktop/artifact.py verify --platform win --sha $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Remote installer provenance failed' }
+      - name: Publish AI Secretary Remote for Windows
+        if: needs.prepare.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          python light-desktop/artifact.py verify --platform win --sha "$GITHUB_SHA"
+          bash scripts/publish_github_release.sh "remote-windows-v$version" "AI Secretary Remote Windows $version" \
+            "AI Secretary Remote для Windows x64. Подключение к серверу через защищённый шлюз." \
+            "dist/light-desktop/AI-Secretary-Remote-$version-win-x64.exe" dist/light-desktop/SHA256SUMS

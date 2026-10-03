@@ -610,6 +610,27 @@ test("websocket closes in hidden tab; return reconnects and resyncs missed data"
   assert.doesNotMatch(d.querySelector(".queue-panel").textContent,/NaN|Infinity/);
  });
 
+test("a source with no data is neutral in monitoring", async (t) => {
+  const api = createAPI();
+  api.data.system.overall_status = "OK";
+  api.data.system.components.push({
+    id: "source-empty-source", label: "Empty source", component_type: "event_loader",
+    status: "UNKNOWN", message: null, metrics: { source_events: 0, source_tasks: 0 }, observed_at: null, expires_at: null,
+  });
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '[data-tab="status"]');
+  await settle();
+  assert.match(d.querySelector("#detail h2").textContent, /Система работает штатно/);
+  const row = [...d.querySelectorAll("#detail tbody tr")]
+    .find((item) => item.textContent.includes("Empty source"));
+  assert.ok(row);
+  assert.match(row.textContent, /Нет данных/);
+  assert.ok(row.querySelector(".no-data"));
+  assert.equal(row.querySelector(".warning"), null);
+  assert.match(row.textContent, /Записей: 0/);
+});
+
 test("failed event displays analysis failure reason as text", async (t) => {
   const api = createAPI();
   api.data.source.analysis_state = "FAILED";

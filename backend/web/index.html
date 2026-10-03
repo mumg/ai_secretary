@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <head>
-    <script src="/admin/assets/translations.js?v=0.7.100" defer></script>
+    <script src="/admin/assets/translations.js?v=0.7.127-plugin-settings" defer></script>
     <script src="/admin/assets/i18n.js" defer></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -113,6 +113,11 @@
         <button id="gatewayReregister" class="secondary" type="button" hidden>Перерегистрировать сервер</button>
         <p id="gatewayRecovery" class="hint" hidden>Перерегистрация создаст новый UID и новые сертификаты. После неё подключите мобильные устройства заново по новому QR-коду.</p>
         <div class="connection-qr-actions"><button id="gatewayShowQR" type="button" class="primary connection-qr-button" disabled>Показать QR-код</button></div>
+        <fieldset><legend>Лёгкий клиент для компьютера</legend>
+          <p>Скачайте файл подключения и откройте его в лёгком приложении для Windows или macOS. Файл содержит секретный ключ: храните его как пароль.</p>
+          <button id="gatewayDesktopCreate" type="button" class="secondary" disabled>Скачать файл подключения</button>
+          <div id="gatewayDesktopClients" aria-live="polite"></div>
+        </fieldset>
         <div id="gatewayQRResult" hidden>
           <p><strong>QR-код содержит ключи доступа. Показывайте его только своим устройствам.</strong></p>
           <img id="gatewayQR" class="mobile-identity-qr" alt="QR-код подключения через шлюз" width="1024" height="1024">
@@ -154,7 +159,7 @@
     </section>
 
     <section id="plugins" class="panel" aria-labelledby="pluginsTitle">
-      <div class="section-heading"><div><h2 id="pluginsTitle">Плагины</h2><p>Добавляйте и управляйте плагинами.</p></div></div>
+      <div class="section-heading"><div><h2 id="pluginsTitle">Плагины</h2><p>Загружайте и удаляйте пакеты. Подключение и настройка выполняются в «Источниках».</p></div></div>
       <form id="pluginUploadForm" class="plugin-upload-form">
         <label for="pluginPackage">Пакет .secretary-plugin</label>
         <input id="pluginPackage" type="file" accept=".secretary-plugin" required>
@@ -251,7 +256,7 @@
             <p class="hint">Текущая модель продолжит работать до завершения установки и проверки локальной модели.</p>
           </section>
           <div class="three-columns"><label>Температура<input id="temperature" type="number" min="0" max="2" step="0.05"></label><label>Автосоздание от<input id="autoConfidence" type="number" min="0" max="1" step="0.01"></label><label>Выполнение от<input id="completionConfidence" type="number" min="0" max="1" step="0.01"></label></div>
-          <label>Таймаут запроса, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label>
+          <div class="two-columns"><label>Таймаут запроса, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label><label>Параллельных запросов к LLM<input id="llmParallel" type="number" min="1" max="16" step="1"></label></div>
           <details class="llm-corrections">
             <summary>Персональные коррекции запросов к модели</summary>
             <p class="hint">Добавьте дополнительные требования из разобранного обращения в нужное поле. Основные инструкции и формат ответа останутся неизменными. Пустое поле отключает коррекцию.</p>
@@ -278,6 +283,10 @@
         </fieldset>
         <fieldset class="wide"><legend>Обработка и вложения</legend>
           <div class="four-columns"><label>Событий в пакете<input id="batchSize" type="number" min="1" max="100"></label><label>Макс. вложение, МБ<input id="attachmentMb" type="number" min="1" max="25"></label><label>Макс. текст, символов<input id="attachmentCharacters" type="number" min="1000" max="100000"></label><label>Таймаут парсера, секунд<input id="parserTimeout" type="number" min="5" max="300"></label></div>
+        </fieldset>
+        <fieldset class="wide"><legend>Рабочая роль для анализа связанных задач и документов</legend>
+          <label>Должность или роль<input id="workRoleTitle" maxlength="200" placeholder="Например, архитектор решений"></label>
+          <label>Критерии проверки <small>по одному в строке; применяются при анализе внешних материалов</small><textarea id="workRoleCriteria" rows="5" maxlength="10000"></textarea></label>
         </fieldset>
         <fieldset class="wide"><legend>Исключения из автоматического анализа</legend>
           <div class="two-columns">
@@ -331,6 +340,7 @@
       </div>
       <div class="form-stack">
         <label>Тип<select id="sourceType"><option value="imap">IMAP</option><option value="exchange">Microsoft Exchange (EWS)</option><option value="mts_link">МТС Линк</option><option value="external_tasks">Внешний API задач</option></select></label>
+        <div id="nativeSourceFields">
         <div class="inline"><label>Идентификатор<input id="sourceId" pattern="[a-zA-Z0-9_-]+" required placeholder="work_mail"></label><label>Название<input id="sourceLabel" required placeholder="Рабочая почта"></label></div>
         <label class="toggle"><input id="sourceEnabled" type="checkbox" checked><span>Адаптер включён</span></label>
         <fieldset class="source-tag-fieldset"><legend>Теги</legend><div id="sourceTagPicker" class="tag-picker"></div></fieldset>
@@ -349,6 +359,15 @@
           <p class="hint">Проверка использует введённые правила без сохранения. Чтобы применить их, сохраните источник.</p>
         </details>
         <label><span id="credentialLabel">Пароль или токен</span> <small id="credentialHint">обязателен при первом подключении</small><input id="sourceCredential" type="password" autocomplete="new-password"></label>
+        </div>
+        <div id="pluginSourceFields" hidden>
+          <label>Название источника<input id="pluginSourceLabel" maxlength="255" placeholder="Продажи и обслуживание"></label>
+          <div id="pluginSourceResourceFields" hidden>
+            <label>Префикс ресурсов, если нужен<input id="pluginSourcePrefix" maxlength="256" placeholder="https://wiki.example.test/docs/"></label>
+            <label>Тип ресурсов<select id="pluginSourceResourceType"><option value="document">Документы</option><option value="task">Задачи</option></select></label>
+          </div>
+          <p class="hint">После добавления настройки подключения появятся в карточке этого источника.</p>
+        </div>
       </div>
       <div id="sourceFormError" class="form-error" role="alert" aria-live="assertive" tabindex="-1" hidden></div>
       <div class="dialog-actions"><button type="button" class="secondary" id="cancelDialog">Отмена</button><button type="submit" class="primary" id="sourceSubmit">Сохранить источник</button></div>
@@ -373,7 +392,7 @@
     </form>
   </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/admin/assets/admin.js?v=0.7.78" defer></script>
+  <script src="/admin/assets/admin.js?v=0.7.127-plugin-settings" defer></script>
   <script src="/admin/assets/ollama-setup.js?v=7" defer></script>
   <script src="/admin/assets/mts-link-auth.js?v=20260923-setup-sso" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=3" defer></script>

@@ -599,7 +599,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function sourceHTML(s) {
     if (!s)
       return `<p class="muted">${tr("Создана вручную. Исходное сообщение отсутствует.")}</p>`;
-    return `<article class="source"><div class="eyebrow">${e(s.source_label || s.source_id || tr("Первоисточник"))}</div><h3>${e(s.subject || tr("Без темы"))}</h3><p class="muted">${e(s.author || tr("Автор не указан"))} · ${e(date(s.occurred_at))} · ${e({ INCOMING: tr("Входящее"), OUTGOING: tr("Исходящее"), INTERNAL: tr("Внутреннее") }[s.direction] || s.direction || "")}</p>${s.analysis_error ? `<p class="inline-error" role="alert">${e(s.analysis_error)}</p>` : ""}${people(s.participants)}<div class="text-body">${e(s.body || tr("Текст отсутствует"))}</div>${link(s.source_url, tr("Открыть в источнике ↗"))}</article>`;
+    const resources = (s.external_context || []).map(item => `<li><strong>${e(item.title || item.reference)}</strong> · ${e(item.relation || "")}${item.state === "READY" ? ` · ${tr("Получено")}${item.version ? ` · ${e(item.version)}` : ""}${item.content ? `<p class="text-body">${e(item.content)}</p>` : ""}${link(item.url, tr("Открыть источник ↗"))}` : ` · ${e(({WAITING: tr("Ожидание доступа"), CHECK_PENDING: tr("Проверка доступа"), CHECKING: tr("Проверка доступа"), GET_PENDING: tr("Загрузка"), GETTING: tr("Загрузка"), MISSING: tr("Источник не подключён"), DENIED: tr("Нет прав"), NOT_FOUND: tr("Ресурс не найден")})[item.state] || item.state)}${item.detail ? `: ${e(item.detail)}` : ""}`}</li>`).join("");
+    return `<article class="source"><div class="eyebrow">${e(s.source_label || s.source_id || tr("Первоисточник"))}</div><h3>${e(s.subject || tr("Без темы"))}</h3><p class="muted">${e(s.author || tr("Автор не указан"))} · ${e(date(s.occurred_at))} · ${e({ INCOMING: tr("Входящее"), OUTGOING: tr("Исходящее"), INTERNAL: tr("Внутреннее") }[s.direction] || s.direction || "")}</p>${s.analysis_error ? `<p class="${s.analysis_state === "WAITING_RESOURCE" ? "muted" : "inline-error"}">${e(s.analysis_error)}</p>` : ""}${people(s.participants)}<div class="text-body">${e(s.body || tr("Текст отсутствует"))}</div>${resources && s.context_summary ? `<h4>${tr("Вывод по связанным материалам")}</h4><div class="text-body">${e(s.context_summary)}</div>` : ""}${resources ? `<h4>${tr("Связанные материалы")}</h4><ul>${resources}</ul>` : ""}${link(s.source_url, tr("Открыть в источнике ↗"))}</article>`;
   }
   function taskHTML(data) {
     const t = data.task;
@@ -682,10 +683,19 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       : value;
   }
   function statusMetrics(metrics) {
+    const names = {
+      source_events: tr("Записей"), source_events_24h: tr("Новых за сутки"),
+      source_pending: tr("Ожидают анализа"), source_failed: tr("Ошибок анализа"),
+      source_tasks: tr("Задач"), source_tasks_active: tr("Активных задач"),
+      source_threads: tr("Переписок"), source_meeting_results: tr("Итогов встреч"),
+      poll_records: tr("Записей при опросе"), poll_candidates: tr("Подходящих записей"),
+      poll_created: tr("Добавлено"), poll_updated: tr("Обновлено"),
+      poll_unchanged: tr("Без изменений"),
+    };
     return Object.entries(metrics || {}).filter(
       ([key]) =>
         !["events_failed", "chat_failed", "contexts_failed"].includes(key),
-    );
+    ).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => [names[key] || key, value]);
   }
   function metricsHTML(metrics) {
     return `<div class="metrics">${statusMetrics(metrics)
@@ -734,19 +744,22 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       ? system.components.find((x) => x.id === selected)
       : null;
     if (selected && !comp) return `<p class="empty">${tr("Компонент не найден.")}</p>`;
+    const componentHealthClass = (component) =>
+      component.status === "UNKNOWN" && ["event_loader", "external_loader"].includes(component.component_type)
+        ? "no-data" : C.healthClass(component.status);
     if (comp)
       return (
         head(tr("Состояние компонента")) +
-        `<h2>${e(componentName(comp))}</h2><p class="${C.healthClass(comp.status)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? queueHTML(comp.metrics) : ""}<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics)}`
+        `<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? queueHTML(comp.metrics) : ""}<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics)}`
       );
     return (
       head(tr("Мониторинг")) +
       `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
         .map(
           (c) =>
-            `<tr><td>${openButton("component", c.id, componentName(c))}</td><td class="${C.healthClass(c.status)}"><span class="dot"></span>${e(label(c.status))}<p class="muted">${e(tr(c.message || ""))}</p></td><td>${e(date(c.observed_at))}</td><td class="numbers">${statusMetrics(
+            `<tr><td>${openButton("component", c.id, componentName(c))}</td><td class="${componentHealthClass(c)}"><span class="dot"></span>${e(label(c.status))}<p class="muted">${e(tr(c.message || ""))}</p></td><td>${e(date(c.observed_at))}</td><td class="numbers">${statusMetrics(
               c.metrics,
-            )
+            ).slice(0, ["event_loader", "external_loader"].includes(c.component_type) ? 4 : undefined)
               .map(([k, v]) => `${e(k)}: ${e(formatMetric(v))}`)
               .join("<br>")}</td></tr>`,
         )

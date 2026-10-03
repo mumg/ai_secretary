@@ -19,6 +19,7 @@ __pycache__/
 .venv/
 node_modules/
 dist/
+/light-desktop/bin/
 build/
 /backend/web/downloads/
 /demo/

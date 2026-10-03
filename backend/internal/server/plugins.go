@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
@@ -22,8 +23,10 @@ import (
 
 const pluginConversationWrite = "conversations.write"
 const pluginTaskWrite = "tasks.write"
+const pluginResourceRead = "resources.read"
 
 var pluginNonce = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+var pluginMetricName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 func pluginSecret() string {
 	var key [32]byte
@@ -33,16 +36,33 @@ func pluginSecret() string {
 	return hex.EncodeToString(key[:])
 }
 
+func newerPluginVersion(next, current string) bool {
+	a, b := strings.Split(next, "."), strings.Split(current, ".")
+	if len(a) != 3 || len(b) != 3 {
+		return false
+	}
+	for i := range a {
+		left, right := strings.TrimLeft(a[i], "0"), strings.TrimLeft(b[i], "0")
+		if len(left) != len(right) {
+			return len(left) > len(right)
+		}
+		if left != right {
+			return left > right
+		}
+	}
+	return false
+}
+
 func pluginPermissions(value any) []string {
 	items, ok := value.([]any)
-	if !ok || len(items) == 0 || len(items) > 3 {
+	if !ok || len(items) == 0 || len(items) > 4 {
 		fail(422, "Invalid plugin permissions")
 	}
 	seen := map[string]bool{}
 	permissions := []string{}
 	for _, item := range items {
 		permission, ok := item.(string)
-		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != "auth.interactive") || seen[permission] {
+		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != "auth.interactive" && permission != pluginResourceRead) || seen[permission] {
 			fail(422, "Invalid plugin permission")
 		}
 		seen[permission] = true
@@ -55,21 +75,74 @@ func pluginPublic(row M) M {
 	public := M{"id": row["id"], "source_id": row["source_id"], "label": row["label"],
 		"permissions": row["permissions"], "enabled": row["enabled"], "created_at": row["created_at"],
 		"package_version": row["package_version"], "package_sha256": row["package_sha256"],
-		"runtime_state": row["runtime_state"], "runtime_error": row["runtime_error"]}
+		"runtime_state": row["runtime_state"], "runtime_error": row["runtime_error"],
+		"package_id": row["package_id"], "capability_id": row["capability_id"], "is_template": row["is_template"]}
 	public["settings_fields"] = obj(row, "package_manifest")["settings_fields"]
 	public["auth_flows"] = obj(row, "package_manifest")["auth_flows"]
+	public["resource_rules"] = obj(row, "package_manifest")["resource_rules"]
+	public["source_capabilities"] = obj(row, "package_manifest")["source_capabilities"]
+	if str(obj(row, "package_manifest"), "icon") != "" {
+		public["icon_url"] = "/api/v1/admin/plugin-icons/" + str(row, "id")
+	}
 	return public
 }
 
-const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.package_manifest,p.runtime_state,p.runtime_error,s.label"
+const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.package_manifest,p.runtime_state,p.runtime_error,p.package_id,p.capability_id,p.is_template,s.label"
 
 func (s *Server) pluginSettingsPath(id string) string {
 	return filepath.Join(s.Config.DataDir, "plugin-configs", id+".json")
 }
 
-func (s *Server) pluginSettingsConfigured(id string) bool {
-	_, err := os.Stat(s.pluginSettingsPath(id))
-	return err == nil
+func (s *Server) pluginSettingsConfigured(id string, fields []any) bool {
+	content, err := os.ReadFile(s.pluginSettingsPath(id))
+	if err != nil {
+		return false
+	}
+	var settings map[string]string
+	if json.Unmarshal(content, &settings) != nil {
+		return false
+	}
+	for _, raw := range fields {
+		field, ok := raw.(map[string]any)
+		if ok && boolean(M(field), "required") && strings.TrimSpace(settings[str(M(field), "id")]) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Return only values that are safe to display in the admin editor. Secret and
+// hidden fields are represented by their names so the editor can show that a
+// value exists without sending it back to the browser.
+func (s *Server) pluginSettingsView(id string, fields []any) (M, []string) {
+	values := M{}
+	configured := []string{}
+	content, err := os.ReadFile(s.pluginSettingsPath(id))
+	if err != nil {
+		return values, configured
+	}
+	settings := map[string]string{}
+	if json.Unmarshal(content, &settings) != nil {
+		return values, configured
+	}
+	for _, raw := range fields {
+		field, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		definition := M(field)
+		name := str(definition, "id")
+		value := settings[name]
+		if value == "" {
+			continue
+		}
+		if boolean(definition, "secret") || boolean(definition, "hidden") {
+			configured = append(configured, name)
+		} else {
+			values[name] = value
+		}
+	}
+	return values, configured
 }
 
 func (s *Server) pluginAuthConfigured(id string, flows []any) bool {
@@ -101,6 +174,7 @@ func (q *request) pluginSource(id, label, adopt string) string {
 			if len(q.rows("SELECT id FROM plugin_installations WHERE source_id=$1", adopt)) != 0 {
 				fail(409, "Source is already assigned to a plugin")
 			}
+			q.exec("UPDATE communication_sources SET enabled=true,configuration_deleted=false,updated_at=now() WHERE id=$1", adopt)
 			return adopt
 		}
 	}
@@ -134,14 +208,14 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 	}
 	source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
 	if !boolean(source, "enabled") || (str(source, "source_type") != "plugin" &&
-		!(permission == pluginTaskWrite && str(source, "source_type") == "external_tasks")) {
+		!((permission == "" || permission == pluginTaskWrite || permission == pluginResourceRead) && str(source, "source_type") == "external_tasks")) {
 		fail(403, "Plugin source is disabled")
 	}
 	allowed := false
 	for _, p := range stringsArray(plugin["permissions"]) {
 		allowed = allowed || p == permission
 	}
-	if !allowed {
+	if permission != "" && !allowed {
 		fail(403, "Plugin permission denied")
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(q.w, q.r.Body, 8<<20))
@@ -177,7 +251,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 
 func (s *Server) pluginRoutes() {
 	s.route("POST /api/v1/plugins/{plugin}/status", true, func(q *request) any {
-		plugin, raw := q.signedPlugin(pluginTaskWrite)
+		plugin, raw := q.signedPlugin("")
 		var body M
 		if json.Unmarshal(raw, &body) != nil || body == nil {
 			fail(422, "Invalid plugin status")
@@ -188,6 +262,18 @@ func (s *Server) pluginRoutes() {
 		}
 		if body["message"] != nil {
 			textField(body, "message", 0, 2000, false)
+		}
+		if rawMetrics, ok := body["metrics"]; ok {
+			metrics, valid := rawMetrics.(map[string]any)
+			if !valid || len(metrics) > 24 {
+				fail(422, "Invalid plugin metrics")
+			}
+			for key, value := range metrics {
+				number, ok := value.(float64)
+				if !pluginMetricName.MatchString(key) || !ok || number < 0 || number > 1e12 || strings.HasPrefix(key, "source_") {
+					fail(422, "Invalid plugin metrics")
+				}
+			}
 		}
 		body["label"] = plugin["label"]
 		body["component_type"] = "external_loader"
@@ -207,13 +293,121 @@ func (s *Server) pluginRoutes() {
 		items := []M{}
 		for _, row := range q.rows(`SELECT ` + pluginListColumns + ` FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id ORDER BY p.id`) {
 			item := pluginPublic(row)
-			item["settings_configured"] = s.pluginSettingsConfigured(str(row, "id"))
+			fields, _ := item["settings_fields"].([]any)
+			item["settings_configured"] = s.pluginSettingsConfigured(str(row, "id"), fields)
+			item["settings_values"], item["configured_fields"] = s.pluginSettingsView(str(row, "id"), fields)
 			if flows, ok := item["auth_flows"].([]any); ok && len(flows) > 0 {
 				item["auth_configured"] = s.pluginAuthConfigured(str(row, "id"), flows)
 			}
 			items = append(items, item)
 		}
 		return M{"items": items}
+	})
+	s.mux.HandleFunc("GET /api/v1/admin/plugin-icons/{plugin}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("plugin")
+		if !sourceID.MatchString(id) {
+			http.NotFound(w, r)
+			return
+		}
+		var raw []byte
+		var name string
+		err := s.Pool.QueryRow(r.Context(), `SELECT package_bytes,coalesce(package_manifest->>'icon','')
+			FROM plugin_installations WHERE id=$1`, id).Scan(&raw, &name)
+		if err != nil || name == "" {
+			http.NotFound(w, r)
+			return
+		}
+		archive, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		for _, file := range archive.File {
+			if file.Name != name || file.UncompressedSize64 > 512<<10 {
+				continue
+			}
+			reader, openErr := file.Open()
+			if openErr != nil {
+				break
+			}
+			content, readErr := io.ReadAll(io.LimitReader(reader, (512<<10)+1))
+			_ = reader.Close()
+			if readErr != nil || len(content) > 512<<10 {
+				break
+			}
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "private, max-age=300")
+			_, _ = w.Write(content)
+			return
+		}
+		http.NotFound(w, r)
+	})
+	s.route("POST /api/v1/admin/plugins/{plugin}/sources", true, func(q *request) any {
+		packageID := q.r.PathValue("plugin")
+		if !sourceID.MatchString(packageID) {
+			fail(404, "Plugin not found")
+		}
+		root := q.one(`SELECT package_manifest,permissions,enabled,is_template,package_sha256
+			FROM plugin_installations WHERE id=$1 FOR UPDATE`, packageID)
+		if !boolean(root, "is_template") {
+			fail(409, "Plugin source templates are unavailable")
+		}
+		body := q.body()
+		textField(body, "capability_id", 1, 64, true)
+		textField(body, "label", 1, 255, true)
+		var capability M
+		for _, raw := range obj(root, "package_manifest")["source_capabilities"].([]any) {
+			item := M(raw.(map[string]any))
+			if str(item, "id") == str(body, "capability_id") {
+				capability = item
+				break
+			}
+		}
+		if capability == nil {
+			fail(422, "Unknown source capability")
+		}
+		clone := M{}
+		for key, value := range obj(root, "package_manifest") {
+			clone[key] = value
+		}
+		clone["settings_fields"] = capability["settings_fields"]
+		clone["auth_flows"] = capability["auth_flows"]
+		clone["resource_rules"] = capability["resource_rules"]
+		if str(capability, "icon") != "" {
+			clone["icon"] = capability["icon"]
+		}
+		if custom, exists := body["resource_rules"]; exists {
+			rules, ok := custom.([]any)
+			if !ok || len(rules) > 16 {
+				fail(422, "Invalid resource rules")
+			}
+			allowed := false
+			for _, permission := range stringsArray(capability["permissions"]) {
+				allowed = allowed || permission == pluginResourceRead
+			}
+			if !allowed {
+				fail(422, "This source cannot read resources")
+			}
+			for _, value := range rules {
+				encoded, err := json.Marshal(value)
+				var rule pluginResourceRule
+				if err != nil || json.Unmarshal(encoded, &rule) != nil || !validPluginResourceRule(rule) {
+					fail(422, "Invalid resource rule")
+				}
+			}
+			clone["resource_rules"] = rules
+		}
+		id := "src_" + strings.ReplaceAll(newID(), "-", "")
+		source := q.pluginSource(id, clean(str(body, "label")), "")
+		q.exec("UPDATE communication_sources SET enabled=false WHERE id=$1", source)
+		secret := must(s.Config.Encrypt(pluginSecret()))
+		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,
+			package_version,package_sha256,package_manifest,package_bytes,package_id,capability_id)
+			SELECT $1,$2,$3,$4,false,package_version,package_sha256,$5,package_bytes,$6,$7
+			FROM plugin_installations WHERE id=$8`, id, source, secret,
+			must(json.Marshal(capability["permissions"])), must(json.Marshal(clone)), packageID, body["capability_id"], packageID)
+		q.status = http.StatusCreated
+		return M{"id": id, "source_id": source, "package_id": packageID, "capability_id": body["capability_id"], "enabled": false}
 	})
 	s.route("PUT /api/v1/admin/plugins/{plugin}/settings", true, func(q *request) any {
 		id := q.r.PathValue("plugin")
@@ -242,6 +436,11 @@ func (s *Server) pluginRoutes() {
 			}
 		} else if !os.IsNotExist(err) {
 			fail(500, "Cannot read plugin settings")
+		}
+		for key := range current {
+			if !allowed[key] {
+				delete(current, key)
+			}
 		}
 		for key, value := range values {
 			setting, valid := value.(string)
@@ -289,8 +488,8 @@ func (s *Server) pluginRoutes() {
 		source := q.pluginSource(id, clean(str(m, "label")), "")
 		secret := pluginSecret()
 		encrypted := must(s.Config.Encrypt(secret))
-		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions)
-			VALUES($1,$2,$3,$4)`, id, source, encrypted, must(json.Marshal(permissions)))
+		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,package_id)
+			VALUES($1,$2,$3,$4,$1)`, id, source, encrypted, must(json.Marshal(permissions)))
 		q.w.Header().Set("Cache-Control", "no-store")
 		q.status = 201
 		return M{"id": id, "source_id": source, "permissions": permissions, "secret": secret, "enabled": true}
@@ -310,11 +509,129 @@ func (s *Server) pluginRoutes() {
 		if err != nil {
 			fail(422, "Invalid plugin package or checksum")
 		}
+		existing := q.rows(`SELECT source_id,secret_encrypted,package_version,package_manifest,is_template,package_bytes IS NOT NULL AS installed
+			FROM plugin_installations WHERE id=$1 FOR UPDATE`, manifest.ID)
+		if len(existing) > 0 {
+			current := existing[0]
+			if boolean(current, "installed") && boolean(current, "is_template") &&
+				len(manifest.SourceCapabilities) > 0 && newerPluginVersion(manifest.Version, str(current, "package_version")) {
+				instances := q.rows("SELECT id,capability_id,package_manifest FROM plugin_installations WHERE package_id=$1 AND id<>$1 FOR UPDATE", manifest.ID)
+				for _, instance := range instances {
+					var capability *pluginSourceCapability
+					for i := range manifest.SourceCapabilities {
+						if manifest.SourceCapabilities[i].ID == str(instance, "capability_id") {
+							capability = &manifest.SourceCapabilities[i]
+							break
+						}
+					}
+					if capability == nil {
+						fail(409, "The new package no longer supports an existing source type")
+					}
+					clone := M{}
+					_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
+					clone["settings_fields"] = capability.SettingsFields
+					clone["auth_flows"] = capability.AuthFlows
+					clone["resource_rules"] = capability.ResourceRules
+					if rules := obj(instance, "package_manifest")["resource_rules"]; rules != nil {
+						clone["resource_rules"] = rules
+					}
+					if capability.Icon != "" {
+						clone["icon"] = capability.Icon
+					}
+					q.disableResourceRules(str(instance, "id"))
+					q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=false,package_version=$3,
+						package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
+						runtime_error='',updated_at=now() WHERE id=$1`, instance["id"],
+						must(json.Marshal(capability.Permissions)), manifest.Version, digest, must(json.Marshal(clone)), raw)
+					q.exec(`UPDATE communication_sources SET enabled=false,updated_at=now()
+						WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1)`, instance["id"])
+				}
+				q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=false,package_version=$3,
+					package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
+					runtime_error='',updated_at=now() WHERE id=$1`, manifest.ID,
+					must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw)
+				q.status = http.StatusOK
+				return M{"id": manifest.ID, "source_id": current["source_id"],
+					"package_version": manifest.Version, "package_sha256": digest, "enabled": false}
+			}
+			if boolean(current, "installed") && !boolean(current, "is_template") &&
+				len(manifest.SourceCapabilities) == 1 && len(obj(current, "package_manifest")) > 0 &&
+				newerPluginVersion(manifest.Version, str(current, "package_version")) {
+				capability := manifest.SourceCapabilities[0]
+				legacyFields, _ := obj(current, "package_manifest")["settings_fields"].([]any)
+				compatible := len(legacyFields) == len(capability.SettingsFields)
+				for _, field := range legacyFields {
+					id := str(M(field.(map[string]any)), "id")
+					found := false
+					for _, next := range capability.SettingsFields {
+						found = found || next.ID == id
+					}
+					compatible = compatible && found
+				}
+				if compatible {
+					instanceID := "src_" + strings.ReplaceAll(newID(), "-", "")
+					settings := s.pluginSettingsPath(manifest.ID)
+					if saved, readErr := os.ReadFile(settings); readErr == nil {
+						if writeErr := os.WriteFile(s.pluginSettingsPath(instanceID), saved, 0600); writeErr != nil {
+							fail(500, "Cannot migrate source settings")
+						}
+					} else if !os.IsNotExist(readErr) {
+						fail(500, "Cannot migrate source settings")
+					}
+					clone := M{}
+					_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
+					clone["settings_fields"] = capability.SettingsFields
+					clone["auth_flows"] = capability.AuthFlows
+					clone["resource_rules"] = capability.ResourceRules
+					if capability.Icon != "" {
+						clone["icon"] = capability.Icon
+					}
+					q.disableResourceRules(manifest.ID)
+					q.exec("DELETE FROM plugin_installations WHERE id=$1", manifest.ID)
+					templateSource := "plugin_tpl_" + strings.ReplaceAll(newID(), "-", "")
+					q.exec(`INSERT INTO communication_sources(id,label,source_type,enabled,settings)
+						VALUES($1,$2,'plugin',false,'{}')`, templateSource, manifest.Label)
+					q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,
+						package_version,package_sha256,package_manifest,package_bytes,package_id,is_template)
+						VALUES($1,$2,$3,$4,false,$5,$6,$7,$8,$1,true)`, manifest.ID, templateSource,
+						must(s.Config.Encrypt(pluginSecret())), must(json.Marshal(manifest.Permissions)), manifest.Version,
+						digest, must(json.Marshal(manifest)), raw)
+					q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,
+						package_version,package_sha256,package_manifest,package_bytes,package_id,capability_id)
+						VALUES($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10)`, instanceID, current["source_id"],
+						current["secret_encrypted"], must(json.Marshal(capability.Permissions)), manifest.Version,
+						digest, must(json.Marshal(clone)), raw, manifest.ID, capability.ID)
+					q.exec("UPDATE communication_sources SET enabled=false,configuration_deleted=false,updated_at=now() WHERE id=$1", current["source_id"])
+					q.status = http.StatusOK
+					return M{"id": manifest.ID, "source_id": current["source_id"], "instance_id": instanceID,
+						"package_version": manifest.Version, "package_sha256": digest, "enabled": false}
+				}
+			}
+			if !boolean(current, "installed") || boolean(current, "is_template") ||
+				len(manifest.SourceCapabilities) > 0 ||
+				!newerPluginVersion(manifest.Version, str(current, "package_version")) ||
+				str(obj(current, "package_manifest"), "adopt_source_id") != manifest.AdoptSourceID {
+				fail(409, "A newer compatible plugin package is required")
+			}
+			q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=false,package_version=$3,
+				package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
+				runtime_error='',updated_at=now() WHERE id=$1`, manifest.ID,
+				must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw)
+			q.exec("UPDATE communication_sources SET label=$2,updated_at=now() WHERE id=$1",
+				current["source_id"], manifest.Label)
+			q.status = http.StatusOK
+			return M{"id": manifest.ID, "source_id": current["source_id"],
+				"package_version": manifest.Version, "package_sha256": digest, "enabled": false}
+		}
 		secret := pluginSecret()
 		source := q.pluginSource(manifest.ID, manifest.Label, manifest.AdoptSourceID)
-		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,package_version,package_sha256,package_manifest,package_bytes)
-			VALUES($1,$2,$3,$4,false,$5,$6,$7,$8)`, manifest.ID, source, must(s.Config.Encrypt(secret)),
-			must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw)
+		template := len(manifest.SourceCapabilities) > 0
+		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,package_version,package_sha256,package_manifest,package_bytes,package_id,is_template)
+			VALUES($1,$2,$3,$4,false,$5,$6,$7,$8,$1,$9)`, manifest.ID, source, must(s.Config.Encrypt(secret)),
+			must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw, template)
+		if template {
+			q.exec("UPDATE communication_sources SET enabled=false WHERE id=$1", source)
+		}
 		q.w.Header().Set("Cache-Control", "no-store")
 		q.status = http.StatusCreated
 		return M{"id": manifest.ID, "source_id": source, "package_version": manifest.Version,
@@ -337,6 +654,9 @@ func (s *Server) pluginRoutes() {
 			fail(404, "Plugin not found")
 		}
 		q.exec("UPDATE plugin_installations SET enabled=false,runtime_state='STOPPED',runtime_error='',updated_at=now() WHERE id=$1", id)
+		q.exec(`UPDATE communication_sources SET enabled=false,updated_at=now()
+			WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1 AND capability_id IS NOT NULL)`, id)
+		q.disableResourceRules(id)
 		row := q.one("SELECT "+pluginListColumns+" FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1", id)
 		return pluginPublic(row)
 	})
@@ -345,7 +665,22 @@ func (s *Server) pluginRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
+		plugin := q.one("SELECT package_manifest FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		replace := false
+		if q.r.ContentLength > 0 {
+			body := q.body()
+			replace = boolean(body, "replace_conflicting_rules")
+		}
+		if conflicts := q.activateResourceRules(id, obj(plugin, "package_manifest"), replace); len(conflicts) > 0 {
+			labels := []string{}
+			for _, conflict := range conflicts {
+				labels = append(labels, str(conflict, "plugin_id")+": "+str(conflict, "prefix"))
+			}
+			fail(409, "Конфликт правил ресурсов: "+strings.Join(labels, ", ")+". Подтвердите передачу этих правил новому плагину.")
+		}
 		q.exec("UPDATE plugin_installations SET enabled=true,updated_at=now() WHERE id=$1", id)
+		q.exec(`UPDATE communication_sources SET enabled=true,updated_at=now()
+			WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1 AND capability_id IS NOT NULL)`, id)
 		row := q.one("SELECT "+pluginListColumns+" FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1", id)
 		return pluginPublic(row)
 	})
@@ -354,12 +689,69 @@ func (s *Server) pluginRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
-		row := q.one("SELECT source_id FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
-		q.exec("DELETE FROM plugin_installations WHERE id=$1", id)
-		q.exec("UPDATE communication_sources SET enabled=false,configuration_deleted=true,updated_at=now() WHERE id=$1 AND source_type='plugin'", row["source_id"])
-		_ = os.Remove(s.pluginSettingsPath(id))
+		row := q.one("SELECT id,is_template FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		instances := []M{row}
+		if boolean(row, "is_template") {
+			instances = q.rows("SELECT id FROM plugin_installations WHERE package_id=$1 ORDER BY is_template,id FOR UPDATE", id)
+		}
+		for _, instance := range instances {
+			instanceID := str(instance, "id")
+			q.disableResourceRules(instanceID)
+			q.exec(`UPDATE communication_sources SET enabled=false,configuration_deleted=true,updated_at=now()
+				WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1)`, instanceID)
+			q.exec("DELETE FROM component_statuses WHERE id=$1", "plugin-"+instanceID)
+			q.exec("DELETE FROM plugin_installations WHERE id=$1", instanceID)
+			_ = os.Remove(s.pluginSettingsPath(instanceID))
+		}
+		q.exec("DELETE FROM daily_plans")
 		q.status = http.StatusNoContent
 		return nil
+	})
+	s.route("POST /api/v1/plugins/{plugin}/resource-jobs:claim", true, func(q *request) any {
+		plugin, raw := q.signedPlugin(pluginResourceRead)
+		if len(raw) > 2 && string(raw) != "null" {
+			fail(422, "Invalid resource claim request")
+		}
+		return M{"jobs": q.claimResourceJobs(str(plugin, "id"))}
+	})
+	s.route("POST /api/v1/admin/plugins/{plugin}/resources:search", true, func(q *request) any {
+		id := q.r.PathValue("plugin")
+		if !sourceID.MatchString(id) {
+			fail(404, "Plugin not found")
+		}
+		body := q.body()
+		textField(body, "query", 2, 500, true)
+		row := q.one(`SELECT p.enabled,coalesce(bool_or(r.active AND r.operations ? 'search'),false) AS can_search
+			FROM plugin_installations p LEFT JOIN plugin_resource_rules r ON r.plugin_id=p.id
+			WHERE p.id=$1 GROUP BY p.id`, id)
+		if !boolean(row, "enabled") || !boolean(row, "can_search") {
+			fail(409, "Plugin search is unavailable")
+		}
+		searchID := newID()
+		q.exec(`INSERT INTO plugin_resource_searches(id,plugin_id,query) VALUES($1,$2,$3)`, searchID, id, body["query"])
+		q.status = http.StatusAccepted
+		return M{"id": searchID, "state": "PENDING"}
+	})
+	s.route("GET /api/v1/admin/plugins/resource-searches/{id}", false, func(q *request) any {
+		row := q.one(`SELECT id,plugin_id,query,state,results,detail,created_at,updated_at
+			FROM plugin_resource_searches WHERE id=$1`, q.id("id"))
+		return row
+	})
+	s.route("POST /api/v1/plugins/{plugin}/resource-jobs:complete", true, func(q *request) any {
+		plugin, raw := q.signedPlugin(pluginResourceRead)
+		var body M
+		if json.Unmarshal(raw, &body) != nil || body == nil {
+			fail(422, "Invalid resource completion")
+		}
+		return q.completeResourceJob(str(plugin, "id"), body)
+	})
+	s.route("POST /api/v1/plugins/{plugin}/resource-availability", true, func(q *request) any {
+		plugin, raw := q.signedPlugin(pluginResourceRead)
+		var body M
+		if json.Unmarshal(raw, &body) != nil || body == nil || body["available"] != true {
+			fail(422, "Expected available=true")
+		}
+		return M{"requeued": q.resourceAvailabilityChanged(str(plugin, "id"))}
 	})
 	s.route("POST /api/v1/plugins/{plugin}/conversations:batch", true, func(q *request) any {
 		plugin, raw := q.signedPlugin(pluginConversationWrite)

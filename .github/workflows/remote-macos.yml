@@ -1,0 +1,144 @@
+name: AI Secretary Remote macOS
+
+on:
+  push:
+    branches: [main]
+    tags: ['macos-v*', 'remote-macos-v*']
+    paths: ['light-desktop/**', 'backend/**', 'macos/assets/**', 'version', 'scripts/publish_github_release.sh', '.github/workflows/remote-macos.yml']
+  pull_request:
+    paths: ['light-desktop/**', 'backend/**', 'macos/assets/**', 'version', 'scripts/publish_github_release.sh', '.github/workflows/remote-macos.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Опубликовать проверенный DMG AI Secretary Remote'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remote-macos-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate version and release tag
+        id: mode
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          python3 windows/build.py --check-version
+          version="$(tr -d '\r\n' < version)"
+          case "$GITHUB_REF" in
+            refs/tags/macos-v*|refs/tags/remote-macos-v*)
+              if [[ "$GITHUB_REF" != "refs/tags/macos-v$version" && "$GITHUB_REF" != "refs/tags/remote-macos-v$version" ]]; then
+                echo 'Remote macOS tag must match the root version' >&2; exit 1
+              fi ;;
+            refs/tags/*) echo 'Unsupported release tag' >&2; exit 1 ;;
+          esac
+          if [[ "$PUBLISH" == true && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo 'Manual publishing is allowed only from main' >&2; exit 1
+          fi
+          publish=false
+          if [[ "$PUBLISH" == true || "$GITHUB_REF" == refs/tags/* ]]; then publish=true; fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+  build:
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: light-desktop/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: remote-macos-electron-${{ hashFiles('light-desktop/package-lock.json') }}
+      - run: npm ci --prefix light-desktop --no-audit --no-fund
+      - name: Test Remote client and release metadata
+        run: |
+          npm test --prefix light-desktop
+          python3 -m unittest discover -s light-desktop/tests -p 'test_*.py' -v
+          go -C backend test ./internal/gatewaylink ./cmd/secretary-light-bridge
+      - name: Import Developer ID and validate Apple credentials
+        if: needs.prepare.outputs.publish == 'true'
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: python3 macos/ci-signing.py setup
+      - name: Build universal Remote DMG
+        env:
+          SIGNED: ${{ needs.prepare.outputs.publish }}
+          APPLE_ID: ${{ needs.prepare.outputs.publish == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_TEAM_ID: ${{ needs.prepare.outputs.publish == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ needs.prepare.outputs.publish == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$SIGNED" == true ]]; then
+            : "${MACOS_SIGNING_IDENTITY:?Developer ID identity missing}"
+            export CSC_NAME="$MACOS_SIGNING_IDENTITY"
+            export CSC_KEYCHAIN="$MACOS_SIGNING_KEYCHAIN"
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          python3 light-desktop/build.py --platform mac
+      - name: Verify application, architectures and image
+        env:
+          SIGNED: ${{ needs.prepare.outputs.publish }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          app='dist/light-desktop/mac-universal/AI Secretary Remote.app'
+          bridge="$app/Contents/Resources/bin/secretary-light-bridge"
+          dmg="dist/light-desktop/AI-Secretary-Remote-$version-mac-universal.dmg"
+          test -f "$app/Contents/Resources/web/app.html"
+          test -f "$dmg"
+          test "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$version"
+          for binary in "$app/Contents/MacOS/AI Secretary Remote" "$bridge"; do
+            archs="$(lipo -archs "$binary")"
+            [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]
+          done
+          if [[ "$SIGNED" == true ]]; then
+            codesign --verify --deep --strict --all-architectures "$app"
+            codesign --verify --strict --all-architectures "$bridge"
+            xcrun stapler validate "$app"
+          fi
+          hdiutil verify "$dmg"
+          python3 light-desktop/artifact.py create --platform mac --sha "$GITHUB_SHA"
+          python3 light-desktop/artifact.py verify --platform mac --sha "$GITHUB_SHA"
+      - name: Publish AI Secretary Remote for macOS
+        if: needs.prepare.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          python3 light-desktop/artifact.py verify --platform mac --sha "$GITHUB_SHA"
+          bash scripts/publish_github_release.sh "remote-macos-v$version" "AI Secretary Remote macOS $version" \
+            "AI Secretary Remote для Apple Silicon и Intel. Подключение к серверу через защищённый шлюз." \
+            "dist/light-desktop/AI-Secretary-Remote-$version-mac-universal.dmg" dist/light-desktop/SHA256SUMS
+      - name: Remove signing keychain
+        if: always() && needs.prepare.outputs.publish == 'true'
+        run: python3 macos/ci-signing.py cleanup
