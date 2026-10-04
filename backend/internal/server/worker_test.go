@@ -7,9 +7,127 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+func TestEventWorkersFollowLLMCapacity(t *testing.T) {
+	s := testServer(t)
+	entered := make(chan struct{}, 3)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		entered <- struct{}{}
+		<-release
+		writeJSON(w, 200, M{"message": M{"content": string(must(json.Marshal(M{
+			"summary": "Обсудили рабочий вопрос", "thread_summary": "Обсудили рабочий вопрос",
+			"tasks": []any{}, "mailing": M{"detected": false, "confidence": 1, "kind": "not_mailing"},
+		})))}})
+	}))
+	defer model.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": model.URL, "model": "test", "max_parallel_requests": 2}}}, 200)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	for i := range 3 {
+		call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": fmt.Sprintf("message-%d", i), "thread_external_id": fmt.Sprintf("thread-%d", i), "event_type": "email", "body": "Обсудили рабочий вопрос", "subject": fmt.Sprintf("Вопрос %d", i), "author": "colleague@example.test", "occurred_at": time.Date(2026, 9, 17, 10, i, 0, 0, time.UTC)}, 202)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.eventWorkers(ctx) }()
+	defer func() { cancel(); unblock(); <-done }()
+	for range 2 {
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("two handlers did not reach the model")
+		}
+	}
+	select {
+	case <-entered:
+		t.Fatal("a third handler ran above the configured capacity")
+	case <-time.After(250 * time.Millisecond):
+	}
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"max_parallel_requests": 3}}}, 200)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a third handler was not started after the capacity increased")
+	}
+	unblock()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var completed int
+		if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM communication_events WHERE analysis_state='COMPLETED'").Scan(&completed); err != nil {
+			t.Fatal(err)
+		}
+		if completed == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d of 3 events completed", completed)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestEventWorkersKeepMessagesInOneThreadOrdered(t *testing.T) {
+	s := testServer(t)
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	defer unblock()
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		entered <- struct{}{}
+		<-release
+		writeJSON(w, 200, M{"message": M{"content": string(must(json.Marshal(M{
+			"summary": "Первое обсуждение", "thread_summary": "Первое обсуждение",
+			"tasks": []any{}, "mailing": M{"detected": false, "confidence": 1, "kind": "not_mailing"},
+		})))}})
+	}))
+	defer model.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": model.URL, "model": "test", "max_parallel_requests": 2}}}, 200)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	for i := range 2 {
+		call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": fmt.Sprintf("message-%d", i), "thread_external_id": "same-thread", "event_type": "email", "body": fmt.Sprintf("Сообщение %d", i), "subject": "Общий вопрос", "author": "colleague@example.test", "occurred_at": time.Date(2026, 9, 17, 10, i, 0, 0, time.UTC)}, 202)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.eventWorkers(ctx) }()
+	defer func() { cancel(); unblock(); <-done }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first message did not reach the model")
+	}
+	select {
+	case <-entered:
+		t.Fatal("second message overtook the first in the same thread")
+	case <-time.After(250 * time.Millisecond):
+	}
+	unblock()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("second message was not processed after the first")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var completed int
+		if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM communication_events WHERE analysis_state='COMPLETED'").Scan(&completed); err != nil {
+			t.Fatal(err)
+		}
+		if completed == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d of 2 messages completed", completed)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
 
 func TestWorkerAnalysisAndChat(t *testing.T) {
 	s := testServer(t)
@@ -59,6 +177,99 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 	}
 }
 
+func TestFocusedTaskTimeoutDoesNotRepeatPrimaryAnalysis(t *testing.T) {
+	s := testServer(t)
+	primaryCalls, focusedCalls := 0, 0
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request M
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		format := obj(request, "format")
+		if len(obj(format, "properties")) == 1 {
+			focusedCalls++
+			if focusedCalls == 1 {
+				writeJSON(w, http.StatusGatewayTimeout, M{"error": "gateway timeout"})
+				return
+			}
+			writeJSON(w, 200, M{"message": M{"content": `{"tasks":[]}`}})
+			return
+		}
+		primaryCalls++
+		writeJSON(w, 200, M{"message": M{"content": `{"summary":"Новая просьба","thread_summary":"Новая просьба","tasks":[],"mailing":{"detected":false,"confidence":1,"kind":"not_mailing"}}`}})
+	}))
+	defer model.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": model.URL, "model": "test"}}}, 200)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false, "settings": M{"username": "me@example.test"}}, 201)
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "message-1", "event_type": "email", "body": "Пожалуйста, проверь новый документ.", "subject": "Рабочий вопрос", "author": "colleague@example.test", "participants": []M{{"address": "me@example.test", "role": "to"}}, "occurred_at": "2026-09-17T10:00:00Z"}, 202).(map[string]any)
+	if !s.processEvent(context.Background()) {
+		t.Fatal("primary analysis was not processed")
+	}
+	var status, check string
+	if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_state,analysis_result::jsonb->'task_extraction'->>'status' FROM communication_events WHERE id=$1", event["id"]).Scan(&status, &check); err != nil || status != "COMPLETED" || check != "PENDING" {
+		t.Fatalf("primary result was not committed: %s %s %v", status, check, err)
+	}
+	if !s.processTaskExtraction(context.Background()) || primaryCalls != 1 || focusedCalls != 1 {
+		t.Fatalf("first focused check did not fail independently: primary=%d focused=%d", primaryCalls, focusedCalls)
+	}
+	if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_result::jsonb->'task_extraction'->>'status' FROM communication_events WHERE id=$1", event["id"]).Scan(&check); err != nil || check != "PENDING" {
+		t.Fatalf("focused retry was not queued: %s %v", check, err)
+	}
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET analysis_result=jsonb_set(analysis_result::jsonb,'{task_extraction,next_at}',to_jsonb(now()-interval '1 second')) WHERE id=$1", event["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if !s.processTaskExtraction(context.Background()) || primaryCalls != 1 || focusedCalls != 2 {
+		t.Fatalf("focused retry repeated primary analysis: primary=%d focused=%d", primaryCalls, focusedCalls)
+	}
+	if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_result::jsonb->'task_extraction'->>'status' FROM communication_events WHERE id=$1", event["id"]).Scan(&check); err != nil || check != "COMPLETED" {
+		t.Fatalf("focused check did not finish: %s %v", check, err)
+	}
+}
+
+func TestTimedOutEmailUsesSmallerHistoryOnRetry(t *testing.T) {
+	s := testServer(t)
+	inputs := []M{}
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request M
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		messages := request["messages"].([]any)
+		var input M
+		if err := json.Unmarshal([]byte(str(messages[1].(map[string]any), "content")), &input); err != nil {
+			t.Error(err)
+		}
+		inputs = append(inputs, input)
+		if len(inputs) == 1 {
+			writeJSON(w, http.StatusGatewayTimeout, M{"error": "timeout"})
+			return
+		}
+		writeJSON(w, 200, M{"message": M{"content": `{"summary":"Текущий ответ","thread_summary":"Обсудили вопрос","tasks":[],"mailing":{"detected":false,"confidence":1,"kind":"not_mailing"}}`}})
+	}))
+	defer model.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": model.URL, "model": "test"}}}, 200)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	policyJob(t, s, func(q *request) {
+		q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "previous", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "subject": "Рабочий вопрос", "subject_key": subjectKey("Рабочий вопрос"), "body": "Ранее обсудили содержание документа.", "author": "colleague@example.test", "occurred_at": time.Date(2026, 9, 17, 10, 0, 0, 0, time.UTC), "content_hash": "previous", "analysis_state": "COMPLETED", "semantic_summary": strings.Repeat("Обсудили требования документа. ", 60), "semantic_version": 2})
+	})
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "current", "thread_external_id": "thread", "event_type": "email", "body": "Получил новую версию документа.", "subject": "Рабочий вопрос", "author": "colleague@example.test", "occurred_at": "2026-09-17T10:01:00Z"}, 202).(map[string]any)
+	s.processEvent(context.Background())
+	if len(inputs) != 1 {
+		t.Fatalf("first attempt did not reach the model: %d", len(inputs))
+	}
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET next_analysis_at=now()-interval '1 second' WHERE id=$1", event["id"]); err != nil {
+		t.Fatal(err)
+	}
+	s.processEvent(context.Background())
+	if len(inputs) != 2 {
+		t.Fatalf("retry did not reach the model: %d", len(inputs))
+	}
+	first, second := retryHistoryBytes(inputs[0]), retryHistoryBytes(inputs[1])
+	if second > first*3/4 || str(inputs[0], "body") != str(inputs[1], "body") {
+		t.Fatalf("retry did not preserve the current message while reducing history: before=%d after=%d", first, second)
+	}
+}
+
 func TestThreadAnalysisCarriesEarlierSummary(t *testing.T) {
 	s := testServer(t)
 	var secondPayload M
@@ -83,7 +294,7 @@ func TestThreadAnalysisCarriesEarlierSummary(t *testing.T) {
 	defer llm.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": llm.URL, "model": "test"}}}, 200)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
-	for i, body := range []string{"Причина задержки — неполные данные.", "Теперь согласовали срок."} {
+	for i, body := range []string{"Причина задержки — неполные данные.", "Теперь согласовали срок.\n\nПричина задержки — неполные данные."} {
 		call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": fmt.Sprintf("message-%d", i), "thread_external_id": "thread", "event_type": "email", "body": body, "subject": "Вопрос по данным", "author": "colleague@example.test", "occurred_at": time.Date(2026, 9, 17, 10, i, 0, 0, time.UTC)}, 202)
 		if !s.processEvent(context.Background()) {
 			t.Fatal("event was not processed")
@@ -94,6 +305,12 @@ func TestThreadAnalysisCarriesEarlierSummary(t *testing.T) {
 	}
 	if len(secondPayload["previous_events_in_thread"].([]any)) != 1 {
 		t.Fatal("recent message context was lost")
+	}
+	if got := str(secondPayload, "body"); got != "Теперь согласовали срок." {
+		t.Fatalf("repeated prior email leaked into the model payload: %q", got)
+	}
+	if previous := secondPayload["previous_events_in_thread"].([]any)[0].(map[string]any); previous["body"] != nil {
+		t.Fatal("prior full message leaked into compact context")
 	}
 }
 

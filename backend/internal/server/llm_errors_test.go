@@ -159,6 +159,24 @@ func TestLLMFailuresRemainSafeAndSpecific(t *testing.T) {
 	}
 }
 
+func TestGatewayTimeoutIsNotRetriedInsideOneLLMRequest(t *testing.T) {
+	s := testServer(t)
+	calls := 0
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		writeJSON(w, http.StatusGatewayTimeout, M{"error": "private gateway detail"})
+	}))
+	defer model.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": model.URL}}}, 200)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		must(q.llm("Check", M{"body": "Test"}, "TaskExtractionResult", nil))
+		return true
+	})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 504") || calls != 1 {
+		t.Fatalf("timeout must return to the queue after one attempt: error=%v calls=%d", err, calls)
+	}
+}
+
 func TestOllamaAnswerBudgetExcludesThinking(t *testing.T) {
 	for _, mode := range []string{"matching", "chat", "stream"} {
 		t.Run(mode, func(t *testing.T) {

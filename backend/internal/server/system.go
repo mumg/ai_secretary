@@ -613,6 +613,13 @@ func (q *request) processingStatus() M {
 	}
 	metrics["events_rate_per_minute"] = num(stats, "events_completed_last_15m") / 15
 	metrics["events_retry_waiting"] = q.one("SELECT count(*) AS n FROM communication_events WHERE analysis_state='PENDING' AND next_analysis_at>now()")["n"]
+	focused := q.one(`SELECT count(*) FILTER (WHERE analysis_result::jsonb->'task_extraction'->>'status'='PENDING') AS pending,
+		count(*) FILTER (WHERE analysis_result::jsonb->'task_extraction'->>'status'='PENDING'
+			AND analysis_result::jsonb->'task_extraction'->>'error' IS NOT NULL) AS retry_waiting
+		FROM communication_events WHERE analysis_state='COMPLETED'`)
+	metrics["task_checks_pending"] = focused["pending"]
+	metrics["task_checks_retry_waiting"] = focused["retry_waiting"]
+	queued += num(focused, "pending")
 	metrics["tasks_active"] = q.one("SELECT count(*) AS n FROM tasks WHERE status NOT IN ('COMPLETED','CANCELLED')")["n"]
 	metrics["stuck"] = stuck
 	status := "OK"

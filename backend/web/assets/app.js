@@ -733,7 +733,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       <div class="queue-cards">${cards.map(([title, value, cls]) => `<div class="queue-card ${cls}"><span>${title}</span><strong class="numbers">${value}</strong></div>`).join("")}</div>
       <div class="queue-progress-label"><span>${total ? tr("Разобрано {0} из {1}", fmt(done), fmt(total)) : tr("Очередь пуста")}</span><strong>${fmt(percent, 1)}%</strong></div>
       <progress class="queue-progress" max="${total || 1}" value="${Math.min(done, total)}" aria-label="${tr("Доля разобранных событий")}"></progress>
-      <div class="queue-legend"><span>${tr("Исключено фильтрами:")} ${fmt(excluded)}</span><span>${tr("Ожидают повтора:")} ${fmt(n("events_retry_waiting"))}</span></div>
+      <div class="queue-legend"><span>${tr("Исключено фильтрами:")} ${fmt(excluded)}</span><span>${tr("Ожидают повтора:")} ${fmt(n("events_retry_waiting"))}</span><span>${tr("Дополнительная проверка задач:")} ${fmt(n("task_checks_pending"))}</span></div>
       <p class="queue-note muted">${tr("Скорость за последние 15 минут: завершено")} ${fmt(n("events_completed_last_15m"))} ${tr("событий.")} ${n("events_rate_per_minute") ? tr("Неудачные попытки и исключённые события в скорость не входят.") : tr("За это время завершений не было; текущий анализ ещё может выполняться.")}</p>
     </section>`;
   }

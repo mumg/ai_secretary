@@ -86,9 +86,11 @@ func (s *Server) Worker(ctx context.Context) {
 			}
 		}()
 	}
-	loop("events", 2*time.Second, s.processEvent)
+	wg.Add(1)
+	go func() { defer wg.Done(); s.eventWorkers(ctx) }()
 	loop("thread-topics", 10*time.Second, s.processThreadTopics)
 	loop("chat", 2*time.Second, s.processChat)
+	loop("task-extraction", 2*time.Second, s.processTaskExtraction)
 	loop("contexts", 15*time.Second, s.processContext)
 	loop("sources", 10*time.Second, s.syncSources)
 	loop("maintenance", 30*time.Second, s.maintenance)
@@ -98,13 +100,83 @@ func (s *Server) Worker(ctx context.Context) {
 	go func() { defer wg.Done(); s.supervisePlugins(ctx) }()
 	wg.Wait()
 }
+
+// Keep one event handler per configured LLM slot. A stopped handler finishes its
+// current event before exiting, so reducing the limit never cancels analysis.
+func (s *Server) eventWorkers(ctx context.Context) {
+	var workers []chan struct{}
+	var wg sync.WaitGroup
+	defer func() {
+		for _, stop := range workers {
+			close(stop)
+		}
+		wg.Wait()
+	}()
+	resize := func() {
+		var capacity int
+		_, err := s.job(ctx, func(q *request) bool {
+			capacity = int(num(obj(q.settings(), "llm"), "max_parallel_requests"))
+			return false
+		})
+		if err != nil {
+			slog.Warn("cannot read event worker capacity")
+			if len(workers) > 0 {
+				return
+			}
+			capacity = 1
+		}
+		capacity = max(1, min(capacity, 16))
+		for len(workers) > capacity {
+			last := len(workers) - 1
+			close(workers[last])
+			workers = workers[:last]
+		}
+		for len(workers) < capacity {
+			stop := make(chan struct{})
+			workers = append(workers, stop)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for ctx.Err() == nil {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					delay := 2 * time.Second
+					if s.processEvent(ctx) {
+						delay = 100 * time.Millisecond
+					}
+					select {
+					case <-ctx.Done():
+						return
+					case <-stop:
+						return
+					case <-time.After(delay):
+					}
+				}
+			}()
+		}
+	}
+	resize()
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			resize()
+		}
+	}
+}
 func (s *Server) processEvent(ctx context.Context) bool {
 	var eventID any
 	attempts := 0
 	worked, e := s.job(ctx, func(q *request) bool {
 		// Give each queued message a turn before retrying the same failed mail.
 		// Old failures must not consume every model slot during a large import.
-		rows := q.rows("SELECT * FROM communication_events WHERE (analysis_state='PENDING' AND (next_analysis_at IS NULL OR next_analysis_at<=now())) OR (analysis_state='PROCESSING' AND updated_at<now()-interval '15 minutes') ORDER BY CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,(analysis_model IS NOT NULL),analysis_attempts,occurred_at FOR NO KEY UPDATE SKIP LOCKED LIMIT 1", s.eventPreferTranscript.Load())
+		rows := q.rows("SELECT * FROM communication_events e WHERE ((analysis_state='PENDING' AND (next_analysis_at IS NULL OR next_analysis_at<=now())) OR (analysis_state='PROCESSING' AND updated_at<now()-interval '15 minutes')) AND (e.event_type<>'email' OR NULLIF(e.thread_external_id,'') IS NULL OR NOT EXISTS (SELECT 1 FROM communication_events active WHERE active.source_id=e.source_id AND active.thread_external_id=e.thread_external_id AND active.id<>e.id AND active.analysis_state='PROCESSING')) ORDER BY CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,(analysis_model IS NOT NULL),analysis_attempts,occurred_at FOR NO KEY UPDATE SKIP LOCKED LIMIT 1", s.eventPreferTranscript.Load())
 		if len(rows) == 0 {
 			rows = q.rows(`SELECT * FROM communication_events e WHERE analysis_state='COMPLETED' AND event_type<>'meeting_invitation' AND NOT is_mailing AND (next_analysis_at IS NULL OR next_analysis_at<=now()) AND (semantic_version<2 OR NULLIF(btrim(semantic_summary),'') IS NULL OR (event_type='meeting_transcript' AND analysis_result::jsonb->>'meeting_summary_version' IS DISTINCT FROM '2') OR ((event_type='meeting_transcript' OR (event_type='email' AND analysis_result::jsonb->'meeting_result'->>'detected'='true')) AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND direction='OUTGOING' AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND (mailing_version<1 OR NOT (analysis_result::jsonb ? 'task_extraction_version') OR NOT (analysis_result::jsonb ? 'delegation_extraction_version')))) ORDER BY occurred_at ASC FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
 		}
@@ -115,15 +187,23 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		s.eventPreferTranscript.Store(event["event_type"] != "meeting_transcript")
 		eventID = event["id"]
 		attempts = int(num(event, "analysis_attempts")) + 1
-		q.update("communication_events", eventID, M{"analysis_state": "PROCESSING", "analysis_attempts": attempts, "analysis_error": nil, "next_analysis_at": nil})
+		q.update("communication_events", eventID, M{"analysis_state": "PROCESSING", "analysis_attempts": attempts, "next_analysis_at": nil})
 		return true
 	})
 	if e == nil && worked {
 		// Commit the claim so status readers can see it. The row lock in this
 		// transaction prevents stale-claim recovery from taking active work.
 		worked, e = s.job(ctx, func(q *request) bool {
+			preview := q.rows("SELECT * FROM communication_events WHERE id=$1 AND analysis_state='PROCESSING'", eventID)
+			if len(preview) == 0 {
+				return false
+			}
+			q.lockEventThread(preview[0])
 			rows := q.rows("SELECT * FROM communication_events WHERE id=$1 AND analysis_state='PROCESSING' FOR NO KEY UPDATE SKIP LOCKED", eventID)
 			if len(rows) == 0 {
+				return false
+			}
+			if !q.eventThreadReady(rows[0]) {
 				return false
 			}
 			q.analyzeEvent(rows[0])
@@ -155,6 +235,47 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		slog.Warn("event retry scheduled", "event_id", eventID, "attempt", attempts, "reason", detail)
 	}
 	return worked
+}
+
+// A second handler may claim the next message before the first claim commits.
+// Serialize analysis of a mail thread and return that message to the queue
+// until its older message has finished, preserving the previous summary.
+func (q *request) lockEventThread(event M) {
+	if event["event_type"] != "email" {
+		return
+	}
+	key := subjectKey(str(event, "subject"))
+	if key == "" {
+		key = str(event, "thread_external_id")
+	}
+	if key != "" {
+		// reconcileThread may update every message with this subject. Take the
+		// advisory lock before the row lock to avoid an inverted lock order.
+		q.exec("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", str(event, "source_id"), "event-thread:"+key)
+	}
+}
+func (q *request) eventThreadReady(event M) bool {
+	if event["event_type"] != "email" {
+		return true
+	}
+	thread := str(event, "thread_external_id")
+	subject := str(event, "subject")
+	if thread == "" && subject == "" {
+		return true
+	}
+	blocked := q.one(`SELECT EXISTS (
+		SELECT 1 FROM communication_events earlier
+		WHERE earlier.source_id=$1 AND earlier.id<>$2 AND earlier.event_type='email'
+		AND (($3<>'' AND earlier.thread_external_id=$3) OR ($4<>'' AND earlier.subject=$4))
+		AND (earlier.analysis_state='PROCESSING' OR
+			(earlier.analysis_state='PENDING' AND (earlier.next_analysis_at IS NULL OR earlier.next_analysis_at<=now())
+			AND (earlier.occurred_at,earlier.id)<($5,$2)))
+	) AS blocked`, event["source_id"], event["id"], thread, subject, event["occurred_at"])
+	if !boolean(blocked, "blocked") {
+		return true
+	}
+	q.update("communication_events", event["id"], M{"analysis_state": "PENDING", "analysis_attempts": max(0, int(num(event, "analysis_attempts"))-1), "next_analysis_at": time.Now().Add(time.Second)})
+	return false
 }
 func (q *request) identity() ([]string, []string) {
 	names := stringsArray(obj(q.settings(), "identity")["names"])
@@ -286,6 +407,7 @@ func (q *request) attachmentTexts(event M) []string {
 }
 func (q *request) analyzeEvent(event M) {
 	q.historicalNotifications = boolean(event, "notification_history") || event["analyzed_at"] != nil
+	compactRetry := event["event_type"] == "email" && retryAfterModelTimeout(event)
 	now := q.now()
 	if str(event, "thread_external_id") == "" {
 		event = q.update("communication_events", event["id"], M{"thread_external_id": event["external_id"]})
@@ -309,9 +431,19 @@ func (q *request) analyzeEvent(event M) {
 	attachments := q.attachmentTexts(event)
 	contextRows := q.rows("SELECT id,occurred_at,author,direction,subject,body,participants,semantic_summary FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND id<>$3 AND occurred_at<=$4 AND NOT is_mailing AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC LIMIT 8", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
 	previousThreadSummary := ""
-	for _, row := range contextRows {
+	previousBody := ""
+	modelContext := []M{}
+	for i, row := range contextRows {
+		if i == 0 {
+			previousBody = str(row, "body")
+		}
 		if previousThreadSummary == "" {
 			previousThreadSummary = str(row, "semantic_summary")
+		}
+		if i < 3 {
+			context := pick(row, "occurred_at", "author", "direction", "subject", "participants", "semantic_summary")
+			context["semantic_summary"] = bounded(str(context, "semantic_summary"), 800)
+			modelContext = append(modelContext, context)
 		}
 		delete(row, "semantic_summary")
 		row["body"] = bounded(str(row, "body"), 4000)
@@ -323,14 +455,19 @@ func (q *request) analyzeEvent(event M) {
 	readyResources, resourceGaps := externalContextPayload(externalRows, 8000)
 	llm := obj(settings, "llm")
 	budget := max(8000, int(num(llm, "context_length"))*3)
-	payload := M{"current_datetime": now, "timezone": obj(settings, "server")["timezone"], "user_identity": M{"names": names, "addresses": addresses}, "assignment_signals": assignment, "workday": obj(settings, "calendar"), "source_type": event["source_type"], "event_type": event["event_type"], "direction": event["direction"], "subject": event["subject"], "author": event["author"], "participants": event["participants"], "body": bounded(str(event, "body"), budget/2), "attachments_text": attachments, "previous_thread_summary": bounded(previousThreadSummary, 8000), "previous_events_in_thread": contextRows, "active_tasks_in_thread": tasks}
+	payload := M{"current_datetime": now, "timezone": obj(settings, "server")["timezone"], "user_identity": M{"names": names, "addresses": addresses}, "assignment_signals": assignment, "workday": obj(settings, "calendar"), "source_type": event["source_type"], "event_type": event["event_type"], "direction": event["direction"], "subject": event["subject"], "author": event["author"], "participants": event["participants"], "body": bounded(str(event, "body"), budget/2), "attachments_text": attachments, "previous_thread_summary": bounded(previousThreadSummary, 4000), "previous_events_in_thread": modelContext, "active_tasks_in_thread": tasks}
 	payload["work_role"] = settings["work_role"]
 	payload["external_resources"] = readyResources
 	payload["external_resource_gaps"] = resourceGaps
 	if event["event_type"] == "email" {
-		payload["body"] = bounded(cleanEmail(str(event, "body")), budget/2)
+		event["analysis_delta"] = emailDelta(str(event, "body"), previousBody)
+		payload["body"] = bounded(str(event, "analysis_delta"), budget/2)
 	}
 	payload["relationships"] = settings["relationships"]
+	if compactRetry {
+		before, after := reduceRetryHistoricalContext(payload)
+		slog.Info("LLM retry context reduced", "event_id", event["id"], "history_bytes_before", before, "history_bytes_after", after)
+	}
 	analysis := must(q.llm(str(obj(llmDefinitions, "prompts"), "analyze"), payload, "AnalysisResult", nil, "message_analysis"))
 	analysis["external_context"] = M{"resources": readyResources, "gaps": resourceGaps}
 	if str(analysis, "summary") == "" || str(analysis, "thread_summary") == "" {
@@ -339,9 +476,8 @@ func (q *request) analyzeEvent(event M) {
 	mailing := obj(analysis, "mailing")
 	isMailing := event["event_type"] == "email" && boolean(mailing, "detected") && num(mailing, "confidence") >= 0.8
 	candidates, _ := analysis["tasks"].([]any)
-	if !isMailing && event["event_type"] == "email" && boolean(assignment, "eligible") && len(candidates) == 0 && q.initialAssignmentAllowed(event) {
-		focused := must(q.llm(str(obj(llmDefinitions, "prompts"), "extract_tasks"), payload, "TaskExtractionResult", nil, "task_extraction"))
-		candidates, _ = focused["tasks"].([]any)
+	if !isMailing && event["event_type"] == "email" && boolean(assignment, "eligible") && len(candidates) == 0 && q.initialAssignmentAllowed(event) && needsFocusedTaskCheck(str(event, "subject"), str(event, "analysis_delta")) {
+		analysis["task_extraction"] = M{"status": "PENDING", "attempts": 0, "next_at": now}
 	}
 	if !isMailing && event["event_type"] != "external_task" && boolean(assignment, "eligible") {
 		for _, value := range candidates {
@@ -377,7 +513,7 @@ func (q *request) analyzeEvent(event M) {
 	}
 	update := M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_model": llm["model"], "analysis_result": analysis, "analyzed_at": now, "semantic_version": 2, "semantic_summary": bounded(str(analysis, "thread_summary"), 8000)}
 	analysis["assignment_signals"] = assignment
-	analysis["task_extraction_version"] = 1
+	analysis["task_extraction_version"] = 2
 	analysis["delegation_extraction_version"] = 4
 	index := []string{str(update, "semantic_summary")}
 	for key, limit := range map[string]int{"categories": 12, "keywords": 30, "people": 30, "organizations": 20, "decisions": 20, "agreements": 20} {
@@ -436,7 +572,10 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 	evidence := clean(str(candidate, "evidence"))
 	if event["event_type"] == "email" {
 		quote := normalizedQuote(evidence)
-		current := cleanEmail(str(event, "body"))
+		current := str(event, "analysis_delta")
+		if _, hasDelta := event["analysis_delta"]; !hasDelta {
+			current = cleanEmail(str(event, "body"))
+		}
 		if len([]rune(quote)) < 8 || !strings.Contains(strings.ToLower(clean(current)), strings.ToLower(evidence)) {
 			return
 		}

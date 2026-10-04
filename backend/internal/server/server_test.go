@@ -39,6 +39,7 @@ func testServer(t *testing.T) *Server {
 		t.Fatal(e)
 	}
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
+	cfg.MaxConns = 40 // Event workers hold a second connection for each LLM slot.
 	pool, e := pgxpool.NewWithConfig(ctx, cfg)
 	if e != nil {
 		t.Fatal(e)
