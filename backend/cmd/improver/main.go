@@ -109,7 +109,16 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	pool, e := pgxpool.New(ctx, cfg.DatabaseURL)
+	poolConfig, e := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if e != nil {
+		return errors.New("invalid database configuration")
+	}
+	if command == "worker" && poolConfig.MaxConns < 40 {
+		// Each of the 16 event handlers may hold an event transaction and a
+		// separate transaction for its LLM semaphore slot.
+		poolConfig.MaxConns = 40
+	}
+	pool, e := pgxpool.NewWithConfig(ctx, poolConfig)
 	if e != nil {
 		return errors.New("invalid database configuration")
 	}

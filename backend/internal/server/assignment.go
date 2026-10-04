@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 func cleanEmail(body string) string {
@@ -20,6 +22,134 @@ func cleanEmail(body string) string {
 		}
 	}
 	return strings.TrimSpace(regexp.MustCompile(`\n{3,}`).ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
+}
+
+// Find the previous message by content, not by the quoting conventions of a
+// particular mail client. Some clients rewrite URL text as URL<http://URL/>
+// and use locale-specific attribution lines, so compare canonicalized text
+// while retaining byte positions in the current message for extraction.
+func emailDelta(body, previous string) string {
+	current := strings.TrimSpace(strings.ReplaceAll(body, "\x00", ""))
+	prior := cleanEmail(previous)
+	if len([]rune(prior)) < 20 || current == "" {
+		return current
+	}
+	canonicalCurrent, starts, ends := canonicalEmailForDiff(current)
+	canonicalPrior, _, _ := canonicalEmailForDiff(prior)
+	if utf8.RuneCountInString(canonicalPrior) < 24 {
+		return current
+	}
+	if match := strings.Index(canonicalCurrent, canonicalPrior); match >= 0 {
+		first := utf8.RuneCountInString(canonicalCurrent[:match])
+		last := first + utf8.RuneCountInString(canonicalPrior) - 1
+		prefix := trimQuotedAttribution(current[:starts[first]])
+		suffix := trimRepeatedSuffix(current[ends[last]:])
+		if repeatsPreviousTail(current[ends[last]:], previous, canonicalPrior) {
+			suffix = ""
+		}
+		if prefix == "" {
+			return suffix
+		}
+		if suffix == "" {
+			return prefix
+		}
+		return prefix + "\n\n" + suffix
+	}
+	// An edited or interleaved quote cannot be removed with confidence. Keep
+	// the whole message rather than silently dropping new instructions.
+	return current
+}
+
+func trimRepeatedSuffix(s string) string {
+	s = strings.TrimLeftFunc(s, unicode.IsSpace)
+	for s != "" {
+		lower := strings.ToLower(s)
+		if strings.HasPrefix(lower, "<http://") || strings.HasPrefix(lower, "<https://") || strings.HasPrefix(lower, "<mailto:") {
+			if end := strings.IndexByte(s, '>'); end >= 0 {
+				s = strings.TrimLeftFunc(s[end+1:], unicode.IsSpace)
+				continue
+			}
+		}
+		r, size := utf8.DecodeRuneInString(s)
+		if !unicode.IsPunct(r) && !unicode.IsSymbol(r) {
+			break
+		}
+		s = strings.TrimLeftFunc(s[size:], unicode.IsSpace)
+	}
+	return strings.TrimSpace(s)
+}
+
+func repeatsPreviousTail(currentSuffix, previous, canonicalPrior string) bool {
+	canonicalPrevious, _, previousEnds := canonicalEmailForDiff(previous)
+	match := strings.Index(canonicalPrevious, canonicalPrior)
+	if match < 0 {
+		return false
+	}
+	last := utf8.RuneCountInString(canonicalPrevious[:match]) + utf8.RuneCountInString(canonicalPrior) - 1
+	tail, _, _ := canonicalEmailForDiff(previous[previousEnds[last]:])
+	currentTail, _, _ := canonicalEmailForDiff(currentSuffix)
+	priorRunes, currentRunes := []rune(tail), []rune(currentTail)
+	if len(priorRunes) < 40 || len(currentRunes) < 40 {
+		return false
+	}
+	prefix := 0
+	for prefix < min(len(priorRunes), len(currentRunes)) && priorRunes[prefix] == currentRunes[prefix] {
+		prefix++
+	}
+	suffix := 0
+	for suffix < min(len(priorRunes), len(currentRunes))-prefix && priorRunes[len(priorRunes)-1-suffix] == currentRunes[len(currentRunes)-1-suffix] {
+		suffix++
+	}
+	// The remaining text is removed only when it is overwhelmingly the same
+	// older thread. A reply inserted inside the quote stays intact for review.
+	return (prefix+suffix)*100 >= len(priorRunes)*95 && (prefix+suffix)*100 >= len(currentRunes)*95
+}
+
+func canonicalEmailForDiff(body string) (string, []int, []int) {
+	var normalized strings.Builder
+	starts, ends := []int{}, []int{}
+	skipThrough := 0
+	for offset, r := range body {
+		if offset < skipThrough {
+			continue
+		}
+		if r == '<' {
+			rest := strings.ToLower(body[offset:])
+			if strings.HasPrefix(rest, "<http://") || strings.HasPrefix(rest, "<https://") || strings.HasPrefix(rest, "<mailto:") {
+				if end := strings.IndexByte(body[offset:], '>'); end >= 0 {
+					skipThrough = offset + end + 1
+					continue
+				}
+			}
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			normalized.WriteRune(unicode.ToLower(r))
+			starts = append(starts, offset)
+			ends = append(ends, offset+utf8.RuneLen(r))
+		}
+	}
+	return normalized.String(), starts, ends
+}
+
+var quotedAttribution = regexp.MustCompile(`(?i)(?:(?:wrote|написал(?:а|\(а\))?)\s*:\s*$|^(?:from|от):\s*.+$)`)
+
+func trimQuotedAttribution(prefix string) string {
+	trimmed := strings.TrimRight(prefix, " \t\r\n")
+	lastLine := trimmed[strings.LastIndex(trimmed, "\n")+1:]
+	if quotedAttribution.MatchString(strings.TrimSpace(lastLine)) {
+		trimmed = strings.TrimSuffix(trimmed, lastLine)
+	}
+	return strings.TrimSpace(trimmed)
+}
+
+var focusedTaskSignal = regexp.MustCompile(`(?i)(?:\b(?:please|can you|could you|need to|action required)\b|(?:прошу|пожалуйста|нужно|надо|необходимо|сможешь|можете|подготов|пришл|отправ|проверь|провер|согласу|сделай|сделать|выполн|ответь|ответить|уточни|уточнить|выгруз|доработ|назнач|поруч|срок)[\pL]*)`)
+var taskSubjectSignal = regexp.MustCompile(`(?i)^(?:re:|fw:|fwd:|ответ:|пересл:|\s)*\s*(?:согласован|провер|подготов|выгруз|доработ|задача|поручен|запрос)[\pL]*`)
+
+func needsFocusedTaskCheck(subject, delta string) bool {
+	if strings.TrimSpace(delta) == "" {
+		return false
+	}
+	return focusedTaskSignal.MatchString(delta) || taskSubjectSignal.MatchString(strings.TrimSpace(subject))
 }
 func normalizedQuote(s string) string { return normalizeName(strings.ReplaceAll(s, "**", "")) }
 func nameMatches(short, full string) bool {
@@ -141,7 +271,11 @@ func ownerIdentity(owner string, names, addresses []string, people []M) string {
 func taskOwner(event M, evidence string, names, addresses []string, previous ...M) string {
 	body := str(event, "body")
 	if event["event_type"] == "email" {
-		body = cleanEmail(body)
+		if delta, ok := event["analysis_delta"].(string); ok {
+			body = delta
+		} else {
+			body = cleanEmail(body)
+		}
 	}
 	quote := normalizedQuote(evidence)
 	if len([]rune(quote)) >= 8 && !strings.Contains(normalizedQuote(body), quote) {

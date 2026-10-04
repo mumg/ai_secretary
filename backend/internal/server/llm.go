@@ -165,6 +165,9 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 	if schema == "" {
 		tokens = min(2048, int(num(cfg, "context_length"))/4)
 	}
+	if schema == "TaskExtractionResult" {
+		tokens = min(tokens, 2048)
+	}
 	if schema == "RelevantReferenceSelection" || schema == "EmailThreadMatch" || schema == "MeetingTopicMatch" {
 		tokens = 512
 	}
@@ -298,6 +301,12 @@ func (q *request) llmAttempt(system string, user any, schema string, emit func(s
 		if response.StatusCode >= 500 {
 			response.Body.Close()
 			e = &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)}
+			// A gateway timeout already consumed the upstream deadline. Repeating
+			// the same request here ties up the worker and LLM slot for minutes;
+			// the queue schedules a later retry instead.
+			if response.StatusCode == http.StatusGatewayTimeout {
+				return nil, e
+			}
 			continue
 		}
 		break
