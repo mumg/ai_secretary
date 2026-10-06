@@ -1,4 +1,4 @@
-name: macOS universal DMG
+name: macOS universal DMG - AI Secretary MacOS
 
 on:
   push:

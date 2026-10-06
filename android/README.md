@@ -109,7 +109,7 @@ GitHub Actions по-прежнему выпускает подписанный A
 Workflow [Android](../.github/workflows/android.yml) запускает тесты и сборку debug
 при изменениях Android в `main`. Публичная release-сборка запускается тегом
 `android-v<versionName>-<versionCode>`, например `android-v0.5.0-12`, или вручную:
-**Actions → Android → Run workflow → main → publish**.
+**Actions → Android - AI Secretary Remote Android → Run workflow → main → publish**.
 
 В **Settings → Secrets and variables → Actions** добавьте:
 

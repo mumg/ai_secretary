@@ -1,4 +1,4 @@
-name: Windows installer
+name: Windows installer - AI Secretary Windows
 
 on:
   push:
