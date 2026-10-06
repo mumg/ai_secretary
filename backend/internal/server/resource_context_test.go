@@ -2,39 +2,60 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
 
-func TestResourceReferencesPreferRegisteredPrefix(t *testing.T) {
-	if !validPluginResourceRule(pluginResourceRule{Prefix: "https://wiki.example.test/docs/", Type: "document", Operations: []string{"availability", "get", "search"}}) ||
-		validPluginResourceRule(pluginResourceRule{Prefix: "https://", Type: "document", Operations: []string{"availability", "get"}}) ||
-		validPluginResourceRule(pluginResourceRule{Prefix: "ABC-", Type: "task", Operations: []string{"get"}}) {
+func TestResourceReferencesUseOnlyPluginDeclaredPatterns(t *testing.T) {
+	if !validPluginResourceRule(pluginResourceRule{URLSetting: "base_url", Pattern: `docs/[A-Za-z0-9]+`, Type: "document", Operations: []string{"availability", "get", "search"}}) ||
+		validPluginResourceRule(pluginResourceRule{URLSetting: "base_url", Pattern: `[`, Type: "document", Operations: []string{"availability", "get"}}) ||
+		validPluginResourceRule(pluginResourceRule{URLSetting: "base_url", Pattern: `browse/[A-Z]+-[0-9]+`, Type: "task", Operations: []string{"get"}}) {
 		t.Fatal("resource rule validation failed")
 	}
 	rules := []activeResourceRule{
-		{PluginID: "specific", Prefix: "https://wiki.example.test/docs/", Type: "document"},
-		{PluginID: "general", Prefix: "https://wiki.example.test/", Type: "document"},
-		{PluginID: "tracker", Prefix: "ARC-", Type: "task"},
+		{PluginID: "specific", Prefix: "https://wiki.example.test/", Pattern: `https://wiki[.]example[.]test/docs/[A-Za-z0-9]+`, Type: "document"},
+		{PluginID: "tracker", Prefix: "https://jira.example.test/", Pattern: `https://jira[.]example[.]test/browse/[A-Z]+-[0-9]+`, Type: "task"},
 	}
-	refs := extractResourceReferences("See ARC-42 and https://wiki.example.test/docs/requirements?rev=2. ARC-42", rules)
-	if len(refs) != 2 || refs[0].Rule.PluginID != "specific" || refs[1].Reference != "ARC-42" {
+	refs := extractResourceReferences("See https://jira.example.test/browse/ARC-42 and https://wiki.example.test/docs/requirements. Ignore https://other.example.test/browse/ARC-42", rules)
+	if len(refs) != 2 || refs[0].Rule.PluginID != "specific" || refs[1].Reference != "https://jira.example.test/browse/ARC-42" {
 		t.Fatal(refs)
 	}
-	if !resourceRuleConflict("ARC-", "ARC-2026-") || resourceRuleConflict("ARC-", "DOC-") {
+	if !resourceRuleConflict("https://jira.example.test/", "https://jira.example.test/team/") || resourceRuleConflict("https://jira.example.test/", "https://other.example.test/") {
 		t.Fatal("invalid prefix conflict detection")
+	}
+}
+
+func TestJiraPatternsRemainScopedToEachInstance(t *testing.T) {
+	rules := []activeResourceRule{
+		{PluginID: "jira_a", Prefix: "https://jira.example.com/", Pattern: `(?i)https://jira[.]example[.]com/browse/[A-Z]+-[0-9]+`, Type: "task"},
+		{PluginID: "jira_b", Prefix: "https://jira.other.example/", Pattern: `(?i)https://jira[.]other[.]example/browse/[A-Z]+-[0-9]+`, Type: "task"},
+	}
+	refs := extractResourceReferences("https://jira.example.com/browse/ARC-42 https://jira.other.example/browse/ARC-42 https://jira.example.com.evil.test/browse/ARC-42", rules)
+	if len(refs) != 2 || refs[0].Rule.PluginID != "jira_a" || refs[1].Rule.PluginID != "jira_b" {
+		t.Fatal(refs)
 	}
 }
 
 func TestResourceRuleConflictRequiresOwnerOverride(t *testing.T) {
 	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
 	for _, id := range []string{"first_resource", "second_resource"} {
 		call(t, s, "POST", "/api/v1/admin/plugins", M{
 			"id": id, "label": id, "permissions": []string{pluginResourceRead},
 		}, 201)
+		if err := os.MkdirAll(filepath.Join(s.Config.DataDir, "plugin-configs"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		settings, _ := json.Marshal(M{"base_url": "https://jira.example.test"})
+		if err := os.WriteFile(s.pluginSettingsPath(id), settings, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	manifest := M{"resource_rules": []any{map[string]any{
-		"prefix": "ARC-", "type": "task", "operations": []any{"availability", "get"},
+		"url_setting": "base_url", "pattern": `browse/[A-Z]+-[0-9]+`, "type": "task", "operations": []any{"availability", "get"},
 	}}}
 	if _, err := s.job(context.Background(), func(q *request) bool {
 		if conflicts := q.activateResourceRules("first_resource", manifest, false); len(conflicts) != 0 {
@@ -59,7 +80,7 @@ func TestResourceRuleConflictRequiresOwnerOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	var owner string
-	if err := s.Pool.QueryRow(context.Background(), "SELECT plugin_id FROM plugin_resource_rules WHERE prefix='ARC-' AND active").Scan(&owner); err != nil || owner != "second_resource" {
+	if err := s.Pool.QueryRow(context.Background(), "SELECT plugin_id FROM plugin_resource_rules WHERE prefix='https://jira.example.test/' AND active").Scan(&owner); err != nil || owner != "second_resource" {
 		t.Fatal("owner override failed", owner, err)
 	}
 }
@@ -70,9 +91,9 @@ func TestResourceContextWaitsAndResumesFromPluginAvailability(t *testing.T) {
 		"id": "resource_source", "label": "Resource source", "permissions": []string{pluginResourceRead},
 	}, 201).(map[string]any)
 	secret := str(created, "secret")
-	_, err := s.Pool.Exec(context.Background(), `INSERT INTO plugin_resource_rules(plugin_id,prefix,resource_type,operations)
-		VALUES ('resource_source','ARC-','task','["availability","get"]'),
-		('resource_source','DOC-','document','["availability","get"]')`)
+	_, err := s.Pool.Exec(context.Background(), `INSERT INTO plugin_resource_rules(plugin_id,prefix,pattern,resource_type,operations)
+		VALUES ('resource_source','https://jira.example.test/','https://jira[.]example[.]test/browse/[A-Z]+-[0-9]+','task','["availability","get"]'),
+		('resource_source','https://wiki.example.test/','https://wiki[.]example[.]test/docs/[0-9]+','document','["availability","get"]')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +101,7 @@ func TestResourceContextWaitsAndResumesFromPluginAvailability(t *testing.T) {
 	if _, err := s.job(context.Background(), func(q *request) bool {
 		event := q.insert("communication_events", M{"source_id": created["source_id"], "source_type": "plugin",
 			"external_id": "resource-test", "event_type": "message", "direction": "INCOMING",
-			"occurred_at": time.Now().UTC(), "subject": "Review ARC-42", "body": "Check the linked task",
+			"occurred_at": time.Now().UTC(), "subject": "Review sample task", "body": "Check https://jira.example.test/browse/ARC-42",
 			"content_hash": "resource-test"})
 		eventID = str(event, "id")
 		waiting, _ := q.prepareExternalContext(event)
@@ -109,7 +130,7 @@ func TestResourceContextWaitsAndResumesFromPluginAvailability(t *testing.T) {
 		signedPluginPathCall(t, s, "resource_source", secret, nonce, "resource-jobs:complete", body, 200)
 	}
 	first := claim("resource_claim_000001")
-	if first["operation"] != "availability" || first["reference"] != "ARC-42" {
+	if first["operation"] != "availability" || first["reference"] != "https://jira.example.test/browse/ARC-42" {
 		t.Fatal(first)
 	}
 	complete("resource_done_000001", first, "unavailable", nil)
@@ -122,8 +143,8 @@ func TestResourceContextWaitsAndResumesFromPluginAvailability(t *testing.T) {
 	complete("resource_done_000002", claim("resource_claim_000003"), "available", nil)
 	complete("resource_done_000003", claim("resource_claim_000004"), "available", M{
 		"type": "task", "title": "Review sample design", "content": "Review the requirements and document constraints.",
-		"url": "https://tracker.example.test/ARC-42", "version": "3", "updated_at": time.Now().UTC().Format(time.RFC3339),
-		"links": []M{{"relation": "parent", "reference": "DOC-9"}},
+		"url": "https://jira.example.test/browse/ARC-42", "version": "3", "updated_at": time.Now().UTC().Format(time.RFC3339),
+		"links": []M{{"relation": "parent", "reference": "https://wiki.example.test/docs/9"}},
 	})
 	complete("resource_done_000004", claim("resource_claim_000005"), "available", nil)
 	complete("resource_done_000005", claim("resource_claim_000006"), "available", M{
@@ -150,8 +171,8 @@ func TestPluginResourceSearchStaysSeparateFromLinkedContext(t *testing.T) {
 	created := call(t, s, "POST", "/api/v1/admin/plugins", M{
 		"id": "search_source", "label": "Search source", "permissions": []string{pluginResourceRead},
 	}, 201).(map[string]any)
-	_, err := s.Pool.Exec(context.Background(), `INSERT INTO plugin_resource_rules(plugin_id,prefix,resource_type,operations)
-		VALUES ('search_source','ARC-','task','["availability","get","search"]')`)
+	_, err := s.Pool.Exec(context.Background(), `INSERT INTO plugin_resource_rules(plugin_id,prefix,pattern,resource_type,operations)
+		VALUES ('search_source','https://jira.example.test/','https://jira[.]example[.]test/browse/[A-Z]+-[0-9]+','task','["availability","get","search"]')`)
 	if err != nil {
 		t.Fatal(err)
 	}

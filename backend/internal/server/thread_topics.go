@@ -8,9 +8,13 @@ import (
 	"time"
 )
 
+// Bump this revision only when topic extraction rules change. A release with
+// unchanged rules must not reprocess every historical conversation.
+const threadTopicsRevision = "thread-topics-v1"
+
 // Topic summaries are rebuilt from the original messages, independently of
-// task extraction. The installed app version and analyzed message count make
-// an upgrade (or a new analyzed message) a one-time invalidation.
+// task extraction. A changed algorithm revision or analyzed message count
+// invalidates the prior summary once.
 func (s *Server) processThreadTopics(ctx context.Context) bool {
 	var threadID any
 	var attempts int
@@ -27,7 +31,7 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 				  (t.topic_summary_retry_at IS NULL OR t.topic_summary_retry_at<=now())) OR
 				 (t.topic_summary_status='PROCESSING' AND t.updated_at<now()-interval '30 minutes'))
 				AND (t.topic_summary_status<>'PROCESSING' OR t.updated_at<now()-interval '30 minutes')
-			ORDER BY t.last_event_at DESC FOR UPDATE OF t SKIP LOCKED LIMIT 1`, s.Version)
+			ORDER BY t.last_event_at DESC FOR UPDATE OF t SKIP LOCKED LIMIT 1`, threadTopicsRevision)
 		if len(rows) == 0 {
 			return false
 		}
@@ -35,10 +39,10 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 		threadID = thread["id"]
 		count := int(num(thread, "message_count"))
 		attempts = int(num(thread, "topic_summary_attempts")) + 1
-		if str(thread, "topic_summary_target_version") != s.Version || int(num(thread, "topic_summary_target_count")) != count {
+		if str(thread, "topic_summary_target_version") != threadTopicsRevision || int(num(thread, "topic_summary_target_count")) != count {
 			attempts = 1
 		}
-		q.update("conversation_threads", threadID, M{"topic_summary_status": "PROCESSING", "topic_summary_target_version": s.Version, "topic_summary_target_count": count, "topic_summary_attempts": attempts, "topic_summary_error": nil, "topic_summary_retry_at": nil})
+		q.update("conversation_threads", threadID, M{"topic_summary_status": "PROCESSING", "topic_summary_target_version": threadTopicsRevision, "topic_summary_target_count": count, "topic_summary_attempts": attempts, "topic_summary_error": nil, "topic_summary_retry_at": nil})
 		return true
 	})
 	if err != nil || !claim {
@@ -50,7 +54,7 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 	_, err = s.job(ctx, func(q *request) bool {
 		thread := q.one("SELECT * FROM conversation_threads WHERE id=$1 AND topic_summary_status='PROCESSING' FOR UPDATE", threadID)
 		result := q.analyzeThreadTopics(thread)
-		q.update("conversation_threads", threadID, M{"topics": result["topics"], "topic_changes": result["changes"], "summary": result["overview"], "summary_model": obj(q.settings(), "llm")["model"], "summarized_at": q.now(), "topic_summary_version": s.Version, "topic_summary_event_count": thread["topic_summary_target_count"], "topic_summary_status": "READY", "topic_summary_error": nil, "topic_summary_retry_at": nil, "topic_summary_attempts": 0})
+		q.update("conversation_threads", threadID, M{"topics": result["topics"], "topic_changes": result["changes"], "summary": result["overview"], "summary_model": obj(q.settings(), "llm")["model"], "summarized_at": q.now(), "topic_summary_version": threadTopicsRevision, "topic_summary_event_count": thread["topic_summary_target_count"], "topic_summary_status": "READY", "topic_summary_error": nil, "topic_summary_retry_at": nil, "topic_summary_attempts": 0})
 		return true
 	})
 	if err != nil {

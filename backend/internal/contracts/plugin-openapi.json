@@ -98,6 +98,28 @@
                                 },
                                 "hidden": {
                                   "type": "boolean"
+                                },
+                                "options": {
+                                  "type": "array",
+                                  "maxItems": 16,
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "value",
+                                      "label"
+                                    ],
+                                    "properties": {
+                                      "value": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  }
+                                },
+                                "when": {
+                                  "$ref": "#/components/schemas/PluginSettingCondition"
                                 }
                               }
                             }
@@ -108,12 +130,16 @@
                           "settings_values": {
                             "type": "object",
                             "description": "Saved values of visible non-secret settings fields only",
-                            "additionalProperties": { "type": "string" }
+                            "additionalProperties": {
+                              "type": "string"
+                            }
                           },
                           "configured_fields": {
                             "type": "array",
                             "description": "IDs of saved secret or hidden fields; their values are never returned",
-                            "items": { "type": "string" }
+                            "items": {
+                              "type": "string"
+                            }
                           },
                           "auth_configured": {
                             "type": "boolean"
@@ -133,7 +159,7 @@
                               "array",
                               "null"
                             ],
-                            "description": "Active-at-enable literal prefixes for task and document resources; conflicts require owner confirmation.",
+                            "description": "Package-declared RE2 rules resolved with each source instance's HTTPS address at enable time; overlapping addresses require owner confirmation.",
                             "items": {
                               "$ref": "#/components/schemas/PluginResourceRule"
                             }
@@ -165,6 +191,17 @@
                             "items": {
                               "$ref": "#/components/schemas/PluginSourceCapability"
                             }
+                          },
+                          "configuration_steps": {
+                            "type": "array",
+                            "maxItems": 16,
+                            "items": {
+                              "$ref": "#/components/schemas/PluginConfigurationStep"
+                            }
+                          },
+                          "configuration_complete": {
+                            "type": "boolean",
+                            "description": "Source configuration wizard has been completed"
                           }
                         }
                       }
@@ -1360,13 +1397,6 @@
                   "label": {
                     "type": "string",
                     "maxLength": 255
-                  },
-                  "resource_rules": {
-                    "type": "array",
-                    "maxItems": 16,
-                    "items": {
-                      "$ref": "#/components/schemas/PluginResourceRule"
-                    }
                   }
                 }
               }
@@ -1417,6 +1447,331 @@
           }
         }
       }
+    },
+    "/api/v1/admin/plugins/{plugin}/configure:start": {
+      "post": {
+        "summary": "Pause a source and reopen its configuration wizard. Templates cannot be configured.",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Source configuration updated"
+          },
+          "409": {
+            "description": "Configuration is unavailable or resource rules conflict"
+          },
+          "422": {
+            "description": "Required settings or authentication are incomplete"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugins/{plugin}/configure:complete": {
+      "post": {
+        "summary": "Validate the selected settings and captured credentials, lock the source configuration and activate the source. This does not probe token-based upstream connectivity.",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Source configuration updated"
+          },
+          "409": {
+            "description": "Configuration is unavailable or resource rules conflict"
+          },
+          "422": {
+            "description": "Required settings or authentication are incomplete"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/context:get": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Read one private value for this plugin instance",
+        "operationId": "get_plugin_context",
+        "description": "Signed requests only. Context survives restarts and package updates, is isolated by plugin instance, and is removed when that instance is deleted. Maximum 128 keys and 64 KiB per JSON value.",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "found": {
+                      "type": "boolean"
+                    },
+                    "value": {}
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid key, value or storage limit reached"
+          }
+        },
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ]
+      }
+    },
+    "/api/v1/plugins/{plugin}/context:put": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Store one private value for this plugin instance",
+        "operationId": "put_plugin_context",
+        "description": "Signed requests only. Context survives restarts and package updates, is isolated by plugin instance, and is removed when that instance is deleted. Maximum 128 keys and 64 KiB per JSON value.",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+                    "maxLength": 64
+                  },
+                  "value": {}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "saved": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid key, value or storage limit reached"
+          }
+        },
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ]
+      }
+    },
+    "/api/v1/plugins/{plugin}/context:delete": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Delete one private value for this plugin instance",
+        "operationId": "delete_plugin_context",
+        "description": "Signed requests only. Context survives restarts and package updates, is isolated by plugin instance, and is removed when that instance is deleted. Maximum 128 keys and 64 KiB per JSON value.",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid key, value or storage limit reached"
+          }
+        },
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1434,7 +1789,6 @@
         "required": [
           "id",
           "label",
-          "start_url",
           "capture",
           "credential_field"
         ],
@@ -1447,13 +1801,20 @@
           },
           "start_url": {
             "type": "string",
-            "format": "uri"
+            "description": "Fixed HTTPS entry point, or resolved source URL for a browser_cookie flow."
+          },
+          "start_url_setting": {
+            "type": "string",
+            "description": "Non-secret source setting used as the HTTPS entry point for browser_cookie SSO."
+          },
+          "verify_path": {
+            "type": "string",
+            "description": "Relative REST endpoint under the source address used to verify a browser_cookie session."
           },
           "capture": {
             "type": "object",
             "required": [
-              "kind",
-              "origin"
+              "kind"
             ],
             "properties": {
               "kind": {
@@ -1461,13 +1822,13 @@
                 "enum": [
                   "local_storage_token",
                   "redirect_query",
-                  "response_location_query"
+                  "response_location_query",
+                  "browser_cookie"
                 ]
               },
               "origin": {
                 "type": "string",
-                "format": "uri",
-                "description": "Exact HTTPS origin from which credentials may be captured."
+                "description": "Exact HTTPS origin for a fixed flow; resolved from the source address for browser_cookie."
               },
               "storage_key": {
                 "type": "string"
@@ -1510,21 +1871,30 @@
           },
           "value_prefix": {
             "type": "string"
+          },
+          "when": {
+            "$ref": "#/components/schemas/PluginSettingCondition"
           }
         }
       },
       "PluginResourceRule": {
         "type": "object",
         "required": [
-          "prefix",
+          "url_setting",
+          "pattern",
           "type",
           "operations"
         ],
         "additionalProperties": false,
         "properties": {
-          "prefix": {
+          "url_setting": {
             "type": "string",
-            "description": "HTTPS URL or task/document identifier prefix."
+            "description": "Non-secret source setting holding the HTTPS base URL. Its escaped value is prepended to the pattern per source instance."
+          },
+          "pattern": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "RE2 expression for the resource URL path after the base URL; declared by the plugin package."
           },
           "type": {
             "enum": [
@@ -1654,6 +2024,28 @@
                 },
                 "hidden": {
                   "type": "boolean"
+                },
+                "options": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "value",
+                      "label"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "when": {
+                  "$ref": "#/components/schemas/PluginSettingCondition"
                 }
               }
             }
@@ -1673,6 +2065,55 @@
           "icon": {
             "type": "string",
             "description": "PNG member path within verified package; inherits package icon when omitted"
+          },
+          "configuration_steps": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/PluginConfigurationStep"
+            }
+          }
+        }
+      },
+      "PluginSettingCondition": {
+        "type": "object",
+        "required": [
+          "field",
+          "equals"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "equals": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginConfigurationStep": {
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auth_flow": {
+            "type": "string"
+          },
+          "when": {
+            "$ref": "#/components/schemas/PluginSettingCondition"
           }
         }
       }

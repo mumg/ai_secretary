@@ -1,5 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const { Services, plist, compareVersions, validateConnection } = require('../services.cjs');
 const connection = { apiPort: 18000, parserPort: 18080, databasePort: 15432, httpsPort: 18443, httpPort: 18081, publicHost: '' };
 
@@ -17,6 +21,10 @@ test('launchd runs independent jobs with private secret files, loopback ports an
     assert.match(plist(job), /&amp;/);
   }
   assert.equal(s.environment(connection).LOCAL_WEB_ONLY, 'true');
+  assert.equal(s.environment(connection).LISTEN_ADDR, '127.0.0.1:18000');
+  for (const name of ['api', 'worker']) {
+    assert.equal(s.definition(name, connection).EnvironmentVariables.LISTEN_ADDR, '127.0.0.1:18000');
+  }
   assert.equal(s.environment({ ...connection, publicHost: 'secretary.example.org' }).PUBLIC_URL, 'https://secretary.example.org');
   assert.ok(s.definition('database', connection).ProgramArguments.includes('127.0.0.1'));
 });
@@ -48,4 +56,41 @@ test('preconfiguration uses a stable policy path for API, worker and migration',
   for (const name of ['api', 'worker']) {
     assert.equal(s.definition(name, connection).EnvironmentVariables.APP_CONFIG_DEFAULT_FILE, configurationFile);
   }
+});
+
+test('bundled plugins install once and leave a newer installed package intact', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'secretary-plugins-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const s = new Services({ payload: path.join(directory, 'server'), data: directory });
+  s.runtime = directory;
+  const pluginDir = path.join(directory, 'plugins');
+  await fs.mkdir(pluginDir);
+  const packages = [];
+  for (const name of ['jira', 'confluence']) {
+    const file = `${name}.secretary-plugin`;
+    const data = Buffer.from(`fictional ${name} package`);
+    await fs.writeFile(path.join(pluginDir, file), data);
+    packages.push({ id: `${name}_resources`, version: '1.2.0', file,
+      sha256: crypto.createHash('sha256').update(data).digest('hex') });
+  }
+  await fs.writeFile(path.join(pluginDir, 'plugins.json'), JSON.stringify(packages));
+  const originalFetch = global.fetch;
+  t.after(() => { global.fetch = originalFetch; });
+  const uploads = [];
+  global.fetch = async (url, options) => {
+    if (url.endsWith('/admin/plugins')) return { ok: true, json: async () => ({ items: [
+      { id: 'confluence_resources', package_version: '1.3.0' }
+    ] }) };
+    uploads.push({ url, options });
+    return { status: 201 };
+  };
+  await s.installBundledPlugins('http://127.0.0.1:18000');
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].options.headers['X-Plugin-Filename'], 'jira.secretary-plugin');
+  global.fetch = async (url) => ({ ok: true, json: async () => ({ items: [
+    { id: 'jira_resources', package_sha256: packages[0].sha256 },
+    { id: 'confluence_resources', package_version: '1.3.0' }
+  ] }) });
+  await s.installBundledPlugins('http://127.0.0.1:18000');
+  assert.equal(uploads.length, 1);
 });

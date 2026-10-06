@@ -1,0 +1,194 @@
+let pluginSourceWizard = null;
+let pluginUpgradeWizardQueue = [];
+
+async function startPluginUpgradeWizards(ids) {
+  pluginUpgradeWizardQueue = [...ids];
+  await openNextPluginUpgradeWizard();
+}
+
+async function openNextPluginUpgradeWizard() {
+  const id = pluginUpgradeWizardQueue.shift();
+  if (id) await openPluginSourceWizard(id);
+}
+
+function pluginWizardApplies(item, values) {
+  return !item.when || values[item.when.field] === item.when.equals;
+}
+
+function pluginWizardSteps(plugin, values) {
+  const steps = plugin.configuration_steps?.length ? plugin.configuration_steps : [
+    { id: "settings", label: tr("Настройки"), fields: (plugin.settings_fields || []).filter(field => !field.hidden).map(field => field.id) },
+    ...(plugin.auth_flows || []).map(flow => ({ id: flow.id, label: flow.label, auth_flow: flow.id, when: flow.when })),
+  ];
+  return steps.filter(step => pluginWizardApplies(step, values));
+}
+
+function pluginWizardSsoAddressValid(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname.includes(".") &&
+      !url.username && !url.password && !url.search && !url.hash;
+  } catch { return false; }
+}
+
+async function openPluginSourceWizard(id) {
+  try {
+    await request(`/plugins/${encodeURIComponent(id)}/configure:start`, { method: "POST" });
+    await loadSources();
+    const plugin = pluginsState.find(item => item.id === id && !item.is_template);
+    if (!plugin) throw new Error(tr("Источник не найден"));
+    pluginSourceWizard = { id, index: 0, values: { ...plugin.settings_values }, busy: false };
+    renderPluginSourceWizard();
+    $("pluginSourceWizardDialog").showModal();
+  } catch (error) { toast(error.message, true); }
+}
+
+function capturePluginWizardFields() {
+  if (!pluginSourceWizard) return;
+  $("pluginSourceWizardFields").querySelectorAll("[name]").forEach(input => {
+    pluginSourceWizard.values[input.name] = input.value;
+  });
+  $("pluginSourceWizardFields").querySelectorAll("[data-plugin-status-table]").forEach(table => {
+    pluginSourceWizard.values[table.dataset.pluginStatusTable] = JSON.stringify(
+      [...table.querySelectorAll("[data-plugin-status-row]")].map(input => input.value));
+  });
+}
+
+function pluginWizardStatusRows(value) {
+  try {
+    const rows = JSON.parse(value || "[]");
+    return Array.isArray(rows) ? rows.filter(row => typeof row === "string") : [];
+  } catch { return []; }
+}
+
+function renderPluginSourceWizard() {
+  const state = pluginSourceWizard;
+  if (!state) return;
+  const plugin = pluginsState.find(item => item.id === state.id);
+  if (!plugin) { $("pluginSourceWizardDialog").close(); return; }
+  const steps = pluginWizardSteps(plugin, state.values);
+  state.index = Math.min(state.index, Math.max(0, steps.length - 1));
+  const step = steps[state.index];
+  $("pluginSourceWizardTitle").textContent = `${tr("Настройка источника")} · ${plugin.label}`;
+  $("pluginSourceWizardProgress").textContent = `${state.index + 1} / ${steps.length} · ${tr(step.label)}`;
+  const fields = (plugin.settings_fields || []).filter(field => step.fields?.includes(field.id) && !field.hidden && pluginWizardApplies(field, state.values));
+  const flow = plugin.auth_flows?.find(item => item.id === step.auth_flow);
+  $("pluginSourceWizardFields").innerHTML = fields.map(field => {
+    const value = state.values[field.id] || "";
+    const saved = plugin.configured_fields?.includes(field.id);
+    const required = field.required && !(field.secret && saved) ? "required" : "";
+    let input;
+    if (field.table) {
+      const rows = pluginWizardStatusRows(value);
+      input = `<div class="plugin-status-table" data-plugin-status-table="${escapeAttr(field.id)}"><table><thead><tr><th>${tr("Статус Jira")}</th><th></th></tr></thead><tbody>${rows.map(row => `<tr><td><input data-plugin-status-row type="text" maxlength="100" value="${escapeAttr(row)}" aria-label="${tr("Статус Jira")}"></td><td><button type="button" data-plugin-status-remove>${tr("Удалить")}</button></td></tr>`).join("")}</tbody></table><button type="button" data-plugin-status-add>${tr("Добавить статус")}</button><p class="hint">${tr("Пустой список не импортирует задачи из Jira.")}</p></div>`;
+    } else if (field.options?.length) {
+      input = `<select name="${escapeAttr(field.id)}" ${required}><option value="">${tr("Выберите вариант")}</option>${field.options.map(option => `<option value="${escapeAttr(option.value)}" ${value === option.value ? "selected" : ""}>${escapeText(tr(option.label))}</option>`).join("")}</select>`;
+    } else if (field.multiline) {
+      input = `<textarea name="${escapeAttr(field.id)}" rows="4" ${required}>${escapeText(value)}</textarea>`;
+    } else {
+      input = `<input name="${escapeAttr(field.id)}" type="${field.secret ? "password" : "text"}" value="${escapeAttr(value)}" ${required} autocomplete="off" ${field.secret && saved ? `placeholder="${escapeAttr(tr("Ключ сохранён · введите новый для замены"))}"` : ""}>`;
+    }
+    return field.table ? `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>` : `<label>${escapeText(tr(field.label))}${input}</label>`;
+  }).join("") + (step.auth_flow ? (pluginAuthAvailable && flow
+    ? `<p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p><button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(state.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`
+    : `<p>${tr(flow ? "Для SSO откройте настройки в настольном приложении macOS или Windows." :
+      "Сценарий SSO недоступен. Проверьте HTTPS-адрес источника на первом шаге.")}</p>`) : "");
+  $("pluginSourceWizardBack").hidden = state.index === 0;
+  $("pluginSourceWizardNext").textContent = state.index === steps.length - 1 ? tr("Сохранить настройки") : tr("Далее");
+  $("pluginSourceWizardNext").disabled = Boolean(step.auth_flow && (!pluginAuthAvailable || !flow || !plugin.auth_configured));
+  $("pluginSourceWizardError").hidden = true;
+}
+
+$("pluginSourceWizardFields").addEventListener("click", event => {
+  const table = event.target.closest("[data-plugin-status-table]");
+  if (table && (event.target.closest("[data-plugin-status-add]") || event.target.closest("[data-plugin-status-remove]"))) {
+    capturePluginWizardFields();
+    const name = table.dataset.pluginStatusTable;
+    const rows = pluginWizardStatusRows(pluginSourceWizard.values[name]);
+    if (event.target.closest("[data-plugin-status-add]") && rows.length < 50) rows.push("");
+    else if (event.target.closest("[data-plugin-status-remove]")) {
+      const index = [...table.querySelectorAll("[data-plugin-status-remove]")].indexOf(event.target.closest("[data-plugin-status-remove]"));
+      rows.splice(index, 1);
+    }
+    pluginSourceWizard.values[name] = JSON.stringify(rows);
+    renderPluginSourceWizard();
+    return;
+  }
+  pluginAction(event);
+});
+$("pluginSourceWizardFields").addEventListener("change", event => {
+  if (event.target.tagName !== "SELECT" || !pluginSourceWizard) return;
+  capturePluginWizardFields();
+  const plugin = pluginsState.find(item => item.id === pluginSourceWizard.id);
+  // A change of authentication must not carry a previously typed secret forward.
+  for (const field of plugin.settings_fields || []) if (field.secret) delete pluginSourceWizard.values[field.id];
+  renderPluginSourceWizard();
+});
+$("pluginSourceWizardBack").addEventListener("click", () => {
+  if (!pluginSourceWizard || pluginSourceWizard.busy) return;
+  capturePluginWizardFields();
+  pluginSourceWizard.index = Math.max(0, pluginSourceWizard.index - 1);
+  renderPluginSourceWizard();
+});
+$("pluginSourceWizardClose").addEventListener("click", () => {
+  if (!pluginSourceWizard?.busy && !pluginAuthRequestId) $("pluginSourceWizardDialog").close();
+});
+$("pluginSourceWizardDialog").addEventListener("cancel", event => {
+  if (pluginSourceWizard?.busy || pluginAuthRequestId) event.preventDefault();
+});
+$("pluginSourceWizardDialog").addEventListener("close", () => {
+  pluginSourceWizard = null;
+  $("pluginSourceWizardFields").replaceChildren();
+  if (pluginUpgradeWizardQueue.length) queueMicrotask(openNextPluginUpgradeWizard);
+});
+$("pluginSourceWizardForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const state = pluginSourceWizard;
+  if (!state || state.busy || !event.currentTarget.reportValidity()) return;
+  capturePluginWizardFields();
+  const plugin = pluginsState.find(item => item.id === state.id);
+  const step = pluginWizardSteps(plugin, state.values)[state.index];
+  for (const field of plugin.settings_fields || []) {
+    if (!field.table || !step.fields?.includes(field.id)) continue;
+    const rows = pluginWizardStatusRows(state.values[field.id]).map(row => row.trim()).filter(Boolean);
+    if (rows.length > 50 || new Set(rows.map(row => row.toLocaleLowerCase())).size !== rows.length) {
+      $("pluginSourceWizardError").textContent = tr("Статусы должны быть уникальными; максимум 50 строк.");
+      $("pluginSourceWizardError").hidden = false;
+      return;
+    }
+    state.values[field.id] = JSON.stringify(rows);
+  }
+  if (step.fields?.includes("base_url") && state.values.auth_type === "sso" &&
+      !pluginWizardSsoAddressValid(state.values.base_url)) {
+    $("pluginSourceWizardError").textContent = tr("Укажите полный HTTPS-адрес источника, например https://wiki.example.test.");
+    $("pluginSourceWizardError").hidden = false;
+    return;
+  }
+  state.busy = true;
+  $("pluginSourceWizardNext").disabled = true;
+  try {
+    if (step.auth_flow && !plugin.auth_configured) throw new Error(tr("Для работы плагина выполните вход"));
+    const values = Object.fromEntries((step.fields || []).filter(id => state.values[id]?.trim()).map(id => [id, state.values[id]]));
+    if (Object.keys(values).length) {
+      await request(`/plugins/${encodeURIComponent(state.id)}/settings`, { method: "PUT", body: JSON.stringify({ values }) });
+    }
+    // Do not keep submitted secrets in the DOM or in wizard state.
+    for (const field of plugin.settings_fields || []) if (field.secret) delete state.values[field.id];
+    await loadSources();
+    const updated = pluginsState.find(item => item.id === state.id);
+    state.values = { ...updated.settings_values, ...state.values };
+    if (state.index === pluginWizardSteps(updated, state.values).length - 1) {
+      await request(`/plugins/${encodeURIComponent(state.id)}/configure:complete`, { method: "POST" });
+      $("pluginSourceWizardDialog").close();
+      await loadSources();
+      toast(tr("Настройки сохранены"));
+    } else {
+      state.index++;
+      renderPluginSourceWizard();
+    }
+  } catch (error) {
+    $("pluginSourceWizardError").textContent = error.message;
+    $("pluginSourceWizardError").hidden = false;
+    $("pluginSourceWizardNext").disabled = false;
+  } finally { state.busy = false; }
+});

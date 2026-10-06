@@ -10,6 +10,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+VERSION = "1.5.1"
 FILES = ("plugin.mjs", "sdk/index.mjs", "sdk/LICENSE", "assets/tabs-icon.png")
 
 
@@ -18,7 +19,7 @@ def build(output: Path) -> None:
     manifest = {
         "id": "tabs_new_services",
         "label": "Tabs: новые сервисы",
-        "version": "1.4.1",
+        "version": VERSION,
         "api_version": "0.1.0",
         "permissions": ["tasks.write"],
         "runtime": "nodejs",
@@ -26,6 +27,10 @@ def build(output: Path) -> None:
         "icon": "assets/tabs-icon.png",
         "source_capabilities": [
             {"id": "approvals", "label": "Заявки Tabs", "permissions": ["tasks.write"],
+             "configuration_steps": [
+                 {"id": "cluster", "label": "Кластер продукта", "fields": ["cluster"]},
+                 {"id": "authorization", "label": "Авторизация", "fields": ["api_key"]},
+             ],
              "settings_fields": [
                  {"id": "cluster", "label": "Кластер продукта", "secret": False, "required": True},
                  {"id": "api_key", "label": "API_KEY Tabs", "secret": True, "required": True},
@@ -44,7 +49,7 @@ def build(output: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "dist/tabs-new-services.secretary-plugin")
+    parser.add_argument("--output", type=Path, default=ROOT / f"dist/tabs-new-services-{VERSION}.secretary-plugin")
     args = parser.parse_args()
     build(args.output)
     print(args.output)

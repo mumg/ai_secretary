@@ -125,6 +125,7 @@ class Services {
       CLIENT_ISSUER_CERT_FILE: path.join(this.data, 'certificates/client-ca.pem'),
       CLIENT_ISSUER_KEY_FILE: path.join(this.data, 'certificates/client-ca.key'),
       DATA_DIR: path.join(this.data, 'data'),
+      LISTEN_ADDR: `127.0.0.1:${c.apiPort}`,
       DOCUMENT_PARSER_URL: `http://127.0.0.1:${c.parserPort}`,
       OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
       LOCAL_WEB_ONLY: String(!c.publicHost),
@@ -233,6 +234,33 @@ class Services {
     }
     throw Error(tr("Сервер не запустился. Откройте журнал через меню приложения"));
   }
+  async installBundledPlugins(origin) {
+    const directory = path.join(path.dirname(this.payload), 'plugins');
+    const packages = await readJSON(path.join(directory, 'plugins.json'));
+    const response = await fetch(`${origin}/api/v1/admin/plugins`, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw Error(tr("Не удалось получить список установленных плагинов: HTTP {0}", response.status));
+    const installed = (await response.json()).items;
+    if (!Array.isArray(installed)) throw Error(tr("Некорректный список установленных плагинов"));
+    for (const item of packages) {
+      if (!['jira_resources', 'confluence_resources'].includes(item.id) ||
+          !/^(jira|confluence)\.secretary-plugin$/.test(item.file) ||
+          !/^\d+\.\d+\.\d+$/.test(item.version) || !/^[a-f0-9]{64}$/.test(item.sha256))
+        throw Error(tr("Повреждён список встроенных плагинов"));
+      const current = installed.find(plugin => plugin.id === item.id);
+      if (current?.package_sha256 === item.sha256 ||
+          (current?.package_version && compareVersions(current.package_version, item.version) > 0)) continue;
+      const data = await fs.readFile(path.join(directory, item.file));
+      if (!data.length || data.length > 32 * 1024 * 1024 ||
+          crypto.createHash('sha256').update(data).digest('hex') !== item.sha256)
+        throw Error(tr("Повреждён пакет плагина: {0}", item.file));
+      const uploaded = await fetch(`${origin}/api/v1/admin/plugins/packages`, {
+        method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Plugin-Filename': item.file },
+        body: data, signal: AbortSignal.timeout(60000)
+      });
+      if (uploaded.status !== 200 && uploaded.status !== 201)
+        throw Error(tr("Не удалось установить плагин {0}: HTTP {1}", item.id, uploaded.status));
+    }
+  }
   async backup() {
     // Called with ALL services stopped: PostgreSQL and attachments form one snapshot.
     const backup = path.join(this.data, 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
@@ -329,6 +357,8 @@ class Services {
     const origin = `http://127.0.0.1:${c.apiPort}`;
     await this.waitURL(`${origin}/health/live`, manifest.version);
     await this.waitURL(`${origin}/health/ready`);
+    this.progress(tr("Установка встроенных плагинов…"));
+    await this.installBundledPlugins(origin);
     if (c.publicHost) {
       const ca = JSON.stringify(path.join(this.data, 'certificates/client-ca.pem'));
       await atomic(path.join(this.data, 'Caddyfile'), `{

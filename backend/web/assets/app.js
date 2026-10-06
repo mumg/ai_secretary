@@ -599,8 +599,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function sourceHTML(s) {
     if (!s)
       return `<p class="muted">${tr("Создана вручную. Исходное сообщение отсутствует.")}</p>`;
-    const resources = (s.external_context || []).map(item => `<li><strong>${e(item.title || item.reference)}</strong> · ${e(item.relation || "")}${item.state === "READY" ? ` · ${tr("Получено")}${item.version ? ` · ${e(item.version)}` : ""}${item.content ? `<p class="text-body">${e(item.content)}</p>` : ""}${link(item.url, tr("Открыть источник ↗"))}` : ` · ${e(({WAITING: tr("Ожидание доступа"), CHECK_PENDING: tr("Проверка доступа"), CHECKING: tr("Проверка доступа"), GET_PENDING: tr("Загрузка"), GETTING: tr("Загрузка"), MISSING: tr("Источник не подключён"), DENIED: tr("Нет прав"), NOT_FOUND: tr("Ресурс не найден")})[item.state] || item.state)}${item.detail ? `: ${e(item.detail)}` : ""}`}</li>`).join("");
-    return `<article class="source"><div class="eyebrow">${e(s.source_label || s.source_id || tr("Первоисточник"))}</div><h3>${e(s.subject || tr("Без темы"))}</h3><p class="muted">${e(s.author || tr("Автор не указан"))} · ${e(date(s.occurred_at))} · ${e({ INCOMING: tr("Входящее"), OUTGOING: tr("Исходящее"), INTERNAL: tr("Внутреннее") }[s.direction] || s.direction || "")}</p>${s.analysis_error ? `<p class="${s.analysis_state === "WAITING_RESOURCE" ? "muted" : "inline-error"}">${e(s.analysis_error)}</p>` : ""}${people(s.participants)}<div class="text-body">${e(s.body || tr("Текст отсутствует"))}</div>${resources && s.context_summary ? `<h4>${tr("Вывод по связанным материалам")}</h4><div class="text-body">${e(s.context_summary)}</div>` : ""}${resources ? `<h4>${tr("Связанные материалы")}</h4><ul>${resources}</ul>` : ""}${link(s.source_url, tr("Открыть в источнике ↗"))}</article>`;
+    const resources = (s.external_context || []).map(item => `<li><strong>${e(item.title || item.reference)}</strong> · ${e(item.relation || "")}${item.state === "READY" ? ` · ${tr("Получено")}${item.version ? ` · ${e(item.version)}` : ""}${item.content ? `<p class="text-body">${e(item.content)}</p>` : ""}${item.analysis ? `<h5>${tr("Вывод по связанным материалам")}</h5>${markdown(item.analysis)}` : ""}${link(item.url, tr("Открыть источник ↗"))}` : ` · ${e(({WAITING: tr("Ожидание доступа"), CHECK_PENDING: tr("Проверка доступа"), CHECKING: tr("Проверка доступа"), GET_PENDING: tr("Загрузка"), GETTING: tr("Загрузка"), MISSING: tr("Источник не подключён"), DENIED: tr("Нет прав"), NOT_FOUND: tr("Ресурс не найден")})[item.state] || item.state)}${item.detail ? `: ${e(item.detail)}` : ""}`}</li>`).join("");
+    return `<article class="source"><div class="eyebrow">${e(s.source_label || s.source_id || tr("Первоисточник"))}</div><h3>${e(s.subject || tr("Без темы"))}</h3><p class="muted">${e(s.author || tr("Автор не указан"))} · ${e(date(s.occurred_at))} · ${e({ INCOMING: tr("Входящее"), OUTGOING: tr("Исходящее"), INTERNAL: tr("Внутреннее") }[s.direction] || s.direction || "")}</p>${s.analysis_error ? `<p class="${s.analysis_state === "WAITING_RESOURCE" ? "muted" : "inline-error"}">${e(s.analysis_error)}</p>` : ""}${people(s.participants)}<div class="text-body">${e(s.body || tr("Текст отсутствует"))}</div>${resources && s.context_summary ? `<h4>${tr("Вывод по связанным материалам")}</h4>${markdown(s.context_summary)}` : ""}${resources ? `<h4>${tr("Связанные материалы")}</h4><ul>${resources}</ul>` : ""}${link(s.source_url, tr("Открыть в источнике ↗"))}</article>`;
   }
   function taskHTML(data) {
     const t = data.task;
@@ -731,12 +731,67 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       <div class="queue-heading"><h3>${tr("Очередь обработки")}</h3><span class="tag ${state.statusLive ? "green" : "error"}" role="status">${state.statusLive ? tr("В реальном времени") : tr("Нет связи · данные устарели")}</span></div>
       <p class="muted">${tr("Письма и события встреч · всего")} ${fmt(total)}</p>
       <div class="queue-cards">${cards.map(([title, value, cls]) => `<div class="queue-card ${cls}"><span>${title}</span><strong class="numbers">${value}</strong></div>`).join("")}</div>
-      <div class="queue-progress-label"><span>${total ? tr("Разобрано {0} из {1}", fmt(done), fmt(total)) : tr("Очередь пуста")}</span><strong>${fmt(percent, 1)}%</strong></div>
+      <h4>${tr("Фоновая обработка")}</h4>
+      <div class="queue-cards">${[
+        [tr("Темы переписок · ожидают"), n("topics_pending")],
+        [tr("Темы переписок · обрабатываются"), n("topics_processing")],
+        [tr("Ожидают слота LLM"), n("llm_waiting")],
+        [tr("Выполняются в LLM"), n("llm_running")],
+      ].map(([title, value]) => `<div class="queue-card"><span>${title}</span><strong class="numbers">${fmt(value)}</strong></div>`).join("")}</div>
+      <div class="queue-progress-label"><span>${total ? tr("Разобрано {0} из {1}", fmt(done), fmt(total)) : tr("Очередь писем пуста")}</span><strong>${fmt(percent, 1)}%</strong></div>
       <progress class="queue-progress" max="${total || 1}" value="${Math.min(done, total)}" aria-label="${tr("Доля разобранных событий")}"></progress>
-      <div class="queue-legend"><span>${tr("Исключено фильтрами:")} ${fmt(excluded)}</span><span>${tr("Ожидают повтора:")} ${fmt(n("events_retry_waiting"))}</span><span>${tr("Дополнительная проверка задач:")} ${fmt(n("task_checks_pending"))}</span></div>
+      <div class="queue-legend"><span>${tr("Исключено фильтрами:")} ${fmt(excluded)}</span><span>${tr("Ожидают повтора:")} ${fmt(n("events_retry_waiting"))}</span><span>${tr("Дополнительная проверка задач:")} ${fmt(n("task_checks_pending"))}</span><span>${tr("Повтор тем переписок:")} ${fmt(n("topics_retry_waiting"))}</span></div>
       <p class="queue-note muted">${tr("Скорость за последние 15 минут: завершено")} ${fmt(n("events_completed_last_15m"))} ${tr("событий.")} ${n("events_rate_per_minute") ? tr("Неудачные попытки и исключённые события в скорость не входят.") : tr("За это время завершений не было; текущий анализ ещё может выполняться.")}</p>
     </section>`;
   }
+  function llmMetricsHTML(metrics) {
+    const title = tr("Эффективность LLM");
+    const rows = metrics?.rows || [];
+    if (!rows.length) return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Метрики появятся после первого запроса к LLM.")}</p></section>`;
+    const empty = () => ({count: 0, success: 0, duration: 0, wait: 0, input: 0, output: 0, http: 0});
+    const total = empty(), groups = new Map(), outcomes = new Map();
+    const hours = Array.from({length: 24}, (_, i) => ({...empty(), time: new Date(new Date(metrics.since).getTime() + i * 3600000)}));
+    const add = (v, r) => {
+      v.count += Number(r.attempts) || 0;
+      if (r.outcome === "success") v.success += Number(r.attempts) || 0;
+      for (const [key, field] of [["duration", "duration_ms"], ["wait", "wait_ms"], ["input", "input_bytes"], ["output", "output_bytes"], ["http", "http_requests"]]) v[key] += Number(r[field]) || 0;
+    };
+    for (const r of rows) {
+      add(total, r);
+      const index = Math.floor((new Date(r.hour) - new Date(metrics.since)) / 3600000);
+      if (hours[index]) add(hours[index], r);
+      const key = JSON.stringify([r.provider, r.model, r.request_type]);
+      if (!groups.has(key)) groups.set(key, {...empty(), label: `${r.provider} · ${r.model} · ${r.request_type || tr("Свободный ответ")}`});
+      add(groups.get(key), r);
+      outcomes.set(r.outcome, (outcomes.get(r.outcome) || 0) + Number(r.attempts));
+    }
+    const avg = v => v.count ? Math.max(0, v.duration - v.wait) / v.count / 1000 : 0;
+    const percent = v => v.count ? `${(100 * v.success / v.count).toFixed(1)}%` : "—";
+    const max = Math.max(1, ...hours.map(v => v.count));
+    const bars = hours.map((v, i) => {
+      const x = 32 + i * 25, good = 130 * v.success / max, bad = 130 * (v.count - v.success) / max;
+      return `<g><title>${e(date(v.time))}: ${v.success}/${v.count} · ${avg(v).toFixed(1)} ${tr("с")}</title><rect x="${x}" y="${150-good}" width="18" height="${good}" class="llm-success"/><rect x="${x}" y="${150-good-bad}" width="18" height="${bad}" class="llm-error"/>${i % 4 === 0 ? `<text x="${x}" y="170">${e(v.time.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}))}</text>` : ""}</g>`;
+    }).join("");
+    const maxTime = Math.max(1, ...hours.map(avg));
+    const points = hours.map((v,i) => v.count ? `<circle cx="${41+i*25}" cy="${150-130*avg(v)/maxTime}" r="4"><title>${e(date(v.time))}: ${avg(v).toFixed(1)} ${tr("с")}</title></circle>` : "").join("");
+    const labels = {timeout: tr("Таймауты"), token_limit: tr("Лимит ответа"), invalid_response: tr("Ошибки формата"), http_error: tr("Ошибки HTTP"), connection_error: tr("Ошибки соединения"), cancelled: tr("Отменено")};
+    return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Текущий час и предыдущие 23 часа. Повтор LLM считается отдельной попыткой; время ответа включает сетевые повторы, но не ожидание свободного слота. Успех означает получение ответа нужного формата, а не оценку правильности решения.")}</p>
+      <div class="facts">${fact(tr("Успешных ответов"), percent(total))}${fact(tr("Попыток"), total.count)}${fact(tr("Среднее время ответа"), `${avg(total).toFixed(1)} ${tr("с")}`)}${fact(tr("Ожидание слота"), `${(total.wait / total.count / 1000).toFixed(1)} ${tr("с")}`)}${fact(tr("HTTP-запросов"), total.http)}${fact(tr("Вход / выход, КиБ"), `${(total.input/1024).toFixed(1)} / ${(total.output/1024).toFixed(1)}`)}</div>
+      <h4>${tr("Ответы по часам")}</h4><p class="llm-legend"><span class="llm-good">${tr("Успешно")}: ${total.success}</span> · <span class="llm-bad">${tr("Ошибки и отмены")}: ${total.count-total.success}</span></p>
+      <svg class="llm-chart" viewBox="0 0 650 185" role="img" aria-label="${title}"><text x="0" y="20">${max}</text><text x="0" y="150">0</text>${bars}</svg>
+      <h4>${tr("Среднее время ответа по часам, с")}</h4><svg class="llm-chart llm-time" viewBox="0 0 650 175" role="img" aria-label="${tr("Среднее время ответа")}"><text x="0" y="20">${maxTime.toFixed(1)}</text><text x="0" y="150">0</text>${points}${hours.filter((_,i)=>i%4===0).map((v,i)=>`<text x="${32+i*100}" y="170">${e(v.time.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}))}</text>`).join("")}</svg>
+      <p>${Object.entries(labels).map(([key,label]) => `${label}: ${outcomes.get(key) || 0}`).join(" · ")}</p>
+      <div class="table-wrap"><table><thead><tr><th>${tr("Модель / тип запроса")}</th><th>${tr("Попыток")}</th><th>${tr("Успешных ответов")}</th><th>${tr("Среднее время ответа")}</th></tr></thead><tbody>${Array.from(groups.values()).map(v=>`<tr><td>${e(v.label)}</td><td>${v.count}</td><td>${percent(v)}</td><td>${avg(v).toFixed(1)} ${tr("с")}</td></tr>`).join("")}</tbody></table></div></section>`;
+  }
+
+  function llmRecentHTML(rows) {
+    const title = tr("Последние обращения к LLM");
+    if (!rows?.length) return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Обращений к LLM пока нет.")}</p></section>`;
+    const outcomes = {pending: tr("Выполняется"), success: tr("Успешно"), cancelled: tr("Отменено"), timeout: tr("Таймаут"), token_limit: tr("Лимит ответа"), http_error: tr("Ошибка HTTP"), connection_error: tr("Ошибка соединения"), invalid_response: tr("Ошибка формата"), interrupted: tr("Прервано")};
+    const bytes = value => `${new Intl.NumberFormat().format(Number(value) || 0)} ${tr("Б")}`;
+    return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Вход")}</th><th>${tr("Выход")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.request_type)}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${bytes(row.input_bytes)}</td><td>${bytes(row.output_bytes)}</td><td>${e(row.subject || "—")}</td><td><span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span></td></tr>`).join("")}</tbody></table></div></section>`;
+  }
+
   function systemHTML(selected) {
     const system = state.system;
     if (!system) return `<p class="empty">${tr("Состояние загружается…")}</p>`;
@@ -754,7 +809,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       );
     return (
       head(tr("Мониторинг")) +
-      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
+      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
         .map(
           (c) =>
             `<tr><td>${openButton("component", c.id, componentName(c))}</td><td class="${componentHealthClass(c)}"><span class="dot"></span>${e(label(c.status))}<p class="muted">${e(tr(c.message || ""))}</p></td><td>${e(date(c.observed_at))}</td><td class="numbers">${statusMetrics(

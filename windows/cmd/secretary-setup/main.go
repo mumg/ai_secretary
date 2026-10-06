@@ -42,6 +42,7 @@ func run(args []string) error {
 	data := f.String("data", "", "persistent data directory")
 	target := f.String("target-version", version, "target release")
 	output := f.String("output", "", "client certificate export directory")
+	pluginList := f.String("plugin-list", "", "newline-delimited staged plugin packages")
 	o := setup.DefaultOptions()
 	f.IntVar(&o.APIPort, "api-port", o.APIPort, "API port")
 	f.IntVar(&o.ParserPort, "parser-port", o.ParserPort, "parser port")
@@ -56,6 +57,16 @@ func run(args []string) error {
 	}
 	if f.NArg() != 0 || *root == "" {
 		return errors.New(i18n.Tr("нужен --root и корректные параметры"))
+	}
+	if *pluginList != "" {
+		if command != "configure" {
+			return errors.New("--plugin-list is only valid for configure")
+		}
+		files, err := setup.LoadPluginList(*pluginList)
+		if err != nil {
+			return err
+		}
+		o.PluginFiles = files
 	}
 	if runtime.GOOS != "windows" {
 		return errors.New(i18n.Tr("установочный помощник запускается только на Windows"))

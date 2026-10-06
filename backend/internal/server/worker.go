@@ -454,6 +454,7 @@ func (q *request) analyzeEvent(event M) {
 	settings := q.settings()
 	readyResources, resourceGaps := externalContextPayload(externalRows, 8000)
 	llm := obj(settings, "llm")
+	q.analyzeLongExternalResources(externalRows, readyResources, int(num(llm, "context_length")))
 	budget := max(8000, int(num(llm, "context_length"))*3)
 	payload := M{"current_datetime": now, "timezone": obj(settings, "server")["timezone"], "user_identity": M{"names": names, "addresses": addresses}, "assignment_signals": assignment, "workday": obj(settings, "calendar"), "source_type": event["source_type"], "event_type": event["event_type"], "direction": event["direction"], "subject": event["subject"], "author": event["author"], "participants": event["participants"], "body": bounded(str(event, "body"), budget/2), "attachments_text": attachments, "previous_thread_summary": bounded(previousThreadSummary, 4000), "previous_events_in_thread": modelContext, "active_tasks_in_thread": tasks}
 	payload["work_role"] = settings["work_role"]

@@ -86,6 +86,8 @@ def extract(archive: Path, destination: Path, prefix: str = "", allowed: tuple[s
 
 def source_copy(destination):
     shutil.copytree(ROOT / "backend/web", destination / "backend/web", ignore=shutil.ignore_patterns("downloads"))
+    subprocess.run([sys.executable, str(ROOT / "scripts/build_builtin_plugins.py"),
+                    str(destination / "plugins")], check=True)
     version = (ROOT / "version").read_text(encoding="utf-8").strip()
     env = {**os.environ, "CGO_ENABLED": "0", "GOOS": "windows", "GOARCH": "amd64"}
     (destination / "setup").mkdir()

@@ -99,6 +99,79 @@ func rewritePluginManifest(t *testing.T, raw []byte, edit func(M)) []byte {
 	return output.Bytes()
 }
 
+func testSourcePluginPackage(t *testing.T, version string, edit func(M)) []byte {
+	t.Helper()
+	module := []byte("export default async function run() {}\n")
+	digest := sha256.Sum256(module)
+	manifest := M{"id": "sample_wiki", "label": "Sample wiki", "version": version,
+		"api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "plugin.mjs",
+		"permissions": []string{pluginResourceRead}, "sha256": M{"plugin.mjs": hex.EncodeToString(digest[:])},
+		"source_capabilities": []M{{"id": "pages", "label": "Pages",
+			"permissions":         []string{pluginResourceRead},
+			"settings_fields":     []M{{"id": "url", "label": "URL", "required": true}},
+			"configuration_steps": []M{{"id": "connection", "label": "Connection", "fields": []string{"url"}}},
+			"resource_rules": []M{{"url_setting": "url", "pattern": `pages/[0-9]+`, "type": "document",
+				"operations": []string{"availability", "get"}}}}},
+	}
+	if edit != nil {
+		edit(manifest)
+	}
+	var body bytes.Buffer
+	archive := zip.NewWriter(&body)
+	for name, content := range map[string][]byte{"manifest.json": must(json.Marshal(manifest)), "plugin.mjs": module} {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		header.SetMode(0600)
+		if _, err := must(archive.CreateHeader(header)).Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return body.Bytes()
+}
+
+func TestPluginConfigurationUnchanged(t *testing.T) {
+	base := M{"settings_fields": []M{{"id": "url", "label": "URL"}},
+		"configuration_steps": []M{{"id": "connection", "fields": []string{"url"}}},
+		"resource_rules":      []M{{"url_setting": "url", "pattern": "pages/[0-9]+"}}}
+	copyManifest := func() M {
+		var result M
+		check(json.Unmarshal(must(json.Marshal(base)), &result))
+		return result
+	}
+	if !pluginConfigurationUnchanged(base, copyManifest(), []string{pluginResourceRead}, []string{pluginResourceRead}) {
+		t.Fatal("identical configuration was treated as changed")
+	}
+	for _, key := range []string{"settings_fields", "configuration_steps", "resource_rules"} {
+		changed := copyManifest()
+		changed[key] = []any{}
+		if pluginConfigurationUnchanged(base, changed, []string{pluginResourceRead}, []string{pluginResourceRead}) {
+			t.Fatalf("removed %s did not require reconfiguration", key)
+		}
+	}
+	if pluginConfigurationUnchanged(base, copyManifest(), []string{pluginResourceRead}, []string{pluginResourceRead, pluginTaskWrite}) {
+		t.Fatal("permission change did not require reconfiguration")
+	}
+}
+
+func uploadSourcePluginPackage(t *testing.T, s *Server, raw []byte, want int) M {
+	t.Helper()
+	r := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(raw))
+	r.Header.Set("Content-Type", "application/octet-stream")
+	r.Header.Set("X-Plugin-Filename", "sample.secretary-plugin")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != want {
+		t.Fatalf("package upload: %d %s", w.Code, w.Body.String())
+	}
+	var result M
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
 func signedPluginCall(t *testing.T, s *Server, id, secret, nonce string, body any, want int) map[string]any {
 	return signedPluginPathCall(t, s, id, secret, nonce, "conversations:batch", body, want)
 }
@@ -397,6 +470,12 @@ func TestTabsLegacyPackageMigratesToIndependentSource(t *testing.T) {
 	call(t, s, "PUT", "/api/v1/admin/plugins/tabs_new_services/settings", M{
 		"values": M{"cluster": "Legacy cluster", "api_key": "fictional-legacy-key"},
 	}, 200)
+	cipher := must(s.Config.Encrypt(`"2026-10-05T09:00:00Z"`))
+	if _, err := s.Pool.Exec(context.Background(),
+		"INSERT INTO plugin_context_entries(plugin_id,key,value_cipher) VALUES($1,$2,$3)",
+		"tabs_new_services", "last_sync_at", cipher); err != nil {
+		t.Fatal(err)
+	}
 	updated := upload(modern, 200)
 	instanceID := str(updated, "instance_id")
 	if instanceID == "" || updated["source_id"] != "legacy_tabs_source" {
@@ -405,6 +484,12 @@ func TestTabsLegacyPackageMigratesToIndependentSource(t *testing.T) {
 	saved, err := os.ReadFile(s.pluginSettingsPath(instanceID))
 	if err != nil || !bytes.Contains(saved, []byte("fictional-legacy-key")) {
 		t.Fatal("legacy source settings were lost", err)
+	}
+	var moved string
+	if err := s.Pool.QueryRow(context.Background(),
+		"SELECT value_cipher FROM plugin_context_entries WHERE plugin_id=$1 AND key=$2",
+		instanceID, "last_sync_at").Scan(&moved); err != nil || moved != cipher {
+		t.Fatal("legacy plugin context was lost", err)
 	}
 	items := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
 	if len(items) != 2 || items[0].(map[string]any)["id"] == items[1].(map[string]any)["id"] {
@@ -437,6 +522,136 @@ func TestPluginAuthFlowValidationAllowsDeclaredInterceptsOnly(t *testing.T) {
 	if validPluginAuthFlow(flow, fields) {
 		t.Fatal("visible credential field was accepted")
 	}
+}
+
+func TestPluginBrowserCookieFlowUsesOnlyDeclaredSourceFields(t *testing.T) {
+	fields := map[string]pluginSettingsField{
+		"base_url": {ID: "base_url", Label: "Address", Required: true},
+		"session":  {ID: "session", Label: "Session", Secret: true, Hidden: true},
+	}
+	flow := pluginAuthFlow{ID: "corporate_sso", Label: "Sign in", StartURLSetting: "base_url",
+		VerifyPath: "/rest/api/user/current", CredentialField: "session",
+		Capture: pluginAuthCapture{Kind: "browser_cookie"}}
+	if !validPluginAuthFlow(flow, fields) {
+		t.Fatal("declared cookie flow was rejected")
+	}
+	flow.VerifyPath = "//outside.example.test/login"
+	if validPluginAuthFlow(flow, fields) {
+		t.Fatal("external verification URL was accepted")
+	}
+}
+
+func TestConfluencePluginPackageMatchesServerContract(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "confluence.secretary-plugin")
+	command := exec.Command("python3", "../../../plugins/confluence/build_plugin.py", "--output", archive)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("build Confluence plugin: %v: %s", err, output)
+	}
+	data, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := inspectPluginPackage(data)
+	if err != nil {
+		t.Fatalf("Confluence package is invalid: %v", err)
+	}
+	if len(manifest.SourceCapabilities) != 1 || manifest.SourceCapabilities[0].ID != "pages" ||
+		len(manifest.SourceCapabilities[0].AuthFlows) != 1 ||
+		manifest.SourceCapabilities[0].AuthFlows[0].Capture.Kind != "browser_cookie" {
+		t.Fatal("Confluence package lacks source or SSO capability")
+	}
+}
+
+func TestJiraPluginPackageMatchesServerContract(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "jira.secretary-plugin")
+	command := exec.Command("python3", "../../../plugins/jira/build_plugin.py", "--output", archive)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("build Jira plugin: %v: %s", err, output)
+	}
+	data, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := inspectPluginPackage(data)
+	if err != nil {
+		t.Fatalf("Jira package is invalid: %v", err)
+	}
+	if len(manifest.SourceCapabilities) != 2 || manifest.SourceCapabilities[0].ID != "cloud" ||
+		manifest.SourceCapabilities[1].ID != "data_center" ||
+		len(manifest.SourceCapabilities[0].ResourceRules) != 1 ||
+		len(manifest.SourceCapabilities[1].AuthFlows) != 1 {
+		t.Fatal("Jira package lacks source, URL rule, or SSO capability")
+	}
+}
+
+func TestConfluenceSSOResolvesForEachSourceAddress(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	archive := filepath.Join(t.TempDir(), "confluence.secretary-plugin")
+	if output, err := exec.Command("python3", "../../../plugins/confluence/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
+		t.Fatalf("build Confluence plugin: %v: %s", err, output)
+	}
+	data, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageRequest := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(data))
+	packageRequest.Header.Set("Content-Type", "application/octet-stream")
+	packageRequest.Header.Set("X-Plugin-Filename", "confluence.secretary-plugin")
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, packageRequest)
+	if response.Code != 201 {
+		t.Fatalf("install package: %d %s", response.Code, response.Body.String())
+	}
+	created := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/sources", M{
+		"capability_id": "pages", "label": "Sample wiki",
+	}, 201).(map[string]any)
+	id := str(created, "id")
+	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{
+		"values": M{"base_url": "https://wiki.example.test/confluence", "auth_type": "sso"},
+	}, 200)
+	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/enable", M{}, 409)
+	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 422)
+	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"sso_cookie": "session=example"}}, 200)
+	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 200)
+	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"base_url": "https://other.example.test"}}, 409)
+	if _, err := s.job(context.Background(), func(q *request) bool {
+		refs := extractResourceReferences("https://wiki.example.test/confluence/pages/viewpage.action?pageId=42 https://other.example.test/confluence/pages/viewpage.action?pageId=42", q.activeResourceRules())
+		if len(refs) != 1 || refs[0].Rule.PluginID != id {
+			t.Fatal("Confluence pattern not scoped to source", refs)
+		}
+		return false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	listed := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)["items"].([]any)
+	for _, raw := range listed {
+		item := M(raw.(map[string]any))
+		if str(item, "id") != id {
+			continue
+		}
+		flows := item["auth_flows"].([]any)
+		if len(flows) != 1 {
+			t.Fatal("SSO flow not available after saving address")
+		}
+		flow := M(flows[0].(map[string]any))
+		if str(flow, "start_url") != "https://wiki.example.test/confluence" ||
+			str(obj(flow, "verification"), "url") != "https://wiki.example.test/confluence/rest/api/user/current" {
+			t.Fatal("SSO URL differs from source address", flow)
+		}
+		call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:start", M{}, 200)
+		call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"base_url": "https://other.example.test/wiki", "auth_type": "pat"}}, 200)
+		saved := map[string]string{}
+		blob, readErr := os.ReadFile(s.pluginSettingsPath(id))
+		if readErr != nil || json.Unmarshal(blob, &saved) != nil || saved["sso_cookie"] != "" {
+			t.Fatal("old credentials survived reconfiguration", readErr)
+		}
+		call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 422)
+		call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"personal_token": "example-pat"}}, 200)
+		call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 200)
+		return
+	}
+	t.Fatal("Confluence source is absent")
 }
 
 func TestPluginConversationSignatureScopeAndReplay(t *testing.T) {
@@ -542,11 +757,10 @@ func TestPluginPackageUploadAndDelete(t *testing.T) {
 	if err := json.Unmarshal(updateResult.Body.Bytes(), &update); err != nil {
 		t.Fatal(err)
 	}
-	if update["source_id"] != created["source_id"] || update["enabled"] != false ||
+	if update["source_id"] != created["source_id"] || update["enabled"] != true ||
 		update["package_version"] != "1.1.0" {
-		t.Fatal("update lost source identity or did not stop the old plugin", update)
+		t.Fatal("compatible update lost source identity or deactivated the plugin", update)
 	}
-	call(t, s, "POST", "/api/v1/admin/plugins/sample_chat/enable", M{}, 200)
 	if got := signedPluginCall(t, s, "sample_chat", str(created, "secret"), "package_nonce_00003", M{"messages": []M{{
 		"external_id": "sample-1", "thread_external_id": "sample-thread", "body": "A neutral project update",
 		"subject": "Project update", "occurred_at": "2026-10-01T10:00:00Z",
@@ -586,6 +800,53 @@ func TestPluginPackageUploadAndDelete(t *testing.T) {
 		!nativePluginFile("assets/tool", []byte("MZ")) {
 		t.Fatal("native package content was accepted")
 	}
+}
+
+func TestSourcePluginUpgradeKeepsCompatibleConnectionsActive(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	uploadSourcePluginPackage(t, s, testSourcePluginPackage(t, "1.0.0", nil), 201)
+	created := call(t, s, "POST", "/api/v1/admin/plugins/sample_wiki/sources", M{
+		"capability_id": "pages", "label": "Fictional wiki",
+	}, 201).(map[string]any)
+	id := str(created, "id")
+	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{
+		"values": M{"url": "https://wiki.example.test"},
+	}, 200)
+	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 200)
+	updated := uploadSourcePluginPackage(t, s, testSourcePluginPackage(t, "1.1.0", nil), 200)
+	if len(updated["reconfigure_ids"].([]any)) != 0 {
+		t.Fatal("unchanged settings unexpectedly require reconfiguration", updated)
+	}
+	var enabled, complete bool
+	if err := s.Pool.QueryRow(context.Background(), `SELECT enabled,configuration_completed_at IS NOT NULL
+		FROM plugin_installations WHERE id=$1`, id).Scan(&enabled, &complete); err != nil || !enabled || !complete {
+		t.Fatal("compatible source was deactivated", enabled, complete, err)
+	}
+	var active int
+	if err := s.Pool.QueryRow(context.Background(), `SELECT count(*) FROM plugin_resource_rules
+		WHERE plugin_id=$1 AND active`, id).Scan(&active); err != nil || active != 1 {
+		t.Fatal("resource rule stopped during compatible upgrade", active, err)
+	}
+	changed := testSourcePluginPackage(t, "1.2.0", func(manifest M) {
+		capability := manifest["source_capabilities"].([]M)[0]
+		capability["settings_fields"] = []M{{"id": "url", "label": "URL", "required": true},
+			{"id": "space", "label": "Space", "required": true}}
+		capability["configuration_steps"] = []M{{"id": "connection", "label": "Connection", "fields": []string{"url", "space"}}}
+	})
+	updated = uploadSourcePluginPackage(t, s, changed, 200)
+	if ids := updated["reconfigure_ids"].([]any); len(ids) != 1 || ids[0] != id {
+		t.Fatal("changed settings did not request wizard", updated)
+	}
+	if err := s.Pool.QueryRow(context.Background(), `SELECT enabled,configuration_completed_at IS NOT NULL
+		FROM plugin_installations WHERE id=$1`, id).Scan(&enabled, &complete); err != nil || enabled || complete {
+		t.Fatal("changed source remained active", enabled, complete, err)
+	}
+	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 422)
+	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{
+		"values": M{"space": "SAMPLE"},
+	}, 200)
+	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 200)
 }
 
 func TestPluginSupervisorStartsAndStopsPackagedNode(t *testing.T) {
@@ -737,7 +998,9 @@ func TestPluginPackageCreatesIndependentSourceInstancesAndIcon(t *testing.T) {
 		"permissions": []string{pluginResourceRead},
 		"source_capabilities": []M{{"id": "wiki", "label": "Wiki connection",
 			"permissions":     []string{pluginResourceRead},
-			"settings_fields": []M{{"id": "url", "label": "Address"}, {"id": "token", "label": "Token", "secret": true}}}},
+			"settings_fields": []M{{"id": "url", "label": "Address"}, {"id": "token", "label": "Token", "secret": true}},
+			"resource_rules": []M{{"url_setting": "url", "pattern": `docs/[A-Za-z0-9]+`, "type": "document",
+				"operations": []string{"availability", "get"}}}}},
 	}
 	files["manifest.json"] = must(json.Marshal(manifest))
 	var body bytes.Buffer
@@ -752,11 +1015,11 @@ func TestPluginPackageCreatesIndependentSourceInstancesAndIcon(t *testing.T) {
 	if err := archive.Close(); err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(body.Bytes()))
-	request.Header.Set("Content-Type", "application/octet-stream")
-	request.Header.Set("X-Plugin-Filename", "wiki.secretary-plugin")
+	packageRequest := httptest.NewRequest("POST", "/api/v1/admin/plugins/packages", bytes.NewReader(body.Bytes()))
+	packageRequest.Header.Set("Content-Type", "application/octet-stream")
+	packageRequest.Header.Set("X-Plugin-Filename", "wiki.secretary-plugin")
 	response := httptest.NewRecorder()
-	s.ServeHTTP(response, request)
+	s.ServeHTTP(response, packageRequest)
 	if response.Code != 201 {
 		t.Fatal(response.Code, response.Body.String())
 	}
@@ -767,19 +1030,31 @@ func TestPluginPackageCreatesIndependentSourceInstancesAndIcon(t *testing.T) {
 		t.Fatal("plugin icon unavailable")
 	}
 	first := call(t, s, "POST", "/api/v1/admin/plugins/multi_wiki/sources", M{
-		"capability_id": "wiki", "label": "Wiki A", "resource_rules": []M{{"prefix": "https://a.example.test/docs/",
-			"type": "document", "operations": []string{"availability", "get"}}},
+		"capability_id": "wiki", "label": "Wiki A",
 	}, 201).(map[string]any)
 	second := call(t, s, "POST", "/api/v1/admin/plugins/multi_wiki/sources", M{
-		"capability_id": "wiki", "label": "Wiki B", "resource_rules": []M{{"prefix": "https://b.example.test/docs/",
-			"type": "document", "operations": []string{"availability", "get"}}},
+		"capability_id": "wiki", "label": "Wiki B",
 	}, 201).(map[string]any)
 	if first["id"] == second["id"] || first["source_id"] == second["source_id"] {
 		t.Fatal("source instances not isolated")
 	}
-	for _, item := range []struct{ id, token string }{{first["id"].(string), "token-a"}, {second["id"].(string), "token-b"}} {
-		call(t, s, "PUT", "/api/v1/admin/plugins/"+item.id+"/settings", M{"values": M{"url": "https://wiki.example.test", "token": item.token}}, 200)
+	for _, item := range []struct{ id, token, url string }{{first["id"].(string), "token-a", "https://a.example.test"}, {second["id"].(string), "token-b", "https://b.example.test"}} {
+		call(t, s, "PUT", "/api/v1/admin/plugins/"+item.id+"/settings", M{"values": M{"url": item.url, "token": item.token}}, 200)
 		call(t, s, "POST", "/api/v1/admin/plugins/"+item.id+"/enable", M{}, 200)
+	}
+	if _, err := s.job(context.Background(), func(q *request) bool {
+		refs := extractResourceReferences("https://a.example.test/docs/1 https://b.example.test/docs/2 https://a.example.test.evil.test/docs/3", q.activeResourceRules())
+		owners := map[string]string{}
+		for _, ref := range refs {
+			owners[ref.Reference] = ref.Rule.PluginID
+		}
+		if len(refs) != 2 || owners["https://a.example.test/docs/1"] != first["id"] ||
+			owners["https://b.example.test/docs/2"] != second["id"] {
+			t.Fatal("plugin patterns were not scoped to each source URL", refs)
+		}
+		return false
+	}); err != nil {
+		t.Fatal(err)
 	}
 	settingsA, err := os.ReadFile(s.pluginSettingsPath(first["id"].(string)))
 	if err != nil || !bytes.Contains(settingsA, []byte("token-a")) || bytes.Contains(settingsA, []byte("token-b")) {

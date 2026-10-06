@@ -120,13 +120,14 @@ export class PluginApiError extends Error {
 
 /** A transport receives one already validated batch and returns API counters. */
 export class PluginClient {
-  constructor({ transport, taskTransport, statusTransport }) {
-    if (typeof transport !== 'function' && typeof taskTransport !== 'function' && typeof statusTransport !== 'function') {
+  constructor({ transport, taskTransport, statusTransport, contextTransport }) {
+    if (typeof transport !== 'function' && typeof taskTransport !== 'function' && typeof statusTransport !== 'function' && !contextTransport) {
       throw new TypeError('at least one transport must be a function');
     }
     this.transport = transport;
     this.taskTransport = taskTransport;
     this.statusTransport = statusTransport;
+    this.contextTransport = contextTransport;
   }
 
   async sendConversations(messages, { signal } = {}) {
@@ -191,6 +192,35 @@ export class PluginClient {
     }
     return this.statusTransport({ status, message, ...(metrics === undefined ? {} : { metrics }) }, { signal });
   }
+
+  async getContext(key, options = {}) {
+    validateContextKey(key);
+    if (typeof this.contextTransport?.get !== 'function') throw new TypeError('context transport is unavailable');
+    const result = await this.contextTransport.get({ key }, options);
+    if (!result || typeof result.found !== 'boolean' || (result.found && !Object.hasOwn(result, 'value')))
+      throw new Error('Invalid plugin context response');
+    return result;
+  }
+
+  async setContext(key, value, options = {}) {
+    validateContextKey(key);
+    const encoded = JSON.stringify(value);
+    if (encoded === undefined || Buffer.byteLength(encoded) > 64 << 10)
+      throw new TypeError('context value must be JSON of at most 64 KiB');
+    if (typeof this.contextTransport?.put !== 'function') throw new TypeError('context transport is unavailable');
+    return this.contextTransport.put({ key, value }, options);
+  }
+
+  async deleteContext(key, options = {}) {
+    validateContextKey(key);
+    if (typeof this.contextTransport?.delete !== 'function') throw new TypeError('context transport is unavailable');
+    return this.contextTransport.delete({ key }, options);
+  }
+}
+
+function validateContextKey(key) {
+  if (typeof key !== 'string' || !/^[a-z][a-z0-9_.-]{0,63}$/.test(key))
+    throw new TypeError('invalid context key');
 }
 
 /** For trusted external processes and development. A hosted plugin uses the broker transport instead. */
@@ -204,8 +234,10 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
   if (typeof fetchImpl !== 'function' || !Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 5) {
     throw new TypeError('invalid transport options');
   }
-  if (!['conversations', 'tasks', 'status'].includes(resource)) throw new TypeError('invalid plugin resource');
-  const path = `/api/v1/plugins/${pluginId}/${resource}${resource === 'status' ? '' : ':batch'}`;
+  const routes = {conversations: 'conversations:batch', tasks: 'tasks:batch', status: 'status',
+    contextGet: 'context:get', contextPut: 'context:put', contextDelete: 'context:delete'};
+  if (!routes[resource]) throw new TypeError('invalid plugin resource');
+  const path = `/api/v1/plugins/${pluginId}/${routes[resource]}`;
   return async (payload, { signal } = {}) => {
     const body = JSON.stringify(payload);
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -231,6 +263,14 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
       if (!error.retryable || attempt === maxAttempts) throw error;
       await sleep(250 * 2 ** (attempt - 1), signal);
     }
+  };
+}
+
+export function createContextTransport(options) {
+  return {
+    get: createSignedTransport({...options, resource: 'contextGet'}),
+    put: createSignedTransport({...options, resource: 'contextPut'}),
+    delete: createSignedTransport({...options, resource: 'contextDelete'}),
   };
 }
 

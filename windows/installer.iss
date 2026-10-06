@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.7.129"
+  #define AppVersion "0.7.136"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\dist\windows\payload"
@@ -93,6 +93,8 @@ var
   HostPage: TInputQueryWizardPage;
   RuntimeNeedsRestart: Boolean;
   HelperError: String;
+  PluginListFile: String;
+  PluginList: String;
 
 function DataRoot: String;
 begin
@@ -267,6 +269,48 @@ begin
   Result := ExpandConstant('{param:CONFIGFILE|}') <> '';
 end;
 
+function StagePluginPackages: String;
+var
+  Remaining, SourcePath, Destination, List: String;
+  Separator, Count: Integer;
+begin
+  Result := '';
+  PluginListFile := '';
+  PluginList := '';
+  Remaining := Trim(ExpandConstant('{param:PLUGINS|}'));
+  if Remaining = '' then Exit;
+  if Copy(Remaining, Length(Remaining), 1) = '|' then begin
+    Result := 'Invalid /PLUGINS list: empty package path.';
+    Exit;
+  end;
+  Count := 0;
+  List := '';
+  while Remaining <> '' do begin
+    Separator := Pos('|', Remaining);
+    if Separator = 0 then begin
+      SourcePath := Trim(Remaining);
+      Remaining := '';
+    end else begin
+      SourcePath := Trim(Copy(Remaining, 1, Separator - 1));
+      Delete(Remaining, 1, Separator);
+    end;
+    Count := Count + 1;
+    if (Count > 30) or (SourcePath = '') or
+       (CompareText(ExtractFileExt(SourcePath), '.secretary-plugin') <> 0) or
+       not FileExists(SourcePath) then begin
+      Result := 'Invalid /PLUGINS list: each entry must be an existing .secretary-plugin file (maximum 30 additional packages).';
+      Exit;
+    end;
+    Destination := ExpandConstant('{tmp}') + '\ai-secretary-plugin-' + IntToStr(Count) + '.secretary-plugin';
+    if not CopyFile(SourcePath, Destination, False) then begin
+      Result := 'Cannot stage plugin package: ' + SourcePath;
+      Exit;
+    end;
+    List := List + Destination + #10;
+  end;
+  PluginList := List;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Root, Helper, Params, Uninstaller: String;
@@ -278,6 +322,8 @@ begin
     Result := 'The preconfiguration JSON file does not exist.';
     Exit;
   end;
+  Result := StagePluginPackages;
+  if Result <> '' then Exit;
   if not SafeProgramDirectory(ExpandConstant('{app}')) then begin
     Result := CustomMessage('Texte21d44021c');
     Exit;
@@ -362,6 +408,14 @@ var
 begin
   if CurStep = ssPostInstall then begin
     Root := ExpandConstant('{app}');
+    if not FileExists(Root + '\plugins\jira.secretary-plugin') or
+       not FileExists(Root + '\plugins\confluence.secretary-plugin') then
+      RaiseException('Bundled Jira or Confluence plugin package is missing.');
+    PluginList := PluginList + Root + '\plugins\jira.secretary-plugin' + #10
+      + Root + '\plugins\confluence.secretary-plugin' + #10;
+    PluginListFile := ExpandConstant('{tmp}\ai-secretary-plugin-list.txt');
+    if not SaveStringToFile(PluginListFile, Utf8Encode(PluginList), False) then
+      RaiseException('Cannot write the plugin package list.');
     if not Exec(Root + '\vendor\vc_redist.x64.exe', '/install /quiet /norestart', Root, SW_HIDE, ewWaitUntilTerminated, Code) then
       RaiseException(CustomMessage('Text19ed971018'));
     if (Code <> 0) and (Code <> 3010) and (Code <> 1638) then
@@ -372,6 +426,7 @@ begin
     Params := 'configure --language ' + ActiveLanguage + ' --root ' + Q(Root) + ' --data ' + Q(DataRoot)
       + ' --api-port ' + Q(ConnectionPage.Values[0]) + ' --parser-port ' + Q(ConnectionPage.Values[1])
       + ' --database-port ' + Q(ConnectionPage.Values[2]) + ' --public-host ' + Q(Host);
+    if PluginListFile <> '' then Params := Params + ' --plugin-list ' + Q(PluginListFile);
     if not RunHelper(Root + '\setup\secretary-setup.exe', Params, Root) then
       RaiseException(CustomMessage('Text1f3cd0171c') + #13#10
         + HelperError + #13#10 + CustomMessage('Textf6a716fdc0') + DataRoot + '\logs\installer.log'

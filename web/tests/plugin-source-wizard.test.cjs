@@ -1,0 +1,196 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+const root = path.resolve(__dirname, '../../backend/web');
+const settle = () => new Promise(resolve => setTimeout(resolve, 30));
+
+async function harness(t) {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), { url: 'http://localhost/admin', runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event('close')); };
+  w.checkMtsExtension = () => {};
+  w.confirm = () => true;
+  const fields = [
+    { id: 'base_url', label: 'Address', required: true },
+    { id: 'auth_type', label: 'Тип авторизации', required: true, options: [{value:'token',label:'API token'},{value:'sso',label:'SSO'}] },
+    { id: 'token', label: 'Token', secret: true, required: true, when: {field:'auth_type',equals:'token'} },
+    { id: 'cookie', label: 'Session', secret: true, hidden: true, required: true, when: {field:'auth_type',equals:'sso'} },
+  ];
+  const steps = [
+    {id:'connection',label:'Connection',fields:['base_url','auth_type']},
+    {id:'token',label:'Token',fields:['token'],when:{field:'auth_type',equals:'token'}},
+    {id:'sso',label:'SSO',auth_flow:'sso',when:{field:'auth_type',equals:'sso'}},
+  ];
+  const items = [{ id:'example_wiki', package_id:'example_wiki', label:'Example Wiki', is_template:true,
+    icon_url:'/api/v1/admin/plugin-icons/example_wiki', source_capabilities:[{id:'wiki',label:'Wiki'}] }];
+  const sources = [], calls = [], saved = {}, uploadResult = {};
+  w.fetch = async (url, options = {}) => {
+    calls.push([url, options]);
+    let result = {};
+    if (url.endsWith('/plugins')) result = {items};
+    else if (url.endsWith('/plugins/packages')) result = uploadResult;
+    else if (url.endsWith('/plugins/example_wiki/sources')) {
+      const n = sources.length + 1, id = `src_${n}`;
+      const label = JSON.parse(options.body).label;
+      saved[id] = {};
+      items.push({id,source_id:`plugin_${id}`,package_id:'example_wiki',label,enabled:false,
+        settings_fields:fields,configuration_steps:steps,settings_values:{},configured_fields:[],auth_flows:[]});
+      sources.push({id:`plugin_${id}`,label,source_type:'plugin',enabled:false,tags:[],settings:{}});
+      result = {id};
+    } else if (url.endsWith('/sources')) result = sources;
+    else if (url.includes('/plugins/src_')) {
+      const id = url.split('/plugins/')[1].split('/')[0];
+      const plugin = items.find(item => item.id === id);
+      if (url.endsWith('/configure:start')) { plugin.enabled = false; plugin.configuration_complete = false; }
+      if (url.endsWith('/settings')) {
+        const values = JSON.parse(options.body).values;
+        if (values.auth_type && values.auth_type !== saved[id].auth_type || values.base_url && values.base_url !== saved[id].base_url) {
+          delete saved[id].token; delete saved[id].cookie;
+        }
+        Object.assign(saved[id], values);
+        plugin.settings_values = Object.fromEntries(Object.entries(saved[id]).filter(([key]) => !['token','cookie'].includes(key)));
+        plugin.configured_fields = ['token','cookie'].filter(key => saved[id][key]);
+        plugin.auth_flows = saved[id].auth_type === 'sso' ? [{id:'sso',label:'Войти через SSO'}] : [];
+      }
+      if (url.endsWith('/configure:complete')) { plugin.configuration_complete = true; plugin.enabled = true; }
+    }
+    return {ok:true,status:200,json:async()=>result};
+  };
+  w.eval(fs.readFileSync(path.join(root,'assets/admin.js'),'utf8') + '\n' +
+    fs.readFileSync(path.join(root,'assets/plugin-source-wizard.js'),'utf8') + '\nwindow.testFlowId = () => pluginAuthRequestId;');
+  await settle();
+  const add = async label => {
+    w.document.getElementById('addSource').click();
+    w.document.getElementById('sourceType').value = 'plugin:example_wiki:wiki';
+    w.document.getElementById('sourceType').dispatchEvent(new w.Event('change',{bubbles:true}));
+    w.document.getElementById('pluginSourceLabel').value = label;
+    w.document.getElementById('sourceForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+    await settle();
+  };
+  const submit = async () => {
+    w.document.getElementById('pluginSourceWizardForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+    await settle();
+  };
+  return {w,items,calls,saved,uploadResult,add,submit};
+}
+
+test('package upgrade warns and opens updated setup steps', async t => {
+  const {w,items,uploadResult,add,submit} = await harness(t);
+  await add('Fictional wiki');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'token';
+  await submit();
+  w.document.querySelector('[name="token"]').value = 'example-token';
+  await submit();
+  items[1].settings_fields = [...items[1].settings_fields, {id:'space',label:'Space',required:true}];
+  items[1].configuration_steps = [{id:'connection',label:'Connection',fields:['base_url','auth_type','space']}, ...items[1].configuration_steps.slice(1)];
+  items[1].enabled = false;
+  items[1].configuration_complete = false;
+  uploadResult.reconfigure_ids = ['src_1'];
+  const input = w.document.getElementById('pluginPackage');
+  Object.defineProperty(input, 'files', {configurable:true,value:[{name:'sample.secretary-plugin'}]});
+  w.document.getElementById('pluginUploadForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.match(w.document.getElementById('toast').textContent,/Настройки плагина изменились/);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,true);
+  assert.ok(w.document.querySelector('#pluginSourceWizardFields [name="space"]'));
+});
+
+test('Jira status list is edited as table rows and stored as a list', async t => {
+  const {w,items,saved,add,submit} = await harness(t);
+  await add('Fictional Jira');
+  items[1].settings_fields = [{id:'allowed_statuses',label:'Статусы задач для назначения',table:true}];
+  items[1].configuration_steps = [{id:'assignments',label:'Назначенные задачи',fields:['allowed_statuses']}];
+  await w.eval('openPluginSourceWizard("src_1")');
+  const addRow = () => w.document.querySelector('[data-plugin-status-add]').click();
+  addRow();
+  w.document.querySelector('[data-plugin-status-row]').value = 'In Progress';
+  addRow();
+  w.document.querySelectorAll('[data-plugin-status-row]')[1].value = 'Review';
+  await submit();
+  assert.deepEqual(JSON.parse(saved.src_1.allowed_statuses), ['In Progress','Review']);
+  await w.eval('openPluginSourceWizard("src_1")');
+  assert.equal(w.document.querySelectorAll('[data-plugin-status-row]').length, 2);
+  w.document.querySelectorAll('[data-plugin-status-remove]')[0].click();
+  await submit();
+  assert.deepEqual(JSON.parse(saved.src_1.allowed_statuses), ['Review']);
+});
+
+test('source addition opens wizard; package management has no configuration; completed source is read-only', async t => {
+  const {w,items,calls,saved,add,submit} = await harness(t);
+  w.document.querySelector('[data-panel="plugins"]').click();
+  await settle();
+  assert.equal(w.document.querySelector('#pluginList input, #pluginList select, #pluginList [data-plugin-action="configure"]'),null);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,false);
+  await add('Wiki A');
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,true);
+  const url = w.document.querySelector('#pluginSourceWizardFields [name="base_url"]');
+  url.value = 'https://wiki-a.example.test';
+  url.focus(); url.setSelectionRange(5,5);
+  await w.eval('loadSources()');
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]'),url);
+  assert.equal(url.selectionStart,5);
+  w.document.querySelector('[name="auth_type"]').value = 'token';
+  await submit();
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]'),null);
+  w.document.querySelector('#pluginSourceWizardFields [name="token"]').value = 'example-token';
+  await submit();
+  assert.equal(items[1].configuration_complete,true);
+  assert.equal(saved.src_1.token,'example-token');
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,false);
+  assert.equal(w.document.querySelector('#sourceList input'),null);
+  assert.doesNotMatch(w.document.getElementById('sourceList').textContent,/example-token/);
+  assert.match(w.document.getElementById('sourceList').textContent,/https:\/\/wiki-a.example.test/);
+  w.document.querySelector('[data-plugin-action="configure"]').click();
+  await settle();
+  assert.equal(items[1].enabled,false);
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value,'https://wiki-a.example.test');
+  assert.equal(calls.filter(([url])=>url.endsWith('/configure:start')).length,2);
+  w.document.getElementById('pluginSourceWizardClose').click();
+  await add('Wiki B');
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value,'');
+  assert.equal(saved.src_1.token,'example-token');
+});
+
+test('SSO wizard requires desktop bridge and captured authorization before completing', async t => {
+  const {w,items,add,submit} = await harness(t);
+  await add('Wiki SSO');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'sso';
+  await submit();
+  assert.equal(w.document.querySelector('[name="token"]'),null);
+  assert.equal(w.document.querySelector('[name="cookie"]'),null);
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,true);
+  assert.match(w.document.getElementById('pluginSourceWizardFields').textContent,/настольном приложении/);
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'ready'}}));
+  w.eval('renderPluginSourceWizard()');
+  const sso = w.document.querySelector('[data-plugin-action="plugin-auth"]');
+  assert.ok(sso);
+  sso.click();
+  const flowId = w.testFlowId();
+  assert.ok(flowId);
+  items[1].auth_configured = true;
+  items[1].configured_fields = ['cookie'];
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId}}));
+  await settle();
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,false);
+  await submit();
+  assert.equal(items[1].configuration_complete,true);
+});
+
+test('SSO wizard rejects an address without HTTPS before saving settings', async t => {
+  const {w,add,submit,calls} = await harness(t);
+  await add('Wiki SSO');
+  w.document.querySelector('[name="base_url"]').value = 'wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'sso';
+  await submit();
+  assert.equal(w.document.querySelector('[name="base_url"]').value,'wiki.example.test');
+  assert.match(w.document.getElementById('pluginSourceWizardError').textContent,/HTTPS-адрес/);
+  assert.equal(calls.some(([url]) => url.endsWith('/plugins/src_1/settings')),false);
+});

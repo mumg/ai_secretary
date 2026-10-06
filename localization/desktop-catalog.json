@@ -1,18 +1,68 @@
 {
-  "Параллельных запросов к LLM": {"en": "Parallel LLM requests", "zh": "并行语言模型请求数"},
-  "Записей": {"en": "Records", "zh": "记录数"},
-  "Новых за сутки": {"en": "New in 24 hours", "zh": "24 小时内新增"},
-  "Ожидают анализа": {"en": "Awaiting analysis", "zh": "待分析"},
-  "Ошибок анализа": {"en": "Analysis failures", "zh": "分析失败"},
-  "Задач": {"en": "Tasks", "zh": "任务数"},
-  "Активных задач": {"en": "Active tasks", "zh": "进行中的任务"},
-  "Переписок": {"en": "Conversations", "zh": "对话数"},
-  "Итогов встреч": {"en": "Meeting results", "zh": "会议结果数"},
-  "Записей при опросе": {"en": "Records in poll", "zh": "本次轮询记录数"},
-  "Подходящих записей": {"en": "Matching records", "zh": "匹配记录数"},
-  "Добавлено": {"en": "Added", "zh": "已添加"},
-  "Обновлено": {"en": "Updated", "zh": "已更新"},
-  "Без изменений": {"en": "Unchanged", "zh": "未变化"},
+  "Сценарий SSO недоступен. Проверьте HTTPS-адрес источника на первом шаге.": {
+    "en": "SSO sign-in is unavailable. Check the source HTTPS address in the first step.",
+    "zh": "SSO 登录不可用。请检查第一步中的来源 HTTPS 地址。"
+  },
+  "Укажите полный HTTPS-адрес источника, например https://wiki.example.test.": {
+    "en": "Enter the full source HTTPS address, for example https://wiki.example.test.",
+    "zh": "请输入完整的来源 HTTPS 地址，例如 https://wiki.example.test。"
+  },
+  "Параллельных запросов к LLM": {
+    "en": "Parallel LLM requests",
+    "zh": "并行语言模型请求数"
+  },
+  "Записей": {
+    "en": "Records",
+    "zh": "记录数"
+  },
+  "Новых за сутки": {
+    "en": "New in 24 hours",
+    "zh": "24 小时内新增"
+  },
+  "Ожидают анализа": {
+    "en": "Awaiting analysis",
+    "zh": "待分析"
+  },
+  "Ошибок анализа": {
+    "en": "Analysis failures",
+    "zh": "分析失败"
+  },
+  "Задач": {
+    "en": "Tasks",
+    "zh": "任务数"
+  },
+  "Активных задач": {
+    "en": "Active tasks",
+    "zh": "进行中的任务"
+  },
+  "Переписок": {
+    "en": "Conversations",
+    "zh": "对话数"
+  },
+  "Итогов встреч": {
+    "en": "Meeting results",
+    "zh": "会议结果数"
+  },
+  "Записей при опросе": {
+    "en": "Records in poll",
+    "zh": "本次轮询记录数"
+  },
+  "Подходящих записей": {
+    "en": "Matching records",
+    "zh": "匹配记录数"
+  },
+  "Добавлено": {
+    "en": "Added",
+    "zh": "已添加"
+  },
+  "Обновлено": {
+    "en": "Updated",
+    "zh": "已更新"
+  },
+  "Без изменений": {
+    "en": "Unchanged",
+    "zh": "未变化"
+  },
   "ID обращения": {
     "en": "Report ID",
     "zh": "反馈编号"
@@ -1053,6 +1103,10 @@
     "en": "Settings saved",
     "zh": "设置已保存"
   },
+  "Настройки плагина изменились. Проверьте подключения в мастере настройки.": {
+    "en": "Plugin settings changed. Review the connections in the setup wizard.",
+    "zh": "插件设置已更改。请在设置向导中检查连接。"
+  },
   "Укажите настройки плагина": {
     "en": "Enter plugin settings",
     "zh": "填写插件设置"
@@ -1256,5 +1310,225 @@
   "Дополнительная проверка задач:": {
     "en": "Additional task checks:",
     "zh": "额外任务检查："
+  },
+  "Фоновая обработка": {
+    "en": "Background processing",
+    "zh": "后台处理"
+  },
+  "Очередь писем пуста": {
+    "en": "The message queue is empty",
+    "zh": "消息队列为空"
+  },
+  "Темы переписок · ожидают": {
+    "en": "Conversation topics · waiting",
+    "zh": "会话主题 · 等待中"
+  },
+  "Темы переписок · обрабатываются": {
+    "en": "Conversation topics · processing",
+    "zh": "会话主题 · 处理中"
+  },
+  "Активные запросы к LLM": {
+    "en": "Active LLM requests",
+    "zh": "活跃的 LLM 请求"
+  },
+  "Ожидают слота LLM": {
+    "en": "Waiting for an LLM slot",
+    "zh": "等待 LLM 处理位"
+  },
+  "Выполняются в LLM": {
+    "en": "Running in LLM",
+    "zh": "LLM 处理中"
+  },
+  "Ожидает слота LLM": {
+    "en": "Waiting for an LLM slot",
+    "zh": "等待 LLM 处理位"
+  },
+  "Повтор тем переписок:": {
+    "en": "Topic retries:",
+    "zh": "主题重试："
+  },
+  "Настройка источника": {
+    "en": "Configure source",
+    "zh": "配置来源"
+  },
+  "Выберите вариант": {
+    "en": "Select an option",
+    "zh": "请选择"
+  },
+  "Для SSO откройте настройки в настольном приложении macOS или Windows.": {
+    "en": "For SSO, open settings in the macOS or Windows desktop app.",
+    "zh": "如需使用 SSO，请在 macOS 或 Windows 桌面应用中打开设置。"
+  },
+  "Тип авторизации": {
+    "en": "Authentication method",
+    "zh": "身份验证方式"
+  },
+  "Подключение и авторизация": {
+    "en": "Connection and authentication",
+    "zh": "连接和身份验证"
+  },
+  "Учётные данные": {
+    "en": "Credentials",
+    "zh": "凭据"
+  },
+  "Корпоративный вход": {
+    "en": "Corporate sign-in",
+    "zh": "企业登录"
+  },
+  "Персональный токен": {
+    "en": "Personal access token",
+    "zh": "个人访问令牌"
+  },
+  "Учётные данные Cloud": {
+    "en": "Cloud credentials",
+    "zh": "云端凭据"
+  },
+  "Эффективность LLM": {
+    "en": "LLM performance",
+    "zh": "LLM 性能"
+  },
+  "Последние обращения к LLM": {
+    "en": "Latest LLM requests",
+    "zh": "最近的 LLM 请求"
+  },
+  "Обращений к LLM пока нет.": {
+    "en": "No LLM requests yet.",
+    "zh": "暂无 LLM 请求。"
+  },
+  "Начало": {
+    "en": "Started",
+    "zh": "开始时间"
+  },
+  "Тип запроса": {
+    "en": "Request type",
+    "zh": "请求类型"
+  },
+  "Время выполнения": {
+    "en": "Duration",
+    "zh": "执行时间"
+  },
+  "Вход": {
+    "en": "Input",
+    "zh": "输入"
+  },
+  "Выход": {
+    "en": "Output",
+    "zh": "输出"
+  },
+  "Тема сообщения": {
+    "en": "Message subject",
+    "zh": "消息主题"
+  },
+  "Результат": {
+    "en": "Result",
+    "zh": "结果"
+  },
+  "Выполняется": {
+    "en": "Pending",
+    "zh": "进行中"
+  },
+  "Прервано": {
+    "en": "Interrupted",
+    "zh": "已中断"
+  },
+  "Ошибка HTTP": {
+    "en": "HTTP error",
+    "zh": "HTTP 错误"
+  },
+  "Ошибка соединения": {
+    "en": "Connection error",
+    "zh": "连接错误"
+  },
+  "Ошибка формата": {
+    "en": "Invalid response",
+    "zh": "响应格式错误"
+  },
+  "Б": {
+    "en": "B",
+    "zh": "字节"
+  },
+  "Метрики появятся после первого запроса к LLM.": {
+    "en": "Metrics will appear after the first LLM request.",
+    "zh": "首次请求语言模型后将显示指标。"
+  },
+  "Свободный ответ": {
+    "en": "Free-form response",
+    "zh": "自由格式回答"
+  },
+  "с": {
+    "en": "s",
+    "zh": "秒"
+  },
+  "Успешных ответов": {
+    "en": "Successful responses",
+    "zh": "成功回答"
+  },
+  "Попыток": {
+    "en": "Attempts",
+    "zh": "尝试次数"
+  },
+  "Среднее время ответа": {
+    "en": "Average response time",
+    "zh": "平均响应时间"
+  },
+  "Ожидание слота": {
+    "en": "Slot wait",
+    "zh": "等待可用请求槽"
+  },
+  "HTTP-запросов": {
+    "en": "HTTP requests",
+    "zh": "HTTP 请求"
+  },
+  "Вход / выход, КиБ": {
+    "en": "Input / output, KiB",
+    "zh": "输入 / 输出，KiB"
+  },
+  "Ответы по часам": {
+    "en": "Responses by hour",
+    "zh": "每小时回答数"
+  },
+  "Успешно": {
+    "en": "Successful",
+    "zh": "成功"
+  },
+  "Ошибки и отмены": {
+    "en": "Errors and cancellations",
+    "zh": "错误与取消"
+  },
+  "Среднее время ответа по часам, с": {
+    "en": "Average response time by hour, s",
+    "zh": "每小时平均响应时间（秒）"
+  },
+  "Таймауты": {
+    "en": "Timeouts",
+    "zh": "超时"
+  },
+  "Лимит ответа": {
+    "en": "Output limit",
+    "zh": "输出长度限制"
+  },
+  "Ошибки формата": {
+    "en": "Invalid responses",
+    "zh": "响应格式错误"
+  },
+  "Ошибки HTTP": {
+    "en": "HTTP errors",
+    "zh": "HTTP 错误"
+  },
+  "Ошибки соединения": {
+    "en": "Connection errors",
+    "zh": "连接错误"
+  },
+  "Отменено": {
+    "en": "Cancelled",
+    "zh": "已取消"
+  },
+  "Модель / тип запроса": {
+    "en": "Model / request type",
+    "zh": "模型 / 请求类型"
+  },
+  "Текущий час и предыдущие 23 часа. Повтор LLM считается отдельной попыткой; время ответа включает сетевые повторы, но не ожидание свободного слота. Успех означает получение ответа нужного формата, а не оценку правильности решения.": {
+    "en": "Current hour and previous 23 hours. LLM retries count as separate attempts; response time includes network retries but excludes slot wait. Success means a valid response format, not a judgment of its correctness.",
+    "zh": "当前及之前 23 小时。语言模型重试按独立尝试计数；响应时间包含网络重试，不包含排队等待。成功表示响应格式有效，不代表结果正确。"
   }
 }

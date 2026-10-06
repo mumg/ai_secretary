@@ -443,6 +443,7 @@
   "SystemStatusRead": [
     "overall_status",
     "generated_at",
-    "components"
+    "components",
+    "llm_metrics"
   ]
 }

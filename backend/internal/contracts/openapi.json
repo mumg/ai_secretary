@@ -5488,6 +5488,15 @@
       },
       "SystemStatusRead": {
         "properties": {
+          "llm_metrics": {
+            "type": "object",
+            "description": "Aggregated LLM attempt statistics for the current and previous 23 hours",
+            "properties": {
+              "since": {"type": "string", "format": "date-time"},
+              "hours": {"type": "integer"},
+              "rows": {"type": "array", "items": {"type": "object"}}
+            }
+          },
           "overall_status": {
             "$ref": "#/components/schemas/ComponentHealthStatus"
           },
@@ -5508,7 +5517,8 @@
         "required": [
           "overall_status",
           "generated_at",
-          "components"
+          "components",
+          "llm_metrics"
         ],
         "title": "SystemStatusRead"
       },
