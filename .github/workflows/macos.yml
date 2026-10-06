@@ -2,11 +2,7 @@ name: macOS universal DMG - AI Secretary MacOS
 
 on:
   push:
-    branches: [main]
-    paths: ['macos/**', 'backend/**', 'document-parser/**', 'browser-extension/**', 'version', 'llm_manifest.json', 'scripts/update_llm_manifest.py', 'scripts/publish_github_release.sh', 'windows/installer.iss', '.github/workflows/macos.yml']
     tags: ['macos-v*']
-  pull_request:
-    paths: ['macos/**', 'backend/**', 'document-parser/**', 'browser-extension/**', 'version', 'llm_manifest.json', 'scripts/update_llm_manifest.py', 'scripts/publish_github_release.sh', '.github/workflows/macos.yml']
   workflow_dispatch:
     inputs:
       sign:

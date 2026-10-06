@@ -2,11 +2,7 @@ name: AI Secretary Remote Windows
 
 on:
   push:
-    branches: [main]
     tags: ['windows-v*', 'remote-windows-v*']
-    paths: ['light-desktop/**', 'backend/**', 'windows/assets/**', 'version', 'scripts/publish_github_release.sh', '.github/workflows/remote-windows.yml']
-  pull_request:
-    paths: ['light-desktop/**', 'backend/**', 'windows/assets/**', 'version', 'scripts/publish_github_release.sh', '.github/workflows/remote-windows.yml']
   workflow_dispatch:
     inputs:
       publish:

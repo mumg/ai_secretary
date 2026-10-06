@@ -2,8 +2,6 @@ name: Windows installer - AI Secretary Windows
 
 on:
   push:
-    branches: [main]
-    paths: ['windows/**', 'macos/**', 'backend/**', 'browser-extension/**', 'document-parser/**', 'version', 'llm_manifest.json', 'scripts/update_llm_manifest.py', 'scripts/publish_github_release.sh', '.gitattributes', '.github/workflows/windows.yml']
     tags: ['windows-v*']
   workflow_dispatch:
     inputs:

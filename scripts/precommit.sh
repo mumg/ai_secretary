@@ -24,7 +24,11 @@ git diff --cached --check
 step 'Release and generated-source checks'
 python3 windows/build.py --check-version
 python3 scripts/check_changelog.py
-python3 scripts/update_llm_manifest.py --check
+if [[ "$(git branch --show-current)" == devel ]]; then
+  echo 'LLM release manifest is checked after the devel backlog receives a version on main.'
+else
+  python3 scripts/update_llm_manifest.py --check
+fi
 python3 localization/generate.py --check
 python3 scripts/sync_user_guide.py --check
 

@@ -1,0 +1,74 @@
+name: Promote backlog on main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: promote-main-backlog
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.release.outputs.released }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Promote Unreleased backlog and commit one version
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            previous="$(tr -d '\r\n' < version)"
+            python3 scripts/promote_backlog.py
+            current="$(tr -d '\r\n' < version)"
+            if [[ "$current" == "$previous" ]]; then
+              echo 'released=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            python3 scripts/update_llm_manifest.py
+            python3 scripts/check_changelog.py
+            python3 windows/build.py --check-version
+            python3 scripts/sync_user_guide.py --check
+            git add version CHANGELOG.md backend/web/assets/changelog.md \
+              backend/pyproject.toml backend/internal/server/llm_fix_manifest.json \
+              macos/package.json macos/package-lock.json \
+              light-desktop/package.json light-desktop/package-lock.json \
+              windows/installer.iss llm_manifest.json
+            git diff --cached --check
+            git commit -m "release: $current"
+            if git push origin HEAD:main; then
+              echo 'released=true' >> "$GITHUB_OUTPUT"
+              echo "version=$current" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo 'Could not push the version commit after five attempts' >&2
+          exit 1
+      - name: Start non-publishing builds for the released version
+        if: steps.release.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run macos.yml --ref main -f sign=false -f publish=false
+          gh workflow run windows.yml --ref main -f publish=false
+          gh workflow run remote-macos.yml --ref main -f publish=false
+          gh workflow run remote-windows.yml --ref main -f publish=false
+          gh workflow run android.yml --ref main -f publish=false
