@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mumg/ai_secretary/backend/internal/safelog"
 	"github.com/mumg/ai_secretary/backend/internal/store"
 )
 
@@ -27,6 +28,7 @@ type pluginProcess struct {
 	done        chan error
 	directory   string
 	fingerprint string
+	kind        string
 }
 
 func pluginNodeBinary() string {
@@ -185,15 +187,22 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 			}
 		}
 	}
-	command.Stdout, command.Stderr = io.Discard, io.Discard
+	stdout, stderr := safelog.NewPluginWriter(packageID), safelog.NewPluginWriter(packageID)
+	command.Stdout, command.Stderr = stdout, stderr
 	if err = command.Start(); err != nil {
 		cancel()
 		_ = os.RemoveAll(directory)
 		return nil, err
 	}
+	slog.Info("plugin started", "_plugin_event", true, "_plugin_kind", safelog.PluginKind(packageID))
 	process := &pluginProcess{cancel: cancel, done: make(chan error, 1), directory: directory,
-		fingerprint: digest + ":" + encrypted}
-	go func() { process.done <- command.Wait() }()
+		fingerprint: digest + ":" + encrypted, kind: safelog.PluginKind(packageID)}
+	go func() {
+		waitErr := command.Wait()
+		stdout.Flush()
+		stderr.Flush()
+		process.done <- waitErr
+	}()
 	return process, nil
 }
 
@@ -226,6 +235,7 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 						process.cancel()
 						_ = os.RemoveAll(process.directory)
 						delete(running, id)
+						slog.Warn("plugin exited", "_plugin_event", true, "_plugin_kind", process.kind)
 						cooldown[id] = time.Now().Add(30 * time.Second)
 						detail := "Плагин завершил работу; повторный запуск через 30 секунд"
 						if waitErr != nil && !strings.Contains(waitErr.Error(), "killed") {
@@ -258,6 +268,7 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 					<-process.done
 					_ = os.RemoveAll(process.directory)
 					delete(running, id)
+					slog.Info("plugin stopped", "_plugin_event", true, "_plugin_kind", process.kind)
 					delete(cooldown, id)
 				}
 			}

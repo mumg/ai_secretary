@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/mumg/ai_secretary/backend/internal/contracts"
+	"github.com/mumg/ai_secretary/backend/internal/safelog"
 	"github.com/mumg/ai_secretary/backend/internal/store"
 )
 
@@ -308,6 +310,12 @@ func (s *Server) pluginRoutes() {
 		body["label"] = plugin["label"]
 		body["component_type"] = "external_loader"
 		body["ttl_seconds"] = 120
+		// Jira reports OK only after its assignment sync and context have been saved.
+		if str(plugin, "package_id") == "jira_resources" && str(body, "status") == "OK" {
+			q.update("communication_sources", plugin["source_id"], M{"last_sync_at": time.Now().UTC(), "last_error": nil})
+		}
+		slog.Info("plugin status reported", "_plugin_event", true,
+			"_plugin_kind", safelog.PluginKind(str(plugin, "package_id")), "status", str(body, "status"))
 		return q.component("plugin-"+str(plugin, "id"), body)
 	})
 	s.route("POST /api/v1/plugins/{plugin}/tasks:batch", true, func(q *request) any {

@@ -58,14 +58,14 @@ func (s *Server) processTaskExtraction(ctx context.Context) bool {
 }
 
 func (q *request) completeTaskExtraction(event M) {
-	previousRows := q.rows("SELECT body,semantic_summary FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND id<>$3 AND occurred_at<=$4 AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC,id DESC LIMIT 1", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
+	previousRows := q.rows("SELECT body,semantic_summary FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND (occurred_at,id)<($4,$3) AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC,id DESC LIMIT 1", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
 	previous := M{}
 	if len(previousRows) != 0 {
 		previous = previousRows[0]
 	}
 	delta := emailDelta(str(event, "body"), str(previous, "body"))
 	event["analysis_delta"] = delta
-	contextRows := q.rows("SELECT id,occurred_at,author,direction,subject,body,participants FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND id<>$3 AND occurred_at<=$4 AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC,id DESC LIMIT 8", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
+	contextRows := q.rows("SELECT id,occurred_at,author,direction,subject,body,participants FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND (occurred_at,id)<($4,$3) AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC,id DESC LIMIT 8", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
 	for _, row := range contextRows {
 		row["body"] = bounded(str(row, "body"), 4000)
 	}

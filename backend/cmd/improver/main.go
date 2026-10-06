@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mumg/ai_secretary/backend/internal/config"
+	"github.com/mumg/ai_secretary/backend/internal/safelog"
 	"github.com/mumg/ai_secretary/backend/internal/server"
 	"github.com/mumg/ai_secretary/backend/internal/store"
 )
@@ -25,7 +26,7 @@ import (
 var version = "dev"
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	slog.SetDefault(slog.New(safelog.NewHandler(os.Stderr, "application")))
 	if e := run(); e != nil {
 		slog.Error("server stopped", "error", e)
 		os.Exit(1)
@@ -99,6 +100,9 @@ func run() error {
 	}
 	cfg, e := config.Load()
 	if e != nil {
+		return e
+	}
+	if e = safelog.Configure(cfg.DataDir, map[string]string{"serve": "server", "worker": "worker", "migrate": "migrate"}[command]); e != nil {
 		return e
 	}
 	if *listen != "" {

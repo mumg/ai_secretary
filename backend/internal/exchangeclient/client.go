@@ -1,0 +1,78 @@
+package exchangeclient
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Azure/go-ntlmssp"
+	"github.com/icholy/digest"
+)
+
+type Config struct {
+	URL, Username, Password, AuthType string
+}
+
+func NTLMTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ForceAttemptHTTP2 = false
+	transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	transport.TLSClientConfig = &tls.Config{NextProtos: []string{"http/1.1"}}
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	transport.Protocols = protocols
+	return transport
+}
+
+// Do uses the same authentication, SOAP envelope, timeout and HTTP behavior for
+// the application connector and the standalone diagnostic.
+func Do(ctx context.Context, cfg Config, operation string) (int, []byte, error) {
+	auth := strings.ToLower(cfg.AuthType)
+	var transport http.RoundTripper = http.DefaultTransport
+	if auth == "" || auth == "ntlm" {
+		ntlmTransport := NTLMTransport()
+		defer ntlmTransport.CloseIdleConnections()
+		transport = ntlmssp.Negotiator{RoundTripper: ntlmTransport}
+	} else if auth == "digest" {
+		transport = &digest.Transport{Username: cfg.Username, Password: cfg.Password}
+	} else if auth != "basic" && auth != "noauth" {
+		return 0, nil, fmt.Errorf("unsupported Exchange auth_type")
+	}
+	envelope := `<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><s:Header><t:RequestServerVersion Version="Exchange2013_SP1"/></s:Header><s:Body>` + operation + `</s:Body></s:Envelope>`
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.URL, strings.NewReader(envelope))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
+	if auth != "noauth" {
+		req.SetBasicAuth(cfg.Username, cfg.Password)
+	}
+	client := http.Client{Transport: transport, Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 64<<20))
+	return response.StatusCode, body, err
+}
+
+func Escape(value string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(value))
+	return b.String()
+}
+
+func Folder(name, mailbox string) string {
+	return `<t:DistinguishedFolderId Id="` + Escape(name) + `"><t:Mailbox><t:EmailAddress>` + Escape(mailbox) + `</t:EmailAddress></t:Mailbox></t:DistinguishedFolderId>`
+}
+
+func FindItem(folder, field string, since time.Time, offset int) string {
+	return `<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape><m:IndexedPageItemView MaxEntriesReturned="100" Offset="` + strconv.Itoa(offset) + `" BasePoint="Beginning"/><m:Restriction><t:IsGreaterThanOrEqualTo><t:FieldURI FieldURI="` + field + `"/><t:FieldURIOrConstant><t:Constant Value="` + since.Format(time.RFC3339) + `"/></t:FieldURIOrConstant></t:IsGreaterThanOrEqualTo></m:Restriction><m:SortOrder><t:FieldOrder Order="Ascending"><t:FieldURI FieldURI="` + field + `"/></t:FieldOrder></m:SortOrder><m:ParentFolderIds>` + folder + `</m:ParentFolderIds></m:FindItem>`
+}

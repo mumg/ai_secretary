@@ -1530,5 +1530,9 @@
   "Текущий час и предыдущие 23 часа. Повтор LLM считается отдельной попыткой; время ответа включает сетевые повторы, но не ожидание свободного слота. Успех означает получение ответа нужного формата, а не оценку правильности решения.": {
     "en": "Current hour and previous 23 hours. LLM retries count as separate attempts; response time includes network retries but excludes slot wait. Success means a valid response format, not a judgment of its correctness.",
     "zh": "当前及之前 23 小时。语言模型重试按独立尝试计数；响应时间包含网络重试，不包含排队等待。成功表示响应格式有效，不代表结果正确。"
+  },
+  "Не удалось создать и проверить персональный токен. Проверьте разрешения PAT на сервере и повторите вход.": {
+    "en": "Could not create and verify a personal access token. Check PAT permissions on the server and try signing in again.",
+    "zh": "无法创建并验证个人访问令牌。请检查服务器上的 PAT 权限，然后重新登录。"
   }
 }

@@ -307,8 +307,19 @@ func (q *request) analyzeDelegations(event, payload M) {
 	for _, d := range existing {
 		delete(d, "search_vector")
 	}
-	input := pick(payload, "current_datetime", "timezone", "workday", "user_identity", "direction", "subject", "author", "participants", "body", "attachments_text", "previous_events_in_thread", "relationships")
-	input["existing_delegations"] = existing
+	input := pick(payload, "current_datetime", "timezone", "workday", "user_identity", "direction", "subject", "author", "participants", "body", "attachments_text", "active_tasks_in_thread", "relationships")
+	known := make([]M, 0, len(existing))
+	for _, delegation := range existing {
+		known = append(known, pick(delegation, "id", "title", "expected_result", "assignee_name", "assignee_email", "status"))
+	}
+	input["existing_delegations"] = known
+	activeTasks := []M{}
+	if rows, ok := input["active_tasks_in_thread"].([]M); ok {
+		for _, task := range rows {
+			activeTasks = append(activeTasks, pick(task, "id", "title", "status"))
+		}
+	}
+	input["active_tasks_in_thread"] = activeTasks
 	input["event_type"] = event["event_type"]
 	input["is_meeting_result"] = meeting
 	if event["direction"] == "INCOMING" && !meeting {
@@ -320,7 +331,7 @@ func (q *request) analyzeDelegations(event, payload M) {
 		active := make([]M, 0, len(existing))
 		for _, delegation := range existing {
 			if delegation["status"] != "COMPLETED" && delegation["status"] != "CANCELLED" {
-				active = append(active, pick(delegation, "id", "title", "description", "expected_result", "assignee_name", "assignee_email", "status", "evidence"))
+				active = append(active, pick(delegation, "id", "title", "expected_result", "assignee_name", "assignee_email", "status"))
 			}
 		}
 		input["existing_delegations"] = active
@@ -337,6 +348,9 @@ func (q *request) analyzeDelegations(event, payload M) {
 	q.applyDelegationAnalysis(event, result, existing, str(payload, "body"))
 }
 func (q *request) applyDelegationAnalysis(event, result M, existing []M, body string) {
+	if event["event_type"] == "email" {
+		body = currentEmailText(event, body)
+	}
 	values, _ := result["items"].([]any)
 	for _, value := range values {
 		c, ok := value.(map[string]any)
@@ -409,6 +423,9 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 				continue
 			}
 			if str(c, "delegation_id") != "" || c["is_new"] != true || clean(str(c, "title")) == "" {
+				continue
+			}
+			if event["event_type"] == "email" && event["direction"] == "OUTGOING" && !outgoingDelegationEvidence(event, body, evidence) {
 				continue
 			}
 			email := strings.ToLower(strings.TrimSpace(str(c, "assignee_email")))

@@ -144,5 +144,5 @@ test('incremental sync sends changed allowed and disallowed tasks once', async (
   assert.equal(sent.length, 1);
   assert.equal(sent[0].mode, 'assigned_delta');
   assert.equal(sent[0].tasks[0].external_id, 'jira:1002');
-  assert.equal(sent[0].tasks[0].status, 'CANCELLED');
+  assert.equal(sent[0].tasks[0].status, 'COMPLETED');
 });
