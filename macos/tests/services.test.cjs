@@ -58,7 +58,7 @@ test('preconfiguration uses a stable policy path for API, worker and migration',
   }
 });
 
-test('bundled plugins install once and leave a newer installed package intact', async t => {
+test('bundled plugins install once and leave a newer installed package intact', { skip: process.platform === 'win32' }, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'secretary-plugins-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const s = new Services({ payload: path.join(directory, 'server'), data: directory });
