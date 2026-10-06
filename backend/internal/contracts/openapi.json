@@ -2212,7 +2212,7 @@
         "tags": [
           "system-status"
         ],
-        "summary": "Source Version",
+        "summary": "Installed Version",
         "operationId": "source_version_api_v1_system_version_get",
         "responses": {
           "200": {
@@ -2233,7 +2233,7 @@
         "tags": [
           "system-status"
         ],
-        "summary": "Check Source Version",
+        "summary": "Installed Version (compatibility endpoint)",
         "operationId": "check_source_version_api_v1_system_version_check_post",
         "responses": {
           "200": {
@@ -6039,74 +6039,6 @@
           "current_version": {
             "type": "string",
             "title": "Current Version"
-          },
-          "latest_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Latest Version"
-          },
-          "update_available": {
-            "type": "boolean",
-            "title": "Update Available",
-            "default": false
-          },
-          "checked_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Checked At"
-          },
-          "last_success_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Success At"
-          },
-          "next_check_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Check At"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "repository_url": {
-            "type": "string",
-            "title": "Repository Url",
-            "default": "https://github.com/mumg/ai_secretary"
           }
         },
         "type": "object",

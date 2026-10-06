@@ -253,14 +253,20 @@ export class PluginClient {
       if (typeof provider.probe === 'function' && Date.now() - lastProbeAt >= probeMilliseconds) {
         lastProbeAt = Date.now();
         let available = false;
-        try { available = Boolean(await provider.probe({signal})); } catch { /* Access can recover later. */ }
-        if (available && !wasAvailable) await this.notifyResourcesAvailable({signal});
+        try { available = Boolean(await provider.probe({signal})); }
+        catch (error) { console.log(JSON.stringify({event: 'resource probe failed', level: 'WARN', error: String(error?.stack || error)})); }
+        if (available && !wasAvailable) {
+          const notified = await this.notifyResourcesAvailable({signal});
+          console.log(JSON.stringify({event: 'resource availability reported', result: notified}));
+        }
         wasAvailable = available;
       }
       const jobs = await this.claimResourceJobs({signal});
+      if (jobs.length) console.log(JSON.stringify({event: 'resource jobs claimed', count: jobs.length}));
       for (const job of jobs) {
         if (signal?.aborted) break;
         let result;
+        console.log(JSON.stringify({event: 'resource job started', operation: job.operation, reference: job.reference, query: job.query}));
         try {
           result = job.operation === 'availability'
             ? await provider.availability(job.reference, {resourceType: job.resource_type, signal})
@@ -271,9 +277,11 @@ export class PluginClient {
           if (job.operation === 'search' && Array.isArray(result)) result = {status: 'available', results: result};
           if (job.operation === 'get' && result && !result.status) result = {status: 'available', resource: result};
         } catch (error) {
+          console.log(JSON.stringify({event: 'resource job failed', level: 'ERROR', operation: job.operation, reference: job.reference, error: String(error?.stack || error)}));
           result = {status: 'unavailable', detail: String(error?.message || error).slice(0, 1000)};
         }
         await this.completeResourceJob(job, result, {signal});
+        console.log(JSON.stringify({event: 'resource job completed', operation: job.operation, reference: job.reference, status: result.status}));
       }
       if (!jobs.length && !signal?.aborted) await new Promise(resolve => {
         const onAbort = () => { clearTimeout(timer); resolve(); };

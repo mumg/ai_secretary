@@ -9,12 +9,13 @@ import (
 	"unicode/utf8"
 )
 
+var emailReplyQuoteBoundary = regexp.MustCompile(`(?im)^(?:On .+ wrote:|От:\s.+|From:\s.+|[-_]{2,}\s*(?:Original Message|Исходное сообщение))\r?$`)
+
 func cleanEmail(body string) string {
 	lines := []string{}
-	boundary := regexp.MustCompile(`(?i)^(?:On .+ wrote:|От:\s.+|From:\s.+|[-_]{2,}\s*(?:Original Message|Исходное сообщение))$`)
 	for _, line := range strings.Split(strings.ReplaceAll(body, "\x00", ""), "\n") {
 		trim := strings.TrimSpace(line)
-		if trim == "--" || boundary.MatchString(trim) {
+		if trim == "--" || emailReplyQuoteBoundary.MatchString(trim) || quotedAttribution.MatchString(trim) {
 			break
 		}
 		if !strings.HasPrefix(trim, ">") {
@@ -22,6 +23,13 @@ func cleanEmail(body string) string {
 		}
 	}
 	return strings.TrimSpace(regexp.MustCompile(`\n{3,}`).ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
+}
+
+func currentEmailText(event M, body string) string {
+	if delta, ok := event["analysis_delta"].(string); ok {
+		return cleanEmail(delta)
+	}
+	return cleanEmail(body)
 }
 
 // Find the previous message by content, not by the quoting conventions of a
@@ -32,7 +40,7 @@ func emailDelta(body, previous string) string {
 	current := strings.TrimSpace(strings.ReplaceAll(body, "\x00", ""))
 	prior := cleanEmail(previous)
 	if len([]rune(prior)) < 20 || current == "" {
-		return current
+		return cleanEmail(current)
 	}
 	canonicalCurrent, starts, ends := canonicalEmailForDiff(current)
 	canonicalPrior, _, _ := canonicalEmailForDiff(prior)
@@ -55,8 +63,49 @@ func emailDelta(body, previous string) string {
 		}
 		return prefix + "\n\n" + suffix
 	}
-	// An edited or interleaved quote cannot be removed with confidence. Keep
-	// the whole message rather than silently dropping new instructions.
+	if cleaned := cleanEmail(current); len(cleaned)+20 < len(current) {
+		return cleaned
+	}
+	current = cleanEmail(current)
+	// A changed quote can defeat exact matching. Keep only paragraphs that do
+	// not substantially repeat the previous message; if the boundary is still
+	// ambiguous, do not send the old text for task or delegation extraction.
+	return unmatchedEmailParagraphs(current, prior)
+}
+
+var emailWord = regexp.MustCompile(`[\pL\pN]+`)
+
+func unmatchedEmailParagraphs(current, prior string) string {
+	words := map[string]int{}
+	for _, word := range emailWord.FindAllString(strings.ToLower(prior), -1) {
+		words[word]++
+	}
+	paragraphs := strings.Split(strings.ReplaceAll(current, "\r\n", "\n"), "\n\n")
+	kept, removed := []string{}, false
+	for _, paragraph := range paragraphs {
+		parts := emailWord.FindAllString(strings.ToLower(paragraph), -1)
+		matched, seen := 0, map[string]int{}
+		for _, part := range parts {
+			seen[part]++
+			if seen[part] <= words[part] {
+				matched++
+			}
+		}
+		if len(parts) >= 8 && matched*5 >= len(parts)*4 {
+			removed = true
+			continue
+		}
+		kept = append(kept, paragraph)
+	}
+	if removed {
+		return strings.TrimSpace(strings.Join(kept, "\n\n"))
+	}
+	priorRunes, currentRunes := []rune(strings.ToLower(prior)), []rune(strings.ToLower(current))
+	for start := 0; start+32 <= len(priorRunes); start += 16 {
+		if strings.Contains(string(currentRunes), string(priorRunes[start:start+32])) {
+			return ""
+		}
+	}
 	return current
 }
 
@@ -271,11 +320,7 @@ func ownerIdentity(owner string, names, addresses []string, people []M) string {
 func taskOwner(event M, evidence string, names, addresses []string, previous ...M) string {
 	body := str(event, "body")
 	if event["event_type"] == "email" {
-		if delta, ok := event["analysis_delta"].(string); ok {
-			body = delta
-		} else {
-			body = cleanEmail(body)
-		}
+		body = currentEmailText(event, body)
 	}
 	quote := normalizedQuote(evidence)
 	if len([]rune(quote)) >= 8 && !strings.Contains(normalizedQuote(body), quote) {

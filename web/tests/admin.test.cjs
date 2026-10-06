@@ -5,6 +5,13 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '../../backend/web');
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+async function waitFor(predicate, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error('Timed out waiting for asynchronous UI update');
+    await settle();
+  }
+}
 
 test('wizard source Save persists and tests again while keeping the form open after failure', async t => {
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
@@ -215,7 +222,7 @@ test('signature image is inserted at cursor and saved with the signature', async
   const paste = new w.Event('paste', {cancelable: true});
   paste.clipboardData = {items: [{kind: 'file', type: 'image/png', getAsFile: () => file}], getData: () => ''};
   field.dispatchEvent(paste);
-  await settle();
+  await waitFor(() => field.querySelectorAll('img').length === 1);
   assert.equal(paste.defaultPrevented, true);
   assert.equal(field.querySelectorAll('img').length, 1, alerts.join('; '));
   await w.saveSettings();
@@ -228,7 +235,7 @@ test('signature image is inserted at cursor and saved with the signature', async
     ? `Hello <img src="data:image/png;base64,${png.toString('base64')}"> Regards`
     : 'Hello Regards'};
   field.dispatchEvent(htmlPaste);
-  await settle();
+  await waitFor(() => field.querySelectorAll('img').length === 1);
   assert.equal(field.querySelectorAll('img').length, 1, alerts.join('; '));
   await w.saveSettings();
   assert.match(writes[1].settings.mail_signature.text, /^Hello \[\[image:image_\d+_[a-z0-9]+\]\] Regards$/);
@@ -238,7 +245,7 @@ test('signature image is inserted at cursor and saved with the signature', async
   cidPaste.clipboardData = {items: [{kind: 'file', type: 'image/png', getAsFile: () => file}], files: [],
     getData: type => type === 'text/html' ? 'Outlook <img src="cid:logo"> signature' : 'Outlook signature'};
   field.dispatchEvent(cidPaste);
-  await settle();
+  await waitFor(() => field.querySelectorAll('img').length === 1);
   await w.saveSettings();
   assert.match(writes[2].settings.mail_signature.text, /^Outlook \[\[image:image_\d+_[a-z0-9]+\]\] signature$/);
   field.querySelector('img').remove();
@@ -252,7 +259,7 @@ test('signature image is inserted at cursor and saved with the signature', async
   recovered.clipboardData = {items: [], files: [],
     getData: type => type === 'text/html' ? 'Outlook <img src="cid:unavailable" width="32" height="32"> signature' : 'Outlook signature'};
   field.dispatchEvent(recovered);
-  await settle();
+  await waitFor(() => field.querySelectorAll('img').length === 1);
   assert.equal(field.querySelectorAll('img').length, 1);
   await w.saveSettings();
   assert.equal(writes[4].settings.mail_signature.images.length, 1);
@@ -262,7 +269,7 @@ test('signature image is inserted at cursor and saved with the signature', async
   unavailableImage.clipboardData = {items: [], files: [],
     getData: type => type === 'text/html' ? 'Outlook <img src="cid:unavailable"> signature' : 'Outlook signature'};
   field.dispatchEvent(unavailableImage);
-  await settle();
+  await waitFor(() => field.querySelectorAll('[data-pending-signature-image]').length === 1);
   assert.equal(field.querySelectorAll('img').length, 0);
   assert.equal(field.querySelectorAll('[data-pending-signature-image]').length, 1);
   assert.match(w.document.getElementById('toast').textContent, /Outlook не передал данные изображения/);

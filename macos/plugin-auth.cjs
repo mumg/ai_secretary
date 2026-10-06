@@ -245,7 +245,7 @@ class PluginAuth {
       if (spec.cookie_field || ['browser_cookie', 'browser_pat'].includes(spec.capture.kind)) cookies = cookieHeader(await active.partition.cookies.get({ url: source }),
         new URL(spec.capture.origin).hostname);
     } catch {
-      if (spec.capture.kind !== 'local_storage_token') await this.finish({ action: 'error',
+      if (spec.capture.kind !== 'local_storage_token' && this.flow === active) await this.finish({ action: 'error',
         message: tr('Не удалось сохранить вход плагина. Повторите попытку.') });
       return false;
     }
@@ -277,32 +277,53 @@ class PluginAuth {
     let issuedPAT = null;
     if (spec.capture.kind === 'browser_pat') {
       const endpoint = `${spec.start_url.replace(/\/$/, '')}/rest/pat/latest/tokens`;
+      let failure = 'PAT API';
       try {
         const issued = await active.partition.fetch(endpoint, {
           method: 'POST', credentials: 'include', redirect: 'manual',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Atlassian-Token': 'no-check' },
           body: JSON.stringify({ name: 'AI Secretary', expirationDuration: 30 }),
         });
-        if (!issued.ok || !(issued.headers.get('content-type') || '').includes('json') ||
-            Number(issued.headers.get('content-length') || 0) > 65536) throw Error('PAT issuance failed');
+        if (!issued.ok) {
+          failure = `PAT API: HTTP ${issued.status}`;
+          throw Error('PAT issuance failed');
+        }
+        if (!(issued.headers.get('content-type') || '').includes('json') ||
+            Number(issued.headers.get('content-length') || 0) > 65536) throw Error('PAT response format');
         const payload = await issued.json();
         const pat = payload?.rawToken;
         if (typeof pat !== 'string' || pat.length < 8 || pat.length > 16384 || !/^[\x21-\x7e]+$/.test(pat))
           throw Error('PAT response missing token');
+        issuedPAT = { token: pat, id: payload.id == null ? '' : String(payload.id), endpoint };
         const verified = await active.partition.fetch(spec.verification.url, {
           credentials: 'omit', redirect: 'manual', headers: { Authorization: `Bearer ${pat}`, Accept: 'application/json' },
         });
-        if (!verified.ok || !(verified.headers.get('content-type') || '').includes('json')) throw Error('PAT verification failed');
+        if (!verified.ok) {
+          failure = `PAT verification: HTTP ${verified.status}`;
+          throw Error('PAT verification failed');
+        }
+        if (!(verified.headers.get('content-type') || '').includes('json')) {
+          failure = 'PAT verification: response format';
+          throw Error('PAT verification failed');
+        }
         const bearerIdentity = await verified.json();
         const key = ['userKey', 'username', 'key', 'name', 'accountId'].find(item => identity[item]);
-        if (!key || bearerIdentity?.[key] !== identity[key]) throw Error('PAT identity differs');
-        issuedPAT = { token: pat, id: payload.id == null ? '' : String(payload.id), endpoint };
+        if (!key || bearerIdentity?.[key] !== identity[key]) {
+          failure = 'PAT verification: account mismatch';
+          throw Error('PAT identity differs');
+        }
         values[spec.credential_field] = pat;
         values[spec.pat_issued_field] = new Date().toISOString();
         if (payload.id !== undefined && payload.id !== null) values[spec.pat_id_field] = String(payload.id);
       } catch {
+        if (issuedPAT?.id && /^[0-9]+$/.test(issuedPAT.id)) {
+          await active.partition.fetch(`${issuedPAT.endpoint}/${issuedPAT.id}`, {
+            method: 'DELETE', credentials: 'omit', redirect: 'manual',
+            headers: { Authorization: `Bearer ${issuedPAT.token}` },
+          }).catch(() => {});
+        }
         if (this.flow === active) await this.finish({ action: 'error',
-          message: tr('Не удалось создать и проверить персональный токен. Проверьте разрешения PAT на сервере и повторите вход.') });
+          message: `${tr('Не удалось создать и проверить персональный токен. Проверьте разрешения PAT на сервере и повторите вход.')} (${failure})` });
         return false;
       }
     }

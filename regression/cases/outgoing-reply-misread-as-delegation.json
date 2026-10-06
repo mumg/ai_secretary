@@ -1,0 +1,30 @@
+{
+  "id": "outgoing-reply-misread-as-delegation",
+  "kind": "outgoing_reply_not_delegation",
+  "reported_behavior": "Исходящий ответ пользователя с материалом по собственной задаче был распознан как новое поручение коллеге, который лишь подготовил исходные требования.",
+  "expected_behavior": "Ответ закрывает или подтверждает выполнение задачи пользователя. Новое поручение коллеге не создаётся без явной просьбы выполнить работу.",
+  "user_identity": {
+    "names": ["Роман Тестов"],
+    "addresses": ["roman@example.test"]
+  },
+  "previous_event": {
+    "direction": "INCOMING",
+    "body": "Договорились получить материалы по учебному проекту. Поделиться материалами направления А — Роман Тестов. Поделиться материалами направления Б — Павел Примеров."
+  },
+  "event": {
+    "direction": "OUTGOING",
+    "body": "Ссылка на материал направления А: https://tracker.example.test/browse/DEMO-123. Он подготовлен по требованиям, которые прислал Павел.\n\nFrom: planner@example.test\nПоделиться материалами направления А — Роман Тестов. Поделиться материалами направления Б — Павел Примеров.",
+    "participants": [
+      {"name": "Роман Тестов", "address": "roman@example.test", "role": "from"},
+      {"name": "Павел Примеров", "address": "pavel@example.test", "role": "to"}
+    ]
+  },
+  "incorrect_delegation": {
+    "title": "Поделиться материалами направления А",
+    "assignee_name": "Павел Примеров",
+    "evidence": "Он подготовлен по требованиям, которые прислал Павел."
+  },
+  "expected_tasks": 1,
+  "expected_new_delegations": 0,
+  "direct_assignment": "Павел, подготовь сводку по материалам направления Б."
+}

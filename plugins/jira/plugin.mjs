@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import tls from 'node:tls';
 import { PluginClient, createResourceTransport, createSignedTransport } from './sdk/index.mjs';
-import { managedPAT } from './managed-pat.mjs';
 
 // Packaged plugin processes have a minimal environment; use the OS trust store
 // on desktop systems without weakening TLS verification.
@@ -16,6 +15,8 @@ const MAX_RESPONSE = 2 * 1024 * 1024;
 const MAX_LINKS = 20;
 const ASSIGNMENT_PAGE_SIZE = 100;
 const MAX_ASSIGNED_ISSUES = 20000;
+
+const pluginLog = (event, level = 'INFO', details = {}) => console.log(JSON.stringify({ event, level, ...details }));
 
 export function baseURL(raw) {
   const url = new URL(raw);
@@ -41,11 +42,9 @@ export function issueKey(reference, base) {
 function issueURL(base, key) { return `${base.origin}${contextPath(base)}/browse/${key}`; }
 
 function credentials(config) {
-  if (config.auth_type === 'sso' && config.managed_pat) return { Authorization: `Bearer ${config.managed_pat}` };
   if (config.api_email && config.api_token) return { Authorization:
     `Basic ${Buffer.from(`${config.api_email}:${config.api_token}`).toString('base64')}` };
   if (config.api_token) return { Authorization: `Bearer ${config.api_token}` };
-  if (config.sso_cookie) return { Cookie: config.sso_cookie };
   return {};
 }
 
@@ -137,9 +136,11 @@ export class JiraProvider {
 
   async request(path, { signal } = {}) {
     const url = new URL(`${contextPath(this.base)}${path}`, this.base.origin);
+    const started = Date.now();
     try {
       const response = await this.fetch(url, { headers: { Accept: 'application/json', ...credentials(this.config) },
         redirect: 'manual', signal: signal || AbortSignal.timeout(20000) });
+      pluginLog('Jira HTTP response', 'INFO', { url: url.href, http_status: response.status, duration_ms: Date.now() - started });
       if (response.status === 401 || response.status >= 300 && response.status < 400)
         return { status: 'auth_required' };
       if (response.status === 403) return { status: 'forbidden' };
@@ -151,7 +152,10 @@ export class JiraProvider {
       const data = JSON.parse(body);
       if (!data || typeof data !== 'object') return { status: 'unavailable' };
       return { status: 'available', data };
-    } catch { return { status: 'unavailable' }; }
+    } catch (error) {
+      pluginLog('Jira HTTP failed', 'ERROR', { url: url.href, error: String(error?.stack || error) });
+      return { status: 'unavailable' };
+    }
   }
 
   async probe({ signal } = {}) {
@@ -246,6 +250,7 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
     const minutes = Math.max(2, Math.ceil((now.getTime() - overlapStart) / 60000));
     const jql = full ? `assignee = currentUser() AND status in (${resolvedIDs.join(',')}) ORDER BY updated DESC` :
       `assignee = currentUser() AND updated >= "-${minutes}m" ORDER BY updated DESC`;
+    pluginLog('Jira assignment search started', 'INFO', { full, jql, allowed_status_ids: resolvedIDs });
     const allowed = new Set(resolvedIDs);
     const seen = new Set();
     let nextToken = '', startAt = 0;
@@ -259,6 +264,7 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
       if (reply.status !== 'available' || !Array.isArray(reply.data.issues) ||
           provider.api === '2' && !Number.isSafeInteger(reply.data.total))
         throw new Error('Jira assignment search is unavailable');
+      pluginLog('Jira assignment page received', 'INFO', { page: page + 1, count: reply.data.issues.length, total: reply.data.total });
       for (const issue of reply.data.issues) {
         if (!sameJiraUser(issue.fields?.assignee, self.data)) continue;
         const task = assignedTask(issue, provider.base);
@@ -268,7 +274,7 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
         if (Date.parse(task.source_updated_at) >= now.getTime() - 3 * 60 * 1000)
           updatedRecent[task.external_id] = task.source_updated_at;
         if (!allowed.has(String(issue.fields?.status?.id || ''))) {
-          task.status = 'CANCELLED';
+          task.status = 'COMPLETED';
         }
         tasks.push(task);
       }
@@ -285,10 +291,13 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
         throw new Error('Too many assigned Jira issues');
     }
   }
-  const selected = full ? tasks.filter(task => task.status !== 'CANCELLED') : tasks;
+  const selected = full ? tasks.filter(task => task.status !== 'COMPLETED') : tasks;
   for (let start = 0; start < selected.length; start += 500)
-    await taskTransport({ mode: full ? 'assigned_snapshot' : 'assigned_delta',
-      tasks: selected.slice(start, start + 500) }, { signal });
+    {
+      const batch = selected.slice(start, start + 500);
+      const result = await taskTransport({ mode: full ? 'assigned_snapshot' : 'assigned_delta', tasks: batch }, { signal });
+      pluginLog('Jira assignment batch sent', 'INFO', { mode: full ? 'assigned_snapshot' : 'assigned_delta', count: batch.length, result });
+    }
   if (full) await taskTransport({ mode: 'assigned_snapshot', tasks: [], close_missing: true,
     active_external_ids: selected.map(task => task.external_id) }, { signal });
   return { count: selected.length, recent: updatedRecent, allowedIDs: resolvedIDs || [] };
@@ -297,11 +306,11 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
 export async function loadConfig(path) {
   const config = JSON.parse(await readFile(path, 'utf8'));
   baseURL(config.base_url);
-  for (const key of ['api_email', 'api_token', 'sso_cookie', 'managed_pat']) {
+  for (const key of ['api_email', 'api_token']) {
     if (config[key] && (typeof config[key] !== 'string' || /[\r\n]/.test(config[key])))
       throw new Error('Invalid Jira credentials');
   }
-  if (!config.api_token && !config.sso_cookie && !config.managed_pat || config.api_email && !config.api_token)
+  if (!config.api_token || config.api_email && !config.api_token)
     throw new Error('Jira authentication is not configured');
   configuredStatuses(config);
   return config;
@@ -321,9 +330,10 @@ async function main() {
   for (;;) {
     try {
       const loaded = await loadConfig(configFile);
-      const { config, rotationError } = await managedPAT(loaded, client, '/rest/api/2/myself');
+      const config = loaded;
       const provider = new JiraProvider(config);
       try {
+        pluginLog('plugin sync started');
         const signal = AbortSignal.timeout(120000);
         const saved = await client.getContext('jira_assignment_sync', { signal });
         const state = saved.found && saved.value && typeof saved.value === 'object' ? saved.value : {};
@@ -340,10 +350,11 @@ async function main() {
         await client.setContext('jira_assignment_sync', { signature, last_sync: now.toISOString(),
           last_full_sync: full ? now.toISOString() : state.last_full_sync,
           allowed_ids: result.allowedIDs, recent }, { signal });
-        await client.reportStatus(rotationError ? 'DEGRADED' : 'OK',
-          rotationError ? 'Не удалось обновить токен Jira' : 'Назначения Jira синхронизированы',
+        await client.reportStatus('OK', 'Назначения Jira синхронизированы',
           { metrics: { assigned_tasks: result.count } });
-      } catch {
+        pluginLog('plugin sync completed', 'INFO', { items: result.count, full });
+      } catch (error) {
+        pluginLog('plugin sync failed', 'WARN', { error: String(error?.stack || error) });
         await client.reportStatus('DEGRADED', 'Не удалось синхронизировать назначения Jira').catch(() => {});
       }
       const controller = new AbortController();
@@ -352,8 +363,9 @@ async function main() {
         await client.runResourceWorker(provider, {
           signal: controller.signal, pollMilliseconds: 3000, probeMilliseconds: 30000 });
       } finally { clearTimeout(timer); }
-    } catch {
-      await client.reportStatus('WARN', 'Ожидает доступ к Jira').catch(() => {});
+    } catch (error) {
+      pluginLog('plugin authorization failed', 'WARN', { error: String(error?.stack || error) });
+      await client.reportStatus('DEGRADED', 'Ожидает доступ к Jira').catch(() => {});
       await new Promise(resolve => setTimeout(resolve, 30000));
     }
   }

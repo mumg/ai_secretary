@@ -1,10 +1,21 @@
 import { readFile } from 'node:fs/promises';
 import * as tls from 'node:tls';
 import { PluginClient, createResourceTransport, createSignedTransport } from './sdk/index.mjs';
-import { managedPAT } from './managed-pat.mjs';
 
 const MAX_BODY = 64 * 1024;
 const MAX_RESPONSE = 2 * 1024 * 1024;
+
+export function limitUTF8(text, maxBytes = MAX_BODY) {
+  const bytes = Buffer.from(String(text));
+  if (bytes.length <= maxBytes) return String(text);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  for (let end = maxBytes; end >= maxBytes - 3; end--) {
+    try { return decoder.decode(bytes.subarray(0, end)); } catch { /* Drop an incomplete UTF-8 character. */ }
+  }
+  return '';
+}
+
+const pluginLog = (event, level = 'INFO', details = {}) => console.log(JSON.stringify({ event, level, ...details }));
 
 export function baseURL(raw) {
   const url = new URL(raw);
@@ -49,9 +60,7 @@ export function htmlText(html) {
 }
 
 function credentials(config) {
-  if (config.auth_type === 'sso' && config.managed_pat) return { Authorization: `Bearer ${config.managed_pat}` };
   if (config.auth_type === "pat" && config.personal_token) return { Authorization: `Bearer ${config.personal_token}` };
-  if (config.sso_cookie) return { Cookie: config.sso_cookie };
   if (config.api_token && config.api_email) return { Authorization:
     `Basic ${Buffer.from(`${config.api_email}:${config.api_token}`).toString('base64')}` };
   if (config.api_token) return { Authorization: `Bearer ${config.api_token}` };
@@ -67,8 +76,16 @@ export class ConfluenceProvider {
 
   async request(path, { signal } = {}) {
     const url = new URL(`${contextPath(this.base)}${path}`, this.base.origin);
-    const response = await this.fetch(url, { headers: { Accept: 'application/json', ...credentials(this.config) },
-      redirect: 'manual', signal: signal || AbortSignal.timeout(20000) });
+    const started = Date.now();
+    let response;
+    try {
+      response = await this.fetch(url, { headers: { Accept: 'application/json', ...credentials(this.config) },
+        redirect: 'manual', signal: signal || AbortSignal.timeout(20000) });
+      pluginLog('Confluence HTTP response', 'INFO', { url: url.href, http_status: response.status, duration_ms: Date.now() - started });
+    } catch (error) {
+      pluginLog('Confluence HTTP failed', 'ERROR', { url: url.href, error: String(error?.stack || error) });
+      throw error;
+    }
     if (response.status === 401 || response.status === 302 || response.status === 303) return { status: 'auth_required' };
     if (response.status === 403) return { status: 'forbidden' };
     if (response.status === 404) return { status: 'not_found' };
@@ -111,7 +128,7 @@ export class ConfluenceProvider {
     // A container page can have an empty body while its title still supplies
     // useful hierarchy context. Treat it as readable so linked messages do
     // not wait forever for content that will never appear.
-    const content = htmlText(page.body?.storage?.value).slice(0, MAX_BODY) || page.title;
+    const content = limitUTF8(htmlText(page.body?.storage?.value)) || page.title;
     const updated = page.version.when;
     const links = (page.ancestors || []).slice(-1).filter(item => /^\d+$/.test(item.id || ''))
       .map(item => ({ relation: 'parent', reference: `${this.base.origin}${contextPath(this.base)}/pages/viewpage.action?pageId=${item.id}` }));
@@ -129,7 +146,7 @@ export class ConfluenceProvider {
       .filter(page => page.type === 'page' && page.title && page.version?.number && page.version.when &&
         htmlText(page.body?.storage?.value))
       .map(page => ({ type: 'document', title: page.title,
-        content: htmlText(page.body.storage.value).slice(0, MAX_BODY),
+        content: limitUTF8(htmlText(page.body.storage.value)),
         url: new URL(page._links?.webui
           ? `${contextPath(this.base)}${page._links.webui}`
           : `${contextPath(this.base)}/pages/viewpage.action?pageId=${page.id}`, this.base.origin).href,
@@ -140,8 +157,8 @@ export class ConfluenceProvider {
 export async function loadConfig(path) {
   const config = JSON.parse(await readFile(path, 'utf8'));
   baseURL(config.base_url);
-  if (!config.api_token && !config.personal_token && !config.sso_cookie && !config.managed_pat) throw new Error('Confluence authentication is not configured');
-  for (const key of ['api_email', 'api_token', 'personal_token', 'sso_cookie', 'managed_pat']) {
+  if (config.auth_type === 'pat' ? !config.personal_token : !config.api_token) throw new Error('Confluence authentication is not configured');
+  for (const key of ['api_email', 'api_token', 'personal_token']) {
     if (config[key] && (typeof config[key] !== 'string' || /[\r\n]/.test(config[key])))
       throw new Error('Invalid Confluence credentials');
   }
@@ -164,10 +181,11 @@ async function main() {
       put: createSignedTransport({ ...common, resource: 'contextPut' }),
       delete: createSignedTransport({ ...common, resource: 'contextDelete' }) },
     statusTransport: createSignedTransport({ ...common, resource: 'status' }) });
+  let lastProbe = null;
   for (;;) {
     try {
       const loaded = await loadConfig(configFile);
-      const { config, rotationError } = await managedPAT(loaded, client, '/rest/api/user/current');
+      const config = loaded;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 30000);
       try {
@@ -176,15 +194,19 @@ async function main() {
         provider.probe = async options => {
           let available = false;
           try { available = await probe(options); } catch { /* Retry on the next probe. */ }
-          await client.reportStatus(available && !rotationError ? 'OK' : 'DEGRADED',
-            rotationError ? 'Не удалось обновить токен Confluence' :
-              available ? 'Доступ к Confluence подтверждён' : 'Нет доступа к Confluence').catch(() => {});
+          if (available !== lastProbe) {
+            pluginLog(available ? 'plugin probe succeeded' : 'plugin probe failed', available ? 'INFO' : 'WARN');
+            lastProbe = available;
+          }
+          await client.reportStatus(available ? 'OK' : 'DEGRADED',
+            available ? 'Доступ к Confluence подтверждён' : 'Нет доступа к Confluence').catch(() => {});
           return available;
         };
         await client.runResourceWorker(provider, {
           signal: controller.signal, pollMilliseconds: 3000, probeMilliseconds: 30000 });
       } finally { clearTimeout(timer); }
-    } catch {
+    } catch (error) {
+      pluginLog('plugin sync failed', 'WARN', { error: String(error?.stack || error) });
       await client.reportStatus('DEGRADED', 'Ожидает доступ к Confluence').catch(() => {});
       await new Promise(resolve => setTimeout(resolve, 30000));
     }

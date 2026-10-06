@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,12 +16,8 @@ import (
 
 type liveState struct {
 	mu             sync.Mutex
-	versionMu      sync.Mutex
 	ready          bool
 	subscribers    map[chan string]bool
-	version        M
-	nextCheck      time.Time
-	nextManual     time.Time
 	statusMu       sync.Mutex
 	statusSnapshot M
 	statusAt       time.Time
@@ -32,18 +26,6 @@ type liveState struct {
 func (s *Server) Start(ctx context.Context) {
 	s.startGateway(ctx)
 	go s.listenChanges(ctx)
-	go func() {
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			s.checkVersion(ctx, false)
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
 }
 func (s *Server) publish(topic string) {
 	switch topic {
@@ -243,56 +225,6 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
-
-func versionNewer(a, b string) bool {
-	aa, bb := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < 3; i++ {
-		av, _ := strconv.Atoi(aa[i])
-		bv, _ := strconv.Atoi(bb[i])
-		if av != bv {
-			return av > bv
-		}
-	}
-	return false
-}
-func (s *Server) checkVersion(ctx context.Context, manual bool) M {
-	s.live.versionMu.Lock()
-	defer s.live.versionMu.Unlock()
-	now := time.Now().UTC()
-	due := s.live.nextCheck
-	if manual {
-		due = s.live.nextManual
-	}
-	if now.Before(due) {
-		return copyMap(s.live.version)
-	}
-	s.live.nextManual = now.Add(time.Minute)
-	s.live.nextCheck = now.Add(15 * time.Minute)
-	v := s.live.version
-	v["checked_at"] = now
-	v["error"] = "Не удалось связаться с GitHub. Проверка будет повторена."
-	req, e := http.NewRequestWithContext(ctx, "GET", "https://raw.githubusercontent.com/mumg/ai_secretary/main/version", nil)
-	if e == nil {
-		req.Header.Set("User-Agent", "AI-Secretary-Version-Check")
-		client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		response, e := client.Do(req)
-		if e == nil {
-			defer response.Body.Close()
-			data, e := io.ReadAll(io.LimitReader(response.Body, 129))
-			latest := strings.TrimSpace(string(data))
-			if response.StatusCode == 200 && e == nil && len(data) <= 128 && versionPattern.MatchString(latest) && versionPattern.MatchString(s.Version) {
-				v["latest_version"] = latest
-				v["update_available"] = versionNewer(latest, s.Version)
-				v["last_success_at"] = now
-				v["error"] = nil
-				s.live.nextCheck = now.Add(6 * time.Hour)
-			}
-		}
-	}
-	v["next_check_at"] = s.live.nextCheck
-	return copyMap(v)
-}
 func copyMap(m M) M {
 	r := M{}
 	for k, v := range m {
@@ -355,13 +287,11 @@ func (s *Server) systemRoutes() {
 	})
 	s.route("GET /api/v1/system/version", false, func(q *request) any {
 		q.w.Header().Set("Cache-Control", "no-store")
-		s.live.versionMu.Lock()
-		defer s.live.versionMu.Unlock()
-		return copyMap(s.live.version)
+		return M{"current_version": s.Version}
 	})
 	s.route("POST /api/v1/system/version/check", false, func(q *request) any {
 		q.w.Header().Set("Cache-Control", "no-store")
-		return s.checkVersion(q.Context, true)
+		return M{"current_version": s.Version}
 	})
 	s.route("PUT /api/v1/system/components/{component}", true, func(q *request) any {
 		id := q.r.PathValue("component")

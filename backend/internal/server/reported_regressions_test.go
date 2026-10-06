@@ -34,6 +34,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					Body         string `json:"body"`
 					Participants []M    `json:"participants"`
 				} `json:"event"`
+				PreviousEvent struct {
+					Direction string `json:"direction"`
+					Body      string `json:"body"`
+				} `json:"previous_event"`
 				UserIdentity struct {
 					Names     []string `json:"names"`
 					Addresses []string `json:"addresses"`
@@ -59,6 +63,9 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				ExpectedFact           string   `json:"expected_fact"`
 				AllowedStatuses        []string `json:"allowed_statuses"`
 				JiraIssue              M        `json:"jira_issue"`
+				IncorrectDelegation    M        `json:"incorrect_delegation"`
+				ExpectedNewDelegations *int     `json:"expected_new_delegations"`
+				DirectAssignment       string   `json:"direct_assignment"`
 			}
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -66,6 +73,41 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
+			}
+			if tc.Kind == "outgoing_reply_not_delegation" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" ||
+					tc.PreviousEvent.Body == "" || tc.Event.Body == "" || tc.ExpectedTasks == nil ||
+					tc.ExpectedNewDelegations == nil || tc.DirectAssignment == "" ||
+					str(tc.IncorrectDelegation, "evidence") == "" {
+					t.Fatal("incomplete outgoing reply regression case")
+				}
+				s := testServer(t)
+				call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false, "settings": M{"initial_assignment_days": 30}}, 201)
+				base := time.Now().UTC().Add(-2 * time.Hour)
+				prior := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-prior", "event_type": "email", "direction": tc.PreviousEvent.Direction, "thread_external_id": tc.ID, "body": tc.PreviousEvent.Body, "occurred_at": base.Format(time.RFC3339)}, 202).(map[string]any)
+				reply := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-reply", "event_type": "email", "direction": tc.Event.Direction, "thread_external_id": tc.ID, "body": tc.Event.Body, "participants": tc.Event.Participants, "occurred_at": base.Add(time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+				assignment := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-assignment", "event_type": "email", "direction": "OUTGOING", "thread_external_id": tc.ID, "body": tc.DirectAssignment, "occurred_at": base.Add(2 * time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+				policyJob(t, s, func(q *request) {
+					q.insert("tasks", M{"title": "Поделиться материалами направления А", "source_event_id": prior["id"], "status": "NEW"})
+					candidate := copyMap(tc.IncorrectDelegation)
+					candidate["delegation_id"] = ""
+					candidate["is_new"] = true
+					candidate["confidence"] = 0.99
+					candidate["status"] = "ASSIGNED"
+					q.applyDelegationAnalysis(reply, M{"items": []any{map[string]any(candidate)}}, nil, tc.Event.Body)
+					if got := len(q.rows("SELECT id FROM tasks")); got != *tc.ExpectedTasks {
+						t.Fatalf("created %d tasks, want %d", got, *tc.ExpectedTasks)
+					}
+					if got := len(q.rows("SELECT id FROM delegations")); got != *tc.ExpectedNewDelegations {
+						t.Fatalf("created %d delegations, want %d", got, *tc.ExpectedNewDelegations)
+					}
+					candidate["evidence"] = tc.DirectAssignment
+					q.applyDelegationAnalysis(assignment, M{"items": []any{map[string]any(candidate)}}, nil, tc.DirectAssignment)
+					if got := len(q.rows("SELECT id FROM delegations")); got != *tc.ExpectedNewDelegations+1 {
+						t.Fatalf("direct assignment created %d delegations, want %d", got, *tc.ExpectedNewDelegations+1)
+					}
+				})
+				return
 			}
 			if tc.Kind == "jira_assignment_status_filter" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" ||
@@ -96,11 +138,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				if same["items"].([]any)[0].(map[string]any)["status"] != "COMPLETED" {
 					t.Fatal("unchanged Jira status reopened a completed task", same)
 				}
-				cancelled := copyMap(task)
-				cancelled["status"] = "CANCELLED"
+				finished := copyMap(task)
+				finished["status"] = "COMPLETED"
 				gone := signedPluginPathCall(t, s, "jira_case", secret, "jira_case_nonce_0003", "tasks:batch",
-					M{"mode": "assigned_delta", "tasks": []M{cancelled}}, 200)
-				if gone["items"].([]any)[0].(map[string]any)["status"] != "CANCELLED" {
+					M{"mode": "assigned_delta", "tasks": []M{finished}}, 200)
+				if gone["items"].([]any)[0].(map[string]any)["status"] != "COMPLETED" {
 					t.Fatal("excluded Jira status kept a task active", gone)
 				}
 				back := signedPluginPathCall(t, s, "jira_case", secret, "jira_case_nonce_0004", "tasks:batch",

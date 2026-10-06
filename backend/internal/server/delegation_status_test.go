@@ -18,6 +18,21 @@ func TestStatusOnlyOutgoingMail(t *testing.T) {
 	}
 }
 
+func TestOutgoingDelegationEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		body, evidence string
+		allowed        bool
+	}{
+		{"Ссылка на материал: https://tracker.example.test/DEMO-1. Ровно под требования, которые прислал Павел.", "Ровно под требования, которые прислал Павел.", false},
+		{"Павел, подготовь сводку по материалам.", "Павел, подготовь сводку по материалам.", true},
+		{"Материал отправил.\nFrom: planner@example.test\nПавел, подготовь сводку по материалам.", "Павел, подготовь сводку по материалам.", false},
+	} {
+		if got := outgoingDelegationEvidence(M{}, tc.body, tc.evidence); got != tc.allowed {
+			t.Errorf("outgoingDelegationEvidence(%q, %q) = %v, want %v", tc.body, tc.evidence, got, tc.allowed)
+		}
+	}
+}
+
 func TestStatusMailDoesNotCreateDelegation(t *testing.T) {
 	s := testServer(t)
 	body := "На данный момент задачи следующие:\n* Собрать перечень методов\n* Реализовать логирование"

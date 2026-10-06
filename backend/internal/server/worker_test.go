@@ -129,6 +129,42 @@ func TestEventWorkersKeepMessagesInOneThreadOrdered(t *testing.T) {
 	}
 }
 
+func TestLaterMailWaitsForDelayedEarlierMail(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	earlier := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "earlier", "event_type": "email", "direction": "INCOMING", "thread_external_id": "ordered-thread", "subject": "Учебный вопрос", "body": "Первое письмо", "occurred_at": "2026-10-01T10:00:00Z"}, 202).(map[string]any)
+	later := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "later", "event_type": "email", "direction": "OUTGOING", "thread_external_id": "ordered-thread", "subject": "Учебный вопрос", "body": "Ответ", "occurred_at": "2026-10-01T11:00:00Z"}, 202).(map[string]any)
+	policyJob(t, s, func(q *request) {
+		q.update("communication_events", earlier["id"], M{"next_analysis_at": time.Now().Add(time.Hour)})
+		later = q.update("communication_events", later["id"], M{"analysis_state": "PROCESSING"})
+		if q.eventThreadReady(later) {
+			t.Fatal("later mail overtook delayed earlier mail")
+		}
+		q.update("communication_events", earlier["id"], M{"analysis_state": "COMPLETED", "analysis_result": M{"task_extraction": M{"status": "PENDING"}, "task_extraction_version": 2, "delegation_extraction_version": 4}, "semantic_version": 2, "semantic_summary": "Первое письмо", "mailing_version": 1})
+		later = q.update("communication_events", later["id"], M{"analysis_state": "PROCESSING"})
+		if q.eventThreadReady(later) {
+			t.Fatal("later mail overtook unfinished task extraction")
+		}
+		q.update("communication_events", later["id"], M{"next_analysis_at": nil})
+	})
+	if s.processEvent(context.Background()) {
+		t.Fatal("queue selected later mail before earlier task extraction")
+	}
+}
+
+func TestIndependentMailThreadsWithSameSubjectDoNotBlock(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "earlier", "event_type": "email", "direction": "INCOMING", "thread_external_id": "first-thread", "subject": "Учебный вопрос", "body": "Первое письмо", "occurred_at": "2026-10-01T10:00:00Z"}, 202)
+	later := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "later", "event_type": "email", "direction": "INCOMING", "thread_external_id": "second-thread", "subject": "Учебный вопрос", "body": "Независимое письмо", "occurred_at": "2026-10-01T11:00:00Z"}, 202).(map[string]any)
+	policyJob(t, s, func(q *request) {
+		later = q.update("communication_events", later["id"], M{"analysis_state": "PROCESSING"})
+		if !q.eventThreadReady(later) {
+			t.Fatal("independent thread blocked by the same subject")
+		}
+	})
+}
+
 func TestWorkerAnalysisAndChat(t *testing.T) {
 	s := testServer(t)
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -578,7 +614,7 @@ func TestAbandonedEventClaimRecovered(t *testing.T) {
 	}
 }
 
-func TestRepeatedFailureDoesNotStarveUnattemptedMail(t *testing.T) {
+func TestEventQueueProcessesOlderMailBeforeNewerAfterFailure(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 	ids := []any{}
@@ -594,7 +630,7 @@ func TestRepeatedFailureDoesNotStarveUnattemptedMail(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, id := range []any{ids[1], ids[0]} {
+	for _, id := range []any{ids[0], ids[1]} {
 		if !s.processEvent(context.Background()) {
 			t.Fatal("eligible event was not processed")
 		}
@@ -603,7 +639,7 @@ func TestRepeatedFailureDoesNotStarveUnattemptedMail(t *testing.T) {
 			t.Fatal(err)
 		}
 		if state != "IGNORED" {
-			t.Fatal("unattempted mail was delayed by repeated failure, or retry was lost", state)
+			t.Fatal("mail was not processed in chronological order", state)
 		}
 	}
 }
