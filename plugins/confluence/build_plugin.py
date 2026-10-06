@@ -10,13 +10,12 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.2.6"
+VERSION = "1.2.9"
 
 
 def build(output: Path) -> None:
     files = {
         "plugin.mjs": (HERE / "plugin.mjs").read_bytes(),
-        "managed-pat.mjs": (HERE / "managed-pat.mjs").read_bytes(),
         "sdk/index.mjs": (HERE / "sdk/index.mjs").read_bytes(),
         "sdk/LICENSE": (HERE / "sdk/LICENSE").read_bytes(),
         "assets/icon.png": (HERE / "assets/icon.png").read_bytes(),
@@ -30,38 +29,26 @@ def build(output: Path) -> None:
         "api_version": "0.1.0",
         "runtime": "nodejs",
         "entrypoint": "plugin.mjs",
-        "permissions": ["resources.read", "auth.interactive"],
+        "permissions": ["resources.read"],
         "source_capabilities": [{
             "id": "pages",
             "label": "Страницы Confluence",
-            "permissions": ["resources.read", "auth.interactive"],
+            "permissions": ["resources.read"],
             "settings_fields": [
                 {"id": "base_url", "label": "Confluence URL", "required": True},
                 {"id": "auth_type", "label": "Тип авторизации", "required": True, "options": [
                     {"value": "pat", "label": "Персональный токен"},
                     {"value": "cloud_token", "label": "Email и API-токен Cloud"},
-                    {"value": "sso", "label": "SSO"},
                 ]},
                 {"id": "api_email", "label": "Email Atlassian", "required": True, "when": {"field": "auth_type", "equals": "cloud_token"}},
                 {"id": "api_token", "label": "API-токен Cloud", "secret": True, "required": True, "when": {"field": "auth_type", "equals": "cloud_token"}},
                 {"id": "personal_token", "label": "Персональный токен", "secret": True, "required": True, "when": {"field": "auth_type", "equals": "pat"}},
-                {"id": "managed_pat", "label": "Токен после SSO", "secret": True, "hidden": True, "required": True, "when": {"field": "auth_type", "equals": "sso"}},
-                {"id": "managed_pat_issued_at", "label": "Дата выдачи токена", "hidden": True, "when": {"field": "auth_type", "equals": "sso"}},
-                {"id": "managed_pat_id", "label": "Идентификатор токена", "hidden": True, "when": {"field": "auth_type", "equals": "sso"}},
             ],
             "configuration_steps": [
                 {"id": "connection", "label": "Подключение и авторизация", "fields": ["base_url", "auth_type"]},
                 {"id": "cloud", "label": "Учётные данные Cloud", "fields": ["api_email", "api_token"], "when": {"field": "auth_type", "equals": "cloud_token"}},
                 {"id": "pat", "label": "Персональный токен", "fields": ["personal_token"], "when": {"field": "auth_type", "equals": "pat"}},
-                {"id": "sso", "label": "Корпоративный вход", "auth_flow": "corporate_sso", "when": {"field": "auth_type", "equals": "sso"}},
             ],
-            "auth_flows": [{
-                "when": {"field": "auth_type", "equals": "sso"},
-                "id": "corporate_sso", "label": "Войти через SSO",
-                "start_url_setting": "base_url", "verify_path": "/rest/api/user/current",
-                "capture": {"kind": "browser_pat"}, "credential_field": "managed_pat",
-                "pat_issued_field": "managed_pat_issued_at", "pat_id_field": "managed_pat_id",
-            }],
             "resource_rules": [{
                 "url_setting": "base_url",
                 "pattern": r'''(?:pages/viewpage[.]action[?]pageId=[0-9]+|spaces/[^/]+/pages/[0-9]+(?:/[^\s<>"']*)?|display/[^/]+/[^\s<>"']+)''',

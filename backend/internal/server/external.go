@@ -1,5 +1,7 @@
 package server
 
+import "log/slog"
+
 func (s *Server) externalRoutes() {
 	s.route("GET /api/v1/external-task-sources", false, func(q *request) any {
 		out := []M{}
@@ -112,18 +114,24 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 			}
 		}
 		if createOnly && task != nil {
-			if assignedDelta && str(m, "status") == "CANCELLED" {
-				if str(task, "status") != "CANCELLED" {
-					task = q.update("tasks", task["id"], M{"status": "CANCELLED", "completed_at": nil})
+			assignment := obj(obj(event, "raw_headers"), "External-Task")
+			if assignedDelta && str(m, "status") == "COMPLETED" {
+				if str(task, "status") != "COMPLETED" || assignment["assignment_active"] != false {
+					task = q.update("tasks", task["id"], M{"status": "COMPLETED", "completed_at": m["source_updated_at"]})
+					q.update("communication_events", event["id"], M{"raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": false}}})
+					slog.Info("assigned task completed after Jira status change", "source_id", id, "external_id", external, "task_id", task["id"])
 					changed = true
 					result["updated"] = result["updated"].(int) + 1
-					result["items"] = append(result["items"].([]M), M{"external_id": external, "task_id": task["id"], "action": "updated", "status": "CANCELLED", "active": false})
+					result["items"] = append(result["items"].([]M), M{"external_id": external, "task_id": task["id"], "action": "updated", "status": "COMPLETED", "active": false})
 					continue
 				}
-			} else if (assignedSnapshot || assignedDelta) && str(task, "status") == "CANCELLED" {
+			} else if (assignedSnapshot || assignedDelta) && (str(task, "status") == "CANCELLED" ||
+				str(task, "status") == "COMPLETED" && assignment["assignment_active"] == false) {
 				task = q.update("tasks", task["id"], M{"status": "NEW", "completed_at": nil,
 					"title": m["title"], "description": m["description"], "priority": m["priority"],
 					"due_at": m["due_at"]})
+				q.update("communication_events", event["id"], M{"raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": true}}})
+				slog.Info("assigned task reactivated after Jira status change", "source_id", id, "external_id", external, "task_id", task["id"])
 				changed = true
 				result["updated"] = result["updated"].(int) + 1
 				result["items"] = append(result["items"].([]M), M{"external_id": external, "task_id": task["id"],
@@ -143,9 +151,9 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 			result["items"] = append(result["items"].([]M), M{"external_id": external, "task_id": task["id"], "action": "unchanged", "status": status, "active": status != "CANCELLED" && status != "COMPLETED"})
 			continue
 		}
-		if assignedDelta && str(m, "status") == "CANCELLED" {
+		if assignedDelta && str(m, "status") == "COMPLETED" {
 			result["unchanged"] = result["unchanged"].(int) + 1
-			result["items"] = append(result["items"].([]M), M{"external_id": external, "action": "unchanged", "status": "CANCELLED", "active": false})
+			result["items"] = append(result["items"].([]M), M{"external_id": external, "action": "unchanged", "status": "COMPLETED", "active": false})
 			continue
 		}
 		stale := false
@@ -168,7 +176,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 			if description == nil || description == "" {
 				description = m["title"]
 			}
-			ev := M{"subject": m["title"], "body": description, "source_url": m["source_url"], "occurred_at": occurred, "raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"]}}, "content_hash": digest, "analysis_state": "SKIPPED", "analysis_result": M{"external_task": true}, "analysis_error": nil, "analysis_attempts": 0, "next_analysis_at": nil, "semantic_summary": description, "semantic_categories": []any{source["label"]}, "semantic_keywords": []any{}, "semantic_people": []any{}, "semantic_organizations": []any{}, "semantic_decisions": []any{}, "semantic_agreements": []any{}}
+			ev := M{"subject": m["title"], "body": description, "source_url": m["source_url"], "occurred_at": occurred, "raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": assignedSnapshot || assignedDelta}}, "content_hash": digest, "analysis_state": "SKIPPED", "analysis_result": M{"external_task": true}, "analysis_error": nil, "analysis_attempts": 0, "next_analysis_at": nil, "semantic_summary": description, "semantic_categories": []any{source["label"]}, "semantic_keywords": []any{}, "semantic_people": []any{}, "semantic_organizations": []any{}, "semantic_decisions": []any{}, "semantic_agreements": []any{}}
 			if !assignedSnapshot && !assignedDelta &&
 				len(extractResourceReferences(str(m, "title")+"\n"+str(ev, "body")+"\n"+str(m, "source_url"), q.activeResourceRules())) > 0 {
 				ev["analysis_state"] = "PENDING"
@@ -223,9 +231,15 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 			}
 			seen[external] = true
 		}
-		for _, t := range q.rows("SELECT t.id,e.external_id FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE e.source_id=$1 AND e.event_type='external_task' AND t.status!='CANCELLED'", id) {
+		for _, t := range q.rows("SELECT t.id,e.id AS event_id,e.external_id,e.raw_headers,t.status FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE e.source_id=$1 AND e.event_type='external_task' AND t.status!='CANCELLED' AND coalesce(e.raw_headers->'External-Task'->>'assignment_active','true')='true'", id) {
 			if !seen[str(t, "external_id")] {
-				q.update("tasks", t["id"], M{"status": "CANCELLED", "completed_at": nil})
+				if str(t, "status") != "COMPLETED" {
+					q.update("tasks", t["id"], M{"status": "COMPLETED", "completed_at": now})
+				}
+				assignment := obj(obj(t, "raw_headers"), "External-Task")
+				assignment["assignment_active"] = false
+				q.update("communication_events", t["event_id"], M{"raw_headers": M{"External-Task": assignment}})
+				slog.Info("assigned task completed after Jira reconciliation", "source_id", id, "external_id", t["external_id"], "task_id", t["id"])
 				result["closed_missing"] = result["closed_missing"].(int) + 1
 				changed = true
 			}

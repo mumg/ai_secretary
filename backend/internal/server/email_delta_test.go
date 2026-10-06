@@ -8,8 +8,11 @@ func TestEmailDeltaKeepsOnlyNewReplyWhenPriorTextIsIncluded(t *testing.T) {
 		{"reply above", "Проверь новую версию.\n\n" + prior, "Проверь новую версию."},
 		{"reply below", prior + "\n\nПроверь новую версию.", "Проверь новую версию."},
 		{"same content", prior, ""},
-		{"edited quote", "Проверь новую версию.\n\nСогласовали другие требования по проекту и ждём следующего шага.", "Проверь новую версию.\n\nСогласовали другие требования по проекту и ждём следующего шага."},
+		{"edited quote", "Проверь новую версию.\n\nСогласовали другие требования по проекту и ждём следующего шага.", "Проверь новую версию."},
 		{"mail quotation", "Проверь новую версию.\nFrom: colleague@example.test\n" + prior, "Проверь новую версию."},
+		{"missing prior but marked quote", "Проверь новую версию.\nFrom: colleague@example.test\nСтарое поручение.", "Проверь новую версию."},
+		{"missing prior with Outlook quote", "Проверь новую версию.\n29 сент. 2026 г., Коллега написал(а):\nСтарое поручение.", "Проверь новую версию."},
+		{"ambiguous inline quote", "Проверь новую версию. Согласовали другие требования по проекту и ждём следующего шага.", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := emailDelta(tc.body, prior); got != tc.want {

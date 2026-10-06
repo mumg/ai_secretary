@@ -110,6 +110,33 @@ test('SSO exchanges a session for a verified PAT without saving the cookie', asy
   assert.doesNotMatch(JSON.stringify(f.sent), /fictional-managed-token|fictional-cookie/);
 });
 
+test('an already authenticated Confluence session reports why PAT issuance was denied', async () => {
+  const spec = { id: 'corporate_sso', label: 'SSO', start_url: 'https://wiki.example.test/confluence',
+    capture: { kind: 'browser_pat', origin: 'https://wiki.example.test' },
+    verification: { url: 'https://wiki.example.test/confluence/rest/api/user/current' },
+    credential_field: 'managed_pat', pat_issued_field: 'managed_pat_issued_at', pat_id_field: 'managed_pat_id' };
+  const f = fixture(spec);
+  let patRequests = 0;
+  f.partition.fetch = async (_url, options) => {
+    if (options.method === 'POST') {
+      patRequests++;
+      return { ok: false, status: 403, headers: { get: () => null } };
+    }
+    return { ok: true, headers: { get: () => 'application/json' },
+      json: async () => ({ userKey: 'fictional-user' }) };
+  };
+  f.auth.handle(f.event, { action: 'start', flowId: requestId, pluginId: 'sample_plugin', authFlowId: spec.id });
+  await new Promise(resolve => setImmediate(resolve));
+  await f.auth.check(f.auth.flow);
+  assert.equal(f.windows[0].isDestroyed(), true);
+  assert.equal(f.auth.flow, null);
+  assert.equal(patRequests, 1);
+  assert.equal(f.sent.at(-1).action, 'error');
+  assert.match(f.sent.at(-1).message, /HTTP 403/);
+  assert.doesNotMatch(JSON.stringify(f.sent), /fictional-cookie/);
+  assert.equal(patRequests, 1);
+});
+
 test('desktop host verifies declared plugin SSO and keeps credentials out of renderer', async () => {
   const f = fixture();
   const message = { action: 'start', flowId: requestId, pluginId: 'sample_plugin', authFlowId: 'corporate_sso' };

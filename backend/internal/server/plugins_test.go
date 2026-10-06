@@ -556,9 +556,8 @@ func TestConfluencePluginPackageMatchesServerContract(t *testing.T) {
 		t.Fatalf("Confluence package is invalid: %v", err)
 	}
 	if len(manifest.SourceCapabilities) != 1 || manifest.SourceCapabilities[0].ID != "pages" ||
-		len(manifest.SourceCapabilities[0].AuthFlows) != 1 ||
-		manifest.SourceCapabilities[0].AuthFlows[0].Capture.Kind != "browser_pat" {
-		t.Fatal("Confluence package lacks source or SSO capability")
+		len(manifest.SourceCapabilities[0].AuthFlows) != 0 {
+		t.Fatal("Confluence package must use manual credentials")
 	}
 }
 
@@ -579,12 +578,12 @@ func TestJiraPluginPackageMatchesServerContract(t *testing.T) {
 	if len(manifest.SourceCapabilities) != 2 || manifest.SourceCapabilities[0].ID != "cloud" ||
 		manifest.SourceCapabilities[1].ID != "data_center" ||
 		len(manifest.SourceCapabilities[0].ResourceRules) != 1 ||
-		len(manifest.SourceCapabilities[1].AuthFlows) != 1 {
-		t.Fatal("Jira package lacks source, URL rule, or SSO capability")
+		len(manifest.SourceCapabilities[1].AuthFlows) != 0 {
+		t.Fatal("Jira package must use manual credentials")
 	}
 }
 
-func TestConfluenceSSOResolvesForEachSourceAddress(t *testing.T) {
+func TestConfluencePATResolvesForEachSourceAddress(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	archive := filepath.Join(t.TempDir(), "confluence.secretary-plugin")
@@ -608,12 +607,12 @@ func TestConfluenceSSOResolvesForEachSourceAddress(t *testing.T) {
 	}, 201).(map[string]any)
 	id := str(created, "id")
 	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{
-		"values": M{"base_url": "https://wiki.example.test/confluence", "auth_type": "sso"},
+		"values": M{"base_url": "https://wiki.example.test/confluence", "auth_type": "pat"},
 	}, 200)
 	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/enable", M{}, 409)
 	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 422)
 	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{
-		"managed_pat": "fictional-token", "managed_pat_issued_at": "2026-10-06T12:00:00Z", "managed_pat_id": "42"}}, 200)
+		"personal_token": "fictional-token"}}, 200)
 	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 200)
 	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"base_url": "https://other.example.test"}}, 409)
 	if _, err := s.job(context.Background(), func(q *request) bool {
@@ -631,20 +630,14 @@ func TestConfluenceSSOResolvesForEachSourceAddress(t *testing.T) {
 		if str(item, "id") != id {
 			continue
 		}
-		flows := item["auth_flows"].([]any)
-		if len(flows) != 1 {
-			t.Fatal("SSO flow not available after saving address")
-		}
-		flow := M(flows[0].(map[string]any))
-		if str(flow, "start_url") != "https://wiki.example.test/confluence" ||
-			str(obj(flow, "verification"), "url") != "https://wiki.example.test/confluence/rest/api/user/current" {
-			t.Fatal("SSO URL differs from source address", flow)
+		if flows, ok := item["auth_flows"].([]any); ok && len(flows) != 0 {
+			t.Fatal("SSO flow remains available", flows)
 		}
 		call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:start", M{}, 200)
 		call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"base_url": "https://other.example.test/wiki", "auth_type": "pat"}}, 200)
 		saved := map[string]string{}
 		blob, readErr := os.ReadFile(s.pluginSettingsPath(id))
-		if readErr != nil || json.Unmarshal(blob, &saved) != nil || saved["managed_pat"] != "" {
+		if readErr != nil || json.Unmarshal(blob, &saved) != nil || saved["personal_token"] != "" {
 			t.Fatal("old credentials survived reconfiguration", readErr)
 		}
 		call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 422)

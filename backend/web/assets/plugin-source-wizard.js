@@ -31,6 +31,19 @@ function pluginWizardSsoAddressValid(value) {
   } catch { return false; }
 }
 
+function pluginPATURL(plugin, baseAddress) {
+  const path = plugin.package_id === "jira_resources"
+    ? "/secure/ViewProfile.jspa?selectedTab=com.atlassian.pats.pats-plugin:jira-user-personal-access-tokens"
+    : plugin.package_id === "confluence_resources"
+      ? "/plugins/personalaccesstokens/usertokens.action" : "";
+  if (!path) return "";
+  try {
+    const base = new URL(baseAddress);
+    if (base.protocol !== "https:" || !base.hostname || base.username || base.password || base.search || base.hash) return "";
+    return `${base.origin}${base.pathname.replace(/\/$/, "")}${path}`;
+  } catch { return ""; }
+}
+
 async function openPluginSourceWizard(id) {
   try {
     await request(`/plugins/${encodeURIComponent(id)}/configure:start`, { method: "POST" });
@@ -88,7 +101,12 @@ function renderPluginSourceWizard() {
     } else {
       input = `<input name="${escapeAttr(field.id)}" type="${field.secret ? "password" : "text"}" value="${escapeAttr(value)}" ${required} autocomplete="off" ${field.secret && saved ? `placeholder="${escapeAttr(tr("Ключ сохранён · введите новый для замены"))}"` : ""}>`;
     }
-    return field.table ? `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>` : `<label>${escapeText(tr(field.label))}${input}</label>`;
+    const patField = state.values.auth_type === "pat" &&
+      (plugin.package_id === "jira_resources" && field.id === "api_token" ||
+        plugin.package_id === "confluence_resources" && field.id === "personal_token");
+    const patURL = patField ? pluginPATURL(plugin, state.values.base_url) : "";
+    const link = patURL ? `<p class="hint"><a href="${escapeAttr(patURL)}" target="_blank" rel="noopener noreferrer">${tr("Создать персональный токен")}</a></p>` : "";
+    return field.table ? `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>` : `<div><label>${escapeText(tr(field.label))}${input}</label>${link}</div>`;
   }).join("") + (step.auth_flow ? (pluginAuthAvailable && flow
     ? `<p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p><button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(state.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`
     : `<p>${tr(flow ? "Для SSO откройте настройки в настольном приложении macOS или Windows." :

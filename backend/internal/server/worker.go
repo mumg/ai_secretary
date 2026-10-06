@@ -174,9 +174,23 @@ func (s *Server) processEvent(ctx context.Context) bool {
 	var eventID any
 	attempts := 0
 	worked, e := s.job(ctx, func(q *request) bool {
-		// Give each queued message a turn before retrying the same failed mail.
-		// Old failures must not consume every model slot during a large import.
-		rows := q.rows("SELECT * FROM communication_events e WHERE ((analysis_state='PENDING' AND (next_analysis_at IS NULL OR next_analysis_at<=now())) OR (analysis_state='PROCESSING' AND updated_at<now()-interval '15 minutes')) AND (e.event_type<>'email' OR NULLIF(e.thread_external_id,'') IS NULL OR NOT EXISTS (SELECT 1 FROM communication_events active WHERE active.source_id=e.source_id AND active.thread_external_id=e.thread_external_id AND active.id<>e.id AND active.analysis_state='PROCESSING')) ORDER BY CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,(analysis_model IS NOT NULL),analysis_attempts,occurred_at FOR NO KEY UPDATE SKIP LOCKED LIMIT 1", s.eventPreferTranscript.Load())
+		// Start with the earliest available event. An older mail in the same
+		// thread must finish before a later one can use its summary as context.
+		rows := q.rows(`SELECT * FROM communication_events e
+			WHERE ((analysis_state='PENDING' AND (next_analysis_at IS NULL OR next_analysis_at<=now()))
+				OR (analysis_state='PROCESSING' AND updated_at<now()-interval '15 minutes'))
+			AND (e.event_type<>'email' OR NULLIF(e.thread_external_id,'') IS NULL OR NOT EXISTS (
+				SELECT 1 FROM communication_events active WHERE active.source_id=e.source_id
+				AND active.thread_external_id=e.thread_external_id AND active.id<>e.id
+				AND active.analysis_state='PROCESSING'))
+			AND (e.event_type<>'email' OR NULLIF(e.thread_external_id,'') IS NULL OR NOT EXISTS (
+				SELECT 1 FROM communication_events earlier WHERE earlier.source_id=e.source_id
+				AND earlier.thread_external_id=e.thread_external_id AND earlier.event_type='email'
+				AND (earlier.occurred_at,earlier.id)<(e.occurred_at,e.id)
+				AND (earlier.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED')
+					OR (earlier.analysis_state='COMPLETED' AND earlier.analysis_result::jsonb->'task_extraction'->>'status'='PENDING'))))
+			ORDER BY CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,
+			occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`, s.eventPreferTranscript.Load())
 		if len(rows) == 0 {
 			rows = q.rows(`SELECT * FROM communication_events e WHERE analysis_state='COMPLETED' AND event_type<>'meeting_invitation' AND NOT is_mailing AND (next_analysis_at IS NULL OR next_analysis_at<=now()) AND (semantic_version<2 OR NULLIF(btrim(semantic_summary),'') IS NULL OR (event_type='meeting_transcript' AND analysis_result::jsonb->>'meeting_summary_version' IS DISTINCT FROM '2') OR ((event_type='meeting_transcript' OR (event_type='email' AND analysis_result::jsonb->'meeting_result'->>'detected'='true')) AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND direction='OUTGOING' AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND (mailing_version<1 OR NOT (analysis_result::jsonb ? 'task_extraction_version') OR NOT (analysis_result::jsonb ? 'delegation_extraction_version')))) ORDER BY occurred_at ASC FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
 		}
@@ -266,10 +280,10 @@ func (q *request) eventThreadReady(event M) bool {
 	blocked := q.one(`SELECT EXISTS (
 		SELECT 1 FROM communication_events earlier
 		WHERE earlier.source_id=$1 AND earlier.id<>$2 AND earlier.event_type='email'
-		AND (($3<>'' AND earlier.thread_external_id=$3) OR ($4<>'' AND earlier.subject=$4))
-		AND (earlier.analysis_state='PROCESSING' OR
-			(earlier.analysis_state='PENDING' AND (earlier.next_analysis_at IS NULL OR earlier.next_analysis_at<=now())
-			AND (earlier.occurred_at,earlier.id)<($5,$2)))
+		AND (($3<>'' AND earlier.thread_external_id=$3) OR ($3='' AND $4<>'' AND earlier.subject=$4))
+		AND (earlier.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED')
+			OR (earlier.analysis_state='COMPLETED' AND earlier.analysis_result::jsonb->'task_extraction'->>'status'='PENDING'))
+		AND (earlier.occurred_at,earlier.id)<($5,$2)
 	) AS blocked`, event["source_id"], event["id"], thread, subject, event["occurred_at"])
 	if !boolean(blocked, "blocked") {
 		return true
@@ -429,7 +443,7 @@ func (q *request) analyzeEvent(event M) {
 		return
 	}
 	attachments := q.attachmentTexts(event)
-	contextRows := q.rows("SELECT id,occurred_at,author,direction,subject,body,participants,semantic_summary FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND id<>$3 AND occurred_at<=$4 AND NOT is_mailing AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC LIMIT 8", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
+	contextRows := q.rows("SELECT id,occurred_at,author,direction,subject,body,participants,semantic_summary FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND (occurred_at,id)<($4,$3) AND NOT is_mailing AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC,id DESC LIMIT 8", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
 	previousThreadSummary := ""
 	previousBody := ""
 	modelContext := []M{}
@@ -573,10 +587,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 	evidence := clean(str(candidate, "evidence"))
 	if event["event_type"] == "email" {
 		quote := normalizedQuote(evidence)
-		current := str(event, "analysis_delta")
-		if _, hasDelta := event["analysis_delta"]; !hasDelta {
-			current = cleanEmail(str(event, "body"))
-		}
+		current := currentEmailText(event, str(event, "body"))
 		if len([]rune(quote)) < 8 || !strings.Contains(strings.ToLower(clean(current)), strings.ToLower(evidence)) {
 			return
 		}
@@ -807,6 +818,7 @@ func (s *Server) syncSources(ctx context.Context) bool {
 				continue
 			}
 			id := str(source, "id")
+			sourceType := str(source, "source_type")
 			if source["last_error"] != nil {
 				rows := q.rows("SELECT observed_at FROM component_statuses WHERE id=$1", "source-"+id)
 				if len(rows) > 0 {
@@ -815,6 +827,9 @@ func (s *Server) syncSources(ctx context.Context) bool {
 					}
 				}
 			}
+			started := time.Now()
+			slog.Info("source sync started", "_log_component", sourceType, "source_id", id)
+			items := 0
 			_, syncErr := s.job(ctx, func(sourceQ *request) bool {
 				sourceQ.exec("SELECT pg_advisory_xact_lock(hashtext($1))", "source:"+id)
 				source = sourceQ.one("SELECT * FROM communication_sources WHERE id=$1 AND enabled", id)
@@ -822,11 +837,11 @@ func (s *Server) syncSources(ctx context.Context) bool {
 				defer stopHeartbeat()
 				switch source["source_type"] {
 				case "imap":
-					sourceQ.imapSync(source, false)
+					items = sourceQ.imapSync(source, false)
 				case "exchange":
-					sourceQ.exchangeSync(source, false)
+					items = sourceQ.exchangeSync(source, false)
 				case "mts_link":
-					sourceQ.mtsSync(source, false)
+					items = sourceQ.mtsSync(source, false)
 				}
 				stopHeartbeat()
 				sourceQ.update("communication_sources", id, M{"last_sync_at": time.Now(), "last_error": nil})
@@ -841,7 +856,9 @@ func (s *Server) syncSources(ctx context.Context) bool {
 				}
 				q.update("communication_sources", id, M{"last_error": message})
 				q.component("source-"+id, M{"label": source["label"], "component_type": "event_loader", "status": "ERROR", "message": message, "metrics": M{}, "ttl_seconds": max(900, interval*3)})
-				slog.Warn("source sync failed", "source_id", id, "reason", message)
+				slog.Warn("source sync failed", "_log_component", sourceType, "source_id", id, "reason", message, "error", syncErr, "duration_ms", time.Since(started).Milliseconds())
+			} else {
+				slog.Info("source sync completed", "_log_component", sourceType, "source_id", id, "items", items, "duration_ms", time.Since(started).Milliseconds())
 			}
 		}
 		return false

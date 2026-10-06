@@ -599,6 +599,102 @@ async function loadSources() {
   } catch (error) { toast(error.message, true); }
 }
 
+let logsCursor = null;
+let logsTimer = null;
+let logsGeneration = 0;
+let logsEntries = [];
+
+function logComponent(entry) {
+  return entry.component === "plugin" ? `plugin:${entry.plugin || ""}` : entry.component;
+}
+
+function matchesLogFilter(entry) {
+  const filter = $("logsComponentFilter").value;
+  if (filter === "all") return true;
+  if (filter === "plugin") return entry.component === "plugin" && !["Jira", "Confluence"].includes(entry.plugin);
+  return logComponent(entry) === filter;
+}
+
+function renderLogs() {
+  const entries = logsEntries.filter(matchesLogFilter);
+  $("logsList").replaceChildren(...entries.slice().reverse().map(logNode));
+  $("logsState").textContent = entries.length ? tr("Журнал обновляется автоматически") :
+    logsEntries.length ? tr("Для выбранного компонента записей пока нет") : tr("Записей пока нет");
+}
+
+function stopLogs() {
+  logsGeneration++;
+  clearTimeout(logsTimer);
+  logsTimer = null;
+}
+
+function logNode(entry) {
+  const row = document.createElement("li");
+  row.className = `log-entry log-${String(entry.level || "info").toLowerCase()}`;
+  const time = document.createElement("time");
+  time.dateTime = entry.time;
+  time.textContent = new Date(entry.time).toLocaleString();
+  const source = document.createElement("strong");
+  source.textContent = entry.plugin || ({ mts_link: "МТС Линк", exchange: "Exchange", imap: "IMAP", worker: tr("Обработчик"), server: tr("Сервер"), application: tr("Приложение"), migrate: tr("Миграции") })[entry.component] || entry.component;
+  const level = document.createElement("span");
+  level.textContent = entry.level;
+  const message = document.createElement("span");
+  message.textContent = entry.msg;
+  row.append(time, source, level, message);
+  if (entry.status) {
+    const status = document.createElement("span");
+    status.textContent = entry.status;
+    row.append(status);
+  }
+  for (const [key, value] of Object.entries(entry.metrics || {})) {
+    const metric = document.createElement("span");
+    metric.textContent = `${key}: ${value}`;
+    row.append(metric);
+  }
+  for (const [key, value] of Object.entries(entry.fields || {})) {
+    const field = document.createElement("span");
+    field.textContent = `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+    row.append(field);
+  }
+  return row;
+}
+
+async function pollLogs(generation) {
+  try {
+    const suffix = logsCursor === null ? "" : `?after=${logsCursor}`;
+    const result = await request(`/logs${suffix}`, { cache: "no-store" });
+    if (generation !== logsGeneration) return;
+    logsEntries.push(...result.items || []);
+    if (logsEntries.length > 1000) logsEntries = logsEntries.slice(-1000);
+    if (result.items?.length || logsCursor === null) renderLogs();
+    logsCursor = result.next;
+    $("logsError").hidden = true;
+  } catch (error) {
+    if (generation !== logsGeneration) return;
+    $("logsError").textContent = error.message;
+    $("logsError").hidden = false;
+  }
+  if (generation === logsGeneration && !document.hidden)
+    logsTimer = setTimeout(() => void pollLogs(generation), 1000);
+}
+
+function startLogs() {
+  stopLogs();
+  logsCursor = null;
+  logsEntries = [];
+  $("logsList").replaceChildren();
+  $("logsState").textContent = tr("Загружаем последние 1000 записей…");
+  void pollLogs(logsGeneration);
+}
+
+$("logsComponentFilter").addEventListener("change", renderLogs);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stopLogs();
+  else if ($("logs").classList.contains("active")) startLogs();
+});
+window.addEventListener("pagehide", stopLogs);
+
 function showPluginError(message = "") {
   const node = $("pluginError");
   node.textContent = message;
@@ -1164,6 +1260,8 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
   tab.classList.add("active"); $(tab.dataset.panel).classList.add("active");
   if (tab.dataset.panel === "mobile" || tab.dataset.panel === "proxy") loadGateway();
   if (tab.dataset.panel === "plugins") loadPlugins();
+  if (tab.dataset.panel === "logs") startLogs();
+  else stopLogs();
 }));
 $("pluginUploadForm").addEventListener("submit", uploadPlugin);
 $("pluginList").addEventListener("click", pluginAction);
@@ -1174,12 +1272,27 @@ window.addEventListener("message", event => {
       data.transport !== "desktop") return;
   if (data.action === "ready") { pluginAuthAvailable = true; renderSources(); if (typeof pluginSourceWizard !== "undefined" && pluginSourceWizard) { capturePluginWizardFields(); renderPluginSourceWizard(); } return; }
   if (!pluginAuthRequestId || data.flowId !== pluginAuthRequestId) return;
-  if (data.action === "complete") { pluginAuthRequestId = null; void loadSources().then(() => { if (pluginSourceWizard) renderPluginSourceWizard(); }); }
+  if (data.action === "complete") {
+    pluginAuthRequestId = null;
+    void loadSources().then(() => {
+      if (!pluginSourceWizard) return;
+      renderPluginSourceWizard();
+      const plugin = pluginsState.find(item => item.id === pluginSourceWizard.id);
+      if (!plugin?.auth_configured) {
+        $("pluginSourceWizardError").textContent = tr("Вход завершён, но данные авторизации не сохранились. Повторите вход.");
+        $("pluginSourceWizardError").hidden = false;
+      }
+    });
+  }
   else if (data.action === "cancelled" || data.action === "error") {
     pluginAuthRequestId = null;
     if (data.action === "error") toast(data.message || tr("Не удалось войти в плагин"), true);
     renderSources();
     if (pluginSourceWizard) renderPluginSourceWizard();
+    if (data.action === "error" && pluginSourceWizard) {
+      $("pluginSourceWizardError").textContent = data.message || tr("Не удалось войти в плагин");
+      $("pluginSourceWizardError").hidden = false;
+    }
   }
 });
 window.postMessage({ channel: "improver-plugin-auth-v1", from: "admin", action: "ping" }, location.origin);
