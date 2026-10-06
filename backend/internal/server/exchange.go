@@ -3,19 +3,17 @@ package server
 import (
 	"bytes"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/xml"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/mail"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Azure/go-ntlmssp"
-	"github.com/icholy/digest"
+	"github.com/mumg/ai_secretary/backend/internal/exchangeclient"
 )
 
 type xmlNode struct {
@@ -87,58 +85,45 @@ func (q *request) ews(source M, operation string) *xmlNode {
 // NTLM is bound to a connection. IIS can advertise HTTP/2 before challenging
 // the request, but Windows authentication must finish over HTTP/1.1.
 func exchangeNTLMTransport() *http.Transport {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ForceAttemptHTTP2 = false
-	transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
-	transport.TLSClientConfig = &tls.Config{NextProtos: []string{"http/1.1"}}
-	protocols := new(http.Protocols)
-	protocols.SetHTTP1(true)
-	transport.Protocols = protocols
-	return transport
+	return exchangeclient.NTLMTransport()
 }
 
 func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) *xmlNode {
 	settings := obj(source, "settings")
 	password, _ := q.sourceTokens(source)
-	var transport http.RoundTripper = http.DefaultTransport
-	auth := strings.ToLower(str(settings, "auth_type"))
-	if auth == "" || auth == "ntlm" {
-		ntlmTransport := exchangeNTLMTransport()
-		defer ntlmTransport.CloseIdleConnections()
-		transport = ntlmssp.Negotiator{RoundTripper: ntlmTransport}
-	} else if auth == "digest" {
-		transport = &digest.Transport{Username: str(settings, "username"), Password: password}
-	} else if auth != "basic" && auth != "noauth" {
-		panic(fmt.Errorf("unsupported Exchange auth_type"))
+	operationName := "unknown"
+	if _, tail, ok := strings.Cut(operation, "<m:"); ok {
+		if parts := strings.FieldsFunc(tail, func(r rune) bool { return r == ' ' || r == '>' || r == '/' }); len(parts) > 0 {
+			operationName = parts[0]
+		}
 	}
-	envelope := `<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><s:Header><t:RequestServerVersion Version="Exchange2013_SP1"/></s:Header><s:Body>` + operation + `</s:Body></s:Envelope>`
-	req := must(http.NewRequestWithContext(q.Context, "POST", str(settings, "ews_url"), strings.NewReader(envelope)))
-	req.Header.Set("Content-Type", "text/xml; charset=utf-8")
-	if auth != "noauth" {
-		req.SetBasicAuth(str(settings, "username"), password)
+	started := time.Now()
+	status, body, err := exchangeclient.Do(q.Context, exchangeclient.Config{URL: str(settings, "ews_url"), Username: str(settings, "username"), Password: password, AuthType: str(settings, "auth_type")}, operation)
+	if err != nil {
+		slog.Warn("Exchange EWS request failed", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "error", err, "duration_ms", time.Since(started).Milliseconds())
+	} else {
+		slog.Info("Exchange EWS response", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "http_status", status, "response_bytes", len(body), "duration_ms", time.Since(started).Milliseconds())
 	}
-	client := http.Client{Transport: transport, Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(req)
 	if err != nil {
 		panic(&sourceFailure{message: "Не удалось связаться с Exchange. Проверьте адрес, VPN и сертификат сервера."})
 	}
-	defer response.Body.Close()
-	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
-		panic(&sourceFailure{message: fmt.Sprintf("Exchange отклонил авторизацию (HTTP %d). Проверьте логин, пароль и способ входа.", response.StatusCode), httpStatus: response.StatusCode})
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		panic(&sourceFailure{message: fmt.Sprintf("Exchange отклонил авторизацию (HTTP %d). Проверьте логин, пароль и способ входа.", status), httpStatus: status})
 	}
-	if response.StatusCode != 200 {
-		panic(&sourceFailure{message: fmt.Sprintf("Exchange вернул HTTP %d. Проверьте адрес EWS и доступность сервиса.", response.StatusCode), httpStatus: response.StatusCode})
+	if status != 200 {
+		panic(&sourceFailure{message: fmt.Sprintf("Exchange вернул HTTP %d. Проверьте адрес EWS и доступность сервиса.", status), httpStatus: status})
 	}
-	root := must(parseXML(must(io.ReadAll(io.LimitReader(response.Body, 64<<20)))))
+	root := must(parseXML(body))
 	for _, code := range root.all("ResponseCode") {
 		if code.Text != "NoError" && !ignored[code.Text] {
+			slog.Warn("Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text)
 			panic(fmt.Errorf("Exchange error %s", code.Text))
 		}
 	}
 	return root
 }
 func ewsFolder(source M, name string) string {
-	return `<t:DistinguishedFolderId Id="` + esc(name) + `"><t:Mailbox><t:EmailAddress>` + esc(str(obj(source, "settings"), "primary_smtp_address")) + `</t:EmailAddress></t:Mailbox></t:DistinguishedFolderId>`
+	return exchangeclient.Folder(name, str(obj(source, "settings"), "primary_smtp_address"))
 }
 
 // ResolveNames accepts a legacy Exchange DN and returns its current SMTP
@@ -230,7 +215,7 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 		}
 		latest := since
 		for offset := 0; offset < 100000; offset += 100 {
-			request := `<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape><m:IndexedPageItemView MaxEntriesReturned="100" Offset="` + strconv.Itoa(offset) + `" BasePoint="Beginning"/><m:Restriction><t:IsGreaterThanOrEqualTo><t:FieldURI FieldURI="` + spec[2] + `"/><t:FieldURIOrConstant><t:Constant Value="` + since.Format(time.RFC3339) + `"/></t:FieldURIOrConstant></t:IsGreaterThanOrEqualTo></m:Restriction><m:SortOrder><t:FieldOrder Order="Ascending"><t:FieldURI FieldURI="` + spec[2] + `"/></t:FieldOrder></m:SortOrder><m:ParentFolderIds>` + ewsFolder(source, folder) + `</m:ParentFolderIds></m:FindItem>`
+			request := exchangeclient.FindItem(ewsFolder(source, folder), spec[2], since, offset)
 			page := q.ews(source, request)
 			ids := page.first("Items").all("ItemId")
 			if len(ids) == 0 {

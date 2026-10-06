@@ -194,3 +194,44 @@ test('SSO wizard rejects an address without HTTPS before saving settings', async
   assert.match(w.document.getElementById('pluginSourceWizardError').textContent,/HTTPS-адрес/);
   assert.equal(calls.some(([url]) => url.endsWith('/plugins/src_1/settings')),false);
 });
+
+test('SSO PAT failure stays visible in the wizard and allows another attempt', async t => {
+  const {w,add,submit} = await harness(t);
+  await add('Fictional wiki SSO');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'sso';
+  await submit();
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'ready'}}));
+  w.eval('renderPluginSourceWizard()');
+  w.document.querySelector('[data-plugin-action="plugin-auth"]').click();
+  const flowId = w.testFlowId();
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'error',flowId,
+      message:'PAT API: HTTP 403'}}));
+  const error = w.document.getElementById('pluginSourceWizardError');
+  assert.equal(error.hidden, false);
+  assert.match(error.textContent, /PAT API: HTTP 403/);
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled, true);
+  assert.equal(w.document.querySelector('[data-plugin-action="plugin-auth"]').disabled, false);
+});
+
+test('SSO completion without saved authorization shows an error instead of silently blocking the wizard', async t => {
+  const {w,add,submit} = await harness(t);
+  await add('Fictional wiki SSO');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'sso';
+  await submit();
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'ready'}}));
+  w.eval('renderPluginSourceWizard()');
+  w.document.querySelector('[data-plugin-action="plugin-auth"]').click();
+  const flowId = w.testFlowId();
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId}}));
+  await settle();
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled, true);
+  const error = w.document.getElementById('pluginSourceWizardError');
+  assert.equal(error.hidden, false);
+  assert.match(error.textContent, /данные авторизации не сохранились/);
+});

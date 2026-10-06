@@ -591,6 +591,10 @@
     "en": "All assignees",
     "zh": "全部执行人"
   },
+  "Все компоненты": {
+    "en": "All components",
+    "zh": "所有组件"
+  },
   "Все сроки": {
     "en": "All due dates",
     "zh": "全部截止日期"
@@ -650,6 +654,10 @@
   "Вход в МТС Линк — {0}": {
     "en": "Sign in to MTS Link — {0}",
     "zh": "登录 MTS Link — {0}"
+  },
+  "Вход завершён, но данные авторизации не сохранились. Повторите вход.": {
+    "en": "Sign-in finished, but the authorization data was not saved. Try signing in again.",
+    "zh": "登录已完成，但授权数据未保存。请重新登录。"
   },
   "Вход через МТС Линк доступен в приложении. Расширение не требуется.": {
     "en": "MTS Link sign-in is available in the app. No extension is required.",
@@ -811,6 +819,10 @@
     "en": "For LLMOps, enter the base URL, for example https://llm.example.com/v1",
     "zh": "使用 LLMOps 时请输入基础 URL，例如 https://llm.example.com/v1"
   },
+  "Для выбранного компонента записей пока нет": {
+    "en": "No entries for the selected component yet",
+    "zh": "所选组件暂无日志"
+  },
   "Для завершения удаления нужна перезагрузка. Данные сохранены; после перезагрузки запустите установщик снова.": {
     "en": "A restart is required to finish uninstalling. Data is preserved; run the installer again after restarting.",
     "zh": "需要重启以完成卸载。数据已保留；重启后请重新运行安装程序。"
@@ -955,6 +967,10 @@
     "en": "Other changes",
     "zh": "其他变更"
   },
+  "Другие плагины": {
+    "en": "Other plugins",
+    "zh": "其他插件"
+  },
   "Если расширение уже установлено, нажмите его значок в панели браузера, чтобы подключить к странице.": {
     "en": "If the extension is already installed, click its icon in the browser toolbar to connect it to this page.",
     "zh": "如果已安装扩展，请点击浏览器工具栏中的扩展图标以连接此页面。"
@@ -971,6 +987,10 @@
     "en": "Issues detected",
     "zh": "存在问题"
   },
+  "Журнал обновляется автоматически": {
+    "en": "Log updates automatically",
+    "zh": "日志自动更新"
+  },
   "Журнал: ": {
     "en": "Log: ",
     "zh": "日志："
@@ -986,6 +1006,10 @@
   "Завершено": {
     "en": "Completed",
     "zh": "已完成"
+  },
+  "Загружаем последние 1000 записей…": {
+    "en": "Loading the latest 1000 entries…",
+    "zh": "正在加载最近 1000 条记录…"
   },
   "Загрузить ещё": {
     "en": "Load more",
@@ -1094,6 +1118,10 @@
   "Занят": {
     "en": "Busy",
     "zh": "忙碌"
+  },
+  "Записей пока нет": {
+    "en": "No log entries yet",
+    "zh": "暂无日志记录"
   },
   "Записи раздела": {
     "en": "Section records",
@@ -1447,6 +1475,10 @@
     "en": "Critical",
     "zh": "紧急"
   },
+  "Логи": {
+    "en": "Logs",
+    "zh": "日志"
+  },
   "Локальная база PostgreSQL и фоновые службы": {
     "en": "Local PostgreSQL database and background services",
     "zh": "本地 PostgreSQL 数据库和后台服务"
@@ -1490,6 +1522,10 @@
   "Место": {
     "en": "Location",
     "zh": "地点"
+  },
+  "Миграции": {
+    "en": "Migrations",
+    "zh": "迁移"
   },
   "Модель": {
     "en": "Model",
@@ -2287,6 +2323,10 @@
     "en": "Processing and attachments",
     "zh": "处理与附件"
   },
+  "Обработчик": {
+    "en": "Worker",
+    "zh": "后台处理器"
+  },
   "Обращение": {
     "en": "Report",
     "zh": "报告"
@@ -2458,6 +2498,10 @@
   "Отключён": {
     "en": "Disabled",
     "zh": "已停用"
+  },
+  "Откройте вкладку для загрузки журнала.": {
+    "en": "Open this tab to load the log.",
+    "zh": "打开此标签页以加载日志。"
   },
   "Откройте настройки Android и разрешите установку из этого приложения.": {
     "en": "Open Android settings and allow installation from this app.",
@@ -3059,6 +3103,10 @@
     "en": "Last observation",
     "zh": "上次观测"
   },
+  "Последние события": {
+    "en": "Recent events",
+    "zh": "最近事件"
+  },
   "Последняя ошибка:": {
     "en": "Last error:",
     "zh": "最近错误："
@@ -3507,6 +3555,14 @@
     "en": "Resolved",
     "zh": "已解决"
   },
+  "Руководство": {
+    "en": "User guide",
+    "zh": "用户指南"
+  },
+  "Руководство недоступно": {
+    "en": "The user guide is unavailable",
+    "zh": "用户指南不可用"
+  },
   "СЕРВЕР": {
     "en": "SERVER",
     "zh": "服务器"
@@ -3719,6 +3775,14 @@
     "en": "Events per batch",
     "zh": "每批事件数"
   },
+  "События сервера, обработчика и плагинов. Новые записи появляются сверху.": {
+    "en": "Server, worker, and plugin events. New entries appear at the top.",
+    "zh": "服务器、后台处理器和插件事件。新记录显示在顶部。"
+  },
+  "События сервера, обработчика, Exchange, МТС Линк и плагинов. Новые записи появляются сверху.": {
+    "en": "Server, worker, Exchange, MTS Link, and plugin events. New entries appear at the top.",
+    "zh": "服务器、后台处理器、Exchange、MTS Link 和插件事件。新日志显示在顶部。"
+  },
   "Соединение закрыто": {
     "en": "Connection closed",
     "zh": "连接已关闭"
@@ -3754,6 +3818,10 @@
   "Создать контекст": {
     "en": "Create context",
     "zh": "创建上下文"
+  },
+  "Создать персональный токен": {
+    "en": "Create a personal access token",
+    "zh": "创建个人访问令牌"
   },
   "Создаёт или обновляет один адаптер переписки и обновляет видимый список.": {
     "en": "Creates or updates a conversation adapter and refreshes the displayed list.",
@@ -4714,13 +4782,5 @@
   "＋ Новая задача": {
     "en": "＋ New task",
     "zh": "＋ 新建任务"
-  },
-  "Руководство": {
-    "en": "User guide",
-    "zh": "用户指南"
-  },
-  "Руководство недоступно": {
-    "en": "The user guide is unavailable",
-    "zh": "用户指南不可用"
   }
 }

@@ -48,8 +48,11 @@ func (q *request) mtsJSON(source M, path string, query url.Values) M {
 	get := func(token string) (any, int, error) {
 		return requestJSONValue(q.Context, "GET", endpoint, nil, map[string]string{"Authorization": "Bearer " + token, "Cookie": "access=" + token, "User-Agent": "Improver MTS-Link transcript connector"})
 	}
+	started := time.Now()
 	result, status, e := get(access)
+	slog.Info("MTS Link response", "_log_component", "mts_link", "source_id", source["id"], "path", path, "http_status", status, "duration_ms", time.Since(started).Milliseconds(), "error", e)
 	if (status == 401 || status == 403) && refresh != "" {
+		slog.Info("MTS Link token refresh started", "_log_component", "mts_link", "source_id", source["id"])
 		var rotated M
 		_, err := q.server.job(q.Context, func(rotation *request) bool {
 			row := rotation.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", source["id"])
@@ -69,9 +72,13 @@ func (q *request) mtsJSON(source M, path string, query url.Values) M {
 			return true
 		})
 		if err != nil {
+			slog.Warn("MTS Link token refresh failed", "_log_component", "mts_link", "source_id", source["id"], "error", err)
 			panic(&sourceFailure{message: "Не удалось обновить авторизацию МТС Линк. Повторите SSO-вход в настройках источника."})
 		}
+		slog.Info("MTS Link token refresh completed", "_log_component", "mts_link", "source_id", source["id"])
+		started = time.Now()
 		result, status, e = get(str(rotated, "access_token"))
+		slog.Info("MTS Link response after token refresh", "_log_component", "mts_link", "source_id", source["id"], "path", path, "http_status", status, "duration_ms", time.Since(started).Milliseconds(), "error", e)
 	}
 	if e != nil {
 		switch {
@@ -104,7 +111,7 @@ func (q *request) mtsTranscript(source M, id string) (details M, utterances []M,
 	defer func() {
 		if err := recover(); err != nil {
 			if failure, ok := err.(*sourceFailure); ok && (failure.httpStatus == 404 || failure.httpStatus == 410) {
-				slog.Info("MTS transcript unavailable; will check on next sync", "http_status", failure.httpStatus)
+				slog.Info("MTS transcript unavailable; will check on next sync", "_log_component", "mts_link", "source_id", source["id"], "http_status", failure.httpStatus)
 				available = false
 				return
 			}

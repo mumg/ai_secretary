@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mumg/ai_secretary/backend/internal/config"
+	"github.com/mumg/ai_secretary/backend/internal/safelog"
 	"github.com/mumg/ai_secretary/backend/internal/store"
 	"golang.org/x/text/cases"
 )
@@ -193,6 +194,18 @@ func (s *Server) adminRoutes() {
 	s.setupWizardRoutes()
 	s.mobileIdentityRoutes()
 	s.gatewayRoutes()
+	s.route("GET /api/v1/admin/logs", false, func(q *request) any {
+		cursor, err := safelog.Cursor(q.r.URL.Query().Get("after"))
+		if err != nil {
+			fail(422, "Invalid log cursor")
+		}
+		items, next, err := safelog.Read(safelog.Path(s.Config.DataDir), cursor)
+		if err != nil {
+			fail(503, "Logs unavailable")
+		}
+		q.w.Header().Set("Cache-Control", "no-store")
+		return M{"items": items, "next": next}
+	})
 	s.route("GET /api/v1/admin/settings", false, func(q *request) any { return q.settingsRead() })
 	s.route("GET /api/v1/admin/signature-image-candidates", false, func(q *request) any { return q.signatureImageCandidates() })
 	s.route("PUT /api/v1/admin/settings", true, func(q *request) any {
