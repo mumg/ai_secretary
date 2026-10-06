@@ -557,7 +557,7 @@ func TestConfluencePluginPackageMatchesServerContract(t *testing.T) {
 	}
 	if len(manifest.SourceCapabilities) != 1 || manifest.SourceCapabilities[0].ID != "pages" ||
 		len(manifest.SourceCapabilities[0].AuthFlows) != 1 ||
-		manifest.SourceCapabilities[0].AuthFlows[0].Capture.Kind != "browser_cookie" {
+		manifest.SourceCapabilities[0].AuthFlows[0].Capture.Kind != "browser_pat" {
 		t.Fatal("Confluence package lacks source or SSO capability")
 	}
 }
@@ -612,7 +612,8 @@ func TestConfluenceSSOResolvesForEachSourceAddress(t *testing.T) {
 	}, 200)
 	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/enable", M{}, 409)
 	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 422)
-	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"sso_cookie": "session=example"}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{
+		"managed_pat": "fictional-token", "managed_pat_issued_at": "2026-10-06T12:00:00Z", "managed_pat_id": "42"}}, 200)
 	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 200)
 	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"base_url": "https://other.example.test"}}, 409)
 	if _, err := s.job(context.Background(), func(q *request) bool {
@@ -643,7 +644,7 @@ func TestConfluenceSSOResolvesForEachSourceAddress(t *testing.T) {
 		call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"base_url": "https://other.example.test/wiki", "auth_type": "pat"}}, 200)
 		saved := map[string]string{}
 		blob, readErr := os.ReadFile(s.pluginSettingsPath(id))
-		if readErr != nil || json.Unmarshal(blob, &saved) != nil || saved["sso_cookie"] != "" {
+		if readErr != nil || json.Unmarshal(blob, &saved) != nil || saved["managed_pat"] != "" {
 			t.Fatal("old credentials survived reconfiguration", readErr)
 		}
 		call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 422)

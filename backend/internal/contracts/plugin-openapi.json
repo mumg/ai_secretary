@@ -1801,15 +1801,15 @@
           },
           "start_url": {
             "type": "string",
-            "description": "Fixed HTTPS entry point, or resolved source URL for a browser_cookie flow."
+            "description": "Fixed HTTPS entry point, or resolved source URL for a browser_cookie or browser_pat flow."
           },
           "start_url_setting": {
             "type": "string",
-            "description": "Non-secret source setting used as the HTTPS entry point for browser_cookie SSO."
+            "description": "Non-secret source setting used as the HTTPS entry point for browser SSO."
           },
           "verify_path": {
             "type": "string",
-            "description": "Relative REST endpoint under the source address used to verify a browser_cookie session."
+            "description": "Relative REST endpoint under the source address used to verify a browser SSO session."
           },
           "capture": {
             "type": "object",
@@ -1823,12 +1823,13 @@
                   "local_storage_token",
                   "redirect_query",
                   "response_location_query",
-                  "browser_cookie"
+                  "browser_cookie",
+                  "browser_pat"
                 ]
               },
               "origin": {
                 "type": "string",
-                "description": "Exact HTTPS origin for a fixed flow; resolved from the source address for browser_cookie."
+                "description": "Exact HTTPS origin for a fixed flow; resolved from the source address for browser SSO."
               },
               "storage_key": {
                 "type": "string"
@@ -1864,6 +1865,14 @@
           "credential_field": {
             "type": "string",
             "description": "Hidden secret settings field receiving the captured value."
+          },
+          "pat_issued_field": {
+            "type": "string",
+            "description": "Hidden settings field receiving the managed PAT issue timestamp."
+          },
+          "pat_id_field": {
+            "type": "string",
+            "description": "Hidden settings field receiving the managed PAT identifier."
           },
           "cookie_field": {
             "type": "string",

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import * as tls from 'node:tls';
 import { PluginClient, createResourceTransport, createSignedTransport } from './sdk/index.mjs';
+import { managedPAT } from './managed-pat.mjs';
 
 const MAX_BODY = 64 * 1024;
 const MAX_RESPONSE = 2 * 1024 * 1024;
@@ -48,6 +49,7 @@ export function htmlText(html) {
 }
 
 function credentials(config) {
+  if (config.auth_type === 'sso' && config.managed_pat) return { Authorization: `Bearer ${config.managed_pat}` };
   if (config.auth_type === "pat" && config.personal_token) return { Authorization: `Bearer ${config.personal_token}` };
   if (config.sso_cookie) return { Cookie: config.sso_cookie };
   if (config.api_token && config.api_email) return { Authorization:
@@ -138,8 +140,8 @@ export class ConfluenceProvider {
 export async function loadConfig(path) {
   const config = JSON.parse(await readFile(path, 'utf8'));
   baseURL(config.base_url);
-  if (!config.api_token && !config.personal_token && !config.sso_cookie) throw new Error('Confluence authentication is not configured');
-  for (const key of ['api_email', 'api_token', 'personal_token', 'sso_cookie']) {
+  if (!config.api_token && !config.personal_token && !config.sso_cookie && !config.managed_pat) throw new Error('Confluence authentication is not configured');
+  for (const key of ['api_email', 'api_token', 'personal_token', 'sso_cookie', 'managed_pat']) {
     if (config[key] && (typeof config[key] !== 'string' || /[\r\n]/.test(config[key])))
       throw new Error('Invalid Confluence credentials');
   }
@@ -158,10 +160,14 @@ async function main() {
   }
   const common = { baseUrl: gateway, pluginId, secret };
   const client = new PluginClient({ resourceTransport: createResourceTransport(common),
+    contextTransport: { get: createSignedTransport({ ...common, resource: 'contextGet' }),
+      put: createSignedTransport({ ...common, resource: 'contextPut' }),
+      delete: createSignedTransport({ ...common, resource: 'contextDelete' }) },
     statusTransport: createSignedTransport({ ...common, resource: 'status' }) });
   for (;;) {
     try {
-      const config = await loadConfig(configFile);
+      const loaded = await loadConfig(configFile);
+      const { config, rotationError } = await managedPAT(loaded, client, '/rest/api/user/current');
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 30000);
       try {
@@ -170,8 +176,9 @@ async function main() {
         provider.probe = async options => {
           let available = false;
           try { available = await probe(options); } catch { /* Retry on the next probe. */ }
-          await client.reportStatus(available ? 'OK' : 'DEGRADED',
-            available ? 'Доступ к Confluence подтверждён' : 'Нет доступа к Confluence').catch(() => {});
+          await client.reportStatus(available && !rotationError ? 'OK' : 'DEGRADED',
+            rotationError ? 'Не удалось обновить токен Confluence' :
+              available ? 'Доступ к Confluence подтверждён' : 'Нет доступа к Confluence').catch(() => {});
           return available;
         };
         await client.runResourceWorker(provider, {

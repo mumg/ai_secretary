@@ -10,12 +10,13 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.2.5"
+VERSION = "1.2.6"
 
 
 def build(output: Path) -> None:
     files = {
         "plugin.mjs": (HERE / "plugin.mjs").read_bytes(),
+        "managed-pat.mjs": (HERE / "managed-pat.mjs").read_bytes(),
         "sdk/index.mjs": (HERE / "sdk/index.mjs").read_bytes(),
         "sdk/LICENSE": (HERE / "sdk/LICENSE").read_bytes(),
         "assets/icon.png": (HERE / "assets/icon.png").read_bytes(),
@@ -44,7 +45,9 @@ def build(output: Path) -> None:
                 {"id": "api_email", "label": "Email Atlassian", "required": True, "when": {"field": "auth_type", "equals": "cloud_token"}},
                 {"id": "api_token", "label": "API-токен Cloud", "secret": True, "required": True, "when": {"field": "auth_type", "equals": "cloud_token"}},
                 {"id": "personal_token", "label": "Персональный токен", "secret": True, "required": True, "when": {"field": "auth_type", "equals": "pat"}},
-                {"id": "sso_cookie", "label": "SSO-сессия", "secret": True, "hidden": True, "required": True, "when": {"field": "auth_type", "equals": "sso"}},
+                {"id": "managed_pat", "label": "Токен после SSO", "secret": True, "hidden": True, "required": True, "when": {"field": "auth_type", "equals": "sso"}},
+                {"id": "managed_pat_issued_at", "label": "Дата выдачи токена", "hidden": True, "when": {"field": "auth_type", "equals": "sso"}},
+                {"id": "managed_pat_id", "label": "Идентификатор токена", "hidden": True, "when": {"field": "auth_type", "equals": "sso"}},
             ],
             "configuration_steps": [
                 {"id": "connection", "label": "Подключение и авторизация", "fields": ["base_url", "auth_type"]},
@@ -56,7 +59,8 @@ def build(output: Path) -> None:
                 "when": {"field": "auth_type", "equals": "sso"},
                 "id": "corporate_sso", "label": "Войти через SSO",
                 "start_url_setting": "base_url", "verify_path": "/rest/api/user/current",
-                "capture": {"kind": "browser_cookie"}, "credential_field": "sso_cookie",
+                "capture": {"kind": "browser_pat"}, "credential_field": "managed_pat",
+                "pat_issued_field": "managed_pat_issued_at", "pat_id_field": "managed_pat_id",
             }],
             "resource_rules": [{
                 "url_setting": "base_url",
