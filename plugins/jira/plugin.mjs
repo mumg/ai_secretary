@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import tls from 'node:tls';
 import { PluginClient, createResourceTransport, createSignedTransport } from './sdk/index.mjs';
+import { managedPAT } from './managed-pat.mjs';
 
 // Packaged plugin processes have a minimal environment; use the OS trust store
 // on desktop systems without weakening TLS verification.
@@ -40,6 +41,7 @@ export function issueKey(reference, base) {
 function issueURL(base, key) { return `${base.origin}${contextPath(base)}/browse/${key}`; }
 
 function credentials(config) {
+  if (config.auth_type === 'sso' && config.managed_pat) return { Authorization: `Bearer ${config.managed_pat}` };
   if (config.api_email && config.api_token) return { Authorization:
     `Basic ${Buffer.from(`${config.api_email}:${config.api_token}`).toString('base64')}` };
   if (config.api_token) return { Authorization: `Bearer ${config.api_token}` };
@@ -295,11 +297,11 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
 export async function loadConfig(path) {
   const config = JSON.parse(await readFile(path, 'utf8'));
   baseURL(config.base_url);
-  for (const key of ['api_email', 'api_token', 'sso_cookie']) {
+  for (const key of ['api_email', 'api_token', 'sso_cookie', 'managed_pat']) {
     if (config[key] && (typeof config[key] !== 'string' || /[\r\n]/.test(config[key])))
       throw new Error('Invalid Jira credentials');
   }
-  if (!config.api_token && !config.sso_cookie || config.api_email && !config.api_token)
+  if (!config.api_token && !config.sso_cookie && !config.managed_pat || config.api_email && !config.api_token)
     throw new Error('Jira authentication is not configured');
   configuredStatuses(config);
   return config;
@@ -318,7 +320,8 @@ async function main() {
     statusTransport: createSignedTransport({ ...common, resource: 'status' }) });
   for (;;) {
     try {
-      const config = await loadConfig(configFile);
+      const loaded = await loadConfig(configFile);
+      const { config, rotationError } = await managedPAT(loaded, client, '/rest/api/2/myself');
       const provider = new JiraProvider(config);
       try {
         const signal = AbortSignal.timeout(120000);
@@ -337,7 +340,8 @@ async function main() {
         await client.setContext('jira_assignment_sync', { signature, last_sync: now.toISOString(),
           last_full_sync: full ? now.toISOString() : state.last_full_sync,
           allowed_ids: result.allowedIDs, recent }, { signal });
-        await client.reportStatus('OK', 'Назначения Jira синхронизированы',
+        await client.reportStatus(rotationError ? 'DEGRADED' : 'OK',
+          rotationError ? 'Не удалось обновить токен Jira' : 'Назначения Jira синхронизированы',
           { metrics: { assigned_tasks: result.count } });
       } catch {
         await client.reportStatus('DEGRADED', 'Не удалось синхронизировать назначения Jira').catch(() => {});

@@ -81,6 +81,35 @@ test('browser cookie SSO saves the verified session for one plugin source', asyn
   assert.doesNotMatch(JSON.stringify(f.sent), /fictional-cookie/);
 });
 
+test('SSO exchanges a session for a verified PAT without saving the cookie', async () => {
+  const spec = { id: 'corporate_sso', label: 'SSO', start_url: 'https://wiki.example.test/confluence',
+    capture: { kind: 'browser_pat', origin: 'https://wiki.example.test' },
+    verification: { url: 'https://wiki.example.test/confluence/rest/api/user/current' },
+    credential_field: 'managed_pat', pat_issued_field: 'managed_pat_issued_at', pat_id_field: 'managed_pat_id' };
+  const f = fixture(spec);
+  const requests = [];
+  f.partition.fetch = async (url, options) => {
+    requests.push({ url, options });
+    const payload = options.method === 'POST' ? { rawToken: 'fictional-managed-token-123', id: 42 }
+      : { userKey: 'fictional-user' };
+    return { ok: true, headers: { get: name => name === 'content-type' ? 'application/json' : null },
+      json: async () => payload };
+  };
+  f.auth.handle(f.event, { action: 'start', flowId: requestId, pluginId: 'sample_plugin', authFlowId: spec.id });
+  await new Promise(resolve => setImmediate(resolve));
+  await f.auth.check(f.auth.flow);
+  assert.equal(requests[1].url, 'https://wiki.example.test/confluence/rest/pat/latest/tokens');
+  assert.equal(JSON.parse(requests[1].options.body).expirationDuration, 30);
+  assert.equal(requests[2].options.credentials, 'omit');
+  assert.equal(f.saved.length, 1);
+  const values = JSON.parse(f.saved[0].options.body).values;
+  assert.equal(values.managed_pat, 'fictional-managed-token-123');
+  assert.equal(values.managed_pat_id, '42');
+  assert.ok(Number.isFinite(Date.parse(values.managed_pat_issued_at)));
+  assert.doesNotMatch(JSON.stringify(values), /fictional-cookie/);
+  assert.doesNotMatch(JSON.stringify(f.sent), /fictional-managed-token|fictional-cookie/);
+});
+
 test('desktop host verifies declared plugin SSO and keeps credentials out of renderer', async () => {
   const f = fixture();
   const message = { action: 'start', flowId: requestId, pluginId: 'sample_plugin', authFlowId: 'corporate_sso' };

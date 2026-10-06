@@ -349,7 +349,7 @@ func (s *Server) pluginRoutes() {
 							clone[key] = value
 						}
 						clone["start_url"] = base.String()
-						clone["capture"] = M{"kind": "browser_cookie", "origin": base.Scheme + "://" + base.Host}
+						clone["capture"] = M{"kind": str(obj(flow, "capture"), "kind"), "origin": base.Scheme + "://" + base.Host}
 						clone["verification"] = M{"url": base.String() + str(flow, "verify_path")}
 						flow = clone
 					}

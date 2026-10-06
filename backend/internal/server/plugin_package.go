@@ -113,6 +113,8 @@ type pluginAuthFlow struct {
 	Capture         pluginAuthCapture       `json:"capture"`
 	Verification    pluginAuthVerify        `json:"verification"`
 	CredentialField string                  `json:"credential_field"`
+	PATIssuedField  string                  `json:"pat_issued_field,omitempty"`
+	PATIDField      string                  `json:"pat_id_field,omitempty"`
 	CookieField     string                  `json:"cookie_field,omitempty"`
 	ValuePrefix     string                  `json:"value_prefix,omitempty"`
 }
@@ -140,10 +142,19 @@ func pluginHTTPS(raw string) (*url.URL, bool) {
 }
 
 func validPluginAuthFlow(flow pluginAuthFlow, fields map[string]pluginSettingsField) bool {
-	if flow.Capture.Kind == "browser_cookie" {
+	if flow.Capture.Kind == "browser_cookie" || flow.Capture.Kind == "browser_pat" {
 		field := fields[flow.StartURLSetting]
 		credential := fields[flow.CredentialField]
+		patFields := flow.PATIssuedField == "" && flow.PATIDField == ""
+		if flow.Capture.Kind == "browser_pat" {
+			issued := fields[flow.PATIssuedField]
+			id := fields[flow.PATIDField]
+			patFields = issued.ID != "" && issued.Hidden && id.ID != "" && id.Hidden &&
+				flow.PATIssuedField != flow.PATIDField && flow.PATIssuedField != flow.CredentialField &&
+				flow.PATIDField != flow.CredentialField
+		}
 		return flow.StartURL == "" && flow.Capture.Origin == "" &&
+			patFields &&
 			flow.Capture.StorageKey == "" && flow.Capture.TokenField == "" &&
 			flow.Capture.CallbackURL == "" && flow.Capture.Parameter == "" &&
 			flow.Verification.URL == "" && flow.Verification.JSONPath == "" &&
