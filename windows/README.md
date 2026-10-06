@@ -53,7 +53,7 @@ Go-бинарники, PostgreSQL 17 и Caddy остаются общими дл
 Скачайте `AI-Secretary-Setup-<version>-windows-x64.exe` из
 [GitHub Releases](https://github.com/mumg/ai_secretary_releases/releases) и запустите
 с правами администратора. Сборка EXE и smoke-тест установки выполняются workflow
-**Windows installer**. Публичные релизы создаются отдельным тегом или ручным
+**Windows installer - AI Secretary Windows**. Публичные релизы создаются отдельным тегом или ручным
 запуском с `publish`; сборки из обычных push проверяются без сохранения EXE.
 При обновлении установщик сначала просит открытый интерфейс AI Секретаря
 закрыться. Если он остаётся запущенным, установщик завершает только процессы
@@ -247,7 +247,7 @@ Workflow `.github/workflows/windows.yml` собирает EXE на `windows-2022
 автоматическую деинсталляцию/установку с сохранением базы, настроек, вложений и ключа,
 а затем удаление с сохранением данных. Публикация запускается только после
 этих проверок тегом `windows-v<version>` (например `windows-v0.1.1`) либо через
-**Actions → Windows installer → Run workflow → main → publish**.
+**Actions → Windows installer - AI Secretary Windows → Run workflow → main → publish**.
 
 При публикации установщик собирается и проверяется в одном задании Windows.
 Перед загрузкой в репозиторий выпусков проверяются версия, commit SHA и SHA-256 EXE.

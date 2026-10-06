@@ -149,7 +149,7 @@ Smoke-тест создаёт временную установку с отде�
 
 ## GitHub Actions
 
-Workflow **macOS universal DMG** (`.github/workflows/macos.yml`) запускается
+Workflow **macOS universal DMG - AI Secretary MacOS** (`.github/workflows/macos.yml`) запускается
 для изменений приложения в `main`, pull request и вручную. Он собирает тот же
 DMG, проверяет архитектуры, подписи и образ, затем запускает smoke-тест служб
 из готового `.app`. Большой DMG не сохраняется как промежуточный артефакт GitHub Actions.
@@ -200,7 +200,7 @@ base64 -i "$HOME/Documents/developer-id.p12" | pbcopy
 невалидных сертификатов уберите `-v`. После повторного экспорта обновите
 `MACOS_CERTIFICATE_BASE64` и `MACOS_CERTIFICATE_PASSWORD` в GitHub Secrets.
 
-Для публикации откройте Actions → **macOS universal DMG** → Run workflow:
+Для публикации откройте Actions → **macOS universal DMG - AI Secretary MacOS** → Run workflow:
 ветка **main**, **sign=true**, **publish=true**. Подписанный DMG после проверки
 загружается прямо в репозиторий выпусков. Пробная сборка с `publish=false`
 проверяет пакет и показывает результат в журнале задания, но не сохраняет DMG.
