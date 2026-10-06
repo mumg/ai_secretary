@@ -3,10 +3,12 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,21 +38,27 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					Names     []string `json:"names"`
 					Addresses []string `json:"addresses"`
 				} `json:"user_identity"`
-				Candidate              M      `json:"candidate"`
-				ExpectedTasks          *int   `json:"expected_tasks"`
-				Assignment             string `json:"assignment"`
-				Assignee               M      `json:"assignee"`
-				Mention                string `json:"mention"`
-				AmbiguousParticipant   M      `json:"ambiguous_participant"`
-				CompletionReport       string `json:"completion_report"`
-				CompletionConfirmation string `json:"completion_confirmation"`
-				Subject                string `json:"subject"`
-				SearchQuery            string `json:"search_query"`
-				DaysAgo                int    `json:"days_ago"`
-				SeriesUID              string `json:"series_uid"`
-				LocationURL            string `json:"location_url"`
-				BodyURL                string `json:"body_url"`
-				TranscriptURL          string `json:"transcript_url"`
+				Candidate              M        `json:"candidate"`
+				ExpectedTasks          *int     `json:"expected_tasks"`
+				Assignment             string   `json:"assignment"`
+				Assignee               M        `json:"assignee"`
+				Mention                string   `json:"mention"`
+				AmbiguousParticipant   M        `json:"ambiguous_participant"`
+				CompletionReport       string   `json:"completion_report"`
+				CompletionConfirmation string   `json:"completion_confirmation"`
+				Subject                string   `json:"subject"`
+				SearchQuery            string   `json:"search_query"`
+				DaysAgo                int      `json:"days_ago"`
+				SeriesUID              string   `json:"series_uid"`
+				LocationURL            string   `json:"location_url"`
+				BodyURL                string   `json:"body_url"`
+				TranscriptURL          string   `json:"transcript_url"`
+				DocumentPrefix         string   `json:"document_prefix"`
+				DocumentTail           string   `json:"document_tail"`
+				Repeat                 int      `json:"repeat"`
+				ExpectedFact           string   `json:"expected_fact"`
+				AllowedStatuses        []string `json:"allowed_statuses"`
+				JiraIssue              M        `json:"jira_issue"`
 			}
 			content, err := os.ReadFile(path)
 			if err != nil {
@@ -58,6 +66,80 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
+			}
+			if tc.Kind == "jira_assignment_status_filter" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" ||
+					len(tc.AllowedStatuses) != 1 || tc.AllowedStatuses[0] != str(tc.JiraIssue, "allowed_status") ||
+					str(tc.JiraIssue, "excluded_status") == tc.AllowedStatuses[0] ||
+					str(tc.JiraIssue, "external_id") == "" || str(tc.JiraIssue, "title") == "" {
+					t.Fatal("incomplete Jira assignment regression case")
+				}
+				s := testServer(t)
+				created := call(t, s, "POST", "/api/v1/admin/plugins", M{"id": "jira_case", "label": "Fictional Jira", "permissions": []string{"tasks.write"}}, 201).(map[string]any)
+				secret := str(created, "secret")
+				task := M{"external_id": tc.JiraIssue["external_id"], "title": tc.JiraIssue["title"], "status": "NEW"}
+				first := signedPluginPathCall(t, s, "jira_case", secret, "jira_case_nonce_0001", "tasks:batch",
+					M{"mode": "assigned_snapshot", "tasks": []M{task}}, 200)
+				id := first["items"].([]any)[0].(map[string]any)["task_id"]
+				if first["created"] != float64(1) {
+					t.Fatal("allowed Jira task was not created", first)
+				}
+				var analysisState string
+				if err := s.Pool.QueryRow(context.Background(), "SELECT e.analysis_state FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE t.id=$1", id).Scan(&analysisState); err != nil || analysisState != "SKIPPED" {
+					t.Fatal("imported Jira task was scheduled for message analysis", analysisState, err)
+				}
+				if _, err := s.Pool.Exec(context.Background(), "UPDATE tasks SET status='COMPLETED' WHERE id=$1", id); err != nil {
+					t.Fatal(err)
+				}
+				same := signedPluginPathCall(t, s, "jira_case", secret, "jira_case_nonce_0002", "tasks:batch",
+					M{"mode": "assigned_snapshot", "tasks": []M{task}}, 200)
+				if same["items"].([]any)[0].(map[string]any)["status"] != "COMPLETED" {
+					t.Fatal("unchanged Jira status reopened a completed task", same)
+				}
+				cancelled := copyMap(task)
+				cancelled["status"] = "CANCELLED"
+				gone := signedPluginPathCall(t, s, "jira_case", secret, "jira_case_nonce_0003", "tasks:batch",
+					M{"mode": "assigned_delta", "tasks": []M{cancelled}}, 200)
+				if gone["items"].([]any)[0].(map[string]any)["status"] != "CANCELLED" {
+					t.Fatal("excluded Jira status kept a task active", gone)
+				}
+				back := signedPluginPathCall(t, s, "jira_case", secret, "jira_case_nonce_0004", "tasks:batch",
+					M{"mode": "assigned_delta", "tasks": []M{task}}, 200)
+				item := back["items"].([]any)[0].(map[string]any)
+				if back["created"] != float64(0) || item["task_id"] != id || item["status"] != "NEW" {
+					t.Fatal("returning Jira task was not reactivated in place", back)
+				}
+				missing := signedPluginPathCall(t, s, "jira_case", secret, "jira_case_nonce_0005", "tasks:batch",
+					M{"mode": "assigned_snapshot", "tasks": []any{}, "close_missing": true, "active_external_ids": []any{}}, 200)
+				if missing["closed_missing"] != float64(1) {
+					t.Fatal("full Jira reconciliation missed a removed task", missing)
+				}
+				return
+			}
+			if tc.Kind == "external_document_truncated" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Subject == "" ||
+					tc.DocumentPrefix == "" || tc.DocumentTail == "" || tc.Repeat < 1 || tc.ExpectedFact == "" {
+					t.Fatal("incomplete external document regression case")
+				}
+				body := strings.Repeat(tc.DocumentPrefix, tc.Repeat) + tc.DocumentTail
+				var received strings.Builder
+				result := analyzeExternalDocumentWith(M{"title": tc.Subject, "url": "https://wiki.example.test/pages/42", "content": body}, 16384,
+					func(_ string, input any, _, purpose string) M {
+						value := input.(M)
+						if purpose == "external_resource_analysis_chunk" {
+							chunk := str(value, "content")
+							received.WriteString(chunk)
+							if strings.Contains(chunk, tc.DocumentTail) {
+								return M{"answer": tc.ExpectedFact}
+							}
+							return M{"answer": "Каталог и поля"}
+						}
+						return M{"answer": strings.Join(value["parts"].([]string), "; ")}
+					})
+				if received.String() != body || !strings.Contains(result, tc.ExpectedFact) {
+					t.Fatal("long document tail was omitted from primary analysis")
+				}
+				return
 			}
 			if tc.Kind == "delegation_short_name_transfer" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" || tc.Assignment == "" ||

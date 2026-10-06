@@ -498,7 +498,7 @@ func (q *request) systemStatus() M {
 			overall = str(c, "status")
 		}
 	}
-	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out}
+	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent()}
 }
 
 // Source counters are computed from persisted records, independently of the
@@ -620,6 +620,33 @@ func (q *request) processingStatus() M {
 	metrics["task_checks_pending"] = focused["pending"]
 	metrics["task_checks_retry_waiting"] = focused["retry_waiting"]
 	queued += num(focused, "pending")
+	topics := q.one(`WITH topic_work AS (
+		SELECT t.topic_summary_status AS status,t.topic_summary_target_version AS target_version,
+			t.topic_summary_target_count AS target_count,t.topic_summary_attempts AS attempts,
+			t.topic_summary_retry_at AS retry_at,t.updated_at,
+			(SELECT count(*) FROM communication_events e WHERE e.source_id=t.source_id
+				AND e.thread_external_id=t.thread_external_id AND e.event_type IN ('email','message')
+				AND e.analysis_state='COMPLETED' AND NOT e.is_mailing
+				AND upper(coalesce(e.raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY') AS message_count
+		FROM conversation_threads t)
+		SELECT count(*) FILTER (WHERE status='PROCESSING' AND message_count>0) AS processing,
+		count(*) FILTER (WHERE status<>'PROCESSING' AND message_count>0 AND
+			(target_version IS DISTINCT FROM $1 OR target_count IS DISTINCT FROM message_count OR
+			(status IN ('PENDING','FAILED') AND attempts<3))) AS pending,
+		count(*) FILTER (WHERE status='FAILED' AND retry_at>now() AND attempts<3 AND message_count>0) AS retry_waiting,
+		count(*) FILTER (WHERE status='PROCESSING' AND updated_at<now()-interval '30 minutes') AS stuck
+		FROM topic_work`, threadTopicsRevision)
+	metrics["topics_pending"] = topics["pending"]
+	metrics["topics_processing"] = topics["processing"]
+	metrics["topics_retry_waiting"] = topics["retry_waiting"]
+	queued += num(topics, "pending") + num(topics, "processing")
+	stuck += num(topics, "stuck")
+	llm := q.one(`SELECT count(*) FILTER (WHERE phase='waiting') AS waiting,
+		count(*) FILTER (WHERE phase='running') AS running
+		FROM llm_recent_requests WHERE outcome='pending' AND started_at>=now()-interval '1 hour'`)
+	metrics["llm_waiting"] = llm["waiting"]
+	metrics["llm_running"] = llm["running"]
+	metrics["llm_active"] = num(llm, "waiting") + num(llm, "running")
 	metrics["tasks_active"] = q.one("SELECT count(*) AS n FROM tasks WHERE status NOT IN ('COMPLETED','CANCELLED')")["n"]
 	metrics["stuck"] = stuck
 	status := "OK"

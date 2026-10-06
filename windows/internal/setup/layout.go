@@ -17,11 +17,12 @@ import (
 var Services = []string{"AISecretaryDatabase", "AISecretaryParser", "AISecretaryApi", "AISecretaryWorker", "AISecretaryProxy"}
 
 type Options struct {
-	APIPort      int    `json:"api_port"`
-	ParserPort   int    `json:"parser_port"`
-	DatabasePort int    `json:"database_port"`
-	PublicHost   string `json:"public_host"`
-	LLMURL       string `json:"llm_url"`
+	APIPort      int      `json:"api_port"`
+	ParserPort   int      `json:"parser_port"`
+	DatabasePort int      `json:"database_port"`
+	PublicHost   string   `json:"public_host"`
+	LLMURL       string   `json:"llm_url"`
+	PluginFiles  []string `json:"-"`
 }
 
 func DefaultOptions() Options {
@@ -70,6 +71,7 @@ func Environment(data string, o Options) map[string]string {
 		"DATABASE_URL":            fmt.Sprintf("postgresql://improver@127.0.0.1:%d/improver", o.DatabasePort),
 		"DATABASE_PASSWORD_FILE":  filepath.Join(data, "secrets", "database-password"), "APP_MASTER_KEY_FILE": filepath.Join(data, "secrets", "master-key"),
 		"DATA_DIR": filepath.Join(data, "data"), "PUBLIC_URL": public, "LOCAL_WEB_ONLY": strconv.FormatBool(o.PublicHost == ""),
+		"LISTEN_ADDR": fmt.Sprintf("127.0.0.1:%d", o.APIPort),
 		"DOCUMENT_PARSER_URL": fmt.Sprintf("http://127.0.0.1:%d", o.ParserPort), "OLLAMA_BASE_URL": o.LLMURL,
 	}
 }

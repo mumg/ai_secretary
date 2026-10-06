@@ -228,6 +228,7 @@ def build(payload_only=False):
     run('lipo', '-create', *slices, '-output', payload / 'bin/node')
     (payload / 'bin/node').chmod(0o755)
     shutil.copytree(ROOT / 'backend/web', payload / 'web', ignore=shutil.ignore_patterns('downloads', '.DS_Store'))
+    run(sys.executable, ROOT / 'scripts/build_builtin_plugins.py', OUT / 'plugins')
     run(sys.executable, ROOT / 'browser-extension/build.py', '--output', OUT / 'ai-secretary-extension.zip', '--backend-web', payload / 'web')
     shutil.copy2(HERE / 'ca.cnf', payload / 'ca.cnf')
     shutil.copy2(HERE / 'vendor.json', payload / 'third_party/vendor.json')
@@ -273,6 +274,7 @@ def package_dmg(app, version):
     validate_native_tree(app)
     validate_electron_helpers(app)
     release.verify_payload(app / 'Contents/Resources/server')
+    verify_bundled_plugins(app / 'Contents/Resources/plugins')
     run('codesign', '--verify', '--deep', '--strict', app)
     if release.signed():
         for file in app.rglob('*'):
@@ -323,6 +325,7 @@ def verify_dmg(dmg, version):
                 raise ValueError('Missing Applications installation shortcut')
             run('codesign', '--verify', '--deep', '--strict', app)
             release.verify_payload(app / 'Contents/Resources/server')
+            verify_bundled_plugins(app / 'Contents/Resources/plugins')
             if release.signed():
                 release.verify_identity(app)
                 run('xcrun', 'stapler', 'validate', app)
@@ -333,6 +336,16 @@ def verify_dmg(dmg, version):
         finally:
             detach_image(mount)
     print('Mounted DMG: application signature, version and architectures verified', flush=True)
+
+
+def verify_bundled_plugins(directory):
+    packages = json.loads((directory / 'plugins.json').read_text())
+    if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources'}:
+        raise ValueError('DMG must contain Jira and Confluence plugins')
+    for item in packages:
+        file = directory / item['file']
+        if file.name not in ('jira.secretary-plugin', 'confluence.secretary-plugin') or digest(file) != item['sha256']:
+            raise ValueError(f'Invalid bundled plugin: {item["id"]}')
 
 
 if __name__ == '__main__':

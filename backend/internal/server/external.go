@@ -57,6 +57,8 @@ func (s *Server) externalRoutes() {
 
 func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 	id := str(source, "id")
+	assignedSnapshot := createOnly && str(body, "mode") == "assigned_snapshot"
+	assignedDelta := createOnly && str(body, "mode") == "assigned_delta"
 	items, ok := body["tasks"].([]any)
 	if !ok {
 		if _, present := body["tasks"]; present {
@@ -110,9 +112,40 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 			}
 		}
 		if createOnly && task != nil {
+			if assignedDelta && str(m, "status") == "CANCELLED" {
+				if str(task, "status") != "CANCELLED" {
+					task = q.update("tasks", task["id"], M{"status": "CANCELLED", "completed_at": nil})
+					changed = true
+					result["updated"] = result["updated"].(int) + 1
+					result["items"] = append(result["items"].([]M), M{"external_id": external, "task_id": task["id"], "action": "updated", "status": "CANCELLED", "active": false})
+					continue
+				}
+			} else if (assignedSnapshot || assignedDelta) && str(task, "status") == "CANCELLED" {
+				task = q.update("tasks", task["id"], M{"status": "NEW", "completed_at": nil,
+					"title": m["title"], "description": m["description"], "priority": m["priority"],
+					"due_at": m["due_at"]})
+				changed = true
+				result["updated"] = result["updated"].(int) + 1
+				result["items"] = append(result["items"].([]M), M{"external_id": external, "task_id": task["id"],
+					"action": "updated", "status": "NEW", "active": true})
+				continue
+			} else if assignedDelta && str(task, "status") != "COMPLETED" {
+				task = q.update("tasks", task["id"], M{"title": m["title"], "description": m["description"],
+					"due_at": m["due_at"]})
+				changed = true
+				result["updated"] = result["updated"].(int) + 1
+				result["items"] = append(result["items"].([]M), M{"external_id": external, "task_id": task["id"],
+					"action": "updated", "status": task["status"], "active": true})
+				continue
+			}
 			result["unchanged"] = result["unchanged"].(int) + 1
 			status := str(task, "status")
 			result["items"] = append(result["items"].([]M), M{"external_id": external, "task_id": task["id"], "action": "unchanged", "status": status, "active": status != "CANCELLED" && status != "COMPLETED"})
+			continue
+		}
+		if assignedDelta && str(m, "status") == "CANCELLED" {
+			result["unchanged"] = result["unchanged"].(int) + 1
+			result["items"] = append(result["items"].([]M), M{"external_id": external, "action": "unchanged", "status": "CANCELLED", "active": false})
 			continue
 		}
 		stale := false
@@ -136,7 +169,8 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 				description = m["title"]
 			}
 			ev := M{"subject": m["title"], "body": description, "source_url": m["source_url"], "occurred_at": occurred, "raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"]}}, "content_hash": digest, "analysis_state": "SKIPPED", "analysis_result": M{"external_task": true}, "analysis_error": nil, "analysis_attempts": 0, "next_analysis_at": nil, "semantic_summary": description, "semantic_categories": []any{source["label"]}, "semantic_keywords": []any{}, "semantic_people": []any{}, "semantic_organizations": []any{}, "semantic_decisions": []any{}, "semantic_agreements": []any{}}
-			if len(extractResourceReferences(str(m, "title")+"\n"+str(ev, "body")+"\n"+str(m, "source_url"), q.activeResourceRules())) > 0 {
+			if !assignedSnapshot && !assignedDelta &&
+				len(extractResourceReferences(str(m, "title")+"\n"+str(ev, "body")+"\n"+str(m, "source_url"), q.activeResourceRules())) > 0 {
 				ev["analysis_state"] = "PENDING"
 				ev["analysis_result"] = M{"external_task": true, "context_pending": true}
 			}
@@ -176,7 +210,27 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 		status := str(task, "status")
 		result["items"] = append(result["items"].([]M), M{"external_id": external, "task_id": task["id"], "action": action, "status": status, "active": status != "CANCELLED" && status != "COMPLETED"})
 	}
-	if !createOnly && boolean(body, "close_missing") {
+	if assignedSnapshot && boolean(body, "close_missing") {
+		active, ok := body["active_external_ids"].([]any)
+		if !ok || len(active) > 20000 {
+			fail(422, "Invalid active_external_ids")
+		}
+		seen = map[string]bool{}
+		for _, raw := range active {
+			external, ok := raw.(string)
+			if !ok || len(external) == 0 || len(external) > 512 || seen[external] {
+				fail(422, "Invalid active_external_ids")
+			}
+			seen[external] = true
+		}
+		for _, t := range q.rows("SELECT t.id,e.external_id FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE e.source_id=$1 AND e.event_type='external_task' AND t.status!='CANCELLED'", id) {
+			if !seen[str(t, "external_id")] {
+				q.update("tasks", t["id"], M{"status": "CANCELLED", "completed_at": nil})
+				result["closed_missing"] = result["closed_missing"].(int) + 1
+				changed = true
+			}
+		}
+	} else if !createOnly && boolean(body, "close_missing") {
 		for _, t := range q.rows("SELECT t.id,e.external_id FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE e.source_id=$1 AND e.event_type='external_task' AND t.status NOT IN ('COMPLETED','CANCELLED')", id) {
 			if !seen[str(t, "external_id")] {
 				q.update("tasks", t["id"], M{"status": "CANCELLED", "completed_at": nil})

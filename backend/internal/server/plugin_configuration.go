@@ -1,0 +1,176 @@
+package server
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+)
+
+func validPluginConfiguration(fields []pluginSettingsField, flows []pluginAuthFlow, steps []pluginConfigurationStep) bool {
+	defs := map[string]pluginSettingsField{}
+	for _, field := range fields {
+		defs[field.ID] = field
+		if len(field.Options) > 16 || len(field.Options) > 0 && (field.Secret || field.Hidden || field.Multiline || field.Table) ||
+			field.Table && (field.Secret || field.Hidden || field.Multiline || field.Required) {
+			return false
+		}
+		seen := map[string]bool{}
+		for _, option := range field.Options {
+			if !sourceID.MatchString(option.Value) || seen[option.Value] || clean(option.Label) == "" || len(option.Label) > 200 {
+				return false
+			}
+			seen[option.Value] = true
+		}
+	}
+	validWhen := func(when *pluginSettingCondition) bool {
+		if when == nil {
+			return true
+		}
+		selector := defs[when.Field]
+		if selector.When != nil {
+			return false
+		}
+		for _, option := range selector.Options {
+			if option.Value == when.Equals {
+				return true
+			}
+		}
+		return false
+	}
+	for _, field := range fields {
+		if !validWhen(field.When) {
+			return false
+		}
+	}
+	flowIDs := map[string]bool{}
+	for _, flow := range flows {
+		if !validWhen(flow.When) {
+			return false
+		}
+		flowIDs[flow.ID] = true
+	}
+	if len(steps) > 16 {
+		return false
+	}
+	seen, covered := map[string]bool{}, map[string]bool{}
+	for _, step := range steps {
+		if !sourceID.MatchString(step.ID) || seen[step.ID] || clean(step.Label) == "" || len(step.Label) > 200 || !validWhen(step.When) ||
+			len(step.Fields) == 0 && step.AuthFlow == "" || step.AuthFlow != "" && !flowIDs[step.AuthFlow] {
+			return false
+		}
+		seen[step.ID] = true
+		for _, id := range step.Fields {
+			if defs[id].ID == "" || defs[id].Hidden || covered[id] {
+				return false
+			}
+			covered[id] = true
+		}
+	}
+	if len(steps) > 0 {
+		for _, field := range fields {
+			if !field.Hidden && !covered[field.ID] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func pluginSettingApplies(def M, settings map[string]string) bool {
+	when := obj(def, "when")
+	return len(when) == 0 || settings[str(when, "field")] == str(when, "equals")
+}
+
+func validPluginStatusTable(value string) bool {
+	var statuses []string
+	if json.Unmarshal([]byte(value), &statuses) != nil || statuses == nil || len(statuses) > 50 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, status := range statuses {
+		name := strings.TrimSpace(status)
+		if name == "" || name != status || len([]rune(name)) > 100 || strings.ContainsAny(name, "\r\n\t") || seen[strings.ToLower(name)] {
+			return false
+		}
+		seen[strings.ToLower(name)] = true
+	}
+	return true
+}
+
+func (s *Server) pluginConfigurationReady(id string, manifest M) bool {
+	fields, _ := manifest["settings_fields"].([]any)
+	if len(fields) == 0 {
+		return true
+	}
+	settings := map[string]string{}
+	data, err := os.ReadFile(s.pluginSettingsPath(id))
+	if err != nil || json.Unmarshal(data, &settings) != nil {
+		return false
+	}
+	for _, raw := range fields {
+		field := M(raw.(map[string]any))
+		if !pluginSettingApplies(field, settings) {
+			continue
+		}
+		value := strings.TrimSpace(settings[str(field, "id")])
+		if boolean(field, "table") && value != "" && !validPluginStatusTable(value) {
+			return false
+		}
+		if boolean(field, "required") && value == "" {
+			return false
+		}
+		options, _ := field["options"].([]any)
+		if len(options) > 0 && value != "" {
+			found := false
+			for _, option := range options {
+				found = found || str(M(option.(map[string]any)), "value") == value
+			}
+			if !found {
+				return false
+			}
+		}
+	}
+	steps, _ := manifest["configuration_steps"].([]any)
+	flows, _ := manifest["auth_flows"].([]any)
+	for _, raw := range steps {
+		step := M(raw.(map[string]any))
+		if !pluginSettingApplies(step, settings) || str(step, "auth_flow") == "" {
+			continue
+		}
+		for _, rawFlow := range flows {
+			flow := M(rawFlow.(map[string]any))
+			if str(flow, "id") == str(step, "auth_flow") && settings[str(flow, "credential_field")] == "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (s *Server) pluginConfigurationRoutes() {
+	s.route("POST /api/v1/admin/plugins/{plugin}/configure:start", true, func(q *request) any {
+		id := q.r.PathValue("plugin")
+		row := q.one("SELECT is_template FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		if boolean(row, "is_template") {
+			fail(409, "Настройте источник этого плагина")
+		}
+		q.exec("UPDATE plugin_installations SET configuration_completed_at=NULL,enabled=false,runtime_state='STOPPED',updated_at=now() WHERE id=$1", id)
+		q.exec("UPDATE communication_sources SET enabled=false WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1)", id)
+		q.disableResourceRules(id)
+		return M{"id": id}
+	})
+	s.route("POST /api/v1/admin/plugins/{plugin}/configure:complete", true, func(q *request) any {
+		id := q.r.PathValue("plugin")
+		row := q.one("SELECT package_manifest,is_template FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		if boolean(row, "is_template") || !s.pluginConfigurationReady(id, obj(row, "package_manifest")) {
+			fail(422, "Заполните обязательные поля и завершите выбранный способ авторизации")
+		}
+		q.resolvedResourceRules(id, obj(row, "package_manifest"))
+		if conflicts := q.activateResourceRules(id, obj(row, "package_manifest"), false); len(conflicts) > 0 {
+			fail(409, "Адрес уже обслуживается другим источником. Отключите его перед завершением настройки.")
+		}
+		q.exec("UPDATE plugin_installations SET configuration_completed_at=now(),enabled=true,updated_at=now() WHERE id=$1", id)
+		q.exec("UPDATE communication_sources SET enabled=true WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1)", id)
+		return M{"id": id, "configuration_complete": true, "enabled": true}
+	})
+}

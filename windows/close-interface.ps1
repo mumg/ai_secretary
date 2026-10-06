@@ -10,7 +10,9 @@ try {
         $Candidates = @(Get-CimInstance Win32_Process -Filter $Filter)
         foreach ($Candidate in $Candidates) {
             if (-not $Candidate.ExecutablePath) {
-                throw 'Cannot identify the running AI Secretary process.'
+                # A process exiting during CIM enumeration can briefly lose its
+                # executable path. Never terminate an unidentified process.
+                continue
             }
             if ([string]::Equals([IO.Path]::GetFullPath($Candidate.ExecutablePath), $Expected, [StringComparison]::OrdinalIgnoreCase)) {
                 $Candidate
@@ -35,7 +37,23 @@ try {
         if (@(InstalledProcesses).Count -eq 0) { exit 0 }
         Start-Sleep -Milliseconds 250
     }
-    throw 'AI Secretary is still running after the close request.'
+    # A policy installer can run as SYSTEM in session 0 while Electron runs in
+    # another interactive session. In that case MainWindowHandle is often zero;
+    # terminate only verified instances from this installation after the grace
+    # period so their binaries can be replaced without a user sign-in.
+    foreach ($Entry in @(InstalledProcesses)) {
+        try {
+            Stop-Process -Id $Entry.ProcessId -Force -ErrorAction Stop
+        } catch [Microsoft.PowerShell.Commands.ProcessCommandException] {
+            # It exited between enumeration and termination.
+        }
+    }
+    $Deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ([DateTime]::UtcNow -lt $Deadline) {
+        if (@(InstalledProcesses).Count -eq 0) { exit 0 }
+        Start-Sleep -Milliseconds 250
+    }
+    throw 'AI Secretary is still running after forced termination.'
 } catch {
     Write-Output $_.Exception.Message
     exit 1

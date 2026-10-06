@@ -163,6 +163,7 @@ func (e *Engine) configure(proposed Options) {
 	} else {
 		o = must(readOptions(e.Data))
 	}
+	o.PluginFiles = proposed.PluginFiles
 	for _, n := range []string{"secrets", "data", "logs", "certificates", "caddy", "backups"} {
 		check(os.MkdirAll(filepath.Join(e.Data, n), 0700))
 	}
@@ -236,6 +237,7 @@ func (e *Engine) configure(proposed Options) {
 	check(e.WaitURL(fmt.Sprintf("http://127.0.0.1:%d/health", o.ParserPort)))
 	e.wrapper("AISecretaryApi", "start")
 	check(e.WaitURL(fmt.Sprintf("http://127.0.0.1:%d/health/ready", o.APIPort)))
+	check(installPluginPackages(fmt.Sprintf("http://127.0.0.1:%d", o.APIPort), o.PluginFiles, nil))
 	if o.PublicHost != "" {
 		check(CreateCertificates(e.Data))
 		check(writeAtomic(filepath.Join(e.Data, "Caddyfile"), []byte(CaddyConfig(e.Data, o))))

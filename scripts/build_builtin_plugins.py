@@ -1,0 +1,43 @@
+"""Build and verify the Jira and Confluence packages included in desktop releases."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import zipfile
+
+ROOT = Path(__file__).resolve().parent.parent
+PLUGINS = ("jira", "confluence")
+
+
+def build(destination: Path) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    metadata = []
+    for name in PLUGINS:
+        package = destination / f"{name}.secretary-plugin"
+        subprocess.run([sys.executable, str(ROOT / "plugins" / name / "build_plugin.py"),
+                        "--output", str(package)], check=True)
+        raw = package.read_bytes()
+        if not raw or len(raw) > 32 << 20:
+            raise ValueError(f"Invalid bundled plugin size: {name}")
+        with zipfile.ZipFile(package) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            if manifest["id"] != f"{name}_resources":
+                raise ValueError(f"Unexpected bundled plugin ID: {name}")
+            for file, expected in manifest["sha256"].items():
+                if hashlib.sha256(archive.read(file)).hexdigest() != expected:
+                    raise ValueError(f"Invalid bundled plugin checksum: {name}/{file}")
+        metadata.append({"id": manifest["id"], "version": manifest["version"],
+                         "file": package.name, "sha256": hashlib.sha256(raw).hexdigest()})
+    (destination / "plugins.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
+                                               encoding="utf-8")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    build(parser.parse_args().destination)

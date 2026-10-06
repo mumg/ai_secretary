@@ -47,7 +47,7 @@ func TestThreadMessageBatchesPreserveLongConversationOrder(t *testing.T) {
 	}
 }
 
-func TestThreadTopicsRebuildOncePerVersionAndMessage(t *testing.T) {
+func TestThreadTopicsRebuildOnlyForRulesAndMessages(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 	var requests atomic.Int32
@@ -94,6 +94,16 @@ func TestThreadTopicsRebuildOncePerVersionAndMessage(t *testing.T) {
 	}
 	add("format", "Формат обмена подтверждён.", base)
 	add("schedule", "Срок реализации пока открыт.", base.Add(time.Hour))
+	_, statusErr := s.job(context.Background(), func(q *request) bool {
+		metrics := obj(q.processingStatus(), "metrics")
+		if num(metrics, "topics_pending") != 1 || num(metrics, "topics_processing") != 0 {
+			t.Error("topic backlog is absent from processing status", metrics)
+		}
+		return false
+	})
+	if statusErr != nil {
+		t.Fatal(statusErr)
+	}
 	if !s.processThreadTopics(context.Background()) {
 		t.Fatal("initial topic analysis was not scheduled")
 	}
@@ -118,16 +128,31 @@ func TestThreadTopicsRebuildOncePerVersionAndMessage(t *testing.T) {
 			}
 		}
 	}
-	assertReady(s.Version, 2)
+	assertReady(threadTopicsRevision, 2)
 	if s.processThreadTopics(context.Background()) || requests.Load() != 1 || len(seenBodies) != 2 {
-		t.Fatal("topic analysis repeated without a version or message change", requests.Load(), seenBodies)
+		t.Fatal("topic analysis repeated without a rule or message change", requests.Load(), seenBodies)
 	}
 	previousVersion := s.Version
 	s.Version = "9.9.9"
-	if !s.processThreadTopics(context.Background()) || requests.Load() != 2 {
-		t.Fatal("version upgrade did not reanalyze thread")
+	if s.processThreadTopics(context.Background()) || requests.Load() != 1 {
+		t.Fatal("release version reanalyzed an unchanged thread")
 	}
-	assertReady(s.Version, 2)
+	_, statusErr = s.job(context.Background(), func(q *request) bool {
+		if num(obj(q.processingStatus(), "metrics"), "topics_pending") != 0 {
+			t.Error("unchanged release left a phantom topic backlog")
+		}
+		return false
+	})
+	if statusErr != nil {
+		t.Fatal(statusErr)
+	}
+	policyJob(t, s, func(q *request) {
+		q.exec("UPDATE conversation_threads SET topic_summary_target_version='old-rules' WHERE id=$1", threadID)
+	})
+	if !s.processThreadTopics(context.Background()) || requests.Load() != 2 {
+		t.Fatal("changed topic rules did not reanalyze thread")
+	}
+	assertReady(threadTopicsRevision, 2)
 	add("update", "Нужна проверка срока внедрения.", base.Add(2*time.Hour))
 	if current := call(t, s, "GET", "/api/v1/threads/"+threadID, nil, 200).(map[string]any); current["summary"] != "Текущий итог по интеграции" {
 		t.Fatal("new message replaced structured overview", current)
@@ -135,7 +160,7 @@ func TestThreadTopicsRebuildOncePerVersionAndMessage(t *testing.T) {
 	if !s.processThreadTopics(context.Background()) || requests.Load() != 3 {
 		t.Fatal("new message did not update topics")
 	}
-	assertReady(s.Version, 3)
+	assertReady(threadTopicsRevision, 3)
 	if len(seenBodies) != 7 || s.processThreadTopics(context.Background()) {
 		t.Fatal("source messages were skipped or same state repeated", seenBodies)
 	}

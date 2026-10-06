@@ -36,8 +36,10 @@ function fixture(spec = tabsFlow, { valid = true } = {}) {
   const partition = {
     setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
     webRequest: { onHeadersReceived(...args) { partition.interceptor = args.at(-1); } },
-    cookies: { get: async () => [{ name: 'session', value: 'fictional-cookie', domain: '.tabs.example.test' }] },
-    fetch: async () => ({ ok: valid, headers: { get: () => null }, json: async () => ({ data: { id: 'sample-sheet' } }) }),
+    cookies: { get: async () => [{ name: 'session', value: 'fictional-cookie',
+      domain: `.${new URL(spec.capture.origin).hostname}` }] },
+    fetch: async () => ({ ok: valid, headers: { get: name => name === 'content-type' ? 'application/json' : null },
+      json: async () => ({ data: { id: 'sample-sheet' } }) }),
   };
   const ipcMain = new EventEmitter();
   const fetcher = async (url, options) => {
@@ -63,6 +65,20 @@ test('registered flow and captures reject undeclared or lookalike origins', () =
   const redirect = { callback_url: 'https://login.example.test/callback', parameter: 'code' };
   assert.equal(callbackValue('https://login.example.test/callback?code=fake-code', redirect), 'fake-code');
   assert.equal(callbackValue('https://login.example.test.evil.test/callback?code=fake-code', redirect), null);
+});
+
+test('browser cookie SSO saves the verified session for one plugin source', async () => {
+  const spec = { id: 'corporate_sso', label: 'SSO', start_url: 'https://wiki.example.test/confluence',
+    capture: { kind: 'browser_cookie', origin: 'https://wiki.example.test' },
+    verification: { url: 'https://wiki.example.test/confluence/rest/api/user/current' },
+    credential_field: 'sso_cookie' };
+  const f = fixture(spec);
+  f.auth.handle(f.event, { action: 'start', flowId: requestId, pluginId: 'sample_plugin', authFlowId: spec.id });
+  await new Promise(resolve => setImmediate(resolve));
+  await f.auth.check(f.auth.flow);
+  assert.equal(f.saved.length, 1);
+  assert.deepEqual(JSON.parse(f.saved[0].options.body), { values: { sso_cookie: 'session=fictional-cookie' } });
+  assert.doesNotMatch(JSON.stringify(f.sent), /fictional-cookie/);
 });
 
 test('desktop host verifies declared plugin SSO and keeps credentials out of renderer', async () => {

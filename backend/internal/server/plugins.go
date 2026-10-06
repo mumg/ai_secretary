@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -53,6 +54,27 @@ func newerPluginVersion(next, current string) bool {
 	return false
 }
 
+// A code-only upgrade may keep configured sources running. Changes to the
+// configuration flow, resource ownership or granted permissions need review.
+func pluginConfigurationUnchanged(current, next M, currentPermissions, nextPermissions any) bool {
+	if !samePluginConfigurationValue(currentPermissions, nextPermissions) {
+		return false
+	}
+	for _, key := range []string{"settings_fields", "configuration_steps", "auth_flows", "resource_rules"} {
+		if !samePluginConfigurationValue(current[key], next[key]) {
+			return false
+		}
+	}
+	return true
+}
+
+func samePluginConfigurationValue(current, next any) bool {
+	var left, right any
+	check(json.Unmarshal(must(json.Marshal(current)), &left))
+	check(json.Unmarshal(must(json.Marshal(next)), &right))
+	return reflect.DeepEqual(left, right)
+}
+
 func pluginPermissions(value any) []string {
 	items, ok := value.([]any)
 	if !ok || len(items) == 0 || len(items) > 4 {
@@ -76,7 +98,13 @@ func pluginPublic(row M) M {
 		"permissions": row["permissions"], "enabled": row["enabled"], "created_at": row["created_at"],
 		"package_version": row["package_version"], "package_sha256": row["package_sha256"],
 		"runtime_state": row["runtime_state"], "runtime_error": row["runtime_error"],
-		"package_id": row["package_id"], "capability_id": row["capability_id"], "is_template": row["is_template"]}
+		"configuration_complete": row["configuration_completed_at"] != nil,
+		"package_id":             row["package_id"], "capability_id": row["capability_id"], "is_template": row["is_template"]}
+	steps, _ := obj(row, "package_manifest")["configuration_steps"].([]any)
+	if steps == nil {
+		steps = []any{}
+	}
+	public["configuration_steps"] = steps
 	public["settings_fields"] = obj(row, "package_manifest")["settings_fields"]
 	public["auth_flows"] = obj(row, "package_manifest")["auth_flows"]
 	public["resource_rules"] = obj(row, "package_manifest")["resource_rules"]
@@ -87,7 +115,7 @@ func pluginPublic(row M) M {
 	return public
 }
 
-const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.package_manifest,p.runtime_state,p.runtime_error,p.package_id,p.capability_id,p.is_template,s.label"
+const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.package_manifest,p.runtime_state,p.runtime_error,p.package_id,p.capability_id,p.is_template,p.configuration_completed_at,s.label"
 
 func (s *Server) pluginSettingsPath(id string) string {
 	return filepath.Join(s.Config.DataDir, "plugin-configs", id+".json")
@@ -104,7 +132,7 @@ func (s *Server) pluginSettingsConfigured(id string, fields []any) bool {
 	}
 	for _, raw := range fields {
 		field, ok := raw.(map[string]any)
-		if ok && boolean(M(field), "required") && strings.TrimSpace(settings[str(M(field), "id")]) == "" {
+		if ok && pluginSettingApplies(M(field), settings) && boolean(M(field), "required") && strings.TrimSpace(settings[str(M(field), "id")]) == "" {
 			return false
 		}
 	}
@@ -153,7 +181,7 @@ func (s *Server) pluginAuthConfigured(id string, flows []any) bool {
 	}
 	for _, raw := range flows {
 		flow, ok := raw.(map[string]any)
-		if ok && (settings[str(M(flow), "credential_field")] != "" ||
+		if ok && pluginSettingApplies(M(flow), settings) && (settings[str(M(flow), "credential_field")] != "" ||
 			settings[str(M(flow), "cookie_field")] != "") {
 			return true
 		}
@@ -250,6 +278,8 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 }
 
 func (s *Server) pluginRoutes() {
+	s.pluginContextRoutes()
+	s.pluginConfigurationRoutes()
 	s.route("POST /api/v1/plugins/{plugin}/status", true, func(q *request) any {
 		plugin, raw := q.signedPlugin("")
 		var body M
@@ -298,6 +328,34 @@ func (s *Server) pluginRoutes() {
 			item["settings_values"], item["configured_fields"] = s.pluginSettingsView(str(row, "id"), fields)
 			if flows, ok := item["auth_flows"].([]any); ok && len(flows) > 0 {
 				item["auth_configured"] = s.pluginAuthConfigured(str(row, "id"), flows)
+				resolved := []M{}
+				for _, raw := range flows {
+					flow := M(raw.(map[string]any))
+					settings := map[string]string{}
+					for key, value := range obj(item, "settings_values") {
+						settings[key], _ = value.(string)
+					}
+					if !pluginSettingApplies(flow, settings) {
+						continue
+					}
+					if str(flow, "start_url_setting") != "" {
+						base, valid := pluginHTTPS(str(obj(item, "settings_values"), str(flow, "start_url_setting")))
+						if !valid || base.RawQuery != "" {
+							continue
+						}
+						base.Path = strings.TrimRight(base.Path, "/")
+						clone := M{}
+						for key, value := range flow {
+							clone[key] = value
+						}
+						clone["start_url"] = base.String()
+						clone["capture"] = M{"kind": "browser_cookie", "origin": base.Scheme + "://" + base.Host}
+						clone["verification"] = M{"url": base.String() + str(flow, "verify_path")}
+						flow = clone
+					}
+					resolved = append(resolved, flow)
+				}
+				item["auth_flows"] = resolved
 			}
 			items = append(items, item)
 		}
@@ -370,32 +428,15 @@ func (s *Server) pluginRoutes() {
 		for key, value := range obj(root, "package_manifest") {
 			clone[key] = value
 		}
+		clone["configuration_steps"] = capability["configuration_steps"]
 		clone["settings_fields"] = capability["settings_fields"]
 		clone["auth_flows"] = capability["auth_flows"]
 		clone["resource_rules"] = capability["resource_rules"]
 		if str(capability, "icon") != "" {
 			clone["icon"] = capability["icon"]
 		}
-		if custom, exists := body["resource_rules"]; exists {
-			rules, ok := custom.([]any)
-			if !ok || len(rules) > 16 {
-				fail(422, "Invalid resource rules")
-			}
-			allowed := false
-			for _, permission := range stringsArray(capability["permissions"]) {
-				allowed = allowed || permission == pluginResourceRead
-			}
-			if !allowed {
-				fail(422, "This source cannot read resources")
-			}
-			for _, value := range rules {
-				encoded, err := json.Marshal(value)
-				var rule pluginResourceRule
-				if err != nil || json.Unmarshal(encoded, &rule) != nil || !validPluginResourceRule(rule) {
-					fail(422, "Invalid resource rule")
-				}
-			}
-			clone["resource_rules"] = rules
+		if _, exists := body["resource_rules"]; exists {
+			fail(422, "Правила извлечения задаются плагином")
 		}
 		id := "src_" + strings.ReplaceAll(newID(), "-", "")
 		source := q.pluginSource(id, clean(str(body, "label")), "")
@@ -414,7 +455,10 @@ func (s *Server) pluginRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
-		row := q.one("SELECT package_manifest FROM plugin_installations WHERE id=$1", id)
+		row := q.one("SELECT package_manifest,enabled,configuration_completed_at FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		if row["configuration_completed_at"] != nil {
+			fail(409, "Нажмите «Изменить», чтобы заново настроить источник")
+		}
 		fields, ok := obj(row, "package_manifest")["settings_fields"].([]any)
 		if !ok || len(fields) == 0 {
 			fail(409, "Plugin has no settings")
@@ -442,13 +486,72 @@ func (s *Server) pluginRoutes() {
 				delete(current, key)
 			}
 		}
+		resetSecrets := false
+		for _, raw := range fields {
+			field := M(raw.(map[string]any))
+			key := str(field, "id")
+			if next, ok := values[key].(string); ok && next != "" && next != current[key] {
+				options, _ := field["options"].([]any)
+				resetSecrets = resetSecrets || len(options) > 0
+				if rules, ok := obj(row, "package_manifest")["resource_rules"].([]any); ok {
+					for _, rule := range rules {
+						resetSecrets = resetSecrets || str(M(rule.(map[string]any)), "url_setting") == key
+					}
+				}
+				if flows, ok := obj(row, "package_manifest")["auth_flows"].([]any); ok {
+					for _, flow := range flows {
+						resetSecrets = resetSecrets || str(M(flow.(map[string]any)), "start_url_setting") == key
+					}
+				}
+			}
+		}
+		if resetSecrets {
+			for _, raw := range fields {
+				field := M(raw.(map[string]any))
+				if boolean(field, "secret") {
+					delete(current, str(field, "id"))
+				}
+			}
+		}
 		for key, value := range values {
 			setting, valid := value.(string)
 			if !allowed[key] || !valid || len(setting) > 65536 {
 				fail(422, "Invalid plugin setting")
 			}
+			for _, raw := range fields {
+				field := M(raw.(map[string]any))
+				if str(field, "id") == key && boolean(field, "table") && !validPluginStatusTable(setting) {
+					fail(422, "Invalid status table")
+				}
+			}
 			if setting != "" {
+				if boolean(row, "enabled") && current[key] != setting {
+					rules, _ := obj(row, "package_manifest")["resource_rules"].([]any)
+					for _, raw := range rules {
+						if str(M(raw.(map[string]any)), "url_setting") == key {
+							fail(409, "Выключите источник перед сменой его адреса")
+						}
+					}
+				}
 				current[key] = setting
+			}
+		}
+		for _, raw := range fields {
+			field := M(raw.(map[string]any))
+			key := str(field, "id")
+			if !pluginSettingApplies(field, current) {
+				delete(current, key)
+				continue
+			}
+			options, _ := field["options"].([]any)
+			if len(options) > 0 && current[key] != "" {
+				found := false
+				for _, option := range options {
+					found = found || str(M(option.(map[string]any)), "value") == current[key]
+				}
+				if !found {
+					fail(422, "Недопустимый вариант настройки")
+				}
 			}
 		}
 		if len(current) == 0 {
@@ -509,13 +612,15 @@ func (s *Server) pluginRoutes() {
 		if err != nil {
 			fail(422, "Invalid plugin package or checksum")
 		}
-		existing := q.rows(`SELECT source_id,secret_encrypted,package_version,package_manifest,is_template,package_bytes IS NOT NULL AS installed
+		existing := q.rows(`SELECT source_id,secret_encrypted,permissions,enabled,configuration_completed_at,
+			package_version,package_manifest,is_template,package_bytes IS NOT NULL AS installed
 			FROM plugin_installations WHERE id=$1 FOR UPDATE`, manifest.ID)
 		if len(existing) > 0 {
 			current := existing[0]
 			if boolean(current, "installed") && boolean(current, "is_template") &&
 				len(manifest.SourceCapabilities) > 0 && newerPluginVersion(manifest.Version, str(current, "package_version")) {
-				instances := q.rows("SELECT id,capability_id,package_manifest FROM plugin_installations WHERE package_id=$1 AND id<>$1 FOR UPDATE", manifest.ID)
+				instances := q.rows("SELECT id,capability_id,package_manifest,permissions,enabled,configuration_completed_at FROM plugin_installations WHERE package_id=$1 AND id<>$1 FOR UPDATE", manifest.ID)
+				reconfigure := []string{}
 				for _, instance := range instances {
 					var capability *pluginSourceCapability
 					for i := range manifest.SourceCapabilities {
@@ -529,30 +634,43 @@ func (s *Server) pluginRoutes() {
 					}
 					clone := M{}
 					_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
+					clone["configuration_steps"] = capability.ConfigurationSteps
 					clone["settings_fields"] = capability.SettingsFields
 					clone["auth_flows"] = capability.AuthFlows
 					clone["resource_rules"] = capability.ResourceRules
-					if rules := obj(instance, "package_manifest")["resource_rules"]; rules != nil {
-						clone["resource_rules"] = rules
-					}
 					if capability.Icon != "" {
 						clone["icon"] = capability.Icon
 					}
-					q.disableResourceRules(str(instance, "id"))
-					q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=false,package_version=$3,
+					compatible := pluginConfigurationUnchanged(obj(instance, "package_manifest"), clone,
+						instance["permissions"], capability.Permissions)
+					if !compatible {
+						q.disableResourceRules(str(instance, "id"))
+						if instance["configuration_completed_at"] != nil {
+							reconfigure = append(reconfigure, str(instance, "id"))
+						}
+					}
+					enabled := compatible && boolean(instance, "enabled")
+					completed := instance["configuration_completed_at"]
+					if !compatible {
+						completed = nil
+					}
+					q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=$7,configuration_completed_at=$8,package_version=$3,
 						package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
 						runtime_error='',updated_at=now() WHERE id=$1`, instance["id"],
-						must(json.Marshal(capability.Permissions)), manifest.Version, digest, must(json.Marshal(clone)), raw)
-					q.exec(`UPDATE communication_sources SET enabled=false,updated_at=now()
-						WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1)`, instance["id"])
+						must(json.Marshal(capability.Permissions)), manifest.Version, digest, must(json.Marshal(clone)), raw, enabled, completed)
+					if !compatible {
+						q.exec(`UPDATE communication_sources SET enabled=false,updated_at=now()
+							WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1)`, instance["id"])
+					}
 				}
-				q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=false,package_version=$3,
+				q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=false,configuration_completed_at=NULL,package_version=$3,
 					package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
 					runtime_error='',updated_at=now() WHERE id=$1`, manifest.ID,
 					must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw)
 				q.status = http.StatusOK
 				return M{"id": manifest.ID, "source_id": current["source_id"],
-					"package_version": manifest.Version, "package_sha256": digest, "enabled": false}
+					"package_version": manifest.Version, "package_sha256": digest, "enabled": false,
+					"reconfigure_ids": reconfigure}
 			}
 			if boolean(current, "installed") && !boolean(current, "is_template") &&
 				len(manifest.SourceCapabilities) == 1 && len(obj(current, "package_manifest")) > 0 &&
@@ -580,6 +698,7 @@ func (s *Server) pluginRoutes() {
 					}
 					clone := M{}
 					_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
+					clone["configuration_steps"] = capability.ConfigurationSteps
 					clone["settings_fields"] = capability.SettingsFields
 					clone["auth_flows"] = capability.AuthFlows
 					clone["resource_rules"] = capability.ResourceRules
@@ -587,6 +706,7 @@ func (s *Server) pluginRoutes() {
 						clone["icon"] = capability.Icon
 					}
 					q.disableResourceRules(manifest.ID)
+					contextEntries := q.rows("SELECT key,value_cipher,updated_at FROM plugin_context_entries WHERE plugin_id=$1", manifest.ID)
 					q.exec("DELETE FROM plugin_installations WHERE id=$1", manifest.ID)
 					templateSource := "plugin_tpl_" + strings.ReplaceAll(newID(), "-", "")
 					q.exec(`INSERT INTO communication_sources(id,label,source_type,enabled,settings)
@@ -601,10 +721,15 @@ func (s *Server) pluginRoutes() {
 						VALUES($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10)`, instanceID, current["source_id"],
 						current["secret_encrypted"], must(json.Marshal(capability.Permissions)), manifest.Version,
 						digest, must(json.Marshal(clone)), raw, manifest.ID, capability.ID)
+					for _, entry := range contextEntries {
+						q.exec("INSERT INTO plugin_context_entries(plugin_id,key,value_cipher,updated_at) VALUES($1,$2,$3,$4)",
+							instanceID, entry["key"], entry["value_cipher"], entry["updated_at"])
+					}
 					q.exec("UPDATE communication_sources SET enabled=false,configuration_deleted=false,updated_at=now() WHERE id=$1", current["source_id"])
 					q.status = http.StatusOK
 					return M{"id": manifest.ID, "source_id": current["source_id"], "instance_id": instanceID,
-						"package_version": manifest.Version, "package_sha256": digest, "enabled": false}
+						"package_version": manifest.Version, "package_sha256": digest, "enabled": false,
+						"reconfigure_ids": []string{instanceID}}
 				}
 			}
 			if !boolean(current, "installed") || boolean(current, "is_template") ||
@@ -613,15 +738,35 @@ func (s *Server) pluginRoutes() {
 				str(obj(current, "package_manifest"), "adopt_source_id") != manifest.AdoptSourceID {
 				fail(409, "A newer compatible plugin package is required")
 			}
-			q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=false,package_version=$3,
+			compatible := pluginConfigurationUnchanged(obj(current, "package_manifest"),
+				M{"settings_fields": manifest.SettingsFields, "configuration_steps": manifest.ConfigurationSteps,
+					"auth_flows": manifest.AuthFlows, "resource_rules": manifest.ResourceRules},
+				current["permissions"], manifest.Permissions)
+			if !compatible {
+				q.disableResourceRules(manifest.ID)
+			}
+			enabled := compatible && boolean(current, "enabled")
+			completed := current["configuration_completed_at"]
+			if !compatible {
+				completed = nil
+			}
+			q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=$7,configuration_completed_at=$8,package_version=$3,
 				package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
 				runtime_error='',updated_at=now() WHERE id=$1`, manifest.ID,
-				must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw)
+				must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw, enabled, completed)
 			q.exec("UPDATE communication_sources SET label=$2,updated_at=now() WHERE id=$1",
 				current["source_id"], manifest.Label)
+			if !compatible {
+				q.exec("UPDATE communication_sources SET enabled=false,updated_at=now() WHERE id=$1", current["source_id"])
+			}
+			reconfigure := []string{}
+			if !compatible && current["configuration_completed_at"] != nil {
+				reconfigure = append(reconfigure, manifest.ID)
+			}
 			q.status = http.StatusOK
 			return M{"id": manifest.ID, "source_id": current["source_id"],
-				"package_version": manifest.Version, "package_sha256": digest, "enabled": false}
+				"package_version": manifest.Version, "package_sha256": digest, "enabled": enabled,
+				"reconfigure_ids": reconfigure}
 		}
 		secret := pluginSecret()
 		source := q.pluginSource(manifest.ID, manifest.Label, manifest.AdoptSourceID)
@@ -665,7 +810,10 @@ func (s *Server) pluginRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
-		plugin := q.one("SELECT package_manifest FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		plugin := q.one("SELECT package_manifest,configuration_completed_at FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		if steps, _ := obj(plugin, "package_manifest")["configuration_steps"].([]any); len(steps) > 0 && plugin["configuration_completed_at"] == nil {
+			fail(409, "Завершите мастер настройки источника")
+		}
 		replace := false
 		if q.r.ContentLength > 0 {
 			body := q.body()

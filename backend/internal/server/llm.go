@@ -180,7 +180,11 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 		if emit != nil {
 			collect = func(s string) { chunks = append(chunks, s) }
 		}
-		answer, err := q.llmAttempt(system, user, schema, collect, cfg, tokens)
+		requestPurpose := ""
+		if len(purpose) > 0 {
+			requestPurpose = purpose[0]
+		}
+		answer, err := q.llmAttempt(system, user, schema, requestPurpose, collect, cfg, tokens)
 		var failure *llmFailure
 		if !errors.As(err, &failure) || !failure.tokenLimit {
 			if err == nil && emit != nil {
@@ -199,9 +203,14 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 	panic("unreachable")
 }
 
-func (q *request) llmAttempt(system string, user any, schema string, emit func(string), cfg M, outputTokens int) (answer M, err error) {
+func (q *request) llmAttempt(system string, user any, schema, purpose string, emit func(string), cfg M, outputTokens int) (answer M, err error) {
 	started := time.Now()
+	measurement := llmMeasurement{started: started}
+	recentID := q.server.startLLMRecent(schema, purpose, user)
 	defer func() {
+		outcome := llmOutcome(err)
+		q.server.finishLLMRecent(recentID, measurement, outcome)
+		q.server.recordLLMMetric(cfg, schema, measurement, outcome)
 		if err != nil {
 			detail := "Ошибка запроса к модели"
 			var safe *llmFailure
@@ -234,9 +243,12 @@ func (q *request) llmAttempt(system string, user any, schema string, emit func(s
 		return nil, e
 	}
 	defer tx.Rollback(context.Background())
-	if e = acquireLLMSlot(ctx, tx, int(num(cfg, "max_parallel_requests"))); e != nil {
+	e = acquireLLMSlot(ctx, tx, int(num(cfg, "max_parallel_requests")))
+	measurement.wait = time.Since(started)
+	if e != nil {
 		return nil, e
 	}
+	q.server.setLLMRecentRunning(recentID)
 	var userContent string
 	if plain, ok := user.(string); ok {
 		userContent = plain
@@ -275,6 +287,8 @@ func (q *request) llmAttempt(system string, user any, schema string, emit func(s
 	if e != nil {
 		return nil, e
 	}
+	measurement.inputBytes = len(encoded)
+	q.server.setLLMRecentInputBytes(recentID, measurement.inputBytes)
 	slog.Info("LLM request started", "schema", schema, "input_bytes", len(encoded))
 	var response *http.Response
 	for attempt := 0; attempt < 3; attempt++ {
@@ -294,6 +308,7 @@ func (q *request) llmAttempt(system string, user any, schema string, emit func(s
 		if key := str(cfg, "api_key"); key != "" {
 			req.Header.Set("Authorization", "Bearer "+key)
 		}
+		measurement.httpRequests++
 		response, e = (&http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 		if e != nil {
 			continue
@@ -362,6 +377,7 @@ func (q *request) llmAttempt(system string, user any, schema string, emit func(s
 					}
 				}
 			}
+			measurement.outputBytes += len(delta)
 			answer.WriteString(delta)
 			if delta != "" {
 				emit(delta)
@@ -393,6 +409,9 @@ func (q *request) llmAttempt(system string, user any, schema string, emit func(s
 				}
 			}
 		}
+	}
+	if emit == nil {
+		measurement.outputBytes = len(content)
 	}
 	if strings.TrimSpace(content) == "" {
 		return nil, &llmFailure{message: "Модель вернула пустой ответ"}

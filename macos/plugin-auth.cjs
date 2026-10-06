@@ -39,7 +39,7 @@ function candidateValues(raw, field) {
 function cookieHeader(cookies, host) {
   return cookies.filter(item => /^[A-Za-z0-9_!#$%&'*+.^`|~-]+$/.test(item.name) &&
     typeof item.value === 'string' && !/[\r\n;]/.test(item.value) &&
-    (item.domain === host || item.domain === `.${host}`))
+    (host === item.domain.replace(/^\./, '') || host.endsWith(`.${item.domain.replace(/^\./, '')}`)))
     .map(item => `${item.name}=${item.value}`).join('; ');
 }
 
@@ -50,7 +50,13 @@ function declaredFlow(plugin, id) {
       !httpsURL(flow.start_url) || !httpsURL(flow.capture?.origin) ||
       flow.capture.origin !== new URL(flow.capture.origin).origin ||
       !ID.test(flow.credential_field) || (flow.cookie_field && !ID.test(flow.cookie_field)) ||
-      !['local_storage_token', 'redirect_query', 'response_location_query'].includes(flow.capture.kind)) return null;
+      !['local_storage_token', 'redirect_query', 'response_location_query', 'browser_cookie'].includes(flow.capture.kind)) return null;
+  if (flow.capture.kind === 'browser_cookie') {
+    if (!flow.verification?.url || flow.cookie_field ||
+        new URL(flow.start_url).origin !== flow.capture.origin ||
+        new URL(flow.verification.url).origin !== flow.capture.origin) return null;
+    return flow;
+  }
   if (flow.verification?.url && (!httpsURL(flow.verification.url) ||
       new URL(flow.verification.url).origin !== flow.capture.origin)) return null;
   if (flow.capture.kind === 'local_storage_token') {
@@ -157,7 +163,7 @@ class PluginAuth {
     this.flow = active;
     active.timer = setTimeout(() => void this.finish({ action: 'error',
       message: tr('Время входа истекло. Начните вход заново.') }), 15 * 60_000);
-    if (flow.capture.kind === 'local_storage_token') {
+    if (flow.capture.kind === 'local_storage_token' || flow.capture.kind === 'browser_cookie') {
       active.poller = setInterval(() => void this.check(active), 2_000);
       popup.webContents.on('did-finish-load', () => void this.check(active));
       popup.webContents.on('did-navigate', () => void this.check(active));
@@ -208,6 +214,10 @@ class PluginAuth {
     } catch { return; }
     active.checking = true;
     try {
+      if (active.spec.capture.kind === 'browser_cookie') {
+        await this.save(active, null);
+        return;
+      }
       const capture = active.spec.capture;
       const script = `(() => { try { return localStorage.getItem(${JSON.stringify(capture.storage_key)}) || ''; } catch { return ''; } })()`;
       const raw = await active.popup.webContents.executeJavaScript(script, true);
@@ -228,7 +238,7 @@ class PluginAuth {
     const source = spec.verification?.url || spec.capture.origin;
     let cookies = '';
     try {
-      if (spec.cookie_field) cookies = cookieHeader(await active.partition.cookies.get({ url: source }),
+      if (spec.cookie_field || spec.capture.kind === 'browser_cookie') cookies = cookieHeader(await active.partition.cookies.get({ url: source }),
         new URL(spec.capture.origin).hostname);
     } catch {
       if (spec.capture.kind !== 'local_storage_token') await this.finish({ action: 'error',
@@ -243,15 +253,20 @@ class PluginAuth {
           headers: value ? { Authorization: value } : {}, credentials: 'include',
         });
         if (!response.ok || Number(response.headers.get('content-length') || 0) > (64 << 20)) return false;
-        const payload = await response.json();
-        if (String(jsonValue(payload, spec.verification.json_path)) !== spec.verification.equals) return false;
+        if (spec.capture.kind === 'browser_cookie') {
+          if (!(response.headers.get('content-type') || '').includes('json')) return false;
+        } else {
+          const payload = await response.json();
+          if (String(jsonValue(payload, spec.verification.json_path)) !== spec.verification.equals) return false;
+        }
       } catch { return false; }
     }
     const origin = this.getOrigin();
     if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) return false;
     const values = {};
-    if (value) values[spec.credential_field] = value;
-    if (cookies) values[spec.cookie_field] = cookies;
+    if (value || spec.capture.kind === 'browser_cookie') values[spec.credential_field] =
+      spec.capture.kind === 'browser_cookie' ? cookies : value;
+    if (cookies && spec.cookie_field) values[spec.cookie_field] = cookies;
     try {
       const result = await this.fetcher(`${origin}/api/v1/admin/plugins/${active.pluginId}/settings`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }),

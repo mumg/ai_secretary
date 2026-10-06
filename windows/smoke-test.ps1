@@ -60,6 +60,30 @@ function Run-Installer([switch]$ExpectRemoval) {
         }
     }
 }
+function Test-CloseInterfaceHelper {
+    # Simulate a policy update from session 0: the test process has no main
+    # window, and another process with the same name must remain untouched.
+    $Base = Join-Path $env:TEMP ('secretary-close-' + [guid]::NewGuid().ToString('N'))
+    $Target = Join-Path $Base 'target\AI Secretary.exe'
+    $Other = Join-Path $Base 'other\AI Secretary.exe'
+    New-Item -ItemType Directory -Force (Split-Path $Target), (Split-Path $Other) | Out-Null
+    Copy-Item "$env:WINDIR\System32\cmd.exe" $Target
+    Copy-Item "$env:WINDIR\System32\cmd.exe" $Other
+    $Expected = Start-Process $Target -ArgumentList '/C ping -n 60 127.0.0.1' -PassThru -WindowStyle Hidden
+    $Unrelated = Start-Process $Other -ArgumentList '/C ping -n 60 127.0.0.1' -PassThru -WindowStyle Hidden
+    try {
+        Start-Sleep -Seconds 1
+        & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$Root\windows\close-interface.ps1" -Application $Target
+        if ($LASTEXITCODE -ne 0) { throw 'Interface close helper failed' }
+        Start-Sleep -Milliseconds 500
+        if (Get-Process -Id $Expected.Id -ErrorAction SilentlyContinue) { throw 'Installed interface process survived' }
+        if (-not (Get-Process -Id $Unrelated.Id -ErrorAction SilentlyContinue)) { throw 'Unrelated process was terminated' }
+    } finally {
+        Stop-Process -Id $Expected.Id, $Unrelated.Id -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+        Remove-Item $Base -Force -Recurse -ErrorAction SilentlyContinue
+    }
+}
 function Query-Database([string]$Sql) {
     $env:PGPASSWORD = (Get-Content "$DataRoot\secrets\database-password" -Raw).Trim()
     try {
@@ -88,6 +112,7 @@ function Assert-SavedData {
     if ((Get-Content "$DataRoot\certificates\reinstall-marker.txt") -ne 'preserved') { throw 'Reinstall lost certificates directory' }
 }
 try {
+    Test-CloseInterfaceHelper
     Run-Installer
     if ((Query-Database "SELECT rolsuper FROM pg_roles WHERE rolname=current_user;") -ne 'f') { throw 'Application DB role is a superuser' }
     Query-Database "CREATE TABLE windows_install_smoke(id integer PRIMARY KEY); INSERT INTO windows_install_smoke VALUES (17);"

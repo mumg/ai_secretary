@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -13,11 +14,10 @@ import (
 const maxExternalContextNodes = 12
 const maxExternalContextDepth = 2
 
-var resourceURL = regexp.MustCompile(`https://[^\s<>"']+`)
-
 type activeResourceRule struct {
 	PluginID string
 	Prefix   string
+	Pattern  string
 	Type     string
 }
 
@@ -37,17 +37,18 @@ func resourceRuleConflict(a, b string) bool {
 
 func (q *request) activeResourceRules() []activeResourceRule {
 	rules := []activeResourceRule{}
-	for _, row := range q.rows(`SELECT r.plugin_id,r.prefix,r.resource_type FROM plugin_resource_rules r
+	for _, row := range q.rows(`SELECT r.plugin_id,r.prefix,r.pattern,r.resource_type FROM plugin_resource_rules r
 		JOIN plugin_installations p ON p.id=r.plugin_id JOIN communication_sources s ON s.id=p.source_id
-		WHERE r.active AND p.enabled AND s.enabled ORDER BY length(r.prefix) DESC,r.plugin_id`) {
-		rules = append(rules, activeResourceRule{str(row, "plugin_id"), str(row, "prefix"), str(row, "resource_type")})
+		WHERE r.active AND r.pattern<>'' AND p.enabled AND s.enabled ORDER BY length(r.prefix) DESC,r.plugin_id`) {
+		rules = append(rules, activeResourceRule{str(row, "plugin_id"), str(row, "prefix"), str(row, "pattern"), str(row, "resource_type")})
 	}
 	return rules
 }
 
 func matchResourceRule(reference string, rules []activeResourceRule) (activeResourceRule, bool) {
 	for _, rule := range rules {
-		if strings.HasPrefix(strings.ToLower(reference), strings.ToLower(rule.Prefix)) {
+		compiled, err := regexp.Compile(rule.Pattern)
+		if err == nil && strings.HasPrefix(strings.ToLower(reference), strings.ToLower(rule.Prefix)) && compiled.MatchString(reference) {
 			return rule, true
 		}
 	}
@@ -67,22 +68,17 @@ func extractResourceReferences(text string, rules []activeResourceRule) []resour
 		seen[reference] = true
 		out = append(out, resourceReference{Reference: reference, Rule: rule, Relation: "references"})
 	}
-	for _, raw := range resourceURL.FindAllString(text, -1) {
-		reference := strings.TrimRight(raw, ".,;:!?)]}")
-		if parsed, err := url.Parse(reference); err == nil && parsed.Hostname() != "" && parsed.User == nil {
-			if rule, found := matchResourceRule(reference, rules); found {
-				add(reference, rule)
-			}
-		}
-	}
-	text = resourceURL.ReplaceAllString(text, " ")
 	for _, rule := range rules {
-		if strings.HasPrefix(rule.Prefix, "https://") {
+		pattern, err := regexp.Compile(rule.Pattern)
+		if err != nil {
 			continue
 		}
-		pattern := regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(` + regexp.QuoteMeta(rule.Prefix) + `[A-Za-z0-9_.-]+)`)
-		for _, match := range pattern.FindAllStringSubmatch(text, -1) {
-			reference := strings.TrimRight(match[1], ".,;:!?)]}")
+		for _, match := range pattern.FindAllString(text, -1) {
+			reference := strings.TrimRight(match, ".,;:!?)]}")
+			parsed, err := url.Parse(reference)
+			if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
+				continue
+			}
 			if winner, found := matchResourceRule(reference, rules); found && winner.PluginID == rule.PluginID && winner.Prefix == rule.Prefix {
 				add(reference, rule)
 			}
@@ -109,13 +105,24 @@ func (q *request) externalContextRows(eventID any) []M {
 
 func (q *request) externalContextRead(eventID any) []M {
 	result := []M{}
+	analyses := map[string]string{}
+	if event := q.one("SELECT analysis_result FROM communication_events WHERE id=$1", eventID); event != nil {
+		context := obj(obj(event, "analysis_result"), "external_context")
+		resources, _ := context["resources"].([]any)
+		for _, value := range resources {
+			resource := obj(M{"resource": value}, "resource")
+			if analysis := str(resource, "analysis"); analysis != "" {
+				analyses[str(resource, "reference")] = analysis
+			}
+		}
+	}
 	for _, row := range q.externalContextRows(eventID) {
 		resource := obj(row, "resource")
 		result = append(result, M{"reference": row["reference"], "relation": row["relation"],
 			"parent_reference": row["parent_reference"], "state": row["state"], "detail": row["detail"],
 			"resource_type": row["resource_type"], "title": resource["title"], "url": resource["url"],
 			"version": resource["version"], "updated_at": resource["updated_at"],
-			"content": bounded(str(resource, "content"), 1500)})
+			"content": bounded(str(resource, "content"), 1500), "analysis": analyses[str(row, "reference")]})
 	}
 	return result
 }
@@ -334,11 +341,39 @@ func (q *request) completeResourceJob(pluginID string, body M) M {
 	return M{"state": state}
 }
 
-func (q *request) activateResourceRules(id string, manifest M, replace bool) []M {
+func (q *request) resolvedResourceRules(id string, manifest M) []M {
 	raw, _ := manifest["resource_rules"].([]any)
-	conflicts := []M{}
+	if len(raw) == 0 {
+		return nil
+	}
+	settings := map[string]string{}
+	content, err := os.ReadFile(q.server.pluginSettingsPath(id))
+	if err != nil || json.Unmarshal(content, &settings) != nil {
+		fail(409, "Настройте адрес источника перед включением")
+	}
+	rules := make([]M, 0, len(raw))
 	for _, item := range raw {
 		rule := M(item.(map[string]any))
+		base, valid := pluginHTTPS(strings.TrimSpace(settings[str(rule, "url_setting")]))
+		if !valid || base.RawQuery != "" {
+			fail(422, "Некорректный адрес ресурса плагина")
+		}
+		prefix := strings.TrimRight(base.String(), "/") + "/"
+		pattern := `(?i)` + regexp.QuoteMeta(prefix) + str(rule, "pattern")
+		if _, err := regexp.Compile(pattern); err != nil {
+			fail(422, "Некорректное правило извлечения ресурса")
+		}
+		rules = append(rules, M{"prefix": prefix, "pattern": pattern,
+			"type": rule["type"], "operations": rule["operations"]})
+	}
+	return rules
+}
+
+func (q *request) activateResourceRules(id string, manifest M, replace bool) []M {
+	raw := q.resolvedResourceRules(id, manifest)
+	conflicts := []M{}
+	for _, item := range raw {
+		rule := item
 		for _, existing := range q.rows(`SELECT plugin_id,prefix FROM plugin_resource_rules WHERE active AND plugin_id<>$1 FOR UPDATE`, id) {
 			if resourceRuleConflict(str(rule, "prefix"), str(existing, "prefix")) {
 				conflicts = append(conflicts, M{"plugin_id": existing["plugin_id"], "prefix": existing["prefix"]})
@@ -359,11 +394,11 @@ func (q *request) activateResourceRules(id string, manifest M, replace bool) []M
 		}
 	}
 	for _, item := range raw {
-		rule := M(item.(map[string]any))
-		q.exec(`INSERT INTO plugin_resource_rules(plugin_id,prefix,resource_type,operations,active)
-			VALUES($1,$2,$3,$4,true) ON CONFLICT(plugin_id,prefix) DO UPDATE SET
-			resource_type=EXCLUDED.resource_type,operations=EXCLUDED.operations,active=true`,
-			id, rule["prefix"], rule["type"], must(json.Marshal(rule["operations"])))
+		rule := item
+		q.exec(`INSERT INTO plugin_resource_rules(plugin_id,prefix,pattern,resource_type,operations,active)
+			VALUES($1,$2,$3,$4,$5,true) ON CONFLICT(plugin_id,prefix) DO UPDATE SET
+			pattern=EXCLUDED.pattern,resource_type=EXCLUDED.resource_type,operations=EXCLUDED.operations,active=true`,
+			id, rule["prefix"], rule["pattern"], rule["type"], must(json.Marshal(rule["operations"])))
 		rows := q.rows(`SELECT DISTINCT event_id FROM external_resource_contexts
 			WHERE left(lower(reference),length($1))=lower($1) AND state='MISSING'`, rule["prefix"])
 		q.exec(`UPDATE external_resource_contexts SET plugin_id=$1,resource_type=$3,

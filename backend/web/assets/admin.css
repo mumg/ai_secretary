@@ -160,6 +160,17 @@ textarea { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, m
 
 dialog { width: min(620px, calc(100% - 28px)); padding: 0; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); box-shadow: 0 16px 48px #0008; }
 dialog::backdrop { background: #0009; }
+#pluginSourceWizardDialog { width: min(760px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
+#pluginSourceWizardForm { margin: 0; padding: 32px; }
+.plugin-status-field { display: grid; gap: 10px; }
+.plugin-status-table { display: grid; gap: 12px; }
+.plugin-status-table table { width: 100%; border-collapse: collapse; }
+.plugin-status-table th, .plugin-status-table td { padding: 8px; text-align: left; border-bottom: 1px solid var(--border, #ddd); }
+.plugin-status-table td:first-child { width: 100%; }
+.plugin-status-table input { width: 100%; }
+.plugin-status-summary { display: grid; gap: 8px; }
+.plugin-status-summary table { width: 100%; border-collapse: collapse; }
+.plugin-status-summary td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
 #mtsSsoForm { padding: 28px; margin: 0; }
 #mtsSsoTitle { margin: 0 0 20px; font-size: 20px; font-weight: 600; }
 #mtsSsoForm details { margin-bottom: 20px; color: var(--muted); }
@@ -194,6 +205,7 @@ dialog::backdrop { background: #0009; }
 }
 
 @media (max-width: 560px) {
+  #pluginSourceWizardForm { padding: 20px; }
   .shell { width: min(100% - 22px, 1180px); }
   .topbar { padding: 0 14px; }
   .intro { padding-top: 32px; }

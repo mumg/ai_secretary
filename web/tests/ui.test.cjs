@@ -82,6 +82,24 @@ test("initial plan, task action, same reading pane and API-confirmed completion"
   assert.match(d.querySelector("#detail").textContent, /Завершена/);
   assert.ok(!d.querySelector('#list [data-open-id="task1"]'));
 });
+test("task source renders linked document conclusions as safe Markdown", async (t) => {
+  const api = createAPI();
+  api.data.source.context_summary = "**Каталог проверен**";
+  api.data.source.external_context = [{
+    title: "Вымышленный каталог", relation: "references", state: "READY",
+    content: "Описание каталога", url: "https://wiki.example.test/pages/42", version: "2",
+    analysis: "**Первичный вывод**\n\n- Сверить поля каталога\n- Уточнить формат ответа\n\n<script>alert(1)</script>\n\n![tracker](https://example.test/pixel)",
+  }];
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  const detail = d.querySelector("#detail");
+  assert.equal(detail.querySelectorAll(".source .markdown strong").length, 2);
+  assert.match(detail.querySelector(".source .markdown li").textContent, /Сверить поля каталога/);
+  assert.equal(detail.querySelector(".source script, .source img"), null);
+  assert.doesNotMatch(detail.textContent, /\*\*Первичный вывод\*\*/);
+});
 test("new task is highlighted; double click acknowledges without opening details", async (t) => {
   const api = createAPI();
   api.data.tasks[0].viewed_at = null;
@@ -602,9 +620,12 @@ test("websocket closes in hidden tab; return reconnects and resyncs missed data"
   const {d, api, sockets}=setup(t);
   await settle(); click(d,'[data-tab="status"]'); await settle();
   const snapshot=structuredClone(api.data.system);
-  snapshot.components.find(c=>c.id==="processing").metrics={events_total:0,events_rate_per_minute:0};
+  snapshot.components.find(c=>c.id==="processing").metrics={events_total:0,events_rate_per_minute:0,topics_pending:4,topics_processing:1,llm_waiting:2,llm_running:1,llm_active:3};
   sockets[0].message({type:"status",data:snapshot});
-  assert.match(d.querySelector(".queue-panel").textContent,/Очередь пуста/);
+  assert.match(d.querySelector(".queue-panel").textContent,/Очередь писем пуста/);
+  assert.match(d.querySelector(".queue-panel").textContent,/Темы переписок · ожидают4/);
+  assert.match(d.querySelector(".queue-panel").textContent,/Ожидают слота LLM2/);
+  assert.match(d.querySelector(".queue-panel").textContent,/Выполняются в LLM1/);
   assert.match(d.querySelector(".queue-panel").textContent,/завершений не было/);
   assert.equal(d.querySelector(".queue-progress").value,0);
   assert.doesNotMatch(d.querySelector(".queue-panel").textContent,/NaN|Infinity/);
@@ -730,3 +751,27 @@ for (const [language, tasks, delegations] of [['en', 'Tasks', 'Delegations'], ['
     assert.equal(w.document.querySelector('[data-language-settings] select'), null, 'language settings are managed in the admin panel');
   });
 }
+
+test("status shows aggregated LLM success, latency and errors", async (t) => {
+  const api = createAPI();
+  const since = new Date(); since.setUTCMinutes(0, 0, 0); since.setUTCHours(since.getUTCHours() - 23);
+  api.data.system.llm_metrics = {since: since.toISOString(), hours: 24, rows: [
+    {hour: new Date(since.getTime()+23*3600000).toISOString(), provider:"ollama", model:"test-model", request_type:"AnalysisResult", outcome:"success", attempts:3, duration_ms:4500, wait_ms:300, input_bytes:3072, output_bytes:1024, http_requests:3},
+    {hour: new Date(since.getTime()+23*3600000).toISOString(), provider:"ollama", model:"test-model", request_type:"AnalysisResult", outcome:"timeout", attempts:1, duration_ms:3000, wait_ms:100, input_bytes:1024, output_bytes:0, http_requests:1},
+  ]};
+  api.data.system.llm_recent = [{started_at: new Date().toISOString(), request_type: "message_analysis", subject: "Project Orion <draft>", outcome: "pending", duration_ms: 2150, input_bytes: 2048, output_bytes: 0}];
+  const { d } = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  const chart=d.querySelectorAll("#detail .llm-metrics")[1];
+  assert.ok(chart);
+  assert.match(chart.textContent, /75\.0%/);
+  assert.match(chart.textContent, /Таймауты: 1/);
+  assert.ok(chart.querySelector(".llm-chart .llm-success"));
+  assert.ok(chart.querySelector(".llm-chart .llm-error"));
+  assert.match(chart.textContent, /test-model/);
+  const recent = d.querySelectorAll("#detail .llm-metrics")[0];
+  assert.match(recent.textContent, /Выполняется/);
+  assert.match(recent.textContent, /Project Orion <draft>/);
+  assert.equal(recent.querySelector("td:last-child script"), null);
+  assert.match(recent.textContent, /2\.1 с/);
+});

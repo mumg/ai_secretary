@@ -25,7 +25,7 @@ func TestOptionsAndServiceConfiguration(t *testing.T) {
 	}
 	root, data := filepath.Join(t.TempDir(), "Программа & Files"), filepath.Join(t.TempDir(), "Data & More")
 	env := Environment(data, o)
-	if env["LOCAL_WEB_ONLY"] != "true" || env["PUBLIC_URL"] != "http://127.0.0.1:18000" || env["DOCUMENT_PARSER_URL"] != "http://127.0.0.1:18080" {
+	if env["LOCAL_WEB_ONLY"] != "true" || env["PUBLIC_URL"] != "http://127.0.0.1:18000" || env["LISTEN_ADDR"] != "127.0.0.1:18000" || env["DOCUMENT_PARSER_URL"] != "http://127.0.0.1:18080" {
 		t.Fatal(env)
 	}
 	for _, name := range Services {

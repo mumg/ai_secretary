@@ -1,0 +1,1 @@
+ALTER TABLE plugin_installations ADD COLUMN configuration_completed_at timestamptz;
