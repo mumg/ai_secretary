@@ -2,11 +2,7 @@ name: AI Secretary Remote macOS
 
 on:
   push:
-    branches: [main]
     tags: ['macos-v*', 'remote-macos-v*']
-    paths: ['light-desktop/**', 'backend/**', 'macos/assets/**', 'version', 'scripts/publish_github_release.sh', '.github/workflows/remote-macos.yml']
-  pull_request:
-    paths: ['light-desktop/**', 'backend/**', 'macos/assets/**', 'version', 'scripts/publish_github_release.sh', '.github/workflows/remote-macos.yml']
   workflow_dispatch:
     inputs:
       publish:
