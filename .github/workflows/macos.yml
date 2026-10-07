@@ -63,14 +63,10 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.0'
-          cache-dependency-path: |
-            backend/go.sum
-            document-parser/go.sum
+          cache: false
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: macos/package-lock.json
       - name: Use Python 3.13 installed on the Mac runner
         run: |
           /opt/homebrew/opt/python@3.13/bin/python3 --version
