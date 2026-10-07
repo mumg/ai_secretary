@@ -47,7 +47,7 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
   build:
     needs: prepare
-    runs-on: macos-15
+    runs-on: [self-hosted, macOS, ARM64, ai-secretary-macos]
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
