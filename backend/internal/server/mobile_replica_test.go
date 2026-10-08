@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"net/url"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ func TestMobileApiCompatibilityAndTaskReplica(t *testing.T) {
 		t.Fatal("unexpected API compatibility range", capabilities)
 	}
 	features := capabilities["features"].(map[string]any)
-	if features["mobile_replica"] != true || features["viewed_state"] != true {
+	if features["mobile_replica"] != true || features["mobile_replica_delta"] != true || features["viewed_state"] != true {
 		t.Fatal("missing mobile features", features)
 	}
 
@@ -62,10 +63,40 @@ func TestMobileApiCompatibilityAndTaskReplica(t *testing.T) {
 	if len(delegations["items"].([]any)) != 1 {
 		t.Fatal("delegation missing from replica", delegations)
 	}
+	delegationDelta := call(t, s, "GET", "/api/v1/mobile/replica/delegations?since="+url.QueryEscape(delegations["snapshot"].(string)), nil, 200).(map[string]any)
+	if len(delegationDelta["ids"].([]any)) != 1 || len(delegationDelta["items"].([]any)) != 0 {
+		t.Fatal("unchanged delegation was sent again", delegationDelta)
+	}
 	acknowledged := call(t, s, "PUT", "/api/v1/delegations/"+delegationID+"/viewed", nil, 200).(map[string]any)
 	if acknowledged["viewed_at"] == nil {
 		t.Fatal("delegation was not marked viewed")
 	}
+}
+
+func TestMobileReplicaSendsOnlyChangesAndListsCurrentIDs(t *testing.T) {
+	s := testServer(t)
+	first := call(t, s, "POST", "/api/v1/tasks", M{"title": "Sample report", "priority": "NORMAL"}, 201).(map[string]any)
+	second := call(t, s, "POST", "/api/v1/tasks", M{"title": "Sample review", "priority": "NORMAL"}, 201).(map[string]any)
+	initial := call(t, s, "GET", "/api/v1/mobile/replica/tasks?days=30", nil, 200).(map[string]any)
+	since := url.QueryEscape(initial["snapshot"].(string))
+	unchanged := call(t, s, "GET", "/api/v1/mobile/replica/tasks?days=30&since="+since, nil, 200).(map[string]any)
+	if len(unchanged["ids"].([]any)) != 2 || len(unchanged["items"].([]any)) != 0 {
+		t.Fatal("unchanged task payload was resent", unchanged)
+	}
+	call(t, s, "PUT", "/api/v1/tasks/"+first["id"].(string)+"/viewed", nil, 200)
+	changed := call(t, s, "GET", "/api/v1/mobile/replica/tasks?days=30&since="+since, nil, 200).(map[string]any)
+	if len(changed["ids"].([]any)) != 2 || len(changed["items"].([]any)) != 1 ||
+		changed["items"].([]any)[0].(map[string]any)["id"] != first["id"] {
+		t.Fatal("viewed state was not sent as a delta", changed)
+	}
+	if _, err := s.Pool.Exec(context.Background(), "DELETE FROM tasks WHERE id=$1", second["id"]); err != nil {
+		t.Fatal(err)
+	}
+	deleted := call(t, s, "GET", "/api/v1/mobile/replica/tasks?days=30&since="+since, nil, 200).(map[string]any)
+	if len(deleted["ids"].([]any)) != 1 || deleted["ids"].([]any)[0] != first["id"] {
+		t.Fatal("deleted task remained in the replica manifest", deleted)
+	}
+	call(t, s, "GET", "/api/v1/mobile/replica/tasks?since=invalid", nil, 422)
 }
 
 func TestMobileReplicaIncludesMeetingResultsAndFullThreadText(t *testing.T) {
@@ -94,10 +125,23 @@ func TestMobileReplicaIncludesMeetingResultsAndFullThreadText(t *testing.T) {
 			t.Fatal("missing replica record", kind, section)
 		}
 		item := section["items"].([]any)[0].(map[string]any)
+		if kind != "threads" {
+			delta := call(t, s, "GET", "/api/v1/mobile/replica/"+kind+"?days=30&since="+url.QueryEscape(section["snapshot"].(string)), nil, 200).(map[string]any)
+			if len(delta["ids"].([]any)) != 1 || len(delta["items"].([]any)) != 0 {
+				t.Fatal("unchanged replica payload was sent again", kind, delta)
+			}
+		}
 		if kind == "threads" {
 			events := item["detail"].(map[string]any)["events"].([]any)
 			if len(events) != 1 || events[0].(map[string]any)["body"] != "Full offline message body" {
 				t.Fatal("thread body missing from offline snapshot", item)
+			}
+			if _, err := s.Pool.Exec(ctx, "UPDATE communication_events SET body='Updated offline message',updated_at=now() WHERE id=$1", eventID); err != nil {
+				t.Fatal(err)
+			}
+			delta := call(t, s, "GET", "/api/v1/mobile/replica/threads?days=30&since="+url.QueryEscape(section["snapshot"].(string)), nil, 200).(map[string]any)
+			if len(delta["ids"].([]any)) != 1 || len(delta["items"].([]any)) != 1 {
+				t.Fatal("changed thread event did not refresh its replica detail", delta)
 			}
 		}
 	}

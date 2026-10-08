@@ -280,8 +280,9 @@ func (s *Server) systemRoutes() {
 			"api_level":            2,
 			"min_client_api_level": 1,
 			"features": M{
-				"mobile_replica": true,
-				"viewed_state":   true,
+				"mobile_replica":       true,
+				"mobile_replica_delta": true,
+				"viewed_state":         true,
 			},
 		}
 	})

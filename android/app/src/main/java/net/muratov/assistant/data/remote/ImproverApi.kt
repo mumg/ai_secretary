@@ -16,7 +16,7 @@ interface ImproverApi {
     @GET("api/v1/mobile/replica/{kind}")
     suspend fun replica(@Path("kind") kind: String, @Query("days") days: Int,
         @Query("limit") limit: Int = 30, @Query("after") after: String? = null,
-        @Query("snapshot") snapshot: String? = null): ReplicaPageDto
+        @Query("snapshot") snapshot: String? = null, @Query("since") since: String? = null): ReplicaPageDto
 
     @PUT("api/v1/tasks/{id}/viewed")
     suspend fun taskViewed(@Path("id") id: String): TaskDto

@@ -23,6 +23,15 @@ func (s *Server) mobileReplicaRoutes() {
 			after = "00000000-0000-0000-0000-000000000000"
 		}
 		snapshot := time.Now().UTC()
+		var since *time.Time
+		if supplied := q.r.URL.Query().Get("since"); supplied != "" {
+			parsed, err := time.Parse(time.RFC3339Nano, supplied)
+			if err != nil || parsed.After(time.Now().Add(time.Minute)) {
+				fail(422, "Invalid replica checkpoint")
+			}
+			utc := parsed.UTC()
+			since = &utc
+		}
 		if supplied := q.r.URL.Query().Get("snapshot"); supplied != "" {
 			parsed, err := time.Parse(time.RFC3339Nano, supplied)
 			if err != nil || parsed.After(time.Now().Add(time.Minute)) {
@@ -60,10 +69,22 @@ func (s *Server) mobileReplicaRoutes() {
 			rows = rows[:limit]
 		}
 		items := []M{}
+		ids := []string{}
 		own := q.ownMeetingAddresses()
 		for _, row := range rows {
 			id := str(row, "id")
 			var summary, detail M
+			if kind == "meetings" {
+				visible, ok := meetingForDisplay(row, own)
+				if !ok {
+					continue
+				}
+				row = visible
+			}
+			ids = append(ids, id)
+			if since != nil && !q.mobileReplicaChanged(kind, row, *since) {
+				continue
+			}
 			switch kind {
 			case "tasks":
 				summary = q.taskRead(row)
@@ -80,11 +101,7 @@ func (s *Server) mobileReplicaRoutes() {
 				detail = copyMap(row)
 				detail["history"] = q.rows("SELECT * FROM delegation_history WHERE delegation_id=$1 ORDER BY created_at,id", id)
 			case "meetings":
-				visible, ok := meetingForDisplay(row, own)
-				if !ok {
-					continue
-				}
-				summary = project("MeetingRead", visible)
+				summary = project("MeetingRead", row)
 				context := q.rows("SELECT * FROM meeting_contexts WHERE meeting_id=$1", id)
 				detail = M{"meeting": summary, "status": "NOT_REQUESTED", "summary": nil, "references": []any{}, "generated_at": nil, "error": nil}
 				if len(context) != 0 {
@@ -111,6 +128,40 @@ func (s *Server) mobileReplicaRoutes() {
 		if more && len(rows) > 0 {
 			next = str(rows[len(rows)-1], "id")
 		}
-		return M{"kind": kind, "snapshot": snapshot, "total": total["n"], "items": items, "next_after": next, "has_more": more}
+		return M{"kind": kind, "snapshot": snapshot, "total": total["n"], "ids": ids, "items": items, "next_after": next, "has_more": more}
 	})
+}
+
+func (q *request) mobileReplicaChanged(kind string, row M, since time.Time) bool {
+	for _, key := range []string{"created_at", "updated_at", "viewed_at"} {
+		if value := timestamp(row[key]); value != nil && !value.Before(since) {
+			return true
+		}
+	}
+	id := row["id"]
+	var query string
+	switch kind {
+	case "tasks":
+		query = `SELECT (EXISTS(SELECT 1 FROM reminders WHERE task_id=$1 AND updated_at >= $2)
+			OR EXISTS(SELECT 1 FROM communication_events e WHERE e.id=$3::uuid AND e.updated_at >= $2)
+			OR EXISTS(SELECT 1 FROM communication_events e JOIN communication_sources s ON s.id=e.source_id WHERE e.id=$3::uuid AND s.updated_at >= $2)) AS changed`
+		return boolean(q.one(query, id, since, row["source_event_id"]), "changed")
+	case "delegations":
+		query = `SELECT EXISTS(SELECT 1 FROM delegation_history WHERE delegation_id=$1 AND updated_at >= $2) AS changed`
+	case "meetings":
+		query = `SELECT (EXISTS(SELECT 1 FROM meeting_contexts WHERE meeting_id=$1 AND updated_at >= $2)
+			OR EXISTS(SELECT 1 FROM communication_sources WHERE id=$3 AND updated_at >= $2)) AS changed`
+		return boolean(q.one(query, id, since, row["source_id"]), "changed")
+	case "results":
+		query = `SELECT (EXISTS(SELECT 1 FROM communication_events WHERE id=$3::uuid AND updated_at >= $2)
+			OR EXISTS(SELECT 1 FROM communication_sources WHERE id=$4 AND updated_at >= $2)
+			OR EXISTS(SELECT 1 FROM meetings WHERE id=$5::uuid AND updated_at >= $2)
+			OR EXISTS(SELECT 1 FROM meeting_results WHERE parent_result_id=$1 AND updated_at >= $2)) AS changed`
+		return boolean(q.one(query, id, since, row["source_event_id"], row["source_id"], row["calendar_meeting_id"]), "changed")
+	case "threads":
+		query = `SELECT (EXISTS(SELECT 1 FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND updated_at >= $3)
+			OR EXISTS(SELECT 1 FROM communication_sources WHERE id=$1 AND updated_at >= $3)) AS changed`
+		return boolean(q.one(query, row["source_id"], row["thread_external_id"], since), "changed")
+	}
+	return boolean(q.one(query, id, since), "changed")
 }

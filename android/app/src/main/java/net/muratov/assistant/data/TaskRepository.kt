@@ -118,6 +118,7 @@ class TaskRepository(
             dao.clear()
             replicaDao.clear()
             pendingViewedDao.clear()
+            settings.clearReplicaCheckpoint()
             settings.replicaScope = scope
         }
     }
@@ -135,23 +136,36 @@ class TaskRepository(
     suspend fun syncReplica() = replicaMutex.withLock {
         ensureScope()
         if (!settings.isConfigured) return@withLock
-        if (!supports("mobile_replica")) return@withLock
+        val capabilities = try { checkCompatibility() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { compatibility.value }
+        if (!capabilities.supports("mobile_replica")) return@withLock
         val scope = currentScope()
         try {
             flushViewed()
+            val days = settings.replicaDays
+            val since = replicaDeltaCheckpoint(capabilities.supports("mobile_replica_delta"),
+                settings.replicaCheckpoint, settings.replicaCheckpointDays, days,
+                settings.replicaFullSyncAt, java.time.Instant.now())
+            val full = since == null
+            var completedSnapshot: String? = null
             for ((sectionIndex, kind) in replicaKinds.withIndex()) {
                 var after: String? = null
                 var snapshot: String? = null
                 var completed = 0
                 val generation = java.util.UUID.randomUUID().toString()
+                val changedTasks = mutableListOf<TaskEntity>()
                 do {
                     check(currentScope() == scope) { "Replica connection changed" }
-                    val page = api().replica(kind, settings.replicaDays, after = after, snapshot = snapshot)
+                    val page = api().replica(kind, days, after = after, snapshot = snapshot, since = since)
                     check(currentScope() == scope) { "Replica connection changed" }
                     if (page.kind != kind || (snapshot != null && page.snapshot != snapshot)) error("Replica snapshot changed")
                     snapshot = page.snapshot
+                    if (completedSnapshot == null) completedSnapshot = snapshot
+                    val ids = page.ids ?: if (since == null) page.items.map { it.id } else error("Missing replica identifiers")
+                    if (ids.isNotEmpty()) replicaDao.markGeneration(kind, ids, generation)
                     val pending = pendingViewedDao.all().associateBy { it.key }
-                    replicaDao.put(page.items.map {
+                    val changed = page.items.map {
                         val pendingItem = pending["$kind:${it.id}"]
                         if (pendingItem != null && it.summary.asJsonObject.get("viewed_at")?.isJsonNull == false) {
                             pendingViewedDao.remove(pendingItem.key)
@@ -161,8 +175,10 @@ class TaskRepository(
                             else it.detail.asJsonObject.addProperty("viewed_at", java.time.Instant.now().toString())
                         }
                         ReplicaEntity("$kind:${it.id}", kind, it.id, it.summary.toString(), it.detail.toString(), generation)
-                    })
-                    completed += page.items.size
+                    }
+                    replicaDao.put(changed)
+                    if (kind == "tasks") changedTasks += changed.map { gson.fromJson(it.summary, TaskDto::class.java).toEntity() }
+                    completed += ids.size
                     if (!page.hasMore) completed = page.total
                     replicaProgress.value = ReplicaProgress(kind, sectionIndex * 100 +
                         (100 * completed / page.total.coerceAtLeast(1)).coerceAtMost(100), replicaKinds.size * 100)
@@ -171,11 +187,14 @@ class TaskRepository(
                 } while (page.hasMore)
                 replicaDao.prune(kind, generation)
                 if (kind == "tasks") {
-                    val entities = replicaDao.all("tasks").map { gson.fromJson(it.summary, TaskDto::class.java).toEntity() }
-                    dao.upsertAll(entities)
-                    if (entities.isEmpty()) dao.clear() else dao.removeMissing(entities.map { it.id })
+                    if (changedTasks.isNotEmpty()) dao.upsertAll(changedTasks)
+                    val ids = replicaDao.ids("tasks")
+                    if (ids.isEmpty()) dao.clear() else dao.removeMissing(ids)
                 }
             }
+            check(currentScope() == scope) { "Replica connection changed" }
+            settings.saveReplicaCheckpoint(checkNotNull(completedSnapshot), days,
+                if (full) completedSnapshot else null)
         } finally { replicaProgress.value = null }
     }
 
