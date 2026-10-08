@@ -1,0 +1,89 @@
+name: Linux Go and Docker Hub images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish versioned and latest images to Docker Hub'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-images-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  go:
+    runs-on: [self-hosted, Linux, X64, ai-secretary-linux]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Test and build Go components
+        run: |
+          set -euo pipefail
+          go -C backend test ./...
+          go -C document-parser test ./...
+          go -C backend build -o "$RUNNER_TEMP/improver" ./cmd/improver
+          go -C document-parser build -o "$RUNNER_TEMP/document-parser" ./cmd/document-parser
+
+  images:
+    needs: go
+    runs-on: [self-hosted, Linux, X64, ai-secretary-linux]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify isolated Docker daemon and version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | grep -q 'rootless'
+          version="$(tr -d '\r\n' < version)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build versioned linux/amd64 images
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          image='mumg/ai_secretary'
+          docker build --pull --platform linux/amd64 \
+            --build-arg "APP_VERSION=$VERSION" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
+            -f backend/Dockerfile -t "$image:$VERSION" .
+          docker build --pull --platform linux/amd64 \
+            --build-arg "APP_VERSION=$VERSION" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
+            -f document-parser/Dockerfile -t "$image:$VERSION-document-parser" .
+          docker build --pull --platform linux/amd64 \
+            --build-arg "APP_VERSION=$VERSION" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
+            -f infra/certs/Dockerfile -t "$image:$VERSION-cert-init" infra/certs
+      - name: Publish images
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ -n "$DOCKERHUB_USERNAME" && -n "$DOCKERHUB_TOKEN" ]]
+          image='mumg/ai_secretary'
+          for tag in "$VERSION" "$VERSION-document-parser" "$VERSION-cert-init"; do
+            status="$(curl -sS -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/$image/tags/$tag")"
+            [[ "$status" == 404 ]] || { echo "Version tag $tag already exists or Docker Hub is unavailable (HTTP $status)" >&2; exit 1; }
+          done
+          trap 'docker logout >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          for suffix in '' '-document-parser' '-cert-init'; do
+            docker push "$image:$VERSION$suffix"
+            docker tag "$image:$VERSION$suffix" "$image:latest$suffix"
+            docker push "$image:latest$suffix"
+          done
