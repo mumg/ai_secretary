@@ -1,6 +1,35 @@
 package server
 
-import "time"
+import (
+	"errors"
+	"log/slog"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// sourceErrorText keeps the transport/protocol reason while excluding request URLs
+// (which may contain authentication codes) and configured credentials.
+func sourceErrorText(err error, secrets ...string) string {
+	if err == nil {
+		return ""
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
+	}
+	message := err.Error()
+	for _, secret := range secrets {
+		if secret != "" {
+			message = strings.ReplaceAll(message, secret, "[redacted]")
+		}
+	}
+	return message
+}
+
+func logSourceFailure(source M, stage string, err error, secrets ...string) {
+	slog.Warn("source connection step failed", "_log_component", source["source_type"], "source_id", source["id"], "stage", stage, "error", sourceErrorText(err, secrets...))
+}
 
 // sourceFailure is safe to show to users: only application-authored messages,
 // never upstream response bodies, URLs or credentials.
@@ -16,6 +45,9 @@ func (s *Server) connectorRoutes() {
 		source := q.get("communication_sources", q.r.PathValue("source"))
 		defer func() {
 			if err := recover(); err != nil {
+				if safe, ok := err.(*sourceFailure); ok {
+					logSourceFailure(source, "connection_test", safe)
+				}
 				message := "Ошибка подключения; проверьте адрес и учётные данные"
 				if safe, ok := err.(*sourceFailure); ok {
 					message = safe.Error()

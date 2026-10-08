@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -53,7 +54,7 @@ func requestJSONValue(ctx context.Context, method, endpoint string, body any, he
 	client := http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, e := client.Do(req)
 	if e != nil {
-		return nil, 0, errors.New("upstream request failed")
+		return nil, 0, e
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -64,7 +65,7 @@ func requestJSONValue(ctx context.Context, method, endpoint string, body any, he
 	// Session/transcript IDs must retain their decimal representation and precision.
 	decoder.UseNumber()
 	if e = decoder.Decode(&result); e != nil {
-		return nil, response.StatusCode, errors.New("invalid upstream JSON")
+		return nil, response.StatusCode, fmt.Errorf("invalid upstream JSON: %w", e)
 	}
 	return result, response.StatusCode, nil
 }
@@ -89,8 +90,9 @@ func (q *request) ssoSource() M {
 	return row
 }
 func organizations(ctx context.Context, email string) []M {
-	payload, _, e := requestJSON(ctx, "POST", gateway+"/ssoExternal/ExternalSSO.GetLoginOrganizationsByEmail", M{"email": email}, nil)
+	payload, status, e := requestJSON(ctx, "POST", gateway+"/ssoExternal/ExternalSSO.GetLoginOrganizationsByEmail", M{"email": email}, nil)
 	if e != nil {
+		slog.Warn("MTS Link SSO organization lookup failed", "_log_component", "mts_link", "stage", "organizations", "http_status", status, "error", sourceErrorText(e))
 		fail(502, "Не удалось получить организации SSO из МТС Линк")
 	}
 	out := []M{}
@@ -109,8 +111,9 @@ func ssoFingerprint(row M) string {
 	return hash([]any{row["source_type"], row["settings"], row["credential_encrypted"], row["enabled"], row["created_at"]})
 }
 func tokenExchange(ctx context.Context, base, method string, body M) (M, error) {
-	result, _, e := requestJSON(ctx, "POST", strings.TrimRight(base, "/")+"/accountUcaas/AccountUcaas."+method, body, nil)
+	result, status, e := requestJSON(ctx, "POST", strings.TrimRight(base, "/")+"/accountUcaas/AccountUcaas."+method, body, nil)
 	if e != nil {
+		slog.Warn("MTS Link token operation failed", "_log_component", "mts_link", "stage", method, "http_status", status, "error", sourceErrorText(e))
 		return nil, errors.New("МТС Линк отклонил вход. Выполните SSO-вход заново.")
 	}
 	v := obj(result, "value")

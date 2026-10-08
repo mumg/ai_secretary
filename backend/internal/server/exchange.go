@@ -98,11 +98,15 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 		}
 	}
 	started := time.Now()
-	status, body, err := exchangeclient.Do(q.Context, exchangeclient.Config{URL: str(settings, "ews_url"), Username: str(settings, "username"), Password: password, AuthType: str(settings, "auth_type")}, operation)
+	status, body, diagnostic, err := exchangeclient.DoDetailed(q.Context, exchangeclient.Config{URL: str(settings, "ews_url"), Username: str(settings, "username"), Password: password, AuthType: str(settings, "auth_type")}, operation)
 	if err != nil {
-		slog.Warn("Exchange EWS request failed", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "error", err, "duration_ms", time.Since(started).Milliseconds())
+		slog.Warn("Exchange EWS request failed", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "auth_type", str(settings, "auth_type"), "error", sourceErrorText(err, password), "duration_ms", time.Since(started).Milliseconds())
 	} else {
-		slog.Info("Exchange EWS response", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "http_status", status, "response_bytes", len(body), "duration_ms", time.Since(started).Milliseconds())
+		level := slog.LevelInfo
+		if status != http.StatusOK {
+			level = slog.LevelWarn
+		}
+		slog.Log(q.Context, level, "Exchange EWS response", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "auth_type", str(settings, "auth_type"), "http_status", status, "response_bytes", len(body), "content_type", diagnostic.ContentType, "server", diagnostic.Server, "auth_challenges", diagnostic.AuthChallenges, "redirect_host", diagnostic.RedirectHost, "tls_version", diagnostic.TLSVersion, "duration_ms", time.Since(started).Milliseconds())
 	}
 	if err != nil {
 		panic(&sourceFailure{message: "Не удалось связаться с Exchange. Проверьте адрес, VPN и сертификат сервера."})
@@ -111,12 +115,37 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 		panic(&sourceFailure{message: fmt.Sprintf("Exchange отклонил авторизацию (HTTP %d). Проверьте логин, пароль и способ входа.", status), httpStatus: status})
 	}
 	if status != 200 {
+		if len(body) > 0 {
+			if response, parseErr := parseXML(body); parseErr == nil {
+				for _, fault := range response.all("Fault") {
+					slog.Warn("Exchange EWS SOAP fault", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "fault_code", fault.first("faultcode").Text, "fault_message", sourceErrorText(fmt.Errorf("%s", bounded(fault.first("faultstring").Text, 1000)), password))
+				}
+				for _, code := range response.all("ResponseCode") {
+					if code.Text != "NoError" {
+						slog.Warn("Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text, "message_text", sourceErrorText(fmt.Errorf("%s", bounded(response.first("MessageText").Text, 1000)), password))
+					}
+				}
+			} else {
+				logSourceFailure(source, "ews_http_body_"+operationName, parseErr)
+			}
+		}
 		panic(&sourceFailure{message: fmt.Sprintf("Exchange вернул HTTP %d. Проверьте адрес EWS и доступность сервиса.", status), httpStatus: status})
 	}
-	root := must(parseXML(body))
+	root, parseErr := parseXML(body)
+	if parseErr != nil {
+		logSourceFailure(source, "ews_xml_"+operationName, parseErr)
+		panic(&sourceFailure{message: "Exchange вернул некорректный ответ EWS; проверьте адрес и журнал."})
+	}
+	for _, fault := range root.all("Fault") {
+		slog.Warn("Exchange EWS SOAP fault", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "fault_code", fault.first("faultcode").Text, "fault_message", sourceErrorText(fmt.Errorf("%s", bounded(fault.first("faultstring").Text, 1000)), password))
+		panic(&sourceFailure{message: "Exchange вернул SOAP Fault; подробности в журнале."})
+	}
 	for _, code := range root.all("ResponseCode") {
-		if code.Text != "NoError" && !ignored[code.Text] {
-			slog.Warn("Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text)
+		if code.Text != "NoError" {
+			slog.Warn("Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text, "message_text", sourceErrorText(fmt.Errorf("%s", bounded(root.first("MessageText").Text, 1000)), password), "ignored", ignored[code.Text])
+			if ignored[code.Text] {
+				continue
+			}
 			panic(fmt.Errorf("Exchange error %s", code.Text))
 		}
 	}

@@ -41,6 +41,10 @@ func (q *request) mtsJSON(source M, path string, query url.Values) M {
 		access = strings.TrimSpace(access[7:])
 	}
 	base := strings.TrimRight(str(obj(source, "settings"), "base_url"), "/")
+	if access == "" {
+		logSourceFailure(source, "credentials", fmt.Errorf("access token is empty"))
+		panic(&sourceFailure{message: "Для МТС Линк не задан токен доступа."})
+	}
 	endpoint := base + path
 	if len(query) > 0 {
 		endpoint += "?" + query.Encode()
@@ -50,7 +54,14 @@ func (q *request) mtsJSON(source M, path string, query url.Values) M {
 	}
 	started := time.Now()
 	result, status, e := get(access)
-	slog.Info("MTS Link response", "_log_component", "mts_link", "source_id", source["id"], "path", path, "http_status", status, "duration_ms", time.Since(started).Milliseconds(), "error", e)
+	logMTSResponse := func(message string, status int, err error, duration time.Duration) {
+		level := slog.LevelInfo
+		if err != nil {
+			level = slog.LevelWarn
+		}
+		slog.Log(q.Context, level, message, "_log_component", "mts_link", "source_id", source["id"], "path", path, "http_status", status, "duration_ms", duration.Milliseconds(), "error", sourceErrorText(err, access, refresh))
+	}
+	logMTSResponse("MTS Link response", status, e, time.Since(started))
 	if (status == 401 || status == 403) && refresh != "" {
 		slog.Info("MTS Link token refresh started", "_log_component", "mts_link", "source_id", source["id"])
 		var rotated M
@@ -72,13 +83,13 @@ func (q *request) mtsJSON(source M, path string, query url.Values) M {
 			return true
 		})
 		if err != nil {
-			slog.Warn("MTS Link token refresh failed", "_log_component", "mts_link", "source_id", source["id"], "error", err)
+			slog.Warn("MTS Link token refresh failed", "_log_component", "mts_link", "source_id", source["id"], "error", sourceErrorText(err, access, refresh))
 			panic(&sourceFailure{message: "Не удалось обновить авторизацию МТС Линк. Повторите SSO-вход в настройках источника."})
 		}
 		slog.Info("MTS Link token refresh completed", "_log_component", "mts_link", "source_id", source["id"])
 		started = time.Now()
 		result, status, e = get(str(rotated, "access_token"))
-		slog.Info("MTS Link response after token refresh", "_log_component", "mts_link", "source_id", source["id"], "path", path, "http_status", status, "duration_ms", time.Since(started).Milliseconds(), "error", e)
+		logMTSResponse("MTS Link response after token refresh", status, e, time.Since(started))
 	}
 	if e != nil {
 		switch {
@@ -102,6 +113,7 @@ func (q *request) mtsJSON(source M, path string, query url.Values) M {
 			return M{"data": value}
 		}
 	}
+	slog.Warn("MTS Link unsupported response format", "_log_component", "mts_link", "source_id", source["id"], "path", path, "response_type", fmt.Sprintf("%T", result))
 	panic(&sourceFailure{message: "МТС Линк вернул неподдерживаемый формат данных; будет повторено."})
 }
 

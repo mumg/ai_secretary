@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net"
 	"os"
@@ -399,7 +400,20 @@ func (q *request) imapSync(source M, testOnly bool) int {
 	host := str(settings, "host")
 	port := int(num(settings, "port"))
 	address := net.JoinHostPort(host, strconv.Itoa(port))
-	raw := must((&net.Dialer{Timeout: 30 * time.Second}).DialContext(q.Context, "tcp", address))
+	slog.Info("IMAP connection started", "_log_component", "imap", "source_id", source["id"], "host", host, "port", port, "tls_mode", func() string {
+		if settings["tls"] == false {
+			return "starttls"
+		}
+		return "implicit"
+	}())
+	step := func(stage string, err error) {
+		if err != nil {
+			logSourceFailure(source, stage, err, credential)
+			panic(fmt.Errorf("IMAP %s: %s", stage, sourceErrorText(err, credential)))
+		}
+	}
+	raw, err := (&net.Dialer{Timeout: 30 * time.Second}).DialContext(q.Context, "tcp", address)
+	step("tcp_connect", err)
 	defer raw.Close()
 	stop := context.AfterFunc(q.Context, func() { raw.Close() })
 	defer stop()
@@ -407,23 +421,27 @@ func (q *request) imapSync(source M, testOnly bool) int {
 	var client *imapclient.Client
 	if tlsValue, ok := settings["tls"]; !ok || tlsValue == true {
 		conn := tls.Client(raw, tlsConfig)
-		check(conn.HandshakeContext(q.Context))
-		client = must(imapclient.New(conn))
+		step("tls_handshake", conn.HandshakeContext(q.Context))
+		client, err = imapclient.New(conn)
+		step("imap_greeting", err)
 	} else {
-		client = must(imapclient.New(raw))
+		client, err = imapclient.New(raw)
+		step("imap_greeting", err)
 		client.Timeout = 45 * time.Second
-		check(client.StartTLS(tlsConfig))
+		step("starttls", client.StartTLS(tlsConfig))
 	}
 	client.Timeout = 45 * time.Second
 	defer client.Logout()
-	check(client.Login(str(settings, "username"), credential))
+	step("login", client.Login(str(settings, "username"), credential))
+	slog.Info("IMAP login completed", "_log_component", "imap", "source_id", source["id"])
 	inserted := 0
 	for _, spec := range [][3]string{{"inbox_folder", "INBOX", "INCOMING"}, {"sent_folder", "Sent", "OUTGOING"}} {
 		folder := str(settings, spec[0])
 		if folder == "" {
 			folder = spec[1]
 		}
-		mailbox := must(client.Select(folder, true))
+		mailbox, err := client.Select(folder, true)
+		step("select_"+spec[0], err)
 		if testOnly {
 			continue
 		}
@@ -441,7 +459,8 @@ func (q *request) imapSync(source M, testOnly bool) int {
 		} else {
 			criteria.Since = time.Now().AddDate(0, 0, -int(num(obj(q.settings(), "communication_sources"), "initial_sync_days")))
 		}
-		uids := must(client.UidSearch(criteria))
+		uids, err := client.UidSearch(criteria)
+		step("search_"+spec[0], err)
 		for _, uid := range uids {
 			if uint64(uid) <= last {
 				continue
@@ -457,13 +476,15 @@ func (q *request) imapSync(source M, testOnly bool) int {
 				if body == nil {
 					continue
 				}
-				data := must(io.ReadAll(io.LimitReader(body, 64<<20)))
-				parsed := must(parseMail(data, fmt.Sprint(uid)))
+				data, readErr := io.ReadAll(io.LimitReader(body, 64<<20))
+				step("read_message_"+spec[0], readErr)
+				parsed, parseErr := parseMail(data, fmt.Sprint(uid))
+				step("parse_message_"+spec[0], parseErr)
 				if q.persistMail(source, spec[2], parsed) {
 					inserted++
 				}
 			}
-			check(<-done)
+			step("fetch_"+spec[0], <-done)
 			last = uint64(uid)
 		}
 		q.setCursor(str(source, "id"), key, strconv.FormatUint(last, 10))
