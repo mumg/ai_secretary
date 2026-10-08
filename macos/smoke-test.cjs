@@ -3,13 +3,53 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { Services, run, availablePort } = require('./services.cjs');
 const { tr } = require('./i18n.cjs');
+
+// CI runners start in a Background launchd session without a GUI domain.
+// Exercise the packaged services directly there; interactive Macs retain the
+// full LaunchAgents and Electron lifecycle check below.
+class HeadlessServices extends Services {
+  constructor(options) { super(options); this.children = new Map(); }
+  async loaded(name) {
+    const child = this.children.get(name);
+    return child && child.exitCode === null && child.signalCode === null ? 'state = running' : '';
+  }
+  async start(name, connection) {
+    if (await this.loaded(name)) return;
+    const definition = this.definition(name, connection);
+    const log = await fs.open(definition.StandardOutPath, 'a', 0o600);
+    try {
+      const child = spawn(definition.ProgramArguments[0], definition.ProgramArguments.slice(1), {
+        cwd: definition.WorkingDirectory,
+        env: { ...process.env, ...definition.EnvironmentVariables },
+        stdio: ['ignore', log.fd, log.fd],
+      });
+      await once(child, 'spawn');
+      this.children.set(name, child);
+    } finally { await log.close(); }
+  }
+  async stop(name) {
+    const child = this.children.get(name);
+    if (!child) return;
+    this.children.delete(name);
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const closed = once(child, 'close');
+    child.kill('SIGTERM');
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 30000);
+    try { await closed; } finally { clearTimeout(timeout); }
+  }
+}
 
 async function main() {
   const payload = path.resolve(process.argv[2] || 'dist/macos/payload');
   const data = await fs.mkdtemp(path.join(os.homedir(), 'Library/Application Support/AI Secretary smoke тест & '));
-  const services = new Services({ payload, data, label: `net.muratov.secretary.smoke.${process.pid}`, progress: console.log });
+  const guiDomain = await run('/bin/launchctl', ['print', `gui/${process.getuid()}`]).then(() => true, () => false);
+  const headless = !guiDomain || process.env.AI_SECRETARY_HEADLESS_SMOKE === '1';
+  const services = new (headless ? HeadlessServices : Services)({ payload, data, label: `net.muratov.secretary.smoke.${process.pid}`, progress: console.log });
+  if (headless) console.log('Background launchd session: testing packaged services as direct processes');
   assert.equal((await run(path.join(payload, 'bin/node'), ['--version'])).trim(), 'v24.14.0');
   const c = { publicHost: '' }, used = [];
   for (const key of ['apiPort', 'parserPort', 'databasePort', 'httpsPort', 'httpPort']) {
@@ -29,7 +69,7 @@ async function main() {
     assert.equal(parsed.status, 200, `parser: ${await parsed.text()}`);
     for (const name of ['database', 'parser', 'api', 'worker']) assert.match(await services.loaded(name), /state = running/);
     const executable = path.resolve(payload, '../../MacOS/AI Secretary');
-    if (await fs.stat(executable).then(s => s.isFile(), () => false)) {
+    if (!headless && await fs.stat(executable).then(s => s.isFile(), () => false)) {
       await run(executable, ['--secretary-smoke-test'], { env: { ...process.env,
         AI_SECRETARY_SMOKE_ROOT: data, AI_SECRETARY_SMOKE_LABEL: services.label }, timeout: 180000 });
       const renderer = JSON.parse(await fs.readFile(path.join(data, 'electron-smoke.json')));
@@ -55,7 +95,12 @@ async function main() {
     } finally { await fs.rename(keyPath + '.saved', keyPath); }
     await services.sql(c, 'CREATE TABLE secretary_smoke_marker (id int); INSERT INTO secretary_smoke_marker VALUES (42);');
     // Death of the UI/installer does not own the services. Exercise an actual API crash/restart.
-    await run('/bin/launchctl', ['kill', 'SIGKILL', services.target('api')]);
+    if (headless) {
+      await services.stop('api');
+      await services.start('api', c);
+    } else {
+      await run('/bin/launchctl', ['kill', 'SIGKILL', services.target('api')]);
+    }
     await services.waitURL(`${origin}/health/live`);
     await services.stopAll();
     await services.ensure();
