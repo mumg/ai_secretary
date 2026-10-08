@@ -97,6 +97,29 @@ jobs:
       - name: Test Unicode shortcut inspection
         shell: pwsh
         run: ./windows/tests/test-shortcuts.ps1
+      - name: Fetch checksum-pinned Windows dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $directory = Join-Path $PWD 'dist/windows/vendor'
+          New-Item -ItemType Directory -Force -Path $directory | Out-Null
+          $vendors = Get-Content windows/vendor.json -Raw | ConvertFrom-Json
+          foreach ($item in $vendors.PSObject.Properties) {
+            $entry = $item.Value
+            $target = Join-Path $directory $entry.filename
+            if ((Test-Path $target) -and ((Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant() -eq $entry.sha256)) { continue }
+            $temporary = "$target.download"
+            try {
+              & curl.exe --fail --location --retry 3 --silent --show-error --output $temporary $entry.url
+              if ($LASTEXITCODE -ne 0) { throw "Download failed: $($entry.filename)" }
+              if ((Get-FileHash $temporary -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+                throw "Checksum mismatch: $($entry.filename)"
+              }
+              Move-Item $temporary $target -Force
+            } finally {
+              Remove-Item $temporary -Force -ErrorAction SilentlyContinue
+            }
+          }
       - name: Install compiler
         shell: pwsh
         run: |
