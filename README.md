@@ -872,7 +872,7 @@ Universal DMG для Apple Silicon и Intel (macOS 13+) включает Electro
 PostgreSQL, API, worker, парсер документов и Caddy. Серверные компоненты работают
 как пользовательские службы `launchd`: запускаются после входа в macOS и продолжают
 работать при закрытом приложении. Docker и Homebrew для установки не нужны.
-Сборка и smoke-тест предусмотрены в GitHub Actions **macOS universal DMG - AI Secretary MacOS**.
+Сборка и smoke-тест предусмотрены в GitHub Actions **AI Secretary MacOS**.
 [Инструкция macOS](macos/README.md) описывает сборку DMG, данные, обновления,
 удалённое подключение, подпись Developer ID и нотариализацию Apple в GitHub Actions.
 
