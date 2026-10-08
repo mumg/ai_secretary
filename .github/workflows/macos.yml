@@ -109,6 +109,9 @@ jobs:
       - name: Verify commit, version and DMG checksum
         if: needs.prepare.outputs.publish == 'true'
         run: python3 macos/artifact.py verify --sha "$GITHUB_SHA"
+      - name: Install GitHub CLI for release publishing
+        if: needs.prepare.outputs.publish == 'true'
+        run: bash scripts/install-gh-macos.sh
       - name: Publish tested DMG
         if: needs.prepare.outputs.publish == 'true'
         env:
