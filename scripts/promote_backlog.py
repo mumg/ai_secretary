@@ -32,6 +32,8 @@ def promote(root: Path, date: dt.date) -> str | None:
         raise ValueError(f"Invalid root version: {old!r}")
     changelog_path = root / "CHANGELOG.md"
     changelog = changelog_path.read_text(encoding="utf-8")
+    if UNRELEASED not in changelog:
+        return None
     if changelog.count(UNRELEASED) != 1:
         raise ValueError("CHANGELOG.md must contain one Unreleased section")
     start = changelog.index(UNRELEASED) + len(UNRELEASED)
@@ -57,7 +59,7 @@ def promote(root: Path, date: dt.date) -> str | None:
         new = f"{major}.{minor}.{patch + 1}"
     if f"## [{new}]" in changelog:
         raise ValueError(f"CHANGELOG.md already contains {new}")
-    new_changelog = (changelog[:start] + "\n" + f"## [{new}] - {date.isoformat()}\n\n" +
+    new_changelog = (changelog[:start-len(UNRELEASED)] + f"## [{new}] - {date.isoformat()}\n\n" +
                      backlog + "\n\n" + changelog[next_heading.start():])
 
     updates: dict[Path, str] = {root / "version": new + "\n", changelog_path: new_changelog,

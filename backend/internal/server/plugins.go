@@ -307,6 +307,25 @@ func (s *Server) pluginRoutes() {
 				}
 			}
 		}
+		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
+		reportedStatus := str(body, "status")
+		switch reportedStatus {
+		case "OK":
+			q.update("communication_sources", plugin["source_id"], M{"last_error": nil, "sync_failure_count": 0})
+		case "DEGRADED", "ERROR":
+			failures := int(num(source, "sync_failure_count")) + 1
+			var visibleMessage any
+			if failures < 3 {
+				body["status"] = "UNKNOWN"
+				if source["last_sync_at"] != nil {
+					body["status"] = "OK"
+				}
+				body["message"] = nil
+			} else {
+				visibleMessage = body["message"]
+			}
+			q.update("communication_sources", plugin["source_id"], M{"last_error": visibleMessage, "sync_failure_count": failures})
+		}
 		body["label"] = plugin["label"]
 		body["component_type"] = "external_loader"
 		body["ttl_seconds"] = 120
@@ -315,7 +334,7 @@ func (s *Server) pluginRoutes() {
 			q.update("communication_sources", plugin["source_id"], M{"last_sync_at": time.Now().UTC(), "last_error": nil})
 		}
 		slog.Info("plugin status reported", "_plugin_event", true,
-			"_plugin_kind", safelog.PluginKind(str(plugin, "package_id")), "status", str(body, "status"))
+			"_plugin_kind", safelog.PluginKind(str(plugin, "package_id")), "reported_status", reportedStatus, "status", str(body, "status"))
 		return q.component("plugin-"+str(plugin, "id"), body)
 	})
 	s.route("POST /api/v1/plugins/{plugin}/tasks:batch", true, func(q *request) any {

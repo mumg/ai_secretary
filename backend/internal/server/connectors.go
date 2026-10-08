@@ -68,7 +68,8 @@ func (s *Server) connectorRoutes() {
 		default:
 			fail(422, "Unknown source type")
 		}
-		q.update("communication_sources", source["id"], M{"last_error": nil, "last_verified_at": time.Now().UTC()})
+		q.update("communication_sources", source["id"], M{"last_error": nil, "last_verified_at": time.Now().UTC(), "sync_failure_count": 0})
+		q.component("source-"+str(source, "id"), M{"label": source["label"], "component_type": "event_loader", "status": "OK", "message": nil, "metrics": M{}})
 		return M{"status": "ok", "detail": "Connection successful"}
 	})
 }

@@ -3,6 +3,7 @@
 
 import datetime
 import re
+import subprocess
 from pathlib import Path
 
 
@@ -14,8 +15,12 @@ CHANGELOG = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 def main():
     if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", VERSION):
         raise ValueError(f"Invalid version: {VERSION}")
-    if "## [Не выпущено]" not in CHANGELOG:
-        raise ValueError("CHANGELOG.md is missing the 'Не выпущено' section")
+    branch = subprocess.check_output(["git", "branch", "--show-current"], cwd=ROOT, text=True).strip()
+    has_unreleased = "## [Не выпущено]" in CHANGELOG
+    if branch == "main" and has_unreleased:
+        raise ValueError("CHANGELOG.md must not contain 'Не выпущено' on main")
+    if branch == "devel" and not has_unreleased:
+        raise ValueError("CHANGELOG.md is missing the 'Не выпущено' section on devel")
 
     headings = list(re.finditer(r"^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})$", CHANGELOG, re.M))
     versions = []
