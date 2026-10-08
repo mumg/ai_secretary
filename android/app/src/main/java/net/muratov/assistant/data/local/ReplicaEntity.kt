@@ -26,11 +26,17 @@ interface ReplicaDao {
     @Query("SELECT * FROM replica WHERE kind=:kind ORDER BY id")
     suspend fun all(kind: String): List<ReplicaEntity>
 
+    @Query("SELECT id FROM replica WHERE kind=:kind ORDER BY id")
+    suspend fun ids(kind: String): List<String>
+
     @Query("SELECT * FROM replica WHERE kind=:kind AND id=:id LIMIT 1")
     suspend fun get(kind: String, id: String): ReplicaEntity?
 
     @Query("DELETE FROM replica WHERE kind=:kind AND generation!=:generation")
     suspend fun prune(kind: String, generation: String)
+
+    @Query("UPDATE replica SET generation=:generation WHERE kind=:kind AND id IN (:ids)")
+    suspend fun markGeneration(kind: String, ids: List<String>, generation: String)
 
     @Query("DELETE FROM replica")
     suspend fun clear()
