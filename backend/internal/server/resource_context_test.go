@@ -28,6 +28,35 @@ func TestResourceReferencesUseOnlyPluginDeclaredPatterns(t *testing.T) {
 	}
 }
 
+func TestInterruptedPluginResourceJobIsClaimedAgain(t *testing.T) {
+	s := testServer(t)
+	created := call(t, s, "POST", "/api/v1/admin/plugins", M{
+		"id": "resume_resource", "label": "Sample resource source", "permissions": []string{pluginResourceRead},
+	}, 201).(map[string]any)
+	if _, err := s.Pool.Exec(context.Background(), `INSERT INTO plugin_resource_rules(plugin_id,prefix,pattern,resource_type,operations,active)
+		VALUES ('resume_resource','https://wiki.example.test/','https://wiki[.]example[.]test/docs/[0-9]+','document','["search"]',true)`); err != nil {
+		t.Fatal(err)
+	}
+	call(t, s, "POST", "/api/v1/admin/plugins/resume_resource/resources:search", M{"query": "Sample requirements"}, 202)
+	claim := func(nonce string) M {
+		result := signedPluginPathCall(t, s, "resume_resource", str(created, "secret"), nonce,
+			"resource-jobs:claim", M{}, 200)
+		jobs := result["jobs"].([]any)
+		if len(jobs) != 1 {
+			t.Fatalf("expected one resource job, got %v", jobs)
+		}
+		return M(jobs[0].(map[string]any))
+	}
+	first := claim("resume_resource_claim_01")
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE plugin_resource_searches SET lease_until=now()-interval '1 second' WHERE id=$1", first["search_id"]); err != nil {
+		t.Fatal(err)
+	}
+	second := claim("resume_resource_claim_02")
+	if first["search_id"] != second["search_id"] || first["claim_id"] == second["claim_id"] {
+		t.Fatal("interrupted job was not reclaimed", first, second)
+	}
+}
+
 func TestJiraPatternsRemainScopedToEachInstance(t *testing.T) {
 	rules := []activeResourceRule{
 		{PluginID: "jira_a", Prefix: "https://jira.example.com/", Pattern: `(?i)https://jira[.]example[.]com/browse/[A-Z]+-[0-9]+`, Type: "task"},

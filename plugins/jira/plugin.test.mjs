@@ -114,7 +114,41 @@ test('failed pagination does not close previously assigned tasks', async () => {
       { issues: ++searches === 1 ? [{ id: '1001', key: 'TEAM-1', fields: { ...fields, status: { id: '10', name: 'Open' },
         assignee: { key: 'user-1' } } }] : [], total: 2 }), { status: 200 }));
   await assert.rejects(syncAssignments(provider, body => { sent.push(body); return {}; }), /Incomplete Jira assignment page/);
-  assert.equal(sent.length, 0);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].close_missing, undefined);
+});
+
+test('assignment sync resumes at the last acknowledged page', async () => {
+  const sent = [];
+  let firstPageRequests = 0;
+  let secondPageRequests = 0;
+  let checkpoint;
+  const issues = Array.from({ length: 101 }, (_, index) => ({
+    id: String(1000 + index), key: `TEAM-${index + 1}`,
+    fields: { ...fields, status: { id: '10', name: 'Open' }, assignee: { key: 'user-1' } },
+  }));
+  const provider = new JiraProvider({ base_url: cloud, api_token: 'pat', allowed_statuses: '["Open"]' },
+    async url => {
+      if (String(url).endsWith('/status')) return new Response(JSON.stringify([{ id: '10', name: 'Open' }]), { status: 200 });
+      if (String(url).includes('/myself')) return new Response(JSON.stringify({ key: 'user-1' }), { status: 200 });
+      const startAt = Number(new URL(url).searchParams.get('startAt'));
+      if (startAt === 0) {
+        firstPageRequests++;
+        return new Response(JSON.stringify({ issues: issues.slice(0, 100), total: 101 }), { status: 200 });
+      }
+      secondPageRequests++;
+      if (secondPageRequests === 1) throw new Error('Connection interrupted');
+      return new Response(JSON.stringify({ issues: issues.slice(100), total: 101 }), { status: 200 });
+    });
+  const options = { onCheckpoint: value => { checkpoint = structuredClone(value); } };
+  await assert.rejects(syncAssignments(provider, body => { sent.push(body); return {}; }, options), /Jira assignment search is unavailable/);
+  assert.equal(checkpoint.startAt, 100);
+  assert.equal(sent.length, 1);
+  const result = await syncAssignments(provider, body => { sent.push(body); return {}; },
+    { ...options, resume: checkpoint });
+  assert.equal(firstPageRequests, 1);
+  assert.equal(result.count, 101);
+  assert.equal(sent.at(-1).active_external_ids.length, 101);
 });
 
 test('empty status table removes existing assignments without querying Jira', async () => {

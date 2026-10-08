@@ -44,7 +44,8 @@ class PromoteBacklogTests(unittest.TestCase):
             self.assertEqual(changelog.count("## [1.2.4] - 2026-10-06"), 1)
             self.assertIn("- Neutral feature.", changelog)
             self.assertIn("- Neutral fix.", changelog)
-            self.assertIn("## [Не выпущено]\n\n## [1.2.4]", changelog)
+            self.assertNotIn("## [Не выпущено]", changelog)
+            self.assertIn("## [1.2.4] - 2026-10-06", changelog)
             self.assertEqual((root / "backend/web/assets/changelog.md").read_text(), changelog)
             self.assertEqual((root / "version").read_text(), "1.2.4\n")
             for name in ("macos/package-lock.json", "light-desktop/package-lock.json"):
