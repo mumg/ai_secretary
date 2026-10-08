@@ -94,7 +94,7 @@ func (q *request) sourceQuery(sql string, args []any) (string, []any) {
  CASE WHEN s.preconfigured THEN COALESCE(s.source_type,` + field("source_type") + `,'external_tasks') ELSE s.source_type END AS source_type,
  CASE WHEN s.preconfigured THEN (` + base + `) IS NOT NULL AND COALESCE(s.enabled,(` + field("enabled") + `)::boolean,false) ELSE s.enabled END AS enabled,
  CASE WHEN s.preconfigured AND (s.source_type IS NULL OR s.source_type=` + field("source_type") + `) THEN COALESCE((` + base + `)->'settings','{}'::jsonb) || s.settings::jsonb ELSE s.settings::jsonb END AS settings,
- s.credential_encrypted,s.last_sync_at,s.last_error,s.last_verified_at,s.created_at,s.updated_at,s.preconfigured,s.configuration_deleted
+ s.credential_encrypted,s.last_sync_at,s.last_error,s.sync_failure_count,s.sync_in_progress,s.last_verified_at,s.created_at,s.updated_at,s.preconfigured,s.configuration_deleted
  FROM communication_sources s WHERE NOT s.configuration_deleted` + lock + `)
  `
 	if strings.HasPrefix(sql, "WITH ") {

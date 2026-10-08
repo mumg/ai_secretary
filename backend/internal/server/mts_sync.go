@@ -246,12 +246,30 @@ func (q *request) mtsSync(source M, testOnly bool) int {
 		q.mtsJSON(source, "/api/login", nil)
 		return 0
 	}
-	now := time.Now().UTC()
-	sessions := []M{}
-	seen := map[string]bool{}
-	for _, path := range []string{"/api/eventsessions/schedule", "/api/eventsessions/endless"} {
-		previous := ""
-		for page := 1; page <= 100; page++ {
+	sourceID := str(source, "id")
+	const progressKey = "mts_sync_progress"
+	type syncProgress struct {
+		Now       time.Time `json:"now"`
+		PathIndex int       `json:"path_index"`
+		Page      int       `json:"page"`
+		Previous  string    `json:"previous"`
+	}
+	progress := syncProgress{Now: time.Now().UTC(), Page: 1}
+	if raw := q.cursor(sourceID, progressKey); raw != "" {
+		if json.Unmarshal([]byte(raw), &progress) != nil || progress.Now.IsZero() || progress.PathIndex < 0 || progress.PathIndex > 2 || progress.Page < 1 || progress.Page > 101 {
+			panic(fmt.Errorf("invalid MTS Link sync checkpoint"))
+		}
+	}
+	now := progress.Now
+	count := 0
+	paths := []string{"/api/eventsessions/schedule", "/api/eventsessions/endless"}
+	for pathIndex := progress.PathIndex; pathIndex < len(paths); pathIndex++ {
+		path := paths[pathIndex]
+		pageStart, previous := 1, ""
+		if pathIndex == progress.PathIndex {
+			pageStart, previous = progress.Page, progress.Previous
+		}
+		for page := pageStart; page <= 100; page++ {
 			query := url.Values{"page": {strconv.Itoa(page)}, "perPage": {"100"}}
 			if strings.HasSuffix(path, "schedule") {
 				query.Set("eventType[0]", "meeting")
@@ -268,6 +286,8 @@ func (q *request) mtsSync(source M, testOnly bool) int {
 				break
 			}
 			previous = signature
+			sessions := []M{}
+			seen := map[string]bool{}
 			for _, entry := range items {
 				item := entry
 				if nested := obj(entry, "data"); len(nested) > 0 {
@@ -288,47 +308,55 @@ func (q *request) mtsSync(source M, testOnly bool) int {
 					sessions = append(sessions, item)
 				}
 			}
+			for start := 0; start < len(sessions); start += 30 {
+				batch := sessions[start:min(start+30, len(sessions))]
+				statesQuery := url.Values{}
+				for i, item := range batch {
+					statesQuery.Set(fmt.Sprintf("items[%d][eventSessionId]", i), fmt.Sprint(item["id"]))
+					if item["activitySessionId"] != nil {
+						statesQuery.Set(fmt.Sprintf("items[%d][activitySessionId]", i), fmt.Sprint(item["activitySessionId"]))
+					}
+				}
+				states := dataItems(q.mtsJSON(source, "/api/event-sessions/activity-sessions/transcript-states", statesQuery))
+				for _, state := range states {
+					var session M
+					for _, item := range batch {
+						if fmt.Sprint(item["id"]) == fmt.Sprint(state["eventSessionId"]) && (item["activitySessionId"] == nil || fmt.Sprint(item["activitySessionId"]) == fmt.Sprint(state["activitySessionId"])) {
+							session = item
+							break
+						}
+					}
+					if session != nil && q.mtsImportTranscript(source, session, state, false) {
+						count++
+						q.checkpointSource(sourceID)
+					}
+				}
+			}
+			cutoff := now.AddDate(0, 0, -int(num(obj(q.settings(), "communication_sources"), "initial_sync_days")))
+			for _, session := range sessions {
+				if !boolean(session, "isEndless") || !boolean(obj(session, "_entry"), "hasTranscripts") {
+					continue
+				}
+				for _, item := range q.mtsListedTranscripts(source, session, cutoff) {
+					state := M{"transcriptId": item["transcriptId"], "status": "ready", "isPublished": true, "visibility": item["visibility"]}
+					if q.mtsImportTranscript(source, session, state, true) {
+						count++
+						q.checkpointSource(sourceID)
+					}
+				}
+			}
+			progress = syncProgress{Now: now, PathIndex: pathIndex, Page: page + 1, Previous: previous}
+			q.setCursor(sourceID, progressKey, string(must(json.Marshal(progress))))
+			q.checkpointSource(sourceID)
 			if len(items) < 100 {
 				break
 			}
 		}
+		progress = syncProgress{Now: now, PathIndex: pathIndex + 1, Page: 1}
+		q.setCursor(sourceID, progressKey, string(must(json.Marshal(progress))))
+		q.checkpointSource(sourceID)
 	}
-	count := 0
-	for start := 0; start < len(sessions); start += 30 {
-		batch := sessions[start:min(start+30, len(sessions))]
-		query := url.Values{}
-		for i, item := range batch {
-			query.Set(fmt.Sprintf("items[%d][eventSessionId]", i), fmt.Sprint(item["id"]))
-			if item["activitySessionId"] != nil {
-				query.Set(fmt.Sprintf("items[%d][activitySessionId]", i), fmt.Sprint(item["activitySessionId"]))
-			}
-		}
-		states := dataItems(q.mtsJSON(source, "/api/event-sessions/activity-sessions/transcript-states", query))
-		for _, state := range states {
-			var session M
-			for _, item := range batch {
-				if fmt.Sprint(item["id"]) == fmt.Sprint(state["eventSessionId"]) && (item["activitySessionId"] == nil || fmt.Sprint(item["activitySessionId"]) == fmt.Sprint(state["activitySessionId"])) {
-					session = item
-					break
-				}
-			}
-			if session != nil && q.mtsImportTranscript(source, session, state, false) {
-				count++
-			}
-		}
-	}
-	cutoff := now.AddDate(0, 0, -int(num(obj(q.settings(), "communication_sources"), "initial_sync_days")))
-	for _, session := range sessions {
-		if !boolean(session, "isEndless") || !boolean(obj(session, "_entry"), "hasTranscripts") {
-			continue
-		}
-		for _, item := range q.mtsListedTranscripts(source, session, cutoff) {
-			state := M{"transcriptId": item["transcriptId"], "status": "ready", "isPublished": true, "visibility": item["visibility"]}
-			if q.mtsImportTranscript(source, session, state, true) {
-				count++
-			}
-		}
-	}
+	q.setCursor(sourceID, progressKey, "")
 	return count
 }
 

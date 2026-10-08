@@ -52,6 +52,7 @@ type request struct {
 	status                  int
 	notifications           [][2]string
 	historicalNotifications bool
+	checkpointSource        func(string)
 }
 type apiError struct {
 	Status int

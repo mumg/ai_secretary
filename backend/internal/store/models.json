@@ -121,6 +121,18 @@
       "type": "TEXT",
       "primary": false
     },
+    "sync_failure_count": {
+      "nullable": false,
+      "type": "INTEGER",
+      "primary": false,
+      "default": 0
+    },
+    "sync_in_progress": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "default": false
+    },
     "last_verified_at": {
       "nullable": true,
       "type": "DATETIME",

@@ -312,5 +312,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .log-entry:last-child { border-bottom: 0; }
 .log-entry time { color: var(--muted); white-space: nowrap; }
 .log-entry strong { color: var(--accent); }
-.log-entry.log-error { border-left: 3px solid var(--danger); }
+.log-entry.log-error { border-left: 3px solid var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.log-entry.log-error span { color: var(--danger); }
 .log-entry.log-warn { border-left: 3px solid #d79b3d; }
