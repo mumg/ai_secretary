@@ -86,6 +86,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Remote installer verification failed' }
           python light-desktop/artifact.py verify --platform win --sha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Remote installer provenance failed' }
+      - name: Install GitHub CLI for release publishing
+        if: needs.prepare.outputs.publish == 'true'
+        shell: pwsh
+        run: ./windows/install-gh.ps1
       - name: Publish AI Secretary Remote for Windows
         if: needs.prepare.outputs.publish == 'true'
         shell: bash

@@ -167,6 +167,10 @@ jobs:
         if: needs.prepare.outputs.publish == 'true'
         shell: bash
         run: python windows/artifact.py verify --sha "$GITHUB_SHA"
+      - name: Install GitHub CLI for release publishing
+        if: needs.prepare.outputs.publish == 'true'
+        shell: pwsh
+        run: ./windows/install-gh.ps1
       - name: Publish tested installer
         if: needs.prepare.outputs.publish == 'true'
         shell: bash
