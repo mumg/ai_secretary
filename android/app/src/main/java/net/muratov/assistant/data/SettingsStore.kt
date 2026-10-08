@@ -20,6 +20,22 @@ class SettingsStore(context: Context) {
         get() = preferences.getString("replica_scope", "") ?: ""
         set(value) = preferences.edit().putString("replica_scope", value).apply()
 
+    val replicaCheckpoint: String? get() = preferences.getString("replica_checkpoint", null)
+    val replicaFullSyncAt: String? get() = preferences.getString("replica_full_sync_at", null)
+    val replicaCheckpointDays: Int get() = preferences.getInt("replica_checkpoint_days", 0)
+
+    fun clearReplicaCheckpoint() {
+        check(preferences.edit().remove("replica_checkpoint").remove("replica_full_sync_at")
+            .remove("replica_checkpoint_days").commit())
+    }
+
+    fun saveReplicaCheckpoint(checkpoint: String, days: Int, fullSyncAt: String?) {
+        val edit = preferences.edit().putString("replica_checkpoint", checkpoint)
+            .putInt("replica_checkpoint_days", days)
+        if (fullSyncAt != null) edit.putString("replica_full_sync_at", fullSyncAt)
+        check(edit.commit())
+    }
+
     fun savedApiCapabilities(scope: String): Triple<Int, Int, Set<String>>? {
         if (preferences.getString("api_scope", null) != scope) return null
         return Triple(preferences.getInt("api_level", 1), preferences.getInt("min_client_api_level", 1),
