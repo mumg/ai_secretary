@@ -228,6 +228,49 @@ func TestConversationPluginCanReportSourceStatistics(t *testing.T) {
 	}
 }
 
+func TestPluginStatusReportsOnlyRepeatedFailuresAndClearsOnSuccess(t *testing.T) {
+	s := testServer(t)
+	created := call(t, s, "POST", "/api/v1/admin/plugins", M{
+		"id": "retry_source", "label": "Sample retry source", "permissions": []string{"conversations.write"},
+	}, 201).(map[string]any)
+	secret := str(created, "secret")
+	read := func() (string, *string, int) {
+		t.Helper()
+		var status string
+		var message *string
+		var failures int
+		if err := s.Pool.QueryRow(context.Background(), `SELECT c.status,s.last_error,s.sync_failure_count
+			FROM communication_sources s JOIN component_statuses c ON c.id='plugin-retry_source'
+			WHERE s.id='plugin_retry_source'`).Scan(&status, &message, &failures); err != nil {
+			t.Fatal(err)
+		}
+		return status, message, failures
+	}
+	for attempt := 1; attempt <= 3; attempt++ {
+		signedPluginPathCall(t, s, "retry_source", secret, "retry_status_fail_0"+strconv.Itoa(attempt), "status",
+			M{"status": "DEGRADED", "message": "Sample upstream unavailable"}, 200)
+		status, message, failures := read()
+		if failures != attempt {
+			t.Fatal("unexpected failure count", failures)
+		}
+		if attempt < 3 && (status != "UNKNOWN" || message != nil) {
+			t.Fatal("transient plugin failure became visible", status, message)
+		}
+		if attempt == 3 && (status != "DEGRADED" || message == nil) {
+			t.Fatal("persistent plugin failure was not reported", status, message)
+		}
+	}
+	signedPluginPathCall(t, s, "retry_source", secret, "retry_status_success_01", "status", M{"status": "OK"}, 200)
+	if status, message, failures := read(); status != "OK" || message != nil || failures != 0 {
+		t.Fatal("plugin success did not reset failure", status, message, failures)
+	}
+	signedPluginPathCall(t, s, "retry_source", secret, "retry_status_fail_04", "status",
+		M{"status": "ERROR", "message": "Sample upstream unavailable"}, 200)
+	if status, message, failures := read(); status != "UNKNOWN" || message != nil || failures != 1 {
+		t.Fatal("first plugin failure after recovery became visible", status, message, failures)
+	}
+}
+
 func TestPluginTasksDoNotReopenCompletedTask(t *testing.T) {
 	s := testServer(t)
 	created := call(t, s, "POST", "/api/v1/admin/plugins", M{

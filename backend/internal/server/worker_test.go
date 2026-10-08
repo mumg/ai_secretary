@@ -29,9 +29,10 @@ func TestEventWorkersFollowLLMCapacity(t *testing.T) {
 	}))
 	defer model.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": model.URL, "model": "test", "max_parallel_requests": 2}}}, 200)
-	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 	for i := range 3 {
-		call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": fmt.Sprintf("message-%d", i), "thread_external_id": fmt.Sprintf("thread-%d", i), "event_type": "email", "body": "Обсудили рабочий вопрос", "subject": fmt.Sprintf("Вопрос %d", i), "author": "colleague@example.test", "occurred_at": time.Date(2026, 9, 17, 10, i, 0, 0, time.UTC)}, 202)
+		sourceID := fmt.Sprintf("mail-%d", i)
+		call(t, s, "POST", "/api/v1/admin/sources", M{"id": sourceID, "label": sourceID, "source_type": "imap", "enabled": false}, 201)
+		call(t, s, "POST", "/api/v1/events", M{"source_id": sourceID, "source_type": "imap", "external_id": fmt.Sprintf("message-%d", i), "thread_external_id": fmt.Sprintf("thread-%d", i), "event_type": "email", "body": "Обсудили рабочий вопрос", "subject": fmt.Sprintf("Вопрос %d", i), "author": "colleague@example.test", "occurred_at": time.Date(2026, 9, 17, 10, i, 0, 0, time.UTC)}, 202)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -641,6 +642,42 @@ func TestEventQueueProcessesOlderMailBeforeNewerAfterFailure(t *testing.T) {
 		if state != "IGNORED" {
 			t.Fatal("mail was not processed in chronological order", state)
 		}
+	}
+}
+
+func TestEventQueueWaitsForCompleteMailSyncBeforeChronologicalAnalysis(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
+	ctx := context.Background()
+	if _, err := s.Pool.Exec(ctx, "UPDATE communication_sources SET enabled=true,sync_in_progress=true WHERE id='mail'"); err != nil {
+		t.Fatal(err)
+	}
+	newer := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "newer-inbox", "event_type": "email", "body": "Automatic reply", "occurred_at": time.Now().Add(-time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+	if _, err := s.Pool.Exec(ctx, "UPDATE communication_events SET raw_headers=$2 WHERE id=$1", newer["id"], `{"Auto-Submitted":"auto-replied"}`); err != nil {
+		t.Fatal(err)
+	}
+	if s.processEvent(ctx) {
+		t.Fatal("mail was analyzed before the source finished importing")
+	}
+	older := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "older-sent", "event_type": "email", "body": "Automatic reply", "occurred_at": time.Now().Add(-2 * time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+	if _, err := s.Pool.Exec(ctx, "UPDATE communication_events SET raw_headers=$2 WHERE id=$1", older["id"], `{"Auto-Submitted":"auto-replied"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool.Exec(ctx, "UPDATE communication_sources SET sync_in_progress=false WHERE id='mail'"); err != nil {
+		t.Fatal(err)
+	}
+	if !s.processEvent(ctx) {
+		t.Fatal("older mail was not processed")
+	}
+	var olderState, newerState string
+	if err := s.Pool.QueryRow(ctx, "SELECT analysis_state FROM communication_events WHERE id=$1", older["id"]).Scan(&olderState); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Pool.QueryRow(ctx, "SELECT analysis_state FROM communication_events WHERE id=$1", newer["id"]).Scan(&newerState); err != nil {
+		t.Fatal(err)
+	}
+	if olderState != "IGNORED" || newerState != "PENDING" {
+		t.Fatalf("out-of-order analysis: older=%s newer=%s", olderState, newerState)
 	}
 }
 

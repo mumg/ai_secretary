@@ -15,6 +15,48 @@ const MAX_RESPONSE = 2 * 1024 * 1024;
 const MAX_LINKS = 20;
 const ASSIGNMENT_PAGE_SIZE = 100;
 const MAX_ASSIGNED_ISSUES = 20000;
+const ASSIGNMENT_IDS_PER_CHUNK = 500;
+const ASSIGNMENT_PROGRESS_KEY = 'jira_assignment_progress';
+
+async function clearAssignmentProgress(client, chunks, signal) {
+  await client.deleteContext(ASSIGNMENT_PROGRESS_KEY, { signal });
+  for (let index = 0; index < chunks; index++)
+    await client.deleteContext(`jira_assignment_ids_${index}`, { signal });
+}
+
+async function loadAssignmentProgress(client, signature, lastSync, signal) {
+  const saved = await client.getContext(ASSIGNMENT_PROGRESS_KEY, { signal });
+  if (!saved.found || !saved.value || typeof saved.value !== 'object') return null;
+  const progress = saved.value;
+  const chunks = Number(progress.chunks);
+  if (!Number.isInteger(chunks) || chunks < 0 || chunks > Math.ceil(MAX_ASSIGNED_ISSUES / ASSIGNMENT_IDS_PER_CHUNK))
+    throw new Error('Invalid Jira assignment checkpoint');
+  if (progress.signature !== signature || progress.base_last_sync !== (lastSync || null)) {
+    await clearAssignmentProgress(client, chunks, signal);
+    return null;
+  }
+  const activeIDs = [];
+  for (let index = 0; index < chunks; index++) {
+    const chunk = await client.getContext(`jira_assignment_ids_${index}`, { signal });
+    if (!chunk.found || !Array.isArray(chunk.value)) throw new Error('Incomplete Jira assignment checkpoint');
+    activeIDs.push(...chunk.value);
+  }
+  if (activeIDs.length !== progress.active_id_count) throw new Error('Incomplete Jira assignment checkpoint');
+  return { ...progress, activeIDs };
+}
+
+async function saveAssignmentProgress(client, progress, signal) {
+  const activeIDs = progress.activeIDs;
+  const chunks = Math.ceil(activeIDs.length / ASSIGNMENT_IDS_PER_CHUNK);
+  if (chunks) {
+    const last = chunks - 1;
+    await client.setContext(`jira_assignment_ids_${last}`,
+      activeIDs.slice(last * ASSIGNMENT_IDS_PER_CHUNK), { signal });
+  }
+  const { activeIDs: ignored, ...metadata } = progress;
+  await client.setContext(ASSIGNMENT_PROGRESS_KEY,
+    { ...metadata, chunks, active_id_count: activeIDs.length }, { signal });
+}
 
 const pluginLog = (event, level = 'INFO', details = {}) => console.log(JSON.stringify({ event, level, ...details }));
 
@@ -226,14 +268,15 @@ function assignedTask(issue, base) {
 }
 
 export async function syncAssignments(provider, taskTransport, { signal, since, recent = {},
-  allowedIDs, now = new Date() } = {}) {
+  allowedIDs, now = new Date(), resume = null, onCheckpoint } = {}) {
   const statuses = configuredStatuses(provider.config);
-  const tasks = [];
   const full = !since;
-  const updatedRecent = {};
+  const updatedRecent = { ...(resume?.recent || {}) };
   const overlapStart = since ? Date.parse(since) - 2 * 60 * 1000 : 0;
-  let resolvedIDs = allowedIDs;
-  if (statuses.length) {
+  let resolvedIDs = resume?.allowedIDs || allowedIDs;
+  const activeIDs = [...(resume?.activeIDs || [])];
+  let count = resume?.count || 0;
+  if (statuses.length && !resume?.done) {
     if (!Array.isArray(resolvedIDs) || !resolvedIDs.length) {
       const available = await provider.request(`/rest/api/${provider.api}/status`, { signal });
       if (available.status !== 'available' || !Array.isArray(available.data))
@@ -252,9 +295,8 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
       `assignee = currentUser() AND updated >= "-${minutes}m" ORDER BY updated DESC`;
     pluginLog('Jira assignment search started', 'INFO', { full, jql, allowed_status_ids: resolvedIDs });
     const allowed = new Set(resolvedIDs);
-    const seen = new Set();
-    let nextToken = '', startAt = 0;
-    for (let page = 0; page < Math.ceil(MAX_ASSIGNED_ISSUES / ASSIGNMENT_PAGE_SIZE); page++) {
+    let nextToken = resume?.nextToken || '', startAt = resume?.startAt || 0;
+    for (let page = resume?.page || 0; page < Math.ceil(MAX_ASSIGNED_ISSUES / ASSIGNMENT_PAGE_SIZE); page++) {
       const params = new URLSearchParams({ jql, maxResults: String(ASSIGNMENT_PAGE_SIZE),
         fields: 'summary,description,status,assignee,duedate,updated' });
       if (provider.api === '3' && nextToken) params.set('nextPageToken', nextToken);
@@ -265,6 +307,8 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
           provider.api === '2' && !Number.isSafeInteger(reply.data.total))
         throw new Error('Jira assignment search is unavailable');
       pluginLog('Jira assignment page received', 'INFO', { page: page + 1, count: reply.data.issues.length, total: reply.data.total });
+      const tasks = [];
+      const seen = new Set();
       for (const issue of reply.data.issues) {
         if (!sameJiraUser(issue.fields?.assignee, self.data)) continue;
         const task = assignedTask(issue, provider.base);
@@ -278,29 +322,42 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
         }
         tasks.push(task);
       }
+      const selected = full ? tasks.filter(task => task.status !== 'COMPLETED') : tasks;
+      for (let start = 0; start < selected.length; start += 500) {
+        const batch = selected.slice(start, start + 500);
+        const result = await taskTransport({ mode: full ? 'assigned_snapshot' : 'assigned_delta', tasks: batch }, { signal });
+        pluginLog('Jira assignment batch sent', 'INFO', { mode: full ? 'assigned_snapshot' : 'assigned_delta', count: batch.length, result });
+      }
+      if (full) {
+        const known = new Set(activeIDs);
+        for (const task of selected) {
+          if (!known.has(task.external_id)) {
+            known.add(task.external_id);
+            activeIDs.push(task.external_id);
+          }
+        }
+      }
+      count += selected.length;
+      let done;
       if (provider.api === '3') {
-        if (reply.data.isLast === true) break;
-        nextToken = reply.data.nextPageToken;
-        if (!nextToken) throw new Error('Incomplete Jira assignment page');
+        done = reply.data.isLast === true;
+        nextToken = done ? '' : reply.data.nextPageToken;
+        if (!done && !nextToken) throw new Error('Incomplete Jira assignment page');
       } else {
         startAt += reply.data.issues.length;
-        if (startAt >= reply.data.total) break;
-        if (!reply.data.issues.length) throw new Error('Incomplete Jira assignment page');
+        done = startAt >= reply.data.total;
+        if (!done && !reply.data.issues.length) throw new Error('Incomplete Jira assignment page');
       }
-      if (page === Math.ceil(MAX_ASSIGNED_ISSUES / ASSIGNMENT_PAGE_SIZE) - 1)
+      if (!done && page === Math.ceil(MAX_ASSIGNED_ISSUES / ASSIGNMENT_PAGE_SIZE) - 1)
         throw new Error('Too many assigned Jira issues');
+      if (onCheckpoint) await onCheckpoint({ page: page + 1, nextToken, startAt, done, count,
+        activeIDs, recent: updatedRecent, allowedIDs: resolvedIDs || [] });
+      if (done) break;
     }
   }
-  const selected = full ? tasks.filter(task => task.status !== 'COMPLETED') : tasks;
-  for (let start = 0; start < selected.length; start += 500)
-    {
-      const batch = selected.slice(start, start + 500);
-      const result = await taskTransport({ mode: full ? 'assigned_snapshot' : 'assigned_delta', tasks: batch }, { signal });
-      pluginLog('Jira assignment batch sent', 'INFO', { mode: full ? 'assigned_snapshot' : 'assigned_delta', count: batch.length, result });
-    }
   if (full) await taskTransport({ mode: 'assigned_snapshot', tasks: [], close_missing: true,
-    active_external_ids: selected.map(task => task.external_id) }, { signal });
-  return { count: selected.length, recent: updatedRecent, allowedIDs: resolvedIDs || [] };
+    active_external_ids: activeIDs }, { signal });
+  return { count, recent: updatedRecent, allowedIDs: resolvedIDs || [] };
 }
 
 export async function loadConfig(path) {
@@ -338,18 +395,25 @@ async function main() {
         const saved = await client.getContext('jira_assignment_sync', { signal });
         const state = saved.found && saved.value && typeof saved.value === 'object' ? saved.value : {};
         const signature = JSON.stringify(configuredStatuses(config).map(value => value.toLocaleLowerCase()).sort());
-        const now = new Date();
-        const full = state.signature !== signature || !Number.isFinite(Date.parse(state.last_sync)) ||
+        const progress = await loadAssignmentProgress(client, signature, state.last_sync, signal);
+        const now = progress ? new Date(progress.now) : new Date();
+        if (Number.isNaN(now.getTime())) throw new Error('Invalid Jira assignment checkpoint time');
+        const full = progress ? progress.full : state.signature !== signature || !Number.isFinite(Date.parse(state.last_sync)) ||
           !Number.isFinite(Date.parse(state.last_full_sync)) ||
           now.getTime() - Date.parse(state.last_full_sync) >= 24 * 60 * 60 * 1000;
         const result = await syncAssignments(provider, client.taskTransport, {
           signal, since: full ? undefined : state.last_sync, recent: full ? {} : state.recent,
-          allowedIDs: full ? undefined : state.allowed_ids, now });
+          allowedIDs: full ? undefined : state.allowed_ids, now, resume: progress,
+          onCheckpoint: checkpoint => saveAssignmentProgress(client, { ...checkpoint,
+            signature, base_last_sync: state.last_sync || null, now: now.toISOString(), full }, signal) });
         const recent = Object.fromEntries(Object.entries({ ...(state.recent || {}), ...result.recent })
           .filter(([, updated]) => Number.isFinite(Date.parse(updated)) && Date.parse(updated) >= now.getTime() - 3 * 60 * 1000));
         await client.setContext('jira_assignment_sync', { signature, last_sync: now.toISOString(),
           last_full_sync: full ? now.toISOString() : state.last_full_sync,
           allowed_ids: result.allowedIDs, recent }, { signal });
+        await clearAssignmentProgress(client, Math.max(progress?.chunks || 0,
+          Math.ceil(result.count / ASSIGNMENT_IDS_PER_CHUNK)), signal)
+          .catch(error => pluginLog('Jira assignment checkpoint cleanup failed', 'WARN', { error: String(error) }));
         await client.reportStatus('OK', 'Назначения Jira синхронизированы',
           { metrics: { assigned_tasks: result.count } });
         pluginLog('plugin sync completed', 'INFO', { items: result.count, full });

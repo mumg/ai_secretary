@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -238,19 +239,37 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 			cursorFolder = "sent"
 		}
 		key := "exchange_time:" + cursorFolder
+		progressKey := "exchange_progress:" + cursorFolder
 		since := time.Now().UTC().AddDate(0, 0, -int(num(obj(settings, "communication_sources"), "initial_sync_days")))
 		if previous := timestamp(q.cursor(sourceID, key)); previous != nil {
 			since = previous.Add(-5 * time.Minute)
 		}
 		latest := since
-		for offset := 0; offset < 100000; offset += 100 {
+		type mailProgress struct {
+			Since  time.Time `json:"since"`
+			Latest time.Time `json:"latest"`
+			Offset int       `json:"offset"`
+			Start  int       `json:"start"`
+		}
+		progress := mailProgress{Since: since, Latest: latest}
+		if raw := q.cursor(sourceID, progressKey); raw != "" {
+			if json.Unmarshal([]byte(raw), &progress) != nil || progress.Since.IsZero() || progress.Offset < 0 || progress.Start < 0 {
+				panic(fmt.Errorf("invalid Exchange mail checkpoint for %s", cursorFolder))
+			}
+			since, latest = progress.Since, progress.Latest
+		}
+		for offset := progress.Offset; offset < 100000; offset += 100 {
 			request := exchangeclient.FindItem(ewsFolder(source, folder), spec[2], since, offset)
 			page := q.ews(source, request)
 			ids := page.first("Items").all("ItemId")
 			if len(ids) == 0 {
 				break
 			}
-			for start := 0; start < len(ids); start += 20 {
+			first := 0
+			if offset == progress.Offset {
+				first = min(progress.Start, len(ids))
+			}
+			for start := first; start < len(ids); start += 20 {
 				end := min(start+20, len(ids))
 				var items strings.Builder
 				for _, id := range ids[start:end] {
@@ -295,27 +314,59 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 						}
 					}
 				}
+				progress = mailProgress{Since: since, Latest: latest, Offset: offset, Start: end}
+				if end == len(ids) {
+					progress.Offset, progress.Start = offset+100, 0
+				}
+				q.setCursor(sourceID, progressKey, string(must(json.Marshal(progress))))
+				q.checkpointSource(sourceID)
 			}
 			if page.first("RootFolder").Attr["IncludesLastItemInRange"] == "true" {
 				break
 			}
 		}
 		q.setCursor(sourceID, key, latest.Format(time.RFC3339Nano))
+		q.setCursor(sourceID, progressKey, "")
+		q.checkpointSource(sourceID)
 	}
 	count += q.exchangeCalendar(source)
 	return count
 }
 func (q *request) exchangeCalendar(source M) int {
 	sourceID := str(source, "id")
-	if last := timestamp(q.cursor(sourceID, "exchange_calendar_sync")); last != nil && time.Since(*last) < 15*time.Minute {
+	progressKey := "exchange_calendar_progress"
+	rawProgress := q.cursor(sourceID, progressKey)
+	if last := timestamp(q.cursor(sourceID, "exchange_calendar_sync")); rawProgress == "" && last != nil && time.Since(*last) < 15*time.Minute {
 		return 0
 	}
 	now := time.Now().UTC()
+	type calendarProgress struct {
+		Now  time.Time `json:"now"`
+		From time.Time `json:"from"`
+		Seen []string  `json:"seen"`
+	}
+	progress := calendarProgress{}
+	if rawProgress != "" {
+		if json.Unmarshal([]byte(rawProgress), &progress) != nil || progress.Now.IsZero() || progress.From.IsZero() {
+			panic(fmt.Errorf("invalid Exchange calendar checkpoint"))
+		}
+		now = progress.Now
+	}
 	// Calendar invitations may need manual linking after the mail-sync depth
 	// has elapsed. Keep a wider calendar window for older meeting results.
 	start, end := now.AddDate(0, 0, -90), now.AddDate(0, 0, 365)
+	from := start
+	if rawProgress != "" {
+		if progress.From.Before(start) || progress.From.After(end) {
+			panic(fmt.Errorf("Exchange calendar checkpoint is outside the scan window"))
+		}
+		from = progress.From
+	}
 	count := 0
 	seen := map[string]bool{}
+	for _, id := range progress.Seen {
+		seen[id] = true
+	}
 	own := q.ownMeetingAddresses()
 	resolvedAddresses := map[string]string{}
 	mailbox := func(node *xmlNode) M {
@@ -335,7 +386,7 @@ func (q *request) exchangeCalendar(source M) int {
 		uid, series, external, changeKey string
 		previous                         M
 	}
-	for from := start; from.Before(end); {
+	for from.Before(end) {
 		to := from.AddDate(0, 0, 31)
 		if to.After(end) {
 			to = end
@@ -486,6 +537,12 @@ func (q *request) exchangeCalendar(source M) int {
 			}
 		}
 		from = to
+		ids := make([]string, 0, len(seen))
+		for id := range seen {
+			ids = append(ids, id)
+		}
+		q.setCursor(sourceID, progressKey, string(must(json.Marshal(calendarProgress{Now: now, From: from, Seen: ids}))))
+		q.checkpointSource(sourceID)
 	}
 	for _, event := range q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND event_type='meeting_invitation' AND external_id LIKE 'calendar:%'", sourceID) {
 		if seen[str(event, "external_id")] {
@@ -505,5 +562,6 @@ func (q *request) exchangeCalendar(source M) int {
 	}
 	q.backfillExchangeMeetingAddresses(source, resolvedAddresses)
 	q.setCursor(sourceID, "exchange_calendar_sync", now.Format(time.RFC3339))
+	q.setCursor(sourceID, progressKey, "")
 	return count
 }

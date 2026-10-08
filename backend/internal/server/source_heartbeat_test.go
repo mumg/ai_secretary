@@ -129,7 +129,7 @@ func TestSourceHeartbeatVisibleDuringImport(t *testing.T) {
 			}
 			want := "OK"
 			if code != http.StatusOK {
-				want = "ERROR"
+				want = "UNKNOWN"
 			}
 			if status != want {
 				t.Fatalf("final status %s, want %s", status, want)

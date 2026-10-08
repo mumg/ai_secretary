@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -461,6 +462,7 @@ func (q *request) imapSync(source M, testOnly bool) int {
 		}
 		uids, err := client.UidSearch(criteria)
 		step("search_"+spec[0], err)
+		sort.Slice(uids, func(i, j int) bool { return uids[i] < uids[j] })
 		for _, uid := range uids {
 			if uint64(uid) <= last {
 				continue
@@ -486,6 +488,9 @@ func (q *request) imapSync(source M, testOnly bool) int {
 			}
 			step("fetch_"+spec[0], <-done)
 			last = uint64(uid)
+			q.setCursor(str(source, "id"), key, strconv.FormatUint(last, 10))
+			q.setCursor(str(source, "id"), validityKey, validity)
+			q.checkpointSource(str(source, "id"))
 		}
 		q.setCursor(str(source, "id"), key, strconv.FormatUint(last, 10))
 		q.setCursor(str(source, "id"), validityKey, validity)

@@ -36,8 +36,16 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 		}
 	}()
 	tx := must(s.Pool.Begin(ctx))
-	defer tx.Rollback(context.Background())
+	defer func() { _ = tx.Rollback(context.Background()) }()
 	q := &request{Context: ctx, db: tx, server: s}
+	q.checkpointSource = func(sourceID string) {
+		q.enqueueNotifications()
+		check(tx.Commit(ctx))
+		q.notifications = nil
+		tx = must(s.Pool.Begin(ctx))
+		q.db = tx
+		q.exec("SELECT pg_advisory_xact_lock(hashtext($1))", "source:"+sourceID)
+	}
 	worked = fn(q)
 	q.enqueueNotifications()
 	check(tx.Commit(ctx))
@@ -179,6 +187,12 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		rows := q.rows(`SELECT * FROM communication_events e
 			WHERE ((analysis_state='PENDING' AND (next_analysis_at IS NULL OR next_analysis_at<=now()))
 				OR (analysis_state='PROCESSING' AND updated_at<now()-interval '15 minutes'))
+			AND (e.event_type<>'email' OR NOT EXISTS (SELECT 1 FROM communication_sources source
+				WHERE source.id=e.source_id AND source.enabled AND source.sync_in_progress))
+			AND (e.event_type<>'email' OR NOT EXISTS (SELECT 1 FROM communication_events earlier_source
+				WHERE earlier_source.source_id=e.source_id AND earlier_source.event_type='email'
+				AND (earlier_source.occurred_at,earlier_source.id)<(e.occurred_at,e.id)
+				AND earlier_source.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED','FAILED')))
 			AND (e.event_type<>'email' OR NULLIF(e.thread_external_id,'') IS NULL OR NOT EXISTS (
 				SELECT 1 FROM communication_events active WHERE active.source_id=e.source_id
 				AND active.thread_external_id=e.thread_external_id AND active.id<>e.id
@@ -192,7 +206,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 			ORDER BY CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,
 			occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`, s.eventPreferTranscript.Load())
 		if len(rows) == 0 {
-			rows = q.rows(`SELECT * FROM communication_events e WHERE analysis_state='COMPLETED' AND event_type<>'meeting_invitation' AND NOT is_mailing AND (next_analysis_at IS NULL OR next_analysis_at<=now()) AND (semantic_version<2 OR NULLIF(btrim(semantic_summary),'') IS NULL OR (event_type='meeting_transcript' AND analysis_result::jsonb->>'meeting_summary_version' IS DISTINCT FROM '2') OR ((event_type='meeting_transcript' OR (event_type='email' AND analysis_result::jsonb->'meeting_result'->>'detected'='true')) AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND direction='OUTGOING' AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND (mailing_version<1 OR NOT (analysis_result::jsonb ? 'task_extraction_version') OR NOT (analysis_result::jsonb ? 'delegation_extraction_version')))) ORDER BY occurred_at ASC FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
+			rows = q.rows(`SELECT * FROM communication_events e WHERE analysis_state='COMPLETED' AND event_type<>'meeting_invitation' AND NOT is_mailing AND (next_analysis_at IS NULL OR next_analysis_at<=now()) AND (e.event_type<>'email' OR NOT EXISTS (SELECT 1 FROM communication_sources source WHERE source.id=e.source_id AND source.enabled AND source.sync_in_progress)) AND (semantic_version<2 OR NULLIF(btrim(semantic_summary),'') IS NULL OR (event_type='meeting_transcript' AND analysis_result::jsonb->>'meeting_summary_version' IS DISTINCT FROM '2') OR ((event_type='meeting_transcript' OR (event_type='email' AND analysis_result::jsonb->'meeting_result'->>'detected'='true')) AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND direction='OUTGOING' AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND (mailing_version<1 OR NOT (analysis_result::jsonb ? 'task_extraction_version') OR NOT (analysis_result::jsonb ? 'delegation_extraction_version')))) ORDER BY occurred_at ASC FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
 		}
 		if len(rows) == 0 {
 			return false
@@ -819,7 +833,7 @@ func (s *Server) syncSources(ctx context.Context) bool {
 			}
 			id := str(source, "id")
 			sourceType := str(source, "source_type")
-			if source["last_error"] != nil {
+			if num(source, "sync_failure_count") > 0 {
 				rows := q.rows("SELECT observed_at FROM component_statuses WHERE id=$1", "source-"+id)
 				if len(rows) > 0 {
 					if last := timestamp(rows[0]["observed_at"]); last != nil && time.Since(*last) < time.Duration(interval)*time.Second {
@@ -833,6 +847,10 @@ func (s *Server) syncSources(ctx context.Context) bool {
 			_, syncErr := s.job(ctx, func(sourceQ *request) bool {
 				sourceQ.exec("SELECT pg_advisory_xact_lock(hashtext($1))", "source:"+id)
 				source = sourceQ.one("SELECT * FROM communication_sources WHERE id=$1 AND enabled", id)
+				if sourceType == "imap" || sourceType == "exchange" {
+					sourceQ.update("communication_sources", id, M{"sync_in_progress": true})
+					sourceQ.checkpointSource(id)
+				}
 				stopHeartbeat := s.sourceHeartbeat(ctx, id, 30*time.Second)
 				defer stopHeartbeat()
 				switch source["source_type"] {
@@ -844,7 +862,7 @@ func (s *Server) syncSources(ctx context.Context) bool {
 					items = sourceQ.mtsSync(source, false)
 				}
 				stopHeartbeat()
-				sourceQ.update("communication_sources", id, M{"last_sync_at": time.Now(), "last_error": nil})
+				sourceQ.update("communication_sources", id, M{"last_sync_at": time.Now(), "last_error": nil, "sync_failure_count": 0, "sync_in_progress": false})
 				sourceQ.component("source-"+id, M{"label": source["label"], "component_type": "event_loader", "status": "OK", "message": nil, "metrics": M{}, "ttl_seconds": max(900, interval*3)})
 				return true
 			})
@@ -854,9 +872,18 @@ func (s *Server) syncSources(ctx context.Context) bool {
 				if errors.As(syncErr, &safe) {
 					message = safe.Error()
 				}
-				q.update("communication_sources", id, M{"last_error": message})
-				q.component("source-"+id, M{"label": source["label"], "component_type": "event_loader", "status": "ERROR", "message": message, "metrics": M{}, "ttl_seconds": max(900, interval*3)})
-				slog.Warn("source sync failed", "_log_component", sourceType, "source_id", id, "reason", message, "error", syncErr, "duration_ms", time.Since(started).Milliseconds())
+				failures := int(num(source, "sync_failure_count")) + 1
+				status := "UNKNOWN"
+				var visibleMessage any
+				if source["last_sync_at"] != nil {
+					status = "OK"
+				}
+				if failures >= 3 {
+					status, visibleMessage = "ERROR", message
+				}
+				q.update("communication_sources", id, M{"last_error": visibleMessage, "sync_failure_count": failures})
+				q.component("source-"+id, M{"label": source["label"], "component_type": "event_loader", "status": status, "message": visibleMessage, "metrics": M{}, "ttl_seconds": max(900, interval*3)})
+				slog.Warn("source sync failed", "_log_component", sourceType, "source_id", id, "reason", message, "error", syncErr, "consecutive_failures", failures, "duration_ms", time.Since(started).Milliseconds())
 			} else {
 				slog.Info("source sync completed", "_log_component", sourceType, "source_id", id, "items", items, "duration_ms", time.Since(started).Milliseconds())
 			}

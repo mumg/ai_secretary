@@ -74,6 +74,20 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "exchange_sync_resume" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete Exchange resume regression case")
+				}
+				runExchangeResumeCase(t)
+				return
+			}
+			if tc.Kind == "chronological_mail_import" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete chronological mail regression case")
+				}
+				TestEventQueueWaitsForCompleteMailSyncBeforeChronologicalAnalysis(t)
+				return
+			}
 			if tc.Kind == "outgoing_reply_not_delegation" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" ||
 					tc.PreviousEvent.Body == "" || tc.Event.Body == "" || tc.ExpectedTasks == nil ||

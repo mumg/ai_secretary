@@ -105,28 +105,94 @@ func TestMTSSyncClearsErrorAfterRecovery(t *testing.T) {
 	}))
 	defer upstream.Close()
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mts", "label": "MTS", "source_type": "mts_link", "settings": M{"base_url": upstream.URL}, "credential": "test-token"}, 201)
-	s.syncSources(context.Background())
 	var status string
 	var sourceError, message *string
+	var failures int
 	read := func() {
 		t.Helper()
-		if err := s.Pool.QueryRow(context.Background(), "SELECT s.last_error,c.status,c.message FROM communication_sources s JOIN component_statuses c ON c.id='source-'||s.id WHERE s.id='mts'").Scan(&sourceError, &status, &message); err != nil {
+		if err := s.Pool.QueryRow(context.Background(), "SELECT s.last_error,s.sync_failure_count,c.status,c.message FROM communication_sources s JOIN component_statuses c ON c.id='source-'||s.id WHERE s.id='mts'").Scan(&sourceError, &failures, &status, &message); err != nil {
 			t.Fatal(err)
 		}
 	}
-	read()
-	if status != "ERROR" || sourceError == nil || message == nil {
-		t.Fatal("failed sync did not publish an error", status, sourceError, message)
-	}
-	// Allow the scheduled retry, then simulate the provider recovering.
-	if _, err := s.Pool.Exec(context.Background(), "UPDATE component_statuses SET observed_at=now()-interval '1 day' WHERE id='source-mts'"); err != nil {
-		t.Fatal(err)
+	for attempt := 1; attempt <= 3; attempt++ {
+		s.syncSources(context.Background())
+		read()
+		if failures != attempt {
+			t.Fatalf("failure count after attempt %d = %d", attempt, failures)
+		}
+		if attempt < 3 && (status != "UNKNOWN" || sourceError != nil || message != nil) {
+			t.Fatal("transient failure became visible", attempt, status, sourceError, message)
+		}
+		if attempt == 3 && (status != "ERROR" || sourceError == nil || message == nil) {
+			t.Fatal("persistent failure was not reported", status, sourceError, message)
+		}
+		if _, err := s.Pool.Exec(context.Background(), "UPDATE component_statuses SET observed_at=now()-interval '1 day' WHERE id='source-mts'"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	recovered.Store(true)
 	s.syncSources(context.Background())
 	read()
-	if status != "OK" || sourceError != nil || message != nil {
+	if status != "OK" || sourceError != nil || message != nil || failures != 0 {
 		t.Fatal("successful sync retained the previous error", status, sourceError, message)
+	}
+	recovered.Store(false)
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_sources SET last_sync_at=now()-interval '1 day' WHERE id='mts'"); err != nil {
+		t.Fatal(err)
+	}
+	s.syncSources(context.Background())
+	read()
+	if status != "OK" || sourceError != nil || failures != 1 {
+		t.Fatal("first failure after recovery became visible", status, sourceError, failures)
+	}
+}
+
+func TestMTSSyncResumesAtNextPageAfterInterruption(t *testing.T) {
+	s := testServer(t)
+	var firstPage, secondPage int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/eventsessions/schedule":
+			if r.URL.Query().Get("page") == "1" {
+				firstPage++
+				items := make([]M, 100)
+				for index := range items {
+					items[index] = M{"id": index + 1}
+				}
+				writeJSON(w, 200, items)
+			} else {
+				secondPage++
+				if secondPage == 1 {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				} else {
+					writeJSON(w, 200, []any{})
+				}
+			}
+		case "/api/eventsessions/endless", "/api/event-sessions/activity-sessions/transcript-states":
+			writeJSON(w, 200, []any{})
+		default:
+			t.Errorf("unexpected MTS endpoint: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mts", "label": "Sample MTS",
+		"source_type": "mts_link", "settings": M{"base_url": upstream.URL}, "credential": "test-token"}, 201)
+	run := func() error {
+		_, err := s.job(context.Background(), func(q *request) bool {
+			q.mtsSync(q.get("communication_sources", "mts"), false)
+			return true
+		})
+		return err
+	}
+	if err := run(); err == nil {
+		t.Fatal("interrupted second page did not fail")
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if firstPage != 1 || secondPage != 2 {
+		t.Fatalf("completed page was downloaded again: first=%d second=%d", firstPage, secondPage)
 	}
 }
 
@@ -158,7 +224,13 @@ func TestMTSFailuresDescribeCauseWithoutExposingResponse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.syncSources(context.Background())
+			for attempt := 0; attempt < 3; attempt++ {
+				s.syncSources(context.Background())
+				_, err = s.Pool.Exec(context.Background(), "UPDATE component_statuses SET observed_at=now()-interval '1 day' WHERE id='source-mts'")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			var message string
 			if err = s.Pool.QueryRow(context.Background(), "SELECT last_error FROM communication_sources WHERE id='mts'").Scan(&message); err != nil {
 				t.Fatal(err)
