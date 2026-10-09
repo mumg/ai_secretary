@@ -47,7 +47,7 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
   build:
     needs: prepare
-    runs-on: [self-hosted, Windows, X64, ai-secretary-windows]
+    runs-on: windows-2022
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
