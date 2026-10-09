@@ -775,3 +775,22 @@ test("status shows aggregated LLM success, latency and errors", async (t) => {
   assert.equal(recent.querySelector("td:last-child script"), null);
   assert.match(recent.textContent, /2\.1 с/);
 });
+
+test("status highlights the current document analysis node and saved progress", async (t) => {
+  const api = createAPI();
+  api.data.system.document_analyses = [{
+    event_id: "event1", reference: "https://wiki.example.test/pages/42",
+    title: "Вымышленный документ <script>", total_notes: 8, notes_completed: 5,
+    merges_completed: 0, result_completed: 0, current_stage: "notes",
+    current_key: "5.0", status: "running", event_state: "PROCESSING",
+  }];
+  const { d } = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  const funnel = d.querySelector("#detail .document-funnel");
+  assert.ok(funnel);
+  assert.equal(funnel.querySelectorAll(".document-funnel-node").length, 3);
+  assert.match(funnel.textContent, /5 \/ 8/);
+  assert.match(funnel.textContent, /Фрагмент 6 из 8/);
+  assert.equal(funnel.querySelector(".document-funnel-node.active span").textContent, "Тезисы");
+  assert.equal(funnel.querySelector("script"), null);
+});

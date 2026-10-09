@@ -444,6 +444,8 @@
     "overall_status",
     "generated_at",
     "components",
-    "llm_metrics"
+    "llm_metrics",
+    "llm_recent",
+    "document_analyses"
   ]
 }
