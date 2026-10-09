@@ -794,3 +794,17 @@ test("status highlights the current document analysis node and saved progress", 
   assert.equal(funnel.querySelector(".document-funnel-node.active span").textContent, "Тезисы");
   assert.equal(funnel.querySelector("script"), null);
 });
+
+test("status shows the analysis diagram without a running document", async (t) => {
+  const api = createAPI();
+  api.data.system.components.find((component) => component.id === "processing").metrics.events_total = 1;
+  const { d } = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  const detail = d.querySelector("#detail");
+  const stages = detail.querySelector(".document-funnel-stages");
+  assert.equal(stages.querySelectorAll(".document-funnel-node").length, 3);
+  assert.match(detail.querySelector(".document-funnels").textContent, /Текущая нода появится здесь/);
+  assert.ok(stages.compareDocumentPosition(detail.querySelector(".queue-panel")) & d.defaultView.Node.DOCUMENT_POSITION_FOLLOWING);
+  click(d, '[data-open-id="processing"]'); await settle();
+  assert.equal(d.querySelectorAll("#detail .document-funnel-node").length, 3);
+});
