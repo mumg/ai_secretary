@@ -168,6 +168,18 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 	if schema == "TaskExtractionResult" {
 		tokens = min(tokens, 2048)
 	}
+	if len(purpose) > 0 {
+		switch purpose[0] {
+		case "external_resource_analysis_chunk":
+			tokens = min(tokens, 384)
+		case "external_resource_analysis_synthesis":
+			tokens = min(tokens, 768)
+		case "external_resource_analysis_result":
+			tokens = min(tokens, 1024)
+		case "external_resource_analysis_compact":
+			tokens = min(tokens, 256)
+		}
+	}
 	if schema == "RelevantReferenceSelection" || schema == "EmailThreadMatch" || schema == "MeetingTopicMatch" {
 		tokens = 512
 	}
@@ -235,19 +247,20 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 		}
 	}()
 	timeout := time.Duration(num(cfg, "request_timeout_seconds")) * time.Second
-	ctx, cancel := context.WithTimeout(q.Context, timeout)
-	defer cancel()
 	// The transaction-scoped lock cannot leak through connection pool reuse.
-	tx, e := q.server.Pool.Begin(ctx)
+	tx, e := q.server.Pool.Begin(q.Context)
 	if e != nil {
 		return nil, e
 	}
 	defer tx.Rollback(context.Background())
-	e = acquireLLMSlot(ctx, tx, int(num(cfg, "max_parallel_requests")))
+	e = acquireLLMSlot(q.Context, tx, int(num(cfg, "max_parallel_requests")))
 	measurement.wait = time.Since(started)
 	if e != nil {
 		return nil, e
 	}
+	// Queueing for a model slot must not consume the upstream request budget.
+	ctx, cancel := context.WithTimeout(q.Context, timeout)
+	defer cancel()
 	q.server.setLLMRecentRunning(recentID)
 	var userContent string
 	if plain, ok := user.(string); ok {
@@ -311,6 +324,11 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 		measurement.httpRequests++
 		response, e = (&http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 		if e != nil {
+			// A gateway may close the socket at its own deadline instead of
+			// returning 504. Repeating the same large call wastes another minute.
+			if time.Since(started)-measurement.wait >= 45*time.Second {
+				return nil, &llmFailure{message: "Превышено время ожидания ответа модели"}
+			}
 			continue
 		}
 		if response.StatusCode >= 500 {

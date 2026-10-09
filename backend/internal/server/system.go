@@ -431,7 +431,27 @@ func (q *request) systemStatus() M {
 			overall = str(c, "status")
 		}
 	}
-	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent()}
+	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "document_analyses": q.documentAnalysisStatus()}
+}
+
+func (q *request) documentAnalysisStatus() []M {
+	return q.rows(`SELECT r.event_id,r.reference,r.title,r.total_notes,r.current_stage,r.current_key,
+		r.status,e.analysis_state AS event_state,r.updated_at,
+		(SELECT count(*) FROM external_document_analysis_steps s
+			WHERE s.event_id=r.event_id AND s.reference=r.reference AND s.content_hash=r.content_hash
+			AND s.stage='notes' AND position('.' in s.item_key)=0) AS notes_completed,
+		(SELECT count(*) FROM external_document_analysis_steps s
+			WHERE s.event_id=r.event_id AND s.reference=r.reference AND s.content_hash=r.content_hash
+			AND s.stage='merge') AS merges_completed,
+		(SELECT count(*) FROM external_document_analysis_steps s
+			WHERE s.event_id=r.event_id AND s.reference=r.reference AND s.content_hash=r.content_hash
+			AND s.stage='result') AS result_completed
+		FROM external_document_analysis_runs r
+		JOIN communication_events e ON e.id=r.event_id
+		WHERE r.updated_at>now()-interval '1 day'
+		AND (e.analysis_state IN ('PENDING','PROCESSING') OR r.updated_at>now()-interval '1 hour')
+		ORDER BY CASE WHEN e.analysis_state='PROCESSING' THEN 0
+			WHEN e.analysis_state='PENDING' THEN 1 ELSE 2 END,r.updated_at DESC LIMIT 5`)
 }
 
 // Source counters are computed from persisted records, independently of the

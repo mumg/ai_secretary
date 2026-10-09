@@ -792,6 +792,37 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Вход")}</th><th>${tr("Выход")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.request_type)}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${bytes(row.input_bytes)}</td><td>${bytes(row.output_bytes)}</td><td>${e(row.subject || "—")}</td><td><span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span></td></tr>`).join("")}</tbody></table></div></section>`;
   }
 
+  function documentAnalysesHTML(rows) {
+    const title = tr("Анализ документов");
+    if (!rows?.length) return `<section class="document-funnels"><h3>${title}</h3><p class="muted">${tr("Сейчас документы не анализируются.")}</p></section>`;
+    return `<section class="document-funnels"><h3>${title}</h3>${rows.map(row => {
+      const total = Math.max(1, Number(row.total_notes) || 1);
+      const notes = Math.min(total, Number(row.notes_completed) || 0);
+      const merges = Math.min(total - 1, Number(row.merges_completed) || 0);
+      const result = Number(row.result_completed) > 0;
+      const stage = row.current_stage || "notes";
+      const waiting = row.status === "retry_waiting" || (row.event_state === "PENDING" && row.status !== "completed");
+      const active = !waiting && row.status !== "completed";
+      const phase = stage === "notes" ? "notes" : stage === "result" ? "result" : "merge";
+      const key = String(row.current_key || "0");
+      const number = Number.parseInt(key.split(".")[0], 10);
+      const current = stage === "notes" ? tr("Фрагмент {0} из {1}", Math.min(total, (Number.isFinite(number) ? number : 0) + 1), total) + (key.includes(".") ? ` · ${tr("подчасть")} ${key.slice(key.indexOf(".") + 1)}` : "")
+        : stage === "merge" ? tr("Объединение тезисов") + ` · ${key}`
+        : stage === "compact" ? tr("Сжатие тезисов") + ` · ${key}`
+        : tr("Итоговый анализ");
+      const stages = [
+        ["notes", tr("Тезисы"), notes, total],
+        ["merge", tr("Сборка тезисов"), merges, Math.max(0, total - 1)],
+        ["result", tr("Выводы"), result ? 1 : 0, 1],
+      ];
+      return `<article class="document-funnel"><div class="document-funnel-heading"><strong>${e(row.title || row.reference || tr("Документ"))}</strong><span class="tag ${row.status === "completed" ? "green" : waiting ? "warning" : ""}">${row.status === "completed" ? tr("Готово") : waiting ? tr("Ожидает повтора") : tr("В обработке")}</span></div>
+        <div class="document-funnel-stages" role="img" aria-label="${e(tr("Ход анализа документа"))}">
+          ${stages.map(([id, name, done, count]) => `<div class="document-funnel-node ${phase === id && active ? "active" : done >= count && count > 0 ? "done" : ""}" ${phase === id && active ? 'aria-current="step"' : ""}><span>${name}</span><strong>${done} / ${count}</strong>${phase === id && active ? `<small>${e(current)}</small>` : ""}</div>`).join("")}
+        </div>
+        <p class="document-funnel-current">${row.status === "completed" ? tr("Все этапы завершены") : waiting ? e(tr("Следующая нода после повтора: {0}", current)) : e(tr("Текущая нода: {0}", current))}</p></article>`;
+    }).join("")}</section>`;
+  }
+
   function systemHTML(selected) {
     const system = state.system;
     if (!system) return `<p class="empty">${tr("Состояние загружается…")}</p>`;
@@ -809,7 +840,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       );
     return (
       head(tr("Мониторинг")) +
-      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
+      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${documentAnalysesHTML(system.document_analyses)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
         .map(
           (c) =>
             `<tr><td>${openButton("component", c.id, componentName(c))}</td><td class="${componentHealthClass(c)}"><span class="dot"></span>${e(label(c.status))}<p class="muted">${e(tr(c.message || ""))}</p></td><td>${e(date(c.observed_at))}</td><td class="numbers">${statusMetrics(
