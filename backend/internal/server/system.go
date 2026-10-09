@@ -431,7 +431,17 @@ func (q *request) systemStatus() M {
 			overall = str(c, "status")
 		}
 	}
-	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "document_analyses": q.documentAnalysisStatus()}
+	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "document_analyses": q.documentAnalysisStatus(), "analysis_runs": q.analysisRunStatus()}
+}
+
+func (q *request) analysisRunStatus() []M {
+	return q.rows(`SELECT r.scope_id,r.purpose,r.subject,r.current_stage,r.current_key,r.status,r.updated_at,
+		(SELECT count(*) FROM llm_analysis_steps s WHERE s.scope_id=r.scope_id
+		AND (s.purpose=r.purpose OR s.purpose=r.purpose||'_notes'
+		OR (r.purpose='meeting_summary' AND s.purpose='meeting_summary_facts'))) AS completed_steps
+		FROM llm_analysis_runs r WHERE r.updated_at>now()-interval '7 days'
+		ORDER BY CASE WHEN r.status='running' THEN 0 WHEN r.status='retry_waiting' THEN 1 ELSE 2 END,
+		r.updated_at DESC LIMIT 10`)
 }
 
 func (q *request) documentAnalysisStatus() []M {

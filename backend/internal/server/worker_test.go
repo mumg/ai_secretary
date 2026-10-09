@@ -214,7 +214,7 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 	}
 }
 
-func TestFocusedTaskTimeoutDoesNotRepeatPrimaryAnalysis(t *testing.T) {
+func TestFocusedTaskTimeoutRetriesWithoutRepeatingPrimaryAnalysis(t *testing.T) {
 	s := testServer(t)
 	primaryCalls, focusedCalls := 0, 0
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -246,24 +246,15 @@ func TestFocusedTaskTimeoutDoesNotRepeatPrimaryAnalysis(t *testing.T) {
 	if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_state,analysis_result::jsonb->'task_extraction'->>'status' FROM communication_events WHERE id=$1", event["id"]).Scan(&status, &check); err != nil || status != "COMPLETED" || check != "PENDING" {
 		t.Fatalf("primary result was not committed: %s %s %v", status, check, err)
 	}
-	if !s.processTaskExtraction(context.Background()) || primaryCalls != 1 || focusedCalls != 1 {
-		t.Fatalf("first focused check did not fail independently: primary=%d focused=%d", primaryCalls, focusedCalls)
-	}
-	if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_result::jsonb->'task_extraction'->>'status' FROM communication_events WHERE id=$1", event["id"]).Scan(&check); err != nil || check != "PENDING" {
-		t.Fatalf("focused retry was not queued: %s %v", check, err)
-	}
-	if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET analysis_result=jsonb_set(analysis_result::jsonb,'{task_extraction,next_at}',to_jsonb(now()-interval '1 second')) WHERE id=$1", event["id"]); err != nil {
-		t.Fatal(err)
-	}
 	if !s.processTaskExtraction(context.Background()) || primaryCalls != 1 || focusedCalls != 2 {
-		t.Fatalf("focused retry repeated primary analysis: primary=%d focused=%d", primaryCalls, focusedCalls)
+		t.Fatalf("focused timeout did not retry independently: primary=%d focused=%d", primaryCalls, focusedCalls)
 	}
 	if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_result::jsonb->'task_extraction'->>'status' FROM communication_events WHERE id=$1", event["id"]).Scan(&check); err != nil || check != "COMPLETED" {
 		t.Fatalf("focused check did not finish: %s %v", check, err)
 	}
 }
 
-func TestTimedOutEmailUsesSmallerHistoryOnRetry(t *testing.T) {
+func TestTimedOutEmailUsesNotesAndPreservesCurrentMessage(t *testing.T) {
 	s := testServer(t)
 	inputs := []M{}
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -291,19 +282,16 @@ func TestTimedOutEmailUsesSmallerHistoryOnRetry(t *testing.T) {
 	})
 	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "current", "thread_external_id": "thread", "event_type": "email", "body": "Получил новую версию документа.", "subject": "Рабочий вопрос", "author": "colleague@example.test", "occurred_at": "2026-09-17T10:01:00Z"}, 202).(map[string]any)
 	s.processEvent(context.Background())
-	if len(inputs) != 1 {
-		t.Fatalf("first attempt did not reach the model: %d", len(inputs))
+	if len(inputs) < 2 {
+		t.Fatalf("timeout did not start the notes funnel: %d", len(inputs))
 	}
-	if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET next_analysis_at=now()-interval '1 second' WHERE id=$1", event["id"]); err != nil {
-		t.Fatal(err)
+	first, last := inputs[0], inputs[len(inputs)-1]
+	if str(first, "body") != str(last, "body") || retryHistoryBytes(last) >= retryHistoryBytes(first) {
+		t.Fatalf("funnel did not preserve the current message while reducing history: before=%d after=%d", retryHistoryBytes(first), retryHistoryBytes(last))
 	}
-	s.processEvent(context.Background())
-	if len(inputs) != 2 {
-		t.Fatalf("retry did not reach the model: %d", len(inputs))
-	}
-	first, second := retryHistoryBytes(inputs[0]), retryHistoryBytes(inputs[1])
-	if second > first*3/4 || str(inputs[0], "body") != str(inputs[1], "body") {
-		t.Fatalf("retry did not preserve the current message while reducing history: before=%d after=%d", first, second)
+	var state string
+	if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_state FROM communication_events WHERE id=$1", event["id"]).Scan(&state); err != nil || state != "COMPLETED" {
+		t.Fatalf("message analysis did not complete after timeout: %s %v", state, err)
 	}
 }
 

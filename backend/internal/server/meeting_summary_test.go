@@ -22,18 +22,44 @@ func TestMeetingTranscriptChunksPreserveEveryCharacter(t *testing.T) {
 	}
 }
 
-func TestMeetingSummarySendsWholeTranscriptInOneRequest(t *testing.T) {
+func TestMeetingSummaryUsesSmallRequestsForLongTranscript(t *testing.T) {
 	body := "13:27:55 · А\nНачало встречи.\n\n" + strings.Repeat("13:40:00 · Б\nОбсуждаем тестовый обмен каталогом.\n\n", 440) + "13:53:17 · А\nДобавим отдельное задание."
-	calls := 0
+	parts := map[int]string{}
 	answer := summarizeMeetingWith(M{"subject": "Тестовый каталог", "body": body}, 16384, func(prompt string, input any, schema, purpose string) M {
-		calls++
-		if prompt != "Составь резюме этой встречи." || schema != "" || purpose != "meeting_summary" || input != body {
-			t.Fatalf("direct request differs from the full plain transcript: prompt=%q schema=%q purpose=%q", prompt, schema, purpose)
+		if schema == "MeetingSummaryFacts" {
+			value := input.(M)
+			parts[int(num(value, "part"))] = str(value, "transcript")
+			return M{"facts": []any{}}
 		}
-		return M{"answer": "Тестовый обмен сохранён; добавлена ежедневная проверка каталога."}
+		return M{"summary": "Тестовый обмен сохранён; добавлена ежедневная проверка каталога.", "decisions": []string{}, "agreements": []string{}}
 	})
-	if calls != 1 || !strings.Contains(str(answer, "summary"), "ежедневная") {
-		t.Fatalf("unexpected direct summary: calls=%d answer=%v", calls, answer)
+	var received strings.Builder
+	for i := 1; i <= len(parts); i++ {
+		received.WriteString(parts[i])
+	}
+	if len(parts) < 2 || received.String() != body || !strings.Contains(str(answer, "summary"), "ежедневная") {
+		t.Fatalf("long transcript was skipped: parts=%d answer=%v", len(parts), answer)
+	}
+}
+
+func TestMeetingSummaryFallsBackToFactsAfterDirectTimeout(t *testing.T) {
+	body := "12:00 · Участник\nРешили проверить тестовый каталог."
+	factsCalls := 0
+	answer := summarizeMeetingWith(M{"subject": "Тестовый каталог", "body": body}, 4096, func(_ string, input any, schema, _ string) M {
+		switch schema {
+		case "":
+			return M{"_timed_out": true}
+		case "MeetingSummaryFacts":
+			factsCalls++
+			return M{"facts": []any{M{"kind": "decision", "text": "Проверить каталог", "evidence": "Решили проверить тестовый каталог."}}}
+		case "MeetingSummaryResult":
+			return M{"summary": "Проверить каталог.", "decisions": []string{"Проверить каталог"}}
+		}
+		t.Fatalf("unexpected schema %s", schema)
+		return nil
+	})
+	if factsCalls != 1 || str(answer, "summary") != "Проверить каталог." {
+		t.Fatalf("direct timeout did not use facts funnel: calls=%d answer=%v", factsCalls, answer)
 	}
 }
 

@@ -169,7 +169,14 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 		tokens = min(tokens, 2048)
 	}
 	if len(purpose) > 0 {
+		if strings.HasSuffix(purpose[0], "_notes") {
+			tokens = min(tokens, 384)
+		}
 		switch purpose[0] {
+		case "message_analysis", "thread_topics", "delegation_analysis", "meeting_delegations":
+			tokens = min(tokens, 2048)
+		case "meeting_summary_facts", "meeting_summary":
+			tokens = min(tokens, 1024)
 		case "external_resource_analysis_chunk":
 			tokens = min(tokens, 384)
 		case "external_resource_analysis_synthesis":
@@ -588,7 +595,8 @@ func (s *Server) llmRoutes() {
 		if prompt == "" {
 			prompt = "Преобразуй текст в задачу: title, description, priority LOW/NORMAL/HIGH/CRITICAL, due_expression, due_at (RFC3339 или null). Не выдумывай срок."
 		}
-		result, e := q.llm(prompt, M{"text": m["text"], "current_datetime": q.now(), "timezone": obj(q.settings(), "server")["timezone"]}, "FormalizedTask", nil, "task_formalization")
+		scopeID := analysisScopeID("task_formalization", m["text"])
+		result, e := q.structuredAnalysis(scopeID, "task_formalization", "0", prompt, "FormalizedTask", M{"text": m["text"], "current_datetime": q.now(), "timezone": obj(q.settings(), "server")["timezone"]})
 		if e != nil {
 			fail(502, e.Error())
 		}
@@ -600,7 +608,7 @@ func (s *Server) llmRoutes() {
 				weekday := (int(day.Weekday())+6)%7 + 1
 				nearby = append(nearby, M{"date": day.Format("2006-01-02"), "iso_weekday": weekday})
 			}
-			resolved := must(q.llm("Преобразуй выражение срока в RFC3339. День недели означает ближайший следующий такой день; без времени используй конец рабочего дня. Верни JSON due_at.", M{"current_datetime": now, "timezone": obj(q.settings(), "server")["timezone"], "workday_end": obj(q.settings(), "calendar")["workday_end"], "nearby_dates": nearby, "due_expression": result["due_expression"]}, "ResolvedDue", nil, "due_date_resolution"))
+			resolved := must(q.structuredAnalysis(scopeID, "due_date_resolution", "0", "Преобразуй выражение срока в RFC3339. День недели означает ближайший следующий такой день; без времени используй конец рабочего дня. Верни JSON due_at.", "ResolvedDue", M{"current_datetime": now, "timezone": obj(q.settings(), "server")["timezone"], "workday_end": obj(q.settings(), "calendar")["workday_end"], "nearby_dates": nearby, "due_expression": result["due_expression"]}))
 			result["due_at"] = resolved["due_at"]
 		}
 		validateTask(result, true)

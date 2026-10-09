@@ -18,7 +18,7 @@ func TestThreadMessagePartsKeepEveryOriginalCharacter(t *testing.T) {
 	for _, part := range parts {
 		joined += str(part, "body")
 	}
-	if joined != body || originals["message"] != body || len(parts) != 3 {
+	if joined != body || originals["message"] != body || len(parts) != 7 {
 		t.Fatal("long message was truncated before topic analysis")
 	}
 }
@@ -36,14 +36,14 @@ func TestThreadMessageBatchesPreserveLongConversationOrder(t *testing.T) {
 	index := 0
 	for _, batch := range batches {
 		for _, part := range batch {
-			if str(part, "event_id") != str(events[index], "id") {
+			if str(part, "event_id") != str(events[index/2], "id") {
 				t.Fatal("conversation order changed or message was skipped")
 			}
 			index++
 		}
 	}
-	if index != len(events) {
-		t.Fatalf("analyzed %d of %d messages", index, len(events))
+	if index != len(events)*2 {
+		t.Fatalf("analyzed %d of %d message parts", index, len(events)*2)
 	}
 }
 
@@ -149,19 +149,19 @@ func TestThreadTopicsRebuildOnlyForRulesAndMessages(t *testing.T) {
 	policyJob(t, s, func(q *request) {
 		q.exec("UPDATE conversation_threads SET topic_summary_target_version='old-rules' WHERE id=$1", threadID)
 	})
-	if !s.processThreadTopics(context.Background()) || requests.Load() != 2 {
-		t.Fatal("changed topic rules did not reanalyze thread")
+	if !s.processThreadTopics(context.Background()) || requests.Load() != 1 {
+		t.Fatal("unchanged topic input did not reuse its saved analysis")
 	}
 	assertReady(threadTopicsRevision, 2)
 	add("update", "Нужна проверка срока внедрения.", base.Add(2*time.Hour))
 	if current := call(t, s, "GET", "/api/v1/threads/"+threadID, nil, 200).(map[string]any); current["summary"] != "Текущий итог по интеграции" {
 		t.Fatal("new message replaced structured overview", current)
 	}
-	if !s.processThreadTopics(context.Background()) || requests.Load() != 3 {
+	if !s.processThreadTopics(context.Background()) || requests.Load() != 2 {
 		t.Fatal("new message did not update topics")
 	}
 	assertReady(threadTopicsRevision, 3)
-	if len(seenBodies) != 7 || s.processThreadTopics(context.Background()) {
+	if len(seenBodies) != 3 || s.processThreadTopics(context.Background()) {
 		t.Fatal("source messages were skipped or same state repeated", seenBodies)
 	}
 	s.Version = previousVersion
