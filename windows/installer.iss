@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.7.145"
+  #define AppVersion "0.7.146"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\dist\windows\payload"
