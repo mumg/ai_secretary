@@ -448,8 +448,7 @@ func (q *request) documentAnalysisStatus() []M {
 			AND s.stage='result') AS result_completed
 		FROM external_document_analysis_runs r
 		JOIN communication_events e ON e.id=r.event_id
-		WHERE r.updated_at>now()-interval '1 day'
-		AND (e.analysis_state IN ('PENDING','PROCESSING') OR r.updated_at>now()-interval '1 hour')
+		WHERE e.analysis_state IN ('PENDING','PROCESSING') OR r.updated_at>now()-interval '7 days'
 		ORDER BY CASE WHEN e.analysis_state='PROCESSING' THEN 0
 			WHEN e.analysis_state='PENDING' THEN 1 ELSE 2 END,r.updated_at DESC LIMIT 5`)
 }
