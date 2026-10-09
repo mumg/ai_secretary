@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "component": "backend",
-  "release_version": "0.7.145",
+  "release_version": "0.7.146",
   "fixes": [
     {
       "fix_id": "fix-interest-question-not-task-0.7.58",
