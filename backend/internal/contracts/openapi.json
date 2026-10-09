@@ -5488,6 +5488,11 @@
       },
       "SystemStatusRead": {
         "properties": {
+          "document_analyses": {
+            "type": "array",
+            "description": "Recent linked-document analysis funnels and their current nodes",
+            "items": {"type": "object"}
+          },
           "llm_metrics": {
             "type": "object",
             "description": "Aggregated LLM attempt statistics for the current and previous 23 hours",
