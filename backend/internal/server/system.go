@@ -358,7 +358,9 @@ func (s *Server) systemRoutes() {
 				}
 			}
 		}
-		return M{"status": "ready", "time": time.Now().UTC(), "tasks": q.one("SELECT count(*) AS n FROM tasks")["n"], "devices": q.one("SELECT count(*) AS n FROM devices WHERE active")["n"], "sources": q.one("SELECT count(*) AS n FROM communication_sources")["n"], "ollama": ollama}
+		return M{"status": "ready", "time": time.Now().UTC(), "tasks": q.one("SELECT count(*) AS n FROM tasks")["n"], "devices": q.one("SELECT count(*) AS n FROM devices WHERE active")["n"], "sources": q.one(`SELECT count(*) AS n FROM communication_sources s
+			WHERE NOT s.configuration_deleted
+			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)`)["n"], "ollama": ollama}
 	})
 }
 
