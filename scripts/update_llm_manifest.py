@@ -36,13 +36,14 @@ def source(path, commit=None):
 
 
 def literal_prompt(source_text, request_type, schema_name):
-    match = re.search(r'q\.llm\(("(?:\\.|[^"\\])*")', source_text)
-    if not match:
-        raise ValueError("LLM prompt literal not found")
-    call_line = source_text[match.start():source_text.find("\n", match.end())]
-    if f'"{request_type}"' not in call_line and f'"{schema_name}"' not in call_line:
-        raise ValueError(f"LLM prompt source does not match {request_type}")
-    return json.loads(match.group(1))
+    for line in source_text.splitlines():
+        if f'"{request_type}"' not in line or f'"{schema_name}"' not in line:
+            continue
+        literals = [json.loads(value) for value in re.findall(r'"(?:\\.|[^"\\])*"', line)]
+        prompts = [value for value in literals if len(value) > 50 and "Верни JSON" in value]
+        if prompts:
+            return max(prompts, key=len)
+    raise ValueError(f"LLM prompt literal not found for {request_type}")
 
 
 def snapshot(version, commit=None):

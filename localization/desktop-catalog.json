@@ -1534,5 +1534,77 @@
   "Не удалось создать и проверить персональный токен. Проверьте разрешения PAT на сервере и повторите вход.": {
     "en": "Could not create and verify a personal access token. Check PAT permissions on the server and try signing in again.",
     "zh": "无法创建并验证个人访问令牌。请检查服务器上的 PAT 权限，然后重新登录。"
+  },
+  "Другие виды анализа": {
+    "en": "Other analyses",
+    "zh": "其他分析"
+  },
+  "Сейчас этапы анализа сообщений и встреч не выполняются.": {
+    "en": "No message or meeting analysis is running now.",
+    "zh": "当前没有正在运行的消息或会议分析。"
+  },
+  "Поручения встречи": {
+    "en": "Meeting delegations",
+    "zh": "会议委派"
+  },
+  "Связь писем": {
+    "en": "Email thread matching",
+    "zh": "邮件关联"
+  },
+  "Связь встречи": {
+    "en": "Meeting matching",
+    "zh": "会议关联"
+  },
+  "Создание задачи": {
+    "en": "Task creation",
+    "zh": "创建任务"
+  },
+  "Срок задачи": {
+    "en": "Task due date",
+    "zh": "任务截止日期"
+  },
+  "Части": {
+    "en": "Parts",
+    "zh": "分段"
+  },
+  "Ход анализа": {
+    "en": "Analysis progress",
+    "zh": "分析进度"
+  },
+  "Нода {0}": {
+    "en": "Node {0}",
+    "zh": "节点 {0}"
+  },
+  "Сохранено нод: {0}": {
+    "en": "Saved nodes: {0}",
+    "zh": "已保存节点：{0}"
+  },
+  "Текущая нода: {0}": {
+    "en": "Current node: {0}",
+    "zh": "当前节点：{0}"
+  },
+  "Этапы анализа документов": {
+    "en": "Document analysis stages",
+    "zh": "文档分析阶段"
+  },
+  "Схема анализа документа": {
+    "en": "Document analysis diagram",
+    "zh": "文档分析图"
+  },
+  "По частям документа": {
+    "en": "By document part",
+    "zh": "按文档分段"
+  },
+  "Объединение частей": {
+    "en": "Combining parts",
+    "zh": "合并分段"
+  },
+  "Итоговый анализ": {
+    "en": "Final analysis",
+    "zh": "最终分析"
+  },
+  "Сейчас документы не анализируются. Текущая нода появится здесь после запуска анализа.": {
+    "en": "No documents are being analyzed. The current node will appear here when analysis starts.",
+    "zh": "当前没有正在分析的文档。分析开始后，当前节点会显示在这里。"
   }
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -53,14 +54,14 @@ func meetingTranscriptChunks(body string, limit int) []string {
 }
 
 func meetingSummaryInputLimit(contextLength int) int {
-	return min(18000, max(4000, (contextLength-2048)*2))
+	return min(3500, max(1800, (contextLength-2048)))
 }
 
 // Leave room for the answer while admitting transcripts that fit in a single
 // model request. The byte estimate is deliberately stricter than the observed
 // tokenization of Russian meeting transcripts.
 func meetingTranscriptFits(body string, contextLength int) bool {
-	return contextLength > 4096 && len(body) <= (contextLength-2048)*3
+	return len([]rune(body)) <= 1800
 }
 
 func meetingFactGroups(facts []M, limit int) [][]M {
@@ -87,9 +88,41 @@ func meetingFactGroups(facts []M, limit int) [][]M {
 }
 
 func (q *request) summarizeMeeting(event M, contextLength int) M {
-	return summarizeMeetingWith(event, contextLength, func(prompt string, input any, schema, purpose string) M {
-		return must(q.llm(prompt, input, schema, nil, purpose))
+	q.analysisRunState(event["id"], "meeting_summary", "notes", "0", "running", str(event, "subject"))
+	var call func(string, any, string, string) M
+	call = func(prompt string, input any, schema, purpose string) M {
+		encoded, _ := json.Marshal(input)
+		key := fmt.Sprintf("%x", sha256.Sum256(encoded))
+		answer, err := q.analysisStep(event["id"], purpose, "meeting", key, prompt, input, schema)
+		if modelTimedOut(err) && schema == "" && purpose == "meeting_summary" {
+			return M{"_timed_out": true}
+		}
+		if modelTimedOut(err) && schema == "MeetingSummaryFacts" {
+			value := input.(M)
+			fragment := str(value, "transcript")
+			if len([]rune(fragment)) >= 700 {
+				left, right := splitDocumentFragment(fragment)
+				combined := []any{}
+				for _, text := range []string{left, right} {
+					part := M{}
+					for field, item := range value {
+						part[field] = item
+					}
+					part["transcript"] = text
+					result := call(prompt, part, schema, purpose)
+					facts, _ := result["facts"].([]any)
+					combined = append(combined, facts...)
+				}
+				return M{"facts": combined}
+			}
+		}
+		return must(answer, err)
+	}
+	result := summarizeMeetingWith(event, contextLength, func(prompt string, input any, schema, purpose string) M {
+		return call(prompt, input, schema, purpose)
 	})
+	q.finishAnalysisRun(event["id"], "meeting_summary")
+	return result
 }
 
 func summarizeMeetingWith(event M, contextLength int, call func(string, any, string, string) M) M {
@@ -99,11 +132,13 @@ func summarizeMeetingWith(event M, contextLength int, call func(string, any, str
 	}
 	if meetingTranscriptFits(body, contextLength) {
 		answer := call(str(obj(llmDefinitions, "prompts"), "meeting_summary_direct"), body, "", "meeting_summary")
-		summary := strings.TrimSpace(str(answer, "answer"))
-		if summary == "" {
-			panic(fmt.Errorf("empty meeting summary"))
+		if answer["_timed_out"] != true {
+			summary := strings.TrimSpace(str(answer, "answer"))
+			if summary == "" {
+				panic(fmt.Errorf("empty meeting summary"))
+			}
+			return M{"summary": summary, "decisions": []string{}, "agreements": []string{}}
 		}
-		return M{"summary": summary, "decisions": []string{}, "agreements": []string{}}
 	}
 	limit := meetingSummaryInputLimit(contextLength)
 	chunks := meetingTranscriptChunks(body, limit)

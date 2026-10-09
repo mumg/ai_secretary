@@ -75,6 +75,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "message_analysis_timeout_resume" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete message timeout regression case")
+				}
+				TestMessageAnalysisFunnelResumesSavedPartsAfterGatewayTimeout(t)
+				return
+			}
 			if tc.Kind == "exchange_sync_resume" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
 					t.Fatal("incomplete Exchange resume regression case")

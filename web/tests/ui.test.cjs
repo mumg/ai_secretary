@@ -808,3 +808,19 @@ test("status shows the analysis diagram without a running document", async (t) =
   click(d, '[data-open-id="processing"]'); await settle();
   assert.equal(d.querySelectorAll("#detail .document-funnel-node").length, 3);
 });
+
+test("status shows the active stage for message and meeting analysis", async (t) => {
+  const api = createAPI();
+  api.data.system.analysis_runs = [
+    {scope_id: "event-1", purpose: "message_analysis", subject: "Вымышленный каталог", current_stage: "notes", current_key: "2", status: "running", completed_steps: 2},
+    {scope_id: "event-2", purpose: "meeting_summary", subject: "Обзор макета", current_stage: "merge", current_key: "1", status: "retry_waiting", completed_steps: 4},
+  ];
+  const { d } = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  const runs = d.querySelectorAll("#detail .document-funnels")[1];
+  assert.equal(runs.querySelectorAll(".document-funnel").length, 2);
+  assert.match(runs.textContent, /Сохранено нод: 2/);
+  assert.equal(runs.querySelectorAll('[aria-current="step"]').length, 1);
+  assert.match(runs.textContent, /Итоги встречи/);
+  assert.equal(runs.querySelector("script"), null);
+});

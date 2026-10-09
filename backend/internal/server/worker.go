@@ -477,27 +477,30 @@ func (q *request) analyzeEvent(event M) {
 		row["body"] = bounded(str(row, "body"), 4000)
 	}
 	tasks := q.rows("SELECT t.* FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE e.source_id=$1 AND e.thread_external_id=$2 AND t.status NOT IN ('CANCELLED','COMPLETED')", event["source_id"], event["thread_external_id"])
+	activeTaskContext := make([]M, 0, len(tasks))
+	for _, task := range tasks {
+		activeTaskContext = append(activeTaskContext, pick(task, "id", "title", "status", "priority", "due_at", "description", "evidence"))
+	}
 	assignment := q.assignment(event, contextRows...)
 	names, addresses := q.identity()
 	settings := q.settings()
 	readyResources, resourceGaps := externalContextPayload(externalRows, 8000)
 	llm := obj(settings, "llm")
 	q.analyzeLongExternalResources(event["id"], externalRows, readyResources)
-	budget := max(8000, int(num(llm, "context_length"))*3)
-	payload := M{"current_datetime": now, "timezone": obj(settings, "server")["timezone"], "user_identity": M{"names": names, "addresses": addresses}, "assignment_signals": assignment, "workday": obj(settings, "calendar"), "source_type": event["source_type"], "event_type": event["event_type"], "direction": event["direction"], "subject": event["subject"], "author": event["author"], "participants": event["participants"], "body": bounded(str(event, "body"), budget/2), "attachments_text": attachments, "previous_thread_summary": bounded(previousThreadSummary, 4000), "previous_events_in_thread": modelContext, "active_tasks_in_thread": tasks}
+	payload := M{"current_datetime": now, "timezone": obj(settings, "server")["timezone"], "user_identity": M{"names": names, "addresses": addresses}, "assignment_signals": assignment, "workday": obj(settings, "calendar"), "source_type": event["source_type"], "event_type": event["event_type"], "direction": event["direction"], "subject": event["subject"], "author": event["author"], "participants": event["participants"], "body": str(event, "body"), "attachments_text": attachments, "previous_thread_summary": bounded(previousThreadSummary, 4000), "previous_events_in_thread": modelContext, "active_tasks_in_thread": activeTaskContext}
 	payload["work_role"] = settings["work_role"]
 	payload["external_resources"] = readyResources
 	payload["external_resource_gaps"] = resourceGaps
 	if event["event_type"] == "email" {
 		event["analysis_delta"] = emailDelta(str(event, "body"), previousBody)
-		payload["body"] = bounded(str(event, "analysis_delta"), budget/2)
+		payload["body"] = str(event, "analysis_delta")
 	}
 	payload["relationships"] = settings["relationships"]
 	if compactRetry {
 		before, after := reduceRetryHistoricalContext(payload)
 		slog.Info("LLM retry context reduced", "event_id", event["id"], "history_bytes_before", before, "history_bytes_after", after)
 	}
-	analysis := must(q.llm(str(obj(llmDefinitions, "prompts"), "analyze"), payload, "AnalysisResult", nil, "message_analysis"))
+	analysis := must(q.structuredAnalysis(event["id"], "message_analysis", "0", str(obj(llmDefinitions, "prompts"), "analyze"), "AnalysisResult", payload))
 	analysis["external_context"] = M{"resources": readyResources, "gaps": resourceGaps}
 	if str(analysis, "summary") == "" || str(analysis, "thread_summary") == "" {
 		panic(fmt.Errorf("invalid semantic analysis"))

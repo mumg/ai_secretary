@@ -88,8 +88,8 @@ func threadMessageParts(events []M) ([]M, map[string]string) {
 			parts = append(parts, M{"event_id": id, "occurred_at": event["occurred_at"], "author": event["author"], "subject": event["subject"], "body": ""})
 			continue
 		}
-		for start := 0; start < len(runes); start += 5000 {
-			end := min(start+5000, len(runes))
+		for start := 0; start < len(runes); start += 1800 {
+			end := min(start+1800, len(runes))
 			parts = append(parts, M{"event_id": id, "occurred_at": event["occurred_at"], "author": event["author"], "subject": event["subject"], "body": string(runes[start:end])})
 		}
 	}
@@ -101,7 +101,7 @@ func threadMessageBatches(parts []M) [][]M {
 	batch := []M{}
 	size := 0
 	for _, part := range parts {
-		if len(batch) > 0 && (size+len([]rune(str(part, "body"))) > 14000 || len(batch) == 8) {
+		if len(batch) > 0 && (size+len([]rune(str(part, "body"))) > 3500 || len(batch) == 2) {
 			batches = append(batches, batch)
 			batch, size = []M{}, 0
 		}
@@ -128,14 +128,14 @@ func (q *request) analyzeThreadTopics(thread M) M {
 	topics, changes := []any{}, []any{}
 	overview := ""
 	seen := map[string]bool{}
-	for _, batch := range threadMessageBatches(parts) {
+	for batchIndex, batch := range threadMessageBatches(parts) {
 		current := map[string]bool{}
 		for _, part := range batch {
 			current[str(part, "event_id")] = true
 			known[str(part, "event_id")] = true
 		}
-		input := M{"subject": thread["title"], "previous_overview": overview, "previous_topics": topics, "messages": batch}
-		result := must(q.llm(str(obj(llmDefinitions, "prompts"), "thread_topics"), input, "ThreadTopicAnalysis", nil, "thread_topics"))
+		input := M{"subject": thread["title"], "rules_revision": threadTopicsRevision, "previous_overview": overview, "previous_topics": topics, "messages": batch}
+		result := must(q.structuredAnalysis(thread["id"], "thread_topics", fmt.Sprint(batchIndex), str(obj(llmDefinitions, "prompts"), "thread_topics"), "ThreadTopicAnalysis", input))
 		overview = strings.TrimSpace(str(result, "overview"))
 		if overview == "" {
 			panic(fmt.Errorf("empty thread topic overview"))
