@@ -291,7 +291,11 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 	})
 	s.routes()
 	for _, prefix := range []string{"/app/assets/", "/admin/assets/"} {
-		s.mux.Handle("GET "+prefix, http.StripPrefix(prefix, http.FileServer(http.Dir(filepath.Join(c.WebDir, "assets")))))
+		assets := http.StripPrefix(prefix, http.FileServer(http.Dir(filepath.Join(c.WebDir, "assets"))))
+		s.mux.HandleFunc("GET "+prefix, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-cache")
+			assets.ServeHTTP(w, r)
+		})
 	}
 	for _, p := range []string{"/{$}", "/app", "/app/{$}", "/admin", "/admin/{$}"} {
 		file := "app.html"
