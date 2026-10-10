@@ -157,6 +157,12 @@ func correctedLLMPrompt(system string, corrections M, purpose string) string {
 }
 
 func (q *request) llm(system string, user any, schema string, emit func(string), purpose ...string) (M, error) {
+	return q.llmProgress(system, user, schema, emit, nil, purpose...)
+}
+
+// progress receives the current attempt's uncommitted output. Callers may
+// checkpoint it, but must only publish a result after llmProgress succeeds.
+func (q *request) llmProgress(system string, user any, schema string, emit func(string), progress func(string), purpose ...string) (M, error) {
 	cfg := q.llmConfig()
 	if len(purpose) > 0 {
 		system = correctedLLMPrompt(system, obj(cfg, "prompt_corrections"), purpose[0])
@@ -199,8 +205,13 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 		// must not be concatenated with the eventual answer.
 		var chunks []string
 		var collect func(string)
-		if emit != nil {
-			collect = func(s string) { chunks = append(chunks, s) }
+		if emit != nil || progress != nil {
+			collect = func(s string) {
+				chunks = append(chunks, s)
+				if progress != nil {
+					progress(strings.Join(chunks, ""))
+				}
+			}
 		}
 		requestPurpose := ""
 		if len(purpose) > 0 {
@@ -208,6 +219,11 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 		}
 		answer, err := q.llmAttempt(system, user, schema, requestPurpose, collect, cfg, tokens)
 		var failure *llmFailure
+		if progress != nil && len(chunks) > 0 && errors.As(err, &failure) && failure.tokenLimit {
+			// The funnel continues from the streamed prefix. Restarting from
+			// scratch with a larger limit would discard valid generated work.
+			return nil, err
+		}
 		if !errors.As(err, &failure) || !failure.tokenLimit {
 			if err == nil && emit != nil {
 				for _, chunk := range chunks {
@@ -218,6 +234,9 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 		}
 		if attempt == attempts {
 			return nil, &llmFailure{message: fmt.Sprintf("Анализ не будет выполнен: ответ модели обрезан по лимиту токенов после %d попыток с удвоением лимита (последний лимит — %d). Автоматические повторы остановлены.", attempts, tokens), terminal: true}
+		}
+		if progress != nil {
+			progress("")
 		}
 		tokens *= 2
 		slog.Info("LLM token limit retry", "schema", schema, "attempt", attempt+1, "output_tokens", tokens)
@@ -369,10 +388,12 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 		return nil, &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)}
 	}
 	var content string
-	if emit != nil {
+	streamResponse := emit != nil && !strings.Contains(response.Header.Get("Content-Type"), "application/json")
+	if streamResponse {
 		scanner := bufio.NewScanner(io.LimitReader(response.Body, 16<<20))
 		scanner.Buffer(make([]byte, 64<<10), 2<<20)
 		var answer strings.Builder
+		completed := false
 		for scanner.Scan() {
 			line := scanner.Text()
 			if openai {
@@ -381,6 +402,7 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 				}
 				line = strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 				if line == "[DONE]" {
+					completed = true
 					break
 				}
 			}
@@ -391,17 +413,15 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 			if item["error"] != nil {
 				return nil, errors.New("LLM streaming error")
 			}
-			if !openai && str(item, "done_reason") == "length" {
-				return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
-			}
+			truncated := !openai && str(item, "done_reason") == "length"
+			finished := !openai && boolean(item, "done")
 			delta := str(obj(item, "message"), "content")
 			if openai {
 				if choices, ok := item["choices"].([]any); ok && len(choices) > 0 {
 					if choice, ok := choices[0].(map[string]any); ok {
-						if str(choice, "finish_reason") == "length" {
-							return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
-						}
 						delta = str(obj(choice, "delta"), "content")
+						truncated = str(choice, "finish_reason") == "length"
+						finished = str(choice, "finish_reason") != ""
 					}
 				}
 			}
@@ -410,9 +430,21 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 			if delta != "" {
 				emit(delta)
 			}
+			if truncated {
+				return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
+			}
+			if finished {
+				completed = true
+			}
 		}
 		if e = scanner.Err(); e != nil {
-			return nil, e
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, &llmFailure{message: "Поток модели оборвался до завершения"}
+		}
+		if !completed {
+			return nil, &llmFailure{message: "Поток модели оборвался до завершения"}
 		}
 		content = answer.String()
 	} else {
@@ -438,9 +470,13 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 			}
 		}
 	}
-	if emit == nil {
+	if !streamResponse {
 		measurement.outputBytes = len(content)
 	}
+	return parseLLMContent(content, schema)
+}
+
+func parseLLMContent(content, schema string) (M, error) {
 	if strings.TrimSpace(content) == "" {
 		return nil, &llmFailure{message: "Модель вернула пустой ответ"}
 	}
@@ -454,7 +490,7 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 		}
 	}
 	var result M
-	if e = json.Unmarshal([]byte(content), &result); e != nil {
+	if err := json.Unmarshal([]byte(content), &result); err != nil {
 		return nil, &llmFailure{message: "Ответ модели не является JSON"}
 	}
 	if validator := llmSchemas[schema]; validator != nil {

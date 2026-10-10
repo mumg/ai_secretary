@@ -76,31 +76,44 @@ func (q *request) analysisStep(scopeID any, purpose, stage, key, prompt string, 
 	digest := sha256.Sum256(encoded)
 	hash := hex.EncodeToString(digest[:])
 	var cached []byte
+	draft := ""
 	err = q.server.Pool.QueryRow(q.Context, `SELECT result FROM llm_analysis_steps
 		WHERE scope_id=$1 AND purpose=$2 AND stage=$3 AND item_key=$4 AND input_hash=$5`,
 		scopeID, purpose, stage, key, hash).Scan(&cached)
 	if err == nil {
 		var result M
 		if err = json.Unmarshal(cached, &result); err == nil {
-			return result, nil
+			if value, partial := result["_stream_draft"]; partial {
+				draft, _ = value.(string)
+			} else {
+				return result, nil
+			}
 		}
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
 	q.analysisRunState(scopeID, purpose, analysisPhase(purpose), key, "running", llmSubject(input))
-	result, err := q.llm(prompt, input, schema, nil, purpose)
+	writeStep := func(value M) error {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(q.Context), 5*time.Second)
+		defer cancel()
+		_, writeErr := q.server.Pool.Exec(ctx, `INSERT INTO llm_analysis_steps
+			(scope_id,purpose,stage,item_key,input_hash,result) VALUES($1,$2,$3,$4,$5,$6)
+			ON CONFLICT(scope_id,purpose,stage,item_key) DO UPDATE SET
+			input_hash=excluded.input_hash,result=excluded.result,updated_at=now()`,
+			scopeID, purpose, stage, key, hash, must(json.Marshal(value)))
+		return writeErr
+	}
+	result, err := resumeAnalysisStream(prompt, input, schema, purpose, draft,
+		func(partial string) error { return writeStep(M{"_stream_draft": partial}) },
+		func(prompt string, input any, schema string, progress func(string), purpose string) (M, error) {
+			return q.llmProgress(prompt, input, schema, nil, progress, purpose)
+		})
 	if err != nil {
 		q.analysisRunState(scopeID, purpose, analysisPhase(purpose), key, "retry_waiting", "")
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(q.Context), 5*time.Second)
-	defer cancel()
-	_, err = q.server.Pool.Exec(ctx, `INSERT INTO llm_analysis_steps
-		(scope_id,purpose,stage,item_key,input_hash,result) VALUES($1,$2,$3,$4,$5,$6)
-		ON CONFLICT(scope_id,purpose,stage,item_key) DO UPDATE SET
-		input_hash=excluded.input_hash,result=excluded.result,updated_at=now()`,
-		scopeID, purpose, stage, key, hash, must(json.Marshal(result)))
+	err = writeStep(result)
 	if err == nil {
 		q.analysisRunState(scopeID, purpose, analysisPhase(purpose), key, "running", "")
 	}
