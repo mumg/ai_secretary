@@ -325,8 +325,7 @@ func (q *request) analyzeDelegations(event, payload M) {
 	if event["direction"] == "INCOMING" && !meeting {
 		// A long thread can drown out the current reply. Existing records already
 		// carry the assignment context needed to identify the work being updated.
-		input["body"] = bounded(cleanEmail(str(payload, "body")), 6000)
-		input["attachments_text"] = bounded(str(payload, "attachments_text"), 2000)
+		input["body"] = cleanEmail(str(payload, "body"))
 		delete(input, "previous_events_in_thread")
 		active := make([]M, 0, len(existing))
 		for _, delegation := range existing {
@@ -344,7 +343,7 @@ func (q *request) analyzeDelegations(event, payload M) {
 	if meeting {
 		purpose = "meeting_delegations"
 	}
-	result := must(q.llm(str(obj(llmDefinitions, "prompts"), "delegations"), input, schema, nil, purpose))
+	result := must(q.structuredAnalysis(event["id"], purpose, "0", str(obj(llmDefinitions, "prompts"), "delegations"), schema, input))
 	q.applyDelegationAnalysis(event, result, existing, str(payload, "body"))
 }
 func (q *request) applyDelegationAnalysis(event, result M, existing []M, body string) {

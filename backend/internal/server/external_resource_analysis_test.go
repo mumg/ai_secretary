@@ -8,38 +8,20 @@ import (
 	"time"
 )
 
-func TestLongExternalDocumentAnalyzesEveryPartBeforeMessage(t *testing.T) {
-	content := strings.Repeat("Раздел о вымышленном каталоге. ", 500) + "Заключительный пункт о проверке каталога."
-	var received strings.Builder
-	chunkCalls := 0
-	synthesisCalls := 0
-	result := analyzeExternalDocumentWith(M{"title": "Вымышленный каталог", "url": "https://wiki.example.test/pages/42", "content": content}, 16384,
-		func(_ string, value any, schema, purpose string) M {
-			if schema != "" {
-				t.Fatalf("unexpected schema %q", schema)
+func TestLongExternalDocumentPreservesFullInputAndOutput(t *testing.T) {
+	content := strings.Repeat("Раздел о вымышленном каталоге. ", 500) + "В конце требуется журнал изменений."
+	output := strings.Repeat("Вывод по разделу. ", 500) + "Журнал изменений."
+	calls := 0
+	result := analyzeExternalDocumentWith(M{"title": "Вымышленный каталог", "content": content}, 16384,
+		func(_ string, input any, schema, purpose string) M {
+			calls++
+			if str(input.(M), "content") != content || schema != "" || purpose != "external_resource_analysis_result" {
+				t.Fatal("direct analysis altered the source or started intermediate analysis")
 			}
-			input := value.(M)
-			switch purpose {
-			case "external_resource_analysis_chunk":
-				chunkCalls++
-				chunk := str(input, "content")
-				received.WriteString(chunk)
-				if strings.Contains(chunk, "Заключительный пункт") {
-					return M{"answer": "Заключительный пункт: проверить каталог"}
-				}
-				return M{"answer": "Требования к вымышленному каталогу"}
-			case "external_resource_analysis_synthesis":
-				synthesisCalls++
-				return M{"answer": strings.Join(input["parts"].([]string), "; ")}
-			case "external_resource_analysis_result":
-				return M{"answer": str(input, "notes")}
-			default:
-				t.Fatalf("unexpected purpose %q", purpose)
-			}
-			return nil
+			return M{"answer": output}
 		})
-	if received.String() != content || chunkCalls < 2 || synthesisCalls == 0 || !strings.Contains(result, "проверить каталог") {
-		t.Fatalf("document analysis lost content: chunks=%d synthesis=%d final_fact=%t", chunkCalls, synthesisCalls, strings.Contains(result, "проверить каталог"))
+	if calls != 1 || result != output {
+		t.Fatal("document or result was truncated")
 	}
 }
 
@@ -54,116 +36,91 @@ func TestExternalDocumentCheckpointSurvivesTransactionRollback(t *testing.T) {
 	ref := "https://wiki.example.test/pages/42"
 	q.startExternalDocumentRun(event["id"], ref, "Вымышленный документ", "первый текст")
 	progress := q.externalDocumentCheckpoint(event["id"], ref, "первый текст")
-	if err := progress.progress("notes", "0", "running"); err != nil {
+	if err := progress.progress("result", "direct-stream-v2", "running"); err != nil {
 		t.Fatal(err)
 	}
-	if err := progress.save("notes", "0", "первый тезис"); err != nil {
+	if err := progress.save("result", "direct-stream-v2", "первый тезис"); err != nil {
 		t.Fatal(err)
 	}
 	status := call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
 	runs := status["document_analyses"].([]any)
-	if len(runs) != 1 || runs[0].(map[string]any)["current_key"] != "0" ||
-		runs[0].(map[string]any)["notes_completed"] != float64(1) {
+	if len(runs) != 1 || runs[0].(map[string]any)["current_key"] != "direct-stream-v2" ||
+		runs[0].(map[string]any)["result_completed"] != float64(1) {
 		t.Fatalf("document node is absent from status: %v", runs)
 	}
-	got, err := q.externalDocumentCheckpoint(event["id"], ref, "первый текст").load("notes", "0")
+	got, err := q.externalDocumentCheckpoint(event["id"], ref, "первый текст").load("result", "direct-stream-v2")
 	if err != nil || got != "первый тезис" {
 		t.Fatalf("checkpoint lost across requests: %q, %v", got, err)
 	}
-	got, err = q.externalDocumentCheckpoint(event["id"], ref, "изменённый текст").load("notes", "0")
+	got, err = q.externalDocumentCheckpoint(event["id"], ref, "изменённый текст").load("result", "direct-stream-v2")
 	if err != nil || got != "" {
 		t.Fatalf("stale document result reused: %q, %v", got, err)
 	}
 }
 
-func TestExternalDocumentResumesAfterTimeoutAndSplitsSlowPart(t *testing.T) {
-	content := strings.Repeat("Нейтральное требование к вымышленной системе. ", 160) + "Финальный пункт: вести журнал."
-	checkpoints := map[string]string{}
-	checkpoint := documentAnalysisCheckpoint{
-		load: func(stage, key string) (string, error) { return checkpoints[stage+":"+key], nil },
-		save: func(stage, key, result string) error { checkpoints[stage+":"+key] = result; return nil },
-	}
-	seen := map[string]int{}
-	failOnce := true
-	call := func(_ string, value any, _, purpose string) (M, error) {
-		input := value.(M)
-		if purpose == "external_resource_analysis_chunk" {
-			chunk := str(input, "content")
-			seen[chunk]++
-			if len([]rune(chunk)) > 1000 {
-				return nil, &llmFailure{message: "Модель вернула HTTP 504"}
-			}
-			if failOnce && strings.Contains(chunk, "Финальный пункт") {
-				failOnce = false
-				return nil, fmt.Errorf("temporary connection failure")
-			}
-			if strings.Contains(chunk, "Финальный пункт") {
-				return M{"answer": "Финальный пункт: вести журнал"}, nil
-			}
-			return M{"answer": "Нейтральное требование"}, nil
-		}
-		if purpose == "external_resource_analysis_synthesis" {
-			return M{"answer": strings.Join(input["parts"].([]string), "; ")}, nil
-		}
-		return M{"answer": str(input, "notes")}, nil
-	}
-	resource := M{"title": "Вымышленная система", "content": content}
-	if _, err := analyzeExternalDocumentProgress(resource, call, checkpoint); err == nil {
-		t.Fatal("expected temporary failure")
-	}
-	completed := map[string]int{}
-	for chunk, calls := range seen {
-		if calls > 0 && len([]rune(chunk)) <= 1000 && !strings.Contains(chunk, "Финальный пункт") {
-			completed[chunk] = calls
-		}
-	}
-	result, err := analyzeExternalDocumentProgress(resource, call, checkpoint)
-	if err != nil || !strings.Contains(result, "вести журнал") {
-		t.Fatalf("resume lost the document tail: %q, %v", result, err)
-	}
-	for chunk, calls := range completed {
-		if seen[chunk] != calls {
-			t.Fatal("resumed analysis repeated a completed fragment")
-		}
-	}
+func TestExternalDocumentStreamResumesAcrossAttempts(t *testing.T) {
+	checkExternalDocumentStreamResume(t, strings.Repeat("Нейтральное требование. ", 600)+"Заключение: вести журнал.", "вести журнал")
 }
 
-func TestExternalDocumentFinalTimeoutRetriesFromSavedTheses(t *testing.T) {
-	content := strings.Repeat("Описание вымышленного справочника. ", 130)
-	chunks, finals := 0, 0
-	result, err := analyzeExternalDocumentProgress(M{"title": "Вымышленный справочник", "content": content},
-		func(_ string, value any, _, purpose string) (M, error) {
-			input := value.(M)
-			switch purpose {
-			case "external_resource_analysis_chunk":
-				chunks++
-				return M{"answer": "Раздел: сохранять журнал"}, nil
-			case "external_resource_analysis_synthesis":
-				return M{"answer": strings.Join(input["parts"].([]string), "; ")}, nil
-			case "external_resource_analysis_result":
-				finals++
-				if finals == 1 {
+func checkExternalDocumentStreamResume(t *testing.T, content, fact string) {
+	t.Helper()
+	saved := map[string]string{}
+	checkpoint := documentAnalysisCheckpoint{
+		load: func(stage, key string) (string, error) { return saved[stage+":"+key], nil },
+		save: func(stage, key, value string) error { saved[stage+":"+key] = value; return nil },
+	}
+	calls := 0
+	checkpoint.stream = func(stage, key, prompt string, input M, purpose string) (M, error) {
+		return resumeAnalysisStream(prompt, input, "", purpose, saved["draft:"+key],
+			func(s string) error { saved["draft:"+key] = s; return nil },
+			func(_ string, value any, _ string, progress func(string), _ string) (M, error) {
+				calls++
+				actual := value.(M)
+				if calls > 1 {
+					if str(actual, "generated_tail") != "Начало анализа. " {
+						t.Fatal("saved draft not reused")
+					}
+					actual = obj(actual, "original_input")
+				}
+				if str(actual, "content") != content {
+					t.Fatal("original document lost on continuation")
+				}
+				if calls == 1 {
+					progress("Начало анализа. ")
 					return nil, &llmFailure{message: "Модель вернула HTTP 504"}
 				}
-				return M{"answer": str(input, "notes")}, nil
-			}
-			t.Fatalf("unexpected request %s", purpose)
-			return nil, nil
-		}, documentAnalysisCheckpoint{})
-	if err != nil || !strings.Contains(result, "журнал") || chunks != len(externalDocumentChunks(content, externalDocumentChunkCharacters)) || finals != 2 {
-		t.Fatalf("final retry did not reuse notes: chunks=%d finals=%d result=%q error=%v", chunks, finals, result, err)
+				if calls == 2 {
+					return nil, &llmFailure{message: "Модель вернула HTTP 504"}
+				}
+				progress(fact)
+				return M{"answer": fact}, nil
+			})
+	}
+	resource := M{"title": "Вымышленный документ", "content": content}
+	if _, err := analyzeExternalDocumentProgress(resource, nil, checkpoint); err == nil {
+		t.Fatal("expected interrupted stream")
+	}
+	result, err := analyzeExternalDocumentProgress(resource, nil, checkpoint)
+	if err != nil || result != "Начало анализа. "+fact || calls != 3 {
+		t.Fatalf("resume failed: calls=%d error=%v", calls, err)
+	}
+	cached, err := analyzeExternalDocumentProgress(resource, nil, checkpoint)
+	if err != nil || cached != result || calls != 3 {
+		t.Fatal("completed result was repeated")
 	}
 }
 
-func TestExternalDocumentChunksKeepWordsAndAllContent(t *testing.T) {
-	content := strings.Repeat("Первое требование к каталогу.\nВторое требование к отчёту.\n", 100)
-	chunks := externalDocumentChunks(content, 80)
-	if len(chunks) < 2 || strings.Join(chunks, "") != content {
-		t.Fatal("document chunks omitted content")
-	}
-	for _, chunk := range chunks[:len(chunks)-1] {
-		if len([]rune(chunk)) > 80 || !strings.HasSuffix(chunk, "\n") && !strings.HasSuffix(chunk, " ") {
-			t.Fatal("document was split inside a word", chunk)
-		}
+func TestDocumentTimeoutDoesNotStartFunnel(t *testing.T) {
+	calls := 0
+	_, err := analyzeExternalDocumentProgress(M{"content": strings.Repeat("Длинный текст. ", 900)},
+		func(_ string, _ any, _, purpose string) (M, error) {
+			calls++
+			if purpose != "external_resource_analysis_result" {
+				t.Fatal("intermediate request")
+			}
+			return nil, fmt.Errorf("Модель вернула HTTP 504")
+		}, documentAnalysisCheckpoint{})
+	if err == nil || calls != 1 {
+		t.Fatalf("unexpected fallback: calls=%d err=%v", calls, err)
 	}
 }

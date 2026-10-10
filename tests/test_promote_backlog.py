@@ -64,6 +64,28 @@ class PromoteBacklogTests(unittest.TestCase):
             self.assertEqual(MODULE.promote(root, dt.date(2026, 10, 6)), "1.3.0")
             self.assertNotIn("<!-- release:", (root / "CHANGELOG.md").read_text())
 
+    def test_explicit_version_skips_already_used_local_versions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root, "<!-- release-version: 1.2.7 -->\n\n- Neutral update.")
+            self.assertEqual(MODULE.promote(root, dt.date(2026, 10, 10)), "1.2.7")
+            self.assertNotIn("release-version:", (root / "CHANGELOG.md").read_text())
+            self.assertEqual((root / "version").read_text(), "1.2.7\n")
+
+    def test_explicit_version_rejects_reuse_and_conflicts(self):
+        for directive in ("1.2.3", "1.2.2", "invalid"):
+            with self.subTest(directive=directive), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                fixture(root, f"<!-- release-version: {directive} -->\n\n- Neutral update.")
+                with self.assertRaises(ValueError):
+                    MODULE.promote(root, dt.date(2026, 10, 10))
+                self.assertEqual((root / "version").read_text(), "1.2.3\n")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root, "<!-- release-version: 1.2.7 -->\n<!-- release: minor -->\n- Neutral update.")
+            with self.assertRaises(ValueError):
+                MODULE.promote(root, dt.date(2026, 10, 10))
+
     def test_empty_backlog_does_not_reuse_a_released_version(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

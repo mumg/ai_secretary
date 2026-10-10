@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 UNRELEASED = "## [Не выпущено]\n"
 VERSIONED_HEADING = re.compile(r"^## \[\d+\.\d+\.\d+\] - \d{4}-\d{2}-\d{2}$", re.M)
+VERSION_DIRECTIVE = re.compile(r"(?m)^<!-- release-version: ([^ \n]+) -->\n?")
 BUMP_DIRECTIVE = re.compile(r"(?m)^<!-- release: (minor|major) -->\n?")
 
 
@@ -49,7 +50,10 @@ def promote(root: Path, date: dt.date) -> str | None:
     if len(directives) > 1:
         raise ValueError("Unreleased backlog has multiple release directives")
     bump = directives[0] if directives else "patch"
-    backlog = BUMP_DIRECTIVE.sub("", backlog).strip()
+    requested = VERSION_DIRECTIVE.findall(backlog)
+    if len(requested) > 1 or requested and directives:
+        raise ValueError("Conflicting release directives")
+    backlog = VERSION_DIRECTIVE.sub("", BUMP_DIRECTIVE.sub("", backlog)).strip()
     major, minor, patch = map(int, match.groups())
     if bump == "major":
         new = f"{major + 1}.0.0"
@@ -57,6 +61,11 @@ def promote(root: Path, date: dt.date) -> str | None:
         new = f"{major}.{minor + 1}.0"
     else:
         new = f"{major}.{minor}.{patch + 1}"
+    if requested:
+        candidate = requested[0]
+        if not VERSION_RE.fullmatch(candidate) or tuple(map(int, candidate.split("."))) <= (major, minor, patch):
+            raise ValueError("Requested release version must be valid and newer")
+        new = candidate
     if f"## [{new}]" in changelog:
         raise ValueError(f"CHANGELOG.md already contains {new}")
     new_changelog = (changelog[:start-len(UNRELEASED)] + f"## [{new}] - {date.isoformat()}\n\n" +

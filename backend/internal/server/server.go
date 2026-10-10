@@ -28,13 +28,14 @@ import (
 
 type M = store.Record
 type Server struct {
-	Pool    *pgxpool.Pool
-	Config  config.Config
-	Version string
-	mux     *http.ServeMux
-	live    liveState
-	gateway gatewayState
-	push    notificationTransport
+	Pool           *pgxpool.Pool
+	Config         config.Config
+	Version        string
+	mux            *http.ServeMux
+	live           liveState
+	gateway        gatewayState
+	push           notificationTransport
+	processingWake processingWake
 	// Alternate long meeting transcripts with other events so a slow model
 	// cannot keep mail waiting behind an entire transcript import.
 	eventPreferTranscript atomic.Bool
@@ -53,6 +54,8 @@ type request struct {
 	notifications           [][2]string
 	historicalNotifications bool
 	checkpointSource        func(string)
+	llmRetryKind            string
+	llmRetryID              any
 }
 type apiError struct {
 	Status int
@@ -288,7 +291,11 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 	})
 	s.routes()
 	for _, prefix := range []string{"/app/assets/", "/admin/assets/"} {
-		s.mux.Handle("GET "+prefix, http.StripPrefix(prefix, http.FileServer(http.Dir(filepath.Join(c.WebDir, "assets")))))
+		assets := http.StripPrefix(prefix, http.FileServer(http.Dir(filepath.Join(c.WebDir, "assets"))))
+		s.mux.HandleFunc("GET "+prefix, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-cache")
+			assets.ServeHTTP(w, r)
+		})
 	}
 	for _, p := range []string{"/{$}", "/app", "/app/{$}", "/admin", "/admin/{$}"} {
 		file := "app.html"

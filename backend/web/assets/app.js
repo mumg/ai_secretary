@@ -72,6 +72,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     chatRows: [],
     system: null,
     statusLive: false,
+    forceLLMBusy: false,
   };
   let listController,
     detailController,
@@ -789,38 +790,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (!rows?.length) return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Обращений к LLM пока нет.")}</p></section>`;
     const outcomes = {pending: tr("Выполняется"), success: tr("Успешно"), cancelled: tr("Отменено"), timeout: tr("Таймаут"), token_limit: tr("Лимит ответа"), http_error: tr("Ошибка HTTP"), connection_error: tr("Ошибка соединения"), invalid_response: tr("Ошибка формата"), interrupted: tr("Прервано")};
     const bytes = value => `${new Intl.NumberFormat().format(Number(value) || 0)} ${tr("Б")}`;
-    return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Вход")}</th><th>${tr("Выход")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.request_type)}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${bytes(row.input_bytes)}</td><td>${bytes(row.output_bytes)}</td><td>${e(row.subject || "—")}</td><td><span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span></td></tr>`).join("")}</tbody></table></div></section>`;
+    return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Вход")}</th><th>${tr("Выход")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.request_type)}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${bytes(row.input_bytes)}</td><td>${bytes(row.output_bytes)}</td><td>${e(row.subject || "—")}</td><td>${row.outcome === "timeout" && row.retryable ? `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${e(outcomes.timeout)}</button>` : `<span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span>`}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
 
-  function documentAnalysesHTML(rows) {
-    const title = tr("Анализ документов");
-    if (!rows?.length) return `<section class="document-funnels"><h3>${title}</h3><p class="muted">${tr("Сейчас документы не анализируются.")}</p></section>`;
-    return `<section class="document-funnels"><h3>${title}</h3>${rows.map(row => {
-      const total = Math.max(1, Number(row.total_notes) || 1);
-      const notes = Math.min(total, Number(row.notes_completed) || 0);
-      const merges = Math.min(total - 1, Number(row.merges_completed) || 0);
-      const result = Number(row.result_completed) > 0;
-      const stage = row.current_stage || "notes";
-      const waiting = row.status === "retry_waiting" || (row.event_state === "PENDING" && row.status !== "completed");
-      const active = !waiting && row.status !== "completed";
-      const phase = stage === "notes" ? "notes" : stage === "result" ? "result" : "merge";
-      const key = String(row.current_key || "0");
-      const number = Number.parseInt(key.split(".")[0], 10);
-      const current = stage === "notes" ? tr("Фрагмент {0} из {1}", Math.min(total, (Number.isFinite(number) ? number : 0) + 1), total) + (key.includes(".") ? ` · ${tr("подчасть")} ${key.slice(key.indexOf(".") + 1)}` : "")
-        : stage === "merge" ? tr("Объединение тезисов") + ` · ${key}`
-        : stage === "compact" ? tr("Сжатие тезисов") + ` · ${key}`
-        : tr("Итоговый анализ");
-      const stages = [
-        ["notes", tr("Тезисы"), notes, total],
-        ["merge", tr("Сборка тезисов"), merges, Math.max(0, total - 1)],
-        ["result", tr("Выводы"), result ? 1 : 0, 1],
-      ];
-      return `<article class="document-funnel"><div class="document-funnel-heading"><strong>${e(row.title || row.reference || tr("Документ"))}</strong><span class="tag ${row.status === "completed" ? "green" : waiting ? "warning" : ""}">${row.status === "completed" ? tr("Готово") : waiting ? tr("Ожидает повтора") : tr("В обработке")}</span></div>
-        <div class="document-funnel-stages" role="img" aria-label="${e(tr("Ход анализа документа"))}">
-          ${stages.map(([id, name, done, count]) => `<div class="document-funnel-node ${phase === id && active ? "active" : done >= count && count > 0 ? "done" : ""}" ${phase === id && active ? 'aria-current="step"' : ""}><span>${name}</span><strong>${done} / ${count}</strong>${phase === id && active ? `<small>${e(current)}</small>` : ""}</div>`).join("")}
-        </div>
-        <p class="document-funnel-current">${row.status === "completed" ? tr("Все этапы завершены") : waiting ? e(tr("Следующая нода после повтора: {0}", current)) : e(tr("Текущая нода: {0}", current))}</p></article>`;
-    }).join("")}</section>`;
+  function processingControlsHTML() {
+    return `<div class="actions"><button type="button" class="primary" data-force-llm ${state.forceLLMBusy ? "disabled" : ""}>${state.forceLLMBusy ? tr("Запускаем обработку…") : tr("Обработать сейчас")}</button></div><p class="muted">${tr("Снимает задержки повторов и запускает ожидающие задания. Порядок обработки и лимит запросов к LLM сохраняются.")}</p>`;
   }
 
   function systemHTML(selected) {
@@ -836,11 +810,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (comp)
       return (
         head(tr("Состояние компонента")) +
-        `<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? queueHTML(comp.metrics) : ""}<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics)}`
+		`<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? processingControlsHTML() + queueHTML(comp.metrics) : ""}<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics)}`
       );
     return (
       head(tr("Мониторинг")) +
-      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${documentAnalysesHTML(system.document_analyses)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
+      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${processingControlsHTML()}${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
         .map(
           (c) =>
             `<tr><td>${openButton("component", c.id, componentName(c))}</td><td class="${componentHealthClass(c)}"><span class="dot"></span>${e(label(c.status))}<p class="muted">${e(tr(c.message || ""))}</p></td><td>${e(date(c.observed_at))}</td><td class="numbers">${statusMetrics(
@@ -1239,6 +1213,27 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   async function action(event) {
     const b = event.target.closest("button");
     if (!b) return;
+    if (b.hasAttribute("data-force-llm")) {
+      if (state.forceLLMBusy) return;
+      state.forceLLMBusy = true;
+      renderStatusSnapshot();
+      try {
+        const result = await api("/system/processing/force", { method: "POST" });
+        toast(tr("Запрос на обработку отправлен. Снято задержек: {0}.", result.released));
+      } finally {
+        state.forceLLMBusy = false;
+        renderStatusSnapshot();
+      }
+      return;
+    }
+    if (b.dataset.llmRetry) {
+      b.disabled = true;
+      try {
+        const result = await api(`/system/llm-requests/${b.dataset.llmRetry}/retry`, { method: "POST" });
+        toast(result.queued ? tr("Анализ поставлен в очередь без задержки") : tr("Анализ уже выполняется или завершён"));
+      } finally { b.disabled = false; }
+      return;
+    }
     if (b.dataset.delegationStatus && state.selected?.kind === "delegation") {
       await mutate(b, `/delegations/${state.selected.id}`, {
         method: "PATCH",
