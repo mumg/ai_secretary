@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -328,6 +329,16 @@ func (s *Server) systemRoutes() {
 	s.route("GET /api/v1/system/status", false, func(q *request) any {
 		return q.systemStatus()
 	})
+	s.route("POST /api/v1/system/processing/force", true, func(q *request) any {
+		return q.forceLLMProcessing()
+	})
+	s.route("POST /api/v1/system/llm-requests/{id}/retry", true, func(q *request) any {
+		id, err := strconv.ParseInt(q.r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			fail(422, "Invalid LLM request ID")
+		}
+		return q.retryTimedOutLLM(id)
+	})
 	s.route("GET /api/v1/admin/status", false, func(q *request) any {
 		ollama := "unavailable"
 		cfg := q.llmConfig()
@@ -431,11 +442,25 @@ func (q *request) systemStatus() M {
 			overall = str(c, "status")
 		}
 	}
-	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "document_analyses": q.documentAnalysisStatus()}
+	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "document_analyses": q.documentAnalysisStatus(), "analysis_runs": q.analysisRunStatus()}
+}
+
+func (q *request) analysisRunStatus() []M {
+	return limitCompletedAnalyses(q.rows(`SELECT r.scope_id,r.purpose,r.subject,r.current_stage,r.current_key,r.status,r.updated_at,
+		(SELECT count(*) FROM llm_analysis_steps s WHERE s.scope_id=r.scope_id
+		AND (s.purpose=r.purpose OR s.purpose=r.purpose||'_notes'
+		OR (r.purpose='meeting_summary' AND s.purpose='meeting_summary_facts'))
+		AND NOT (s.result ? '_stream_draft')) AS completed_steps,
+		(SELECT coalesce(sum(length(s.result->>'_stream_draft')),0) FROM llm_analysis_steps s
+		 WHERE s.scope_id=r.scope_id AND s.purpose=r.purpose AND s.stage='result'
+		 AND s.item_key=r.current_key AND s.result ? '_stream_draft') AS draft_characters
+		FROM llm_analysis_runs r WHERE r.updated_at>now()-interval '7 days'
+		ORDER BY CASE WHEN r.status='running' THEN 0 WHEN r.status='retry_waiting' THEN 1 ELSE 2 END,
+		r.updated_at DESC LIMIT 100`))
 }
 
 func (q *request) documentAnalysisStatus() []M {
-	return q.rows(`SELECT r.event_id,r.reference,r.title,r.total_notes,r.current_stage,r.current_key,
+	return limitCompletedAnalyses(q.rows(`SELECT r.event_id,r.reference,r.title,r.total_notes,r.current_stage,r.current_key,
 		r.status,e.analysis_state AS event_state,r.updated_at,
 		(SELECT count(*) FROM external_document_analysis_steps s
 			WHERE s.event_id=r.event_id AND s.reference=r.reference AND s.content_hash=r.content_hash
@@ -445,13 +470,30 @@ func (q *request) documentAnalysisStatus() []M {
 			AND s.stage='merge') AS merges_completed,
 		(SELECT count(*) FROM external_document_analysis_steps s
 			WHERE s.event_id=r.event_id AND s.reference=r.reference AND s.content_hash=r.content_hash
-			AND s.stage='result') AS result_completed
+			AND s.stage='result') AS result_completed,
+		(SELECT coalesce(sum(length(s.result)),0) FROM external_document_analysis_steps s
+		 WHERE s.event_id=r.event_id AND s.reference=r.reference AND s.content_hash=r.content_hash
+		 AND s.stage='draft.result' AND s.item_key=r.current_key) AS draft_characters
 		FROM external_document_analysis_runs r
 		JOIN communication_events e ON e.id=r.event_id
-		WHERE r.updated_at>now()-interval '1 day'
-		AND (e.analysis_state IN ('PENDING','PROCESSING') OR r.updated_at>now()-interval '1 hour')
+		WHERE e.analysis_state IN ('PENDING','PROCESSING') OR r.updated_at>now()-interval '7 days'
 		ORDER BY CASE WHEN e.analysis_state='PROCESSING' THEN 0
-			WHEN e.analysis_state='PENDING' THEN 1 ELSE 2 END,r.updated_at DESC LIMIT 5`)
+			WHEN e.analysis_state='PENDING' THEN 1 ELSE 2 END,r.updated_at DESC LIMIT 100`))
+}
+
+func limitCompletedAnalyses(rows []M) []M {
+	visible := make([]M, 0, len(rows))
+	completed := 0
+	for _, row := range rows {
+		if str(row, "status") == "completed" {
+			completed++
+			if completed > 3 {
+				continue
+			}
+		}
+		visible = append(visible, row)
+	}
+	return visible
 }
 
 // Source counters are computed from persisted records, independently of the

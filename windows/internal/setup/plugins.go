@@ -103,14 +103,14 @@ func installPluginPackages(baseURL string, files []string, client *http.Client) 
 			continue
 		}
 		if id, version := packageIdentity(data); id != "" {
-			newerInstalled := false
+			currentInstalled := false
 			for _, item := range listing.Items {
-				if item.ID == id && comparePluginVersions(item.Version, version) > 0 {
-					newerInstalled = true
+				if item.ID == id && comparePluginVersions(item.Version, version) >= 0 {
+					currentInstalled = true
 					break
 				}
 			}
-			if newerInstalled {
+			if currentInstalled {
 				continue
 			}
 		}

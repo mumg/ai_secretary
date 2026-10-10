@@ -776,21 +776,59 @@ test("status shows aggregated LLM success, latency and errors", async (t) => {
   assert.match(recent.textContent, /2\.1 с/);
 });
 
-test("status highlights the current document analysis node and saved progress", async (t) => {
+test("status keeps queues and LLM retry without analysis diagrams", async (t) => {
   const api = createAPI();
-  api.data.system.document_analyses = [{
-    event_id: "event1", reference: "https://wiki.example.test/pages/42",
-    title: "Вымышленный документ <script>", total_notes: 8, notes_completed: 5,
-    merges_completed: 0, result_completed: 0, current_stage: "notes",
-    current_key: "5.0", status: "running", event_state: "PROCESSING",
-  }];
+  api.data.system.components.find(component => component.id === "processing").metrics.events_total = 1;
+  api.data.system.document_analyses = Array.from({ length: 5 }, (_, index) => ({
+    title: `Sample document ${index + 1}`, status: "completed", current_stage: "result",
+    total_notes: 1, notes_completed: 1, merges_completed: 0, result_completed: 1,
+  }));
+  api.data.system.analysis_runs = Array.from({ length: 5 }, (_, index) => ({
+    purpose: "message_analysis", subject: `Sample message ${index + 1}`,
+    current_stage: "result", status: "completed", completed_steps: 2,
+  }));
+  api.data.system.llm_recent = [{ id: 42, started_at: new Date().toISOString(),
+    request_type: "message_analysis", subject: "Sample message", outcome: "timeout",
+    retryable: true, duration_ms: 60000, input_bytes: 100, output_bytes: 0 }];
   const { d } = setup(t, api);
   await settle(); click(d, '[data-tab="status"]'); await settle();
-  const funnel = d.querySelector("#detail .document-funnel");
-  assert.ok(funnel);
-  assert.equal(funnel.querySelectorAll(".document-funnel-node").length, 3);
-  assert.match(funnel.textContent, /5 \/ 8/);
-  assert.match(funnel.textContent, /Фрагмент 6 из 8/);
-  assert.equal(funnel.querySelector(".document-funnel-node.active span").textContent, "Тезисы");
-  assert.equal(funnel.querySelector("script"), null);
+  assert.equal(d.querySelector("#detail .document-funnels"), null);
+  assert.ok(d.querySelector("#detail .queue-panel"));
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /Этапы анализа документов|Другие виды анализа/);
+  click(d, '[data-llm-retry="42"]'); await settle();
+  assert.ok(api.calls.some(call => call.path === "/system/llm-requests/42/retry" && call.method === "POST"));
+  click(d, '[data-open-id="processing"]'); await settle();
+  assert.equal(d.querySelector("#detail .document-funnels"), null);
+  assert.ok(d.querySelector("#detail .queue-panel"));
+});
+
+test("status force button prevents duplicate requests across live refresh and recovers after errors", async t => {
+  const api = createAPI();
+  const original = api.handle;
+  let release, calls = 0;
+  api.handle = async (url, options) => {
+    if (String(url).endsWith('/system/processing/force')) {
+      calls++;
+      return new Promise(resolve => { release = resolve; });
+    }
+    return original(url, options);
+  };
+  const {d, sockets} = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  click(d, '[data-force-llm]'); await settle();
+  assert.equal(calls, 1);
+  assert.equal(d.querySelector('[data-force-llm]').disabled, true);
+  sockets[0].message({type:'status', data:api.data.system});
+  click(d, '[data-force-llm]');
+  assert.equal(calls, 1);
+  release({ok:false,status:503,json:async()=>({detail:'Sample temporary failure'})});
+  await settle();
+  assert.equal(d.querySelector('[data-force-llm]').disabled, false);
+  click(d, '[data-open-id="processing"]'); await settle();
+  click(d, '[data-force-llm]'); await settle();
+  assert.equal(calls, 2);
+  release({ok:true,json:async()=>({released:3})});
+  await settle();
+  assert.equal(d.querySelector('[data-force-llm]').disabled, false);
+  assert.match(d.getElementById('toast').textContent, /Снято задержек: 3/);
 });

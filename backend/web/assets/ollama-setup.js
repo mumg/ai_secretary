@@ -172,7 +172,7 @@
       // Preserve unrelated unsaved form edits, as well as existing API keys.
       settingsState = result.settings;
       setValue('llmProvider', 'local'); setValue('llmUrl', llm.base_url);
-      setValue('llmModel', llm.model); setValue('contextLength', llm.context_length);
+      setSelectedModel(llm.model); setValue('contextLength', llm.context_length);
       setLocalOllamaRuntime({ available: true, installedModels: [llm.model], models: [] });
       connected = true;
       toast(tr('Локальная модель подключена.')); loadStatus();

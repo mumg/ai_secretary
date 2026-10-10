@@ -17,6 +17,13 @@ const ASSIGNMENT_PAGE_SIZE = 100;
 const MAX_ASSIGNED_ISSUES = 20000;
 const ASSIGNMENT_IDS_PER_CHUNK = 500;
 const ASSIGNMENT_PROGRESS_KEY = 'jira_assignment_progress';
+const ASSIGNMENT_RECONCILIATION_MS = 5 * 60 * 1000;
+
+export function needsFullAssignmentSync(state, signature, now) {
+  return state.signature !== signature || !Number.isFinite(Date.parse(state.last_sync)) ||
+    !Number.isFinite(Date.parse(state.last_full_sync)) ||
+    now.getTime() - Date.parse(state.last_full_sync) >= ASSIGNMENT_RECONCILIATION_MS;
+}
 
 async function clearAssignmentProgress(client, chunks, signal) {
   await client.deleteContext(ASSIGNMENT_PROGRESS_KEY, { signal });
@@ -398,9 +405,7 @@ async function main() {
         const progress = await loadAssignmentProgress(client, signature, state.last_sync, signal);
         const now = progress ? new Date(progress.now) : new Date();
         if (Number.isNaN(now.getTime())) throw new Error('Invalid Jira assignment checkpoint time');
-        const full = progress ? progress.full : state.signature !== signature || !Number.isFinite(Date.parse(state.last_sync)) ||
-          !Number.isFinite(Date.parse(state.last_full_sync)) ||
-          now.getTime() - Date.parse(state.last_full_sync) >= 24 * 60 * 60 * 1000;
+        const full = progress ? progress.full : needsFullAssignmentSync(state, signature, now);
         const result = await syncAssignments(provider, client.taskTransport, {
           signal, since: full ? undefined : state.last_sync, recent: full ? {} : state.recent,
           allowedIDs: full ? undefined : state.allowed_ids, now, resume: progress,

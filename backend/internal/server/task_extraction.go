@@ -58,6 +58,7 @@ func (s *Server) processTaskExtraction(ctx context.Context) bool {
 }
 
 func (q *request) completeTaskExtraction(event M) {
+	q.llmRetryKind, q.llmRetryID = "task_extraction", event["id"]
 	previousRows := q.rows("SELECT body,semantic_summary FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND (occurred_at,id)<($4,$3) AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC,id DESC LIMIT 1", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
 	previous := M{}
 	if len(previousRows) != 0 {
@@ -80,7 +81,7 @@ func (q *request) completeTaskExtraction(event M) {
 	}
 	attachments := []string{}
 	for _, value := range q.attachmentTexts(event) {
-		attachments = append(attachments, bounded(value, 1500))
+		attachments = append(attachments, value)
 	}
 	payload := M{
 		"current_datetime": q.now(), "timezone": obj(settings, "server")["timezone"],
@@ -88,12 +89,12 @@ func (q *request) completeTaskExtraction(event M) {
 		"workday": obj(settings, "calendar"), "relationships": settings["relationships"], "work_role": settings["work_role"],
 		"source_type": event["source_type"], "event_type": event["event_type"], "direction": event["direction"],
 		"subject": event["subject"], "author": event["author"], "participants": event["participants"],
-		"body": bounded(delta, 10000), "attachments_text": attachments,
+		"body": delta, "attachments_text": attachments,
 		"previous_thread_summary":   bounded(str(previous, "semantic_summary"), 2000),
 		"previous_events_in_thread": priorContext,
 		"current_analysis_summary":  bounded(str(analysis, "summary"), 1200),
 	}
-	focused := must(q.llm(str(obj(llmDefinitions, "prompts"), "extract_tasks"), payload, "TaskExtractionResult", nil, "task_extraction"))
+	focused := must(q.structuredAnalysis(event["id"], "task_extraction", "0", str(obj(llmDefinitions, "prompts"), "extract_tasks"), "TaskExtractionResult", payload))
 	if candidates, ok := focused["tasks"].([]any); ok {
 		for _, value := range candidates {
 			candidate, ok := value.(map[string]any)

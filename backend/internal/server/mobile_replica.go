@@ -22,7 +22,9 @@ func (s *Server) mobileReplicaRoutes() {
 		if after == "" {
 			after = "00000000-0000-0000-0000-000000000000"
 		}
-		snapshot := time.Now().UTC()
+		// Changes are timestamped by PostgreSQL. Using the application's clock
+		// can skip a later database update when the two hosts' clocks differ.
+		snapshot := *timestamp(q.one("SELECT clock_timestamp() AS snapshot")["snapshot"])
 		var since *time.Time
 		if supplied := q.r.URL.Query().Get("since"); supplied != "" {
 			parsed, err := time.Parse(time.RFC3339Nano, supplied)
