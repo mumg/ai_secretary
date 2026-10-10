@@ -58,7 +58,7 @@ test('preconfiguration uses a stable policy path for API, worker and migration',
   }
 });
 
-test('bundled plugins install once and leave a newer installed package intact', { skip: process.platform === 'win32' }, async t => {
+test('bundled plugins install once and leave same or newer installed packages intact', { skip: process.platform === 'win32' }, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'secretary-plugins-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const s = new Services({ payload: path.join(directory, 'server'), data: directory });
@@ -91,6 +91,14 @@ test('bundled plugins install once and leave a newer installed package intact', 
     { id: 'jira_resources', package_sha256: packages[0].sha256 },
     { id: 'confluence_resources', package_version: '1.3.0' }
   ] }) });
+  await s.installBundledPlugins('http://127.0.0.1:18000');
+  assert.equal(uploads.length, 1);
+  global.fetch = async (url, options) => {
+    assert.notEqual(options?.method, 'POST', 'same-version packages must not be uploaded again');
+    return { ok: true, json: async () => ({ items: packages.map(item => ({
+      id: item.id, package_version: item.version, package_sha256: 'different-package-digest'
+    })) }) };
+  };
   await s.installBundledPlugins('http://127.0.0.1:18000');
   assert.equal(uploads.length, 1);
 });

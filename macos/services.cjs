@@ -248,7 +248,7 @@ class Services {
         throw Error(tr("Повреждён список встроенных плагинов"));
       const current = installed.find(plugin => plugin.id === item.id);
       if (current?.package_sha256 === item.sha256 ||
-          (current?.package_version && compareVersions(current.package_version, item.version) > 0)) continue;
+          (current?.package_version && compareVersions(current.package_version, item.version) >= 0)) continue;
       const data = await fs.readFile(path.join(directory, item.file));
       if (!data.length || data.length > 32 * 1024 * 1024 ||
           crypto.createHash('sha256').update(data).digest('hex') !== item.sha256)

@@ -15,35 +15,39 @@ import (
 	"testing"
 )
 
-func TestNewerInstalledPluginIsNotReplaced(t *testing.T) {
-	var archive bytes.Buffer
-	writer := zip.NewWriter(&archive)
-	manifest, err := writer.Create("manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := manifest.Write([]byte(`{"id":"jira_resources","version":"1.2.4"}`)); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(t.TempDir(), "jira.secretary-plugin")
-	if err := os.WriteFile(file, archive.Bytes(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	uploads := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			fmt.Fprint(w, `{"items":[{"id":"jira_resources","package_version":"1.3.0"}]}`)
-			return
-		}
-		uploads++
-		w.WriteHeader(http.StatusConflict)
-	}))
-	defer server.Close()
-	if err := installPluginPackages(server.URL, []string{file}, server.Client()); err != nil || uploads != 0 {
-		t.Fatalf("newer installed package was replaced: uploads=%d err=%v", uploads, err)
+func TestCurrentInstalledPluginIsNotReplaced(t *testing.T) {
+	for _, installedVersion := range []string{"1.2.4", "1.3.0"} {
+		t.Run(installedVersion, func(t *testing.T) {
+			var archive bytes.Buffer
+			writer := zip.NewWriter(&archive)
+			manifest, err := writer.Create("manifest.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := manifest.Write([]byte(`{"id":"jira_resources","version":"1.2.4"}`)); err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(t.TempDir(), "jira.secretary-plugin")
+			if err := os.WriteFile(file, archive.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			uploads := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					fmt.Fprintf(w, `{"items":[{"id":"jira_resources","package_version":%q,"package_sha256":"different-package-digest"}]}`, installedVersion)
+					return
+				}
+				uploads++
+				w.WriteHeader(http.StatusConflict)
+			}))
+			defer server.Close()
+			if err := installPluginPackages(server.URL, []string{file}, server.Client()); err != nil || uploads != 0 {
+				t.Fatalf("same or newer installed package was replaced: uploads=%d err=%v", uploads, err)
+			}
+		})
 	}
 }
 
