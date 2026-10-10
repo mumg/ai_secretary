@@ -1,0 +1,23 @@
+{
+  "providers": [
+    {
+      "name": "local-ollama",
+      "provider": "ollama",
+      "base_url": "http://192.168.9.11:11434",
+      "model": "qwen3.8:27b-q4_K_M",
+      "api_key": "",
+      "timeout_seconds": 60,
+      "enabled": true
+    },
+    {
+      "name": "devx-copilot",
+      "provider": "openai",
+      "base_url": "https://devx-copilot.tech/v1",
+      "model": "qwen3.5-35b-a3b",
+      "api_key": "",
+      "timeout_seconds": 60,
+      "enabled": false
+    }
+  ],
+  "modes": ["document_direct", "document_funnel", "document_stream", "message_direct", "message_funnel"]
+}
