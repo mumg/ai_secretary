@@ -316,6 +316,80 @@ const setValue = (id, value) => { $(id).value = value ?? ""; };
 
 let localOllamaAvailable = false;
 let modelSelectionEdited = false;
+let llmModelsRevision = 0;
+let llmModelsTimer;
+let llmModelsAbort;
+function setModelOptions(names, selected) {
+  const values = [...new Set([selected, ...names].filter(Boolean))];
+  const placeholder = new Option(tr("Выберите модель"), "");
+  placeholder.disabled = true;
+  $("llmModel").replaceChildren(placeholder, ...values.map(name => new Option(name, name)));
+  $("llmModel").value = selected || "";
+}
+function setSelectedModel(model) {
+  setModelOptions([], model);
+  $("llmCustomModel").value = model || "";
+  $("llmManualModel").checked = false;
+  $("llmCustomModelField").hidden = true;
+  $("llmModel").disabled = false;
+}
+function scheduleLLMModels(delay = 400) {
+  clearTimeout(llmModelsTimer);
+  llmModelsAbort?.abort();
+  const revision = ++llmModelsRevision;
+  $("refreshLlmModels").disabled = false;
+  if ($("llmProvider").value === "local") return;
+  // Discard options from the old connection immediately, but retain the choice.
+  setModelOptions([], $("llmModel").value);
+  $("llmModelsStatus").textContent = tr("Загрузка списка моделей…");
+  llmModelsTimer = setTimeout(() => loadLLMModels(revision), delay);
+}
+async function loadLLMModels(revision) {
+  const base = $("llmUrl").value.trim();
+  try {
+    const url = new URL(base);
+    if (!["http:", "https:"].includes(url.protocol)) throw Error();
+  } catch (_) {
+    $("llmModelsStatus").textContent = tr("Укажите URL API для загрузки моделей");
+    return;
+  }
+  const controller = new AbortController();
+  llmModelsAbort = controller;
+  $("refreshLlmModels").disabled = true;
+  try {
+    const result = await request("/llm/models", {method: "POST", cache: "no-store", signal: controller.signal,
+      body: JSON.stringify({provider: $("llmProvider").value, base_url: base,
+        api_key: $("llmProvider").value === "openai" ? $("llmApiKey").value.trim() : "",
+        clear_api_key: $("clearLlmApiKey").checked})});
+    if (revision !== llmModelsRevision) return;
+    if (!Array.isArray(result.models)) throw Error(tr("Некорректный ответ API списка моделей"));
+    const names = result.models.filter(name => typeof name === "string" && name.trim());
+    const selected = $("llmModel").value;
+    setModelOptions(names, selected);
+    $("llmModelsStatus").textContent = names.length === 0
+      ? tr("Сервер не вернул моделей. Можно указать название вручную.")
+      : selected && !names.includes(selected)
+        ? tr("Моделей: {0}. Текущая модель отсутствует в списке сервера.", names.length)
+        : tr("Доступно моделей: {0}", names.length);
+  } catch (error) {
+    if (revision !== llmModelsRevision || error.name === "AbortError") return;
+    $("llmModelsStatus").textContent = tr("Не удалось загрузить модели: {0}. Можно повторить запрос или указать модель вручную.", error.message);
+  } finally {
+    if (revision === llmModelsRevision) $("refreshLlmModels").disabled = false;
+  }
+}
+for (const id of ["llmUrl", "llmApiKey"]) $(id).addEventListener("input", () => scheduleLLMModels());
+$("clearLlmApiKey").addEventListener("change", () => scheduleLLMModels(0));
+$("refreshLlmModels").addEventListener("click", () => scheduleLLMModels(0));
+$("llmManualModel").addEventListener("change", () => {
+  const manual = $("llmManualModel").checked;
+  $("llmCustomModelField").hidden = !manual;
+  $("llmModel").disabled = manual;
+  if (manual) {
+    $("llmCustomModel").value = $("llmModel").value;
+    $("llmCustomModel").focus();
+  }
+});
 function savedModelProvider(llm) {
   const provider = llm.provider || "ollama";
   if (localOllamaAvailable && provider === "ollama") {
@@ -355,6 +429,7 @@ function enableLocalOllama() {
 $("llmProvider").addEventListener("change", () => {
   modelSelectionEdited = true;
   renderModelSettings();
+  scheduleLLMModels(0);
 });
 renderModelSettings();
 
@@ -401,7 +476,8 @@ function populateSettings(data) {
   setValue("llmApiKey", "");
   $("clearLlmApiKey").checked = false;
   $("llmKeyState").textContent = data.llm_api_key_configured ? tr("Ключ сохранён") : tr("Ключ не настроен");
-  setValue("llmModel", s.llm.model);
+  setSelectedModel(s.llm.model);
+  scheduleLLMModels(0);
   setValue("contextLength", s.llm.context_length);
   setValue("temperature", s.llm.temperature);
   setValue("autoConfidence", s.llm.auto_create_confidence);
@@ -468,7 +544,8 @@ async function saveSettings(event) {
     if (provider !== "local") {
       s.llm.base_url = $("llmUrl").value.trim();
       s.llm.provider = provider;
-      s.llm.model = $("llmModel").value.trim();
+      s.llm.model = ($("llmManualModel").checked ? $("llmCustomModel").value : $("llmModel").value).trim();
+      if (!s.llm.model) throw Error(tr("Выберите модель"));
       s.llm.context_length = Number($("contextLength").value);
     }
     s.llm.temperature = Number($("temperature").value);
@@ -1260,6 +1337,7 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
   tab.classList.add("active"); $(tab.dataset.panel).classList.add("active");
   if (tab.dataset.panel === "mobile" || tab.dataset.panel === "proxy") loadGateway();
   if (tab.dataset.panel === "plugins") loadPlugins();
+  if (tab.dataset.panel === "analysisConfig") scheduleLLMModels(0);
   if (tab.dataset.panel === "logs") startLogs();
   else stopLogs();
 }));

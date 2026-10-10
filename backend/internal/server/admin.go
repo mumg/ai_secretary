@@ -207,6 +207,7 @@ func (s *Server) adminRoutes() {
 		return M{"items": items, "next": next}
 	})
 	s.route("GET /api/v1/admin/settings", false, func(q *request) any { return q.settingsRead() })
+	s.route("POST /api/v1/admin/llm/models", false, func(q *request) any { return q.availableLLMModels() })
 	s.route("GET /api/v1/admin/signature-image-candidates", false, func(q *request) any { return q.signatureImageCandidates() })
 	s.route("PUT /api/v1/admin/settings", true, func(q *request) any {
 		m := q.body()

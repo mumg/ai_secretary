@@ -1,0 +1,96 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+)
+
+func modelListURL(provider, base string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(base))
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("Укажите корректный HTTP(S) URL API без пароля и параметров")
+	}
+	u.Path = strings.TrimRight(u.Path, "/")
+	u.RawPath = ""
+	switch provider {
+	case "ollama":
+		u.Path += "/api/tags"
+	case "openai":
+		if !strings.HasSuffix(u.Path, "/v1") {
+			u.Path += "/v1"
+		}
+		u.Path += "/models"
+	default:
+		return "", fmt.Errorf("Неизвестный тип подключения LLM")
+	}
+	return u.String(), nil
+}
+
+func (q *request) availableLLMModels() any {
+	q.w.Header().Set("Cache-Control", "no-store")
+	m := q.body()
+	provider := str(m, "provider")
+	endpoint, err := modelListURL(provider, str(m, "base_url"))
+	if err != nil {
+		fail(422, err.Error())
+	}
+	key := strings.TrimSpace(str(m, "api_key"))
+	// An edited connection must never receive the saved credential belonging
+	// to another endpoint. Discovery does not persist form values.
+	if key == "" && !boolean(m, "clear_api_key") {
+		cfg := q.llmConfig()
+		savedEndpoint, savedErr := modelListURL(str(cfg, "provider"), str(cfg, "base_url"))
+		if savedErr == nil && endpoint == savedEndpoint && provider == str(cfg, "provider") {
+			key = str(cfg, "api_key")
+		}
+	}
+	ctx, cancel := context.WithTimeout(q.Context, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		fail(422, "Некорректный URL API")
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(req)
+	if err != nil {
+		fail(502, "Не удалось подключиться к API моделей за 10 секунд. Проверьте адрес и доступность сервера.")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		fail(502, fmt.Sprintf("API списка моделей: HTTP %d. Проверьте адрес и API-ключ.", response.StatusCode))
+	}
+	var body map[string]json.RawMessage
+	data, err := io.ReadAll(io.LimitReader(response.Body, (2<<20)+1))
+	if err != nil || len(data) > 2<<20 || json.Unmarshal(data, &body) != nil {
+		fail(502, "Некорректный ответ API списка моделей")
+	}
+	field, id := "models", "name"
+	if provider == "openai" {
+		field, id = "data", "id"
+	}
+	var items []map[string]any
+	if len(body[field]) == 0 || string(body[field]) == "null" || json.Unmarshal(body[field], &items) != nil {
+		fail(502, "Некорректный ответ API списка моделей")
+	}
+	names := []string{}
+	seen := map[string]bool{}
+	for _, item := range items {
+		name := strings.TrimSpace(str(item, id))
+		if name != "" && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return M{"models": names}
+}
