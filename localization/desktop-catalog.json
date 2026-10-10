@@ -1638,5 +1638,49 @@
   "Сейчас документы не анализируются.": {
     "en": "No documents are being analyzed.",
     "zh": "当前没有正在分析的文档。"
+  },
+  "Выберите модель": {
+    "en": "Select a model",
+    "zh": "选择模型"
+  },
+  "Обновить список моделей": {
+    "en": "Refresh model list",
+    "zh": "刷新模型列表"
+  },
+  "Указать модель вручную": {
+    "en": "Enter a model manually",
+    "zh": "手动输入模型"
+  },
+  "Название модели": {
+    "en": "Model name",
+    "zh": "模型名称"
+  },
+  "Загрузка списка моделей…": {
+    "en": "Loading models…",
+    "zh": "正在加载模型…"
+  },
+  "Укажите URL API для загрузки моделей": {
+    "en": "Enter the API URL to load models",
+    "zh": "输入 API URL 以加载模型"
+  },
+  "Некорректный ответ API списка моделей": {
+    "en": "Invalid model list API response",
+    "zh": "模型列表 API 响应无效"
+  },
+  "Сервер не вернул моделей. Можно указать название вручную.": {
+    "en": "The server returned no models. You can enter a name manually.",
+    "zh": "服务器未返回模型。可手动输入名称。"
+  },
+  "Моделей: {0}. Текущая модель отсутствует в списке сервера.": {
+    "en": "Models: {0}. The current model is not in the server list.",
+    "zh": "模型数：{0}。当前模型不在服务器列表中。"
+  },
+  "Доступно моделей: {0}": {
+    "en": "Available models: {0}",
+    "zh": "可用模型数：{0}"
+  },
+  "Не удалось загрузить модели: {0}. Можно повторить запрос или указать модель вручную.": {
+    "en": "Could not load models: {0}. Retry or enter a model manually.",
+    "zh": "无法加载模型：{0}。请重试或手动输入模型。"
   }
 }
