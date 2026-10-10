@@ -39,7 +39,26 @@ func resumeAnalysisStream(prompt string, input any, schema, purpose, draft strin
 				return answer, nil
 			}
 			draft = joinStreamContinuation(prefix, str(answer, "answer"))
+			segmentAnswer := str(answer, "answer")
 			answer, err = parseLLMContent(draft, schema)
+			if err != nil && schema != "" {
+				// Some models restart a complete JSON object despite the continuation
+				// instruction. Accept it only after validating the original schema.
+				if complete, completeErr := parseLLMContent(segmentAnswer, schema); completeErr == nil {
+					answer, err, draft = complete, nil, segmentAnswer
+				} else {
+					// Appending another segment to completed malformed JSON cannot
+					// repair its prefix. Clear it and retry the full original request.
+					draft = ""
+					if saveErr = save(draft); saveErr != nil {
+						return nil, saveErr
+					}
+					if attempt < 2 {
+						continue
+					}
+					return nil, err
+				}
+			}
 			if err == nil {
 				if saveErr = save(draft); saveErr != nil {
 					return nil, saveErr

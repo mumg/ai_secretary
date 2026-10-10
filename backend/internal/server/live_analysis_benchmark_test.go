@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -43,7 +44,6 @@ type liveBenchConfig struct {
 	} `json:"providers"`
 	Modes                []string `json:"modes"`
 	CaseLabels           []string `json:"case_labels"`
-	MaxStepCalls         int      `json:"max_step_calls"`
 	DocumentAnalysisPath string   `json:"document_analysis_path"`
 	DocumentAnalysisMode string   `json:"document_analysis_mode"`
 }
@@ -144,12 +144,13 @@ func TestLiveAnalysisBenchmark(t *testing.T) {
 				}
 			}
 			for _, mode := range cfg.Modes {
-				if mode != "document_direct" && mode != "document_funnel" && mode != "document_stream" && mode != "document_sample" && mode != "message_direct" && mode != "message_funnel" {
+				if mode != "document_direct" && mode != "document_direct_stream" && mode != "document_stream_resume" && mode != "document_sample" && mode != "message_direct" && mode != "message_stream" {
 					t.Fatalf("unknown mode %q", mode)
 				}
 				started := time.Now()
 				requestsBefore, timeoutsBefore, limitsBefore := benchLLMCounters(q.Context, server, provider.Provider, provider.Model)
-				entry := M{"provider": provider.Name, "model": provider.Model, "case": example.Label, "mode": mode}
+				entry := M{"provider": provider.Name, "model": provider.Model, "case": example.Label, "mode": mode,
+					"context_length": 16384, "temperature": 0.1, "request_timeout_seconds": provider.TimeoutSeconds}
 				var answer M
 				var runErr error
 				calls := 0
@@ -159,6 +160,8 @@ func TestLiveAnalysisBenchmark(t *testing.T) {
 						continue
 					}
 					entry["source_characters"] = len([]rune(str(resource, "content")))
+					entry["source_sha256"] = fmt.Sprintf("%x", sha256.Sum256([]byte(str(resource, "content"))))
+					entry["initial_response_tokens"] = 4096
 					if mode == "document_sample" {
 						fragment := bounded(str(resource, "content"), 1000)
 						entry["source_characters"] = len([]rune(fragment))
@@ -169,51 +172,38 @@ func TestLiveAnalysisBenchmark(t *testing.T) {
 							answer = M{"answer": partial}
 							entry["partial_answer"] = true
 						}
+					} else if mode == "document_direct_stream" || mode == "document_stream_resume" {
+						const prompt = externalDocumentPrompt
+						partial, draft := "", ""
+						first := true
+						stream := func(p string, input any, schema string, progress func(string), purpose string) (M, error) {
+							calls++
+							return q.llmProgress(p, input, schema, nil, func(s string) {
+								if first && s != "" {
+									entry["first_content_seconds"] = time.Since(started).Seconds()
+									first = false
+								}
+								partial = s
+								if progress != nil {
+									progress(s)
+								}
+							}, purpose)
+						}
+						if mode == "document_direct_stream" {
+							answer, runErr = stream(prompt, resource, "", nil, "external_resource_analysis_result")
+							draft = partial
+						} else {
+							answer, runErr = resumeAnalysisStream(prompt, resource, "", "external_resource_analysis_result", "",
+								func(s string) error { draft = s; return nil }, stream)
+						}
+						if runErr != nil && draft != "" {
+							entry["partial_answer"] = true
+							entry["draft_characters"] = len([]rune(draft))
+							answer = M{"answer": draft}
+						}
 					} else if mode == "document_direct" {
 						calls++
-						answer, runErr = q.llm("По полному документу составь краткий анализ: требования, ограничения, решения, противоречия, вопросы и практические выводы. Для выводов укажи опорные фразы. Без вымышленных фактов.", resource, "", nil, "external_resource_analysis_result")
-					} else {
-						steps := map[string]string{}
-						checkpoint := documentAnalysisCheckpoint{
-							load: func(stage, key string) (string, error) { return steps[stage+"/"+key], nil },
-							save: func(stage, key, result string) error { steps[stage+"/"+key] = result; return nil },
-						}
-						if mode == "document_stream" {
-							checkpoint.stream = func(stage, key, prompt string, input M, purpose string) (M, error) {
-								return resumeAnalysisStream(prompt, input, "", purpose, steps["draft."+stage+"/"+key],
-									func(s string) error { steps["draft."+stage+"/"+key] = s; return nil },
-									func(p string, i any, s string, progress func(string), purpose string) (M, error) {
-										if cfg.MaxStepCalls > 0 && calls >= cfg.MaxStepCalls {
-											return nil, fmt.Errorf("benchmark step-call budget exceeded")
-										}
-										calls++
-										return q.llmProgress(p, i, s, nil, progress, purpose)
-									})
-							}
-						}
-						result, err := analyzeExternalDocumentProgress(resource, func(p string, i any, s string, purpose string) (M, error) {
-							if cfg.MaxStepCalls > 0 && calls >= cfg.MaxStepCalls {
-								return nil, fmt.Errorf("benchmark step-call budget exceeded")
-							}
-							calls++
-							return q.llm(p, i, s, nil, purpose)
-						}, checkpoint)
-						runErr = err
-						answer = M{"answer": result}
-						completed := 0
-						for key := range steps {
-							if !strings.HasPrefix(key, "draft.") {
-								completed++
-							}
-						}
-						entry["completed_steps"] = completed
-						drafts := 0
-						for key, value := range steps {
-							if strings.HasPrefix(key, "draft.") {
-								drafts += len([]rune(value))
-							}
-						}
-						entry["draft_characters"] = drafts
+						answer, runErr = q.llm(externalDocumentPrompt, resource, "", nil, "external_resource_analysis_result")
 					}
 					notes := example.SavedNotes
 					if mode == "document_sample" {
@@ -236,7 +226,6 @@ func TestLiveAnalysisBenchmark(t *testing.T) {
 						if analysis == "" {
 							t.Fatalf("successful document result missing for %s %s %s", provider.Name, example.Label, cfg.DocumentAnalysisMode)
 						}
-						analysis = bounded(analysis, 4000)
 						entry["document_analysis_characters"] = len([]rune(analysis))
 						entry["document_analysis_mode"] = cfg.DocumentAnalysisMode
 					}

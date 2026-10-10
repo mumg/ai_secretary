@@ -447,7 +447,10 @@ func (q *request) analysisRunStatus() []M {
 		(SELECT count(*) FROM llm_analysis_steps s WHERE s.scope_id=r.scope_id
 		AND (s.purpose=r.purpose OR s.purpose=r.purpose||'_notes'
 		OR (r.purpose='meeting_summary' AND s.purpose='meeting_summary_facts'))
-		AND NOT (s.result ? '_stream_draft')) AS completed_steps
+		AND NOT (s.result ? '_stream_draft')) AS completed_steps,
+		(SELECT coalesce(sum(length(s.result->>'_stream_draft')),0) FROM llm_analysis_steps s
+		 WHERE s.scope_id=r.scope_id AND s.purpose=r.purpose AND s.stage='result'
+		 AND s.item_key=r.current_key AND s.result ? '_stream_draft') AS draft_characters
 		FROM llm_analysis_runs r WHERE r.updated_at>now()-interval '7 days'
 		ORDER BY CASE WHEN r.status='running' THEN 0 WHEN r.status='retry_waiting' THEN 1 ELSE 2 END,
 		r.updated_at DESC LIMIT 100`))
@@ -464,7 +467,10 @@ func (q *request) documentAnalysisStatus() []M {
 			AND s.stage='merge') AS merges_completed,
 		(SELECT count(*) FROM external_document_analysis_steps s
 			WHERE s.event_id=r.event_id AND s.reference=r.reference AND s.content_hash=r.content_hash
-			AND s.stage='result') AS result_completed
+			AND s.stage='result') AS result_completed,
+		(SELECT coalesce(sum(length(s.result)),0) FROM external_document_analysis_steps s
+		 WHERE s.event_id=r.event_id AND s.reference=r.reference AND s.content_hash=r.content_hash
+		 AND s.stage='draft.result' AND s.item_key=r.current_key) AS draft_characters
 		FROM external_document_analysis_runs r
 		JOIN communication_events e ON e.id=r.event_id
 		WHERE e.analysis_state IN ('PENDING','PROCESSING') OR r.updated_at>now()-interval '7 days'

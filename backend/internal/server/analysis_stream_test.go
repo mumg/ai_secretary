@@ -108,3 +108,36 @@ func TestLLMProgressKeepsPartialOnLimitAndInterruptedStream(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamedJSONContinuationRecoversCompleteOrMalformedRestart(t *testing.T) {
+	for _, malformed := range []bool{false, true} {
+		t.Run(fmt.Sprint(malformed), func(t *testing.T) {
+			draft := `{"reference_ids":["old"`
+			calls := 0
+			answer, err := resumeAnalysisStream("Выбери ссылки", M{"question": "Вымышленный вопрос"}, "RelevantReferenceSelection", "archive_reference_selection", draft,
+				func(s string) error { draft = s; return nil },
+				func(_ string, input any, schema string, progress func(string), _ string) (M, error) {
+					calls++
+					if calls == 1 {
+						segment := `{"reference_ids":["E1"]}`
+						if malformed {
+							segment = `broken]}`
+						}
+						progress(segment)
+						return M{"answer": segment}, nil
+					}
+					if schema != "RelevantReferenceSelection" || str(input.(M), "question") != "Вымышленный вопрос" {
+						t.Fatal("fresh retry lost source or schema")
+					}
+					return M{"reference_ids": []any{"E1"}}, nil
+				})
+			expectedCalls := 1
+			if malformed {
+				expectedCalls = 2
+			}
+			if err != nil || calls != expectedCalls || strings.Join(stringsArray(answer["reference_ids"]), ",") != "E1" {
+				t.Fatalf("JSON recovery failed: calls=%d err=%v", calls, err)
+			}
+		})
+	}
+}

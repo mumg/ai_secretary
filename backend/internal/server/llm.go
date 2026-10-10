@@ -169,32 +169,12 @@ func (q *request) llmProgress(system string, user any, schema string, emit func(
 	}
 	tokens := min(8192, int(num(cfg, "context_length"))/2)
 	if schema == "" {
-		tokens = min(2048, int(num(cfg, "context_length"))/4)
-	}
-	if len(purpose) > 0 && strings.HasSuffix(purpose[0], "_merge") {
-		tokens = min(tokens, 128)
+		// Full documents and transcripts need a full answer budget. The old
+		// per-fragment limits forced valid streamed answers into continuations.
+		tokens = min(4096, int(num(cfg, "context_length"))/4)
 	}
 	if schema == "TaskExtractionResult" {
 		tokens = min(tokens, 2048)
-	}
-	if len(purpose) > 0 {
-		if strings.HasSuffix(purpose[0], "_notes") {
-			tokens = min(tokens, 384)
-		}
-		switch purpose[0] {
-		case "message_analysis", "thread_topics", "delegation_analysis", "meeting_delegations":
-			tokens = min(tokens, 2048)
-		case "meeting_summary_facts", "meeting_summary":
-			tokens = min(tokens, 1024)
-		case "external_resource_analysis_chunk":
-			tokens = min(tokens, 384)
-		case "external_resource_analysis_synthesis":
-			tokens = min(tokens, 768)
-		case "external_resource_analysis_result":
-			tokens = min(tokens, 1024)
-		case "external_resource_analysis_compact":
-			tokens = min(tokens, 128)
-		}
 	}
 	if schema == "RelevantReferenceSelection" || schema == "EmailThreadMatch" || schema == "MeetingTopicMatch" {
 		tokens = 512
@@ -220,7 +200,7 @@ func (q *request) llmProgress(system string, user any, schema string, emit func(
 		answer, err := q.llmAttempt(system, user, schema, requestPurpose, collect, cfg, tokens)
 		var failure *llmFailure
 		if progress != nil && len(chunks) > 0 && errors.As(err, &failure) && failure.tokenLimit {
-			// The funnel continues from the streamed prefix. Restarting from
+			// Analysis continues from the streamed prefix. Restarting from
 			// scratch with a larger limit would discard valid generated work.
 			return nil, err
 		}

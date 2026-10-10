@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -75,11 +74,18 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "streamed_json_continuation" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete JSON continuation case")
+				}
+				TestStreamedJSONContinuationRecoversCompleteOrMalformedRestart(t)
+				return
+			}
 			if tc.Kind == "message_analysis_timeout_resume" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
 					t.Fatal("incomplete message timeout regression case")
 				}
-				TestMessageAnalysisFunnelResumesSavedPartsAfterGatewayTimeout(t)
+				TestDirectMessageAnalysisPreservesInputAndResumesDraft(t)
 				return
 			}
 			if tc.Kind == "oldest_document_blocks_mail_queue" {
@@ -212,44 +218,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					t.Fatal("incomplete document timeout regression case")
 				}
 				content := strings.Repeat(tc.DocumentPrefix, tc.Repeat) + tc.DocumentTail
-				saved := map[string]string{}
-				checkpoint := documentAnalysisCheckpoint{
-					load: func(stage, key string) (string, error) { return saved[stage+":"+key], nil },
-					save: func(stage, key, result string) error { saved[stage+":"+key] = result; return nil },
-				}
-				failed := false
-				calls := 0
-				model := func(_ string, input any, _, purpose string) (M, error) {
-					value := input.(M)
-					if purpose == "external_resource_analysis_chunk" {
-						chunk := str(value, "content")
-						calls++
-						if len([]rune(chunk)) > 1000 {
-							return nil, &llmFailure{message: "Модель вернула HTTP 504"}
-						}
-						if strings.Contains(chunk, tc.DocumentTail) && !failed {
-							failed = true
-							return nil, fmt.Errorf("temporary failure")
-						}
-						if strings.Contains(chunk, tc.DocumentTail) {
-							return M{"answer": tc.ExpectedFact}, nil
-						}
-						return M{"answer": "Нейтральные поля и правила доступа"}, nil
-					}
-					if purpose == "external_resource_analysis_result" {
-						return M{"answer": str(value, "notes")}, nil
-					}
-					return M{"answer": strings.Join(value["parts"].([]string), "; ")}, nil
-				}
-				resource := M{"title": tc.Subject, "content": content}
-				if _, err := analyzeExternalDocumentProgress(resource, model, checkpoint); err == nil {
-					t.Fatal("expected first attempt to fail")
-				}
-				firstCalls, savedNotes := calls, len(saved)
-				result, err := analyzeExternalDocumentProgress(resource, model, checkpoint)
-				if err != nil || !strings.Contains(result, tc.ExpectedFact) || savedNotes == 0 || calls-firstCalls >= firstCalls {
-					t.Fatalf("analysis did not resume from saved notes: calls=%d/%d result=%q error=%v", firstCalls, calls, result, err)
-				}
+				checkExternalDocumentStreamResume(t, content, tc.ExpectedFact)
 				return
 			}
 			if tc.Kind == "external_document_truncated" {
@@ -262,18 +231,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				result := analyzeExternalDocumentWith(M{"title": tc.Subject, "url": "https://wiki.example.test/pages/42", "content": body}, 16384,
 					func(_ string, input any, _, purpose string) M {
 						value := input.(M)
-						if purpose == "external_resource_analysis_chunk" {
-							chunk := str(value, "content")
-							received.WriteString(chunk)
-							if strings.Contains(chunk, tc.DocumentTail) {
-								return M{"answer": tc.ExpectedFact}
-							}
-							return M{"answer": "Каталог и поля"}
+						if purpose != "external_resource_analysis_result" {
+							t.Fatal("intermediate document analysis")
 						}
-						if purpose == "external_resource_analysis_result" {
-							return M{"answer": str(value, "notes")}
-						}
-						return M{"answer": strings.Join(value["parts"].([]string), "; ")}
+						received.WriteString(str(value, "content"))
+						return M{"answer": tc.ExpectedFact}
 					})
 				if received.String() != body || !strings.Contains(result, tc.ExpectedFact) {
 					t.Fatal("long document tail was omitted from primary analysis")
