@@ -1,4 +1,8 @@
 {
+  "Обработка данных и удалённое подключение остановятся. Службы запустятся при следующем входе в систему или запуске приложения.": {
+    "en": "Data processing and remote access will stop. Services will start the next time you sign in or launch the app.",
+    "zh": "数据处理和远程访问将停止。下次登录系统或启动应用时，服务将启动。"
+  },
   "Сценарий SSO недоступен. Проверьте HTTPS-адрес источника на первом шаге.": {
     "en": "SSO sign-in is unavailable. Check the source HTTPS address in the first step.",
     "zh": "SSO 登录不可用。请检查第一步中的来源 HTTPS 地址。"

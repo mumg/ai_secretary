@@ -207,6 +207,8 @@ class Services {
     }
   }
   async stopAll() { for (const name of [...SERVICE_NAMES].reverse()) await this.stop(name); }
+  async restoreService(name) { await run('/bin/launchctl', ['bootstrap', this.domain, this.agentFile(name)]); }
+  async prepareRuntime() {}
   async uninstall() {
     return this.lock(async () => {
       await this.stopAll();
@@ -282,6 +284,7 @@ class Services {
     if (!/^[a-f0-9]{64}$/.test(manifest.digest)) throw Error(tr("Повреждён манифест приложения"));
     compareVersions(manifest.version, manifest.version);
     this.runtime = path.join(this.data, 'runtime', `${manifest.version}-${manifest.digest.slice(0, 16)}`);
+    await this.prepareRuntime();
     const installedPath = path.join(this.data, 'installed.json');
     const installed = await exists(installedPath) ? await readJSON(installedPath) : null;
     if (installed && compareVersions(manifest.version, installed.version) < 0) throw Error(tr("Установка более старой версии запрещена"));
@@ -319,7 +322,7 @@ class Services {
       try { backup = await this.backup(); }
       catch (error) {
         // No schema/file changes have happened; restore the prior running installation.
-        for (const name of previousJobs) await run('/bin/launchctl', ['bootstrap', this.domain, this.agentFile(name)]).catch(() => {});
+        for (const name of previousJobs) await this.restoreService(name).catch(() => {});
         throw error;
       }
       await json(path.join(this.data, 'upgrade.json'), { phase: 'prepared', backup, target: manifest.version });
