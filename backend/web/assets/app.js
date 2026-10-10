@@ -789,13 +789,18 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (!rows?.length) return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Обращений к LLM пока нет.")}</p></section>`;
     const outcomes = {pending: tr("Выполняется"), success: tr("Успешно"), cancelled: tr("Отменено"), timeout: tr("Таймаут"), token_limit: tr("Лимит ответа"), http_error: tr("Ошибка HTTP"), connection_error: tr("Ошибка соединения"), invalid_response: tr("Ошибка формата"), interrupted: tr("Прервано")};
     const bytes = value => `${new Intl.NumberFormat().format(Number(value) || 0)} ${tr("Б")}`;
-    return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Вход")}</th><th>${tr("Выход")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.request_type)}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${bytes(row.input_bytes)}</td><td>${bytes(row.output_bytes)}</td><td>${e(row.subject || "—")}</td><td><span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span></td></tr>`).join("")}</tbody></table></div></section>`;
+    return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Вход")}</th><th>${tr("Выход")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.request_type)}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${bytes(row.input_bytes)}</td><td>${bytes(row.output_bytes)}</td><td>${e(row.subject || "—")}</td><td>${row.outcome === "timeout" && row.retryable ? `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${e(outcomes.timeout)}</button>` : `<span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span>`}</td></tr>`).join("")}</tbody></table></div></section>`;
+  }
+
+  function visibleAnalysisRows(rows) {
+    let completed = 0;
+    return (rows || []).filter(row => row.status !== "completed" || ++completed <= 3);
   }
 
   function documentAnalysesHTML(rows) {
     const title = tr("Этапы анализа документов");
     if (!rows?.length) return `<section class="document-funnels"><h3>${title}</h3><div class="document-funnel-stages" role="img" aria-label="${e(tr("Схема анализа документа"))}"><div class="document-funnel-node"><span>${tr("Тезисы")}</span><small>${tr("По частям документа")}</small></div><div class="document-funnel-node"><span>${tr("Сборка тезисов")}</span><small>${tr("Объединение частей")}</small></div><div class="document-funnel-node"><span>${tr("Выводы")}</span><small>${tr("Итоговый анализ")}</small></div></div><p class="document-funnel-current muted">${tr("Сейчас документы не анализируются. Текущая нода появится здесь после запуска анализа.")}</p></section>`;
-    return `<section class="document-funnels"><h3>${title}</h3>${rows.map(row => {
+    return `<section class="document-funnels"><h3>${title}</h3>${visibleAnalysisRows(rows).map(row => {
       const total = Math.max(1, Number(row.total_notes) || 1);
       const notes = Math.min(total, Number(row.notes_completed) || 0);
       const merges = Math.min(total - 1, Number(row.merges_completed) || 0);
@@ -826,7 +831,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function analysisRunsHTML(rows) {
     const names = {message_analysis: tr("Сообщение"), task_extraction: tr("Задачи"), delegation_analysis: tr("Поручения"), meeting_delegations: tr("Поручения встречи"), thread_topics: tr("Темы переписки"), meeting_summary: tr("Итоги встречи"), email_thread_match: tr("Связь писем"), meeting_topic_match: tr("Связь встречи"), task_formalization: tr("Создание задачи"), due_date_resolution: tr("Срок задачи")};
     if (!rows?.length) return `<section class="document-funnels"><h3>${tr("Другие виды анализа")}</h3><p class="muted">${tr("Сейчас этапы анализа сообщений и встреч не выполняются.")}</p></section>`;
-    return `<section class="document-funnels"><h3>${tr("Другие виды анализа")}</h3>${rows.map(row => {
+    return `<section class="document-funnels"><h3>${tr("Другие виды анализа")}</h3>${visibleAnalysisRows(rows).map(row => {
       const stage = row.current_stage === "notes" ? "notes" : row.current_stage === "merge" ? "merge" : "result";
       const running = row.status === "running";
       const steps = [["notes", tr("Части")], ["merge", tr("Сборка")], ["result", tr("Результат")]];
@@ -1250,6 +1255,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   async function action(event) {
     const b = event.target.closest("button");
     if (!b) return;
+    if (b.dataset.llmRetry) {
+      b.disabled = true;
+      try {
+        const result = await api(`/system/llm-requests/${b.dataset.llmRetry}/retry`, { method: "POST" });
+        toast(result.queued ? tr("Анализ поставлен в очередь без задержки") : tr("Анализ уже выполняется или завершён"));
+      } finally { b.disabled = false; }
+      return;
+    }
     if (b.dataset.delegationStatus && state.selected?.kind === "delegation") {
       await mutate(b, `/delegations/${state.selected.id}`, {
         method: "PATCH",

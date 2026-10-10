@@ -370,6 +370,7 @@ function createAPI(data = fixtures()) {
     });
     if (p === "/ui/config") return ok({ timezone: "Europe/Moscow" });
     if (p === "/system/status") return ok(data.system);
+    if (/^\/system\/llm-requests\/\d+\/retry$/.test(p) && method === "POST") return ok({ queued: true });
     if (p === "/plans/today")
       return ok({ meetings: data.meetings.slice(0, 2), items: [] });
     if (p === "/tasks" && method === "POST") {

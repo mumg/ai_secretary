@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -193,4 +194,58 @@ func TestLLMStatusShowsRequestsWaitingForSlot(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("waiting LLM call was absent from status")
+}
+
+func TestTimedOutLLMRequestCanQueueEventImmediately(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "sample", "label": "Sample", "source_type": "imap", "enabled": false}, 201)
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "sample", "source_type": "imap", "external_id": "sample-message", "event_type": "email", "subject": "Sample catalog", "body": "Review the sample catalog.", "author": "colleague@example.test", "occurred_at": "2026-10-10T09:00:00Z"}, 202).(map[string]any)
+	_, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET next_analysis_at=now()+interval '1 hour' WHERE id=$1", event["id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	err = s.Pool.QueryRow(context.Background(), `INSERT INTO llm_recent_requests(request_type,subject,outcome,retry_kind,retry_id)
+		VALUES('message_analysis','Sample catalog','timeout','event',$1) RETURNING id`, event["id"]).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+	recent := status["llm_recent"].([]any)[0].(map[string]any)
+	if recent["retryable"] != true {
+		t.Fatalf("timeout is not retryable: %v", recent)
+	}
+	result := call(t, s, "POST", "/api/v1/system/llm-requests/"+fmt.Sprint(id)+"/retry", nil, 200).(map[string]any)
+	if result["queued"] != true {
+		t.Fatal(result)
+	}
+	var next *time.Time
+	if err := s.Pool.QueryRow(context.Background(), "SELECT next_analysis_at FROM communication_events WHERE id=$1", event["id"]).Scan(&next); err != nil || next != nil {
+		t.Fatalf("timeout retry is still delayed: %v %v", next, err)
+	}
+	_, err = s.Pool.Exec(context.Background(), "UPDATE llm_recent_requests SET outcome='success' WHERE id=$1", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, s, "POST", "/api/v1/system/llm-requests/"+fmt.Sprint(id)+"/retry", nil, 409)
+	_, err = s.Pool.Exec(context.Background(), `UPDATE communication_events SET analysis_state='COMPLETED',
+		analysis_result='{"task_extraction":{"status":"PENDING","attempts":2,"next_at":"2026-10-11T12:00:00Z"}}'::jsonb WHERE id=$1`, event["id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var focusedID int64
+	err = s.Pool.QueryRow(context.Background(), `INSERT INTO llm_recent_requests(request_type,subject,outcome,retry_kind,retry_id)
+		VALUES('task_extraction','Sample catalog','timeout','task_extraction',$1) RETURNING id`, event["id"]).Scan(&focusedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result = call(t, s, "POST", "/api/v1/system/llm-requests/"+fmt.Sprint(focusedID)+"/retry", nil, 200).(map[string]any)
+	if result["queued"] != true {
+		t.Fatal(result)
+	}
+	var retryAfter *time.Time
+	if err := s.Pool.QueryRow(context.Background(), `SELECT (analysis_result::jsonb->'task_extraction'->>'next_at')::timestamptz
+		FROM communication_events WHERE id=$1`, event["id"]).Scan(&retryAfter); err != nil || retryAfter != nil {
+		t.Fatalf("focused extraction retry is still delayed: %v %v", retryAfter, err)
+	}
 }
