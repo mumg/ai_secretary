@@ -155,6 +155,40 @@ func TestExternalDocumentFinalTimeoutRetriesFromSavedTheses(t *testing.T) {
 	}
 }
 
+func TestExternalDocumentMergeRecursivelySplitsSlowTheses(t *testing.T) {
+	content := strings.Repeat("Вымышленное требование к каталогу. ", 220)
+	mergeTimeouts, compactTimeouts, compactParts := 0, 0, 0
+	result, err := analyzeExternalDocumentProgress(M{"title": "Вымышленный каталог", "content": content},
+		func(_ string, value any, _, purpose string) (M, error) {
+			input := value.(M)
+			switch purpose {
+			case "external_resource_analysis_chunk":
+				return M{"answer": strings.Repeat("Тезис о вымышленном каталоге. ", 36)}, nil
+			case "external_resource_analysis_synthesis":
+				parts := strings.Join(input["parts"].([]string), "\n")
+				if len([]rune(parts)) > 1600 {
+					mergeTimeouts++
+					return nil, &llmFailure{message: "Модель вернула HTTP 504"}
+				}
+				return M{"answer": parts}, nil
+			case "external_resource_analysis_compact":
+				if len([]rune(str(input, "notes"))) > 500 {
+					compactTimeouts++
+					return nil, &llmFailure{message: "Модель вернула HTTP 504"}
+				}
+				compactParts++
+				return M{"answer": "Краткий тезис вымышленного каталога"}, nil
+			case "external_resource_analysis_result":
+				return M{"answer": "Итоговый анализ вымышленного каталога"}, nil
+			}
+			t.Fatalf("unexpected request %s", purpose)
+			return nil, nil
+		}, documentAnalysisCheckpoint{})
+	if err != nil || result != "Итоговый анализ вымышленного каталога" || mergeTimeouts == 0 || compactTimeouts == 0 || compactParts == 0 {
+		t.Fatalf("recursive document merge failed: result=%q error=%v merge=%d compact=%d parts=%d", result, err, mergeTimeouts, compactTimeouts, compactParts)
+	}
+}
+
 func TestExternalDocumentChunksKeepWordsAndAllContent(t *testing.T) {
 	content := strings.Repeat("Первое требование к каталогу.\nВторое требование к отчёту.\n", 100)
 	chunks := externalDocumentChunks(content, 80)

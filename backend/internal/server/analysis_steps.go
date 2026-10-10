@@ -18,10 +18,16 @@ func analysisWorkflow(purpose string) string {
 	if purpose == "meeting_summary_facts" {
 		return "meeting_summary"
 	}
+	if strings.HasSuffix(purpose, "_merge") {
+		return strings.TrimSuffix(purpose, "_merge")
+	}
 	return strings.TrimSuffix(purpose, "_notes")
 }
 
 func analysisPhase(purpose string) string {
+	if strings.HasSuffix(purpose, "_merge") {
+		return "merge"
+	}
 	if strings.HasSuffix(purpose, "_notes") || purpose == "meeting_summary_facts" {
 		return "notes"
 	}
@@ -138,7 +144,107 @@ func (q *request) analysisNotes(scopeID any, purpose, field, text string) (strin
 		}
 		parts = append(parts, note)
 	}
-	return strings.Join(parts, "\n"), nil
+	return q.mergeAnalysisNotes(scopeID, purpose, field, strings.Join(parts, "\n"), 4000)
+}
+
+// Merge checkpoints form a recursive funnel shared by every structured
+// analysis. A slow merge is divided again; each completed child is reusable.
+func (q *request) mergeAnalysisNotes(scopeID any, purpose, field, notes string, target int) (string, error) {
+	const prompt = "Объедини тезисы фрагмента в краткий связный текст. Сохрани разные факты, требования, решения, поручения, исполнителей, сроки и короткие точные цитаты. Удали повторы, ничего не добавляй. Не более 350 символов, без рассуждений."
+	var mergePart func(string, string) (string, error)
+	mergePart = func(key, fragment string) (string, error) {
+		answer, err := q.analysisStep(scopeID, purpose+"_merge", "merge", field+"."+key, prompt, M{"text": fragment}, "")
+		if modelTimedOut(err) && len([]rune(fragment)) >= 700 {
+			left, right := splitDocumentFragment(fragment)
+			first, firstErr := mergePart(key+".0", left)
+			if firstErr != nil {
+				return "", firstErr
+			}
+			second, secondErr := mergePart(key+".1", right)
+			if secondErr != nil {
+				return "", secondErr
+			}
+			return first + "\n" + second, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(str(answer, "answer")), nil
+	}
+	for level := 0; len([]rune(notes)) > target && level < 10; level++ {
+		parts := externalDocumentChunks(notes, 800)
+		merged := make([]string, 0, len(parts))
+		for i, part := range parts {
+			result, err := mergePart(fmt.Sprintf("%d.%d", level, i), part)
+			if err != nil {
+				return "", err
+			}
+			if result == "" {
+				return "", &llmFailure{message: "Модель не объединила тезисы", terminal: true}
+			}
+			merged = append(merged, result)
+		}
+		next := strings.Join(merged, "\n")
+		if len([]rune(next)) >= len([]rune(notes)) {
+			return "", &llmFailure{message: "Тезисы не удалось сократить в лимит модели; автоматические повторы остановлены", terminal: true}
+		}
+		notes = next
+	}
+	if len([]rune(notes)) > target {
+		return "", &llmFailure{message: "Тезисы не помещаются в лимит модели; автоматические повторы остановлены", terminal: true}
+	}
+	return notes, nil
+}
+
+func (q *request) recursivelyMergeAnalysisInput(scopeID any, purpose, path string, value any, target int) (any, error) {
+	switch current := value.(type) {
+	case M:
+		merged := M{}
+		for key, item := range current {
+			field := path + "." + key
+			if text, ok := item.(string); ok && len([]rune(text)) > target &&
+				(key == "body" || key == "text" || key == "content" || key == "analysis" || key == "description" || key == "evidence" || key == "meeting_description" || key == "previous_thread_summary" || key == "previous_overview") {
+				var err error
+				merged[key], err = q.mergeAnalysisNotes(scopeID, purpose, field, text, target)
+				if err != nil {
+					return nil, err
+				}
+				continue
+			}
+			var err error
+			merged[key], err = q.recursivelyMergeAnalysisInput(scopeID, purpose, field, item, target)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return merged, nil
+	case []M:
+		merged := make([]M, len(current))
+		for i, item := range current {
+			value, err := q.recursivelyMergeAnalysisInput(scopeID, purpose, fmt.Sprintf("%s.%d", path, i), item, target)
+			if err != nil {
+				return nil, err
+			}
+			merged[i] = value.(M)
+		}
+		return merged, nil
+	case []string:
+		merged := make([]string, len(current))
+		for i, item := range current {
+			if len([]rune(item)) <= target {
+				merged[i] = item
+				continue
+			}
+			var err error
+			merged[i], err = q.mergeAnalysisNotes(scopeID, purpose, fmt.Sprintf("%s.%d", path, i), item, target)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return merged, nil
+	default:
+		return value, nil
+	}
 }
 
 func analysisInputSize(value any) int {
@@ -287,7 +393,15 @@ func (q *request) structuredAnalysis(scopeID any, purpose, itemKey, prompt, sche
 			compact["previous_topics"] = brief
 		}
 	}
-	return q.analysisStep(scopeID, purpose, "result", itemKey+".reduced", prompt, compact, schema)
+	answer, err = q.analysisStep(scopeID, purpose, "result", itemKey+".reduced", prompt, compact, schema)
+	if err == nil || !modelTimedOut(err) {
+		return answer, err
+	}
+	merged, mergeErr := q.recursivelyMergeAnalysisInput(scopeID, purpose, itemKey, compact, 650)
+	if mergeErr != nil {
+		return nil, mergeErr
+	}
+	return q.analysisStep(scopeID, purpose, "result", itemKey+".recursive", prompt, merged, schema)
 }
 
 func (q *request) pairedAnalysis(scopeID any, purpose, itemKey, prompt, schema string, input []M) (M, error) {
@@ -316,6 +430,13 @@ func (q *request) pairedAnalysis(scopeID any, purpose, itemKey, prompt, schema s
 		}
 	}
 	answer, err = q.analysisStep(scopeID, purpose, "result", itemKey+".notes", prompt, compact, schema)
+	if modelTimedOut(err) {
+		merged, mergeErr := q.recursivelyMergeAnalysisInput(scopeID, purpose, itemKey, compact, 650)
+		if mergeErr != nil {
+			return nil, mergeErr
+		}
+		answer, err = q.analysisStep(scopeID, purpose, "result", itemKey+".recursive", prompt, merged, schema)
+	}
 	if err == nil {
 		q.finishAnalysisRun(scopeID, purpose)
 	}

@@ -612,7 +612,7 @@ func TestEventQueueProcessesOlderMailBeforeNewerAfterFailure(t *testing.T) {
 		ids = append(ids, event["id"])
 		attempts := 0
 		if i == 0 {
-			attempts = 15
+			attempts = 7
 		}
 		_, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET analysis_attempts=$2,next_analysis_at=now()-interval '1 minute',raw_headers=$3 WHERE id=$1", event["id"], attempts, `{"Auto-Submitted":"auto-replied"}`)
 		if err != nil {
@@ -666,6 +666,34 @@ func TestEventQueueWaitsForCompleteMailSyncBeforeChronologicalAnalysis(t *testin
 	}
 	if olderState != "IGNORED" || newerState != "PENDING" {
 		t.Fatalf("out-of-order analysis: older=%s newer=%s", olderState, newerState)
+	}
+}
+
+func TestExhaustedOldestMailReleasesChronologicalQueue(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Fictional mail", "source_type": "imap", "enabled": false}, 201)
+	base := time.Now().Add(-2 * time.Hour)
+	older := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "older", "thread_external_id": "fictional-thread", "event_type": "email", "body": "Сложный вымышленный документ", "occurred_at": base.Format(time.RFC3339)}, 202).(map[string]any)
+	newer := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "newer", "thread_external_id": "fictional-thread", "event_type": "email", "body": "Automatic reply", "occurred_at": base.Add(time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+	ctx := context.Background()
+	if _, err := s.Pool.Exec(ctx, "UPDATE communication_events SET analysis_attempts=8,analysis_error='Тезисы документа не помещаются в лимит модели',next_analysis_at=now()+interval '1 hour' WHERE id=$1", older["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool.Exec(ctx, "UPDATE communication_events SET raw_headers=$2 WHERE id=$1", newer["id"], `{"Auto-Submitted":"auto-replied"}`); err != nil {
+		t.Fatal(err)
+	}
+	first, second := s.processEvent(ctx), s.processEvent(ctx)
+	if !first || !second {
+		var oldState, newState string
+		_ = s.Pool.QueryRow(ctx, "SELECT analysis_state FROM communication_events WHERE id=$1", older["id"]).Scan(&oldState)
+		_ = s.Pool.QueryRow(ctx, "SELECT analysis_state FROM communication_events WHERE id=$1", newer["id"]).Scan(&newState)
+		t.Fatalf("exhausted older mail did not release the next mail: worked=%t,%t state=%s,%s", first, second, oldState, newState)
+	}
+	for _, item := range []struct{ id, want string }{{str(older, "id"), "FAILED"}, {str(newer, "id"), "IGNORED"}} {
+		var got string
+		if err := s.Pool.QueryRow(ctx, "SELECT analysis_state FROM communication_events WHERE id=$1", item.id).Scan(&got); err != nil || got != item.want {
+			t.Fatalf("mail state = %s, want %s: %v", got, item.want, err)
+		}
 	}
 }
 

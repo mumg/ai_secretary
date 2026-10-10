@@ -106,13 +106,35 @@ func analyzeExternalDocumentProgress(resource M, call func(string, any, string, 
 		return result, nil
 	}
 	compact := func(key, text string, target int) (string, error) {
-		const prompt = "Сожми тезисы, сохрани каждое отдельное требование, ограничение, противоречие, вопрос и его опорную фразу. Убери только повторы и лишние слова. Без рассуждений и новых фактов."
-		for level := 0; len([]rune(text)) > target && level < 4; level++ {
-			chunks := externalDocumentChunks(text, 1000)
+		const prompt = "Сожми тезисы до 350 символов. Сохрани самостоятельные требования, ограничения, противоречия и вопросы с короткими опорными фразами. Убери повторы. Без рассуждений и новых фактов."
+		var part func(string, string) (string, error)
+		part = func(partKey, fragment string) (string, error) {
+			result, err := run("compact", partKey, prompt, M{"title": resource["title"], "notes": fragment}, "external_resource_analysis_compact")
+			if !modelTimedOut(err) || len([]rune(fragment)) < 2*externalDocumentMinimumCharacters {
+				return result, err
+			}
+			left, right := splitDocumentFragment(fragment)
+			first, err := part(partKey+".0", left)
+			if err != nil {
+				return "", err
+			}
+			second, err := part(partKey+".1", right)
+			if err != nil {
+				return "", err
+			}
+			joined := first + "\n" + second
+			if checkpoint.save != nil {
+				if err := checkpoint.save("compact", partKey, joined); err != nil {
+					return "", err
+				}
+			}
+			return joined, nil
+		}
+		for level := 0; len([]rune(text)) > target && level < 10; level++ {
+			chunks := externalDocumentChunks(text, 800)
 			reduced := make([]string, 0, len(chunks))
 			for i, chunk := range chunks {
-				part, err := run("compact", fmt.Sprintf("%s.%d.%d", key, level, i), prompt,
-					M{"title": resource["title"], "notes": chunk}, "external_resource_analysis_compact")
+				part, err := part(fmt.Sprintf("%s.%d.%d", key, level, i), chunk)
 				if err != nil {
 					return "", err
 				}
@@ -120,12 +142,12 @@ func analyzeExternalDocumentProgress(resource M, call func(string, any, string, 
 			}
 			next := strings.Join(reduced, "\n")
 			if len([]rune(next)) >= len([]rune(text)) {
-				return "", fmt.Errorf("document theses cannot be compacted within model budget")
+				return "", &llmFailure{message: "Тезисы документа не помещаются в лимит модели после сжатия; автоматические повторы остановлены", terminal: true}
 			}
 			text = next
 		}
 		if len([]rune(text)) > target {
-			return "", fmt.Errorf("document theses still exceed model budget")
+			return "", &llmFailure{message: "Тезисы документа не помещаются в лимит модели после сжатия; автоматические повторы остановлены", terminal: true}
 		}
 		return text, nil
 	}

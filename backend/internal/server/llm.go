@@ -165,6 +165,9 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 	if schema == "" {
 		tokens = min(2048, int(num(cfg, "context_length"))/4)
 	}
+	if len(purpose) > 0 && strings.HasSuffix(purpose[0], "_merge") {
+		tokens = min(tokens, 128)
+	}
 	if schema == "TaskExtractionResult" {
 		tokens = min(tokens, 2048)
 	}
@@ -184,7 +187,7 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 		case "external_resource_analysis_result":
 			tokens = min(tokens, 1024)
 		case "external_resource_analysis_compact":
-			tokens = min(tokens, 256)
+			tokens = min(tokens, 128)
 		}
 	}
 	if schema == "RelevantReferenceSelection" || schema == "EmailThreadMatch" || schema == "MeetingTopicMatch" {

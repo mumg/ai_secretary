@@ -82,6 +82,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestMessageAnalysisFunnelResumesSavedPartsAfterGatewayTimeout(t)
 				return
 			}
+			if tc.Kind == "oldest_document_blocks_mail_queue" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete blocked mail queue regression case")
+				}
+				TestExhaustedOldestMailReleasesChronologicalQueue(t)
+				return
+			}
 			if tc.Kind == "exchange_sync_resume" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
 					t.Fatal("incomplete Exchange resume regression case")

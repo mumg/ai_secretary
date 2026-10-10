@@ -182,6 +182,16 @@ func (s *Server) processEvent(ctx context.Context) bool {
 	var eventID any
 	attempts := 0
 	worked, e := s.job(ctx, func(q *request) bool {
+		// A permanently failing oldest mail must not hold every later mail in
+		// the source behind its retry timer forever.
+		retired := q.rows(`SELECT id FROM communication_events WHERE analysis_state='PENDING'
+			AND analysis_attempts>=8 ORDER BY occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
+		if len(retired) > 0 {
+			q.exec(`UPDATE communication_events SET analysis_state='FAILED',
+				analysis_error=coalesce(analysis_error,'Ошибка обработки') || '; автоматические повторы остановлены после 8 неудачных попыток',
+				next_analysis_at=NULL,updated_at=now() WHERE id=$1`, retired[0]["id"])
+			return true
+		}
 		// Start with the earliest available event. An older mail in the same
 		// thread must finish before a later one can use its summary as context.
 		rows := q.rows(`SELECT * FROM communication_events e
@@ -201,7 +211,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 				SELECT 1 FROM communication_events earlier WHERE earlier.source_id=e.source_id
 				AND earlier.thread_external_id=e.thread_external_id AND earlier.event_type='email'
 				AND (earlier.occurred_at,earlier.id)<(e.occurred_at,e.id)
-				AND (earlier.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED')
+				AND (earlier.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED','FAILED')
 					OR (earlier.analysis_state='COMPLETED' AND earlier.analysis_result::jsonb->'task_extraction'->>'status'='PENDING'))))
 			ORDER BY CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,
 			occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`, s.eventPreferTranscript.Load())
@@ -218,7 +228,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		q.update("communication_events", eventID, M{"analysis_state": "PROCESSING", "analysis_attempts": attempts, "next_analysis_at": nil})
 		return true
 	})
-	if e == nil && worked {
+	if e == nil && worked && eventID != nil {
 		// Commit the claim so status readers can see it. The row lock in this
 		// transaction prevents stale-claim recovery from taking active work.
 		worked, e = s.job(ctx, func(q *request) bool {
@@ -247,12 +257,16 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		// Cancellation must also release a committed claim during shutdown.
 		retryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if failure != nil && failure.terminal {
-			_, updateErr := s.Pool.Exec(retryCtx, "UPDATE communication_events SET analysis_state='FAILED',analysis_error=$2,next_analysis_at=NULL,updated_at=now() WHERE id=$1 AND analysis_state='PROCESSING'", eventID, failure.Error())
+		if (failure != nil && failure.terminal) || attempts >= 8 {
+			stopReason := "Автоматические повторы остановлены после 8 неудачных попыток"
+			if failure != nil {
+				stopReason = failure.Error()
+			}
+			_, updateErr := s.Pool.Exec(retryCtx, "UPDATE communication_events SET analysis_state='FAILED',analysis_error=$2,next_analysis_at=NULL,updated_at=now() WHERE id=$1 AND analysis_state='PROCESSING'", eventID, stopReason)
 			if updateErr != nil {
 				slog.Error("cannot mark event failed")
 			}
-			slog.Warn("event analysis stopped", "event_id", eventID, "reason", failure.Error())
+			slog.Warn("event analysis stopped", "event_id", eventID, "reason", stopReason)
 			return true
 		}
 		delay := time.Duration(math.Min(30*math.Pow(2, float64(min(attempts-1, 7))), 3600)) * time.Second
@@ -295,7 +309,7 @@ func (q *request) eventThreadReady(event M) bool {
 		SELECT 1 FROM communication_events earlier
 		WHERE earlier.source_id=$1 AND earlier.id<>$2 AND earlier.event_type='email'
 		AND (($3<>'' AND earlier.thread_external_id=$3) OR ($3='' AND $4<>'' AND earlier.subject=$4))
-		AND (earlier.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED')
+		AND (earlier.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED','FAILED')
 			OR (earlier.analysis_state='COMPLETED' AND earlier.analysis_result::jsonb->'task_extraction'->>'status'='PENDING'))
 		AND (earlier.occurred_at,earlier.id)<($5,$2)
 	) AS blocked`, event["source_id"], event["id"], thread, subject, event["occurred_at"])
