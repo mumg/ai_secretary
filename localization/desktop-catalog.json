@@ -1682,5 +1682,21 @@
   "Не удалось загрузить модели: {0}. Можно повторить запрос или указать модель вручную.": {
     "en": "Could not load models: {0}. Retry or enter a model manually.",
     "zh": "无法加载模型：{0}。请重试或手动输入模型。"
+  },
+  "Запускаем обработку…": {
+    "en": "Starting processing…",
+    "zh": "正在启动处理…"
+  },
+  "Обработать сейчас": {
+    "en": "Process now",
+    "zh": "立即处理"
+  },
+  "Снимает задержки повторов и запускает ожидающие задания. Порядок обработки и лимит запросов к LLM сохраняются.": {
+    "en": "Clears retry delays and starts pending jobs. Processing order and LLM request limits are preserved.",
+    "zh": "清除重试延迟并启动等待中的任务。保留处理顺序和 LLM 请求限制。"
+  },
+  "Запрос на обработку отправлен. Снято задержек: {0}.": {
+    "en": "Processing requested. Retry delays cleared: {0}.",
+    "zh": "已请求处理。已清除重试延迟：{0}。"
   }
 }

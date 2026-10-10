@@ -28,13 +28,14 @@ import (
 
 type M = store.Record
 type Server struct {
-	Pool    *pgxpool.Pool
-	Config  config.Config
-	Version string
-	mux     *http.ServeMux
-	live    liveState
-	gateway gatewayState
-	push    notificationTransport
+	Pool           *pgxpool.Pool
+	Config         config.Config
+	Version        string
+	mux            *http.ServeMux
+	live           liveState
+	gateway        gatewayState
+	push           notificationTransport
+	processingWake processingWake
 	// Alternate long meeting transcripts with other events so a slow model
 	// cannot keep mail waiting behind an entire transcript import.
 	eventPreferTranscript atomic.Bool

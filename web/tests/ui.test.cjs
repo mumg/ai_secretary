@@ -801,3 +801,34 @@ test("status keeps queues and LLM retry without analysis diagrams", async (t) =>
   assert.equal(d.querySelector("#detail .document-funnels"), null);
   assert.ok(d.querySelector("#detail .queue-panel"));
 });
+
+test("status force button prevents duplicate requests across live refresh and recovers after errors", async t => {
+  const api = createAPI();
+  const original = api.handle;
+  let release, calls = 0;
+  api.handle = async (url, options) => {
+    if (String(url).endsWith('/system/processing/force')) {
+      calls++;
+      return new Promise(resolve => { release = resolve; });
+    }
+    return original(url, options);
+  };
+  const {d, sockets} = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  click(d, '[data-force-llm]'); await settle();
+  assert.equal(calls, 1);
+  assert.equal(d.querySelector('[data-force-llm]').disabled, true);
+  sockets[0].message({type:'status', data:api.data.system});
+  click(d, '[data-force-llm]');
+  assert.equal(calls, 1);
+  release({ok:false,status:503,json:async()=>({detail:'Sample temporary failure'})});
+  await settle();
+  assert.equal(d.querySelector('[data-force-llm]').disabled, false);
+  click(d, '[data-open-id="processing"]'); await settle();
+  click(d, '[data-force-llm]'); await settle();
+  assert.equal(calls, 2);
+  release({ok:true,json:async()=>({released:3})});
+  await settle();
+  assert.equal(d.querySelector('[data-force-llm]').disabled, false);
+  assert.match(d.getElementById('toast').textContent, /Снято задержек: 3/);
+});

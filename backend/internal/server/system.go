@@ -329,6 +329,9 @@ func (s *Server) systemRoutes() {
 	s.route("GET /api/v1/system/status", false, func(q *request) any {
 		return q.systemStatus()
 	})
+	s.route("POST /api/v1/system/processing/force", true, func(q *request) any {
+		return q.forceLLMProcessing()
+	})
 	s.route("POST /api/v1/system/llm-requests/{id}/retry", true, func(q *request) any {
 		id, err := strconv.ParseInt(q.r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
