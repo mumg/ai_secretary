@@ -792,34 +792,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Вход")}</th><th>${tr("Выход")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.request_type)}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${bytes(row.input_bytes)}</td><td>${bytes(row.output_bytes)}</td><td>${e(row.subject || "—")}</td><td>${row.outcome === "timeout" && row.retryable ? `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${e(outcomes.timeout)}</button>` : `<span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span>`}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
 
-  function visibleAnalysisRows(rows) {
-    let completed = 0;
-    return (rows || []).filter(row => row.status !== "completed" || ++completed <= 3);
-  }
-
-  function streamingAnalysisStages(completed, running) {
-    return `<div class="document-funnel-stages" role="img" aria-label="${e(tr("Ход анализа"))}"><div class="document-funnel-node ${running ? "active" : completed ? "done" : ""}" ${running ? 'aria-current="step"' : ""}><span>${tr("Потоковый анализ")}</span><small>${tr("Полный исходный текст")}</small></div><div class="document-funnel-node ${completed ? "done" : ""}"><span>${tr("Результат")}</span><small>${completed ? tr("Готово") : tr("Ожидает завершения ответа")}</small></div></div>`;
-  }
-
-  function streamingAnalysisCard(row, heading, waiting) {
-    const completed = row.status === "completed";
-    const running = !completed && !waiting;
-    const label = completed ? tr("Готово") : waiting ? tr("Ожидает повтора") : tr("В обработке");
-    return `<article class="document-funnel"><div class="document-funnel-heading"><strong>${e(heading)}</strong><span class="tag ${completed ? "green" : waiting ? "warning" : ""}">${label}</span></div>${streamingAnalysisStages(completed, running)}<p class="document-funnel-current ${running ? "active" : ""}">${completed ? tr("Все этапы завершены") : e(tr("Сохранено символов ответа: {0}", Number(row.draft_characters) || 0))}</p></article>`;
-  }
-
-  function documentAnalysesHTML(rows) {
-    const title = tr("Этапы анализа документов");
-    if (!rows?.length) return `<section class="document-funnels"><h3>${title}</h3>${streamingAnalysisStages(false, false)}<p class="document-funnel-current muted">${tr("Сейчас документы не анализируются.")}</p></section>`;
-    return `<section class="document-funnels"><h3>${title}</h3>${visibleAnalysisRows(rows).map(row => streamingAnalysisCard(row, row.title || row.reference || tr("Документ"), row.status === "retry_waiting")).join("")}</section>`;
-  }
-
-  function analysisRunsHTML(rows) {
-    const names = {message_analysis: tr("Сообщение"), task_extraction: tr("Задачи"), delegation_analysis: tr("Поручения"), meeting_delegations: tr("Поручения встречи"), thread_topics: tr("Темы переписки"), meeting_summary: tr("Итоги встречи"), email_thread_match: tr("Связь писем"), meeting_topic_match: tr("Связь встречи"), task_formalization: tr("Создание задачи"), due_date_resolution: tr("Срок задачи")};
-    if (!rows?.length) return `<section class="document-funnels"><h3>${tr("Другие виды анализа")}</h3><p class="muted">${tr("Сейчас этапы анализа сообщений и встреч не выполняются.")}</p></section>`;
-    return `<section class="document-funnels"><h3>${tr("Другие виды анализа")}</h3>${visibleAnalysisRows(rows).map(row => streamingAnalysisCard(row, `${names[row.purpose] || row.purpose} · ${row.subject || tr("Без темы")}`, row.status === "retry_waiting")).join("")}</section>`;
-  }
-
   function systemHTML(selected) {
     const system = state.system;
     if (!system) return `<p class="empty">${tr("Состояние загружается…")}</p>`;
@@ -833,11 +805,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (comp)
       return (
         head(tr("Состояние компонента")) +
-		`<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? documentAnalysesHTML(system.document_analyses) + analysisRunsHTML(system.analysis_runs) + queueHTML(comp.metrics) : ""}<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics)}`
+		`<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? queueHTML(comp.metrics) : ""}<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics)}`
       );
     return (
       head(tr("Мониторинг")) +
-      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${documentAnalysesHTML(system.document_analyses)}${analysisRunsHTML(system.analysis_runs)}${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
+      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
         .map(
           (c) =>
             `<tr><td>${openButton("component", c.id, componentName(c))}</td><td class="${componentHealthClass(c)}"><span class="dot"></span>${e(label(c.status))}<p class="muted">${e(tr(c.message || ""))}</p></td><td>${e(date(c.observed_at))}</td><td class="numbers">${statusMetrics(
