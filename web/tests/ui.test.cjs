@@ -824,3 +824,25 @@ test("status shows the active stage for message and meeting analysis", async (t)
   assert.match(runs.textContent, /Итоги встречи/);
   assert.equal(runs.querySelector("script"), null);
 });
+
+test("status limits completed analysis cards and retries a timed-out LLM request", async (t) => {
+  const api = createAPI();
+  api.data.system.document_analyses = Array.from({ length: 5 }, (_, index) => ({
+    title: `Sample document ${index + 1}`, status: "completed", current_stage: "result",
+    total_notes: 1, notes_completed: 1, merges_completed: 0, result_completed: 1,
+  }));
+  api.data.system.analysis_runs = Array.from({ length: 5 }, (_, index) => ({
+    purpose: "message_analysis", subject: `Sample message ${index + 1}`,
+    current_stage: "result", status: "completed", completed_steps: 2,
+  }));
+  api.data.system.llm_recent = [{ id: 42, started_at: new Date().toISOString(),
+    request_type: "message_analysis", subject: "Sample message", outcome: "timeout",
+    retryable: true, duration_ms: 60000, input_bytes: 100, output_bytes: 0 }];
+  const { d } = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  const groups = d.querySelectorAll("#detail .document-funnels");
+  assert.equal(groups[0].querySelectorAll(".document-funnel").length, 3);
+  assert.equal(groups[1].querySelectorAll(".document-funnel").length, 3);
+  click(d, '[data-llm-retry="42"]'); await settle();
+  assert.ok(api.calls.some(call => call.path === "/system/llm-requests/42/retry" && call.method === "POST"));
+});

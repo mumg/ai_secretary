@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { JiraProvider, baseURL, documentText, issueKey, syncAssignments } from './plugin.mjs';
+import { JiraProvider, baseURL, documentText, issueKey, needsFullAssignmentSync, syncAssignments } from './plugin.mjs';
 
 const cloud = 'https://jira.example.test';
 const issue = `${cloud}/browse/TEAM-42`;
@@ -179,4 +179,21 @@ test('incremental sync sends changed allowed and disallowed tasks once', async (
   assert.equal(sent[0].mode, 'assigned_delta');
   assert.equal(sent[0].tasks[0].external_id, 'jira:1002');
   assert.equal(sent[0].tasks[0].status, 'COMPLETED');
+});
+
+test('recent full reconciliation closes a task whose status change also removed its assignee', async () => {
+  const now = new Date('2026-10-10T12:06:00Z');
+  const signature = '["open"]';
+  const state = { signature, last_sync: '2026-10-10T12:05:30Z', last_full_sync: '2026-10-10T12:00:00Z' };
+  assert.equal(needsFullAssignmentSync(state, signature, new Date('2026-10-10T12:04:59Z')), false);
+  assert.equal(needsFullAssignmentSync(state, signature, now), true);
+  const sent = [];
+  const provider = new JiraProvider({ base_url: cloud, api_token: 'pat', allowed_statuses: '["Open"]' }, async url => {
+    if (String(url).endsWith('/status')) return new Response(JSON.stringify([{ id: '10', name: 'Open' }]), { status: 200 });
+    if (String(url).includes('/myself')) return new Response(JSON.stringify({ key: 'user-1' }), { status: 200 });
+    assert.match(new URL(url).searchParams.get('jql'), /assignee = currentUser\(\).*status in \(10\)/);
+    return new Response(JSON.stringify({ issues: [], total: 0 }), { status: 200 });
+  });
+  await syncAssignments(provider, body => { sent.push(body); return {}; }, { now });
+  assert.deepEqual(sent.at(-1), { mode: 'assigned_snapshot', tasks: [], close_missing: true, active_external_ids: [] });
 });

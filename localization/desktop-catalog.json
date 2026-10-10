@@ -1606,5 +1606,17 @@
   "Сейчас документы не анализируются. Текущая нода появится здесь после запуска анализа.": {
     "en": "No documents are being analyzed. The current node will appear here when analysis starts.",
     "zh": "当前没有正在分析的文档。分析开始后，当前节点会显示在这里。"
+  },
+  "Повторить анализ сейчас": {
+    "en": "Retry analysis now",
+    "zh": "立即重试分析"
+  },
+  "Анализ поставлен в очередь без задержки": {
+    "en": "Analysis was queued without delay",
+    "zh": "分析已立即加入队列"
+  },
+  "Анализ уже выполняется или завершён": {
+    "en": "Analysis is already running or complete",
+    "zh": "分析已在运行或已完成"
   }
 }

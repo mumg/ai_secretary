@@ -180,6 +180,25 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				}
 				return
 			}
+			if tc.Kind == "jira_status_and_assignee_changed" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" ||
+					str(tc.JiraIssue, "external_id") == "" || str(tc.JiraIssue, "title") == "" {
+					t.Fatal("incomplete Jira status transition regression case")
+				}
+				s := testServer(t)
+				created := call(t, s, "POST", "/api/v1/admin/plugins", M{"id": "jira_transition", "label": "Sample Jira", "permissions": []string{"tasks.write"}}, 201).(map[string]any)
+				secret := str(created, "secret")
+				initial := signedPluginPathCall(t, s, "jira_transition", secret, "jira_transition_nonce_0001", "tasks:batch",
+					M{"mode": "assigned_snapshot", "tasks": []M{{"external_id": tc.JiraIssue["external_id"], "title": tc.JiraIssue["title"], "status": "NEW"}}}, 200)
+				id := initial["items"].([]any)[0].(map[string]any)["task_id"]
+				signedPluginPathCall(t, s, "jira_transition", secret, "jira_transition_nonce_0002", "tasks:batch",
+					M{"mode": "assigned_snapshot", "tasks": []any{}, "close_missing": true, "active_external_ids": []any{}}, 200)
+				var status string
+				if err := s.Pool.QueryRow(context.Background(), "SELECT status FROM tasks WHERE id=$1", id).Scan(&status); err != nil || status != "COMPLETED" {
+					t.Fatalf("missing Jira assignment remained active: %s %v", status, err)
+				}
+				return
+			}
 			if tc.Kind == "external_document_timeout_resume" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" ||
 					tc.DocumentPrefix == "" || tc.DocumentTail == "" || tc.ExpectedFact == "" || tc.Repeat < 1 {

@@ -53,6 +53,8 @@ type request struct {
 	notifications           [][2]string
 	historicalNotifications bool
 	checkpointSource        func(string)
+	llmRetryKind            string
+	llmRetryID              any
 }
 type apiError struct {
 	Status int

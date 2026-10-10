@@ -58,6 +58,7 @@ func (s *Server) processTaskExtraction(ctx context.Context) bool {
 }
 
 func (q *request) completeTaskExtraction(event M) {
+	q.llmRetryKind, q.llmRetryID = "task_extraction", event["id"]
 	previousRows := q.rows("SELECT body,semantic_summary FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND (occurred_at,id)<($4,$3) AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC,id DESC LIMIT 1", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
 	previous := M{}
 	if len(previousRows) != 0 {

@@ -434,6 +434,7 @@ func (q *request) attachmentTexts(event M) []string {
 	return out
 }
 func (q *request) analyzeEvent(event M) {
+	q.llmRetryKind, q.llmRetryID = "event", event["id"]
 	q.historicalNotifications = boolean(event, "notification_history") || event["analyzed_at"] != nil
 	compactRetry := event["event_type"] == "email" && retryAfterModelTimeout(event)
 	now := q.now()

@@ -225,7 +225,7 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 func (q *request) llmAttempt(system string, user any, schema, purpose string, emit func(string), cfg M, outputTokens int) (answer M, err error) {
 	started := time.Now()
 	measurement := llmMeasurement{started: started}
-	recentID := q.server.startLLMRecent(schema, purpose, user)
+	recentID := q.server.startLLMRecent(schema, purpose, user, q.llmRetryKind, q.llmRetryID)
 	defer func() {
 		outcome := llmOutcome(err)
 		q.server.finishLLMRecent(recentID, measurement, outcome)
