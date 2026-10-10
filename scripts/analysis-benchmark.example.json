@@ -19,5 +19,11 @@
       "enabled": false
     }
   ],
-  "modes": ["document_direct", "document_funnel", "document_stream", "message_direct", "message_funnel"]
+  "modes": [
+    "document_direct",
+    "document_direct_stream",
+    "document_stream_resume",
+    "message_direct",
+    "message_stream"
+  ]
 }

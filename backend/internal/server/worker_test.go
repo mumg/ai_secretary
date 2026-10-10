@@ -246,6 +246,16 @@ func TestFocusedTaskTimeoutRetriesWithoutRepeatingPrimaryAnalysis(t *testing.T) 
 	if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_state,analysis_result::jsonb->'task_extraction'->>'status' FROM communication_events WHERE id=$1", event["id"]).Scan(&status, &check); err != nil || status != "COMPLETED" || check != "PENDING" {
 		t.Fatalf("primary result was not committed: %s %s %v", status, check, err)
 	}
+	if !s.processTaskExtraction(context.Background()) || primaryCalls != 1 || focusedCalls != 1 {
+		t.Fatalf("focused timeout started an immediate fallback: primary=%d focused=%d", primaryCalls, focusedCalls)
+	}
+	if s.processTaskExtraction(context.Background()) {
+		t.Fatal("focused timeout did not respect the retry delay")
+	}
+	if _, err := s.Pool.Exec(context.Background(), `UPDATE communication_events
+		SET analysis_result=analysis_result::jsonb #- '{task_extraction,next_at}' WHERE id=$1`, event["id"]); err != nil {
+		t.Fatal(err)
+	}
 	if !s.processTaskExtraction(context.Background()) || primaryCalls != 1 || focusedCalls != 2 {
 		t.Fatalf("focused timeout did not retry independently: primary=%d focused=%d", primaryCalls, focusedCalls)
 	}
@@ -254,7 +264,7 @@ func TestFocusedTaskTimeoutRetriesWithoutRepeatingPrimaryAnalysis(t *testing.T) 
 	}
 }
 
-func TestTimedOutEmailUsesNotesAndPreservesCurrentMessage(t *testing.T) {
+func TestTimedOutEmailRetriesOriginalInput(t *testing.T) {
 	s := testServer(t)
 	inputs := []M{}
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -282,12 +292,19 @@ func TestTimedOutEmailUsesNotesAndPreservesCurrentMessage(t *testing.T) {
 	})
 	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "current", "thread_external_id": "thread", "event_type": "email", "body": "Получил новую версию документа.", "subject": "Рабочий вопрос", "author": "colleague@example.test", "occurred_at": "2026-09-17T10:01:00Z"}, 202).(map[string]any)
 	s.processEvent(context.Background())
-	if len(inputs) < 2 {
-		t.Fatalf("timeout did not start the notes funnel: %d", len(inputs))
+	if len(inputs) != 1 {
+		t.Fatalf("timeout started intermediate requests: %d", len(inputs))
+	}
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET next_analysis_at=now() WHERE id=$1", event["id"]); err != nil {
+		t.Fatal(err)
+	}
+	s.processEvent(context.Background())
+	if len(inputs) != 2 {
+		t.Fatalf("direct retry did not run: %d", len(inputs))
 	}
 	first, last := inputs[0], inputs[len(inputs)-1]
-	if str(first, "body") != str(last, "body") || retryHistoryBytes(last) >= retryHistoryBytes(first) {
-		t.Fatalf("funnel did not preserve the current message while reducing history: before=%d after=%d", retryHistoryBytes(first), retryHistoryBytes(last))
+	if str(first, "body") != str(last, "body") || retryHistoryBytes(last) != retryHistoryBytes(first) {
+		t.Fatalf("direct retry changed the current message or history: before=%d after=%d", retryHistoryBytes(first), retryHistoryBytes(last))
 	}
 	var state string
 	if err := s.Pool.QueryRow(context.Background(), "SELECT analysis_state FROM communication_events WHERE id=$1", event["id"]).Scan(&state); err != nil || state != "COMPLETED" {
@@ -720,4 +737,9 @@ func TestTokenExhaustionStopsEventRetriesAndExposesReason(t *testing.T) {
 	if s.processEvent(context.Background()) || calls != 3 {
 		t.Fatal("failed event retried automatically", calls)
 	}
+}
+
+func retryHistoryBytes(payload M) int {
+	data, _ := json.Marshal(pick(payload, "previous_thread_summary", "previous_events_in_thread", "active_tasks_in_thread"))
+	return len(data)
 }

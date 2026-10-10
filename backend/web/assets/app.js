@@ -797,46 +797,27 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     return (rows || []).filter(row => row.status !== "completed" || ++completed <= 3);
   }
 
+  function streamingAnalysisStages(completed, running) {
+    return `<div class="document-funnel-stages" role="img" aria-label="${e(tr("Ход анализа"))}"><div class="document-funnel-node ${running ? "active" : completed ? "done" : ""}" ${running ? 'aria-current="step"' : ""}><span>${tr("Потоковый анализ")}</span><small>${tr("Полный исходный текст")}</small></div><div class="document-funnel-node ${completed ? "done" : ""}"><span>${tr("Результат")}</span><small>${completed ? tr("Готово") : tr("Ожидает завершения ответа")}</small></div></div>`;
+  }
+
+  function streamingAnalysisCard(row, heading, waiting) {
+    const completed = row.status === "completed";
+    const running = !completed && !waiting;
+    const label = completed ? tr("Готово") : waiting ? tr("Ожидает повтора") : tr("В обработке");
+    return `<article class="document-funnel"><div class="document-funnel-heading"><strong>${e(heading)}</strong><span class="tag ${completed ? "green" : waiting ? "warning" : ""}">${label}</span></div>${streamingAnalysisStages(completed, running)}<p class="document-funnel-current ${running ? "active" : ""}">${completed ? tr("Все этапы завершены") : e(tr("Сохранено символов ответа: {0}", Number(row.draft_characters) || 0))}</p></article>`;
+  }
+
   function documentAnalysesHTML(rows) {
     const title = tr("Этапы анализа документов");
-    if (!rows?.length) return `<section class="document-funnels"><h3>${title}</h3><div class="document-funnel-stages" role="img" aria-label="${e(tr("Схема анализа документа"))}"><div class="document-funnel-node"><span>${tr("Тезисы")}</span><small>${tr("По частям документа")}</small></div><div class="document-funnel-node"><span>${tr("Сборка тезисов")}</span><small>${tr("Объединение частей")}</small></div><div class="document-funnel-node"><span>${tr("Выводы")}</span><small>${tr("Итоговый анализ")}</small></div></div><p class="document-funnel-current muted">${tr("Сейчас документы не анализируются. Текущая нода появится здесь после запуска анализа.")}</p></section>`;
-    return `<section class="document-funnels"><h3>${title}</h3>${visibleAnalysisRows(rows).map(row => {
-      const total = Math.max(1, Number(row.total_notes) || 1);
-      const notes = Math.min(total, Number(row.notes_completed) || 0);
-      const merges = Math.min(total - 1, Number(row.merges_completed) || 0);
-      const result = Number(row.result_completed) > 0;
-      const stage = row.current_stage || "notes";
-      const waiting = row.status === "retry_waiting" || (row.event_state === "PENDING" && row.status !== "completed");
-      const active = !waiting && row.status !== "completed";
-      const phase = stage === "notes" ? "notes" : stage === "result" ? "result" : "merge";
-      const key = String(row.current_key || "0");
-      const number = Number.parseInt(key.split(".")[0], 10);
-      const current = stage === "notes" ? tr("Фрагмент {0} из {1}", Math.min(total, (Number.isFinite(number) ? number : 0) + 1), total) + (key.includes(".") ? ` · ${tr("подчасть")} ${key.slice(key.indexOf(".") + 1)}` : "")
-        : stage === "merge" ? tr("Объединение тезисов") + ` · ${key}`
-        : stage === "compact" ? tr("Сжатие тезисов") + ` · ${key}`
-        : tr("Итоговый анализ");
-      const stages = [
-        ["notes", tr("Тезисы"), notes, total],
-        ["merge", tr("Сборка тезисов"), merges, Math.max(0, total - 1)],
-        ["result", tr("Выводы"), result ? 1 : 0, 1],
-      ];
-      return `<article class="document-funnel"><div class="document-funnel-heading"><strong>${e(row.title || row.reference || tr("Документ"))}</strong><span class="tag ${row.status === "completed" ? "green" : waiting ? "warning" : ""}">${row.status === "completed" ? tr("Готово") : waiting ? tr("Ожидает повтора") : tr("В обработке")}</span></div>
-        <div class="document-funnel-stages" role="img" aria-label="${e(tr("Ход анализа документа"))}">
-          ${stages.map(([id, name, done, count]) => `<div class="document-funnel-node ${phase === id && active ? "active" : done >= count && count > 0 ? "done" : ""}" ${phase === id && active ? 'aria-current="step"' : ""}><span>${name}</span><strong>${done} / ${count}</strong>${phase === id && active ? `<small>${e(current)}</small>` : ""}</div>`).join("")}
-        </div>
-        <p class="document-funnel-current ${active ? "active" : ""}">${row.status === "completed" ? tr("Все этапы завершены") : waiting ? e(tr("Следующая нода после повтора: {0}", current)) : e(tr("Текущая нода: {0}", current))}</p></article>`;
-    }).join("")}</section>`;
+    if (!rows?.length) return `<section class="document-funnels"><h3>${title}</h3>${streamingAnalysisStages(false, false)}<p class="document-funnel-current muted">${tr("Сейчас документы не анализируются.")}</p></section>`;
+    return `<section class="document-funnels"><h3>${title}</h3>${visibleAnalysisRows(rows).map(row => streamingAnalysisCard(row, row.title || row.reference || tr("Документ"), row.status === "retry_waiting")).join("")}</section>`;
   }
 
   function analysisRunsHTML(rows) {
     const names = {message_analysis: tr("Сообщение"), task_extraction: tr("Задачи"), delegation_analysis: tr("Поручения"), meeting_delegations: tr("Поручения встречи"), thread_topics: tr("Темы переписки"), meeting_summary: tr("Итоги встречи"), email_thread_match: tr("Связь писем"), meeting_topic_match: tr("Связь встречи"), task_formalization: tr("Создание задачи"), due_date_resolution: tr("Срок задачи")};
     if (!rows?.length) return `<section class="document-funnels"><h3>${tr("Другие виды анализа")}</h3><p class="muted">${tr("Сейчас этапы анализа сообщений и встреч не выполняются.")}</p></section>`;
-    return `<section class="document-funnels"><h3>${tr("Другие виды анализа")}</h3>${visibleAnalysisRows(rows).map(row => {
-      const stage = row.current_stage === "notes" ? "notes" : row.current_stage === "merge" ? "merge" : "result";
-      const running = row.status === "running";
-      const steps = [["notes", tr("Части")], ["merge", tr("Сборка")], ["result", tr("Результат")]];
-      return `<article class="document-funnel"><div class="document-funnel-heading"><strong>${e(names[row.purpose] || row.purpose)} · ${e(row.subject || tr("Без темы"))}</strong><span class="tag ${row.status === "completed" ? "green" : row.status === "retry_waiting" ? "warning" : ""}">${row.status === "completed" ? tr("Готово") : row.status === "retry_waiting" ? tr("Ожидает повтора") : tr("В обработке")}</span></div><div class="document-funnel-stages" role="img" aria-label="${e(tr("Ход анализа"))}">${steps.map(([id, label], index) => `<div class="document-funnel-node ${running && stage === id ? "active" : row.status === "completed" || steps.findIndex(([key]) => key === stage) > index ? "done" : ""}" ${running && stage === id ? 'aria-current="step"' : ""}><span>${label}</span>${running && stage === id ? `<small>${e(tr("Нода {0}", row.current_key || "0"))}</small>` : ""}</div>`).join("")}</div><p class="document-funnel-current ${running ? "active" : ""}">${e(tr("Сохранено нод: {0}", row.completed_steps || 0))}${running ? ` · ${e(tr("Текущая нода: {0}", row.current_key || "0"))}` : ""}</p></article>`;
-    }).join("")}</section>`;
+    return `<section class="document-funnels"><h3>${tr("Другие виды анализа")}</h3>${visibleAnalysisRows(rows).map(row => streamingAnalysisCard(row, `${names[row.purpose] || row.purpose} · ${row.subject || tr("Без темы")}`, row.status === "retry_waiting")).join("")}</section>`;
   }
 
   function systemHTML(selected) {

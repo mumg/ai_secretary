@@ -450,7 +450,6 @@ func (q *request) attachmentTexts(event M) []string {
 func (q *request) analyzeEvent(event M) {
 	q.llmRetryKind, q.llmRetryID = "event", event["id"]
 	q.historicalNotifications = boolean(event, "notification_history") || event["analyzed_at"] != nil
-	compactRetry := event["event_type"] == "email" && retryAfterModelTimeout(event)
 	now := q.now()
 	if str(event, "thread_external_id") == "" {
 		event = q.update("communication_events", event["id"], M{"thread_external_id": event["external_id"]})
@@ -511,10 +510,6 @@ func (q *request) analyzeEvent(event M) {
 		payload["body"] = str(event, "analysis_delta")
 	}
 	payload["relationships"] = settings["relationships"]
-	if compactRetry {
-		before, after := reduceRetryHistoricalContext(payload)
-		slog.Info("LLM retry context reduced", "event_id", event["id"], "history_bytes_before", before, "history_bytes_after", after)
-	}
 	analysis := must(q.structuredAnalysis(event["id"], "message_analysis", "0", str(obj(llmDefinitions, "prompts"), "analyze"), "AnalysisResult", payload))
 	analysis["external_context"] = M{"resources": readyResources, "gaps": resourceGaps}
 	if str(analysis, "summary") == "" || str(analysis, "thread_summary") == "" {

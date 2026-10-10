@@ -780,18 +780,18 @@ test("status highlights the current document analysis node and saved progress", 
   const api = createAPI();
   api.data.system.document_analyses = [{
     event_id: "event1", reference: "https://wiki.example.test/pages/42",
-    title: "Вымышленный документ <script>", total_notes: 8, notes_completed: 5,
-    merges_completed: 0, result_completed: 0, current_stage: "notes",
-    current_key: "5.0", status: "running", event_state: "PROCESSING",
+    title: "Вымышленный документ <script>", total_notes: 0, notes_completed: 0, draft_characters: 512,
+    merges_completed: 0, result_completed: 0, current_stage: "result",
+    current_key: "direct-stream-v2", status: "running", event_state: "PROCESSING",
   }];
   const { d } = setup(t, api);
   await settle(); click(d, '[data-tab="status"]'); await settle();
   const funnel = d.querySelector("#detail .document-funnel");
   assert.ok(funnel);
-  assert.equal(funnel.querySelectorAll(".document-funnel-node").length, 3);
-  assert.match(funnel.textContent, /5 \/ 8/);
-  assert.match(funnel.textContent, /Фрагмент 6 из 8/);
-  assert.equal(funnel.querySelector(".document-funnel-node.active span").textContent, "Тезисы");
+  assert.equal(funnel.querySelectorAll(".document-funnel-node").length, 2);
+  assert.match(funnel.textContent, /Сохранено символов ответа: 512/);
+  assert.doesNotMatch(funnel.textContent, /Тезисы|Сборка тезисов/);
+  assert.equal(funnel.querySelector(".document-funnel-node.active span").textContent, "Потоковый анализ");
   assert.equal(funnel.querySelector("script"), null);
 });
 
@@ -802,24 +802,24 @@ test("status shows the analysis diagram without a running document", async (t) =
   await settle(); click(d, '[data-tab="status"]'); await settle();
   const detail = d.querySelector("#detail");
   const stages = detail.querySelector(".document-funnel-stages");
-  assert.equal(stages.querySelectorAll(".document-funnel-node").length, 3);
-  assert.match(detail.querySelector(".document-funnels").textContent, /Текущая нода появится здесь/);
+  assert.equal(stages.querySelectorAll(".document-funnel-node").length, 2);
+  assert.match(detail.querySelector(".document-funnels").textContent, /Сейчас документы не анализируются/);
   assert.ok(stages.compareDocumentPosition(detail.querySelector(".queue-panel")) & d.defaultView.Node.DOCUMENT_POSITION_FOLLOWING);
   click(d, '[data-open-id="processing"]'); await settle();
-  assert.equal(d.querySelectorAll("#detail .document-funnel-node").length, 3);
+  assert.equal(d.querySelectorAll("#detail .document-funnel-node").length, 2);
 });
 
 test("status shows the active stage for message and meeting analysis", async (t) => {
   const api = createAPI();
   api.data.system.analysis_runs = [
-    {scope_id: "event-1", purpose: "message_analysis", subject: "Вымышленный каталог", current_stage: "notes", current_key: "2", status: "running", completed_steps: 2},
+    {scope_id: "event-1", purpose: "message_analysis", subject: "Вымышленный каталог", current_stage: "notes", current_key: "2", status: "running", completed_steps: 0, draft_characters: 250},
     {scope_id: "event-2", purpose: "meeting_summary", subject: "Обзор макета", current_stage: "merge", current_key: "1", status: "retry_waiting", completed_steps: 4},
   ];
   const { d } = setup(t, api);
   await settle(); click(d, '[data-tab="status"]'); await settle();
   const runs = d.querySelectorAll("#detail .document-funnels")[1];
   assert.equal(runs.querySelectorAll(".document-funnel").length, 2);
-  assert.match(runs.textContent, /Сохранено нод: 2/);
+  assert.match(runs.textContent, /Сохранено символов ответа: 250/);
   assert.equal(runs.querySelectorAll('[aria-current="step"]').length, 1);
   assert.match(runs.textContent, /Итоги встречи/);
   assert.equal(runs.querySelector("script"), null);

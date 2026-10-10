@@ -1618,5 +1618,25 @@
   "Анализ уже выполняется или завершён": {
     "en": "Analysis is already running or complete",
     "zh": "分析已在运行或已完成"
+  },
+  "Потоковый анализ": {
+    "en": "Streaming analysis",
+    "zh": "流式分析"
+  },
+  "Полный исходный текст": {
+    "en": "Full source text",
+    "zh": "完整原文"
+  },
+  "Ожидает завершения ответа": {
+    "en": "Waiting for the complete response",
+    "zh": "等待完整回复"
+  },
+  "Сохранено символов ответа: {0}": {
+    "en": "Saved response characters: {0}",
+    "zh": "已保存的回复字符数：{0}"
+  },
+  "Сейчас документы не анализируются.": {
+    "en": "No documents are being analyzed.",
+    "zh": "当前没有正在分析的文档。"
   }
 }
