@@ -76,11 +76,17 @@ func (s *Server) Worker(ctx context.Context) {
 		return
 	}
 	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); s.listenProcessingWake(ctx) }()
 	loop := func(name string, idle time.Duration, fn func(context.Context) bool) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for ctx.Err() == nil {
+				var wake <-chan struct{}
+				if name == "thread-topics" || name == "chat" || name == "task-extraction" || name == "contexts" {
+					wake = s.processingWake.snapshot()
+				}
 				worked := fn(ctx)
 				delay := idle
 				if worked {
@@ -89,6 +95,7 @@ func (s *Server) Worker(ctx context.Context) {
 				select {
 				case <-ctx.Done():
 					return
+				case <-wake:
 				case <-time.After(delay):
 				}
 			}
@@ -146,6 +153,7 @@ func (s *Server) eventWorkers(ctx context.Context) {
 			go func() {
 				defer wg.Done()
 				for ctx.Err() == nil {
+					wake := s.processingWake.snapshot()
 					select {
 					case <-stop:
 						return
@@ -160,6 +168,7 @@ func (s *Server) eventWorkers(ctx context.Context) {
 						return
 					case <-stop:
 						return
+					case <-wake:
 					case <-time.After(delay):
 					}
 				}

@@ -2371,6 +2371,44 @@
         }
       }
     },
+    "/api/v1/system/processing/force": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Wake LLM workers and release retry delays without interrupting active jobs",
+        "operationId": "force_llm_processing",
+        "responses": {
+          "200": {
+            "description": "Workers notified after retry delays are cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "released",
+                    "queues"
+                  ],
+                  "properties": {
+                    "released": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "queues": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system/status": {
       "get": {
         "tags": [
