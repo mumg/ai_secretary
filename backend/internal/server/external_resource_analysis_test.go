@@ -189,6 +189,39 @@ func TestExternalDocumentMergeRecursivelySplitsSlowTheses(t *testing.T) {
 	}
 }
 
+func TestExternalDocumentKeepsEverySectionWhenThesesCannotShrink(t *testing.T) {
+	content := strings.Repeat("Требование вымышленного проекта. ", 180)
+	seen := map[int]bool{}
+	result, err := analyzeExternalDocumentProgress(M{"title": "Вымышленный проект", "content": content},
+		func(_ string, value any, _, purpose string) (M, error) {
+			input := value.(M)
+			switch purpose {
+			case "external_resource_analysis_chunk":
+				part := int(num(input, "part"))
+				return M{"answer": strings.Repeat(fmt.Sprintf("Пункт %d. ", part), 100)}, nil
+			case "external_resource_analysis_synthesis":
+				return nil, &llmFailure{message: "Модель вернула HTTP 504"}
+			case "external_resource_analysis_compact":
+				return M{"answer": str(input, "notes")}, nil
+			case "external_resource_analysis_result":
+				part := int(num(input, "part"))
+				seen[part] = true
+				return M{"answer": fmt.Sprintf("Разобран пункт %d вымышленного проекта", part)}, nil
+			}
+			t.Fatalf("unexpected request %s", purpose)
+			return nil, nil
+		}, documentAnalysisCheckpoint{})
+	count := len(externalDocumentChunks(content, externalDocumentChunkCharacters))
+	if err != nil || len(seen) != count {
+		t.Fatalf("section coverage lost: error=%v covered=%d/%d", err, len(seen), count)
+	}
+	for i := 1; i <= count; i++ {
+		if !strings.Contains(result, fmt.Sprintf("Разобран пункт %d", i)) {
+			t.Fatalf("section %d missing from composed analysis", i)
+		}
+	}
+}
+
 func TestExternalDocumentChunksKeepWordsAndAllContent(t *testing.T) {
 	content := strings.Repeat("Первое требование к каталогу.\nВторое требование к отчёту.\n", 100)
 	chunks := externalDocumentChunks(content, 80)
