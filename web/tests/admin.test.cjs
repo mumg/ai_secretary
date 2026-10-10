@@ -80,7 +80,8 @@ test('model settings save, preserve and remove API key without echoing it', asyn
       if (options.method === 'PUT') {
         const body = JSON.parse(options.body);
         writes.push(body);
-        state = { ...state, settings: body.settings,
+        state = { ...state, settings: {...state.settings, ...body.settings,
+          analysis_filters: {...(state.settings.analysis_filters || {}), ...(body.settings.analysis_filters || {})}},
           llm_api_key_configured: body.clear_llm_api_key ? false : Boolean(body.llm_api_key || state.llm_api_key_configured) };
       }
       return { ok: true, json: async () => structuredClone(state) };
@@ -107,19 +108,34 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(el('timezone').tagName, 'SELECT');
   assert.equal(el('timezone').value, 'UTC');
 
+  el('analysisExcludedAddresses').value = 'notice@example.test, archive@example.test';
+  await w.saveSettings({currentTarget: el('analysisConfig').querySelector('.save-settings')});
+  assert.deepEqual(writes[0].settings.analysis_filters.excluded_addresses,
+    ['notice@example.test', 'archive@example.test']);
+  assert.equal(el('analysisExcludedAddresses').value, 'notice@example.test\narchive@example.test');
+  w.populateSettings(structuredClone(state));
+  assert.equal(el('analysisExcludedAddresses').value, 'notice@example.test\narchive@example.test');
+
+  state.settings.analysis_filters.excluded_addresses = ['new@example.test'];
   el('meetingAutomation').value = 'draft';
+  await w.saveSettings({currentTarget: el('analysis').querySelector('.save-settings')});
+  assert.equal(writes[1].settings.analysis_filters, undefined);
+  assert.deepEqual(state.settings.analysis_filters.excluded_addresses, ['new@example.test']);
+  w.populateSettings(structuredClone(state));
+  assert.equal(el('analysisExcludedAddresses').value, 'new@example.test');
+
   el('meetingSignature').textContent = 'Best regards';
   el('llmProvider').value = 'openai';
   el('llmUrl').value = 'https://model.example.test/v1';
   el('llmParallel').value = '4';
   el('llmApiKey').value = 'test-key-only';
   await w.saveSettings();
-  assert.equal(writes[0].settings.llm.provider, 'openai');
-  assert.equal(writes[0].settings.llm.max_parallel_requests, 4);
-  assert.deepEqual(writes[0].settings.meeting_results, {automation: 'draft'});
-  assert.equal(writes[0].settings.mail_delivery, undefined);
-  assert.deepEqual(writes[0].settings.mail_signature, {text: 'Best regards', images: []});
-  assert.deepEqual(writes[0].settings.notifications, {
+  assert.equal(writes[2].settings.llm.provider, 'openai');
+  assert.equal(writes[2].settings.llm.max_parallel_requests, 4);
+  assert.deepEqual(writes[2].settings.meeting_results, {automation: 'draft'});
+  assert.equal(writes[2].settings.mail_delivery, undefined);
+  assert.deepEqual(writes[2].settings.mail_signature, {text: 'Best regards', images: []});
+  assert.deepEqual(writes[2].settings.notifications, {
     due_soon_minutes: 60, overdue_repeat_hour: 10, mode: 'immediate',
     quiet_hours_enabled: false, quiet_start: '22:00', quiet_end: '08:00', daily_summary: true,
   });
@@ -130,14 +146,14 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   el('notificationDaily').checked = false;
   el('meetingAutomation').value = 'send';
 
-  assert.equal(writes[0].llm_api_key, 'test-key-only');
+  assert.equal(writes[2].llm_api_key, 'test-key-only');
   assert.equal(el('llmApiKey').value, '');
   assert.equal(w.localStorage.length, 0);
   assert.equal(JSON.stringify(state.settings).includes('test-key-only'), false);
   await w.saveSettings();
-  assert.equal(writes[1].llm_api_key, null);
-  assert.deepEqual(writes[1].settings.meeting_results, {automation: 'send'});
-  assert.deepEqual(writes[1].settings.notifications, {
+  assert.equal(writes[3].llm_api_key, null);
+  assert.deepEqual(writes[3].settings.meeting_results, {automation: 'send'});
+  assert.deepEqual(writes[3].settings.notifications, {
     due_soon_minutes: 60, overdue_repeat_hour: 10, mode: 'digest',
     quiet_hours_enabled: true, quiet_start: '23:30', quiet_end: '07:15', daily_summary: false,
   });
@@ -150,7 +166,7 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(el('llmKeyState').textContent, 'Ключ сохранён');
   el('clearLlmApiKey').checked = true;
   await w.saveSettings();
-  assert.equal(writes[2].clear_llm_api_key, true);
+  assert.equal(writes[4].clear_llm_api_key, true);
   assert.equal(el('clearLlmApiKey').checked, false);
   assert.equal(el('llmKeyState').textContent, 'Ключ не настроен');
   const savedLLM = structuredClone(state.settings.llm);
@@ -160,9 +176,9 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   el('llmApiKey').value = 'hidden-key';
   el('clearLlmApiKey').checked = true;
   await w.saveSettings();
-  assert.deepEqual(writes[3].settings.llm, savedLLM);
-  assert.equal(writes[3].llm_api_key, null);
-  assert.equal(writes[3].clear_llm_api_key, false);
+  assert.deepEqual(writes[5].settings.llm, savedLLM);
+  assert.equal(writes[5].llm_api_key, null);
+  assert.equal(writes[5].clear_llm_api_key, false);
   assert.equal(el('llmProvider').value, 'local');
   assert.equal(el('remoteModelSettings').hidden, true);
   state.local_web_only = true;

@@ -1,0 +1,81 @@
+name: AI Secretary Linux
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish tested Linux desktop packages'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-desktop-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: [self-hosted, Linux, X64, ai-secretary-linux]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Check build host
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | grep -q rootless
+          command -v fakeroot
+          command -v dpkg-deb
+          command -v rpmbuild
+          command -v xvfb-run
+          python3 scripts/check_changelog.py
+          if [[ "${{ inputs.publish }}" == true && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo 'Publishing is allowed only from main' >&2; exit 1
+          fi
+      - run: npm ci --prefix macos --no-audit --no-fund
+      - name: Test desktop service management
+        run: npm test --prefix macos
+      - name: Build Linux AppImage, DEB and RPM
+        run: python3 linux/build.py
+      - name: Start isolated Linux desktop and services
+        run: bash linux/smoke-test.sh dist/linux/*.AppImage
+      - name: Verify packages and checksums
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          test -f "dist/linux/AI-Secretary-$version-linux-x86_64.AppImage"
+          test -f "dist/linux/AI-Secretary-$version-linux-amd64.deb"
+          test -f "dist/linux/AI-Secretary-$version-linux-x86_64.rpm"
+          dpkg-deb --info "dist/linux/AI-Secretary-$version-linux-amd64.deb" >/dev/null
+          rpm -qpi "dist/linux/AI-Secretary-$version-linux-x86_64.rpm" >/dev/null
+          sha256sum dist/linux/*.AppImage dist/linux/*.deb dist/linux/*.rpm > dist/linux/SHA256SUMS
+          cat dist/linux/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-secretary-linux-${{ github.sha }}
+          path: |
+            dist/linux/*.AppImage
+            dist/linux/*.deb
+            dist/linux/*.rpm
+            dist/linux/SHA256SUMS
+          if-no-files-found: error
+      - name: Publish tested packages
+        if: inputs.publish == true
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          bash scripts/publish_github_release.sh "linux-desktop-v$version" "Linux $version" \
+            'AI Secretary for Linux x86_64: AppImage, DEB and RPM.' \
+            dist/linux/*.AppImage dist/linux/*.deb dist/linux/*.rpm dist/linux/SHA256SUMS

@@ -564,6 +564,14 @@ async function saveSettings(event) {
     s.analysis_filters = s.analysis_filters || {};
     s.analysis_filters.stop_words = listValues($("analysisStopWords").value);
     s.analysis_filters.excluded_addresses = listValues($("analysisExcludedAddresses").value);
+    // Another settings window may have updated either list since this page loaded.
+    // Send only filters edited here so an unrelated save cannot restore stale values.
+    for (const key of ["stop_words", "excluded_addresses"]) {
+      if (JSON.stringify(s.analysis_filters[key]) === JSON.stringify(settingsState.analysis_filters?.[key] || [])) {
+        delete s.analysis_filters[key];
+      }
+    }
+    if (Object.keys(s.analysis_filters).length === 0) delete s.analysis_filters;
     s.work_role = {title: $("workRoleTitle").value.trim(), criteria: $("workRoleCriteria").value.split("\n").map(value => value.trim()).filter(Boolean)};
     s.notifications.due_soon_minutes = Number($("dueSoonMinutes").value);
     s.notifications.overdue_repeat_hour = Number($("overdueHour").value);
