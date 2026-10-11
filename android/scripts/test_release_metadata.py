@@ -20,9 +20,9 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.metadata = dict(applicationId='net.muratov.assistant', variantName='release',
                              elements=[dict(versionCode=12, versionName='0.5.0', filters=[], outputFile='app-release.apk')])
 
-    def prepare(self, ref='refs/tags/android-v0.5.0-12'):
+    def prepare(self, ref='refs/tags/android-v0.5.0-12', expected_version=None):
         (self.output / 'output-metadata.json').write_text(json.dumps(self.metadata))
-        return module.prepare(self.output, self.root / 'dist', ref)
+        return module.prepare(self.output, self.root / 'dist', ref, expected_version)
 
     def test_release_files_match_real_artifact(self):
         result = self.prepare()
@@ -37,6 +37,10 @@ class ReleaseMetadataTests(unittest.TestCase):
     def test_reject_wrong_tag_or_manual_branch(self):
         for ref in ['refs/tags/android-v0.4.0-10', 'refs/heads/feature']:
             with self.assertRaises(ValueError): self.prepare(ref)
+
+    def test_reject_version_different_from_release(self):
+        with self.assertRaisesRegex(ValueError, 'does not match release version'):
+            self.prepare('refs/heads/main', '0.5.1')
 
     def test_reject_debug_or_different_application(self):
         self.metadata['variantName'] = 'debug'
