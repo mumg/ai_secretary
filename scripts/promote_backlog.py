@@ -25,7 +25,7 @@ def replace_count(text: str, old: str, new: str, expected: int, path: str) -> st
     return text.replace(old, new)
 
 
-def promote(root: Path, date: dt.date) -> str | None:
+def promote(root: Path, date: dt.date, finalize_existing: bool = False) -> str | None:
     """Prepare and write all version metadata; return None for an empty backlog."""
     old = (root / "version").read_text(encoding="utf-8").strip()
     match = VERSION_RE.fullmatch(old)
@@ -43,6 +43,13 @@ def promote(root: Path, date: dt.date) -> str | None:
         raise ValueError("CHANGELOG.md has no current version section")
     backlog = changelog[start:next_heading.start()].strip()
     if not backlog:
+        if finalize_existing:
+            if not re.search(rf"(?m)^## \[{re.escape(old)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", changelog):
+                raise ValueError(f"CHANGELOG.md has no section for existing version {old}")
+            final_changelog = changelog[:start-len(UNRELEASED)] + changelog[next_heading.start():]
+            changelog_path.write_text(final_changelog, encoding="utf-8")
+            (root / "backend/web/assets/changelog.md").write_text(final_changelog, encoding="utf-8")
+            return old
         return None
     if not re.search(r"(?m)^- \S", backlog):
         raise ValueError("Unreleased backlog must contain at least one change")
@@ -97,8 +104,10 @@ def main() -> None:
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--date", type=dt.date.fromisoformat,
                         default=dt.datetime.now(ZoneInfo("Europe/Moscow")).date())
+    parser.add_argument("--finalize-existing", action="store_true",
+                        help="Remove an empty Unreleased section from an already versioned release")
     args = parser.parse_args()
-    version = promote(args.root, args.date)
+    version = promote(args.root, args.date, args.finalize_existing)
     print(f"Prepared release {version}" if version else "No Unreleased changes to promote")
 
 

@@ -9,10 +9,12 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const { Services } = require('./services.cjs');
 const { WindowsServices } = require('./windows-services.cjs');
+const { LinuxServices } = require('./linux-services.cjs');
 const { MtsAuth } = require('./mts-auth.cjs');
 const { PluginAuth } = require('./plugin-auth.cjs');
 const { OllamaManager, downloadFetcher, registerIPC: registerOllamaIPC } = require('./ollama.cjs');
 const isWindows = process.platform === 'win32';
+const isLinux = process.platform === 'linux';
 
 let window, services, origin, busy = false;
 const splash = path.join(__dirname, 'splash.html');
@@ -23,6 +25,9 @@ const smokeRoot = process.env.AI_SECRETARY_SMOKE_ROOT;
 if (smoke) {
   const validRoot = smokeRoot && (isWindows
     ? path.dirname(smokeRoot) === os.tmpdir() && path.basename(smokeRoot).startsWith('AI Secretary smoke ')
+    : isLinux
+      ? path.dirname(smokeRoot) === os.tmpdir() && path.basename(smokeRoot).startsWith('AI Secretary smoke ') &&
+        /^net\.muratov\.secretary\.smoke\.\d+$/.test(process.env.AI_SECRETARY_SMOKE_LABEL || '')
     : path.dirname(smokeRoot) === path.join(os.homedir(), 'Library/Application Support') &&
       path.basename(smokeRoot).startsWith('AI Secretary smoke ') &&
       /^net\.muratov\.secretary\.smoke\.\d+$/.test(process.env.AI_SECRETARY_SMOKE_LABEL || ''));
@@ -134,7 +139,7 @@ async function stopAndQuit(remove = false) {
   if (busy) return;
   const result = await dialog.showMessageBox({ type: 'question', message: remove ? tr("Удалить фоновые службы?") : tr("Остановить сервер и закрыть приложение?"),
     detail: remove ? tr("Данные и резервные копии сохранятся. Следующий запуск приложения восстановит службы.") :
-      tr("Обработка данных и удалённое подключение остановятся. Службы запустятся при следующем входе в macOS или запуске приложения."),
+      tr("Обработка данных и удалённое подключение остановятся. Службы запустятся при следующем входе в систему или запуске приложения."),
     buttons: [tr("Отмена"), remove ? tr("Удалить службы") : tr("Остановить")], cancelId: 0, defaultId: 0 });
   if (result.response !== 1) return;
   busy = true;
@@ -171,10 +176,12 @@ else {
       callback(canWriteClipboard(contents, permission, details.requestingUrl)));
     session.defaultSession.setPermissionCheckHandler((contents, permission, requestingOrigin) =>
       canWriteClipboard(contents, permission, requestingOrigin));
+    const payload = app.isPackaged ? path.join(process.resourcesPath, 'server') : path.join(__dirname, `../dist/${isLinux ? 'linux' : 'macos'}/payload`);
     services = isWindows ? new WindowsServices({ progress: text => void status(text) }) :
+      isLinux ? new LinuxServices({ payload,
+        ...(smoke ? { data: smokeRoot, label: process.env.AI_SECRETARY_SMOKE_LABEL } : {}), progress: text => void status(text) }) :
       new Services({ configurationFile: path.join(app.isPackaged ? path.resolve(process.resourcesPath, '../../..') : path.resolve(__dirname, '..'), 'secretary-config.json'),
-        payload: app.isPackaged ? path.join(process.resourcesPath, 'server') : path.join(__dirname, '../dist/macos/payload'),
-        ...(smoke ? { data: smokeRoot, label: process.env.AI_SECRETARY_SMOKE_LABEL } : {}), progress: text => void status(text) });
+        payload, ...(smoke ? { data: smokeRoot, label: process.env.AI_SECRETARY_SMOKE_LABEL } : {}), progress: text => void status(text) });
     Menu.setApplicationMenu(null);
     if (process.platform === 'darwin') {
       // macOS normally dispatches these shortcuts through the application menu.

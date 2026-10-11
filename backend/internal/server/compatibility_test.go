@@ -71,6 +71,32 @@ func TestFilterReconciliation(t *testing.T) {
 		t.Fatal(settings)
 	}
 }
+
+func TestExcludedAddressesSettingsRoundTrip(t *testing.T) {
+	s := testServer(t)
+	want := []string{"notice@example.test", "archive@example.test"}
+	put := call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"analysis_filters": M{"excluded_addresses": want}}}, 200).(map[string]any)
+	get := call(t, s, "GET", "/api/v1/admin/settings", nil, 200).(map[string]any)
+	for _, response := range []map[string]any{put, get} {
+		got := obj(obj(response, "settings"), "analysis_filters")["excluded_addresses"]
+		if !reflect.DeepEqual(got, []any{want[0], want[1]}) {
+			t.Fatalf("excluded addresses were not returned: %#v", got)
+		}
+	}
+	// A second settings window must not clear the list when it saves another section.
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"worker": M{"batch_size": 12}}}, 200)
+	get = call(t, s, "GET", "/api/v1/admin/settings", nil, 200).(map[string]any)
+	if got := obj(obj(get, "settings"), "analysis_filters")["excluded_addresses"]; !reflect.DeepEqual(got, []any{want[0], want[1]}) {
+		t.Fatalf("unrelated save cleared excluded addresses: %#v", got)
+	}
+	var payload []byte
+	if err := s.Pool.QueryRow(context.Background(), "SELECT payload FROM system_settings WHERE id=1").Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(payload), "notice@example.test") || !strings.Contains(string(payload), "archive@example.test") {
+		t.Fatal("excluded addresses were not persisted")
+	}
+}
 func TestMTSReferenceQueryAndAmbiguity(t *testing.T) {
 	keys := mtsKeys([]string{"https://mts.mts-link.ru/j/MTC/123?eventSessionId=456"})
 	if !keysOverlap(keys, []string{"id:456"}) {
