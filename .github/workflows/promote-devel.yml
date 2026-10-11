@@ -30,13 +30,13 @@ jobs:
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          base_version="$(git show "$GITHUB_SHA^:version" 2>/dev/null | tr -d '\r\n' || true)"
           for attempt in 1 2 3 4 5; do
             git fetch origin main
             git reset --hard origin/main
-            previous="$(tr -d '\r\n' < version)"
-            python3 scripts/promote_backlog.py
+            python3 scripts/promote_backlog.py --finalize-existing
             current="$(tr -d '\r\n' < version)"
-            if [[ "$current" == "$previous" ]]; then
+            if git diff --quiet; then
               echo 'released=false' >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -52,7 +52,11 @@ jobs:
             git diff --cached --check
             git commit -m "release: $current"
             if git push origin HEAD:main; then
-              echo 'released=true' >> "$GITHUB_OUTPUT"
+              if [[ "$current" != "$base_version" ]]; then
+                echo 'released=true' >> "$GITHUB_OUTPUT"
+              else
+                echo 'released=false' >> "$GITHUB_OUTPUT"
+              fi
               echo "version=$current" >> "$GITHUB_OUTPUT"
               exit 0
             fi

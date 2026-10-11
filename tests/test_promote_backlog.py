@@ -93,6 +93,17 @@ class PromoteBacklogTests(unittest.TestCase):
             self.assertIsNone(MODULE.promote(root, dt.date(2026, 10, 6)))
             self.assertEqual((root / "version").read_text(), "1.2.3\n")
 
+    def test_finalizes_an_already_versioned_release_without_bumping_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture(root, "")
+            self.assertEqual(MODULE.promote(root, dt.date(2026, 10, 11), finalize_existing=True), "1.2.3")
+            changelog = (root / "CHANGELOG.md").read_text()
+            self.assertNotIn("## [Не выпущено]", changelog)
+            self.assertEqual((root / "backend/web/assets/changelog.md").read_text(), changelog)
+            self.assertEqual((root / "version").read_text(), "1.2.3\n")
+            self.assertIsNone(MODULE.promote(root, dt.date(2026, 10, 11), finalize_existing=True))
+
 
 if __name__ == "__main__":
     unittest.main()
