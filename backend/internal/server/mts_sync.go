@@ -507,7 +507,7 @@ func (q *request) mtsImportTranscript(source, session, state M, listed bool) boo
 
 func (q *request) mtsReferenceKeys(values []string, known ...string) []string {
 	set := setOf(mtsKeys(nil, known...))
-	sources := q.rows("SELECT settings FROM communication_sources WHERE enabled AND source_type='mts_link'")
+	sources := q.rows("SELECT settings FROM communication_sources WHERE enabled AND source_type IN ('mts_link','plugin')")
 	for _, link := range mtsURLs(values...) {
 		ids := stringSet{}
 		if len(link) <= 4096 {

@@ -626,6 +626,78 @@ func TestJiraPluginPackageMatchesServerContract(t *testing.T) {
 	}
 }
 
+func TestMTSLinkPluginMigratesSourceAndKeepsMeetingIdentity(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "sample_meetings", "label": "Sample meetings",
+		"source_type": "mts_link", "settings": M{"base_url": "https://gateway.example.test"},
+		"credential": "sample-access"}, 201)
+	now := time.Now().UTC().Truncate(time.Second)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		event := q.insert("communication_events", M{"source_id": "sample_meetings", "source_type": "mts_link",
+			"external_id": "transcript:100", "event_type": "meeting_transcript", "direction": "INCOMING",
+			"thread_external_id": "mts-link:200", "subject": "Sample meeting", "body": "Sample discussion",
+			"occurred_at": now, "content_hash": "sample-hash"})
+		q.insert("meeting_results", M{"source_id": "sample_meetings", "source_event_id": event["id"],
+			"transcript_id": "100", "event_session_id": "200", "origin_type": "mts_transcript",
+			"title": "Sample meeting", "starts_at": now.Add(-time.Hour), "ends_at": now,
+			"mts_link_keys": []string{"id:200"}, "transcript_status": "ready"})
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	packagePath := filepath.Join(t.TempDir(), "mts_link.secretary-plugin")
+	if output, err := exec.Command("python3", "../../../plugins/mts_link/build_plugin.py", "--output", packagePath).CombinedOutput(); err != nil {
+		t.Fatalf("build MTS Link plugin: %v: %s", err, output)
+	}
+	packageBytes, err := os.ReadFile(packagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadSourcePluginPackage(t, s, packageBytes, 201)
+	var sourceType, pluginID, encrypted string
+	if err := s.Pool.QueryRow(context.Background(), `SELECT s.source_type,p.id,p.secret_encrypted
+		FROM communication_sources s JOIN plugin_installations p ON p.source_id=s.id
+		WHERE s.id='sample_meetings'`).Scan(&sourceType, &pluginID, &encrypted); err != nil {
+		t.Fatal(err)
+	}
+	if sourceType != "plugin" {
+		t.Fatalf("source not migrated: %s", sourceType)
+	}
+	settings, err := os.ReadFile(s.pluginSettingsPath(pluginID))
+	if err != nil || !bytes.Contains(settings, []byte("sample-access")) {
+		t.Fatal("MTS Link credentials were not migrated to plugin settings")
+	}
+	secret, err := s.Config.Decrypt(encrypted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcript := func(id string) M {
+		return M{"transcript_id": id, "event_session_id": "200", "event_id": "300",
+			"title": "Sample meeting", "body": "Sample discussion", "starts_at": now.Add(-time.Hour).Format(time.RFC3339),
+			"ends_at": now.Format(time.RFC3339), "occurred_at": now.Format(time.RFC3339)}
+	}
+	result := signedPluginPathCall(t, s, pluginID, secret, "mts_meeting_nonce_0001", "meetings:batch",
+		M{"transcripts": []M{transcript("100")}}, 200)
+	if result["unchanged"] != float64(1) || result["created"] != float64(0) {
+		t.Fatal("existing meeting was duplicated", result)
+	}
+	var keys []byte
+	if err := s.Pool.QueryRow(context.Background(), "SELECT mts_link_keys FROM meeting_results WHERE source_id='sample_meetings' AND transcript_id='100'").Scan(&keys); err != nil || !bytes.Contains(keys, []byte("id:300")) {
+		t.Fatal("replayed meeting was not enriched with occurrence ID", err)
+	}
+	result = signedPluginPathCall(t, s, pluginID, secret, "mts_meeting_nonce_0002", "meetings:batch",
+		M{"transcripts": []M{transcript("101")}}, 200)
+	if result["created"] != float64(1) {
+		t.Fatal("new meeting was not imported", result)
+	}
+	var count int
+	if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM meeting_results WHERE source_id='sample_meetings'").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("meeting identity changed: count=%d error=%v", count, err)
+	}
+}
+
 func TestConfluencePATResolvesForEachSourceAddress(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()

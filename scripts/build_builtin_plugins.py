@@ -1,4 +1,4 @@
-"""Build and verify the Jira and Confluence packages included in desktop releases."""
+"""Build and verify the source plugins included in desktop releases."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGINS = ("jira", "confluence")
+PLUGINS = ("jira", "confluence", "mts_link")
 
 
 def build(destination: Path) -> None:
@@ -26,7 +26,8 @@ def build(destination: Path) -> None:
             raise ValueError(f"Invalid bundled plugin size: {name}")
         with zipfile.ZipFile(package) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            if manifest["id"] != f"{name}_resources":
+            expected_id = "mts_link_meetings" if name == "mts_link" else f"{name}_resources"
+            if manifest["id"] != expected_id:
                 raise ValueError(f"Unexpected bundled plugin ID: {name}")
             for file, expected in manifest["sha256"].items():
                 if hashlib.sha256(archive.read(file)).hexdigest() != expected:

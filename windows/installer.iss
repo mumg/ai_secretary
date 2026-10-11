@@ -409,10 +409,12 @@ begin
   if CurStep = ssPostInstall then begin
     Root := ExpandConstant('{app}');
     if not FileExists(Root + '\plugins\jira.secretary-plugin') or
-       not FileExists(Root + '\plugins\confluence.secretary-plugin') then
-      RaiseException('Bundled Jira or Confluence plugin package is missing.');
+       not FileExists(Root + '\plugins\confluence.secretary-plugin') or
+       not FileExists(Root + '\plugins\mts_link.secretary-plugin') then
+      RaiseException('A bundled source plugin package is missing.');
     PluginList := PluginList + Root + '\plugins\jira.secretary-plugin' + #10
-      + Root + '\plugins\confluence.secretary-plugin' + #10;
+      + Root + '\plugins\confluence.secretary-plugin' + #10
+      + Root + '\plugins\mts_link.secretary-plugin' + #10;
     PluginListFile := ExpandConstant('{tmp}\ai-secretary-plugin-list.txt');
     if not SaveStringToFile(PluginListFile, Utf8Encode(PluginList), False) then
       RaiseException('Cannot write the plugin package list.');

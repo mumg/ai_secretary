@@ -44,6 +44,12 @@ func (q *request) configurationWidgets() M {
 	widgets := M{}
 	for _, row := range q.rows("SELECT * FROM communication_sources ORDER BY id") {
 		id := str(row, "id")
+		if str(row, "source_type") == "plugin" {
+			installation := q.rows("SELECT enabled,configuration_completed_at FROM plugin_installations WHERE source_id=$1", id)
+			configured := len(installation) > 0 && boolean(installation[0], "enabled") && installation[0]["configuration_completed_at"] != nil
+			widgets["source:"+id] = M{"configured": configured, "verified": configured && row["last_sync_at"] != nil}
+			continue
+		}
 		widgets["source:"+id] = M{"configured": sourceWizardConfigured(q.sourceRead(row, false), ""), "verified": row["last_verified_at"] != nil}
 	}
 	state := q.rows("SELECT llm_verified,identity_verified FROM setup_wizard_state WHERE id=1")
