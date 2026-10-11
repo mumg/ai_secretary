@@ -32,6 +32,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
       - name: Check build host and release reference
         env:
           PUBLISH: ${{ inputs.publish == true || startsWith(github.ref, 'refs/tags/') }}
