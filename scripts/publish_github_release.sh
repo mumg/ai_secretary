@@ -28,7 +28,7 @@ for asset in "$@"; do
     exit 1
   fi
   case "${asset##*/}" in
-    *.dmg|*.exe|*.apk|*.aab|SHA256SUMS) ;;
+    *.dmg|*.exe|*.apk|*.aab|*.AppImage|*.deb|*.rpm|SHA256SUMS) ;;
     *) echo "Source or unsupported release asset refused: $asset" >&2; exit 1 ;;
   esac
 done

@@ -1,0 +1,91 @@
+name: AI Secretary Linux
+
+on:
+  push:
+    tags: ['linux-desktop-v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish tested Linux desktop packages'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-desktop-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: [self-hosted, Linux, X64, ai-secretary-linux]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Check build host
+        run: |
+          set -euo pipefail
+          docker info --format '{{json .SecurityOptions}}' | grep -q rootless
+          command -v fakeroot
+          command -v dpkg-deb
+          command -v rpmbuild
+          command -v xvfb-run
+          python3 scripts/check_changelog.py
+          version="$(tr -d '\r\n' < version)"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF" != "refs/tags/linux-desktop-v$version" ]]; then
+            echo 'Linux release tag does not match version' >&2; exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]] && ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo 'Linux release tag must refer to a commit on main' >&2; exit 1
+          fi
+          if [[ "$PUBLISH" == true && "$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != "refs/tags/linux-desktop-v$version" ]]; then
+            echo 'Publishing is allowed only from main or its matching Linux release tag' >&2; exit 1
+          fi
+        env:
+          PUBLISH: ${{ inputs.publish == true || startsWith(github.ref, 'refs/tags/linux-desktop-v') }}
+      - run: npm ci --prefix macos --no-audit --no-fund
+      - name: Test desktop service management
+        run: npm test --prefix macos
+      - name: Build Linux AppImage, DEB and RPM
+        run: python3 linux/build.py
+      - name: Start isolated Linux desktop and services
+        run: bash linux/smoke-test.sh dist/linux/*.AppImage
+      - name: Verify packages and checksums
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          test -f "dist/linux/AI-Secretary-$version-linux-x86_64.AppImage"
+          test -f "dist/linux/AI-Secretary-$version-linux-amd64.deb"
+          test -f "dist/linux/AI-Secretary-$version-linux-x86_64.rpm"
+          dpkg-deb --info "dist/linux/AI-Secretary-$version-linux-amd64.deb" >/dev/null
+          rpm -qpi "dist/linux/AI-Secretary-$version-linux-x86_64.rpm" >/dev/null
+          (cd dist/linux && sha256sum *.AppImage *.deb *.rpm > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-secretary-linux-${{ github.sha }}
+          path: |
+            dist/linux/*.AppImage
+            dist/linux/*.deb
+            dist/linux/*.rpm
+            dist/linux/SHA256SUMS
+          if-no-files-found: error
+      - name: Publish tested packages
+        if: inputs.publish == true || startsWith(github.ref, 'refs/tags/linux-desktop-v')
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          bash scripts/publish_github_release.sh "linux-desktop-v$version" "Linux $version" \
+            'AI Secretary for Linux x86_64: AppImage, DEB and RPM.' \
+            dist/linux/*.AppImage dist/linux/*.deb dist/linux/*.rpm dist/linux/SHA256SUMS
