@@ -38,10 +38,14 @@ def bridge(goos: str, goarch: str, output: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--platform", choices=("mac", "win"), default="mac" if platform.system() == "Darwin" else "win")
+    host = platform.system()
+    parser.add_argument("--platform", choices=("mac", "win", "linux"),
+                        default={"Darwin": "mac", "Windows": "win", "Linux": "linux"}.get(host, "linux"))
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     check_version()
+    if args.platform == "linux" and (platform.system() != "Linux" or platform.machine() != "x86_64"):
+        raise SystemExit("Build Linux Remote packages on a Linux x86_64 host")
     BIN.mkdir(exist_ok=True)
     if args.platform == "mac":
         (BIN / "secretary-light-bridge.exe").unlink(missing_ok=True)
@@ -52,9 +56,13 @@ def main() -> None:
         run("lipo", "-create", str(arm), str(intel), "-output", str(BIN / "secretary-light-bridge"))
         arm.unlink()
         intel.unlink()
-    else:
+    elif args.platform == "win":
         (BIN / "secretary-light-bridge").unlink(missing_ok=True)
         bridge("windows", "amd64", BIN / "secretary-light-bridge.exe")
+    else:
+        (BIN / "secretary-light-bridge.exe").unlink(missing_ok=True)
+        (BIN / "secretary-light-bridge").unlink(missing_ok=True)
+        bridge("linux", "amd64", BIN / "secretary-light-bridge")
     if args.prepare_only:
         return
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
@@ -63,7 +71,9 @@ def main() -> None:
     if not (HERE / "node_modules").exists():
         run(npm, "ci")
     command = [npm, "exec", "--", "electron-builder", "--config", "electron-builder.cjs"]
-    command += ["--mac", "dmg", "--universal"] if args.platform == "mac" else ["--win", "--x64"]
+    command += ({"mac": ["--mac", "dmg", "--universal"],
+                 "win": ["--win", "--x64"],
+                 "linux": ["--linux", "AppImage", "deb", "rpm", "--x64"]}[args.platform])
     run(*command, "--publish", "never")
 
 

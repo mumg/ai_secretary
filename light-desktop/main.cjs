@@ -6,6 +6,8 @@ const path = require('node:path');
 
 let window, bridge, origin;
 const connectionPath = () => path.join(app.getPath('userData'), 'connection.enc');
+const secureStorageAvailable = () => safeStorage.isEncryptionAvailable() &&
+  (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
 const webDir = () => app.isPackaged ? path.join(process.resourcesPath, 'web') : path.resolve(__dirname, '../backend/web');
 const binary = () => app.isPackaged
   ? path.join(process.resourcesPath, 'bin', process.platform === 'win32' ? 'secretary-light-bridge.exe' : 'secretary-light-bridge')
@@ -48,7 +50,7 @@ async function importConnection() {
   const selected = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'AI Secretary connection', extensions: ['secretary-connection'] }] });
   if (selected.canceled || !selected.filePaths.length) return { ok: false };
   try {
-    if (!safeStorage.isEncryptionAvailable()) throw Error('Защищённое хранилище системы недоступно');
+    if (!secureStorageAvailable()) throw Error('Защищённое хранилище системы недоступно');
     const stat = await fs.stat(selected.filePaths[0]);
     if (stat.size < 100 || stat.size > 65536) throw Error('Некорректный размер файла подключения');
     const data = await fs.readFile(selected.filePaths[0], 'utf8');
@@ -94,8 +96,22 @@ else {
       { role: 'quit' }
     ] }]));
     await createWindow();
+    if (process.argv.includes('--secretary-smoke-test')) {
+      try {
+        const target = process.env.AI_SECRETARY_REMOTE_SMOKE_DIR;
+        if (!target) throw Error('Smoke directory is required');
+        const resource = await fs.stat(binary());
+        const page = await fs.stat(path.join(webDir(), 'app.html'));
+        if (!resource.isFile() || !page.isFile()) throw Error('Remote resources are missing');
+        const title = await window.webContents.executeJavaScript('document.title');
+        if (!title || !window.webContents.getURL().endsWith('/connect.html')) throw Error('Connection window did not load');
+        await fs.writeFile(path.join(target, 'remote-smoke.json'), JSON.stringify({ title, bridge: true, web: true }));
+        app.quit();
+      } catch (err) { console.error(err); app.exit(1); }
+      return;
+    }
     try {
-      if (safeStorage.isEncryptionAvailable()) {
+      if (secureStorageAvailable()) {
         const encrypted = await fs.readFile(connectionPath());
         await startBridge(safeStorage.decryptString(encrypted));
       }
