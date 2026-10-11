@@ -1,6 +1,6 @@
 # AI Secretary Remote
 
-Отдельное приложение для macOS и Windows содержит пользовательский веб-интерфейс
+Отдельное приложение для macOS, Windows и Linux содержит пользовательский веб-интерфейс
 внутри пакета. Оно не запускает локальный сервер Секретаря, базу данных,
 источники или модель. Малый локальный мост обслуживает встроенные файлы и
 передаёт API и realtime через шлюзовой канал с внешним и внутренним mTLS.
@@ -19,7 +19,11 @@
 
 Локальная сборка на macOS: `npm ci --prefix light-desktop` и
 `python3 light-desktop/build.py --platform mac`. Для Windows используйте
-`--platform win` на Windows с установленными Go, Node.js и Python.
+`--platform win` на Windows с установленными Go, Node.js и Python. Для Linux
+x86_64 используйте `--platform linux` с Go, Node.js, Python, `fakeroot`,
+`dpkg-deb` и `rpmbuild`. Будут собраны AppImage, DEB и RPM в
+`dist/light-desktop/`. При хранении файла подключения на Linux требуется
+доступное системное хранилище ключей (Secret Service).
 
 CI проверяет Remote отдельно от основного приложения. Теги `macos-vX.Y.Z` и
 `windows-vX.Y.Z` автоматически запускают сборку и публикацию соответствующего
@@ -29,3 +33,6 @@ Remote-клиента в `mumg/ai_secretary_releases` под тегами
 из `main`. Перед публикацией проверяются версия, SHA-256 и идентификатор
 исходного коммита; macOS-сборка также требует подписи Developer ID и
 нотариализации Apple. В релиз загружаются только установщик и `SHA256SUMS`.
+Linux-клиент собирается отдельно при выпуске `linux-desktop-vX.Y.Z`, по тегу
+`remote-linux-vX.Y.Z` или вручную из `main`; выпускаются AppImage, DEB и RPM
+под тегом `remote-linux-vX.Y.Z`.

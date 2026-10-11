@@ -1,0 +1,97 @@
+name: AI Secretary Remote Linux
+
+on:
+  push:
+    tags: ['linux-desktop-v*', 'remote-linux-v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish tested Linux Remote packages'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remote-linux-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: [self-hosted, Linux, X64, ai-secretary-linux]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Check build host and release reference
+        env:
+          PUBLISH: ${{ inputs.publish == true || startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          set -euo pipefail
+          command -v fakeroot
+          command -v dpkg-deb
+          command -v rpmbuild
+          command -v xvfb-run
+          python3 scripts/check_changelog.py
+          python3 windows/build.py --check-version
+          version="$(tr -d '\r\n' < version)"
+          case "$GITHUB_REF" in
+            refs/tags/linux-desktop-v*|refs/tags/remote-linux-v*)
+              if [[ "$GITHUB_REF" != "refs/tags/linux-desktop-v$version" && "$GITHUB_REF" != "refs/tags/remote-linux-v$version" ]]; then
+                echo 'Remote Linux tag must match the root version' >&2; exit 1
+              fi
+              git merge-base --is-ancestor "$GITHUB_SHA" origin/main ;;
+            refs/tags/*) echo 'Unsupported release tag' >&2; exit 1 ;;
+          esac
+          if [[ "$PUBLISH" == true && "$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != refs/tags/* ]]; then
+            echo 'Publishing is allowed only from main or a matching release tag' >&2; exit 1
+          fi
+      - run: npm ci --prefix light-desktop --no-audit --no-fund
+      - name: Test Remote client and bridge
+        run: |
+          npm test --prefix light-desktop
+          python3 -m unittest discover -s light-desktop/tests -p 'test_*.py' -v
+          go -C backend test ./internal/gatewaylink ./cmd/secretary-light-bridge
+      - name: Build Remote AppImage, DEB and RPM
+        run: python3 light-desktop/build.py --platform linux
+      - name: Open connection window in isolated desktop
+        run: bash light-desktop/linux-smoke-test.sh dist/light-desktop/*.AppImage
+      - name: Verify packages and provenance
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          dpkg-deb --info "dist/light-desktop/AI-Secretary-Remote-$version-linux-amd64.deb" >/dev/null
+          rpm -qpi "dist/light-desktop/AI-Secretary-Remote-$version-linux-x86_64.rpm" >/dev/null
+          python3 light-desktop/artifact.py create --platform linux --sha "$GITHUB_SHA"
+          python3 light-desktop/artifact.py verify --platform linux --sha "$GITHUB_SHA"
+          (cd dist/light-desktop && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-secretary-remote-linux-${{ github.sha }}
+          path: |
+            dist/light-desktop/*.AppImage
+            dist/light-desktop/*.deb
+            dist/light-desktop/*.rpm
+            dist/light-desktop/SHA256SUMS
+            dist/light-desktop/artifact.json
+          if-no-files-found: error
+      - name: Publish tested packages
+        if: inputs.publish == true || startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          python3 light-desktop/artifact.py verify --platform linux --sha "$GITHUB_SHA"
+          bash scripts/publish_github_release.sh "remote-linux-v$version" "AI Secretary Remote Linux $version" \
+            'AI Secretary Remote for Linux x86_64: AppImage, DEB and RPM.' \
+            dist/light-desktop/*.AppImage dist/light-desktop/*.deb dist/light-desktop/*.rpm dist/light-desktop/SHA256SUMS
