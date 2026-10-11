@@ -8,7 +8,7 @@ import re
 import shutil
 
 
-def prepare(output: Path, destination: Path, ref: str) -> dict:
+def prepare(output: Path, destination: Path, ref: str, expected_version: str | None = None) -> dict:
     metadata = json.loads((output / "output-metadata.json").read_text())
     if metadata["applicationId"] != "net.muratov.assistant" or metadata.get("variantName") != "release":
         raise ValueError("Only the release application may be published")
@@ -20,6 +20,8 @@ def prepare(output: Path, destination: Path, ref: str) -> dict:
     version = element["versionName"]
     if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version) or code <= 0:
         raise ValueError("Invalid version")
+    if expected_version is not None and version != expected_version:
+        raise ValueError(f"Android version {version} does not match release version {expected_version}")
     tag = f"android-v{version}-{code}"
     if ref not in ("refs/heads/main", f"refs/tags/{tag}"):
         raise ValueError(f"Release tag must be {tag}; manual releases must use main")
@@ -38,4 +40,6 @@ def prepare(output: Path, destination: Path, ref: str) -> dict:
 
 
 if __name__ == "__main__":
-    prepare(Path("android/app/build/outputs/apk/release"), Path("dist/android"), os.environ["GITHUB_REF"])
+    root_version = Path("version").read_text(encoding="utf-8").strip()
+    prepare(Path("android/app/build/outputs/apk/release"), Path("dist/android"),
+            os.environ["GITHUB_REF"], root_version)
