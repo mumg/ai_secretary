@@ -11,7 +11,7 @@ SCRIPT = ROOT / "scripts" / "publish_github_release.sh"
 
 
 class PublishReleaseTests(unittest.TestCase):
-    def run_publish(self, directory: Path, body: str | None) -> subprocess.CompletedProcess[str]:
+    def run_publish(self, directory: Path, body: str | None, asset_name: str = "sample.dmg") -> subprocess.CompletedProcess[str]:
         gh = directory / "gh"
         gh.write_text(
             "#!/usr/bin/env python3\n"
@@ -23,7 +23,7 @@ class PublishReleaseTests(unittest.TestCase):
             "    print(os.environ['MOCK_BODY'])\n"
         )
         gh.chmod(0o755)
-        asset = directory / "sample.dmg"
+        asset = directory / asset_name
         asset.write_bytes(b"release asset")
         env = os.environ.copy()
         env.update(
@@ -64,6 +64,18 @@ class PublishReleaseTests(unittest.TestCase):
             self.assertIn("another source commit", other.stderr)
             calls = [json.loads(line) for line in (directory / "calls.jsonl").read_text().splitlines()]
             self.assertTrue(all(call[:2] == ["release", "view"] for call in calls))
+
+    def test_linux_packages_are_accepted_for_release(self):
+        for extension in ("AppImage", "deb", "rpm"):
+            with self.subTest(extension=extension), tempfile.TemporaryDirectory() as name:
+                result = self.run_publish(Path(name), None, f"sample.{extension}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unexpected_asset_is_rejected(self):
+        with tempfile.TemporaryDirectory() as name:
+            result = self.run_publish(Path(name), None, "source.tar.gz")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unsupported release asset", result.stderr)
 
 
 if __name__ == "__main__":

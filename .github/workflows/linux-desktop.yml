@@ -2,7 +2,7 @@ name: AI Secretary Linux
 
 on:
   push:
-    branches: [main]
+    tags: ['linux-desktop-v*']
   workflow_dispatch:
     inputs:
       publish:
@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.0'
@@ -39,9 +41,18 @@ jobs:
           command -v rpmbuild
           command -v xvfb-run
           python3 scripts/check_changelog.py
-          if [[ "${{ inputs.publish }}" == true && "$GITHUB_REF" != refs/heads/main ]]; then
-            echo 'Publishing is allowed only from main' >&2; exit 1
+          version="$(tr -d '\r\n' < version)"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF" != "refs/tags/linux-desktop-v$version" ]]; then
+            echo 'Linux release tag does not match version' >&2; exit 1
           fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]] && ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo 'Linux release tag must refer to a commit on main' >&2; exit 1
+          fi
+          if [[ "$PUBLISH" == true && "$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != "refs/tags/linux-desktop-v$version" ]]; then
+            echo 'Publishing is allowed only from main or its matching Linux release tag' >&2; exit 1
+          fi
+        env:
+          PUBLISH: ${{ inputs.publish == true || startsWith(github.ref, 'refs/tags/linux-desktop-v') }}
       - run: npm ci --prefix macos --no-audit --no-fund
       - name: Test desktop service management
         run: npm test --prefix macos
@@ -58,8 +69,7 @@ jobs:
           test -f "dist/linux/AI-Secretary-$version-linux-x86_64.rpm"
           dpkg-deb --info "dist/linux/AI-Secretary-$version-linux-amd64.deb" >/dev/null
           rpm -qpi "dist/linux/AI-Secretary-$version-linux-x86_64.rpm" >/dev/null
-          sha256sum dist/linux/*.AppImage dist/linux/*.deb dist/linux/*.rpm > dist/linux/SHA256SUMS
-          cat dist/linux/SHA256SUMS
+          (cd dist/linux && sha256sum *.AppImage *.deb *.rpm > SHA256SUMS && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: ai-secretary-linux-${{ github.sha }}
@@ -70,7 +80,7 @@ jobs:
             dist/linux/SHA256SUMS
           if-no-files-found: error
       - name: Publish tested packages
-        if: inputs.publish == true
+        if: inputs.publish == true || startsWith(github.ref, 'refs/tags/linux-desktop-v')
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |

@@ -72,3 +72,4 @@ jobs:
           gh workflow run remote-macos.yml --ref main -f publish=false
           gh workflow run remote-windows.yml --ref main -f publish=false
           gh workflow run android.yml --ref main -f publish=false
+          gh workflow run linux-desktop.yml --ref main -f publish=false
