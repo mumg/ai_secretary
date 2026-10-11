@@ -27,6 +27,23 @@ class RemoteArtifactTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "expected Remote installer"):
                 artifact.create(directory, "mac", "1.2.3", "b" * 40)
 
+    def test_linux_packages_require_all_formats_and_detect_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            names = ["AI-Secretary-Remote-1.2.3-linux-x86_64.AppImage",
+                     "AI-Secretary-Remote-1.2.3-linux-amd64.deb",
+                     "AI-Secretary-Remote-1.2.3-linux-x86_64.rpm"]
+            for name in names[:2]:
+                (directory / name).write_bytes(b"package")
+            with self.assertRaisesRegex(ValueError, "expected Remote Linux packages"):
+                artifact.create(directory, "linux", "1.2.3", "c" * 40)
+            (directory / names[2]).write_bytes(b"package")
+            artifact.create(directory, "linux", "1.2.3", "c" * 40)
+            artifact.verify(directory, "linux", "1.2.3", "c" * 40)
+            (directory / names[2]).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                artifact.verify(directory, "linux", "1.2.3", "c" * 40)
+
 
 if __name__ == "__main__":
     unittest.main()
