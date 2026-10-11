@@ -340,7 +340,7 @@ def verify_dmg(dmg, version):
 
 def verify_bundled_plugins(directory):
     packages = json.loads((directory / 'plugins.json').read_text())
-    if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources'}:
+    if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources', 'mts_link_meetings'}:
         raise ValueError('DMG must contain Jira and Confluence plugins')
     for item in packages:
         file = directory / item['file']

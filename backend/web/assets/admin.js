@@ -696,7 +696,8 @@ function logComponent(entry) {
 function matchesLogFilter(entry) {
   const filter = $("logsComponentFilter").value;
   if (filter === "all") return true;
-  if (filter === "plugin") return entry.component === "plugin" && !["Jira", "Confluence"].includes(entry.plugin);
+  if (filter === "mts_link") return entry.component === "mts_link" || entry.component === "plugin" && entry.plugin === "МТС Линк";
+  if (filter === "plugin") return entry.component === "plugin" && !["Jira", "Confluence", "МТС Линк"].includes(entry.plugin);
   return logComponent(entry) === filter;
 }
 

@@ -1772,6 +1772,183 @@
           }
         ]
       }
+    },
+    "/api/v1/plugins/{plugin}/meetings:batch": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Ingest signed meeting transcripts",
+        "operationId": "ingest_plugin_meetings",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "transcripts"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "transcripts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 30,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "transcript_id",
+                        "event_session_id",
+                        "body",
+                        "starts_at",
+                        "ends_at",
+                        "occurred_at"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "transcript_id": {
+                          "type": "string",
+                          "maxLength": 128
+                        },
+                        "event_session_id": {
+                          "type": "string",
+                          "maxLength": 128
+                        },
+                        "activity_session_id": {
+                          "type": "string",
+                          "maxLength": 128
+                        },
+                        "event_id": {
+                          "type": "string",
+                          "maxLength": 128
+                        },
+                        "title": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "owner_name": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "meeting_url": {
+                          "type": "string",
+                          "maxLength": 4000
+                        },
+                        "status": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "visibility": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "time_basis": {
+                          "type": "string",
+                          "maxLength": 32
+                        },
+                        "starts_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "ends_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "occurred_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "body": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "participants": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "is_published": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "source_id",
+                    "created",
+                    "unchanged"
+                  ],
+                  "properties": {
+                    "source_id": {
+                      "type": "string"
+                    },
+                    "created": {
+                      "type": "integer"
+                    },
+                    "unchanged": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ]
+      }
     }
   },
   "components": {

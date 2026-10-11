@@ -58,6 +58,7 @@ if [[ ! -d macos/node_modules ]]; then npm ci --prefix macos --no-audit --no-fun
 npm run check --prefix web
 npm test --prefix web
 npm test --prefix macos
+node --test plugins/mts_link/plugin.test.mjs
 
 step 'PostgreSQL for Go integration tests'
 DB_CONTAINER=''
