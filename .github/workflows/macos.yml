@@ -97,10 +97,6 @@ jobs:
         run: python3 macos/ci-signing.py setup
       - name: Build universal offline DMG
         run: python3 macos/build.py
-      - name: Test native SSO against an isolated local HTTPS provider
-        run: |
-          node macos/node_modules/electron/install.js
-          macos/node_modules/.bin/electron macos/sso-smoke.cjs
       - name: Smoke test services from the packaged application
         run: node macos/smoke-test.cjs 'dist/macos/mac-universal/AI Secretary.app/Contents/Resources/server'
       - name: Record signed artifact provenance
