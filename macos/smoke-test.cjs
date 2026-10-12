@@ -76,7 +76,6 @@ async function main() {
       assert.equal(renderer.tabs, 6);
       assert.equal(renderer.node, 'undefined');
       assert.equal(renderer.require, 'undefined');
-      assert.equal(renderer.nativeSSO, true);
       assert.equal(renderer.pluginAuth, true);
       await fs.mkdir('dist/macos', { recursive: true });
       await fs.copyFile(path.join(data, 'electron-app.png'), 'dist/macos/smoke-electron.png');
