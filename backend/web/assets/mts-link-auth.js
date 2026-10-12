@@ -1,5 +1,6 @@
 var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m, i) => i < a.length ? String(a[i]) : m));
 const mtsSsoChannel = "improver-mts-sso-v1";
+const mtsPluginSsoChannel = "improver-plugin-auth-v1";
 let mtsExtensionReady = false;
 let mtsNativeSSO = false;
 let mtsLogin = null;
@@ -42,10 +43,12 @@ function renderMtsExtension(checking = false) {
     $("sourceMtsSsoHint").hidden = !ready;
     $("sourceMtsFallback").hidden = checking || ready;
   }
-  $("mtsSsoFallback").hidden = checking || ready;
-  $("mtsSsoEmail").disabled = !ready;
-  $("mtsSsoFind").disabled = !ready || Boolean(mtsLogin?.busy);
+  const dialogReady = mtsLogin?.pluginId ? pluginAuthAvailable : ready;
+  $("mtsSsoFallback").hidden = Boolean(mtsLogin?.pluginId) || checking || dialogReady;
+  $("mtsSsoEmail").disabled = !dialogReady;
+  $("mtsSsoFind").disabled = !dialogReady || Boolean(mtsLogin?.busy);
 }
+function mtsDialogReady() { return mtsLogin?.pluginId ? pluginAuthAvailable : mtsExtensionReady; }
 function checkMtsExtension() {
   clearTimeout(mtsExtensionCheckTimer);
   mtsExtensionReady = false;
@@ -53,6 +56,7 @@ function checkMtsExtension() {
   renderMtsExtension(true);
   mtsExtensionCheckTimer = setTimeout(() => renderMtsExtension(), 800);
   mtsBridge("ping");
+  if (mtsLogin?.pluginId) window.postMessage({ channel: mtsPluginSsoChannel, from: "admin", action: "ping" }, location.origin);
 }
 function mtsMessage(message, error = false) {
   $("mtsSsoStatus").textContent = message;
@@ -63,20 +67,28 @@ function mtsBridge(action, extra = {}) {
 }
 function cancelMtsLogin() {
   rememberMtsEmail();
-  if (mtsLogin?.flowId) mtsBridge("cancel", { flowId: mtsLogin.flowId });
+  if (mtsLogin?.flowId) {
+    if (mtsLogin.pluginId) window.postMessage({ channel: mtsPluginSsoChannel, from: "admin", action: "cancel",
+      flowId: mtsLogin.flowId }, location.origin);
+    else mtsBridge("cancel", { flowId: mtsLogin.flowId });
+  }
   mtsLogin = null;
 }
 function openMtsSso(source, enableSource = source.enabled) {
   cancelMtsLogin();
-  mtsLogin = { sourceId: source.id, source, enableSource };
+  const plugin = pluginsState.find(item => item.source_id === source.id && item.package_id === "mts_link_meetings");
+  mtsLogin = { sourceId: source.id, source, enableSource, pluginId: plugin?.id || "" };
   $("mtsSsoTitle").textContent = tr("Вход МТС Линк — {0}", source.label);
   const email = savedMtsEmail(source.id);
   $("mtsSsoEmail").value = email ?? "";
   if (email === null && (source.credential_configured || source.source_type === "plugin")) void restoreMtsEmail(mtsLogin);
   $("mtsSsoChoices").replaceChildren();
-  $("mtsSsoFind").disabled = !mtsExtensionReady;
+  $("mtsSsoFind").disabled = !mtsDialogReady();
   $("mtsSsoCancel").disabled = false;
-  mtsMessage(mtsExtensionReady ? tr("Введите рабочий email для корпоративного SSO.") : tr("Нажмите значок расширения в панели браузера на этой странице."));
+  $("mtsSsoManual").hidden = Boolean(plugin);
+  mtsMessage(mtsDialogReady() ? tr("Введите рабочий email для корпоративного SSO.") :
+    plugin ? tr("Для SSO откройте настройки в настольном приложении macOS или Windows.") :
+      tr("Нажмите значок расширения в панели браузера на этой странице."));
   $("mtsSsoDialog").showModal();
   checkMtsExtension();
 }
@@ -110,7 +122,7 @@ async function mtsSsoFromSourceForm() {
 async function findMtsOrganizations(event) {
   event.preventDefault();
   const login = mtsLogin;
-  if (!login || !mtsExtensionReady) return;
+  if (!login || !mtsDialogReady()) return;
   const email = $("mtsSsoEmail").value.trim();
   rememberMtsEmail();
   $("mtsSsoFind").disabled = true;
@@ -129,11 +141,15 @@ async function findMtsOrganizations(event) {
       $("mtsSsoChoices").append(button);
     }
   } catch (error) { if (mtsLogin === login) mtsMessage(error.message, true); }
-  finally { if (mtsLogin === login) $("mtsSsoFind").disabled = !mtsExtensionReady; }
+  finally { if (mtsLogin === login) $("mtsSsoFind").disabled = !mtsDialogReady(); }
 }
 async function startMtsLogin(login, email, choice) {
   if (mtsLogin !== login || login.busy) return;
-  if (login.flowId) mtsBridge("cancel", { flowId: login.flowId });
+  if (login.flowId) {
+    if (login.pluginId) window.postMessage({ channel: mtsPluginSsoChannel, from: "admin", action: "cancel",
+      flowId: login.flowId }, location.origin);
+    else mtsBridge("cancel", { flowId: login.flowId });
+  }
   login.flowId = crypto.randomUUID();
   login.busy = true;
   $("mtsSsoFind").disabled = true;
@@ -146,7 +162,10 @@ async function startMtsLogin(login, email, choice) {
     });
     if (mtsLogin !== login) return;
     login.ticket = data.ticket;
-    mtsBridge("start", { flowId: login.flowId, authorizationUrl: data.authorization_url });
+    if (login.pluginId) window.postMessage({ channel: mtsPluginSsoChannel, from: "admin", action: "start",
+      flowId: login.flowId, pluginId: login.pluginId, authFlowId: "corporate_sso",
+      authorizationUrl: data.authorization_url, ticket: data.ticket }, location.origin);
+    else mtsBridge("start", { flowId: login.flowId, authorizationUrl: data.authorization_url });
   } catch (error) {
     if (mtsLogin === login) { mtsMessage(error.message, true); resetMtsAttempt(); }
   }
@@ -156,7 +175,7 @@ function resetMtsAttempt() {
   mtsLogin.busy = false;
   delete mtsLogin.ticket;
   delete mtsLogin.flowId;
-  $("mtsSsoFind").disabled = !mtsExtensionReady;
+  $("mtsSsoFind").disabled = !mtsDialogReady();
   $("mtsSsoCancel").disabled = false;
   $("mtsSsoChoices").querySelectorAll("button").forEach(b => { b.disabled = false; });
 }
@@ -169,7 +188,7 @@ window.addEventListener("message", async event => {
     mtsExtensionReady = true;
     mtsNativeSSO = message.transport === "desktop";
     renderMtsExtension();
-    if (mtsLogin && !mtsLogin.busy) {
+    if (mtsLogin && !mtsLogin.pluginId && !mtsLogin.busy) {
       $("mtsSsoFind").disabled = false;
       mtsMessage(mtsNativeSSO ? tr("Введите рабочий email для входа в МТС Линк.") : tr("Расширение подключено. Введите рабочий email."));
     }
@@ -178,7 +197,7 @@ window.addEventListener("message", async event => {
   if (message.action === "unavailable") {
     mtsExtensionReady = false;
     renderMtsExtension();
-    if (mtsLogin) mtsMessage(tr("Расширение недоступно. Нажмите его значок на этой странице или введите access token вручную."), true);
+    if (mtsLogin && !mtsLogin.pluginId) mtsMessage(tr("Расширение недоступно. Нажмите его значок на этой странице или введите access token вручную."), true);
     return;
   }
   const login = mtsLogin;
@@ -211,6 +230,41 @@ window.addEventListener("message", async event => {
       mtsMessage(error.message, true);
       resetMtsAttempt();
     }
+  }
+});
+window.addEventListener("message", async event => {
+  if (event.source !== window || event.origin !== location.origin ||
+      event.data?.channel !== mtsPluginSsoChannel || event.data.from !== "desktop" ||
+      event.data.transport !== "desktop") return;
+  const message = event.data;
+  if (message.action === "ready") {
+    renderMtsExtension();
+    if (mtsLogin?.pluginId && !mtsLogin.busy) mtsMessage(tr("Введите рабочий email для корпоративного SSO."));
+    return;
+  }
+  const login = mtsLogin;
+  if (!login?.pluginId || !login.flowId || message.flowId !== login.flowId) return;
+  if (message.action === "opened") return mtsMessage(tr("Выполните корпоративный вход в открывшемся окне."));
+  if (message.action === "error" || message.action === "cancelled") {
+    mtsMessage(message.message || tr("Окно входа закрыто. Можно попробовать снова."), true);
+    resetMtsAttempt();
+    return;
+  }
+  if (message.action !== "complete" || login.completing) return;
+  login.completing = true;
+  login.flowId = "";
+  $("mtsSsoCancel").disabled = true;
+  try {
+    await loadSources();
+    mtsLogin = null;
+    $("mtsSsoDialog").close();
+    toast(tr("МТС Линк подключён. Обновление access token настроено."));
+    loadStatus();
+    const plugin = pluginsState.find(item => item.id === login.pluginId);
+    if (pluginSourceWizard?.id === login.pluginId) renderPluginSourceWizard();
+    else if (plugin && !plugin.configuration_complete) await openPluginSourceWizard(plugin.id);
+  } catch (error) {
+    if (mtsLogin === login) { login.completing = false; mtsMessage(error.message, true); resetMtsAttempt(); }
   }
 });
 $("mtsSsoForm").addEventListener("submit", findMtsOrganizations);

@@ -55,7 +55,9 @@ async function openPluginSourceWizard(id) {
       try { channelCatalog = (await request(`/mts-link/plugins/${encodeURIComponent(id)}/channel-catalog`)).items || []; }
       catch { /* The first connection has not discovered channels yet. */ }
     }
-    pluginSourceWizard = { id, index: 0, values: { ...plugin.settings_values }, channelCatalog, busy: false };
+    pluginSourceWizard = { id, index: 0, values: {
+      ...(plugin.package_id === "mts_link_meetings" ? { base_url: "https://gw.mts-link.ru" } : {}),
+      ...plugin.settings_values }, channelCatalog, busy: false };
     renderPluginSourceWizard();
     $("pluginSourceWizardDialog").showModal();
   } catch (error) { toast(error.message, true); }
@@ -95,8 +97,7 @@ function renderPluginSourceWizard() {
   $("pluginSourceWizardProgress").textContent = `${state.index + 1} / ${steps.length} · ${tr(step.label)}`;
   const fields = (plugin.settings_fields || []).filter(field => step.fields?.includes(field.id) && !field.hidden && pluginWizardApplies(field, state.values));
   const flow = plugin.auth_flows?.find(item => item.id === step.auth_flow);
-  $("pluginSourceWizardFields").innerHTML = (plugin.package_id === "mts_link_meetings" && step.id === "connection"
-    ? `<p class="hint">${tr("Для корпоративного входа используйте SSO. Токены сохранятся автоматически.")}</p><button type="button" data-plugin-mts-sso>${tr("Войти через SSO")}</button>` : "") + fields.map(field => {
+  $("pluginSourceWizardFields").innerHTML = fields.map(field => {
     const value = state.values[field.id] || "";
     const saved = plugin.configured_fields?.includes(field.id);
     const required = field.required && !(field.secret && saved) ? "required" : "";
@@ -136,12 +137,6 @@ function renderPluginSourceWizard() {
 }
 
 $("pluginSourceWizardFields").addEventListener("click", event => {
-  if (event.target.closest("[data-plugin-mts-sso]")) {
-    const plugin = pluginsState.find(item => item.id === pluginSourceWizard?.id);
-    const source = sourcesState.find(item => item.id === plugin?.source_id);
-    if (source) { $("pluginSourceWizardDialog").close(); openMtsSso(source); }
-    return;
-  }
   const table = event.target.closest("[data-plugin-status-table]");
   if (table && (event.target.closest("[data-plugin-status-add]") || event.target.closest("[data-plugin-status-remove]"))) {
     capturePluginWizardFields();

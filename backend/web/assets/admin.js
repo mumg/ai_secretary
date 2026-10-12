@@ -848,8 +848,14 @@ async function pluginAction(event) {
     return;
   }
   if (action === "plugin-auth") {
-    if (!pluginAuthAvailable || !pluginsState.some(plugin => plugin.id === id &&
-      plugin.auth_flows?.some(flow => flow.id === button.dataset.flowId))) return;
+    const selected = pluginsState.find(plugin => plugin.id === id &&
+      plugin.auth_flows?.some(flow => flow.id === button.dataset.flowId));
+    if (!pluginAuthAvailable || !selected) return;
+    if (selected.package_id === "mts_link_meetings") {
+      const source = sourcesState.find(item => item.id === selected.source_id);
+      if (source) openMtsSso(source);
+      return;
+    }
     pluginAuthRequestId = crypto.randomUUID();
     button.disabled = true;
     showPluginError("");
