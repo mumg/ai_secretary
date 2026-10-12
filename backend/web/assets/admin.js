@@ -665,7 +665,7 @@ function renderSources() {
       ${!plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
       ${plugin?.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       ${source.last_error ? `<div class="source-error">${tr("Последняя ошибка:")} ${escapeText(source.last_error)}</div>` : ""}
-      <div class="card-actions">${plugin ? `${plugin.package_id === "mts_link_meetings" ? `<button data-action="mts-sso" data-id="${escapeAttr(source.id)}">${tr("Войти через SSO")}</button>` : ""}<button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `${source.source_type === "mts_link" ? `<button data-action="mts-sso" data-id="${source.id}">${tr("Войти через SSO")}</button>` : ""}<button data-action="test" data-id="${source.id}">${tr("Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
+      <div class="card-actions">${plugin ? `<button type="button" data-plugin-action="configure" data-id="${escapeAttr(plugin.id)}">${tr("Настроить")}</button><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `<button data-action="test" data-id="${source.id}">${tr("Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
     </article>`; }).join("");
   list.replaceChildren(...rendered.children);
   sourcesState.forEach(source => window.ConfigurationWidgets?.get(`source:${source.id}`));
@@ -851,11 +851,6 @@ async function pluginAction(event) {
     const selected = pluginsState.find(plugin => plugin.id === id &&
       plugin.auth_flows?.some(flow => flow.id === button.dataset.flowId));
     if (!pluginAuthAvailable || !selected) return;
-    if (selected.package_id === "mts_link_meetings") {
-      const source = sourcesState.find(item => item.id === selected.source_id);
-      if (source) openMtsSso(source);
-      return;
-    }
     pluginAuthRequestId = crypto.randomUUID();
     button.disabled = true;
     showPluginError("");
@@ -918,6 +913,7 @@ function setSourceDialogMode() {
   $("nativeSourceFields").querySelectorAll("input, select, textarea, button").forEach(input => { input.disabled = isPlugin; });
   $("pluginSourceLabel").disabled = !isPlugin;
   $("pluginSourceLabel").required = isPlugin;
+  $("credentialLabel").textContent = $("sourceType").value === "mts_link" ? "Access token" : tr("Пароль или токен");
   $("sourceSubmit").textContent = isPlugin ? tr("Добавить источник") : tr("Сохранить источник");
 }
 
@@ -1006,7 +1002,7 @@ function sourceFields(type, values = {}) {
     <label>URL EWS<input data-setting="ews_url" type="url" value="${escapeAttr(values.ews_url || "")}" placeholder="https://mail.example.ru/EWS/Exchange.asmx" required></label>
     <label>${tr("Основной почтовый адрес")}<input data-setting="primary_smtp_address" type="email" value="${escapeAttr(values.primary_smtp_address || "")}" required></label>
     <div class="inline"><label>${tr("Имя пользователя")}<input data-setting="username" value="${escapeAttr(values.username || "")}" required></label><label>${tr("Аутентификация")}<select data-setting="auth_type"><option value="ntlm">NTLM</option><option value="basic">Basic</option><option value="digest">Digest</option></select></label></div>`;
-  return `<label>${tr("URL шлюза МТС Линк")}<input data-setting="base_url" type="url" value="${escapeAttr(values.base_url || "https://gw.mts-link.ru")}" required></label><label>${tr("Интервал опроса, секунд")}<input data-setting="poll_interval_seconds" type="number" min="10" value="${Number(values.poll_interval_seconds) || 900}" required></label><section class="mts-auth-options"><p id="sourceMtsExtensionStatus" role="status" aria-live="polite">${tr("Проверяем расширение «AI Секретарь»…")}</p><button type="button" id="sourceMtsSso" class="primary" disabled>${tr("Войти через SSO")}</button><p id="sourceMtsSsoHint" class="hint" hidden>${tr("SSO сохранит access token и refresh token для автоматического обновления. Перед входом настройки источника сохранятся.")}</p><div id="sourceMtsFallback" hidden><p>${tr("Введите access token ниже или установите расширение «AI Секретарь» для входа через корпоративный SSO.")}</p><details><summary>${tr("Установить расширение «AI Секретарь»")}</summary><p class="hint"><a href="/api/v1/admin/mts-link/extension.zip">${tr("Скачать расширение")}</a>${tr(". Распакуйте архив, откройте chrome://extensions или edge://extensions, включите режим разработчика и выберите «Загрузить распакованное расширение». Затем нажмите значок «AI Секретарь» на этой странице.")}</p></details><p class="hint">${tr("Если расширение уже установлено, нажмите его значок в панели браузера, чтобы подключить к странице.")}</p><button type="button" id="sourceMtsRecheck">${tr("Проверить ещё раз")}</button></div><p class="hint">${tr("Access token, введённый вручную, действует только 84 часа с момента выдачи, а не сохранения в админке. Затем его нужно заменить. Замена вручную отключает автоматическое обновление токенов.")}</p></section>`;
+  return `<label>${tr("URL шлюза МТС Линк")}<input data-setting="base_url" type="url" value="${escapeAttr(values.base_url || "https://gw.mts-link.ru")}" required></label><label>${tr("Интервал опроса, секунд")}<input data-setting="poll_interval_seconds" type="number" min="10" value="${Number(values.poll_interval_seconds) || 900}" required></label><p class="hint">${tr("Этот старый источник использует сохранённый токен. Для корпоративного SSO создайте источник из плагина МТС Линк.")}</p>`;
 }
 
 const MTS_LINK_DEFAULT_PATTERN = String.raw`^https://mts\.mts-link\.ru/j/MTC/(?P<meeting_id>\d+)(?:/[^?#]*)?(?:\?[^#]*)?(?:#.*)?$`;
@@ -1045,7 +1041,6 @@ function openSourceDialog(source = null) {
   $("pluginSourceLabel").value = "";
   setSourceDialogMode();
   $("sourceDialog").showModal();
-  checkMtsExtension();
 }
 
 function readSourceSettings() {
@@ -1134,11 +1129,6 @@ async function sourceAction(event) {
   const source = sourcesState.find((item) => item.id === button.dataset.id); if (!source) return;
   const widget = window.ConfigurationWidgets?.get(`source:${source.id}`);
   if (button.dataset.action === "edit") return widget ? widget.configure() : openSourceDialog(source);
-  if (button.dataset.action === "mts-sso") {
-    try { if (source.source_type === "plugin") openMtsSso(source); else if (widget) await widget.beginSSO(); else openMtsSso(source); }
-    catch (error) { toast(error.message, true); }
-    return;
-  }
   if (button.dataset.action === "delete") {
     if (!confirm(tr("Удалить источник «{0}» вместе со всеми его переписками, задачами и вложениями? Ручные задачи сохранятся.", source.label))) return;
     try { await request(`/sources/${source.id}`, { method: "DELETE" }); toast(tr("Источник и связанные данные удалены")); await loadSources(); loadStatus(); } catch (error) { toast(error.message, true); }
@@ -1408,7 +1398,6 @@ $("sourceType").addEventListener("change", (event) => {
   setSourceFormError();
   $("sourceFields").innerHTML = sourceFields(sourceLinkType);
   setSourceDialogMode();
-  checkMtsExtension();
 });
 $("sourceForm").addEventListener("input", () => setSourceFormError());
 $("sourceForm").addEventListener("submit", saveSource);

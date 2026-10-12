@@ -63,7 +63,7 @@ On the **Plugins** tab, upload or remove a package. On the **Sources** tab, sele
 
 The local document parser extracts text from PDF, DOCX, and XLSX attachments. Their contents can contribute to search, context, and message analysis while the original file remains associated with its message. A protected, image-only, or unsupported attachment may yield no text, so inspect the source message when the model appears to have missed information from it.
 
-For MTS Link, the Windows and macOS desktop apps open SSO sign-in in a browser. In a regular browser, install the AI Secretary extension, open Settings, enable the extension for that tab, and choose **Sign in with SSO**. Repeat sign-in in the source settings when authorization expires. Do not share tokens from the form.
+For MTS Link, install the plugin without account settings, then configure each source in its own wizard. Enter your work email, select the organization and complete SSO in the Windows, macOS, or Linux desktop app. The plugin exchanges the intercepted code for tokens; repeat sign-in from the source wizard if needed. A regular browser cannot complete this SSO flow.
 
 ## Identity, calendar, and signature
 

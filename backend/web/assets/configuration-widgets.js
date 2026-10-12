@@ -77,16 +77,18 @@
       show: async context => {
         const item = (await request("/sources")).find(candidate => candidate.id === id);
         if (!item) throw Error(tr("Источник больше не доступен"));
+        if (item.source_type === "plugin") {
+          const plugin = pluginsState.find(candidate => candidate.source_id === id);
+          if (!plugin) throw Error(tr("Источник плагина не найден"));
+          await openPluginSourceWizard(plugin.id);
+          context.onShow?.();
+          return;
+        }
         openSourceDialog(item);
         if (context.wizard && !item.enabled) get("sourceEnabled").checked = true;
         context.onShow?.();
       },
     });
-    widget.beginSSO = async enableSource => {
-      const item = (await request("/sources")).find(candidate => candidate.id === id);
-      if (!item) throw Error(tr("Источник больше не доступен"));
-      openMtsSso(item, enableSource ?? item.enabled);
-    };
     registry.set(key, widget);
     return widget;
   }

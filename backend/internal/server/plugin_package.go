@@ -119,6 +119,9 @@ type pluginAuthFlow struct {
 	ValuePrefix           string                  `json:"value_prefix,omitempty"`
 	StartURLCallbackParam string                  `json:"start_url_callback_param,omitempty"`
 	ExchangePath          string                  `json:"exchange_path,omitempty"`
+	Handler               string                  `json:"handler,omitempty"`
+	IdentityLabel         string                  `json:"identity_label,omitempty"`
+	ExtraCredentialFields []string                `json:"extra_credential_fields,omitempty"`
 }
 
 type pluginAuthCapture struct {
@@ -151,6 +154,24 @@ func validPluginAuthFlow(flow pluginAuthFlow, fields map[string]pluginSettingsFi
 			flow.Verification.URL != "" || flow.ValuePrefix != "" || flow.CookieField != "" {
 			return false
 		}
+	}
+	if flow.Handler != "" {
+		if flow.ExchangePath == "" || len(flow.IdentityLabel) == 0 || len(flow.IdentityLabel) > 100 ||
+			len(flow.ExtraCredentialFields) > 4 || flow.Handler != path.Clean(flow.Handler) ||
+			strings.HasPrefix(flow.Handler, "/") || strings.HasPrefix(flow.Handler, "../") ||
+			!strings.HasSuffix(flow.Handler, ".mjs") {
+			return false
+		}
+		seenExtras := map[string]bool{}
+		for _, name := range flow.ExtraCredentialFields {
+			field := fields[name]
+			if name == flow.CredentialField || seenExtras[name] || !field.Secret || !field.Hidden {
+				return false
+			}
+			seenExtras[name] = true
+		}
+	} else if flow.IdentityLabel != "" || len(flow.ExtraCredentialFields) > 0 {
+		return false
 	}
 	if flow.Capture.Kind == "browser_cookie" || flow.Capture.Kind == "browser_pat" {
 		field := fields[flow.StartURLSetting]
@@ -382,7 +403,8 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	flowIDs := map[string]bool{}
 	for _, flow := range manifest.AuthFlows {
-		if flowIDs[flow.ID] || !validPluginAuthFlow(flow, fieldDefs) {
+		if flowIDs[flow.ID] || !validPluginAuthFlow(flow, fieldDefs) ||
+			flow.Handler != "" && files[flow.Handler] == nil {
 			return manifest, "", invalid
 		}
 		flowIDs[flow.ID] = true
@@ -429,7 +451,8 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		}
 		capFlows := map[string]bool{}
 		for _, flow := range capability.AuthFlows {
-			if capFlows[flow.ID] || !validPluginAuthFlow(flow, capFields) {
+			if capFlows[flow.ID] || !validPluginAuthFlow(flow, capFields) ||
+				flow.Handler != "" && files[flow.Handler] == nil {
 				return manifest, "", invalid
 			}
 			capFlows[flow.ID] = true

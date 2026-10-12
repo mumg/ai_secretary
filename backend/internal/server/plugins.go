@@ -186,7 +186,15 @@ func (s *Server) pluginAuthConfigured(id string, flows []any) bool {
 		flow, ok := raw.(map[string]any)
 		if ok && pluginSettingApplies(M(flow), settings) && (settings[str(M(flow), "credential_field")] != "" ||
 			settings[str(M(flow), "cookie_field")] != "") {
-			return true
+			complete := true
+			if extras, ok := flow["extra_credential_fields"].([]any); ok {
+				for _, extra := range extras {
+					complete = complete && settings[extra.(string)] != ""
+				}
+			}
+			if complete {
+				return true
+			}
 		}
 	}
 	return false

@@ -248,6 +248,7 @@
                     "items": {
                       "enum": [
                         "conversations.write",
+                        "meetings.write",
                         "auth.interactive",
                         "tasks.write",
                         "resources.read"
@@ -2179,6 +2180,7 @@
             "items": {
               "enum": [
                 "conversations.write",
+                "meetings.write",
                 "tasks.write",
                 "resources.read",
                 "auth.interactive"

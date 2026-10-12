@@ -10,12 +10,12 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 
 
 def build(output: Path) -> None:
     files = {name: (HERE / name).read_bytes() for name in (
-        "plugin.mjs", "chat.mjs", "sdk/index.mjs", "sdk/LICENSE",
+        "plugin.mjs", "auth.mjs", "chat.mjs", "sdk/index.mjs", "sdk/LICENSE",
     )}
     manifest = {
         "id": "mts_link_meetings", "label": "МТС Линк", "version": VERSION,
@@ -39,6 +39,8 @@ def build(output: Path) -> None:
                 "start_url": "https://gw.mts-link.ru/sso/",
                 "start_url_callback_param": "returnUrl",
                 "exchange_path": "/api/v1/admin/plugin-auth/{plugin}/exchange",
+                "handler": "auth.mjs", "identity_label": "Рабочий email",
+                "extra_credential_fields": ["refresh_token"],
                 "capture": {"kind": "response_location_query", "origin": "https://gw.mts-link.ru",
                             "callback_url": "mtslink://mobile/login", "parameter": "authCode"},
                 "verification": {}, "credential_field": "access_token",
