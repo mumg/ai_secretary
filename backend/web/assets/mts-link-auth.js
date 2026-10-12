@@ -72,7 +72,7 @@ function openMtsSso(source, enableSource = source.enabled) {
   $("mtsSsoTitle").textContent = tr("Вход МТС Линк — {0}", source.label);
   const email = savedMtsEmail(source.id);
   $("mtsSsoEmail").value = email ?? "";
-  if (email === null && source.credential_configured) void restoreMtsEmail(mtsLogin);
+  if (email === null && (source.credential_configured || source.source_type === "plugin")) void restoreMtsEmail(mtsLogin);
   $("mtsSsoChoices").replaceChildren();
   $("mtsSsoFind").disabled = !mtsExtensionReady;
   $("mtsSsoCancel").disabled = false;
@@ -203,6 +203,8 @@ window.addEventListener("message", async event => {
     document.dispatchEvent(new CustomEvent("secretary:source-saved", { detail: { sourceId: login.sourceId } }));
     await loadSources();
     loadStatus();
+    const plugin = pluginsState.find(item => item.source_id === login.sourceId && item.package_id === "mts_link_meetings");
+    if (plugin && !plugin.configuration_complete) await openPluginSourceWizard(plugin.id);
   } catch (error) {
     if (mtsLogin === login) {
       login.completing = false;
@@ -230,6 +232,8 @@ $("mtsSsoManual").addEventListener("click", () => {
   if (!source) return;
   $("mtsSsoDialog").close();
   cancelMtsLogin();
+  const plugin = pluginsState.find(item => item.source_id === source.id && item.package_id === "mts_link_meetings");
+  if (plugin) { void openPluginSourceWizard(plugin.id); return; }
   openSourceDialog(source);
   $("sourceCredential").focus();
 });

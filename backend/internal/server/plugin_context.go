@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"strconv"
 )
 
 const pluginContextMaxKeys = 128
@@ -36,6 +37,39 @@ func pluginContextBody(raw []byte, valueRequired bool) (string, []byte) {
 }
 
 func (s *Server) pluginContextRoutes() {
+	s.route("GET /api/v1/admin/mts-link/plugins/{plugin}/channel-catalog", false, func(q *request) any {
+		id := q.r.PathValue("plugin")
+		if !sourceID.MatchString(id) {
+			fail(404, "Plugin not found")
+		}
+		plugin := q.one("SELECT package_id FROM plugin_installations WHERE id=$1", id)
+		if str(plugin, "package_id") != "mts_link_meetings" {
+			fail(404, "Channel catalog is unavailable")
+		}
+		rows := q.rows("SELECT key,value_cipher FROM plugin_context_entries WHERE plugin_id=$1 AND (key='mts_channel_catalog_count' OR key LIKE 'mts_channel_catalog_%')", id)
+		values := map[string]string{}
+		for _, row := range rows {
+			values[str(row, "key")] = str(row, "value_cipher")
+		}
+		count := 0
+		if cipher := values["mts_channel_catalog_count"]; cipher != "" {
+			plain := must(s.Config.Decrypt(cipher))
+			if json.Unmarshal([]byte(plain), &count) != nil || count < 0 || count > 50 {
+				fail(500, "Channel catalog count is invalid")
+			}
+		}
+		catalog := []M{}
+		for i := 0; i < count; i++ {
+			plain := must(s.Config.Decrypt(values["mts_channel_catalog_"+strconv.Itoa(i)]))
+			var chunk []M
+			if json.Unmarshal([]byte(plain), &chunk) != nil {
+				fail(500, "Channel catalog is invalid")
+			}
+			catalog = append(catalog, chunk...)
+		}
+		q.w.Header().Set("Cache-Control", "no-store")
+		return M{"items": catalog}
+	})
 	s.route("POST /api/v1/plugins/{plugin}/context:get", true, func(q *request) any {
 		plugin, raw := q.signedPlugin("")
 		key, _ := pluginContextBody(raw, false)

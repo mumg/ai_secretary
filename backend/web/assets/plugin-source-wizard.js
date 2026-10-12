@@ -50,7 +50,12 @@ async function openPluginSourceWizard(id) {
     await loadSources();
     const plugin = pluginsState.find(item => item.id === id && !item.is_template);
     if (!plugin) throw new Error(tr("Источник не найден"));
-    pluginSourceWizard = { id, index: 0, values: { ...plugin.settings_values }, busy: false };
+    let channelCatalog = [];
+    if (plugin.package_id === "mts_link_meetings") {
+      try { channelCatalog = (await request(`/mts-link/plugins/${encodeURIComponent(id)}/channel-catalog`)).items || []; }
+      catch { /* The first connection has not discovered channels yet. */ }
+    }
+    pluginSourceWizard = { id, index: 0, values: { ...plugin.settings_values }, channelCatalog, busy: false };
     renderPluginSourceWizard();
     $("pluginSourceWizardDialog").showModal();
   } catch (error) { toast(error.message, true); }
@@ -64,6 +69,10 @@ function capturePluginWizardFields() {
   $("pluginSourceWizardFields").querySelectorAll("[data-plugin-status-table]").forEach(table => {
     pluginSourceWizard.values[table.dataset.pluginStatusTable] = JSON.stringify(
       [...table.querySelectorAll("[data-plugin-status-row]")].map(input => input.value));
+  });
+  $("pluginSourceWizardFields").querySelectorAll("[data-plugin-channel-catalog]").forEach(table => {
+    pluginSourceWizard.values[table.dataset.pluginChannelCatalog] = JSON.stringify(
+      [...table.querySelectorAll("input[type=checkbox]:checked")].map(input => input.value));
   });
 }
 
@@ -86,14 +95,23 @@ function renderPluginSourceWizard() {
   $("pluginSourceWizardProgress").textContent = `${state.index + 1} / ${steps.length} · ${tr(step.label)}`;
   const fields = (plugin.settings_fields || []).filter(field => step.fields?.includes(field.id) && !field.hidden && pluginWizardApplies(field, state.values));
   const flow = plugin.auth_flows?.find(item => item.id === step.auth_flow);
-  $("pluginSourceWizardFields").innerHTML = fields.map(field => {
+  $("pluginSourceWizardFields").innerHTML = (plugin.package_id === "mts_link_meetings" && step.id === "connection"
+    ? `<p class="hint">${tr("Для корпоративного входа используйте SSO. Токены сохранятся автоматически.")}</p><button type="button" data-plugin-mts-sso>${tr("Войти через SSO")}</button>` : "") + fields.map(field => {
     const value = state.values[field.id] || "";
     const saved = plugin.configured_fields?.includes(field.id);
     const required = field.required && !(field.secret && saved) ? "required" : "";
     let input;
     if (field.table) {
       const rows = pluginWizardStatusRows(value);
-      input = `<div class="plugin-status-table" data-plugin-status-table="${escapeAttr(field.id)}"><table><thead><tr><th>${tr("Статус Jira")}</th><th></th></tr></thead><tbody>${rows.map(row => `<tr><td><input data-plugin-status-row type="text" maxlength="100" value="${escapeAttr(row)}" aria-label="${tr("Статус Jira")}"></td><td><button type="button" data-plugin-status-remove>${tr("Удалить")}</button></td></tr>`).join("")}</tbody></table><button type="button" data-plugin-status-add>${tr("Добавить статус")}</button><p class="hint">${tr("Пустой список не импортирует задачи из Jira.")}</p></div>`;
+      if (field.id === "channel_ids" && state.channelCatalog?.length) {
+        const known = new Set(state.channelCatalog.map(channel => channel.id));
+        const choices = [...state.channelCatalog, ...rows.filter(id => !known.has(id)).map(id => ({ id, name: id }))];
+        input = `<div class="plugin-status-table" data-plugin-channel-catalog="${escapeAttr(field.id)}"><table><thead><tr><th>${tr("Выбрать")}</th><th>${tr("Канал")}</th></tr></thead><tbody>${choices.map(channel => `<tr><td><input type="checkbox" value="${escapeAttr(channel.id)}" ${rows.includes(channel.id) ? "checked" : ""} aria-label="${escapeAttr(channel.name)}"></td><td>${escapeText(channel.name)}</td></tr>`).join("")}</tbody></table><p class="hint">${tr("Пустой список не загружает сообщения каналов.")}</p></div>`;
+      } else {
+        const isChannel = field.id === "channel_ids";
+        const label = isChannel ? tr("ID канала") : tr("Статус Jira");
+        input = `<div class="plugin-status-table" data-plugin-status-table="${escapeAttr(field.id)}"><table><thead><tr><th>${label}</th><th></th></tr></thead><tbody>${rows.map(row => `<tr><td><input data-plugin-status-row type="text" maxlength="100" value="${escapeAttr(row)}" aria-label="${label}"></td><td><button type="button" data-plugin-status-remove>${tr("Удалить")}</button></td></tr>`).join("")}</tbody></table><button type="button" data-plugin-status-add>${isChannel ? tr("Добавить канал") : tr("Добавить статус")}</button><p class="hint">${isChannel ? tr("После первого подключения откройте настройки повторно, чтобы выбрать каналы из списка. Пустой список не загружает сообщения каналов.") : tr("Пустой список не импортирует задачи из Jira.")}</p></div>`;
+      }
     } else if (field.options?.length) {
       input = `<select name="${escapeAttr(field.id)}" ${required}><option value="">${tr("Выберите вариант")}</option>${field.options.map(option => `<option value="${escapeAttr(option.value)}" ${value === option.value ? "selected" : ""}>${escapeText(tr(option.label))}</option>`).join("")}</select>`;
     } else if (field.multiline) {
@@ -118,6 +136,12 @@ function renderPluginSourceWizard() {
 }
 
 $("pluginSourceWizardFields").addEventListener("click", event => {
+  if (event.target.closest("[data-plugin-mts-sso]")) {
+    const plugin = pluginsState.find(item => item.id === pluginSourceWizard?.id);
+    const source = sourcesState.find(item => item.id === plugin?.source_id);
+    if (source) { $("pluginSourceWizardDialog").close(); openMtsSso(source); }
+    return;
+  }
   const table = event.target.closest("[data-plugin-status-table]");
   if (table && (event.target.closest("[data-plugin-status-add]") || event.target.closest("[data-plugin-status-remove]"))) {
     capturePluginWizardFields();
@@ -139,7 +163,8 @@ $("pluginSourceWizardFields").addEventListener("change", event => {
   capturePluginWizardFields();
   const plugin = pluginsState.find(item => item.id === pluginSourceWizard.id);
   // A change of authentication must not carry a previously typed secret forward.
-  for (const field of plugin.settings_fields || []) if (field.secret) delete pluginSourceWizard.values[field.id];
+  if (event.target.name === "auth_type")
+    for (const field of plugin.settings_fields || []) if (field.secret) delete pluginSourceWizard.values[field.id];
   renderPluginSourceWizard();
 });
 $("pluginSourceWizardBack").addEventListener("click", () => {
@@ -170,7 +195,8 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
     if (!field.table || !step.fields?.includes(field.id)) continue;
     const rows = pluginWizardStatusRows(state.values[field.id]).map(row => row.trim()).filter(Boolean);
     if (rows.length > 50 || new Set(rows.map(row => row.toLocaleLowerCase())).size !== rows.length) {
-      $("pluginSourceWizardError").textContent = tr("Статусы должны быть уникальными; максимум 50 строк.");
+      $("pluginSourceWizardError").textContent = field.id === "channel_ids" ?
+        tr("Каналы должны быть уникальными; максимум 50 строк.") : tr("Статусы должны быть уникальными; максимум 50 строк.");
       $("pluginSourceWizardError").hidden = false;
       return;
     }

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import tls from 'node:tls';
 import { createSignedTransport } from './sdk/index.mjs';
+import { MTSChatSocket, selectedChannelIDs, syncChats } from './chat.mjs';
 
 if (['darwin', 'win32'].includes(process.platform) &&
     typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
@@ -52,7 +53,10 @@ export function loadConfig(raw) {
   const days = Number(config.initial_sync_days || 90);
   if (!Number.isInteger(poll) || poll < 10 || poll > 86400 ||
       !Number.isInteger(days) || days < 1 || days > 3650) throw new Error('Invalid synchronization settings');
-  return { ...config, base_url: url.href.replace(/\/$/, ''), poll, days };
+  if (config.monitor_personal_chats && !['yes', 'no'].includes(config.monitor_personal_chats))
+    throw new Error('Некорректная настройка личных переписок');
+  return { ...config, base_url: url.href.replace(/\/$/, ''), poll, days,
+    channelIDs: selectedChannelIDs(config.channel_ids), monitorPersonal: config.monitor_personal_chats !== 'no' };
 }
 
 export class MTSLink {
@@ -120,7 +124,7 @@ export class MTSLink {
       return this.fetchJSON(path, query, this.tokens.access);
     }
   }
-  async probe() { await this.get('/api/login'); }
+  async probe() { return this.get('/api/login'); }
 }
 
 function payloadURL(value) {
@@ -285,6 +289,7 @@ async function main() {
     delete: async key => createSignedTransport({ ...common, resource: 'contextDelete' })({ key }),
   };
   const send = createSignedTransport({ ...common, resource: 'meetings' });
+  const sendConversations = createSignedTransport({ ...common, resource: 'conversations' });
   const status = createSignedTransport({ ...common, resource: 'status' });
   for (;;) {
     let delay = 30000;
@@ -293,11 +298,22 @@ async function main() {
       delay = config.poll * 1000;
       const provider = new MTSLink(config, context);
       await provider.init();
-      await provider.probe();
-      await status({ status: 'BUSY', message: 'Загрузка протоколов МТС Линк' });
+      const profile = await provider.probe();
+      const chatUserID = String(profile?.value?.userId || profile?.userId || profile?.value?.id || profile?.id || '');
+      await status({ status: 'BUSY', message: 'Синхронизация МТС Линк' });
       const count = await sync(provider, context, send);
-      await status({ status: 'OK', message: 'Синхронизация МТС Линк завершена', metrics: { transcripts_created: count } });
-      log('MTS Link sync completed', 'INFO', { transcripts_created: count });
+      const chat = new MTSChatSocket('wss://prod-ws-chat.mts-link.ru/v1', provider.tokens.access);
+      let chats;
+      try {
+        await chat.connect();
+        chats = await syncChats(chat, context, sendConversations, { ...config, chatUserID });
+      } finally { chat.close(); }
+      await status({ status: 'OK', message: 'Синхронизация МТС Линк завершена', metrics: {
+        transcripts_created: count, messages_created: chats.created, chats_checked: chats.chats,
+        available_channels: chats.availableChannels,
+      } });
+      log('MTS Link sync completed', 'INFO', { transcripts_created: count,
+        messages_created: chats.created, chats_checked: chats.chats, available_channels: chats.availableChannels });
     } catch (error) {
       log('MTS Link sync failed', 'ERROR', { error: String(error?.stack || error) });
       await status({ status: 'DEGRADED', message: String(error?.message || error).slice(0, 2000) }).catch(() => {});

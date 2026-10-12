@@ -665,7 +665,7 @@ function renderSources() {
       ${!plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
       ${plugin?.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       ${source.last_error ? `<div class="source-error">${tr("Последняя ошибка:")} ${escapeText(source.last_error)}</div>` : ""}
-      <div class="card-actions">${plugin ? `<button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `${source.source_type === "mts_link" ? `<button data-action="mts-sso" data-id="${source.id}">${tr("Войти через SSO")}</button>` : ""}<button data-action="test" data-id="${source.id}">${tr("Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
+      <div class="card-actions">${plugin ? `${plugin.package_id === "mts_link_meetings" ? `<button data-action="mts-sso" data-id="${escapeAttr(source.id)}">${tr("Войти через SSO")}</button>` : ""}<button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `${source.source_type === "mts_link" ? `<button data-action="mts-sso" data-id="${source.id}">${tr("Войти через SSO")}</button>` : ""}<button data-action="test" data-id="${source.id}">${tr("Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
     </article>`; }).join("");
   list.replaceChildren(...rendered.children);
   sourcesState.forEach(source => window.ConfigurationWidgets?.get(`source:${source.id}`));
@@ -1129,7 +1129,7 @@ async function sourceAction(event) {
   const widget = window.ConfigurationWidgets?.get(`source:${source.id}`);
   if (button.dataset.action === "edit") return widget ? widget.configure() : openSourceDialog(source);
   if (button.dataset.action === "mts-sso") {
-    try { if (widget) await widget.beginSSO(); else openMtsSso(source); }
+    try { if (source.source_type === "plugin") openMtsSso(source); else if (widget) await widget.beginSSO(); else openMtsSso(source); }
     catch (error) { toast(error.message, true); }
     return;
   }
