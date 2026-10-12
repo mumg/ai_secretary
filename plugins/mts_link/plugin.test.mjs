@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MTSLink, loadConfig, preciseJSON, sync, transcriptRecord } from './plugin.mjs';
+import { MTSChatSocket, chatMessageRecord, selectedChannelIDs, syncChats } from './chat.mjs';
 
 function memoryContext() {
   const values = new Map();
@@ -74,4 +75,83 @@ test('interrupted sync resumes at saved page and ingests a transcript once', asy
   assert.equal(await sync(provider, context, send, new Date('2026-01-02T00:01:00Z')), 1);
   assert.equal(context.values.has('mts_progress'), false);
   assert.equal(calls, 2);
+});
+
+test('personal dialogs and selected channels sync oldest messages first and resume after interruption', async () => {
+  const context = memoryContext();
+  const dialog = '11111111-1111-4111-8111-111111111111';
+  const channel = '22222222-2222-4222-8222-222222222222';
+  const ignored = '33333333-3333-4333-8333-333333333333';
+  const first = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const second = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const calls = [];
+  const socket = { call: async (method, params) => {
+    calls.push([method, params]);
+    if (method === 'Chat.GetMyChannelsV3') return { type: 'ChannelList', value: { items: [
+      { chatId: channel, name: 'Project channel' }, { chatId: ignored, name: 'Other channel' },
+    ] } };
+    if (method === 'Chat.GetMyDialogsAndGroupChatsV3') return { type: 'DialogAndGroupChatsList', value: {
+      items: [{ type: 'DialogListItem', value: { chatId: dialog, interlocutorId: 'person-b' } },
+        { type: 'GroupChatListItem', value: { chatId: ignored, name: 'Group chat' } }],
+      memberProfiles: [{ userId: 'person-b', displayName: 'Person B' }],
+    } };
+    if (method === 'Chat.GetMessagesV2') return { type: 'MessagesV2', value: {
+      messages: params.chatId === channel ? [] : [
+        { id: second, chatId: dialog, authorId: 'person-b', text: 'Second point', createdAtMs: Date.parse('2026-01-02T11:00:00Z') },
+        { id: first, chatId: dialog, authorId: 'person-a', text: 'First point', createdAtMs: Date.parse('2026-01-02T10:00:00Z') },
+      ], memberProfiles: [{ userId: 'person-a', displayName: 'Person A' }, { userId: 'person-b', displayName: 'Person B' }],
+    } };
+    throw new Error(method);
+  } };
+  let sent = 0;
+  const send = async payload => {
+    sent++;
+    assert.equal(payload.messages.length, 2);
+    assert.match(payload.messages[0].body, /First point/);
+    assert.match(payload.messages[1].body, /Second point/);
+    if (sent === 1) throw new Error('delivery interrupted');
+    return { created: 2 };
+  };
+  const config = { channelIDs: [channel], monitorPersonal: true, chatUserID: 'person-a', days: 90 };
+  await assert.rejects(syncChats(socket, context, send, config, new Date('2026-01-03')), /delivery interrupted/);
+  const result = await syncChats(socket, context, send, config, new Date('2026-01-03'));
+  assert.equal(result.created, 2);
+  assert.equal(result.chats, 2);
+  assert.equal(context.values.get('mts_channel_catalog_count'), 1);
+  assert.equal(context.values.get('mts_channel_catalog_0').length, 2);
+  assert.equal(calls.filter(([method, params]) => method === 'Chat.GetMessagesV2' && params.chatId === ignored).length, 0);
+  const afterSuccess = await syncChats(socket, context, async () => { throw new Error('duplicate delivery'); },
+    config, new Date('2026-01-03'));
+  assert.equal(afterSuccess.created, 0);
+  assert.equal(chatMessageRecord({ chatId: dialog, kind: 'dialog' }, {
+    id: first, authorId: 'person-a', text: 'Neutral update', createdAtMs: Date.parse('2026-01-02T10:00:00Z'),
+  }, new Map()).direction, 'INTERNAL');
+  assert.deepEqual(selectedChannelIDs(JSON.stringify([channel])), [channel]);
+});
+
+test('chat WebSocket authenticates with SSO token and correlates replies', async () => {
+  class FakeSocket extends EventTarget {
+    sent = [];
+    send(raw) {
+      const frame = JSON.parse(raw);
+      this.sent.push(frame);
+      if (frame.control?.name === 'token') queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+        data: JSON.stringify({ control: { name: 'setTokenResp', param: { status: 'ok' } } }),
+      })));
+      if (frame.messages?.length) queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+        data: JSON.stringify({ messages: [{ id: frame.messages[0].id, seq: 1, type: 'response',
+          result: { type: 'ChannelList', value: { items: [] } } }] }),
+      })));
+    }
+    close() { this.dispatchEvent(new Event('close')); }
+  }
+  const fake = new FakeSocket();
+  const socket = new MTSChatSocket('wss://chat.example.test/v1', 'sample-token', () => fake);
+  const connected = socket.connect();
+  fake.dispatchEvent(new Event('open'));
+  await connected;
+  assert.equal((await socket.call('Chat.GetMyChannelsV3', { limit: 50 })).type, 'ChannelList');
+  assert.equal(fake.sent[0].control.param.token, 'sample-token');
+  assert.equal(fake.sent[1].messages[0].method, 'Chat.GetMyChannelsV3');
+  socket.close();
 });

@@ -1359,6 +1359,38 @@
     "en": "Select an option",
     "zh": "请选择"
   },
+  "Для корпоративного входа используйте SSO. Токены сохранятся автоматически.": {
+    "en": "Use SSO for corporate sign-in. Tokens will be saved automatically.",
+    "zh": "请使用 SSO 进行企业登录，令牌将自动保存。"
+  },
+  "Выбрать": {
+    "en": "Select",
+    "zh": "选择"
+  },
+  "Канал": {
+    "en": "Channel",
+    "zh": "频道"
+  },
+  "ID канала": {
+    "en": "Channel ID",
+    "zh": "频道 ID"
+  },
+  "Добавить канал": {
+    "en": "Add channel",
+    "zh": "添加频道"
+  },
+  "Пустой список не загружает сообщения каналов.": {
+    "en": "An empty list does not import channel messages.",
+    "zh": "列表为空时不导入频道消息。"
+  },
+  "После первого подключения откройте настройки повторно, чтобы выбрать каналы из списка. Пустой список не загружает сообщения каналов.": {
+    "en": "After the first connection, reopen settings to select channels from the list. An empty list does not import channel messages.",
+    "zh": "首次连接后，重新打开设置以从列表中选择频道。列表为空时不导入频道消息。"
+  },
+  "Каналы должны быть уникальными; максимум 50 строк.": {
+    "en": "Channels must be unique; at most 50 entries.",
+    "zh": "频道不能重复；最多 50 条。"
+  },
   "Для SSO откройте настройки в настольном приложении macOS или Windows.": {
     "en": "For SSO, open settings in the macOS or Windows desktop app.",
     "zh": "如需使用 SSO，请在 macOS 或 Windows 桌面应用中打开设置。"

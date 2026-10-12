@@ -630,7 +630,7 @@ func TestMTSLinkPluginMigratesSourceAndKeepsMeetingIdentity(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "sample_meetings", "label": "Sample meetings",
-		"source_type": "mts_link", "settings": M{"base_url": "https://gateway.example.test"},
+		"source_type": "mts_link", "settings": M{"base_url": "https://gw.mts-link.ru"},
 		"credential": "sample-access"}, 201)
 	now := time.Now().UTC().Truncate(time.Second)
 	_, err := s.job(context.Background(), func(q *request) bool {
@@ -665,6 +665,19 @@ func TestMTSLinkPluginMigratesSourceAndKeepsMeetingIdentity(t *testing.T) {
 	if sourceType != "plugin" {
 		t.Fatalf("source not migrated: %s", sourceType)
 	}
+	loginRequest := httptest.NewRequest("POST", "/api/v1/admin/sources/sample_meetings/mts-link/start", nil)
+	loginRequest.SetPathValue("source", "sample_meetings")
+	if _, err := s.job(context.Background(), func(q *request) bool {
+		q.r = loginRequest
+		row := q.ssoSource()
+		access, _ := q.mtsSSOTokens(row)
+		if access != "sample-access" {
+			t.Fatal("SSO cannot read migrated plugin token")
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
 	settings, err := os.ReadFile(s.pluginSettingsPath(pluginID))
 	if err != nil || !bytes.Contains(settings, []byte("sample-access")) {
 		t.Fatal("MTS Link credentials were not migrated to plugin settings")
@@ -672,6 +685,17 @@ func TestMTSLinkPluginMigratesSourceAndKeepsMeetingIdentity(t *testing.T) {
 	secret, err := s.Config.Decrypt(encrypted)
 	if err != nil {
 		t.Fatal(err)
+	}
+	channelID := "11111111-1111-4111-8111-111111111111"
+	_, err = s.Pool.Exec(context.Background(), `INSERT INTO plugin_context_entries(plugin_id,key,value_cipher) VALUES
+		($1,'mts_channel_catalog_count',$2),($1,'mts_channel_catalog_0',$3)`, pluginID,
+		must(s.Config.Encrypt("1")), must(s.Config.Encrypt(string(must(json.Marshal([]M{{"id": channelID, "name": "Sample channel"}}))))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := call(t, s, "GET", "/api/v1/admin/mts-link/plugins/"+pluginID+"/channel-catalog", nil, 200).(map[string]any)
+	if len(catalog["items"].([]any)) != 1 {
+		t.Fatal("channel catalog is unavailable", catalog)
 	}
 	transcript := func(id string) M {
 		return M{"transcript_id": id, "event_session_id": "200", "event_id": "300",
