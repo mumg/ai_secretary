@@ -555,6 +555,16 @@ func TestPluginAuthFlowValidationAllowsDeclaredInterceptsOnly(t *testing.T) {
 	if !validPluginAuthFlow(flow, fields) {
 		t.Fatal("registered response interception was rejected")
 	}
+	flow.StartURLCallbackParam = "returnUrl"
+	flow.ExchangePath = "/api/v1/admin/plugin-auth/{plugin}/exchange"
+	if !validPluginAuthFlow(flow, fields) {
+		t.Fatal("prepared SSO exchange was rejected")
+	}
+	flow.ExchangePath = "/api/v1/admin/plugins/{plugin}/settings"
+	if validPluginAuthFlow(flow, fields) {
+		t.Fatal("arbitrary exchange route was accepted")
+	}
+	flow.ExchangePath = "/api/v1/admin/plugin-auth/{plugin}/exchange"
 	flow.Capture.Origin = "https://login.example.test.evil.test"
 	flow.Verification = pluginAuthVerify{URL: "https://login.example.test/verify", JSONPath: "status", Equals: "ok"}
 	if validPluginAuthFlow(flow, fields) {
@@ -697,6 +707,8 @@ func TestMTSLinkPluginMigratesSourceAndKeepsMeetingIdentity(t *testing.T) {
 	if len(catalog["items"].([]any)) != 1 {
 		t.Fatal("channel catalog is unavailable", catalog)
 	}
+	call(t, s, "POST", "/api/v1/admin/plugin-auth/"+pluginID+"/exchange",
+		M{"ticket": "invalid-ticket", "auth_code": "fictional-code"}, 409)
 	transcript := func(id string) M {
 		return M{"transcript_id": id, "event_session_id": "200", "event_id": "300",
 			"title": "Sample meeting", "body": "Sample discussion", "starts_at": now.Add(-time.Hour).Format(time.RFC3339),

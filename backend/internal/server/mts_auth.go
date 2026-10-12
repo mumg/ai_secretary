@@ -141,7 +141,9 @@ func ssoFingerprint(row M) string {
 	return hash([]any{row["source_type"], row["settings"], row["credential_encrypted"], row["enabled"], row["created_at"]})
 }
 func (q *request) mtsSSOFingerprint(row M) string {
-	if row["source_type"] != "plugin" { return ssoFingerprint(row) }
+	if row["source_type"] != "plugin" {
+		return ssoFingerprint(row)
+	}
 	plugin := q.one("SELECT id,enabled,package_version FROM plugin_installations WHERE source_id=$1", row["id"])
 	return hash([]any{ssoFingerprint(row), plugin["enabled"], plugin["package_version"],
 		q.server.mtsPluginSettings(str(plugin, "id"))})
@@ -169,6 +171,53 @@ func tokenExchange(ctx context.Context, base, method string, body M) (M, error) 
 	}
 	return M{"access_token": v["accessToken"], "refresh_token": v["refreshToken"]}, nil
 }
+func (q *request) finishMTSLogin() any {
+	q.w.Header().Set("Cache-Control", "no-store")
+	m := q.body()
+	plain, e := q.server.Config.Decrypt(str(m, "ticket"))
+	var ticket M
+	if e != nil || json.Unmarshal([]byte(plain), &ticket) != nil || ticket["purpose"] != "mts-link-sso" || ticket["source_id"] != q.r.PathValue("source") || num(ticket, "expires") <= float64(time.Now().Unix()) {
+		fail(409, "Сеанс входа истёк. Начните SSO-вход заново.")
+	}
+	textField(m, "auth_code", 1, 32768, true)
+	for _, c := range str(m, "auth_code") {
+		if c < 33 || c > 126 {
+			fail(422, "Некорректный код входа")
+		}
+	}
+	row := q.ssoSource()
+	if q.mtsSSOFingerprint(row) != ticket["fingerprint"] {
+		fail(409, "Источник изменился. Начните SSO-вход заново.")
+	}
+	tokens, e := tokenExchange(q.Context, gateway, "LoginByAuthCode", M{"authCode": m["auth_code"]})
+	if e != nil {
+		fail(502, e.Error())
+	}
+	if row["source_type"] == "plugin" {
+		plugin := q.one("SELECT id,configuration_completed_at FROM plugin_installations WHERE source_id=$1 FOR UPDATE", row["id"])
+		id := str(plugin, "id")
+		settings := q.server.mtsPluginSettings(id)
+		settings["base_url"] = gateway
+		settings["access_token"] = str(tokens, "access_token")
+		settings["refresh_token"] = str(tokens, "refresh_token")
+		path := q.server.pluginSettingsPath(id)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			fail(500, "Cannot save MTS Link plugin settings")
+		}
+		if err := os.WriteFile(path, must(json.Marshal(settings)), 0600); err != nil {
+			fail(500, "Cannot save MTS Link plugin settings")
+		}
+		if plugin["configuration_completed_at"] != nil {
+			q.exec("UPDATE plugin_installations SET enabled=$2 WHERE id=$1", id, ticket["enable_source"])
+			row = q.update("communication_sources", row["id"], M{"enabled": ticket["enable_source"], "last_error": nil, "last_verified_at": nil})
+		}
+	} else {
+		encrypted := must(q.server.Config.Encrypt(tokenPrefix + string(must(json.Marshal(tokens)))))
+		row = q.update("communication_sources", row["id"], M{"credential_encrypted": encrypted, "enabled": ticket["enable_source"], "last_error": nil, "last_verified_at": nil})
+	}
+	return q.sourceRead(row, false)
+}
+
 func (s *Server) mtsAuthRoutes() {
 	s.route("POST /api/v1/admin/sources/{source}/mts-link/organizations", true, func(q *request) any {
 		q.w.Header().Set("Cache-Control", "no-store")
@@ -255,50 +304,19 @@ func (s *Server) mtsAuthRoutes() {
 		return M{"ticket": ticket, "authorization_url": gateway + path + "?" + query.Encode()}
 	})
 	s.route("POST /api/v1/admin/sources/{source}/mts-link/finish", true, func(q *request) any {
-		q.w.Header().Set("Cache-Control", "no-store")
-		m := q.body()
-		plain, e := q.server.Config.Decrypt(str(m, "ticket"))
-		var ticket M
-		if e != nil || json.Unmarshal([]byte(plain), &ticket) != nil || ticket["purpose"] != "mts-link-sso" || ticket["source_id"] != q.r.PathValue("source") || num(ticket, "expires") <= float64(time.Now().Unix()) {
-			fail(409, "Сеанс входа истёк. Начните SSO-вход заново.")
+		return q.finishMTSLogin()
+	})
+	s.route("POST /api/v1/admin/plugin-auth/{plugin}/exchange", true, func(q *request) any {
+		id := q.r.PathValue("plugin")
+		if !sourceID.MatchString(id) {
+			fail(404, "Plugin not found")
 		}
-		textField(m, "auth_code", 1, 32768, true)
-		for _, c := range str(m, "auth_code") {
-			if c < 33 || c > 126 {
-				fail(422, "Некорректный код входа")
-			}
+		plugin := q.one("SELECT source_id,package_id FROM plugin_installations WHERE id=$1", id)
+		if str(plugin, "package_id") != "mts_link_meetings" {
+			fail(404, "Plugin auth exchange is unavailable")
 		}
-		row := q.ssoSource()
-		if q.mtsSSOFingerprint(row) != ticket["fingerprint"] {
-			fail(409, "Источник изменился. Начните SSO-вход заново.")
-		}
-		tokens, e := tokenExchange(q.Context, gateway, "LoginByAuthCode", M{"authCode": m["auth_code"]})
-		if e != nil {
-			fail(502, e.Error())
-		}
-		if row["source_type"] == "plugin" {
-			plugin := q.one("SELECT id,configuration_completed_at FROM plugin_installations WHERE source_id=$1 FOR UPDATE", row["id"])
-			id := str(plugin, "id")
-			settings := q.server.mtsPluginSettings(id)
-			settings["base_url"] = gateway
-			settings["access_token"] = str(tokens, "access_token")
-			settings["refresh_token"] = str(tokens, "refresh_token")
-			path := q.server.pluginSettingsPath(id)
-			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-				fail(500, "Cannot save MTS Link plugin settings")
-			}
-			if err := os.WriteFile(path, must(json.Marshal(settings)), 0600); err != nil {
-				fail(500, "Cannot save MTS Link plugin settings")
-			}
-			if plugin["configuration_completed_at"] != nil {
-				q.exec("UPDATE plugin_installations SET enabled=$2 WHERE id=$1", id, ticket["enable_source"])
-				row = q.update("communication_sources", row["id"], M{"enabled": ticket["enable_source"], "last_error": nil, "last_verified_at": nil})
-			}
-		} else {
-			encrypted := must(q.server.Config.Encrypt(tokenPrefix + string(must(json.Marshal(tokens)))))
-			row = q.update("communication_sources", row["id"], M{"credential_encrypted": encrypted, "enabled": ticket["enable_source"], "last_error": nil, "last_verified_at": nil})
-		}
-		return q.sourceRead(row, false)
+		q.r.SetPathValue("source", str(plugin, "source_id"))
+		return q.finishMTSLogin()
 	})
 	s.mux.HandleFunc("GET /api/v1/admin/mts-link/extension.zip", func(w http.ResponseWriter, r *http.Request) {
 		file := filepath.Join(s.Config.WebDir, "downloads", "ai-secretary-extension.zip")

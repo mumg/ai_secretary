@@ -23,9 +23,9 @@ if (window === window.top && ['/admin', '/admin/'].includes(location.pathname) &
   window.addEventListener('message', event => {
     if (event.source !== window || event.origin !== location.origin ||
         event.data?.channel !== pluginAuthWebChannel || event.data?.from !== 'admin') return;
-    const { action, flowId, pluginId, authFlowId } = event.data;
+    const { action, flowId, pluginId, authFlowId, authorizationUrl, ticket } = event.data;
     if (['ping', 'start', 'cancel'].includes(action))
-      ipcRenderer.send(pluginAuthChannel, { action, flowId, pluginId, authFlowId });
+      ipcRenderer.send(pluginAuthChannel, { action, flowId, pluginId, authFlowId, authorizationUrl, ticket });
   });
   ipcRenderer.on(pluginAuthChannel, (_event, message) => {
     window.postMessage({ ...message, channel: pluginAuthWebChannel, from: 'desktop' }, location.origin);

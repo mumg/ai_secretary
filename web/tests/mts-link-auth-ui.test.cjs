@@ -5,7 +5,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '../../backend/web');
 const settle = ms => new Promise(resolve => setTimeout(resolve, ms));
-function setup(t) {
+function setup(t, withWizard = false) {
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
     url: 'http://localhost/admin', runScripts: 'outside-only',
   });
@@ -15,7 +15,8 @@ function setup(t) {
   w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   w.HTMLDialogElement.prototype.close = function () { this.open = false; };
   w.fetch = async url => ({ ok: true, json: async () => url.endsWith('/status') ? {} : [] });
-  for (const file of ['admin.js', 'mts-link-auth.js']) require('node:vm').runInContext(fs.readFileSync(path.join(root, 'assets', file), 'utf8'), dom.getInternalVMContext());
+  for (const file of ['admin.js', 'mts-link-auth.js', ...(withWizard ? ['plugin-source-wizard.js'] : [])])
+    require('node:vm').runInContext(fs.readFileSync(path.join(root, 'assets', file), 'utf8'), dom.getInternalVMContext());
   const el = id => w.document.getElementById(id);
   const message = (action, origin = w.location.origin) => w.dispatchEvent(new w.MessageEvent('message', {
     source: w, origin, data: { channel: 'improver-mts-sso-v1', from: 'extension', action },
@@ -106,6 +107,45 @@ test('completed desktop SSO notifies the setup wizard after the server accepts t
   await settle(30);
   assert.deepEqual(savedSources, ['mts']);
   assert.equal(el('mtsSsoDialog').open, false);
+});
+
+test('MTS plugin SSO starts through the shared desktop plugin bridge and resumes its wizard', async t => {
+  const { w, el, source } = setup(t, true);
+  const plugin = { id: 'mts_plugin', source_id: 'mts', package_id: 'mts_link_meetings', label: 'МТС',
+    auth_flows: [{ id: 'corporate_sso', label: 'Войти через SSO' }], settings_fields: [],
+    configuration_steps: [{ id: 'corporate_sso', label: 'Корпоративный вход', auth_flow: 'corporate_sso' }],
+    settings_values: {}, configured_fields: [], auth_configured: false, configuration_complete: false };
+  w.eval('pluginAuthAvailable = true');
+  w.eval(`pluginsState = [${JSON.stringify(plugin)}]; sourcesState = [${JSON.stringify({ ...source, source_type: 'plugin' })}];`);
+  const posted = [];
+  const postMessage = w.postMessage.bind(w);
+  w.postMessage = (...args) => { posted.push(args[0]); return postMessage(...args); };
+  w.fetch = async (url) => ({ ok: true, json: async () => {
+    if (url.endsWith('/organizations')) return { choices: [{ name: 'Example Org', kind: 'SAML', organization_id: 'org', method_index: 0 }] };
+    if (url.endsWith('/mts-link/start')) return { ticket: 'fictional-ticket-value', authorization_url:
+      'https://gw.mts-link.ru/sso/saml/login?returnUrl=mtslink%3A%2F%2Fmobile%2Flogin' };
+    if (url.endsWith('/sources')) return [{ ...source, source_type: 'plugin' }];
+    if (url.endsWith('/plugins')) return { items: [plugin] };
+    return {};
+  }});
+  w.openMtsSso({ ...source, source_type: 'plugin' });
+  assert.equal(el('mtsSsoManual').hidden, true);
+  el('mtsSsoEmail').value = 'user@example.test';
+  await w.findMtsOrganizations({ preventDefault() {} });
+  el('mtsSsoChoices').querySelector('button').click();
+  await settle(20);
+  const start = posted.find(item => item.channel === 'improver-plugin-auth-v1' && item.action === 'start');
+  assert.equal(start.pluginId, plugin.id);
+  assert.equal(start.authFlowId, 'corporate_sso');
+  assert.equal(start.ticket, 'fictional-ticket-value');
+  assert.equal(posted.some(item => item.channel === 'improver-mts-sso-v1' && item.action === 'start'), false);
+  plugin.auth_configured = true;
+  w.dispatchEvent(new w.MessageEvent('message', { source: w, origin: w.location.origin,
+    data: { channel: 'improver-plugin-auth-v1', from: 'desktop', transport: 'desktop',
+      action: 'complete', flowId: start.flowId } }));
+  await settle(40);
+  assert.equal(el('mtsSsoDialog').open, false);
+  assert.equal(el('pluginSourceWizardDialog').open, true);
 });
 
 test('SSO remembers email on reopening, isolates sources and restores browser storage', t => {
