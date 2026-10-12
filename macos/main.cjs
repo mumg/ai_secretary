@@ -97,18 +97,6 @@ async function start() {
         await window.loadURL(`${origin}/admin`);
         state.settings = await window.webContents.executeJavaScript('document.querySelectorAll("input").length');
         if (!state.settings) throw Error('Settings page did not load');
-        state.nativeSSO = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
-          const timer = setTimeout(() => reject(new Error('Native SSO bridge unavailable')), 5000);
-          const listener = event => {
-            if (event.source === window && event.origin === location.origin &&
-                event.data?.channel === 'improver-mts-sso-v1' && event.data?.action === 'ready' &&
-                event.data?.transport === 'desktop') {
-              clearTimeout(timer); window.removeEventListener('message', listener); resolve(true);
-            }
-          };
-          window.addEventListener('message', listener);
-          window.postMessage({ channel: 'improver-mts-sso-v1', from: 'admin', action: 'ping' }, location.origin);
-        })`);
         state.pluginAuth = await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
           const timer = setTimeout(() => reject(new Error('Plugin authentication bridge unavailable')), 5000);
           const listener = event => {
