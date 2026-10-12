@@ -17,6 +17,9 @@ func setupWizardSteps(p config.Preconfiguration) []config.SetupStep {
 		auth := "password"
 		instruction := "Проверьте адрес и имя пользователя, введите пароль, сохраните источник и проверьте подключение."
 		switch source.SourceType {
+		case "plugin":
+			auth = ""
+			instruction = "Проверьте предварительно заполненные настройки источника плагина и завершите его мастер подключения."
 		case "mts_link":
 			auth = "token"
 			instruction = "Сохраните источник, введите access token или войдите через корпоративный SSO и проверьте подключение."
@@ -47,7 +50,9 @@ func (q *request) configurationWidgets() M {
 		if str(row, "source_type") == "plugin" {
 			installation := q.rows("SELECT enabled,configuration_completed_at FROM plugin_installations WHERE source_id=$1", id)
 			configured := len(installation) > 0 && boolean(installation[0], "enabled") && installation[0]["configuration_completed_at"] != nil
-			widgets["source:"+id] = M{"configured": configured, "verified": configured && row["last_sync_at"] != nil}
+			// The plugin wizard verifies required settings and authorization before
+			// enabling the source. Its first background sync may happen later.
+			widgets["source:"+id] = M{"configured": configured, "verified": configured}
 			continue
 		}
 		widgets["source:"+id] = M{"configured": sourceWizardConfigured(q.sourceRead(row, false), ""), "verified": row["last_verified_at"] != nil}

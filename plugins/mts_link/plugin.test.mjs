@@ -119,6 +119,8 @@ test('personal dialogs and selected channels sync oldest messages first and resu
   assert.equal(result.chats, 2);
   assert.equal(context.values.get('mts_channel_catalog_count'), 1);
   assert.equal(context.values.get('mts_channel_catalog_0').length, 2);
+  assert.ok(calls.filter(([method]) => method === 'Chat.GetMyChannelsV3' || method === 'Chat.GetMyDialogsAndGroupChatsV3')
+    .every(([, params]) => Object.keys(params).length === 0));
   assert.equal(calls.filter(([method, params]) => method === 'Chat.GetMessagesV2' && params.chatId === ignored).length, 0);
   const afterSuccess = await syncChats(socket, context, async () => { throw new Error('duplicate delivery'); },
     config, new Date('2026-01-03'));

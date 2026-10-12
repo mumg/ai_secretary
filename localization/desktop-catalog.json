@@ -1379,6 +1379,26 @@
     "en": "Add channel",
     "zh": "添加频道"
   },
+  "Обновить список каналов": {
+    "en": "Refresh channel list",
+    "zh": "刷新频道列表"
+  },
+  "Загрузка каналов МТС Линк…": {
+    "en": "Loading MTS Link channels…",
+    "zh": "正在加载 MTS Link 频道…"
+  },
+  "Доступных каналов нет.": {
+    "en": "No channels available.",
+    "zh": "没有可用频道。"
+  },
+  "Поиск канала": {
+    "en": "Search channels",
+    "zh": "搜索频道"
+  },
+  "Не удалось загрузить список каналов МТС Линк. Повторите запрос.": {
+    "en": "Could not load MTS Link channels. Try again.",
+    "zh": "无法加载 MTS Link 频道。请重试。"
+  },
   "Пустой список не загружает сообщения каналов.": {
     "en": "An empty list does not import channel messages.",
     "zh": "列表为空时不导入频道消息。"
@@ -1734,5 +1754,17 @@
   "Запрос на обработку отправлен. Снято задержек: {0}.": {
     "en": "Processing requested. Retry delays cleared: {0}.",
     "zh": "已请求处理。已清除重试延迟：{0}。"
+  },
+  "Тема": {
+    "en": "Theme",
+    "zh": "主题"
+  },
+  "Светлая": {
+    "en": "Light",
+    "zh": "浅色"
+  },
+  "Тёмная": {
+    "en": "Dark",
+    "zh": "深色"
   }
 }

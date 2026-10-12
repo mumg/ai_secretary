@@ -185,7 +185,7 @@ test('SSO wizard requires desktop bridge and captured authorization before compl
 });
 
 test('MTS SSO is configured in each source wizard through package discovery and the shared desktop bridge', async t => {
-  const {w,items,add,submit} = await harness(t);
+  const {w,items,saved,add,submit} = await harness(t);
   await add('Fictional meetings');
   const plugin = items[1];
   plugin.package_id = 'mts_link_meetings';
@@ -210,6 +210,9 @@ test('MTS SSO is configured in each source wizard through package discovery and 
     if (url.endsWith('/discover')) return {ok:true,json:async()=>({choices:[{id:'org:0',label:'Example Organization (SAML)'}]})};
     if (url.endsWith('/prepare')) return {ok:true,json:async()=>({ticket:'fictional-ticket-value',
       authorization_url:'https://gw.mts-link.ru/sso/saml/login?returnUrl=mtslink%3A%2F%2Fmobile%2Flogin'})};
+    if (url.endsWith('/channel-catalog:refresh')) return {ok:true,json:async()=>({items:[
+      {id:'11111111-1111-4111-8111-111111111111',name:'Sample channel'},
+    ]})};
     return originalFetch(url,options);
   };
   const posted = [];
@@ -230,6 +233,47 @@ test('MTS SSO is configured in each source wizard through package discovery and 
     data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId:start.flowId}}));
   await settle();
   assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,false);
+  plugin.settings_fields.push(
+    {id:'monitor_personal_chats',label:'Отслеживать личные переписки',options:[
+      {value:'yes',label:'Да'},{value:'no',label:'Нет'}]},
+    {id:'channel_ids',label:'Отслеживаемые каналы',table:true});
+  plugin.configuration_steps.push({id:'chats',label:'Чаты и каналы',fields:['monitor_personal_chats','channel_ids']});
+  await submit();
+  const personal = w.document.querySelector('[name="monitor_personal_chats"]');
+  assert.equal(personal.type,'checkbox');
+  assert.equal(personal.checked,true);
+  assert.equal(personal.parentElement.className,'plugin-checkbox-label');
+  assert.equal(personal.parentElement.firstElementChild,personal);
+  assert.equal(personal.nextElementSibling.textContent,'Отслеживать личные переписки');
+  assert.equal(w.document.querySelector('[data-plugin-status-add]'),null);
+  assert.match(w.document.getElementById('pluginSourceWizardFields').textContent,/Sample channel/);
+  personal.checked = false;
+  w.document.querySelector('[data-plugin-channel-catalog] input[type="checkbox"]').checked = true;
+  await submit();
+  assert.equal(saved.src_1.monitor_personal_chats,'no');
+  assert.deepEqual(JSON.parse(saved.src_1.channel_ids),['11111111-1111-4111-8111-111111111111']);
+});
+
+test('MTS source saves an empty channel selection when channel catalog cannot load', async t => {
+  const {w,items,saved,add,submit} = await harness(t);
+  await add('Fictional meetings');
+  const plugin = items[1];
+  plugin.package_id = 'mts_link_meetings';
+  plugin.settings_fields = [
+    {id:'monitor_personal_chats',label:'Отслеживать личные переписки'},
+    {id:'channel_ids',label:'Отслеживаемые каналы',table:true},
+  ];
+  plugin.configuration_steps = [{id:'chats',label:'Чаты и каналы',fields:['monitor_personal_chats','channel_ids']}];
+  const originalFetch = w.fetch;
+  w.fetch = async (url, options) => url.endsWith('/channel-catalog:refresh') ?
+    {ok:false,status:502,json:async()=>({detail:'Channel catalog unavailable'})} : originalFetch(url,options);
+  await w.eval('openPluginSourceWizard("src_1")');
+  await settle();
+  assert.equal(w.document.querySelectorAll('[data-plugin-channel-catalog] input[type="checkbox"]:checked').length,0);
+  await submit();
+  assert.equal(saved.src_1.channel_ids,'[]');
+  assert.equal(plugin.configuration_complete,true);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,false);
 });
 
 test('SSO wizard rejects an address without HTTPS before saving settings', async t => {
