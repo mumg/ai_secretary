@@ -708,6 +708,7 @@ func (s *Server) pluginRoutes() {
 					package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
 					runtime_error='',updated_at=now() WHERE id=$1`, manifest.ID,
 					must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw)
+				check(s.provisionPluginSources(q.Context, q.db, manifest.ID))
 				q.status = http.StatusOK
 				return M{"id": manifest.ID, "source_id": current["source_id"],
 					"package_version": manifest.Version, "package_sha256": digest, "enabled": false,
@@ -820,6 +821,7 @@ func (s *Server) pluginRoutes() {
 			if manifest.ID == "mts_link_meetings" {
 				q.migrateMTSLinkSources(manifest, raw, digest)
 			}
+			check(s.provisionPluginSources(q.Context, q.db, manifest.ID))
 		}
 		q.w.Header().Set("Cache-Control", "no-store")
 		q.status = http.StatusCreated

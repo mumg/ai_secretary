@@ -370,7 +370,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       };
     const unread = (row.kind === "task" || row.kind === "delegation") &&
       Object.prototype.hasOwnProperty.call(x, "viewed_at") && !x.viewed_at;
-    return `<button class="item${unread ? " is-new" : ""}${row.kind === "result" && x.needs_summary_send ? " needs-summary-send" : ""}${selectionKey(state.selected) === selectionKey({ kind: row.kind, id: x.id }) ? " selected" : ""}" data-open-kind="${row.kind}" data-open-id="${e(x.id)}" aria-pressed="${selectionKey(state.selected) === `${row.kind}:${x.id}`}"><span class="item-title">${e(c.title)}</span><span class="item-sub">${e(c.sub)}</span>${unread ? `<span class="new-marker" aria-label="${tr("Новое")}">${tr("Новое")}</span>` : ""}${c.tags ? `<span class="tags">${c.tags}</span>` : ""}${c.preview ? `<span class="item-preview">${e(C.plainText(c.preview))}</span>` : ""}</button>`;
+    return `<button class="item${unread ? " is-new" : ""}${row.kind === "result" && x.needs_summary_send ? " needs-summary-send" : ""}${selectionKey(state.selected) === selectionKey({ kind: row.kind, id: x.id }) ? " selected" : ""}" data-open-kind="${row.kind}" data-open-id="${e(x.id)}" aria-pressed="${selectionKey(state.selected) === `${row.kind}:${x.id}`}"><span class="item-heading"><span class="item-title">${e(c.title)}</span>${unread ? `<span class="new-marker" aria-label="${tr("Новое")}">${tr("Новое")}</span>` : ""}</span><span class="item-meta"><span class="item-sub">${e(c.sub)}</span>${c.tags ? `<span class="tags">${c.tags}</span>` : ""}</span>${c.preview ? `<span class="item-preview">${e(C.plainText(c.preview))}</span>` : ""}</button>`;
   }
   let renderedList = "";
   function renderList() {

@@ -1,4 +1,6 @@
 import { preciseJSON } from './plugin.mjs';
+import { createHash } from 'node:crypto';
+import { MTSChatSocket, listChannels } from './chat.mjs';
 
 const gateway = 'https://gw.mts-link.ru';
 const callback = 'mtslink://mobile/login';
@@ -30,9 +32,37 @@ function methods(items) {
   return out;
 }
 
+async function channels(input) {
+  const settings = input.settings || {};
+  const signature = createHash('sha256').update(JSON.stringify([
+    settings.base_url, settings.access_token, settings.refresh_token || '',
+  ])).digest('hex');
+  const saved = input.tokens;
+  let tokens = saved?.signature === signature && saved.access && saved.refresh
+    ? saved : { signature, access: settings.access_token, refresh: settings.refresh_token };
+  if (!tokens.access) throw new Error('Сначала выполните вход в МТС Линк');
+  const fetchChannels = async () => {
+    const socket = new MTSChatSocket('wss://prod-ws-chat.mts-link.ru/v1', tokens.access);
+    try { await socket.connect(); return await listChannels(socket); }
+    finally { socket.close(); }
+  };
+  let items;
+  try { items = await fetchChannels(); }
+  catch (error) {
+    if (!String(error?.message || error).includes('SSO-токен отклонён') || !tokens.refresh) throw error;
+    const refreshed = await request('/accountUcaas/AccountUcaas.Refresh', { refreshToken: tokens.refresh });
+    if (refreshed?.type !== 'Tokens' || !refreshed.value?.accessToken || !refreshed.value?.refreshToken)
+      throw new Error('МТС Линк не вернул обновлённые токены');
+    tokens = { signature, access: refreshed.value.accessToken, refresh: refreshed.value.refreshToken };
+    items = await fetchChannels();
+  }
+  return { items, tokens };
+}
+
 export async function authorize(input) {
   if (input.settings?.base_url !== gateway)
     throw new Error('SSO поддерживается только для шлюза https://gw.mts-link.ru');
+  if (input.action === 'channels') return channels(input);
   if (input.action === 'discover') return { choices: methods(await organizations(input.identity)) };
   if (input.action === 'prepare') {
     const items = await organizations(input.identity);
@@ -66,7 +96,7 @@ if (process.argv[1]?.endsWith('/auth.mjs') || process.argv[1]?.endsWith('\\auth.
   let raw = '';
   for await (const chunk of process.stdin) {
     raw += chunk;
-    if (raw.length > 65536) throw new Error('Запрос авторизации слишком велик');
+    if (raw.length > 262144) throw new Error('Запрос авторизации слишком велик');
   }
   try { process.stdout.write(JSON.stringify(await authorize(JSON.parse(raw)))); }
   catch (error) { process.stdout.write(JSON.stringify({ error: String(error?.message || error) })); }

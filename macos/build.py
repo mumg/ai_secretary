@@ -342,9 +342,10 @@ def verify_bundled_plugins(directory):
     packages = json.loads((directory / 'plugins.json').read_text())
     if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources', 'mts_link_meetings'}:
         raise ValueError('DMG must contain Jira and Confluence plugins')
+    expected_files = {'jira.secretary-plugin', 'confluence.secretary-plugin', 'mts_link.secretary-plugin'}
     for item in packages:
         file = directory / item['file']
-        if file.name not in ('jira.secretary-plugin', 'confluence.secretary-plugin') or digest(file) != item['sha256']:
+        if file.name not in expected_files or digest(file) != item['sha256']:
             raise ValueError(f'Invalid bundled plugin: {item["id"]}')
 
 

@@ -42,3 +42,42 @@ test('SSO refuses a source configured for another gateway', async () => {
   await assert.rejects(() => authorize({ action: 'discover', identity: 'user@example.test',
     settings: { base_url: 'https://other.example.test' } }), /только для шлюза/);
 });
+
+test('channel choices load directly with the SSO token and refresh an expired token', async t => {
+  const originalSocket = globalThis.WebSocket;
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.WebSocket = originalSocket; globalThis.fetch = originalFetch; });
+  const attempts = [];
+  const channel = '11111111-1111-4111-8111-111111111111';
+  globalThis.WebSocket = class extends EventTarget {
+    constructor() { super(); queueMicrotask(() => this.dispatchEvent(new Event('open'))); }
+    send(raw) {
+      const frame = JSON.parse(raw);
+      if (frame.control?.name === 'token') {
+        attempts.push(frame.control.param.token);
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+          control: { name: 'setTokenResp', param: { status: frame.control.param.token === 'expired-token' ? 'denied' : 'ok' } },
+        }) })));
+      }
+      if (frame.messages?.length) queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+        data: JSON.stringify({ messages: [{ id: frame.messages[0].id, type: 'response', result: {
+          type: 'ChannelList', value: { items: [{ chatId: channel, name: 'Sample channel' }] },
+        } }] }),
+      })));
+    }
+    close() {}
+  };
+  globalThis.fetch = async (url, options) => {
+    assert.match(url, /AccountUcaas.Refresh$/);
+    assert.equal(JSON.parse(options.body).refreshToken, 'sample-refresh');
+    return { ok: true, text: async () => JSON.stringify({ type: 'Tokens', value: {
+      accessToken: 'fresh-token', refreshToken: 'fresh-refresh',
+    } }) };
+  };
+  const result = await authorize({ action: 'channels', settings: { base_url: 'https://gw.mts-link.ru',
+    access_token: 'expired-token', refresh_token: 'sample-refresh' } });
+  assert.deepEqual(result.items, [{ id: channel, name: 'Sample channel' }]);
+  assert.deepEqual(attempts, ['expired-token', 'fresh-token']);
+  assert.equal(result.tokens.access, 'fresh-token');
+  assert.equal(result.tokens.refresh, 'fresh-refresh');
+});

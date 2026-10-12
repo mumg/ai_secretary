@@ -18,6 +18,15 @@ export function selectedChannelIDs(value) {
   return parsed;
 }
 
+export async function listChannels(socket) {
+  const result = await socket.call('Chat.GetMyChannelsV3', {});
+  if (!Array.isArray(result?.value?.items)) throw new Error('МТС Линк не вернул список каналов');
+  const catalog = result.value.items.filter(item => chatID(item.chatId)).map(item =>
+    ({ id: item.chatId, name: String(item.name || item.chatId).slice(0, 200) }));
+  if (catalog.length > 5000) throw new Error('Каталог каналов МТС Линк превышает 5000 записей');
+  return catalog;
+}
+
 // First-party MTS Link Chats protocol. The same SSO access token is attached
 // to the gateway WebSocket, so no organization UserAPI key is needed.
 export class MTSChatSocket {
@@ -79,8 +88,12 @@ export class MTSChatSocket {
       this.pending.set(id, { resolve, reject, timer });
       this.send({ messages: [{ id, dst: 'chat', method, param, kind: 'command', seq }], seq, ack: this.ack });
     }).then(result => {
-      if (!result || !['DialogAndGroupChatsList', 'ChannelList', 'MessagesV2'].includes(result.type))
-        throw new Error(`${method}: ${result?.type || 'некорректный ответ'} ${result?.value?.message || ''}`.trim());
+      if (!result || !['DialogAndGroupChatsList', 'ChannelList', 'MessagesV2'].includes(result.type)) {
+        const details = Array.isArray(result?.value?.errors)
+          ? result.value.errors.map(item => [item.field, item.code, item.message].filter(Boolean).join(': ')).join('; ').slice(0, 500)
+          : String(result?.value?.message || '').slice(0, 500);
+        throw new Error(`${method}: ${result?.type || 'некорректный ответ'} ${details}`.trim());
+      }
       return result;
     });
   }
@@ -152,17 +165,14 @@ async function syncChat(socket, context, send, chat, cutoff, selfID) {
 }
 
 export async function syncChats(socket, context, send, config, now = new Date()) {
-  const channels = await socket.call('Chat.GetMyChannelsV3', { limit: 5000 });
-  const catalog = items(channels).filter(item => chatID(item.chatId)).map(item =>
-    ({ id: item.chatId, name: String(item.name || item.chatId).slice(0, 200) }));
-  if (catalog.length > 5000) throw new Error('Каталог каналов МТС Линк превышает 5000 записей');
-  for (let i = 0; i < catalog.length; i += 100)
-    await context.put(`mts_channel_catalog_${i / 100}`, catalog.slice(i, i + 100));
-  await context.put('mts_channel_catalog_count', Math.ceil(catalog.length / 100));
+  const catalog = await listChannels(socket);
+  for (let i = 0; i < catalog.length; i += 50)
+    await context.put(`mts_channel_catalog_${i / 50}`, catalog.slice(i, i + 50));
+  await context.put('mts_channel_catalog_count', Math.ceil(catalog.length / 50));
   const selected = new Set(config.channelIDs);
   const chats = catalog.filter(item => selected.has(item.id)).map(item => ({ chatId: item.id, name: item.name, kind: 'channel' }));
   if (config.monitorPersonal) {
-    const dialogs = await socket.call('Chat.GetMyDialogsAndGroupChatsV3', { limit: 5000 });
+    const dialogs = await socket.call('Chat.GetMyDialogsAndGroupChatsV3', {});
     const profiles = new Map((dialogs.value.memberProfiles || []).map(profile => [profile.userId, profile]));
     for (const item of items(dialogs)) {
       if (item.type !== 'DialogListItem' || !chatID(item.value?.chatId)) continue;

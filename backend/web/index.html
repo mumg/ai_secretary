@@ -6,16 +6,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
+  <script src="/admin/assets/theme.js?v=1"></script>
   <meta name="description" content="Настройки AI Секретаря">
   <title>AI Секретарь — Настройки</title>
   <link rel="icon" type="image/svg+xml" href="/admin/assets/secretary-robot.svg">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=0.7.98">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=0.7.162-checkbox">
   <script src="/admin/assets/version.js?v=2" defer></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/app/" aria-label="AI Секретарь — главная"><span aria-hidden="true">←</span><img class="brand-icon" src="/admin/assets/secretary-robot.svg" alt="" width="32" height="32"><span>AI Секретарь</span></a>
-    <div class="topbar-actions"><a href="/admin/help">Руководство</a><div class="server-state"><span id="healthDot" class="state-dot"></span><span id="healthText">Проверяем сервер…</span></div><div data-language-settings></div></div>
+    <div class="topbar-actions"><a href="/admin/help">Руководство</a><div class="server-state"><span id="healthDot" class="state-dot"></span><span id="healthText">Проверяем сервер…</span></div><div class="appearance-settings"><div data-language-settings></div><div data-theme-settings></div></div></div>
   </header>
 
   <main class="shell">
@@ -400,7 +401,7 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="/admin/assets/admin.js?v=0.7.130-source-wizard" defer></script>
-  <script src="/admin/assets/plugin-source-wizard.js?v=1" defer></script>
+  <script src="/admin/assets/plugin-source-wizard.js?v=4" defer></script>
   <script src="/admin/assets/ollama-setup.js?v=7" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=3" defer></script>
   <script src="/admin/assets/setup-wizard.js?v=12" defer></script>

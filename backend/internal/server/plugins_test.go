@@ -811,6 +811,22 @@ func TestMTSLinkPluginMigratesSourceAndKeepsMeetingIdentity(t *testing.T) {
 	if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM meeting_results WHERE source_id='sample_meetings'").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("meeting identity changed: count=%d error=%v", count, err)
 	}
+	if _, err := s.Pool.Exec(context.Background(), `UPDATE plugin_installations SET enabled=false,configuration_completed_at=NULL WHERE id=$1`, pluginID); err != nil {
+		t.Fatal(err)
+	}
+	widgets := call(t, s, "GET", "/api/v1/admin/configuration-widgets", nil, 200).(map[string]any)
+	state := widgets["widgets"].(map[string]any)["source:sample_meetings"].(map[string]any)
+	if state["verified"] != false {
+		t.Fatal("an incomplete migrated plugin must remain in the setup wizard")
+	}
+	if _, err := s.Pool.Exec(context.Background(), `UPDATE plugin_installations SET enabled=true,configuration_completed_at=now() WHERE id=$1`, pluginID); err != nil {
+		t.Fatal(err)
+	}
+	widgets = call(t, s, "GET", "/api/v1/admin/configuration-widgets", nil, 200).(map[string]any)
+	state = widgets["widgets"].(map[string]any)["source:sample_meetings"].(map[string]any)
+	if state["configured"] != true || state["verified"] != true {
+		t.Fatal("completed plugin setup should not wait for a background synchronization")
+	}
 }
 
 func TestConfluencePATResolvesForEachSourceAddress(t *testing.T) {

@@ -68,7 +68,11 @@ func validPreparedPluginAuthURL(raw string, flow M) bool {
 }
 
 func (q *request) runPluginAuth(id string, row, flow M, settings map[string]string, input M) M {
-	ctx, cancel := context.WithTimeout(q.Context, 50*time.Second)
+	timeout, maxOutput := 50*time.Second, 1<<20
+	if str(input, "action") == "channels" {
+		timeout, maxOutput = 90*time.Second, 4<<20
+	}
+	ctx, cancel := context.WithTimeout(q.Context, timeout)
 	defer cancel()
 	var packageBytes []byte
 	if err := q.db.QueryRow(ctx, "SELECT package_bytes FROM plugin_installations WHERE id=$1", id).Scan(&packageBytes); err != nil {
@@ -98,7 +102,7 @@ func (q *request) runPluginAuth(id string, row, flow M, settings map[string]stri
 	request, _ := json.Marshal(input)
 	command.Stdin = strings.NewReader(string(request))
 	output, err := command.Output()
-	if err != nil || len(output) > 1<<20 {
+	if err != nil || len(output) > maxOutput {
 		fail(502, "Plugin authorization failed")
 	}
 	var result M

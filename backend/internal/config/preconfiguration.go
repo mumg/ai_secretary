@@ -35,14 +35,15 @@ type SetupStep struct {
 	HelpURL      string   `json:"help_url,omitempty"`
 }
 type SourceDefaults struct {
-	Credential string `json:"credential,omitempty"`
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	SourceType string `json:"source_type"`
-	Enabled    bool   `json:"enabled"`
-	Settings   Object `json:"settings"`
+	Credential   string `json:"credential,omitempty"`
+	ID           string `json:"id"`
+	Label        string `json:"label"`
+	SourceType   string `json:"source_type"`
+	PackageID    string `json:"package_id,omitempty"`
+	CapabilityID string `json:"capability_id,omitempty"`
+	Enabled      bool   `json:"enabled"`
+	Settings     Object `json:"settings"`
 }
-
 
 // An explicit path is required to exist. The conventional adjacent file is optional.
 func (c *Config) LoadPreconfiguration(path string, required bool) error {
@@ -124,6 +125,24 @@ func (c *Config) LoadPreconfiguration(path string, required bool) error {
 	}
 	for i := range p.Sources {
 		s := &p.Sources[i]
+		if s.SourceType == "plugin" {
+			if !validID.MatchString(s.ID) || ids[s.ID] || !validID.MatchString(s.PackageID) ||
+				!validID.MatchString(s.CapabilityID) || len([]rune(s.Label)) == 0 ||
+				len([]rune(s.Label)) > 255 || s.Enabled || s.Credential != "" || len(s.Settings) > 100 {
+				return fmt.Errorf("invalid preconfigured plugin source at index %d", i)
+			}
+			ids[s.ID] = true
+			for key, value := range s.Settings {
+				text, ok := value.(string)
+				if !validID.MatchString(key) || !ok || len(text) > 65536 {
+					return fmt.Errorf("invalid preconfigured plugin setting at index %d", i)
+				}
+			}
+			continue
+		}
+		if s.PackageID != "" || s.CapabilityID != "" {
+			return fmt.Errorf("non-plugin source at index %d cannot name a package", i)
+		}
 		allowed, ok := fields[s.SourceType]
 		allowed = append(allowed, "initial_assignment_days")
 		if !validID.MatchString(s.ID) || ids[s.ID] || !ok || len([]rune(s.Label)) == 0 || len([]rune(s.Label)) > 255 {
@@ -290,6 +309,10 @@ const MTSLinkPattern = `^https://mts\.mts-link\.ru/j/MTC/(?P<meeting_id>\d+)(?:/
 func (c Config) SourceDefaults() Object {
 	out := Object{}
 	for _, s := range c.Preconfiguration.Sources {
+		if s.SourceType == "plugin" {
+			out[s.ID] = Object{"label": s.Label, "source_type": "plugin", "enabled": false, "settings": Object{}}
+			continue
+		}
 		settings := Clone(s.Settings)
 		if settings == nil {
 			settings = Object{}

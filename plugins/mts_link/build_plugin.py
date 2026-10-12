@@ -10,15 +10,17 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.2.0"
+VERSION = "1.2.2"
 
 
 def build(output: Path) -> None:
     files = {name: (HERE / name).read_bytes() for name in (
         "plugin.mjs", "auth.mjs", "chat.mjs", "sdk/index.mjs", "sdk/LICENSE",
+        "assets/icon.png", "assets/NOTICE.md",
     )}
     manifest = {
         "id": "mts_link_meetings", "label": "МТС Линк", "version": VERSION,
+        "icon": "assets/icon.png",
         "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "plugin.mjs",
         "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
         "source_capabilities": [{
