@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { PluginAuth, candidateValues, cookieHeader, declaredFlow, callbackValue } = require('../plugin-auth.cjs');
+const { PluginAuth, candidateValues, cookieHeader, declaredFlow, preparedStartURL, callbackValue } = require('../plugin-auth.cjs');
 
 const origin = 'http://127.0.0.1:18000';
 const requestId = 'd5452c0a-99d1-4c3f-a1dc-6205806f7401';
@@ -179,6 +179,35 @@ test('another plugin can register response-location interception without desktop
   assert.deepEqual(JSON.parse(f.saved[0].options.body), { values: { auth_code: 'fake-code' } });
   assert.equal(f.sent.at(-1).action, 'complete');
   assert.doesNotMatch(JSON.stringify(f.sent), /fake-code/);
+});
+
+test('prepared SSO uses the declared callback and exchanges the intercepted code on the server', async () => {
+  const spec = { id: 'corporate_sso', label: 'Corporate sign-in',
+    start_url: 'https://login.example.test/sso/', start_url_callback_param: 'returnUrl',
+    exchange_path: '/api/v1/admin/plugin-auth/{plugin}/exchange',
+    capture: { kind: 'response_location_query', origin: 'https://login.example.test',
+      callback_url: 'sampleapp://mobile/login', parameter: 'authCode' },
+    verification: {}, credential_field: 'access_token' };
+  const url = 'https://login.example.test/sso/saml/login?returnUrl=sampleapp%3A%2F%2Fmobile%2Flogin';
+  assert.equal(preparedStartURL(url, spec), url);
+  assert.equal(preparedStartURL('https://login.example.test.evil.test/sso/saml/login?returnUrl=sampleapp%3A%2F%2Fmobile%2Flogin', spec), null);
+  assert.equal(preparedStartURL('https://login.example.test/sso/saml/login?returnUrl=evilapp%3A%2F%2Fmobile%2Flogin', spec), null);
+  const f = fixture(spec);
+  f.auth.handle(f.event, { action: 'start', flowId: requestId, pluginId: 'sample_plugin', authFlowId: spec.id,
+    authorizationUrl: url, ticket: 'fictional-ticket-12345' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.windows[0].url, url);
+  let intercepted;
+  f.partition.interceptor({ url: 'https://login.example.test/sso/saml/finish', statusCode: 302,
+    responseHeaders: { Location: ['sampleapp://mobile/login?authCode=fake-code'] } },
+  result => { intercepted = result; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(intercepted, { cancel: true });
+  assert.equal(f.saved[0].url, `${origin}/api/v1/admin/plugin-auth/sample_plugin/exchange`);
+  assert.deepEqual(JSON.parse(f.saved[0].options.body), { ticket: 'fictional-ticket-12345',
+    auth_code: 'fake-code', authorization_url: url });
+  assert.equal(f.sent.at(-1).action, 'complete');
+  assert.doesNotMatch(JSON.stringify(f.sent), /fake-code|fictional-ticket/);
 });
 
 test('unverified session is never saved', async () => {

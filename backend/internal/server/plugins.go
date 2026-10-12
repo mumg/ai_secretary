@@ -26,6 +26,7 @@ import (
 
 const pluginConversationWrite = "conversations.write"
 const pluginTaskWrite = "tasks.write"
+const pluginMeetingWrite = "meetings.write"
 const pluginResourceRead = "resources.read"
 
 var pluginNonce = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
@@ -79,14 +80,14 @@ func samePluginConfigurationValue(current, next any) bool {
 
 func pluginPermissions(value any) []string {
 	items, ok := value.([]any)
-	if !ok || len(items) == 0 || len(items) > 4 {
+	if !ok || len(items) == 0 || len(items) > 5 {
 		fail(422, "Invalid plugin permissions")
 	}
 	seen := map[string]bool{}
 	permissions := []string{}
 	for _, item := range items {
 		permission, ok := item.(string)
-		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != "auth.interactive" && permission != pluginResourceRead) || seen[permission] {
+		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead) || seen[permission] {
 			fail(422, "Invalid plugin permission")
 		}
 		seen[permission] = true
@@ -185,7 +186,15 @@ func (s *Server) pluginAuthConfigured(id string, flows []any) bool {
 		flow, ok := raw.(map[string]any)
 		if ok && pluginSettingApplies(M(flow), settings) && (settings[str(M(flow), "credential_field")] != "" ||
 			settings[str(M(flow), "cookie_field")] != "") {
-			return true
+			complete := true
+			if extras, ok := flow["extra_credential_fields"].([]any); ok {
+				for _, extra := range extras {
+					complete = complete && settings[extra.(string)] != ""
+				}
+			}
+			if complete {
+				return true
+			}
 		}
 	}
 	return false
@@ -248,7 +257,11 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 	if permission != "" && !allowed {
 		fail(403, "Plugin permission denied")
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(q.w, q.r.Body, 8<<20))
+	limit := int64(8 << 20)
+	if permission == pluginMeetingWrite {
+		limit = 32 << 20
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(q.w, q.r.Body, limit))
 	if err != nil {
 		fail(413, "Plugin request body is too large")
 	}
@@ -280,6 +293,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 }
 
 func (s *Server) pluginRoutes() {
+	s.pluginMeetingRoutes()
 	s.pluginContextRoutes()
 	s.pluginConfigurationRoutes()
 	s.route("POST /api/v1/plugins/{plugin}/status", true, func(q *request) any {
@@ -330,7 +344,7 @@ func (s *Server) pluginRoutes() {
 		body["component_type"] = "external_loader"
 		body["ttl_seconds"] = 120
 		// Jira reports OK only after its assignment sync and context have been saved.
-		if str(plugin, "package_id") == "jira_resources" && str(body, "status") == "OK" {
+		if (str(plugin, "package_id") == "jira_resources" || str(plugin, "package_id") == "mts_link_meetings") && str(body, "status") == "OK" {
 			q.update("communication_sources", plugin["source_id"], M{"last_sync_at": time.Now().UTC(), "last_error": nil})
 		}
 		slog.Info("plugin status reported", "_plugin_event", true,
@@ -694,6 +708,7 @@ func (s *Server) pluginRoutes() {
 					package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
 					runtime_error='',updated_at=now() WHERE id=$1`, manifest.ID,
 					must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw)
+				check(s.provisionPluginSources(q.Context, q.db, manifest.ID))
 				q.status = http.StatusOK
 				return M{"id": manifest.ID, "source_id": current["source_id"],
 					"package_version": manifest.Version, "package_sha256": digest, "enabled": false,
@@ -803,6 +818,10 @@ func (s *Server) pluginRoutes() {
 			must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw, template)
 		if template {
 			q.exec("UPDATE communication_sources SET enabled=false WHERE id=$1", source)
+			if manifest.ID == "mts_link_meetings" {
+				q.migrateMTSLinkSources(manifest, raw, digest)
+			}
+			check(s.provisionPluginSources(q.Context, q.db, manifest.ID))
 		}
 		q.w.Header().Set("Cache-Control", "no-store")
 		q.status = http.StatusCreated
@@ -1011,4 +1030,51 @@ func (s *Server) pluginRoutes() {
 		q.status = http.StatusAccepted
 		return result
 	})
+}
+
+// Move existing MTS Link sources in place. Their source IDs and imported event
+// IDs stay intact, so replays cannot duplicate meetings or discard analysis.
+func (q *request) migrateMTSLinkSources(manifest pluginManifest, raw []byte, digest string) {
+	if len(manifest.SourceCapabilities) != 1 {
+		fail(500, "Invalid MTS Link plugin capability")
+	}
+	capability := manifest.SourceCapabilities[0]
+	for _, candidate := range q.rows("SELECT * FROM communication_sources WHERE source_type='mts_link' AND NOT configuration_deleted ORDER BY id") {
+		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", candidate["id"])
+		access, refresh := q.sourceTokens(source)
+		if access == "" {
+			continue
+		}
+		id := "src_" + strings.ReplaceAll(newID(), "-", "")
+		settings := obj(source, "settings")
+		interval := int(num(settings, "poll_interval_seconds"))
+		if interval < 10 {
+			interval = 900
+		}
+		days := int(num(obj(q.settings(), "communication_sources"), "initial_sync_days"))
+		if days < 1 {
+			days = 90
+		}
+		values := map[string]string{"base_url": str(settings, "base_url"), "access_token": access,
+			"refresh_token": refresh, "poll_interval_seconds": strconv.Itoa(interval), "initial_sync_days": strconv.Itoa(days)}
+		if err := os.MkdirAll(filepath.Dir(q.server.pluginSettingsPath(id)), 0700); err != nil {
+			fail(500, "Cannot migrate MTS Link plugin settings")
+		}
+		if err := os.WriteFile(q.server.pluginSettingsPath(id), must(json.Marshal(values)), 0600); err != nil {
+			fail(500, "Cannot migrate MTS Link plugin settings")
+		}
+		clone := M{}
+		_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
+		clone["configuration_steps"] = capability.ConfigurationSteps
+		clone["settings_fields"] = capability.SettingsFields
+		clone["auth_flows"] = capability.AuthFlows
+		clone["resource_rules"] = capability.ResourceRules
+		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,
+			configuration_completed_at,package_version,package_sha256,package_manifest,package_bytes,package_id,capability_id)
+			VALUES($1,$2,$3,$4,$5,now(),$6,$7,$8,$9,$10,$11)`, id, source["id"],
+			must(q.server.Config.Encrypt(pluginSecret())), must(json.Marshal(capability.Permissions)),
+			boolean(source, "enabled"), manifest.Version, digest, must(json.Marshal(clone)), raw, manifest.ID, capability.ID)
+		q.exec("UPDATE communication_sources SET source_type='plugin',credential_encrypted=NULL,updated_at=now() WHERE id=$1", source["id"])
+		q.exec("DELETE FROM component_statuses WHERE id=$1", "source-"+str(source, "id"))
+	}
 }

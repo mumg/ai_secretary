@@ -10,7 +10,6 @@ const os = require('node:os');
 const { Services } = require('./services.cjs');
 const { WindowsServices } = require('./windows-services.cjs');
 const { LinuxServices } = require('./linux-services.cjs');
-const { MtsAuth } = require('./mts-auth.cjs');
 const { PluginAuth } = require('./plugin-auth.cjs');
 const { OllamaManager, downloadFetcher, registerIPC: registerOllamaIPC } = require('./ollama.cjs');
 const isWindows = process.platform === 'win32';
@@ -68,7 +67,6 @@ function createWindow() {
     if (!internal(url)) event.preventDefault();
   });
   window.webContents.on('will-attach-webview', event => event.preventDefault());
-  new MtsAuth(electron, window, () => origin);
   new PluginAuth(electron, window, () => origin);
   return window.loadFile(splash).then(() => localizeSplash());
 }

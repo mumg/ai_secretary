@@ -51,6 +51,11 @@ function declaredFlow(plugin, id) {
       flow.capture.origin !== new URL(flow.capture.origin).origin ||
       !ID.test(flow.credential_field) || (flow.cookie_field && !ID.test(flow.cookie_field)) ||
       !['local_storage_token', 'redirect_query', 'response_location_query', 'browser_cookie', 'browser_pat'].includes(flow.capture.kind)) return null;
+  if (flow.exchange_path || flow.start_url_callback_param) {
+    if (flow.capture.kind !== 'response_location_query' ||
+        flow.exchange_path !== '/api/v1/admin/plugin-auth/{plugin}/exchange' ||
+        !/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(flow.start_url_callback_param || '') || flow.verification?.url) return null;
+  }
   if (flow.capture.kind === 'browser_cookie' || flow.capture.kind === 'browser_pat') {
     if (!flow.verification?.url || flow.cookie_field ||
         new URL(flow.start_url).origin !== flow.capture.origin ||
@@ -74,6 +79,18 @@ function declaredFlow(plugin, id) {
     } catch { return null; }
   }
   return flow;
+}
+
+function preparedStartURL(raw, flow) {
+  if (!flow.exchange_path || !flow.start_url_callback_param) return null;
+  try {
+    const actual = httpsURL(raw);
+    const base = new URL(flow.start_url);
+    if (!actual || actual.origin !== base.origin || !actual.pathname.startsWith(base.pathname) ||
+        actual.searchParams.getAll(flow.start_url_callback_param).length !== 1 ||
+        actual.searchParams.get(flow.start_url_callback_param) !== flow.capture.callback_url) return null;
+    return actual.href;
+  } catch { return null; }
 }
 
 function callbackValue(target, capture) {
@@ -149,7 +166,9 @@ class PluginAuth {
     } catch { /* No untrusted URL or credentials are sent back to the renderer. */ }
     if (serial !== this.serial || this.owner.isDestroyed() ||
         !isAdmin(this.owner.webContents.getURL(), origin)) return;
-    if (!flow) {
+    const startURL = flow?.exchange_path ? preparedStartURL(message.authorizationUrl, flow) : flow?.start_url;
+    if (!flow || !startURL || flow.exchange_path &&
+        (typeof message.ticket !== 'string' || message.ticket.length < 16 || message.ticket.length > 8192)) {
       this.send({ action: 'error', flowId: message.flowId,
         message: tr('Сценарий входа плагина недоступен.') });
       return;
@@ -162,7 +181,8 @@ class PluginAuth {
       webPreferences: { session: partition, sandbox: true, contextIsolation: true,
         nodeIntegration: false, webviewTag: false, webSecurity: true, safeDialogs: true } });
     popup.removeMenu();
-    const active = { id: message.flowId, pluginId: message.pluginId, spec: flow,
+    const active = { id: message.flowId, pluginId: message.pluginId, spec: flow, ticket: message.ticket,
+      authorizationUrl: startURL,
       popup, partition, timer: null, poller: null, checking: false };
     this.flow = active;
     active.timer = setTimeout(() => void this.finish({ action: 'error',
@@ -205,7 +225,7 @@ class PluginAuth {
     });
     popup.on('closed', () => void this.finish({ action: 'cancelled' }));
     this.send({ action: 'opened', flowId: active.id });
-    void popup.loadURL(flow.start_url).catch(() => {
+    void popup.loadURL(startURL).catch(() => {
       if (this.flow === active) void this.finish({ action: 'error',
         message: tr('Не удалось открыть страницу входа. Проверьте подключение и повторите попытку.') });
     });
@@ -239,6 +259,24 @@ class PluginAuth {
   async save(active, token) {
     if (this.flow !== active) return false;
     const spec = active.spec;
+    if (spec.exchange_path) {
+      if (!token || !/^http:\/\/127\.0\.0\.1:\d+$/.test(this.getOrigin())) return false;
+      try {
+        const path = spec.exchange_path.replace('{plugin}', encodeURIComponent(active.pluginId));
+        const response = await this.fetcher(`${this.getOrigin()}${path}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket: active.ticket, auth_code: token,
+            authorization_url: active.authorizationUrl }),
+        });
+        if (!response.ok) throw Error('Exchange failed');
+      } catch {
+        if (this.flow === active) await this.finish({ action: 'error',
+          message: tr('Не удалось сохранить вход плагина. Повторите попытку.') });
+        return false;
+      }
+      await this.finish({ action: 'complete' });
+      return true;
+    }
     const source = spec.verification?.url || spec.capture.origin;
     let cookies = '';
     try {
@@ -363,4 +401,4 @@ class PluginAuth {
   }
 }
 
-module.exports = { PluginAuth, CHANNEL, candidateValues, cookieHeader, declaredFlow, callbackValue, isAdmin };
+module.exports = { PluginAuth, CHANNEL, candidateValues, cookieHeader, declaredFlow, preparedStartURL, callbackValue, isAdmin };

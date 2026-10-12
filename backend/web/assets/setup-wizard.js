@@ -7,7 +7,6 @@
   let active = null;
   let serial = 0;
   let busy = false;
-  let ssoWidgetID = null;
   const verified = new Set();
 
   function widgets(step) {
@@ -67,7 +66,6 @@
     help.hidden = !step.help_url;
     if (step.help_url) help.href = step.help_url;
     else help.removeAttribute("href");
-    get("setupWizardSSO").hidden = id !== ssoWidgetID;
     setStatus(verified.has(id) ? tr("Проверка прошла успешно") : "");
   }
 
@@ -75,19 +73,9 @@
     const token = ++serial;
     active?.dispose();
     const id = currentID();
-    ssoWidgetID = null;
     active = window.ConfigurationWidgets?.get(id);
     if (!active) { setStatus(`Неизвестный виджет настройки: ${id}`); return; }
     render();
-    if (id.startsWith("source:")) {
-      try {
-        const source = (await request("/sources")).find(item => item.id === id.slice(7));
-        if (token === serial && source?.source_type === "mts_link") {
-          ssoWidgetID = id;
-          get("setupWizardSSO").hidden = false;
-        }
-      } catch (error) { if (token === serial) setStatus(error.message); }
-    }
     if (token !== serial || wizard.hidden) return;
     const entry = steps[stepIndex].widgets?.[widgetIndex];
     const autoVerifyExisting = id !== "identity" && Boolean(entry?.configured && !entry?.verified);
@@ -153,9 +141,6 @@
   }
 
   get("sourceDialog").addEventListener("close", () => { get("sourceWizardContext").hidden = true; });
-  get("setupWizardSSO").addEventListener("click", () => {
-    if (active?.beginSSO) void active.beginSSO(true).catch(error => setStatus(error.message));
-  });
 
   request("/setup-wizard").then(state => {
     if (!state.required || !state.steps?.length) return;

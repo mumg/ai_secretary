@@ -104,19 +104,24 @@ func validPluginIcon(name string, files map[string]*zip.File) bool {
 }
 
 type pluginAuthFlow struct {
-	When            *pluginSettingCondition `json:"when,omitempty"`
-	ID              string                  `json:"id"`
-	Label           string                  `json:"label"`
-	StartURL        string                  `json:"start_url"`
-	StartURLSetting string                  `json:"start_url_setting,omitempty"`
-	VerifyPath      string                  `json:"verify_path,omitempty"`
-	Capture         pluginAuthCapture       `json:"capture"`
-	Verification    pluginAuthVerify        `json:"verification"`
-	CredentialField string                  `json:"credential_field"`
-	PATIssuedField  string                  `json:"pat_issued_field,omitempty"`
-	PATIDField      string                  `json:"pat_id_field,omitempty"`
-	CookieField     string                  `json:"cookie_field,omitempty"`
-	ValuePrefix     string                  `json:"value_prefix,omitempty"`
+	When                  *pluginSettingCondition `json:"when,omitempty"`
+	ID                    string                  `json:"id"`
+	Label                 string                  `json:"label"`
+	StartURL              string                  `json:"start_url"`
+	StartURLSetting       string                  `json:"start_url_setting,omitempty"`
+	VerifyPath            string                  `json:"verify_path,omitempty"`
+	Capture               pluginAuthCapture       `json:"capture"`
+	Verification          pluginAuthVerify        `json:"verification"`
+	CredentialField       string                  `json:"credential_field"`
+	PATIssuedField        string                  `json:"pat_issued_field,omitempty"`
+	PATIDField            string                  `json:"pat_id_field,omitempty"`
+	CookieField           string                  `json:"cookie_field,omitempty"`
+	ValuePrefix           string                  `json:"value_prefix,omitempty"`
+	StartURLCallbackParam string                  `json:"start_url_callback_param,omitempty"`
+	ExchangePath          string                  `json:"exchange_path,omitempty"`
+	Handler               string                  `json:"handler,omitempty"`
+	IdentityLabel         string                  `json:"identity_label,omitempty"`
+	ExtraCredentialFields []string                `json:"extra_credential_fields,omitempty"`
 }
 
 type pluginAuthCapture struct {
@@ -142,6 +147,32 @@ func pluginHTTPS(raw string) (*url.URL, bool) {
 }
 
 func validPluginAuthFlow(flow pluginAuthFlow, fields map[string]pluginSettingsField) bool {
+	if flow.ExchangePath != "" || flow.StartURLCallbackParam != "" {
+		if flow.Capture.Kind != "response_location_query" ||
+			flow.ExchangePath != "/api/v1/admin/plugin-auth/{plugin}/exchange" ||
+			!regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,127}$`).MatchString(flow.StartURLCallbackParam) ||
+			flow.Verification.URL != "" || flow.ValuePrefix != "" || flow.CookieField != "" {
+			return false
+		}
+	}
+	if flow.Handler != "" {
+		if flow.ExchangePath == "" || len(flow.IdentityLabel) == 0 || len(flow.IdentityLabel) > 100 ||
+			len(flow.ExtraCredentialFields) > 4 || flow.Handler != path.Clean(flow.Handler) ||
+			strings.HasPrefix(flow.Handler, "/") || strings.HasPrefix(flow.Handler, "../") ||
+			!strings.HasSuffix(flow.Handler, ".mjs") {
+			return false
+		}
+		seenExtras := map[string]bool{}
+		for _, name := range flow.ExtraCredentialFields {
+			field := fields[name]
+			if name == flow.CredentialField || seenExtras[name] || !field.Secret || !field.Hidden {
+				return false
+			}
+			seenExtras[name] = true
+		}
+	} else if flow.IdentityLabel != "" || len(flow.ExtraCredentialFields) > 0 {
+		return false
+	}
 	if flow.Capture.Kind == "browser_cookie" || flow.Capture.Kind == "browser_pat" {
 		field := fields[flow.StartURLSetting]
 		credential := fields[flow.CredentialField]
@@ -327,7 +358,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	manifest.Label = clean(manifest.Label)
 	seen := map[string]bool{}
 	for _, permission := range manifest.Permissions {
-		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != "auth.interactive" && permission != pluginResourceRead) || seen[permission] {
+		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead) || seen[permission] {
 			return manifest, "", invalid
 		}
 		seen[permission] = true
@@ -372,7 +403,8 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	flowIDs := map[string]bool{}
 	for _, flow := range manifest.AuthFlows {
-		if flowIDs[flow.ID] || !validPluginAuthFlow(flow, fieldDefs) {
+		if flowIDs[flow.ID] || !validPluginAuthFlow(flow, fieldDefs) ||
+			flow.Handler != "" && files[flow.Handler] == nil {
 			return manifest, "", invalid
 		}
 		flowIDs[flow.ID] = true
@@ -404,7 +436,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 			}
 			capPermissions[permission] = true
 		}
-		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginResourceRead] ||
+		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginMeetingWrite] && !capPermissions[pluginResourceRead] ||
 			len(capability.AuthFlows) > 0 && !capPermissions["auth.interactive"] ||
 			len(capability.ResourceRules) > 0 && !capPermissions[pluginResourceRead] {
 			return manifest, "", invalid
@@ -419,7 +451,8 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		}
 		capFlows := map[string]bool{}
 		for _, flow := range capability.AuthFlows {
-			if capFlows[flow.ID] || !validPluginAuthFlow(flow, capFields) {
+			if capFlows[flow.ID] || !validPluginAuthFlow(flow, capFields) ||
+				flow.Handler != "" && files[flow.Handler] == nil {
 				return manifest, "", invalid
 			}
 			capFlows[flow.ID] = true

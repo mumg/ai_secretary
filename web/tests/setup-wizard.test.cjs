@@ -257,9 +257,8 @@ test('configured and verified sources resume directly at the same LLM widget', a
   assert.equal(el('analysisConfig').parentElement, el('setupWizardModel'));
 });
 
-test('MTS widget opens native SSO with source enabled', async t => {
+test('legacy MTS source no longer offers a separate SSO flow', async t => {
   const { w, el, boot } = page(t);
-  const signins = [];
   w.request = async url => url === '/setup-wizard'
     ? { required: true, steps: [{ title: 'Встречи', instructions: 'SSO', widgets: [
       { id: 'source:meetings', configured: false, verified: false },
@@ -267,23 +266,31 @@ test('MTS widget opens native SSO with source enabled', async t => {
     : url === '/sources' ? [{ id: 'meetings', source_type: 'mts_link', enabled: false }]
       : { widgets: { 'source:meetings': { configured: false, verified: false } } };
   w.openSourceDialog = () => {};
-  w.openMtsSso = (source, enabled) => signins.push([source.id, enabled]);
   boot();
   await settle();
-  assert.equal(el('setupWizardSSO').hidden, false);
-  el('setupWizardSSO').click();
-  await settle();
-  assert.deepEqual(signins, [['meetings', true]]);
+  assert.equal(el('setupWizardSSO'), null);
 });
 
-test('the same MTS widget preserves a disabled source when reauthenticating from admin', async t => {
+test('migrated plugin source is found even when the wizard loads before plugins', async t => {
   const { w } = page(t);
-  const signins = [];
-  w.request = async () => [{ id: 'meetings', source_type: 'mts_link', enabled: false }];
-  w.openMtsSso = (source, enabled) => signins.push([source.id, enabled]);
+  const opened = [];
+  const requests = [];
+  w.request = async url => {
+    requests.push(url);
+    if (url === '/sources') return [{ id: 'plugin_meetings', source_type: 'plugin', enabled: false }];
+    if (url === '/plugins') return { items: [{ id: 'source_instance', source_id: 'plugin_meetings', is_template: false }] };
+    if (url === '/configuration-widgets') return { widgets: { 'source:plugin_meetings': { configured: true, verified: true } } };
+    throw Error(`Unexpected request: ${url}`);
+  };
+  w.pluginsState = [];
+  w.openPluginSourceWizard = async id => opened.push(id);
   w.eval(asset('configuration-widgets.js'));
-  await w.ConfigurationWidgets.get('source:meetings').beginSSO();
-  assert.deepEqual(signins, [['meetings', false]]);
+  const widget = w.ConfigurationWidgets.get('source:plugin_meetings');
+  await widget.configure();
+  assert.deepEqual(opened, ['source_instance']);
+  assert.equal(await widget.verify(), true);
+  assert.ok(requests.includes('/plugins'));
+  assert.ok(!requests.some(url => url.endsWith('/sources/plugin_meetings/test')));
 });
 
 test('saving the shared LLM form probes the model and completes setup', async t => {

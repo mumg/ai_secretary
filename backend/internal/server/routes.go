@@ -10,7 +10,7 @@ func (s *Server) routes() {
 	s.pluginRoutes()
 	s.llmRoutes()
 	s.systemRoutes()
-	s.mtsAuthRoutes()
+	s.pluginAuthRoutes()
 	s.connectorRoutes()
 	s.diagnosticRoutes()
 	s.diagnosticDeliveryRoutes()

@@ -1,11 +1,32 @@
 'use strict';
-const { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
 let window, bridge, origin;
 const connectionPath = () => path.join(app.getPath('userData'), 'connection.enc');
+const appearancePath = () => path.join(app.getPath('userData'), 'appearance.json');
+const themeChoices = new Set(['system', 'light', 'dark']);
+let themePreference = 'dark';
+let themeWrite = Promise.resolve();
+async function loadAppearance() {
+  try {
+    const saved = JSON.parse(await fs.readFile(appearancePath(), 'utf8'));
+    if (themeChoices.has(saved.theme)) themePreference = saved.theme;
+  } catch { /* Use the default until the user selects a theme. */ }
+}
+function saveTheme(value) {
+  if (!themeChoices.has(value)) throw Error('Unsupported theme');
+  themeWrite = themeWrite.catch(() => {}).then(async () => {
+    await fs.mkdir(app.getPath('userData'), { recursive: true, mode: 0o700 });
+    await fs.writeFile(appearancePath() + '.tmp', JSON.stringify({ theme: value }), { mode: 0o600 });
+    await fs.rename(appearancePath() + '.tmp', appearancePath());
+    themePreference = value;
+    return value;
+  });
+  return themeWrite;
+}
 const secureStorageAvailable = () => safeStorage.isEncryptionAvailable() &&
   (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
 const webDir = () => app.isPackaged ? path.join(process.resourcesPath, 'web') : path.resolve(__dirname, '../backend/web');
@@ -67,8 +88,9 @@ async function importConnection() {
   }
 }
 function createWindow() {
+  const dark = themePreference === 'dark' || (themePreference === 'system' && nativeTheme.shouldUseDarkColors);
   window = new BrowserWindow({ width: 1320, height: 900, minWidth: 800, minHeight: 600, show: false,
-    title: 'AI Secretary Remote', backgroundColor: '#101824',
+    title: 'AI Secretary Remote', backgroundColor: dark ? '#101824' : '#f4f7f7',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true } });
   window.once('ready-to-show', () => window.show());
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -88,7 +110,10 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.whenReady().then(async () => {
+    await loadAppearance();
     ipcMain.handle('import-connection', importConnection);
+    ipcMain.on('theme:get', event => { event.returnValue = themePreference; });
+    ipcMain.handle('theme:set', (_event, value) => saveTheme(value));
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Подключение', submenu: [
       { label: 'Заменить файл подключения…', click: () => { void importConnection().then(result => {
         if (result.error) dialog.showErrorBox('Не удалось подключиться', result.error);

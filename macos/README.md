@@ -126,7 +126,6 @@ open -na 'AI Secretary' --args --remove-services
 npm ci --prefix macos
 npm test --prefix macos
 node macos/node_modules/electron/install.js
-macos/node_modules/.bin/electron macos/sso-smoke.cjs
 python3 macos/build.py
 node macos/smoke-test.cjs 'dist/macos/mac-universal/AI Secretary.app/Contents/Resources/server'
 ```

@@ -17,6 +17,9 @@ func (s *Server) PreparePreconfiguration(ctx context.Context) error {
 		return err
 	}
 	for _, source := range s.Config.Preconfiguration.Sources {
+		if source.SourceType == "plugin" {
+			continue
+		}
 		// Reuse validation of patterns/relationships without touching the database.
 		if err := validateFileValues(source.Settings); err != nil {
 			return err
@@ -28,6 +31,9 @@ func (s *Server) PreparePreconfiguration(ctx context.Context) error {
 	}
 	defer tx.Rollback(ctx)
 	for _, source := range s.Config.Preconfiguration.Sources {
+		if source.SourceType == "plugin" {
+			continue
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO communication_sources (id,label,source_type,enabled,settings,preconfigured) VALUES ($1,NULL,NULL,NULL,'{}',true) ON CONFLICT (id) DO NOTHING`, source.ID)
 		if err != nil {
 			return err
@@ -50,7 +56,20 @@ func (s *Server) PreparePreconfiguration(ctx context.Context) error {
 			}
 		}
 	}
-	return tx.Commit(ctx)
+	for _, source := range s.Config.Preconfiguration.Sources {
+		if source.SourceType != "plugin" {
+			continue
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO communication_sources (id,label,source_type,enabled,settings,preconfigured)
+			VALUES ($1,NULL,NULL,NULL,'{}',true) ON CONFLICT (id) DO NOTHING`, source.ID)
+		if err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return s.provisionPreconfiguredPluginSources(ctx, "")
 }
 func validateFileValues(settings config.Object) (err error) {
 	defer func() {
