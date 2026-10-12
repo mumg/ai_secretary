@@ -31,3 +31,6 @@ a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline
 .help-content li { margin: 8px 0; }
 .help-content code { padding: 2px 5px; border-radius: 4px; background: #20303a; }
 @media (max-width: 760px) { .help-header { padding: 10px 14px; } .help-layout { display: block; padding: 18px 16px 60px; } .help-sidebar { position: static; max-height: none; margin-bottom: 26px; } .help-header #help-title { display: none; } }
+html[data-theme="light"] { color-scheme: light; --bg: #f4f7f7; --panel: #fff; --line: #ced9de; --text: #182b32; --muted: #526773; --accent: #126a86; }
+html[data-theme="light"] .help-views button[aria-pressed="true"] { background: #e0f0f6; }
+html[data-theme="light"] #help-toc a:hover, html[data-theme="light"] .help-content code { background: #e3ebed; }

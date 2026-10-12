@@ -555,6 +555,16 @@ func TestPluginAuthFlowValidationAllowsDeclaredInterceptsOnly(t *testing.T) {
 	if !validPluginAuthFlow(flow, fields) {
 		t.Fatal("registered response interception was rejected")
 	}
+	flow.StartURLCallbackParam = "returnUrl"
+	flow.ExchangePath = "/api/v1/admin/plugin-auth/{plugin}/exchange"
+	if !validPluginAuthFlow(flow, fields) {
+		t.Fatal("prepared SSO exchange was rejected")
+	}
+	flow.ExchangePath = "/api/v1/admin/plugins/{plugin}/settings"
+	if validPluginAuthFlow(flow, fields) {
+		t.Fatal("arbitrary exchange route was accepted")
+	}
+	flow.ExchangePath = "/api/v1/admin/plugin-auth/{plugin}/exchange"
 	flow.Capture.Origin = "https://login.example.test.evil.test"
 	flow.Verification = pluginAuthVerify{URL: "https://login.example.test/verify", JSONPath: "status", Equals: "ok"}
 	if validPluginAuthFlow(flow, fields) {
@@ -564,6 +574,98 @@ func TestPluginAuthFlowValidationAllowsDeclaredInterceptsOnly(t *testing.T) {
 	fields["auth_code"] = pluginSettingsField{ID: "auth_code", Label: "Authorization code", Secret: true}
 	if validPluginAuthFlow(flow, fields) {
 		t.Fatal("visible credential field was accepted")
+	}
+}
+
+func TestPluginSourceAuthHandlerOwnsDiscoveryAndTokenExchange(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is unavailable")
+	}
+	t.Setenv("SECRETARY_PLUGIN_NODE", node)
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	files := map[string][]byte{
+		"plugin.mjs": []byte("export default async function run() {}\n"),
+		"auth.mjs": []byte(`let raw=''; for await (const part of process.stdin) raw+=part;
+const input=JSON.parse(raw); let result;
+if(input.action==='discover') result={choices:[{id:'org:0',label:'Fictional Organization (SAML)'}]};
+else if(input.action==='prepare') result={authorization_url:'https://login.example.test/sso/start?returnUrl=sampleapp%3A%2F%2Fmobile%2Flogin'};
+else result={credentials:{access_token:'fictional-access',refresh_token:'fictional-refresh'}};
+process.stdout.write(JSON.stringify(result));`),
+	}
+	checksums := M{}
+	for name, contents := range files {
+		digest := sha256.Sum256(contents)
+		checksums[name] = hex.EncodeToString(digest[:])
+	}
+	flow := M{"id": "corporate_sso", "label": "Corporate SSO", "start_url": "https://login.example.test/sso/",
+		"start_url_callback_param": "returnUrl", "exchange_path": "/api/v1/admin/plugin-auth/{plugin}/exchange",
+		"handler": "auth.mjs", "identity_label": "Work email", "extra_credential_fields": []string{"refresh_token"},
+		"capture": M{"kind": "response_location_query", "origin": "https://login.example.test",
+			"callback_url": "sampleapp://mobile/login", "parameter": "authCode"},
+		"verification": M{}, "credential_field": "access_token"}
+	manifest := M{"id": "sample_auth", "label": "Sample auth", "version": "1.0.0", "api_version": "0.1.0",
+		"runtime": "nodejs", "entrypoint": "plugin.mjs", "permissions": []string{pluginMeetingWrite, "auth.interactive"},
+		"sha256": checksums, "source_capabilities": []M{{"id": "meetings", "label": "Meetings",
+			"permissions": []string{pluginMeetingWrite, "auth.interactive"},
+			"settings_fields": []M{{"id": "base_url", "label": "Gateway", "required": true},
+				{"id": "access_token", "label": "Access", "secret": true, "hidden": true, "required": true},
+				{"id": "refresh_token", "label": "Refresh", "secret": true, "hidden": true, "required": true}},
+			"auth_flows": []M{flow}, "configuration_steps": []M{
+				{"id": "connection", "label": "Connection", "fields": []string{"base_url"}},
+				{"id": "corporate_sso", "label": "Corporate SSO", "auth_flow": "corporate_sso"}}}}}
+	files["manifest.json"] = must(json.Marshal(manifest))
+	var packed bytes.Buffer
+	archive := zip.NewWriter(&packed)
+	for name, contents := range files {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		header.SetMode(0600)
+		_, _ = must(archive.CreateHeader(header)).Write(contents)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	uploadSourcePluginPackage(t, s, packed.Bytes(), 201)
+	created := call(t, s, "POST", "/api/v1/admin/plugins/sample_auth/sources",
+		M{"label": "Fictional meetings", "capability_id": "meetings"}, 201).(map[string]any)
+	id := created["id"].(string)
+	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings",
+		M{"values": M{"base_url": "https://login.example.test"}}, 200)
+	path := "/api/v1/admin/plugin-auth/" + id + "/corporate_sso"
+	call(t, s, "POST", "/api/v1/admin/plugin-auth/sample_auth/corporate_sso/discover",
+		M{"identity": "user@example.test"}, 404)
+	discovered := call(t, s, "POST", path+"/discover", M{"identity": "user@example.test"}, 200).(map[string]any)
+	if len(discovered["choices"].([]any)) != 1 {
+		t.Fatal("source auth choices unavailable")
+	}
+	prepared := call(t, s, "POST", path+"/prepare", M{"identity": "user@example.test", "choice": "org:0"}, 200).(map[string]any)
+	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings",
+		M{"values": M{"base_url": "https://changed.example.test"}}, 200)
+	call(t, s, "POST", "/api/v1/admin/plugin-auth/"+id+"/exchange",
+		M{"ticket": prepared["ticket"], "auth_code": "fictional-code", "authorization_url": prepared["authorization_url"]}, 409)
+	prepared = call(t, s, "POST", path+"/prepare", M{"identity": "user@example.test", "choice": "org:0"}, 200).(map[string]any)
+	call(t, s, "POST", "/api/v1/admin/plugin-auth/"+id+"/exchange",
+		M{"ticket": prepared["ticket"], "auth_code": "fictional-code",
+			"authorization_url": "https://login.example.test/sso/other?returnUrl=sampleapp%3A%2F%2Fmobile%2Flogin"}, 409)
+	finished := call(t, s, "POST", "/api/v1/admin/plugin-auth/"+id+"/exchange",
+		M{"ticket": prepared["ticket"], "auth_code": "fictional-code", "authorization_url": prepared["authorization_url"]}, 200).(map[string]any)
+	if finished["saved"] != true || finished["access_token"] != nil {
+		t.Fatal("plugin auth response leaked a credential", finished)
+	}
+	saved, err := os.ReadFile(s.pluginSettingsPath(id))
+	if err != nil || !bytes.Contains(saved, []byte("fictional-refresh")) {
+		t.Fatal("plugin source credentials were not stored", err)
+	}
+	listed := call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any)
+	for _, raw := range listed["items"].([]any) {
+		item := raw.(map[string]any)
+		if item["id"] == id && item["auth_configured"] != true {
+			t.Fatal("source authorization not visible to wizard")
+		}
+		if item["id"] == "sample_auth" && item["auth_configured"] == true {
+			t.Fatal("package template must not have account settings")
+		}
 	}
 }
 
@@ -623,6 +725,107 @@ func TestJiraPluginPackageMatchesServerContract(t *testing.T) {
 		len(manifest.SourceCapabilities[0].ResourceRules) != 1 ||
 		len(manifest.SourceCapabilities[1].AuthFlows) != 0 {
 		t.Fatal("Jira package must use manual credentials")
+	}
+}
+
+func TestMTSLinkPluginMigratesSourceAndKeepsMeetingIdentity(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "sample_meetings", "label": "Sample meetings",
+		"source_type": "mts_link", "settings": M{"base_url": "https://gw.mts-link.ru"},
+		"credential": "sample-access"}, 201)
+	now := time.Now().UTC().Truncate(time.Second)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		event := q.insert("communication_events", M{"source_id": "sample_meetings", "source_type": "mts_link",
+			"external_id": "transcript:100", "event_type": "meeting_transcript", "direction": "INCOMING",
+			"thread_external_id": "mts-link:200", "subject": "Sample meeting", "body": "Sample discussion",
+			"occurred_at": now, "content_hash": "sample-hash"})
+		q.insert("meeting_results", M{"source_id": "sample_meetings", "source_event_id": event["id"],
+			"transcript_id": "100", "event_session_id": "200", "origin_type": "mts_transcript",
+			"title": "Sample meeting", "starts_at": now.Add(-time.Hour), "ends_at": now,
+			"mts_link_keys": []string{"id:200"}, "transcript_status": "ready"})
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	packagePath := filepath.Join(t.TempDir(), "mts_link.secretary-plugin")
+	if output, err := exec.Command("python3", "../../../plugins/mts_link/build_plugin.py", "--output", packagePath).CombinedOutput(); err != nil {
+		t.Fatalf("build MTS Link plugin: %v: %s", err, output)
+	}
+	packageBytes, err := os.ReadFile(packagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadSourcePluginPackage(t, s, packageBytes, 201)
+	var sourceType, pluginID, encrypted string
+	if err := s.Pool.QueryRow(context.Background(), `SELECT s.source_type,p.id,p.secret_encrypted
+		FROM communication_sources s JOIN plugin_installations p ON p.source_id=s.id
+		WHERE s.id='sample_meetings'`).Scan(&sourceType, &pluginID, &encrypted); err != nil {
+		t.Fatal(err)
+	}
+	if sourceType != "plugin" {
+		t.Fatalf("source not migrated: %s", sourceType)
+	}
+	settings, err := os.ReadFile(s.pluginSettingsPath(pluginID))
+	if err != nil || !bytes.Contains(settings, []byte("sample-access")) {
+		t.Fatal("MTS Link credentials were not migrated to plugin settings")
+	}
+	secret, err := s.Config.Decrypt(encrypted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channelID := "11111111-1111-4111-8111-111111111111"
+	_, err = s.Pool.Exec(context.Background(), `INSERT INTO plugin_context_entries(plugin_id,key,value_cipher) VALUES
+		($1,'mts_channel_catalog_count',$2),($1,'mts_channel_catalog_0',$3)`, pluginID,
+		must(s.Config.Encrypt("1")), must(s.Config.Encrypt(string(must(json.Marshal([]M{{"id": channelID, "name": "Sample channel"}}))))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := call(t, s, "GET", "/api/v1/admin/mts-link/plugins/"+pluginID+"/channel-catalog", nil, 200).(map[string]any)
+	if len(catalog["items"].([]any)) != 1 {
+		t.Fatal("channel catalog is unavailable", catalog)
+	}
+	call(t, s, "POST", "/api/v1/admin/plugin-auth/"+pluginID+"/exchange",
+		M{"ticket": "invalid-ticket", "auth_code": "fictional-code"}, 409)
+	transcript := func(id string) M {
+		return M{"transcript_id": id, "event_session_id": "200", "event_id": "300",
+			"title": "Sample meeting", "body": "Sample discussion", "starts_at": now.Add(-time.Hour).Format(time.RFC3339),
+			"ends_at": now.Format(time.RFC3339), "occurred_at": now.Format(time.RFC3339)}
+	}
+	result := signedPluginPathCall(t, s, pluginID, secret, "mts_meeting_nonce_0001", "meetings:batch",
+		M{"transcripts": []M{transcript("100")}}, 200)
+	if result["unchanged"] != float64(1) || result["created"] != float64(0) {
+		t.Fatal("existing meeting was duplicated", result)
+	}
+	var keys []byte
+	if err := s.Pool.QueryRow(context.Background(), "SELECT mts_link_keys FROM meeting_results WHERE source_id='sample_meetings' AND transcript_id='100'").Scan(&keys); err != nil || !bytes.Contains(keys, []byte("id:300")) {
+		t.Fatal("replayed meeting was not enriched with occurrence ID", err)
+	}
+	result = signedPluginPathCall(t, s, pluginID, secret, "mts_meeting_nonce_0002", "meetings:batch",
+		M{"transcripts": []M{transcript("101")}}, 200)
+	if result["created"] != float64(1) {
+		t.Fatal("new meeting was not imported", result)
+	}
+	var count int
+	if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM meeting_results WHERE source_id='sample_meetings'").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("meeting identity changed: count=%d error=%v", count, err)
+	}
+	if _, err := s.Pool.Exec(context.Background(), `UPDATE plugin_installations SET enabled=false,configuration_completed_at=NULL WHERE id=$1`, pluginID); err != nil {
+		t.Fatal(err)
+	}
+	widgets := call(t, s, "GET", "/api/v1/admin/configuration-widgets", nil, 200).(map[string]any)
+	state := widgets["widgets"].(map[string]any)["source:sample_meetings"].(map[string]any)
+	if state["verified"] != false {
+		t.Fatal("an incomplete migrated plugin must remain in the setup wizard")
+	}
+	if _, err := s.Pool.Exec(context.Background(), `UPDATE plugin_installations SET enabled=true,configuration_completed_at=now() WHERE id=$1`, pluginID); err != nil {
+		t.Fatal(err)
+	}
+	widgets = call(t, s, "GET", "/api/v1/admin/configuration-widgets", nil, 200).(map[string]any)
+	state = widgets["widgets"].(map[string]any)["source:sample_meetings"].(map[string]any)
+	if state["configured"] != true || state["verified"] != true {
+		t.Fatal("completed plugin setup should not wait for a background synchronization")
 	}
 }
 

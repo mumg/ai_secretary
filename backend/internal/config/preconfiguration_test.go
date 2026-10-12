@@ -59,7 +59,8 @@ func TestShippedPreconfigurationExample(t *testing.T) {
 	if err := c.LoadPreconfiguration("../../../config/secretary-config.example.json", true); err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Preconfiguration.Sources) != 2 || len(c.Preconfiguration.SetupWizard.Steps) != 4 {
+	if len(c.Preconfiguration.Sources) != 2 || c.Preconfiguration.Sources[1].SourceType != "plugin" ||
+		len(c.Preconfiguration.SetupWizard.Steps) != 4 {
 		t.Fatal("expected sample wizard and sources")
 	}
 }

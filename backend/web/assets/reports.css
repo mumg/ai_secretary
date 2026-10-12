@@ -22,6 +22,7 @@
 .report-block article { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .report-block article p { margin: 5px 0; }
 .report-source, .report-submitted-value { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; border-radius: 8px; background: rgba(0,0,0,.16); font: inherit; }
+html[data-theme="light"] .report-source, html[data-theme="light"] .report-submitted-value { background: #edf3f4; }
 .report-source { max-height: 25rem; overflow-y: auto; }
 #report-anonymized, #report-behavior, #report-extra-fields, #report-submitted-fields { display: grid; gap: 14px; }
 #report-review label, .report-replace label { display: grid; gap: 6px; }

@@ -217,6 +217,8 @@ func PluginKind(packageID string) string {
 		kind = "Jira"
 	} else if packageID == "confluence_resources" {
 		kind = "Confluence"
+	} else if packageID == "mts_link_meetings" {
+		kind = "МТС Линк"
 	}
 	return kind
 }

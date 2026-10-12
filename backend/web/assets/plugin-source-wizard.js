@@ -50,7 +50,15 @@ async function openPluginSourceWizard(id) {
     await loadSources();
     const plugin = pluginsState.find(item => item.id === id && !item.is_template);
     if (!plugin) throw new Error(tr("Источник не найден"));
-    pluginSourceWizard = { id, index: 0, values: { ...plugin.settings_values }, busy: false };
+    let channelCatalog = [];
+    if (plugin.package_id === "mts_link_meetings") {
+      try { channelCatalog = (await request(`/mts-link/plugins/${encodeURIComponent(id)}/channel-catalog`)).items || []; }
+      catch { /* The first connection has not discovered channels yet. */ }
+    }
+    pluginSourceWizard = { id, index: 0, authChoices: [], authIdentity: "", authChoice: "", values: {
+      ...(plugin.package_id === "mts_link_meetings" ? { base_url: "https://gw.mts-link.ru" } : {}),
+      ...plugin.settings_values }, channelCatalog, channelCatalogRequested: false,
+      channelCatalogLoading: false, channelCatalogReady: false, channelCatalogError: "", busy: false };
     renderPluginSourceWizard();
     $("pluginSourceWizardDialog").showModal();
   } catch (error) { toast(error.message, true); }
@@ -59,11 +67,15 @@ async function openPluginSourceWizard(id) {
 function capturePluginWizardFields() {
   if (!pluginSourceWizard) return;
   $("pluginSourceWizardFields").querySelectorAll("[name]").forEach(input => {
-    pluginSourceWizard.values[input.name] = input.value;
+    pluginSourceWizard.values[input.name] = input.type === "checkbox" ? (input.checked ? "yes" : "no") : input.value;
   });
   $("pluginSourceWizardFields").querySelectorAll("[data-plugin-status-table]").forEach(table => {
     pluginSourceWizard.values[table.dataset.pluginStatusTable] = JSON.stringify(
       [...table.querySelectorAll("[data-plugin-status-row]")].map(input => input.value));
+  });
+  $("pluginSourceWizardFields").querySelectorAll("[data-plugin-channel-catalog]").forEach(table => {
+    pluginSourceWizard.values[table.dataset.pluginChannelCatalog] = JSON.stringify(
+      [...table.querySelectorAll("input[type=checkbox]:checked")].map(input => input.value));
   });
 }
 
@@ -72,6 +84,32 @@ function pluginWizardStatusRows(value) {
     const rows = JSON.parse(value || "[]");
     return Array.isArray(rows) ? rows.filter(row => typeof row === "string") : [];
   } catch { return []; }
+}
+
+async function refreshPluginChannelCatalog() {
+  const state = pluginSourceWizard;
+  if (!state || state.channelCatalogLoading) return;
+  capturePluginWizardFields();
+  state.channelCatalogRequested = true;
+  state.channelCatalogLoading = true;
+  state.channelCatalogReady = false;
+  state.channelCatalogError = "";
+  renderPluginSourceWizard();
+  try {
+    const result = await request(`/mts-link/plugins/${encodeURIComponent(state.id)}/channel-catalog:refresh`,
+      { method: "POST", body: "{}" });
+    if (pluginSourceWizard !== state) return;
+    state.channelCatalog = result.items || [];
+    state.channelCatalogReady = true;
+  } catch (error) {
+    if (pluginSourceWizard !== state) return;
+    state.channelCatalogError = error.message;
+  } finally {
+    if (pluginSourceWizard === state) {
+      state.channelCatalogLoading = false;
+      renderPluginSourceWizard();
+    }
+  }
 }
 
 function renderPluginSourceWizard() {
@@ -93,7 +131,24 @@ function renderPluginSourceWizard() {
     let input;
     if (field.table) {
       const rows = pluginWizardStatusRows(value);
-      input = `<div class="plugin-status-table" data-plugin-status-table="${escapeAttr(field.id)}"><table><thead><tr><th>${tr("Статус Jira")}</th><th></th></tr></thead><tbody>${rows.map(row => `<tr><td><input data-plugin-status-row type="text" maxlength="100" value="${escapeAttr(row)}" aria-label="${tr("Статус Jira")}"></td><td><button type="button" data-plugin-status-remove>${tr("Удалить")}</button></td></tr>`).join("")}</tbody></table><button type="button" data-plugin-status-add>${tr("Добавить статус")}</button><p class="hint">${tr("Пустой список не импортирует задачи из Jira.")}</p></div>`;
+      if (field.id === "channel_ids") {
+        const known = new Set(state.channelCatalog.map(channel => channel.id));
+        const choices = [...state.channelCatalog, ...rows.filter(id => !known.has(id)).map(id => ({ id, name: id }))];
+        input = `<div class="plugin-status-table" data-plugin-channel-catalog="${escapeAttr(field.id)}">
+          <button type="button" data-plugin-channel-refresh ${state.channelCatalogLoading ? "disabled" : ""}>${tr("Обновить список каналов")}</button>
+          ${state.channelCatalogLoading ? `<p class="hint">${tr("Загрузка каналов МТС Линк…")}</p>` : ""}
+          ${state.channelCatalogError ? `<p class="error">${escapeText(state.channelCatalogError)}</p>` : ""}
+          ${!choices.length && state.channelCatalogReady ? `<p class="hint">${tr("Доступных каналов нет.")}</p>` : ""}
+          ${choices.length ? `<input type="search" data-plugin-channel-search placeholder="${escapeAttr(tr("Поиск канала"))}" aria-label="${escapeAttr(tr("Поиск канала"))}">
+            <div class="plugin-channel-list"><table><thead><tr><th>${tr("Выбрать")}</th><th>${tr("Канал")}</th></tr></thead><tbody>${choices.map(channel => `<tr><td><input type="checkbox" value="${escapeAttr(channel.id)}" ${rows.includes(channel.id) ? "checked" : ""} aria-label="${escapeAttr(channel.name)}"></td><td>${escapeText(channel.name)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+          <p class="hint">${tr("Пустой список не загружает сообщения каналов.")}</p></div>`;
+        if (!state.channelCatalogRequested) queueMicrotask(() => { if (pluginSourceWizard === state) void refreshPluginChannelCatalog(); });
+      } else {
+        const label = tr("Статус Jira");
+        input = `<div class="plugin-status-table" data-plugin-status-table="${escapeAttr(field.id)}"><table><thead><tr><th>${label}</th><th></th></tr></thead><tbody>${rows.map(row => `<tr><td><input data-plugin-status-row type="text" maxlength="100" value="${escapeAttr(row)}" aria-label="${label}"></td><td><button type="button" data-plugin-status-remove>${tr("Удалить")}</button></td></tr>`).join("")}</tbody></table><button type="button" data-plugin-status-add>${tr("Добавить статус")}</button><p class="hint">${tr("Пустой список не импортирует задачи из Jira.")}</p></div>`;
+      }
+    } else if (field.options?.length === 2 && field.options[0].value === "yes" && field.options[1].value === "no") {
+      input = `<input name="${escapeAttr(field.id)}" type="checkbox" value="yes" ${value !== "no" ? "checked" : ""}>`;
     } else if (field.options?.length) {
       input = `<select name="${escapeAttr(field.id)}" ${required}><option value="">${tr("Выберите вариант")}</option>${field.options.map(option => `<option value="${escapeAttr(option.value)}" ${value === option.value ? "selected" : ""}>${escapeText(tr(option.label))}</option>`).join("")}</select>`;
     } else if (field.multiline) {
@@ -106,9 +161,17 @@ function renderPluginSourceWizard() {
         plugin.package_id === "confluence_resources" && field.id === "personal_token");
     const patURL = patField ? pluginPATURL(plugin, state.values.base_url) : "";
     const link = patURL ? `<p class="hint"><a href="${escapeAttr(patURL)}" target="_blank" rel="noopener noreferrer">${tr("Создать персональный токен")}</a></p>` : "";
-    return field.table ? `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>` : `<div><label>${escapeText(tr(field.label))}${input}</label>${link}</div>`;
+    if (field.table) return `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>`;
+    if (field.options?.length === 2 && field.options[0].value === "yes" && field.options[1].value === "no")
+      return `<div><label class="plugin-checkbox-label">${input}<span>${escapeText(tr(field.label))}</span></label></div>`;
+    return `<div><label>${escapeText(tr(field.label))}${input}</label>${link}</div>`;
   }).join("") + (step.auth_flow ? (pluginAuthAvailable && flow
-    ? `<p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p><button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(state.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`
+    ? flow.handler
+      ? `<p>${plugin.auth_configured ? tr("Вход в источник выполнен") : tr("Для работы источника выполните вход")}</p>
+        <label>${escapeText(tr(flow.identity_label))}<input type="email" data-plugin-auth-identity value="${escapeAttr(state.authIdentity)}" autocomplete="off"></label>
+        <button type="button" data-plugin-auth-discover>${tr("Найти организацию")}</button>
+        ${state.authChoices.length ? `<label>${tr("Организация")}<select data-plugin-auth-choice>${state.authChoices.map(choice => `<option value="${escapeAttr(choice.id)}" ${choice.id === state.authChoice ? "selected" : ""}>${escapeText(choice.label)}</option>`).join("")}</select></label><button type="button" data-plugin-auth-prepare>${escapeText(flow.label)}</button>` : ""}`
+      : `<p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p><button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(state.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`
     : `<p>${tr(flow ? "Для SSO откройте настройки в настольном приложении macOS или Windows." :
       "Сценарий SSO недоступен. Проверьте HTTPS-адрес источника на первом шаге.")}</p>`) : "");
   $("pluginSourceWizardBack").hidden = state.index === 0;
@@ -118,6 +181,14 @@ function renderPluginSourceWizard() {
 }
 
 $("pluginSourceWizardFields").addEventListener("click", event => {
+  if (event.target.closest("[data-plugin-channel-refresh]")) {
+    void refreshPluginChannelCatalog();
+    return;
+  }
+  if (event.target.closest("[data-plugin-auth-discover], [data-plugin-auth-prepare]")) {
+    void pluginWizardAuthAction(Boolean(event.target.closest("[data-plugin-auth-prepare]")));
+    return;
+  }
   const table = event.target.closest("[data-plugin-status-table]");
   if (table && (event.target.closest("[data-plugin-status-add]") || event.target.closest("[data-plugin-status-remove]"))) {
     capturePluginWizardFields();
@@ -134,13 +205,68 @@ $("pluginSourceWizardFields").addEventListener("click", event => {
   }
   pluginAction(event);
 });
+
+async function pluginWizardAuthAction(prepare) {
+  const state = pluginSourceWizard;
+  if (!state || state.busy || !pluginAuthAvailable) return;
+  const plugin = pluginsState.find(item => item.id === state.id);
+  const step = pluginWizardSteps(plugin, state.values)[state.index];
+  const flow = plugin.auth_flows?.find(item => item.id === step.auth_flow);
+  if (!flow?.handler) return;
+  const identity = $("pluginSourceWizardFields").querySelector("[data-plugin-auth-identity]")?.value.trim() || "";
+  const changedIdentity = identity !== state.authIdentity;
+  if (changedIdentity) { state.authChoices = []; state.authChoice = ""; }
+  state.authIdentity = identity;
+  if (!identity || !identity.includes("@")) {
+    $("pluginSourceWizardError").textContent = tr("Укажите рабочий email.");
+    $("pluginSourceWizardError").hidden = false;
+    return;
+  }
+  if (prepare && changedIdentity) {
+    renderPluginSourceWizard();
+    $("pluginSourceWizardError").textContent = tr("Найдите организацию для нового email.");
+    $("pluginSourceWizardError").hidden = false;
+    return;
+  }
+  state.busy = true;
+  try {
+    const path = `/plugin-auth/${encodeURIComponent(state.id)}/${encodeURIComponent(flow.id)}`;
+    if (!prepare) {
+      const result = await request(`${path}/discover`, { method: "POST", body: JSON.stringify({ identity }) });
+      state.authChoices = result.choices || [];
+      state.authChoice = state.authChoices[0]?.id || "";
+      if (!state.authChoices.length) throw new Error(tr("Для этого email не найдены способы SSO."));
+      renderPluginSourceWizard();
+      return;
+    }
+    state.authChoice = $("pluginSourceWizardFields").querySelector("[data-plugin-auth-choice]")?.value || "";
+    if (!state.authChoice) throw new Error(tr("Выберите организацию."));
+    const result = await request(`${path}/prepare`, { method: "POST",
+      body: JSON.stringify({ identity, choice: state.authChoice }) });
+    pluginAuthRequestId = crypto.randomUUID();
+    window.postMessage({ channel: "improver-plugin-auth-v1", from: "admin", action: "start",
+      flowId: pluginAuthRequestId, pluginId: state.id, authFlowId: flow.id,
+      authorizationUrl: result.authorization_url, ticket: result.ticket }, location.origin);
+  } catch (error) {
+    $("pluginSourceWizardError").textContent = error.message;
+    $("pluginSourceWizardError").hidden = false;
+  } finally { state.busy = false; }
+}
 $("pluginSourceWizardFields").addEventListener("change", event => {
   if (event.target.tagName !== "SELECT" || !pluginSourceWizard) return;
   capturePluginWizardFields();
   const plugin = pluginsState.find(item => item.id === pluginSourceWizard.id);
   // A change of authentication must not carry a previously typed secret forward.
-  for (const field of plugin.settings_fields || []) if (field.secret) delete pluginSourceWizard.values[field.id];
+  if (event.target.name === "auth_type")
+    for (const field of plugin.settings_fields || []) if (field.secret) delete pluginSourceWizard.values[field.id];
   renderPluginSourceWizard();
+});
+$("pluginSourceWizardFields").addEventListener("input", event => {
+  if (!event.target.matches("[data-plugin-channel-search]")) return;
+  const query = event.target.value.trim().toLocaleLowerCase();
+  event.target.closest("[data-plugin-channel-catalog]").querySelectorAll("tbody tr").forEach(row => {
+    row.hidden = !row.textContent.toLocaleLowerCase().includes(query);
+  });
 });
 $("pluginSourceWizardBack").addEventListener("click", () => {
   if (!pluginSourceWizard || pluginSourceWizard.busy) return;
@@ -166,11 +292,18 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
   capturePluginWizardFields();
   const plugin = pluginsState.find(item => item.id === state.id);
   const step = pluginWizardSteps(plugin, state.values)[state.index];
+  if (step.fields?.includes("channel_ids") &&
+      pluginWizardStatusRows(state.values.channel_ids).length > 0 && !state.channelCatalogReady) {
+    $("pluginSourceWizardError").textContent = tr("Не удалось загрузить список каналов МТС Линк. Повторите запрос.");
+    $("pluginSourceWizardError").hidden = false;
+    return;
+  }
   for (const field of plugin.settings_fields || []) {
     if (!field.table || !step.fields?.includes(field.id)) continue;
     const rows = pluginWizardStatusRows(state.values[field.id]).map(row => row.trim()).filter(Boolean);
     if (rows.length > 50 || new Set(rows.map(row => row.toLocaleLowerCase())).size !== rows.length) {
-      $("pluginSourceWizardError").textContent = tr("Статусы должны быть уникальными; максимум 50 строк.");
+      $("pluginSourceWizardError").textContent = field.id === "channel_ids" ?
+        tr("Каналы должны быть уникальными; максимум 50 строк.") : tr("Статусы должны быть уникальными; максимум 50 строк.");
       $("pluginSourceWizardError").hidden = false;
       return;
     }
@@ -199,6 +332,7 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
       await request(`/plugins/${encodeURIComponent(state.id)}/configure:complete`, { method: "POST" });
       $("pluginSourceWizardDialog").close();
       await loadSources();
+      document.dispatchEvent(new CustomEvent("secretary:source-saved", { detail: { sourceId: updated.source_id } }));
       toast(tr("Настройки сохранены"));
     } else {
       state.index++;

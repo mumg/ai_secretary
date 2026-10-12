@@ -1,0 +1,188 @@
+import { createHash, randomUUID } from 'node:crypto';
+
+const chatID = value => typeof value === 'string' && /^[a-f0-9-]{16,64}$/i.test(value);
+const items = result => result?.value?.items || [];
+const messages = result => result?.value?.messages || [];
+const shortID = id => createHash('sha256').update(id).digest('hex').slice(0, 16);
+const cursorKey = id => `mts_chat_cursors_${shortID(id)[0]}`;
+const timestamp = value => {
+  const ms = Number(value);
+  return Number.isFinite(ms) && ms > 0 ? new Date(ms) : null;
+};
+
+export function selectedChannelIDs(value) {
+  let parsed;
+  try { parsed = JSON.parse(value || '[]'); } catch { throw new Error('Некорректный список каналов МТС Линк'); }
+  if (!Array.isArray(parsed) || parsed.length > 50 || parsed.some(id => !chatID(id)) ||
+      new Set(parsed).size !== parsed.length) throw new Error('Выберите не более 50 уникальных каналов МТС Линк');
+  return parsed;
+}
+
+export async function listChannels(socket) {
+  const result = await socket.call('Chat.GetMyChannelsV3', {});
+  if (!Array.isArray(result?.value?.items)) throw new Error('МТС Линк не вернул список каналов');
+  const catalog = result.value.items.filter(item => chatID(item.chatId)).map(item =>
+    ({ id: item.chatId, name: String(item.name || item.chatId).slice(0, 200) }));
+  if (catalog.length > 5000) throw new Error('Каталог каналов МТС Линк превышает 5000 записей');
+  return catalog;
+}
+
+// First-party MTS Link Chats protocol. The same SSO access token is attached
+// to the gateway WebSocket, so no organization UserAPI key is needed.
+export class MTSChatSocket {
+  constructor(url, token, factory = target => new WebSocket(target)) {
+    this.url = url;
+    this.token = token;
+    this.factory = factory;
+    this.seq = 0;
+    this.ack = 0;
+    this.pending = new Map();
+  }
+
+  async connect() {
+    const socket = this.factory(this.url);
+    this.socket = socket;
+    await new Promise((resolve, reject) => {
+      let authenticated = false;
+      const timer = setTimeout(() => reject(new Error('Таймаут подключения к чатам МТС Линк')), 30000);
+      socket.addEventListener('open', () => {
+        this.send({ control: { name: 'token', param: { token: this.token } }, seq: 0, ack: 0 });
+      });
+      socket.addEventListener('message', event => {
+        let frame;
+        try { frame = JSON.parse(String(event.data)); } catch { return; }
+        if (frame.control?.name === 'setTokenResp') {
+          clearTimeout(timer);
+          if (frame.control.param?.status === 'ok') { authenticated = true; resolve(); }
+          else reject(new Error('SSO-токен отклонён сервисом чатов МТС Линк'));
+        }
+        if (frame.control?.name === 'ping') this.send({ control: { name: 'pong' }, seq: this.seq, ack: this.ack });
+        for (const message of frame.messages || []) {
+          if (Number.isInteger(message.seq)) this.ack = Math.max(this.ack, message.seq);
+          const pending = this.pending.get(message.id);
+          if (pending) {
+            this.pending.delete(message.id);
+            clearTimeout(pending.timer);
+            if (message.type === 'response') pending.resolve(message.result);
+            else pending.reject(new Error(`Ошибка ответа МТС Линк: ${message.type || 'unknown'}`));
+          }
+        }
+      });
+      socket.addEventListener('error', () => { clearTimeout(timer); reject(new Error('WebSocket МТС Линк недоступен')); });
+      socket.addEventListener('close', () => {
+        clearTimeout(timer);
+        if (!authenticated) reject(new Error('Соединение с чатами МТС Линк закрыто до авторизации'));
+        for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('Соединение с чатами МТС Линк закрыто')); }
+        this.pending.clear();
+      });
+    });
+  }
+
+  send(frame) { this.socket.send(JSON.stringify(frame)); }
+
+  call(method, param) {
+    const id = randomUUID();
+    const seq = ++this.seq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`Таймаут ${method}`)); }, 45000);
+      this.pending.set(id, { resolve, reject, timer });
+      this.send({ messages: [{ id, dst: 'chat', method, param, kind: 'command', seq }], seq, ack: this.ack });
+    }).then(result => {
+      if (!result || !['DialogAndGroupChatsList', 'ChannelList', 'MessagesV2'].includes(result.type)) {
+        const details = Array.isArray(result?.value?.errors)
+          ? result.value.errors.map(item => [item.field, item.code, item.message].filter(Boolean).join(': ')).join('; ').slice(0, 500)
+          : String(result?.value?.message || '').slice(0, 500);
+        throw new Error(`${method}: ${result?.type || 'некорректный ответ'} ${details}`.trim());
+      }
+      return result;
+    });
+  }
+
+  close() { this.socket?.close(); }
+}
+
+export function chatMessageRecord(chat, message, profiles, selfID = '') {
+  if (!chatID(message?.id) || !chatID(chat?.chatId) || message.isDeleted) return null;
+  const body = String(message.text || '').trim();
+  const when = timestamp(message.createdAtMs || Number(message.createdAt) * 1000);
+  if (!body || !when) return null;
+  const author = profiles.get(message.authorId);
+  const authorName = String(author?.displayName || [author?.firstName, author?.lastName].filter(Boolean).join(' ') || message.authorId || 'Участник');
+  return {
+    external_id: `mts-chat:${message.id}`, thread_external_id: `mts-chat:${chat.chatId}`,
+    subject: String(chat.name || (chat.kind === 'dialog' ? 'Личная переписка МТС Линк' : 'Канал МТС Линк')).slice(0, 2000),
+    author: authorName.slice(0, 512), body: body.slice(0, 8 << 20), occurred_at: when.toISOString(),
+    direction: selfID ? (message.authorId === selfID ? 'OUTGOING' : 'INCOMING') : 'INTERNAL',
+    source_url: `https://my.mts-link.ru/chats/${chat.kind === 'channel' ? 'channel' : 'dialog'}/${chat.chatId}`,
+  };
+}
+
+async function syncChat(socket, context, send, chat, cutoff, selfID) {
+  const key = cursorKey(chat.chatId);
+  const saved = await context.get(key);
+  const bucket = saved.found && saved.value && typeof saved.value === 'object' ? saved.value : {};
+  const slot = shortID(chat.chatId);
+  const previous = chatID(bucket[slot]) ? bucket[slot] : '';
+  const pages = [];
+  let before = '', reached = false;
+  for (let page = 0; page < 1000; page++) {
+    const result = await socket.call('Chat.GetMessagesV2', { chatId: chat.chatId, limit: 50,
+      ...(before ? { from: before, direction: 'Before' } : {}) });
+    const batch = messages(result);
+    if (!Array.isArray(batch)) throw new Error('Некорректный список сообщений МТС Линк');
+    batch.sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0) ||
+      String(b.id).localeCompare(String(a.id)));
+    const fresh = [];
+    for (const message of batch) {
+      const when = timestamp(message.createdAtMs);
+      if (message.id === previous || !previous && when && when < cutoff) { reached = true; break; }
+      if (message.id === before) continue;
+      fresh.push(message);
+    }
+    pages.push({ fresh, profiles: result.value.memberProfiles || [] });
+    if (reached || batch.length < 50) break;
+    const next = batch.at(-1)?.id;
+    if (!chatID(next) || next === before || page === 999) throw new Error('Не удалось завершить пагинацию чата МТС Линк');
+    before = next;
+  }
+  let count = 0, newest = previous;
+  for (const page of pages.reverse()) {
+    const profiles = new Map(page.profiles.map(profile => [profile.userId, profile]));
+    const ordered = [...page.fresh].reverse();
+    for (let i = 0; i < ordered.length; i += 100) {
+      const slice = ordered.slice(i, i + 100);
+      const records = slice.map(message => chatMessageRecord(chat, message, profiles, selfID)).filter(Boolean);
+      if (records.length) {
+        const result = await send({ messages: records });
+        count += Number(result.created || 0);
+      }
+      newest = slice.at(-1).id;
+      bucket[slot] = newest;
+      await context.put(key, bucket);
+    }
+  }
+  return count;
+}
+
+export async function syncChats(socket, context, send, config, now = new Date()) {
+  const catalog = await listChannels(socket);
+  for (let i = 0; i < catalog.length; i += 50)
+    await context.put(`mts_channel_catalog_${i / 50}`, catalog.slice(i, i + 50));
+  await context.put('mts_channel_catalog_count', Math.ceil(catalog.length / 50));
+  const selected = new Set(config.channelIDs);
+  const chats = catalog.filter(item => selected.has(item.id)).map(item => ({ chatId: item.id, name: item.name, kind: 'channel' }));
+  if (config.monitorPersonal) {
+    const dialogs = await socket.call('Chat.GetMyDialogsAndGroupChatsV3', {});
+    const profiles = new Map((dialogs.value.memberProfiles || []).map(profile => [profile.userId, profile]));
+    for (const item of items(dialogs)) {
+      if (item.type !== 'DialogListItem' || !chatID(item.value?.chatId)) continue;
+      const person = profiles.get(item.value.interlocutorId);
+      const name = person?.displayName || [person?.firstName, person?.lastName].filter(Boolean).join(' ');
+      chats.push({ chatId: item.value.chatId, name: name || 'Личная переписка МТС Линк', kind: 'dialog' });
+    }
+  }
+  let created = 0;
+  const cutoff = new Date(now.getTime() - config.days * 86400000);
+  for (const chat of chats) created += await syncChat(socket, context, send, chat, cutoff, config.chatUserID);
+  return { created, chats: chats.length, availableChannels: catalog.length };
+}

@@ -211,6 +211,15 @@ MOBILE_IDENTITY_TEST_FIXTURE_DIR="$PWD/android/app/src/androidTest/assets/mobile
   go -C backend test ./internal/server -run TestMobileIdentityQRAndMTLS -count=1
 ```
 
+## Google Play
+
+Английский (`en-US`) и упрощённый китайский (`zh-CN`) переводы карточки,
+примечания к версии и по пять свежих скриншотов на демо-данных находятся в
+[`play/LOCALIZATIONS.md`](play/LOCALIZATIONS.md). Скриншоты версии 0.7.156
+сняты в настоящем интерфейсе Android, 1080×1920, RGB PNG. В этом каталоге
+также описана повторная съёмка; наличие материалов не означает публикацию
+в Play Console.
+
 ## RuStore
 
 Тексты карточки, иконка, требования к скриншотам и инструкция сборки AAB

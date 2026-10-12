@@ -6,16 +6,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
+  <script src="/admin/assets/theme.js?v=1"></script>
   <meta name="description" content="Настройки AI Секретаря">
   <title>AI Секретарь — Настройки</title>
   <link rel="icon" type="image/svg+xml" href="/admin/assets/secretary-robot.svg">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=0.7.98">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=0.7.162-checkbox">
   <script src="/admin/assets/version.js?v=2" defer></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/app/" aria-label="AI Секретарь — главная"><span aria-hidden="true">←</span><img class="brand-icon" src="/admin/assets/secretary-robot.svg" alt="" width="32" height="32"><span>AI Секретарь</span></a>
-    <div class="topbar-actions"><a href="/admin/help">Руководство</a><div class="server-state"><span id="healthDot" class="state-dot"></span><span id="healthText">Проверяем сервер…</span></div><div data-language-settings></div></div>
+    <div class="topbar-actions"><a href="/admin/help">Руководство</a><div class="server-state"><span id="healthDot" class="state-dot"></span><span id="healthText">Проверяем сервер…</span></div><div class="appearance-settings"><div data-language-settings></div><div data-theme-settings></div></div></div>
   </header>
 
   <main class="shell">
@@ -27,7 +28,6 @@
       <div id="setupWizardModel" hidden></div>
       <p id="setupWizardStatus" role="status" aria-live="polite"></p>
       <div class="setup-wizard-actions">
-        <button id="setupWizardSSO" type="button" hidden>Войти через SSO</button>
       </div>
     </section>
     <section class="intro">
@@ -354,7 +354,7 @@
         <a id="sourceWizardHelp" target="_blank" rel="noopener noreferrer" hidden>Открыть инструкцию</a>
       </div>
       <div class="form-stack">
-        <label>Тип<select id="sourceType"><option value="imap">IMAP</option><option value="exchange">Microsoft Exchange (EWS)</option><option value="mts_link">МТС Линк</option><option value="external_tasks">Внешний API задач</option></select></label>
+        <label>Тип<select id="sourceType"><option value="imap">IMAP</option><option value="exchange">Microsoft Exchange (EWS)</option><option value="mts_link" disabled>МТС Линк (старый источник)</option><option value="external_tasks">Внешний API задач</option></select></label>
         <div id="nativeSourceFields">
         <div class="inline"><label>Идентификатор<input id="sourceId" pattern="[a-zA-Z0-9_-]+" required placeholder="work_mail"></label><label>Название<input id="sourceLabel" required placeholder="Рабочая почта"></label></div>
         <label class="toggle"><input id="sourceEnabled" type="checkbox" checked><span>Адаптер включён</span></label>
@@ -399,28 +399,10 @@
     </form>
   </dialog>
 
-  <dialog id="mtsSsoDialog">
-    <form id="mtsSsoForm" class="form-stack">
-      <h2 id="mtsSsoTitle">Вход МТС Линк</h2>
-      <details>
-        <summary>Установить расширение «AI Секретарь» для Chrome/Edge</summary>
-        <p class="hint"><a href="/api/v1/admin/mts-link/extension.zip">Скачайте расширение</a> и распакуйте архив. На странице chrome://extensions (или edge://extensions) включите режим разработчика и выберите «Загрузить распакованное расширение».</p>
-        <p class="hint">Нажмите значок расширения на этой странице админки. Повторяйте это после её перезагрузки. Браузер покажет панель отладки окна SSO — она нужна для получения результата входа.</p>
-      </details>
-      <div id="mtsSsoFallback" hidden><p>Расширение «AI Секретарь» не обнаружено на этой странице. Установите его по инструкции выше или нажмите его значок, если оно уже установлено.</p><p class="hint">Можно ввести access token вручную. Он действует только 84 часа с момента выдачи, затем потребуется замена.</p><button id="mtsSsoManual" type="button">Ввести access token</button></div>
-      <label>Рабочий email<input id="mtsSsoEmail" type="email" autocomplete="username" required maxlength="320"></label>
-      <button id="mtsSsoFind" type="submit" class="primary">Найти организацию</button>
-      <div id="mtsSsoChoices" class="form-stack"></div>
-      <p id="mtsSsoStatus" class="credential-state" role="status" aria-live="polite"></p>
-      <p class="hint">Токены сохраняются зашифрованно на сервере. Если вход отменён, новый источник останется выключенным.</p>
-      <button id="mtsSsoCancel" type="button" class="secondary">Закрыть</button>
-    </form>
-  </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="/admin/assets/admin.js?v=0.7.130-source-wizard" defer></script>
-  <script src="/admin/assets/plugin-source-wizard.js?v=1" defer></script>
+  <script src="/admin/assets/plugin-source-wizard.js?v=4" defer></script>
   <script src="/admin/assets/ollama-setup.js?v=7" defer></script>
-  <script src="/admin/assets/mts-link-auth.js?v=20260923-setup-sso" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=3" defer></script>
   <script src="/admin/assets/setup-wizard.js?v=12" defer></script>
 </body>

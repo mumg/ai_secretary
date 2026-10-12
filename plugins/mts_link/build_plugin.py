@@ -1,0 +1,75 @@
+"""Build the MTS Link meeting source plugin."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+VERSION = "1.2.2"
+
+
+def build(output: Path) -> None:
+    files = {name: (HERE / name).read_bytes() for name in (
+        "plugin.mjs", "auth.mjs", "chat.mjs", "sdk/index.mjs", "sdk/LICENSE",
+        "assets/icon.png", "assets/NOTICE.md",
+    )}
+    manifest = {
+        "id": "mts_link_meetings", "label": "МТС Линк", "version": VERSION,
+        "icon": "assets/icon.png",
+        "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "plugin.mjs",
+        "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
+        "source_capabilities": [{
+            "id": "transcripts", "label": "Встречи и чаты",
+            "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
+            "settings_fields": [
+                {"id": "base_url", "label": "URL шлюза МТС Линк", "required": True},
+                {"id": "access_token", "label": "Access token", "required": True, "secret": True, "hidden": True},
+                {"id": "refresh_token", "label": "Refresh token", "secret": True, "hidden": True, "required": True},
+                {"id": "poll_interval_seconds", "label": "Интервал опроса, секунд"},
+                {"id": "initial_sync_days", "label": "Глубина начальной загрузки, дней"},
+                {"id": "monitor_personal_chats", "label": "Отслеживать личные переписки", "options": [
+                    {"value": "yes", "label": "Да"}, {"value": "no", "label": "Нет"}]},
+                {"id": "channel_ids", "label": "Отслеживаемые каналы", "table": True},
+            ],
+            "auth_flows": [{
+                "id": "corporate_sso", "label": "Войти через SSO",
+                "start_url": "https://gw.mts-link.ru/sso/",
+                "start_url_callback_param": "returnUrl",
+                "exchange_path": "/api/v1/admin/plugin-auth/{plugin}/exchange",
+                "handler": "auth.mjs", "identity_label": "Рабочий email",
+                "extra_credential_fields": ["refresh_token"],
+                "capture": {"kind": "response_location_query", "origin": "https://gw.mts-link.ru",
+                            "callback_url": "mtslink://mobile/login", "parameter": "authCode"},
+                "verification": {}, "credential_field": "access_token",
+            }],
+            "configuration_steps": [
+                {"id": "connection", "label": "Подключение МТС Линк",
+                 "fields": ["base_url", "poll_interval_seconds", "initial_sync_days"]},
+                {"id": "corporate_sso", "label": "Корпоративный вход", "auth_flow": "corporate_sso"},
+                {"id": "chats", "label": "Чаты и каналы",
+                 "fields": ["monitor_personal_chats", "channel_ids"]},
+            ],
+        }],
+        "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(output, "w") as archive:
+        payload = {"manifest.json": (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode(), **files}
+        for name, data in payload.items():
+            entry = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.external_attr = 0o100600 << 16
+            archive.writestr(entry, data)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=ROOT / f"dist/mts-link-{VERSION}.secretary-plugin")
+    args = parser.parse_args()
+    build(args.output)
+    print(args.output)
