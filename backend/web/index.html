@@ -27,7 +27,6 @@
       <div id="setupWizardModel" hidden></div>
       <p id="setupWizardStatus" role="status" aria-live="polite"></p>
       <div class="setup-wizard-actions">
-        <button id="setupWizardSSO" type="button" hidden>Войти через SSO</button>
       </div>
     </section>
     <section class="intro">
@@ -399,28 +398,10 @@
     </form>
   </dialog>
 
-  <dialog id="mtsSsoDialog">
-    <form id="mtsSsoForm" class="form-stack">
-      <h2 id="mtsSsoTitle">Вход МТС Линк</h2>
-      <details>
-        <summary>Установить расширение «AI Секретарь» для Chrome/Edge</summary>
-        <p class="hint"><a href="/api/v1/admin/mts-link/extension.zip">Скачайте расширение</a> и распакуйте архив. На странице chrome://extensions (или edge://extensions) включите режим разработчика и выберите «Загрузить распакованное расширение».</p>
-        <p class="hint">Нажмите значок расширения на этой странице админки. Повторяйте это после её перезагрузки. Браузер покажет панель отладки окна SSO — она нужна для получения результата входа.</p>
-      </details>
-      <div id="mtsSsoFallback" hidden><p>Расширение «AI Секретарь» не обнаружено на этой странице. Установите его по инструкции выше или нажмите его значок, если оно уже установлено.</p><p class="hint">Можно ввести access token вручную. Он действует только 84 часа с момента выдачи, затем потребуется замена.</p><button id="mtsSsoManual" type="button">Ввести access token</button></div>
-      <label>Рабочий email<input id="mtsSsoEmail" type="email" autocomplete="username" required maxlength="320"></label>
-      <button id="mtsSsoFind" type="submit" class="primary">Найти организацию</button>
-      <div id="mtsSsoChoices" class="form-stack"></div>
-      <p id="mtsSsoStatus" class="credential-state" role="status" aria-live="polite"></p>
-      <p class="hint">Токены сохраняются зашифрованно на сервере. Если вход отменён, новый источник останется выключенным.</p>
-      <button id="mtsSsoCancel" type="button" class="secondary">Закрыть</button>
-    </form>
-  </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="/admin/assets/admin.js?v=0.7.130-source-wizard" defer></script>
   <script src="/admin/assets/plugin-source-wizard.js?v=1" defer></script>
   <script src="/admin/assets/ollama-setup.js?v=7" defer></script>
-  <script src="/admin/assets/mts-link-auth.js?v=20260923-setup-sso" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=3" defer></script>
   <script src="/admin/assets/setup-wizard.js?v=12" defer></script>
 </body>

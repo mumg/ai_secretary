@@ -655,6 +655,10 @@
     "en": "Sign in to MTS Link — {0}",
     "zh": "登录 MTS Link — {0}"
   },
+  "Вход в источник выполнен": {
+    "en": "Source sign-in completed",
+    "zh": "来源登录已完成"
+  },
   "Вход завершён, но данные авторизации не сохранились. Повторите вход.": {
     "en": "Sign-in finished, but the authorization data was not saved. Try signing in again.",
     "zh": "登录已完成，但授权数据未保存。请重新登录。"
@@ -690,6 +694,10 @@
   "Выберите запись слева.": {
     "en": "Select a record on the left.",
     "zh": "请选择左侧记录。"
+  },
+  "Выберите организацию.": {
+    "en": "Select an organization.",
+    "zh": "请选择组织。"
   },
   "Выберите организацию. Вход откроется в отдельном окне.": {
     "en": "Select your organization. Sign-in will open in a separate window.",
@@ -835,9 +843,17 @@
     "en": "This update requires a newer Android version",
     "zh": "此更新需要更高版本的 Android"
   },
+  "Для работы источника выполните вход": {
+    "en": "Sign in to use this source",
+    "zh": "请登录以使用此来源"
+  },
   "Для этого email не найдены способы SAML/OAuth. Проверьте адрес.": {
     "en": "No SAML/OAuth sign-in methods were found for this email. Check the address.",
     "zh": "未找到此邮箱的 SAML/OAuth 登录方式。请检查地址。"
+  },
+  "Для этого email не найдены способы SSO.": {
+    "en": "No SSO methods were found for this email.",
+    "zh": "未找到此邮箱可用的 SSO 登录方式。"
   },
   "До {0}": {
     "en": "Until {0}",
@@ -1639,6 +1655,10 @@
     "en": "Detected item {0}: {1}",
     "zh": "识别项目 {0}：{1}"
   },
+  "Найдите организацию для нового email.": {
+    "en": "Find an organization for the new email.",
+    "zh": "请为新邮箱重新查找组织。"
+  },
   "Найти во всех полях": {
     "en": "Find in all fields",
     "zh": "在所有字段中查找"
@@ -2402,6 +2422,10 @@
   "Организатор: {0}": {
     "en": "Organizer: {0}",
     "zh": "组织者：{0}"
+  },
+  "Организация": {
+    "en": "Organization",
+    "zh": "组织"
   },
   "Оригинал": {
     "en": "Original",
@@ -4279,6 +4303,10 @@
     "en": "Enter valid email addresses without duplicates",
     "zh": "请输入有效且不重复的电子邮箱地址"
   },
+  "Укажите рабочий email.": {
+    "en": "Enter your work email.",
+    "zh": "请输入工作邮箱。"
+  },
   "Укажите сотрудника в формате: Имя | email, второй email": {
     "en": "Enter employee as: Name | email, second email",
     "zh": "请输入员工，格式：姓名 | 邮箱, 第二邮箱"
@@ -4446,6 +4474,10 @@
   "Этот сервер пока не поддерживает сохранение данных для просмотра без сети.": {
     "en": "This server does not yet support saving data for offline viewing.",
     "zh": "此服务器暂不支持保存数据供离线查看。"
+  },
+  "Этот старый источник использует сохранённый токен. Для корпоративного SSO создайте источник из плагина МТС Линк.": {
+    "en": "This legacy source uses a stored token. For corporate SSO, create a source from the MTS Link plugin.",
+    "zh": "此旧版来源使用已保存的令牌。要使用企业 SSO，请从 MTS Link 插件创建来源。"
   },
   "Я проверил содержимое и согласен отправить отчёт": {
     "en": "I reviewed the content and agree to send this report",

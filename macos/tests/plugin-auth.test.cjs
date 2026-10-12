@@ -204,7 +204,8 @@ test('prepared SSO uses the declared callback and exchanges the intercepted code
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(intercepted, { cancel: true });
   assert.equal(f.saved[0].url, `${origin}/api/v1/admin/plugin-auth/sample_plugin/exchange`);
-  assert.deepEqual(JSON.parse(f.saved[0].options.body), { ticket: 'fictional-ticket-12345', auth_code: 'fake-code' });
+  assert.deepEqual(JSON.parse(f.saved[0].options.body), { ticket: 'fictional-ticket-12345',
+    auth_code: 'fake-code', authorization_url: url });
   assert.equal(f.sent.at(-1).action, 'complete');
   assert.doesNotMatch(JSON.stringify(f.sent), /fake-code|fictional-ticket/);
 });

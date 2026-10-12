@@ -182,6 +182,7 @@ class PluginAuth {
         nodeIntegration: false, webviewTag: false, webSecurity: true, safeDialogs: true } });
     popup.removeMenu();
     const active = { id: message.flowId, pluginId: message.pluginId, spec: flow, ticket: message.ticket,
+      authorizationUrl: startURL,
       popup, partition, timer: null, poller: null, checking: false };
     this.flow = active;
     active.timer = setTimeout(() => void this.finish({ action: 'error',
@@ -264,7 +265,8 @@ class PluginAuth {
         const path = spec.exchange_path.replace('{plugin}', encodeURIComponent(active.pluginId));
         const response = await this.fetcher(`${this.getOrigin()}${path}`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ticket: active.ticket, auth_code: token }),
+          body: JSON.stringify({ ticket: active.ticket, auth_code: token,
+            authorization_url: active.authorizationUrl }),
         });
         if (!response.ok) throw Error('Exchange failed');
       } catch {

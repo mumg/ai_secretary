@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -12,6 +14,30 @@ import (
 	"strings"
 	"time"
 )
+
+func tokenExchange(ctx context.Context, base, method string, body M) (M, error) {
+	result, status, err := requestJSON(ctx, "POST", strings.TrimRight(base, "/")+"/accountUcaas/AccountUcaas."+method, body, nil)
+	if err != nil {
+		slog.Warn("MTS Link token operation failed", "_log_component", "mts_link", "stage", method, "http_status", status, "error", sourceErrorText(err))
+		return nil, errors.New("МТС Линк отклонил обновление токена")
+	}
+	value := obj(result, "value")
+	if result["type"] != "Tokens" {
+		return nil, errors.New("МТС Линк не вернул пару токенов")
+	}
+	for _, key := range []string{"accessToken", "refreshToken"} {
+		secret := str(value, key)
+		if len(secret) == 0 || len(secret) > 32768 {
+			return nil, errors.New("invalid token response")
+		}
+		for _, character := range secret {
+			if character < 33 || character > 126 {
+				return nil, errors.New("invalid token response")
+			}
+		}
+	}
+	return M{"access_token": value["accessToken"], "refresh_token": value["refreshToken"]}, nil
+}
 
 func dataItems(payload M) []M {
 	var value any = payload
@@ -84,7 +110,7 @@ func (q *request) mtsJSON(source M, path string, query url.Values) M {
 		})
 		if err != nil {
 			slog.Warn("MTS Link token refresh failed", "_log_component", "mts_link", "source_id", source["id"], "error", sourceErrorText(err, access, refresh))
-			panic(&sourceFailure{message: "Не удалось обновить авторизацию МТС Линк. Повторите SSO-вход в настройках источника."})
+			panic(&sourceFailure{message: "Не удалось обновить авторизацию старого источника МТС Линк. Перенесите источник на плагин и выполните SSO в мастере источника."})
 		}
 		slog.Info("MTS Link token refresh completed", "_log_component", "mts_link", "source_id", source["id"])
 		started = time.Now()
@@ -94,7 +120,7 @@ func (q *request) mtsJSON(source M, path string, query url.Values) M {
 	if e != nil {
 		switch {
 		case status == 401 || status == 403:
-			panic(&sourceFailure{message: "МТС Линк отклонил авторизацию. Выполните SSO-вход в настройках источника.", httpStatus: status})
+			panic(&sourceFailure{message: "МТС Линк отклонил авторизацию старого источника. Перенесите источник на плагин и выполните SSO в мастере источника.", httpStatus: status})
 		case status >= 300:
 			panic(&sourceFailure{message: fmt.Sprintf("МТС Линк вернул HTTP %d при загрузке данных; будет повторено.", status), httpStatus: status})
 		case status == 0:

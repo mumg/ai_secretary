@@ -184,6 +184,54 @@ test('SSO wizard requires desktop bridge and captured authorization before compl
   assert.equal(items[1].configuration_complete,true);
 });
 
+test('MTS SSO is configured in each source wizard through package discovery and the shared desktop bridge', async t => {
+  const {w,items,add,submit} = await harness(t);
+  await add('Fictional meetings');
+  const plugin = items[1];
+  plugin.package_id = 'mts_link_meetings';
+  plugin.settings_fields = [
+    {id:'base_url',label:'Gateway',required:true},
+    {id:'access_token',label:'Access token',required:true,secret:true,hidden:true},
+    {id:'refresh_token',label:'Refresh token',required:true,secret:true,hidden:true},
+  ];
+  plugin.configuration_steps = [
+    {id:'connection',label:'Connection',fields:['base_url']},
+    {id:'corporate_sso',label:'Corporate SSO',auth_flow:'corporate_sso'},
+  ];
+  plugin.auth_flows = [{id:'corporate_sso',label:'Войти через SSO',handler:'auth.mjs',identity_label:'Рабочий email'}];
+  await w.eval('openPluginSourceWizard("src_1")');
+  assert.equal(w.document.querySelector('[name="base_url"]').value, 'https://gw.mts-link.ru');
+  await submit();
+  plugin.auth_flows = [{id:'corporate_sso',label:'Войти через SSO',handler:'auth.mjs',identity_label:'Рабочий email'}];
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'ready'}}));
+  const originalFetch = w.fetch;
+  w.fetch = async (url, options) => {
+    if (url.endsWith('/discover')) return {ok:true,json:async()=>({choices:[{id:'org:0',label:'Example Organization (SAML)'}]})};
+    if (url.endsWith('/prepare')) return {ok:true,json:async()=>({ticket:'fictional-ticket-value',
+      authorization_url:'https://gw.mts-link.ru/sso/saml/login?returnUrl=mtslink%3A%2F%2Fmobile%2Flogin'})};
+    return originalFetch(url,options);
+  };
+  const posted = [];
+  w.postMessage = message => posted.push(message);
+  w.document.querySelector('[data-plugin-auth-identity]').value = 'user@example.test';
+  w.document.querySelector('[data-plugin-auth-discover]').click();
+  await settle();
+  assert.equal(w.document.querySelectorAll('[data-plugin-auth-choice] option').length,1);
+  w.document.querySelector('[data-plugin-auth-prepare]').click();
+  await settle();
+  const start = posted.find(message => message.action === 'start');
+  assert.equal(start.pluginId, 'src_1');
+  assert.equal(start.authFlowId, 'corporate_sso');
+  assert.equal(start.ticket, 'fictional-ticket-value');
+  plugin.auth_configured = true;
+  plugin.configured_fields = ['access_token','refresh_token'];
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId:start.flowId}}));
+  await settle();
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,false);
+});
+
 test('SSO wizard rejects an address without HTTPS before saving settings', async t => {
   const {w,add,submit,calls} = await harness(t);
   await add('Wiki SSO');

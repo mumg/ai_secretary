@@ -151,9 +151,6 @@ textarea { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, m
 .signature-candidates { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .signature-candidates button { display: grid; gap: 4px; justify-items: center; }
 .signature-candidates img { width: 90px; height: 60px; object-fit: contain; }
-.mts-auth-options { margin-top: 16px; font-size: 14px; }
-.mts-auth-options summary { cursor: pointer; color: var(--accent-dark); }
-.mts-auth-options button:disabled { cursor: not-allowed; opacity: .5; box-shadow: none; }
 .bottom-actions { display: flex; justify-content: end; margin-top: 20px; }
 .credential-state { padding: 10px 12px; border-radius: 8px; background: #19232b; color: var(--muted); font-size: 13px; }
 .credential-state.ok { background: #19352a; color: var(--accent-dark); }

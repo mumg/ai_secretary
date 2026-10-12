@@ -55,7 +55,7 @@ async function openPluginSourceWizard(id) {
       try { channelCatalog = (await request(`/mts-link/plugins/${encodeURIComponent(id)}/channel-catalog`)).items || []; }
       catch { /* The first connection has not discovered channels yet. */ }
     }
-    pluginSourceWizard = { id, index: 0, values: {
+    pluginSourceWizard = { id, index: 0, authChoices: [], authIdentity: "", authChoice: "", values: {
       ...(plugin.package_id === "mts_link_meetings" ? { base_url: "https://gw.mts-link.ru" } : {}),
       ...plugin.settings_values }, channelCatalog, busy: false };
     renderPluginSourceWizard();
@@ -127,7 +127,12 @@ function renderPluginSourceWizard() {
     const link = patURL ? `<p class="hint"><a href="${escapeAttr(patURL)}" target="_blank" rel="noopener noreferrer">${tr("Создать персональный токен")}</a></p>` : "";
     return field.table ? `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>` : `<div><label>${escapeText(tr(field.label))}${input}</label>${link}</div>`;
   }).join("") + (step.auth_flow ? (pluginAuthAvailable && flow
-    ? `<p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p><button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(state.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`
+    ? flow.handler
+      ? `<p>${plugin.auth_configured ? tr("Вход в источник выполнен") : tr("Для работы источника выполните вход")}</p>
+        <label>${escapeText(tr(flow.identity_label))}<input type="email" data-plugin-auth-identity value="${escapeAttr(state.authIdentity)}" autocomplete="off"></label>
+        <button type="button" data-plugin-auth-discover>${tr("Найти организацию")}</button>
+        ${state.authChoices.length ? `<label>${tr("Организация")}<select data-plugin-auth-choice>${state.authChoices.map(choice => `<option value="${escapeAttr(choice.id)}" ${choice.id === state.authChoice ? "selected" : ""}>${escapeText(choice.label)}</option>`).join("")}</select></label><button type="button" data-plugin-auth-prepare>${escapeText(flow.label)}</button>` : ""}`
+      : `<p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p><button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(state.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`
     : `<p>${tr(flow ? "Для SSO откройте настройки в настольном приложении macOS или Windows." :
       "Сценарий SSO недоступен. Проверьте HTTPS-адрес источника на первом шаге.")}</p>`) : "");
   $("pluginSourceWizardBack").hidden = state.index === 0;
@@ -137,6 +142,10 @@ function renderPluginSourceWizard() {
 }
 
 $("pluginSourceWizardFields").addEventListener("click", event => {
+  if (event.target.closest("[data-plugin-auth-discover], [data-plugin-auth-prepare]")) {
+    void pluginWizardAuthAction(Boolean(event.target.closest("[data-plugin-auth-prepare]")));
+    return;
+  }
   const table = event.target.closest("[data-plugin-status-table]");
   if (table && (event.target.closest("[data-plugin-status-add]") || event.target.closest("[data-plugin-status-remove]"))) {
     capturePluginWizardFields();
@@ -153,6 +162,53 @@ $("pluginSourceWizardFields").addEventListener("click", event => {
   }
   pluginAction(event);
 });
+
+async function pluginWizardAuthAction(prepare) {
+  const state = pluginSourceWizard;
+  if (!state || state.busy || !pluginAuthAvailable) return;
+  const plugin = pluginsState.find(item => item.id === state.id);
+  const step = pluginWizardSteps(plugin, state.values)[state.index];
+  const flow = plugin.auth_flows?.find(item => item.id === step.auth_flow);
+  if (!flow?.handler) return;
+  const identity = $("pluginSourceWizardFields").querySelector("[data-plugin-auth-identity]")?.value.trim() || "";
+  const changedIdentity = identity !== state.authIdentity;
+  if (changedIdentity) { state.authChoices = []; state.authChoice = ""; }
+  state.authIdentity = identity;
+  if (!identity || !identity.includes("@")) {
+    $("pluginSourceWizardError").textContent = tr("Укажите рабочий email.");
+    $("pluginSourceWizardError").hidden = false;
+    return;
+  }
+  if (prepare && changedIdentity) {
+    renderPluginSourceWizard();
+    $("pluginSourceWizardError").textContent = tr("Найдите организацию для нового email.");
+    $("pluginSourceWizardError").hidden = false;
+    return;
+  }
+  state.busy = true;
+  try {
+    const path = `/plugin-auth/${encodeURIComponent(state.id)}/${encodeURIComponent(flow.id)}`;
+    if (!prepare) {
+      const result = await request(`${path}/discover`, { method: "POST", body: JSON.stringify({ identity }) });
+      state.authChoices = result.choices || [];
+      state.authChoice = state.authChoices[0]?.id || "";
+      if (!state.authChoices.length) throw new Error(tr("Для этого email не найдены способы SSO."));
+      renderPluginSourceWizard();
+      return;
+    }
+    state.authChoice = $("pluginSourceWizardFields").querySelector("[data-plugin-auth-choice]")?.value || "";
+    if (!state.authChoice) throw new Error(tr("Выберите организацию."));
+    const result = await request(`${path}/prepare`, { method: "POST",
+      body: JSON.stringify({ identity, choice: state.authChoice }) });
+    pluginAuthRequestId = crypto.randomUUID();
+    window.postMessage({ channel: "improver-plugin-auth-v1", from: "admin", action: "start",
+      flowId: pluginAuthRequestId, pluginId: state.id, authFlowId: flow.id,
+      authorizationUrl: result.authorization_url, ticket: result.ticket }, location.origin);
+  } catch (error) {
+    $("pluginSourceWizardError").textContent = error.message;
+    $("pluginSourceWizardError").hidden = false;
+  } finally { state.busy = false; }
+}
 $("pluginSourceWizardFields").addEventListener("change", event => {
   if (event.target.tagName !== "SELECT" || !pluginSourceWizard) return;
   capturePluginWizardFields();
