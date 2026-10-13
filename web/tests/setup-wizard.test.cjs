@@ -22,6 +22,7 @@ function page(t) {
   w.tr = (text, ...values) => text.replace(/\{(\d+)\}/g, (_, index) => String(values[Number(index)]));
   w.toast = () => {};
   w.loadSources = async () => {};
+  w.setSourceFormError = () => {};
   const el = id => w.document.getElementById(id);
   const boot = () => { w.eval(asset('configuration-widgets.js')); w.eval(asset('setup-wizard.js')); };
   const saved = id => w.document.dispatchEvent(new w.CustomEvent('secretary:source-saved', { detail: { sourceId: id } }));
@@ -208,23 +209,31 @@ test('an existing source is checked in place before opening the next editor', as
 
 test('failed automatic check keeps the same widget and explains the error', async t => {
   const { w, el, boot, saved } = page(t);
+  let failCheck;
   w.request = async url => {
     if (url === '/setup-wizard') return { required: true, steps: [
       { title: 'Почта', instructions: 'Введите пароль', widgets: [{ id: 'source:mail', configured: false, verified: false }] },
     ] };
     if (url === '/sources') return [{ id: 'mail', source_type: 'imap', enabled: false }];
     if (url === '/configuration-widgets') return { widgets: { 'source:mail': { configured: true, verified: false } } };
-    if (url === '/sources/mail/test') throw Error('Connection unavailable');
+    if (url === '/sources/mail/test') return new Promise((_, reject) => {
+      failCheck = () => reject(Error('Connection unavailable'));
+    });
     return {};
   };
-  w.openSourceDialog = () => {};
+  w.openSourceDialog = () => { el('sourceDialog').setAttribute('open', ''); };
   boot();
   await settle();
   saved('mail');
   await settle();
+  assert.equal(el('sourceSubmit').disabled, true);
+  assert.equal(el('cancelDialog').disabled, true);
+  failCheck();
+  await settle();
   assert.equal(el('setupWizardTitle').textContent, 'Почта');
   assert.equal(el('setupWizardStatus').textContent, 'Connection unavailable');
   assert.equal(el('sourceSubmit').disabled, false);
+  assert.equal(el('cancelDialog').disabled, false);
 });
 
 test('admin source save reports an automatic connection failure', async t => {

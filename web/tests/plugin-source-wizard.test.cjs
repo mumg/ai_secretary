@@ -179,9 +179,8 @@ test('SSO wizard requires desktop bridge and captured authorization before compl
   w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
     data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId}}));
   await settle();
-  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,false);
-  await submit();
   assert.equal(items[1].configuration_complete,true);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,false);
 });
 
 test('MTS SSO is configured in each source wizard through package discovery and the shared desktop bridge', async t => {
@@ -227,18 +226,20 @@ test('MTS SSO is configured in each source wizard through package discovery and 
   assert.equal(start.pluginId, 'src_1');
   assert.equal(start.authFlowId, 'corporate_sso');
   assert.equal(start.ticket, 'fictional-ticket-value');
-  plugin.auth_configured = true;
-  plugin.configured_fields = ['access_token','refresh_token'];
-  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
-    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId:start.flowId}}));
-  await settle();
-  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,false);
+  assert.equal(w.document.getElementById('pluginSourceWizardClose').disabled,true);
+  assert.equal(w.document.getElementById('pluginSourceWizardBack').disabled,true);
   plugin.settings_fields.push(
     {id:'monitor_personal_chats',label:'Отслеживать личные переписки',options:[
       {value:'yes',label:'Да'},{value:'no',label:'Нет'}]},
     {id:'channel_ids',label:'Отслеживаемые каналы',table:true});
   plugin.configuration_steps.push({id:'chats',label:'Чаты и каналы',fields:['monitor_personal_chats','channel_ids']});
-  await submit();
+  plugin.auth_configured = true;
+  plugin.configured_fields = ['access_token','refresh_token'];
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId:start.flowId}}));
+  await settle();
+  assert.match(w.document.getElementById('pluginSourceWizardProgress').textContent,/Чаты и каналы/);
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,false);
   const personal = w.document.querySelector('[name="monitor_personal_chats"]');
   assert.equal(personal.type,'checkbox');
   assert.equal(personal.checked,true);
@@ -285,6 +286,30 @@ test('SSO wizard rejects an address without HTTPS before saving settings', async
   assert.equal(w.document.querySelector('[name="base_url"]').value,'wiki.example.test');
   assert.match(w.document.getElementById('pluginSourceWizardError').textContent,/HTTPS-адрес/);
   assert.equal(calls.some(([url]) => url.endsWith('/plugins/src_1/settings')),false);
+});
+
+test('wizard blocks every button while saving and restores them after a failed check', async t => {
+  const {w,add} = await harness(t);
+  await add('Fictional wiki');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'token';
+  const originalFetch = w.fetch;
+  let failSave;
+  w.fetch = (url, options) => url.endsWith('/plugins/src_1/settings')
+    ? new Promise(resolve => { failSave = () => resolve({ok:false,status:502,
+      json:async()=>({detail:'Temporary failure'})}); })
+    : originalFetch(url, options);
+  w.document.getElementById('pluginSourceWizardForm').dispatchEvent(
+    new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,true);
+  assert.equal(w.document.getElementById('pluginSourceWizardClose').disabled,true);
+  failSave();
+  await settle();
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,false);
+  assert.equal(w.document.getElementById('pluginSourceWizardClose').disabled,false);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,true);
+  assert.match(w.document.getElementById('pluginSourceWizardError').textContent,/Temporary failure/);
 });
 
 test('SSO PAT failure stays visible in the wizard and allows another attempt', async t => {
