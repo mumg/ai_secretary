@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -100,16 +101,31 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 			operationName = parts[0]
 		}
 	}
-	started := time.Now()
-	status, body, diagnostic, err := exchangeclient.DoDetailed(q.Context, exchangeclient.Config{URL: str(settings, "ews_url"), Username: str(settings, "username"), Password: password, AuthType: str(settings, "auth_type")}, operation)
-	if err != nil {
-		slog.Warn("Exchange EWS request failed", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "auth_type", str(settings, "auth_type"), "error", sourceErrorText(err, password), "duration_ms", time.Since(started).Milliseconds())
-	} else {
-		level := slog.LevelInfo
-		if status != http.StatusOK {
-			level = slog.LevelWarn
+	var status int
+	var body []byte
+	var err error
+	var root *xmlNode
+	var parseErr error
+	for attempt := 1; attempt <= 2; attempt++ {
+		started := time.Now()
+		var diagnostic exchangeclient.Diagnostics
+		status, body, diagnostic, err = exchangeclient.DoDetailed(q.Context, exchangeclient.Config{URL: str(settings, "ews_url"), Username: str(settings, "username"), Password: password, AuthType: str(settings, "auth_type")}, operation)
+		if err != nil {
+			slog.Warn("Exchange EWS request failed", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "auth_type", str(settings, "auth_type"), "error", sourceErrorText(err, password), "duration_ms", time.Since(started).Milliseconds())
+		} else {
+			level := slog.LevelInfo
+			if status != http.StatusOK {
+				level = slog.LevelWarn
+			}
+			slog.Log(q.Context, level, "Exchange EWS response", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "auth_type", str(settings, "auth_type"), "http_status", status, "response_bytes", len(body), "content_type", diagnostic.ContentType, "server", diagnostic.Server, "auth_challenges", diagnostic.AuthChallenges, "redirect_host", diagnostic.RedirectHost, "tls_version", diagnostic.TLSVersion, "duration_ms", time.Since(started).Milliseconds())
 		}
-		slog.Log(q.Context, level, "Exchange EWS response", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "auth_type", str(settings, "auth_type"), "http_status", status, "response_bytes", len(body), "content_type", diagnostic.ContentType, "server", diagnostic.Server, "auth_challenges", diagnostic.AuthChallenges, "redirect_host", diagnostic.RedirectHost, "tls_version", diagnostic.TLSVersion, "duration_ms", time.Since(started).Milliseconds())
+		if err == nil && status == http.StatusOK {
+			root, parseErr = parseXML(body)
+		}
+		if operationName != "GetItem" || attempt == 2 || q.Context.Err() != nil || !exchangeTruncatedResponse(err, parseErr) {
+			break
+		}
+		slog.Warn("Exchange EWS response truncated; retrying GetItem", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "attempt", attempt, "response_bytes", len(body))
 	}
 	if err != nil {
 		panic(&sourceFailure{message: "Не удалось связаться с Exchange. Проверьте адрес, VPN и сертификат сервера."})
@@ -134,7 +150,6 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 		}
 		panic(&sourceFailure{message: fmt.Sprintf("Exchange вернул HTTP %d. Проверьте адрес EWS и доступность сервиса.", status), httpStatus: status})
 	}
-	root, parseErr := parseXML(body)
 	if parseErr != nil {
 		logSourceFailure(source, "ews_xml_"+operationName, parseErr)
 		panic(&sourceFailure{message: "Exchange вернул некорректный ответ EWS; проверьте адрес и журнал."})
@@ -153,6 +168,14 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 		}
 	}
 	return root
+}
+
+func exchangeTruncatedResponse(requestErr, parseErr error) bool {
+	if errors.Is(requestErr, io.ErrUnexpectedEOF) {
+		return true
+	}
+	var syntaxErr *xml.SyntaxError
+	return errors.As(parseErr, &syntaxErr) && strings.Contains(syntaxErr.Msg, "unexpected EOF")
 }
 func ewsFolder(source M, name string) string {
 	return exchangeclient.Folder(name, str(obj(source, "settings"), "primary_smtp_address"))
