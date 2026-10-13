@@ -230,6 +230,7 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 	recentID := q.server.startLLMRecent(schema, purpose, user, q.llmRetryKind, q.llmRetryID)
 	defer func() {
 		outcome := llmOutcome(err)
+		q.server.llmHealth.observeRequest(cfg, outcome)
 		q.server.finishLLMRecent(recentID, measurement, outcome)
 		q.server.recordLLMMetric(cfg, schema, measurement, outcome)
 		if err != nil {

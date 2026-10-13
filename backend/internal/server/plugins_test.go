@@ -261,6 +261,15 @@ func TestPluginStatusReportsOnlyRepeatedFailuresAndClearsOnSuccess(t *testing.T)
 		}
 	}
 	signedPluginPathCall(t, s, "retry_source", secret, "retry_status_success_01", "status", M{"status": "OK"}, 200)
+	var ttl float64
+	var runtimeState string
+	if err := s.Pool.QueryRow(context.Background(), `SELECT extract(epoch FROM c.expires_at-c.observed_at),p.runtime_state FROM component_statuses c
+		JOIN plugin_installations p ON p.id='retry_source' WHERE c.id='plugin-retry_source'`).Scan(&ttl, &runtimeState); err != nil {
+		t.Fatal(err)
+	}
+	if ttl < 900 || runtimeState != "RUNNING" {
+		t.Fatal("plugin status expired before next poll or runtime was not restored", ttl, runtimeState)
+	}
 	if status, message, failures := read(); status != "OK" || message != nil || failures != 0 {
 		t.Fatal("plugin success did not reset failure", status, message, failures)
 	}

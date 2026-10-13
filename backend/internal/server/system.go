@@ -722,5 +722,7 @@ func (q *request) llmStatus() M {
 		}
 	}
 	metrics["latency_ms"] = time.Since(started).Milliseconds()
+	status, message, failures := q.server.llmHealth.observeProbe(cfg, status, message)
+	metrics["consecutive_failures"] = failures
 	return M{"id": "ollama", "label": "LLM", "component_type": "llm", "status": status, "message": message, "metrics": metrics, "observed_at": time.Now(), "expires_at": nil}
 }
