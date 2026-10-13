@@ -109,6 +109,40 @@ func TestExchangeImportResumesAfterInterruptedBatch(t *testing.T) {
 	runExchangeResumeCase(t)
 }
 
+func TestExchangeGetItemRetriesTruncatedXML(t *testing.T) {
+	getCalls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := string(must(io.ReadAll(r.Body)))
+		if !strings.Contains(body, "<m:GetItem>") {
+			t.Errorf("unexpected EWS operation")
+			return
+		}
+		getCalls++
+		w.Header().Set("Content-Type", "text/xml")
+		if getCalls == 1 {
+			fmt.Fprint(w, `<s:Envelope><s:Body><m:GetItemResponse><m:ResponseMessages>`)
+			return
+		}
+		fmt.Fprint(w, `<s:Envelope><s:Body><m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage><m:ResponseCode>NoError</m:ResponseCode></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse></s:Body></s:Envelope>`)
+	}))
+	defer upstream.Close()
+	s := testServer(t)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		source := q.insert("communication_sources", M{"id": "exchange_truncated", "label": "Sample Exchange", "source_type": "exchange", "enabled": true,
+			"settings": M{"ews_url": upstream.URL, "auth_type": "noauth"}})
+		if got := q.ews(source, `<m:GetItem><m:ItemIds/></m:GetItem>`).first("ResponseCode").Text; got != "NoError" {
+			t.Errorf("unexpected response: %q", got)
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if getCalls != 2 {
+		t.Fatalf("expected one retry, got %d requests", getCalls)
+	}
+}
+
 func TestExchangeImportContinuesAfterMessageMovedOrDeleted(t *testing.T) {
 	getCalls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
