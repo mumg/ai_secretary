@@ -342,7 +342,10 @@ func (s *Server) pluginRoutes() {
 		}
 		body["label"] = plugin["label"]
 		body["component_type"] = "external_loader"
-		body["ttl_seconds"] = 120
+		interval := int(num(obj(source, "settings"), "poll_interval_seconds"))
+		body["ttl_seconds"] = min(86400, max(900, interval*3))
+		// A signed status report proves that the plugin process is running.
+		q.exec("UPDATE plugin_installations SET runtime_state='RUNNING',runtime_error='',runtime_updated_at=now() WHERE id=$1", plugin["id"])
 		// Jira reports OK only after its assignment sync and context have been saved.
 		if (str(plugin, "package_id") == "jira_resources" || str(plugin, "package_id") == "mts_link_meetings") && str(body, "status") == "OK" {
 			q.update("communication_sources", plugin["source_id"], M{"last_sync_at": time.Now().UTC(), "last_error": nil})

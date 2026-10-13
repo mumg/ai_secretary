@@ -33,6 +33,7 @@ type Server struct {
 	Version        string
 	mux            *http.ServeMux
 	live           liveState
+	llmHealth      llmHealthState
 	gateway        gatewayState
 	push           notificationTransport
 	processingWake processingWake

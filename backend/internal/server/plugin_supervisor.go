@@ -29,6 +29,7 @@ type pluginProcess struct {
 	directory   string
 	fingerprint string
 	kind        string
+	restarting  bool
 }
 
 func pluginNodeBinary() string {
@@ -235,15 +236,22 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 						process.cancel()
 						_ = os.RemoveAll(process.directory)
 						delete(running, id)
-						slog.Warn("plugin exited", "_plugin_event", true, "_plugin_kind", process.kind)
-						cooldown[id] = time.Now().Add(30 * time.Second)
-						detail := "Плагин завершил работу; повторный запуск через 30 секунд"
-						if waitErr != nil && !strings.Contains(waitErr.Error(), "killed") {
-							detail = "Плагин завершился с ошибкой; повторный запуск через 30 секунд"
+						if process.restarting {
+							delete(cooldown, id)
+							slog.Info("plugin restarting after configuration change", "_plugin_event", true, "_plugin_kind", process.kind)
+							break
 						}
-						s.pluginRuntimeState(ctx, id, "ERROR", detail)
+						cooldown[id] = time.Now().Add(30 * time.Second)
+						if waitErr == nil {
+							slog.Info("plugin exited normally", "_plugin_event", true, "_plugin_kind", process.kind)
+							s.pluginRuntimeState(ctx, id, "STOPPED", "Плагин завершил работу; повторный запуск через 30 секунд")
+						} else {
+							slog.Warn("plugin exited", "_plugin_event", true, "_plugin_kind", process.kind, "exit_error", waitErr.Error())
+							s.pluginRuntimeState(ctx, id, "ERROR", "Плагин завершился с ошибкой; повторный запуск через 30 секунд")
+						}
 					default:
 						if process.fingerprint != wanted[id] {
+							process.restarting = true
 							process.cancel()
 						}
 					}
