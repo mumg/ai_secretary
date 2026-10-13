@@ -3,6 +3,22 @@
 (() => {
   const registry = new Map();
   const get = id => document.getElementById(id);
+  let checkDepth = 0;
+  const disabledButtons = new Map();
+
+  function setChecking(checking) {
+    if (checking) {
+      if (!document.body.classList.contains("setup-mode")) return;
+      checkDepth++;
+      document.querySelectorAll("#setupWizard button, #sourceDialog[open] button").forEach(button => {
+        if (!disabledButtons.has(button)) disabledButtons.set(button, button.disabled);
+        button.disabled = true;
+      });
+    } else if (checkDepth > 0 && --checkDepth === 0) {
+      for (const [button, disabled] of disabledButtons) if (button.isConnected) button.disabled = disabled;
+      disabledButtons.clear();
+    }
+  }
 
   class ConfigurationWidget {
     constructor(id, { show, check, test, restore = () => {} }) {
@@ -37,6 +53,8 @@
     }
     async verify() {
       const serial = this.serial;
+      const checking = Boolean(this.callbacks?.onSuccess && document.body.classList.contains("setup-mode"));
+      if (checking) setChecking(true);
       try {
         const state = await this.check();
         if (!state?.configured && this.callbacks?.onSuccess) throw Error(this.id === "llm"
@@ -55,6 +73,8 @@
           else toast(error.message, true);
         }
         return false;
+      } finally {
+        if (checking) setChecking(false);
       }
     }
     dispose() { ++this.serial; this.callbacks = null; this.restore(); }
@@ -174,6 +194,7 @@
   });
   window.ConfigurationWidgets = {
     ConfigurationWidget,
+    setChecking,
     register(id, options) {
       if (!id || registry.has(id)) throw Error("Duplicate configuration widget");
       const widget = new ConfigurationWidget(id, options);
