@@ -8,7 +8,6 @@ let pluginAuthRequestId = null;
 let tagsState = [];
 let editingSourceId = null;
 let signatureImages = [];
-
 function populateTimezones(selected) {
   const select = $("timezone");
   if (!select.dataset.loaded) {
@@ -509,6 +508,7 @@ function populateSettings(data) {
 }
 
 async function saveSettings(event) {
+  let checking = false;
   try {
     if (!settingsState) throw new Error(tr("Настройки ещё не загружены"));
     const setupIdentity = document.body.classList.contains("setup-identity");
@@ -585,6 +585,8 @@ async function saveSettings(event) {
     const modelConnection = value => { const copy = { ...value }; delete copy.max_parallel_requests; return copy; };
     const llmChanged = JSON.stringify(modelConnection(settingsState.llm)) !== JSON.stringify(modelConnection(s.llm)) ||
       Boolean($("llmApiKey").value.trim()) || $("clearLlmApiKey").checked;
+    checking = document.body.classList.contains("setup-mode");
+    if (checking) window.ConfigurationWidgets.setChecking(true);
     const result = await request("/settings", { method: "PUT", body: JSON.stringify({
       settings: s,
 
@@ -605,14 +607,17 @@ async function saveSettings(event) {
     toast(tr("Настройки сохранены.{0}", scanMessage));
     loadStatus();
     loadTemporaryCorrections();
-    if (!setupIdentity && (llmChanged || setupModel)) {
+    if (checking) {
+      await window.ConfigurationWidgets.get(setupIdentity ? "identity" : "llm").verify();
+    } else if (!setupIdentity && (llmChanged || setupModel)) {
       document.dispatchEvent(new CustomEvent("secretary:settings-saved", { detail: { llm: true } }));
     }
     const panel = setupIdentity ? "identity" : event?.currentTarget?.closest(".panel")?.id;
-    if (panel === "identity" || (!setupModel && (panel === "analysis" || panel === "analysisConfig" || panel === "notifications"))) {
+    if (!checking && (panel === "identity" || (!setupModel && (panel === "analysis" || panel === "analysisConfig" || panel === "notifications")))) {
       document.dispatchEvent(new CustomEvent("secretary:settings-saved", { detail: { panel } }));
     }
   } catch (error) { toast(error.message, true); }
+  finally { if (checking) window.ConfigurationWidgets.setChecking(false); }
 }
 
 const sourceKind = { imap: "IMAP", exchange: "Exchange EWS", mts_link: tr("МТС Линк"), external_tasks: tr("Внешний API задач"), plugin: tr("Источник плагина") };
@@ -1080,6 +1085,9 @@ async function testSourceLink() {
 
 async function saveSource(event) {
   event.preventDefault();
+  const checking = document.body.classList.contains("setup-mode");
+  if (checking) window.ConfigurationWidgets.setChecking(true);
+  try {
   const selected = selectedPluginCapability();
   if (selected) {
     setSourceFormError();
@@ -1122,6 +1130,7 @@ async function saveSource(event) {
     submit.disabled = false;
     submit.textContent = tr("Сохранить источник");
   }
+  } finally { if (checking) window.ConfigurationWidgets.setChecking(false); }
 }
 
 async function sourceAction(event) {
@@ -1359,16 +1368,31 @@ window.addEventListener("message", event => {
     pluginAuthRequestId = null;
     void loadSources().then(() => {
       if (!pluginSourceWizard) return;
+      pluginSourceWizard.authPending = false;
+      setPluginSourceWizardBusy(pluginSourceWizard, false);
       renderPluginSourceWizard();
       const plugin = pluginsState.find(item => item.id === pluginSourceWizard.id);
       if (!plugin?.auth_configured) {
         $("pluginSourceWizardError").textContent = tr("Вход завершён, но данные авторизации не сохранились. Повторите вход.");
         $("pluginSourceWizardError").hidden = false;
+      } else {
+        const step = pluginWizardSteps(plugin, pluginSourceWizard.values)[pluginSourceWizard.index];
+        if (step?.auth_flow && !pluginSourceWizard.busy) $("pluginSourceWizardForm").requestSubmit();
       }
+    }).catch(error => {
+      if (!pluginSourceWizard) return;
+      pluginSourceWizard.authPending = false;
+      setPluginSourceWizardBusy(pluginSourceWizard, false);
+      $("pluginSourceWizardError").textContent = error.message;
+      $("pluginSourceWizardError").hidden = false;
     });
   }
   else if (data.action === "cancelled" || data.action === "error") {
     pluginAuthRequestId = null;
+    if (pluginSourceWizard) {
+      pluginSourceWizard.authPending = false;
+      setPluginSourceWizardBusy(pluginSourceWizard, false);
+    }
     if (data.action === "error") toast(data.message || tr("Не удалось войти в плагин"), true);
     renderSources();
     if (pluginSourceWizard) renderPluginSourceWizard();

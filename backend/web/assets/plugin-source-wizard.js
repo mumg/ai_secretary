@@ -178,9 +178,25 @@ function renderPluginSourceWizard() {
   $("pluginSourceWizardNext").textContent = state.index === steps.length - 1 ? tr("Сохранить настройки") : tr("Далее");
   $("pluginSourceWizardNext").disabled = Boolean(step.auth_flow && (!pluginAuthAvailable || !flow || !plugin.auth_configured));
   $("pluginSourceWizardError").hidden = true;
+  if (state.busy) $("pluginSourceWizardDialog").querySelectorAll("button").forEach(button => { button.disabled = true; });
+}
+
+function setPluginSourceWizardBusy(state, busy) {
+  if (pluginSourceWizard !== state) return;
+  state.busy = busy;
+  if (busy) {
+    $("pluginSourceWizardDialog").querySelectorAll("button").forEach(button => { button.disabled = true; });
+    return;
+  }
+  const error = $("pluginSourceWizardError");
+  const message = error.hidden ? "" : error.textContent;
+  $("pluginSourceWizardDialog").querySelectorAll("button").forEach(button => { button.disabled = false; });
+  renderPluginSourceWizard();
+  if (message) { error.textContent = message; error.hidden = false; }
 }
 
 $("pluginSourceWizardFields").addEventListener("click", event => {
+  if (pluginSourceWizard?.busy) return;
   if (event.target.closest("[data-plugin-channel-refresh]")) {
     void refreshPluginChannelCatalog();
     return;
@@ -228,7 +244,7 @@ async function pluginWizardAuthAction(prepare) {
     $("pluginSourceWizardError").hidden = false;
     return;
   }
-  state.busy = true;
+  setPluginSourceWizardBusy(state, true);
   try {
     const path = `/plugin-auth/${encodeURIComponent(state.id)}/${encodeURIComponent(flow.id)}`;
     if (!prepare) {
@@ -244,13 +260,14 @@ async function pluginWizardAuthAction(prepare) {
     const result = await request(`${path}/prepare`, { method: "POST",
       body: JSON.stringify({ identity, choice: state.authChoice }) });
     pluginAuthRequestId = crypto.randomUUID();
+    state.authPending = true;
     window.postMessage({ channel: "improver-plugin-auth-v1", from: "admin", action: "start",
       flowId: pluginAuthRequestId, pluginId: state.id, authFlowId: flow.id,
       authorizationUrl: result.authorization_url, ticket: result.ticket }, location.origin);
   } catch (error) {
     $("pluginSourceWizardError").textContent = error.message;
     $("pluginSourceWizardError").hidden = false;
-  } finally { state.busy = false; }
+  } finally { if (!state.authPending) setPluginSourceWizardBusy(state, false); }
 }
 $("pluginSourceWizardFields").addEventListener("change", event => {
   if (event.target.tagName !== "SELECT" || !pluginSourceWizard) return;
@@ -315,8 +332,7 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
     $("pluginSourceWizardError").hidden = false;
     return;
   }
-  state.busy = true;
-  $("pluginSourceWizardNext").disabled = true;
+  setPluginSourceWizardBusy(state, true);
   try {
     if (step.auth_flow && !plugin.auth_configured) throw new Error(tr("Для работы плагина выполните вход"));
     const values = Object.fromEntries((step.fields || []).filter(id => state.values[id]?.trim()).map(id => [id, state.values[id]]));
@@ -341,6 +357,5 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
   } catch (error) {
     $("pluginSourceWizardError").textContent = error.message;
     $("pluginSourceWizardError").hidden = false;
-    $("pluginSourceWizardNext").disabled = false;
-  } finally { state.busy = false; }
+  } finally { setPluginSourceWizardBusy(state, false); }
 });

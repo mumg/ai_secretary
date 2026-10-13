@@ -32,7 +32,7 @@ test('wizard source Save persists and tests again while keeping the form open af
     return { ok: true, json: async () => value };
   };
   let checks = 0;
-  w.ConfigurationWidgets = { get: () => ({ verify: async () => {
+  w.ConfigurationWidgets = { setChecking: () => {}, get: () => ({ verify: async () => {
     checks++;
     if (checks === 1) return false;
     w.document.getElementById('sourceDialog').close();
