@@ -30,6 +30,22 @@ func TestLogKeepsDetailsAndUnstructuredPluginOutput(t *testing.T) {
 	}
 }
 
+func TestPluginWriterHighlightsNativeMemoryFailure(t *testing.T) {
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(NewHandler(&output, "worker")))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	writer := NewPluginWriter("mts_link_meetings")
+	_, _ = writer.Write([]byte("# Fatal process out of memory: Failed to reserve virtual memory for CodeRange\n"))
+	if !writer.FatalOutOfMemory() {
+		t.Fatal("native memory failure was not detected")
+	}
+	if !strings.Contains(output.String(), `"level":"ERROR"`) ||
+		!strings.Contains(output.String(), `"msg":"plugin process fatal output"`) {
+		t.Fatal("native memory failure was not highlighted", output.String())
+	}
+}
+
 func TestReadLastThousandAndIncrementalEntries(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	file, err := os.Create(path)

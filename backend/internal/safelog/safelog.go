@@ -205,9 +205,10 @@ func Cursor(raw string) (int64, error) {
 }
 
 type PluginWriter struct {
-	mu   sync.Mutex
-	buf  []byte
-	kind string
+	mu               sync.Mutex
+	buf              []byte
+	kind             string
+	fatalOutOfMemory bool
 }
 
 // NewPluginWriter records plugin stdout and stderr, including unstructured lines.
@@ -252,6 +253,12 @@ func (w *PluginWriter) Flush() {
 	w.buf = w.buf[:0]
 }
 
+func (w *PluginWriter) FatalOutOfMemory() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.fatalOutOfMemory
+}
+
 func (w *PluginWriter) logLine() {
 	line := string(w.buf)
 	if line == "" {
@@ -270,6 +277,12 @@ func (w *PluginWriter) logLine() {
 		level = slog.LevelError
 	} else if raw["level"] == "DEBUG" {
 		level = slog.LevelDebug
+	} else if strings.Contains(line, "Fatal process out of memory") || strings.Contains(line, "FATAL ERROR:") {
+		level = slog.LevelError
+		event = "plugin process fatal output"
+	}
+	if strings.Contains(line, "Fatal process out of memory") || strings.Contains(line, "JavaScript heap out of memory") {
+		w.fatalOutOfMemory = true
 	}
 	slog.Log(context.Background(), level, event, "_plugin_event", true, "_plugin_kind", w.kind, "output", line)
 }
