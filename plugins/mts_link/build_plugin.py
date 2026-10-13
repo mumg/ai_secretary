@@ -10,7 +10,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 
 
 def build(output: Path) -> None:

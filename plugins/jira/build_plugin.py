@@ -10,7 +10,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.2.9"
+VERSION = "1.2.10"
 RULE = {
     "url_setting": "base_url",
     "pattern": r"(?:browse/[A-Za-z][A-Za-z0-9_]*-[0-9]+|jira/software/projects/[^/]+/issues/[A-Za-z][A-Za-z0-9_]*-[0-9]+)\b",

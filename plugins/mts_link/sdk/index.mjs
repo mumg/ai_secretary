@@ -120,8 +120,8 @@ export class PluginApiError extends Error {
 
 /** A transport receives one already validated batch and returns API counters. */
 export class PluginClient {
-  constructor({ transport, taskTransport, statusTransport, resourceTransport, contextTransport }) {
-    if (typeof transport !== 'function' && typeof taskTransport !== 'function' && typeof statusTransport !== 'function' && !resourceTransport && !contextTransport) {
+  constructor({ transport, taskTransport, statusTransport, resourceTransport, contextTransport, llmTransport }) {
+    if (typeof transport !== 'function' && typeof taskTransport !== 'function' && typeof statusTransport !== 'function' && !resourceTransport && !contextTransport && !llmTransport) {
       throw new TypeError('at least one transport must be a function');
     }
     this.transport = transport;
@@ -129,6 +129,7 @@ export class PluginClient {
     this.statusTransport = statusTransport;
     this.resourceTransport = resourceTransport;
     this.contextTransport = contextTransport;
+    this.llmTransport = llmTransport;
   }
 
   async sendConversations(messages, { signal } = {}) {
@@ -192,6 +193,20 @@ export class PluginClient {
       throw new TypeError('invalid plugin metrics');
     }
     return this.statusTransport({ status, message, ...(metrics === undefined ? {} : { metrics }) }, { signal });
+  }
+
+  async analyze({ system = '', input, subject = '', request_type }, { signal } = {}) {
+    if (typeof this.llmTransport !== 'function') throw new TypeError('LLM transport is unavailable');
+    if (typeof system !== 'string' || Buffer.byteLength(system) > 16 << 10 ||
+        typeof input !== 'string' || !input.trim() || Buffer.byteLength(input) > 4 << 20 ||
+        typeof subject !== 'string' || Buffer.byteLength(subject) > 500 ||
+        typeof request_type !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(request_type)) {
+      throw new TypeError('invalid plugin LLM request');
+    }
+    const result = await this.llmTransport({ system, input, subject, request_type }, { signal });
+    if (!result || typeof result.answer !== 'string' || !result.answer.trim())
+      throw new Error('Plugin API returned an invalid LLM result');
+    return result.answer;
   }
 
   async getContext(key, options = {}) {
@@ -311,7 +326,7 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
   const routes = {conversations: 'conversations:batch', tasks: 'tasks:batch', meetings: 'meetings:batch', status: 'status',
     resourceClaim: 'resource-jobs:claim', resourceComplete: 'resource-jobs:complete',
     resourceAvailability: 'resource-availability', contextGet: 'context:get',
-    contextPut: 'context:put', contextDelete: 'context:delete'};
+    contextPut: 'context:put', contextDelete: 'context:delete', llm: 'llm:analyze'};
   if (!routes[resource]) throw new TypeError('invalid plugin resource');
   const path = `/api/v1/plugins/${pluginId}/${routes[resource]}`;
   return async (payload, { signal } = {}) => {
@@ -340,6 +355,11 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
       await sleep(250 * 2 ** (attempt - 1), signal);
     }
   };
+}
+
+/** LLM calls are not retried by HTTP transport to avoid duplicate model work. */
+export function createLLMTransport(options) {
+  return createSignedTransport({...options, resource: 'llm', maxAttempts: 1});
 }
 
 export function createResourceTransport(options) {

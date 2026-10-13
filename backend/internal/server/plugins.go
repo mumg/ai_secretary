@@ -28,6 +28,7 @@ const pluginConversationWrite = "conversations.write"
 const pluginTaskWrite = "tasks.write"
 const pluginMeetingWrite = "meetings.write"
 const pluginResourceRead = "resources.read"
+const pluginLLMAnalyze = "llm.analyze"
 
 var pluginNonce = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 var pluginMetricName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -80,14 +81,14 @@ func samePluginConfigurationValue(current, next any) bool {
 
 func pluginPermissions(value any) []string {
 	items, ok := value.([]any)
-	if !ok || len(items) == 0 || len(items) > 5 {
+	if !ok || len(items) == 0 || len(items) > 6 {
 		fail(422, "Invalid plugin permissions")
 	}
 	seen := map[string]bool{}
 	permissions := []string{}
 	for _, item := range items {
 		permission, ok := item.(string)
-		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead) || seen[permission] {
+		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze) || seen[permission] {
 			fail(422, "Invalid plugin permission")
 		}
 		seen[permission] = true
@@ -295,6 +296,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 func (s *Server) pluginRoutes() {
 	s.pluginMeetingRoutes()
 	s.pluginContextRoutes()
+	s.pluginLLMRoutes()
 	s.pluginConfigurationRoutes()
 	s.route("POST /api/v1/plugins/{plugin}/status", true, func(q *request) any {
 		plugin, raw := q.signedPlugin("")
