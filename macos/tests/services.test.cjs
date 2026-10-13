@@ -66,7 +66,7 @@ test('bundled plugins install once and leave same or newer installed packages in
   const pluginDir = path.join(directory, 'plugins');
   await fs.mkdir(pluginDir);
   const packages = [];
-  for (const name of ['jira', 'confluence', 'mts_link']) {
+  for (const name of ['jira', 'confluence', 'mts_link', 'gitlab']) {
     const file = `${name}.secretary-plugin`;
     const data = Buffer.from(`fictional ${name} package`);
     await fs.writeFile(path.join(pluginDir, file), data);
@@ -85,16 +85,18 @@ test('bundled plugins install once and leave same or newer installed packages in
     return { status: 201 };
   };
   await s.installBundledPlugins('http://127.0.0.1:18000');
-  assert.equal(uploads.length, 2);
+  assert.equal(uploads.length, 3);
   assert.equal(uploads[0].options.headers['X-Plugin-Filename'], 'jira.secretary-plugin');
   assert.equal(uploads[1].options.headers['X-Plugin-Filename'], 'mts_link.secretary-plugin');
+  assert.equal(uploads[2].options.headers['X-Plugin-Filename'], 'gitlab.secretary-plugin');
   global.fetch = async (url) => ({ ok: true, json: async () => ({ items: [
     { id: 'jira_resources', package_sha256: packages[0].sha256 },
     { id: 'confluence_resources', package_version: '1.3.0' },
-    { id: 'mts_link_meetings', package_sha256: packages[2].sha256 }
+    { id: 'mts_link_meetings', package_sha256: packages[2].sha256 },
+    { id: 'gitlab_resources', package_sha256: packages[3].sha256 }
   ] }) });
   await s.installBundledPlugins('http://127.0.0.1:18000');
-  assert.equal(uploads.length, 2);
+  assert.equal(uploads.length, 3);
   global.fetch = async (url, options) => {
     assert.notEqual(options?.method, 'POST', 'same-version packages must not be uploaded again');
     return { ok: true, json: async () => ({ items: packages.map(item => ({
@@ -102,5 +104,5 @@ test('bundled plugins install once and leave same or newer installed packages in
     })) }) };
   };
   await s.installBundledPlugins('http://127.0.0.1:18000');
-  assert.equal(uploads.length, 2);
+  assert.equal(uploads.length, 3);
 });

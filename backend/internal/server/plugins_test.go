@@ -6,12 +6,14 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -275,7 +277,7 @@ func TestPluginStatusReportsOnlyRepeatedFailuresAndClearsOnSuccess(t *testing.T)
 	}
 	signedPluginPathCall(t, s, "retry_source", secret, "retry_status_fail_04", "status",
 		M{"status": "ERROR", "message": "Sample upstream unavailable"}, 200)
-	if status, message, failures := read(); status != "UNKNOWN" || message != nil || failures != 1 {
+	if status, message, failures := read(); status != "OK" || message != nil || failures != 1 {
 		t.Fatal("first plugin failure after recovery became visible", status, message, failures)
 	}
 }
@@ -327,6 +329,76 @@ func TestPluginTasksDoNotReopenCompletedTask(t *testing.T) {
 	signedPluginPathCall(t, s, "task_source", secret, "task_nonce_00000005", "status",
 		M{"status": "OK", "metrics": M{"source_tasks": 999}}, 422)
 	signedPluginPathCall(t, s, "task_source", secret, "task_nonce_00000004", "conversations:batch", M{"messages": []any{}}, 403)
+}
+
+func TestPluginTaskStateAndManualAnalysisAreSourceScoped(t *testing.T) {
+	s := testServer(t)
+	first := call(t, s, "POST", "/api/v1/admin/plugins", M{
+		"id": "gitlab_sample", "label": "Fictional GitLab", "permissions": []string{pluginTaskWrite, pluginLLMAnalyze},
+	}, 201).(map[string]any)
+	second := call(t, s, "POST", "/api/v1/admin/plugins", M{
+		"id": "other_sample", "label": "Other source", "permissions": []string{pluginTaskWrite},
+	}, 201).(map[string]any)
+	created := signedPluginPathCall(t, s, "gitlab_sample", str(first, "secret"), "gitlab_nonce_0001", "tasks:batch",
+		M{"mode": "assigned_delta", "tasks": []M{{"external_id": "gitlab:42:issue:7",
+			"title": "Neutral task", "description": "Analyze fictional item", "status": "NEW"}}}, 200)
+	taskID := created["items"].([]any)[0].(map[string]any)["task_id"]
+	signedPluginPathCall(t, s, "gitlab_sample", str(first, "secret"), "gitlab_nonce_0002", "tasks:state",
+		M{"external_id": "gitlab:42:issue:7", "value": M{"sha": "fictional"}}, 200)
+	foreign := signedPluginPathCall(t, s, "other_sample", str(second, "secret"), "gitlab_nonce_0003", "tasks:state",
+		M{"external_id": "gitlab:42:issue:7"}, 200)
+	if foreign["found"] != false {
+		t.Fatal("plugin task state crossed a source boundary", foreign)
+	}
+	queued := call(t, s, "POST", "/api/v1/tasks/"+str(M{"id": taskID}, "id")+"/source-analysis", M{}, 200).(map[string]any)
+	if queued["queued"] != true {
+		t.Fatal("manual analysis was not queued", queued)
+	}
+	pending := signedPluginPathCall(t, s, "gitlab_sample", str(first, "secret"), "gitlab_nonce_0004", "tasks:list",
+		M{"pending_only": true, "limit": 1}, 200)
+	items := pending["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["manual_requested_at"] != queued["requested_at"] {
+		t.Fatal("manual analysis was not visible to source plugin", pending)
+	}
+	signedPluginPathCall(t, s, "gitlab_sample", str(first, "secret"), "gitlab_nonce_0005", "tasks:analysis-result",
+		M{"external_id": "gitlab:42:issue:7", "requested_at": queued["requested_at"], "result": "no_changes"}, 200)
+	detail := call(t, s, "GET", "/api/v1/tasks/"+str(M{"id": taskID}, "id"), nil, 200).(map[string]any)
+	source := detail["source"].(map[string]any)
+	if source["analysis_action_available"] != true || source["manual_analysis_result"] != "no_changes" {
+		t.Fatal("manual analysis result is missing from task card", source)
+	}
+}
+
+func TestPluginDocumentExtractionUsesLocalParser(t *testing.T) {
+	s := testServer(t)
+	parser := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/extract" || r.Method != http.MethodPost {
+			t.Error("unexpected parser request", r.URL.Path, r.Method)
+		}
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer file.Close()
+		if header.Filename != "sample.pdf" {
+			t.Error("wrong filename", header.Filename)
+		}
+		_, _ = w.Write([]byte(`{"text":"Fictional document text","truncated":false}`))
+	}))
+	defer parser.Close()
+	s.Config.ParserURL = parser.URL
+	created := call(t, s, "POST", "/api/v1/admin/plugins", M{
+		"id": "document_source", "label": "Fictional documents",
+		"permissions": []string{pluginTaskWrite, pluginDocumentExtract},
+	}, 201).(map[string]any)
+	result := signedPluginPathCall(t, s, "document_source", str(created, "secret"), "document_nonce_0001",
+		"documents:extract", M{"filename": "sample.pdf", "data_base64": base64.StdEncoding.EncodeToString([]byte("sample bytes"))}, 200)
+	if result["text"] != "Fictional document text" {
+		t.Fatal("parser result missing", result)
+	}
+	signedPluginPathCall(t, s, "document_source", str(created, "secret"), "document_nonce_0002",
+		"documents:extract", M{"filename": "sample.exe", "data_base64": base64.StdEncoding.EncodeToString([]byte("sample bytes"))}, 415)
 }
 
 func TestTaskPluginAdoptsExistingExternalSource(t *testing.T) {
@@ -734,6 +806,29 @@ func TestJiraPluginPackageMatchesServerContract(t *testing.T) {
 		len(manifest.SourceCapabilities[0].ResourceRules) != 1 ||
 		len(manifest.SourceCapabilities[1].AuthFlows) != 0 {
 		t.Fatal("Jira package must use manual credentials")
+	}
+}
+
+func TestGitLabPluginPackageMatchesServerContract(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "gitlab.secretary-plugin")
+	command := exec.Command("python3", "../../../plugins/gitlab/build_plugin.py", "--output", archive)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("build GitLab plugin: %v: %s", err, output)
+	}
+	data, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, _, err := inspectPluginPackage(data)
+	if err != nil {
+		t.Fatalf("GitLab package is invalid: %v", err)
+	}
+	if manifest.Icon != "assets/icon.png" || len(manifest.SourceCapabilities) != 1 ||
+		manifest.SourceCapabilities[0].ID != "assignments" ||
+		!manifest.SourceCapabilities[0].DeleteImportedDataOnDelete ||
+		!slices.Contains(manifest.SourceCapabilities[0].Permissions, pluginLLMAnalyze) ||
+		!slices.Contains(manifest.SourceCapabilities[0].Permissions, pluginDocumentExtract) {
+		t.Fatal("GitLab source contract is incomplete")
 	}
 }
 

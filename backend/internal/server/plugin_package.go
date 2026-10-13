@@ -22,32 +22,34 @@ var pluginVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
-	ID                 string                    `json:"id"`
-	Label              string                    `json:"label"`
-	Version            string                    `json:"version"`
-	APIVersion         string                    `json:"api_version"`
-	Permissions        []string                  `json:"permissions"`
-	Runtime            string                    `json:"runtime"`
-	Entrypoint         string                    `json:"entrypoint"`
-	AdoptSourceID      string                    `json:"adopt_source_id,omitempty"`
-	AuthFlows          []pluginAuthFlow          `json:"auth_flows,omitempty"`
-	SettingsFields     []pluginSettingsField     `json:"settings_fields,omitempty"`
-	ConfigurationSteps []pluginConfigurationStep `json:"configuration_steps,omitempty"`
-	ResourceRules      []pluginResourceRule      `json:"resource_rules,omitempty"`
-	SHA256             map[string]string         `json:"sha256"`
-	Icon               string                    `json:"icon,omitempty"`
-	SourceCapabilities []pluginSourceCapability  `json:"source_capabilities,omitempty"`
+	ID                         string                    `json:"id"`
+	Label                      string                    `json:"label"`
+	Version                    string                    `json:"version"`
+	APIVersion                 string                    `json:"api_version"`
+	Permissions                []string                  `json:"permissions"`
+	Runtime                    string                    `json:"runtime"`
+	Entrypoint                 string                    `json:"entrypoint"`
+	AdoptSourceID              string                    `json:"adopt_source_id,omitempty"`
+	AuthFlows                  []pluginAuthFlow          `json:"auth_flows,omitempty"`
+	SettingsFields             []pluginSettingsField     `json:"settings_fields,omitempty"`
+	ConfigurationSteps         []pluginConfigurationStep `json:"configuration_steps,omitempty"`
+	ResourceRules              []pluginResourceRule      `json:"resource_rules,omitempty"`
+	SHA256                     map[string]string         `json:"sha256"`
+	Icon                       string                    `json:"icon,omitempty"`
+	SourceCapabilities         []pluginSourceCapability  `json:"source_capabilities,omitempty"`
+	DeleteImportedDataOnDelete bool                      `json:"delete_imported_data_on_delete,omitempty"`
 }
 
 type pluginSourceCapability struct {
-	ID                 string                    `json:"id"`
-	Label              string                    `json:"label"`
-	Permissions        []string                  `json:"permissions"`
-	SettingsFields     []pluginSettingsField     `json:"settings_fields,omitempty"`
-	AuthFlows          []pluginAuthFlow          `json:"auth_flows,omitempty"`
-	ConfigurationSteps []pluginConfigurationStep `json:"configuration_steps,omitempty"`
-	ResourceRules      []pluginResourceRule      `json:"resource_rules,omitempty"`
-	Icon               string                    `json:"icon,omitempty"`
+	ID                         string                    `json:"id"`
+	Label                      string                    `json:"label"`
+	Permissions                []string                  `json:"permissions"`
+	SettingsFields             []pluginSettingsField     `json:"settings_fields,omitempty"`
+	AuthFlows                  []pluginAuthFlow          `json:"auth_flows,omitempty"`
+	ConfigurationSteps         []pluginConfigurationStep `json:"configuration_steps,omitempty"`
+	ResourceRules              []pluginResourceRule      `json:"resource_rules,omitempty"`
+	Icon                       string                    `json:"icon,omitempty"`
+	DeleteImportedDataOnDelete bool                      `json:"delete_imported_data_on_delete,omitempty"`
 }
 
 type pluginResourceRule struct {
@@ -272,15 +274,18 @@ type pluginConfigurationStep struct {
 }
 
 type pluginSettingsField struct {
-	Options   []pluginSettingOption   `json:"options,omitempty"`
-	When      *pluginSettingCondition `json:"when,omitempty"`
-	ID        string                  `json:"id"`
-	Label     string                  `json:"label"`
-	Secret    bool                    `json:"secret"`
-	Required  bool                    `json:"required,omitempty"`
-	Multiline bool                    `json:"multiline,omitempty"`
-	Table     bool                    `json:"table,omitempty"`
-	Hidden    bool                    `json:"hidden,omitempty"`
+	Options        []pluginSettingOption   `json:"options,omitempty"`
+	When           *pluginSettingCondition `json:"when,omitempty"`
+	ID             string                  `json:"id"`
+	Label          string                  `json:"label"`
+	CatalogHandler string                  `json:"catalog_handler,omitempty"`
+	IntegerMin     int                     `json:"integer_min,omitempty"`
+	IntegerMax     int                     `json:"integer_max,omitempty"`
+	Secret         bool                    `json:"secret"`
+	Required       bool                    `json:"required,omitempty"`
+	Multiline      bool                    `json:"multiline,omitempty"`
+	Table          bool                    `json:"table,omitempty"`
+	Hidden         bool                    `json:"hidden,omitempty"`
 }
 
 func nativePluginFile(name string, prefix []byte) bool {
@@ -358,7 +363,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	manifest.Label = clean(manifest.Label)
 	seen := map[string]bool{}
 	for _, permission := range manifest.Permissions {
-		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze) || seen[permission] {
+		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract) || seen[permission] {
 			return manifest, "", invalid
 		}
 		seen[permission] = true
@@ -387,7 +392,8 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	fieldDefs := map[string]pluginSettingsField{}
 	for _, field := range manifest.SettingsFields {
 		if !sourceID.MatchString(field.ID) || len(field.ID) > 64 ||
-			fieldIDs[field.ID] || clean(field.Label) == "" || len([]rune(field.Label)) > 100 {
+			fieldIDs[field.ID] || clean(field.Label) == "" || len([]rune(field.Label)) > 100 ||
+			field.CatalogHandler != "" && (!field.Table || files[field.CatalogHandler] == nil || !strings.HasSuffix(field.CatalogHandler, ".mjs")) {
 			return manifest, "", invalid
 		}
 		fieldIDs[field.ID] = true
@@ -444,7 +450,8 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		capFields := map[string]pluginSettingsField{}
 		for _, field := range capability.SettingsFields {
 			if !sourceID.MatchString(field.ID) || len(field.ID) > 64 || capFields[field.ID].ID != "" ||
-				clean(field.Label) == "" || len([]rune(field.Label)) > 100 {
+				clean(field.Label) == "" || len([]rune(field.Label)) > 100 ||
+				field.CatalogHandler != "" && (!field.Table || files[field.CatalogHandler] == nil || !strings.HasSuffix(field.CatalogHandler, ".mjs")) {
 				return manifest, "", invalid
 			}
 			capFields[field.ID] = field

@@ -96,6 +96,7 @@ func searchClause(table, parameter string) string {
 }
 
 func (s *Server) taskRoutes() {
+	s.pluginManualAnalysisRoutes()
 	s.route("GET /api/v1/tasks", true, func(q *request) any {
 		q.rerank()
 		query := clean(q.r.URL.Query().Get("q"))
@@ -146,6 +147,16 @@ func (s *Server) taskRoutes() {
 			source = project("TaskSourceRead", e)
 			source.(M)["external_context"] = q.externalContextRead(e["id"])
 			source.(M)["context_summary"] = str(obj(e, "analysis_result"), "summary")
+			if str(e, "event_type") == "external_task" {
+				for _, plugin := range q.rows("SELECT enabled,permissions FROM plugin_installations WHERE source_id=$1", e["source_id"]) {
+					for _, permission := range stringsArray(plugin["permissions"]) {
+						if boolean(plugin, "enabled") && permission == pluginLLMAnalyze {
+							source.(M)["analysis_action_available"] = true
+							source.(M)["manual_analysis_result"] = str(obj(e, "analysis_result"), "manual_analysis_result")
+						}
+					}
+				}
+			}
 		}
 		return M{"task": q.taskRead(t), "source": source}
 	})

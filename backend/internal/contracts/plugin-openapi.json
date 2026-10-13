@@ -99,6 +99,18 @@
                                 "hidden": {
                                   "type": "boolean"
                                 },
+                                "table": {
+                                  "type": "boolean"
+                                },
+                                "catalog_handler": {
+                                  "type": "string"
+                                },
+                                "integer_min": {
+                                  "type": "integer"
+                                },
+                                "integer_max": {
+                                  "type": "integer"
+                                },
                                 "options": {
                                   "type": "array",
                                   "maxItems": 16,
@@ -252,7 +264,8 @@
                         "auth.interactive",
                         "tasks.write",
                         "resources.read",
-                        "llm.analyze"
+                        "llm.analyze",
+                        "documents.extract"
                       ]
                     }
                   }
@@ -2297,7 +2310,8 @@
                 "tasks.write",
                 "resources.read",
                 "llm.analyze",
-                "auth.interactive"
+                "auth.interactive",
+                "documents.extract"
               ]
             }
           },
@@ -2326,6 +2340,18 @@
                 },
                 "hidden": {
                   "type": "boolean"
+                },
+                "table": {
+                  "type": "boolean"
+                },
+                "catalog_handler": {
+                  "type": "string"
+                },
+                "integer_min": {
+                  "type": "integer"
+                },
+                "integer_max": {
+                  "type": "integer"
                 },
                 "options": {
                   "type": "array",
