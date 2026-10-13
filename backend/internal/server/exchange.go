@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/mail"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -156,6 +158,86 @@ func ewsFolder(source M, name string) string {
 	return exchangeclient.Folder(name, str(obj(source, "settings"), "primary_smtp_address"))
 }
 
+type exchangeMailSpec struct {
+	folder, cursorFolder, direction, filterField string
+	movedFolder, modifiedCursor                  bool
+}
+
+// FindItem only searches one folder. Enumerate the whole mail hierarchy so
+// rules and user moves into nested folders do not hide messages from the sync.
+func (q *request) exchangeMailFolders(source M) []exchangeMailSpec {
+	known := []string{"inbox", "sentitems", "deleteditems", "drafts", "outbox"}
+	var ids strings.Builder
+	for _, name := range known {
+		ids.WriteString(ewsFolder(source, name))
+	}
+	response := q.ews(source, `<m:GetFolder><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape><m:FolderIds>`+ids.String()+`</m:FolderIds></m:GetFolder>`)
+	knownIDs := map[string]bool{}
+	deletedID := ""
+	messages := response.all("GetFolderResponseMessage")
+	if len(messages) != len(known) {
+		panic(fmt.Errorf("Exchange returned %d of %d distinguished folders", len(messages), len(known)))
+	}
+	for index, message := range messages {
+		id := message.first("FolderId").Attr["Id"]
+		if id == "" {
+			panic(fmt.Errorf("Exchange returned an empty %s folder ID", known[index]))
+		}
+		knownIDs[id] = true
+		if known[index] == "deleteditems" {
+			deletedID = id
+		}
+	}
+
+	parents := map[string]string{}
+	candidates := map[string]bool{}
+	for offset := 0; offset < 100000; offset += 100 {
+		operation := `<m:FindFolder Traversal="Deep"><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties><t:FieldURI FieldURI="folder:ParentFolderId"/></t:AdditionalProperties></m:FolderShape><m:IndexedPageFolderView MaxEntriesReturned="100" Offset="` + strconv.Itoa(offset) + `" BasePoint="Beginning"/><m:ParentFolderIds>` + ewsFolder(source, "msgfolderroot") + `</m:ParentFolderIds></m:FindFolder>`
+		page := q.ews(source, operation)
+		folders := page.first("Folders").Children
+		for _, folder := range folders {
+			id := folder.first("FolderId").Attr["Id"]
+			if id == "" {
+				panic(fmt.Errorf("Exchange folder listing contains an empty ID"))
+			}
+			parents[id] = folder.first("ParentFolderId").Attr["Id"]
+			if folder.Name == "Folder" && !knownIDs[id] {
+				candidates[id] = true
+			}
+		}
+		if page.first("RootFolder").Attr["IncludesLastItemInRange"] == "true" {
+			break
+		}
+		if len(folders) == 0 {
+			panic(fmt.Errorf("Exchange folder listing did not advance"))
+		}
+	}
+	customIDs := make([]string, 0, len(candidates))
+	for id := range candidates {
+		// The deleted-items subtree is not mail to import, even if it contains
+		// user-created folders with ordinary message items.
+		excluded := false
+		seen := map[string]bool{}
+		for ancestor := id; ancestor != "" && !seen[ancestor]; ancestor = parents[ancestor] {
+			if ancestor == deletedID {
+				excluded = true
+				break
+			}
+			seen[ancestor] = true
+		}
+		if !excluded {
+			customIDs = append(customIDs, id)
+		}
+	}
+	sort.Strings(customIDs)
+	specs := make([]exchangeMailSpec, 0, len(customIDs))
+	for _, id := range customIDs {
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(id)))[:24]
+		specs = append(specs, exchangeMailSpec{folder: `<t:FolderId Id="` + esc(id) + `"/>`, cursorFolder: "folder:" + digest, filterField: "item:LastModifiedTime", movedFolder: true, modifiedCursor: true})
+	}
+	return specs
+}
+
 // ResolveNames accepts a legacy Exchange DN and returns its current SMTP
 // address. A display name alone is not a safe substitute: names are ambiguous.
 func (q *request) resolveExchangeAddress(source M, address string, cache map[string]string) string {
@@ -233,18 +315,27 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 	count := 0
 	sourceID := str(source, "id")
 	settings := q.settings()
-	for _, spec := range [][3]string{{"inbox", "INCOMING", "item:DateTimeReceived"}, {"sentitems", "OUTGOING", "item:DateTimeSent"}} {
-		folder, cursorFolder := spec[0], spec[0]
-		if folder == "sentitems" {
-			cursorFolder = "sent"
-		}
+	specs := []exchangeMailSpec{
+		{folder: ewsFolder(source, "inbox"), cursorFolder: "inbox", direction: "INCOMING", filterField: "item:DateTimeReceived"},
+		{folder: ewsFolder(source, "sentitems"), cursorFolder: "sent", direction: "OUTGOING", filterField: "item:DateTimeSent"},
+		// The normal scans retain historical mail order. Change scans also
+		// discover older messages moved into these folders after that scan.
+		{folder: ewsFolder(source, "inbox"), cursorFolder: "inbox_modified", direction: "INCOMING", filterField: "item:LastModifiedTime", modifiedCursor: true},
+		{folder: ewsFolder(source, "sentitems"), cursorFolder: "sent_modified", direction: "OUTGOING", filterField: "item:LastModifiedTime", modifiedCursor: true},
+	}
+	specs = append(specs, q.exchangeMailFolders(source)...)
+	ownAddresses := q.ownMeetingAddresses()
+	ownAddresses[strings.ToLower(strings.TrimSpace(str(obj(source, "settings"), "primary_smtp_address")))] = true
+	for _, spec := range specs {
+		cursorFolder := spec.cursorFolder
 		key := "exchange_time:" + cursorFolder
 		progressKey := "exchange_progress:" + cursorFolder
 		since := time.Now().UTC().AddDate(0, 0, -int(num(obj(settings, "communication_sources"), "initial_sync_days")))
+		latest := since
 		if previous := timestamp(q.cursor(sourceID, key)); previous != nil {
 			since = previous.Add(-5 * time.Minute)
+			latest = *previous
 		}
-		latest := since
 		type mailProgress struct {
 			Since  time.Time `json:"since"`
 			Latest time.Time `json:"latest"`
@@ -259,7 +350,7 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 			since, latest = progress.Since, progress.Latest
 		}
 		for offset := progress.Offset; offset < 100000; offset += 100 {
-			request := exchangeclient.FindItem(ewsFolder(source, folder), spec[2], since, offset)
+			request := exchangeclient.FindItem(spec.folder, spec.filterField, since, offset)
 			page := q.ews(source, request)
 			ids := page.first("Items").all("ItemId")
 			if len(ids) == 0 {
@@ -275,7 +366,9 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 				for _, id := range ids[start:end] {
 					items.WriteString(`<t:ItemId Id="` + esc(id.Attr["Id"]) + `"/>`)
 				}
-				response := q.ews(source, `<m:GetItem><m:ItemShape><t:BaseShape>AllProperties</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent><t:BodyType>Text</t:BodyType></m:ItemShape><m:ItemIds>`+items.String()+`</m:ItemIds></m:GetItem>`)
+				// A message can be deleted or moved after FindItem. EWS reports that
+				// item as missing while returning the other messages in this batch.
+				response := q.ewsAllow(source, `<m:GetItem><m:ItemShape><t:BaseShape>AllProperties</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent><t:BodyType>Text</t:BodyType></m:ItemShape><m:ItemIds>`+items.String()+`</m:ItemIds></m:GetItem>`, map[string]bool{"ErrorItemNotFound": true})
 				for _, container := range response.all("Items") {
 					for _, item := range container.Children {
 						mime := item.first("MimeContent").Text
@@ -288,13 +381,18 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 							parsed.Event["thread_external_id"] = id
 						}
 						field := "DateTimeReceived"
-						if spec[1] == "OUTGOING" {
+						if spec.direction == "OUTGOING" {
 							field = "DateTimeSent"
 						}
 						if occurred := timestamp(item.first(field).Text); occurred != nil {
 							parsed.Event["occurred_at"] = *occurred
-							if occurred.After(latest) {
+							if !spec.modifiedCursor && occurred.After(latest) {
 								latest = *occurred
+							}
+						}
+						if spec.modifiedCursor {
+							if modified := timestamp(item.first("LastModifiedTime").Text); modified != nil && modified.After(latest) {
+								latest = *modified
 							}
 						}
 						calendar := obj(obj(parsed.Event, "raw_headers"), "Calendar-Event")
@@ -309,7 +407,24 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 								}
 							}
 						}
-						if q.persistMail(source, spec[1], parsed) {
+						direction := spec.direction
+						if spec.movedFolder {
+							direction = "INCOMING"
+							if addresses, err := mail.ParseAddressList(str(parsed.Event, "author")); err == nil {
+								for _, address := range addresses {
+									if ownAddresses[strings.ToLower(address.Address)] {
+										direction = "OUTGOING"
+										break
+									}
+								}
+							}
+							if direction == "OUTGOING" {
+								if sent := timestamp(item.first("DateTimeSent").Text); sent != nil {
+									parsed.Event["occurred_at"] = *sent
+								}
+							}
+						}
+						if q.persistMail(source, direction, parsed) {
 							count++
 						}
 					}
