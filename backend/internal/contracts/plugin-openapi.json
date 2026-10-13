@@ -99,6 +99,18 @@
                                 "hidden": {
                                   "type": "boolean"
                                 },
+                                "table": {
+                                  "type": "boolean"
+                                },
+                                "catalog_handler": {
+                                  "type": "string"
+                                },
+                                "integer_min": {
+                                  "type": "integer"
+                                },
+                                "integer_max": {
+                                  "type": "integer"
+                                },
                                 "options": {
                                   "type": "array",
                                   "maxItems": 16,
@@ -251,7 +263,9 @@
                         "meetings.write",
                         "auth.interactive",
                         "tasks.write",
-                        "resources.read"
+                        "resources.read",
+                        "llm.analyze",
+                        "documents.extract"
                       ]
                     }
                   }
@@ -1501,6 +1515,118 @@
         }
       }
     },
+    "/api/v1/plugins/{plugin}/llm:analyze": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Analyze plugin-provided text with the configured LLM",
+        "operationId": "analyze_plugin_text",
+        "description": "Requires the llm.analyze permission. Plugin owns prompts and workflow; host records the call in LLM history. This synchronous call is not automatically retried by the SDK.",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "input",
+                  "request_type"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "system": {
+                    "type": "string",
+                    "maxLength": 16384
+                  },
+                  "input": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4194304
+                  },
+                  "subject": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "request_type": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Analysis completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "answer"
+                  ],
+                  "properties": {
+                    "answer": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "422": {
+            "description": "Invalid request"
+          },
+          "502": {
+            "description": "LLM failed"
+          }
+        },
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ]
+      }
+    },
     "/api/v1/plugins/{plugin}/context:get": {
       "post": {
         "tags": [
@@ -2183,7 +2309,9 @@
                 "meetings.write",
                 "tasks.write",
                 "resources.read",
-                "auth.interactive"
+                "llm.analyze",
+                "auth.interactive",
+                "documents.extract"
               ]
             }
           },
@@ -2212,6 +2340,18 @@
                 },
                 "hidden": {
                   "type": "boolean"
+                },
+                "table": {
+                  "type": "boolean"
+                },
+                "catalog_handler": {
+                  "type": "string"
+                },
+                "integer_min": {
+                  "type": "integer"
+                },
+                "integer_max": {
+                  "type": "integer"
                 },
                 "options": {
                   "type": "array",

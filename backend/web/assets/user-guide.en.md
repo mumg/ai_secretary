@@ -57,7 +57,9 @@ Under **Settings → Sources**, add, verify, pause, edit, or remove a source. Ma
 
 You can configure meeting-link extraction rules and test a URL in the source form. **Tags** group sources. Removing a source removes its active component status; previously imported archive records may remain according to installation settings.
 
-On the **Plugins** tab, upload or remove a package. On the **Sources** tab, select **Connect source** and choose a type provided by the package. Each connection gets its own card for credentials, sign-in and activation. One package can serve multiple independently configured sources. Removing a package removes all its sources and saved credentials from settings; previously imported messages and tasks remain in history.
+On the **Plugins** tab, upload or remove a package. On the **Sources** tab, select **Connect source** and choose a type provided by the package. Each connection gets its own card for credentials, sign-in and activation. One package can serve multiple independently configured sources. Removing a package removes all its sources and saved credentials from settings. Imported-data retention depends on the plugin: GitLab removes its cards and analysis history with the source.
+
+For GitLab, create a source, enter the HTTPS URL and a PAT with `read_api` access, then select projects from the catalog. Set the initial history depth in days and polling interval in seconds. The plugin creates one card per directly assigned issue or merge request, analyzes it with the configured LLM, and displays the result in the card. **Repeat analysis** checks for new issue comments or MR commits. Removing a project from the selection deletes that project's cards and analysis history.
 
 ## Attachments and SSO sign-in
 

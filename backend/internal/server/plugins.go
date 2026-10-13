@@ -28,6 +28,8 @@ const pluginConversationWrite = "conversations.write"
 const pluginTaskWrite = "tasks.write"
 const pluginMeetingWrite = "meetings.write"
 const pluginResourceRead = "resources.read"
+const pluginLLMAnalyze = "llm.analyze"
+const pluginDocumentExtract = "documents.extract"
 
 var pluginNonce = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 var pluginMetricName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -80,14 +82,14 @@ func samePluginConfigurationValue(current, next any) bool {
 
 func pluginPermissions(value any) []string {
 	items, ok := value.([]any)
-	if !ok || len(items) == 0 || len(items) > 5 {
+	if !ok || len(items) == 0 || len(items) > 6 {
 		fail(422, "Invalid plugin permissions")
 	}
 	seen := map[string]bool{}
 	permissions := []string{}
 	for _, item := range items {
 		permission, ok := item.(string)
-		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead) || seen[permission] {
+		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract) || seen[permission] {
 			fail(422, "Invalid plugin permission")
 		}
 		seen[permission] = true
@@ -258,7 +260,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 		fail(403, "Plugin permission denied")
 	}
 	limit := int64(8 << 20)
-	if permission == pluginMeetingWrite {
+	if permission == pluginMeetingWrite || permission == pluginDocumentExtract {
 		limit = 32 << 20
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(q.w, q.r.Body, limit))
@@ -294,7 +296,10 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 
 func (s *Server) pluginRoutes() {
 	s.pluginMeetingRoutes()
+	s.pluginTaskStateRoutes()
+	s.pluginDocumentRoutes()
 	s.pluginContextRoutes()
+	s.pluginLLMRoutes()
 	s.pluginConfigurationRoutes()
 	s.route("POST /api/v1/plugins/{plugin}/status", true, func(q *request) any {
 		plugin, raw := q.signedPlugin("")
@@ -346,8 +351,8 @@ func (s *Server) pluginRoutes() {
 		body["ttl_seconds"] = min(86400, max(900, interval*3))
 		// A signed status report proves that the plugin process is running.
 		q.exec("UPDATE plugin_installations SET runtime_state='RUNNING',runtime_error='',runtime_updated_at=now() WHERE id=$1", plugin["id"])
-		// Jira reports OK only after its assignment sync and context have been saved.
-		if (str(plugin, "package_id") == "jira_resources" || str(plugin, "package_id") == "mts_link_meetings") && str(body, "status") == "OK" {
+		// Each source reports OK only after its own successful synchronization.
+		if !boolean(plugin, "is_template") && reportedStatus == "OK" {
 			q.update("communication_sources", plugin["source_id"], M{"last_sync_at": time.Now().UTC(), "last_error": nil})
 		}
 		slog.Info("plugin status reported", "_plugin_event", true,
@@ -362,6 +367,30 @@ func (s *Server) pluginRoutes() {
 		}
 		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
 		return q.ingestExternalTasks(source, body, true)
+	})
+	s.route("POST /api/v1/plugins/{plugin}/tasks:delete", true, func(q *request) any {
+		plugin, raw := q.signedPlugin(pluginTaskWrite)
+		var body struct {
+			ExternalIDs []string `json:"external_ids"`
+		}
+		if json.Unmarshal(raw, &body) != nil || len(body.ExternalIDs) == 0 || len(body.ExternalIDs) > 500 {
+			fail(422, "Invalid task deletion request")
+		}
+		seen := map[string]bool{}
+		var deleted int64
+		for _, external := range body.ExternalIDs {
+			if len(external) == 0 || len(external) > 512 || seen[external] {
+				fail(422, "Invalid external_id")
+			}
+			seen[external] = true
+			command, err := q.db.Exec(q.Context, `DELETE FROM communication_events WHERE source_id=$1 AND event_type='external_task' AND external_id=$2`, plugin["source_id"], external)
+			check(err)
+			deleted += command.RowsAffected()
+		}
+		if deleted > 0 {
+			q.rebuildPlan()
+		}
+		return M{"deleted": deleted}
 	})
 	s.route("GET /api/v1/admin/plugins", false, func(q *request) any {
 		items := []M{}
@@ -476,6 +505,7 @@ func (s *Server) pluginRoutes() {
 		clone["settings_fields"] = capability["settings_fields"]
 		clone["auth_flows"] = capability["auth_flows"]
 		clone["resource_rules"] = capability["resource_rules"]
+		clone["delete_imported_data_on_delete"] = capability["delete_imported_data_on_delete"]
 		if str(capability, "icon") != "" {
 			clone["icon"] = capability["icon"]
 		}
@@ -564,8 +594,9 @@ func (s *Server) pluginRoutes() {
 			}
 			for _, raw := range fields {
 				field := M(raw.(map[string]any))
-				if str(field, "id") == key && boolean(field, "table") && !validPluginStatusTable(setting) {
-					fail(422, "Invalid status table")
+				if str(field, "id") == key && ((!validPluginInteger(field, setting)) ||
+					boolean(field, "table") && !validPluginSelectionTable(setting, pluginTableMax(field))) {
+					fail(422, "Invalid plugin setting")
 				}
 			}
 			if setting != "" {
@@ -682,6 +713,7 @@ func (s *Server) pluginRoutes() {
 					clone["settings_fields"] = capability.SettingsFields
 					clone["auth_flows"] = capability.AuthFlows
 					clone["resource_rules"] = capability.ResourceRules
+					clone["delete_imported_data_on_delete"] = capability.DeleteImportedDataOnDelete
 					if capability.Icon != "" {
 						clone["icon"] = capability.Icon
 					}
@@ -894,6 +926,10 @@ func (s *Server) pluginRoutes() {
 		for _, instance := range instances {
 			instanceID := str(instance, "id")
 			q.disableResourceRules(instanceID)
+			data := q.one("SELECT source_id,package_manifest FROM plugin_installations WHERE id=$1", instanceID)
+			if boolean(obj(data, "package_manifest"), "delete_imported_data_on_delete") {
+				q.exec("DELETE FROM communication_events WHERE source_id=$1", data["source_id"])
+			}
 			q.exec(`UPDATE communication_sources SET enabled=false,configuration_deleted=true,updated_at=now()
 				WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1)`, instanceID)
 			q.exec("DELETE FROM component_statuses WHERE id=$1", "plugin-"+instanceID)
