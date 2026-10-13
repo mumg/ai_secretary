@@ -59,6 +59,7 @@ npm run check --prefix web
 npm test --prefix web
 npm test --prefix macos
 node --test plugins/mts_link/*.test.mjs
+node --test plugins/gitlab/*.test.mjs
 
 step 'PostgreSQL for Go integration tests'
 DB_CONTAINER=''

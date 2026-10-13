@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -10,8 +11,13 @@ func validPluginConfiguration(fields []pluginSettingsField, flows []pluginAuthFl
 	defs := map[string]pluginSettingsField{}
 	for _, field := range fields {
 		defs[field.ID] = field
+		if field.IntegerMin != 0 && field.IntegerMax == 0 ||
+			field.IntegerMax != 0 && (field.IntegerMin < 0 || field.IntegerMax < field.IntegerMin ||
+				field.Table || field.Secret || field.Multiline || len(field.Options) > 0) {
+			return false
+		}
 		if len(field.Options) > 16 || len(field.Options) > 0 && (field.Secret || field.Hidden || field.Multiline || field.Table) ||
-			field.Table && (field.Secret || field.Hidden || field.Multiline || field.Required) {
+			field.Table && (field.Secret || field.Hidden || field.Multiline || field.Required && field.CatalogHandler == "") {
 			return false
 		}
 		seen := map[string]bool{}
@@ -81,9 +87,11 @@ func pluginSettingApplies(def M, settings map[string]string) bool {
 	return len(when) == 0 || settings[str(when, "field")] == str(when, "equals")
 }
 
-func validPluginStatusTable(value string) bool {
+func validPluginStatusTable(value string) bool { return validPluginSelectionTable(value, 50) }
+
+func validPluginSelectionTable(value string, max int) bool {
 	var statuses []string
-	if json.Unmarshal([]byte(value), &statuses) != nil || statuses == nil || len(statuses) > 50 {
+	if json.Unmarshal([]byte(value), &statuses) != nil || statuses == nil || len(statuses) > max {
 		return false
 	}
 	seen := map[string]bool{}
@@ -95,6 +103,13 @@ func validPluginStatusTable(value string) bool {
 		seen[strings.ToLower(name)] = true
 	}
 	return true
+}
+
+func pluginTableMax(field M) int {
+	if str(field, "catalog_handler") != "" {
+		return 500
+	}
+	return 50
 }
 
 func (s *Server) pluginConfigurationReady(id string, manifest M) bool {
@@ -113,10 +128,13 @@ func (s *Server) pluginConfigurationReady(id string, manifest M) bool {
 			continue
 		}
 		value := strings.TrimSpace(settings[str(field, "id")])
-		if boolean(field, "table") && value != "" && !validPluginStatusTable(value) {
+		if boolean(field, "table") && value != "" && !validPluginSelectionTable(value, pluginTableMax(field)) {
 			return false
 		}
 		if boolean(field, "required") && value == "" {
+			return false
+		}
+		if !validPluginInteger(field, value) {
 			return false
 		}
 		options, _ := field["options"].([]any)
@@ -147,7 +165,63 @@ func (s *Server) pluginConfigurationReady(id string, manifest M) bool {
 	return true
 }
 
+func validPluginInteger(field M, value string) bool {
+	if int(num(field, "integer_max")) == 0 || value == "" {
+		return true
+	}
+	parsed, err := strconv.Atoi(value)
+	return err == nil && parsed >= int(num(field, "integer_min")) && parsed <= int(num(field, "integer_max"))
+}
+
 func (s *Server) pluginConfigurationRoutes() {
+	s.route("POST /api/v1/admin/plugins/{plugin}/settings/{field}/catalog", true, func(q *request) any {
+		id, fieldID := q.r.PathValue("plugin"), q.r.PathValue("field")
+		if !sourceID.MatchString(id) || !sourceID.MatchString(fieldID) {
+			fail(404, "Plugin catalog not found")
+		}
+		row := q.one(`SELECT p.source_id,p.package_id,p.package_sha256,p.package_manifest,p.is_template,
+			s.enabled FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1`, id)
+		if boolean(row, "is_template") {
+			fail(404, "Plugin catalog not found")
+		}
+		var handler string
+		fields, _ := obj(row, "package_manifest")["settings_fields"].([]any)
+		for _, raw := range fields {
+			field := M(raw.(map[string]any))
+			if str(field, "id") == fieldID {
+				handler = str(field, "catalog_handler")
+				break
+			}
+		}
+		if handler == "" {
+			fail(404, "Plugin catalog not found")
+		}
+		settings := map[string]string{}
+		if data, err := os.ReadFile(s.pluginSettingsPath(id)); err == nil {
+			if json.Unmarshal(data, &settings) != nil {
+				fail(409, "Stored plugin settings are invalid")
+			}
+		} else if !os.IsNotExist(err) {
+			fail(500, "Cannot read plugin settings")
+		}
+		result := q.runPluginAuth(id, row, M{"handler": handler}, settings, M{"action": "catalog", "field": fieldID})
+		items, ok := result["items"].([]any)
+		if !ok || len(items) > 5000 {
+			fail(502, "Invalid plugin catalog")
+		}
+		seen := map[string]bool{}
+		cleanItems := make([]M, 0, len(items))
+		for _, raw := range items {
+			item, valid := raw.(map[string]any)
+			value, label := str(M(item), "id"), clean(str(M(item), "name"))
+			if !valid || !sourceID.MatchString(value) || len(value) > 100 || label == "" || len([]rune(label)) > 200 || seen[value] {
+				fail(502, "Invalid plugin catalog")
+			}
+			seen[value] = true
+			cleanItems = append(cleanItems, M{"id": value, "name": label})
+		}
+		return M{"items": cleanItems}
+	})
 	s.route("POST /api/v1/admin/plugins/{plugin}/configure:start", true, func(q *request) any {
 		id := q.r.PathValue("plugin")
 		row := q.one("SELECT is_template FROM plugin_installations WHERE id=$1 FOR UPDATE", id)

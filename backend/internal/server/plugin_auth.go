@@ -69,7 +69,7 @@ func validPreparedPluginAuthURL(raw string, flow M) bool {
 
 func (q *request) runPluginAuth(id string, row, flow M, settings map[string]string, input M) M {
 	timeout, maxOutput := 50*time.Second, 1<<20
-	if str(input, "action") == "channels" {
+	if str(input, "action") == "channels" || str(input, "action") == "catalog" {
 		timeout, maxOutput = 90*time.Second, 4<<20
 	}
 	ctx, cancel := context.WithTimeout(q.Context, timeout)
