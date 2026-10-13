@@ -35,7 +35,9 @@ function pluginPATURL(plugin, baseAddress) {
   const path = plugin.package_id === "jira_resources"
     ? "/secure/ViewProfile.jspa?selectedTab=com.atlassian.pats.pats-plugin:jira-user-personal-access-tokens"
     : plugin.package_id === "confluence_resources"
-      ? "/plugins/personalaccesstokens/usertokens.action" : "";
+      ? "/plugins/personalaccesstokens/usertokens.action"
+      : plugin.package_id === "gitlab_resources"
+        ? "/-/user_settings/personal_access_tokens?scopes=read_api" : "";
   if (!path) return "";
   try {
     const base = new URL(baseAddress);
@@ -57,7 +59,7 @@ async function openPluginSourceWizard(id) {
     }
     pluginSourceWizard = { id, index: 0, authChoices: [], authIdentity: "", authChoice: "", values: {
       ...(plugin.package_id === "mts_link_meetings" ? { base_url: "https://gw.mts-link.ru" } : {}),
-      ...plugin.settings_values }, channelCatalog, channelCatalogRequested: false,
+      ...plugin.settings_values }, channelCatalog, catalogs: {}, channelCatalogRequested: false,
       channelCatalogLoading: false, channelCatalogReady: false, channelCatalogError: "", busy: false };
     renderPluginSourceWizard();
     $("pluginSourceWizardDialog").showModal();
@@ -75,6 +77,10 @@ function capturePluginWizardFields() {
   });
   $("pluginSourceWizardFields").querySelectorAll("[data-plugin-channel-catalog]").forEach(table => {
     pluginSourceWizard.values[table.dataset.pluginChannelCatalog] = JSON.stringify(
+      [...table.querySelectorAll("input[type=checkbox]:checked")].map(input => input.value));
+  });
+  $("pluginSourceWizardFields").querySelectorAll("[data-plugin-setting-catalog]").forEach(table => {
+    pluginSourceWizard.values[table.dataset.pluginSettingCatalog] = JSON.stringify(
       [...table.querySelectorAll("input[type=checkbox]:checked")].map(input => input.value));
   });
 }
@@ -112,6 +118,29 @@ async function refreshPluginChannelCatalog() {
   }
 }
 
+async function refreshPluginSettingCatalog(fieldId) {
+  const state = pluginSourceWizard;
+  if (!state) return;
+  const catalog = state.catalogs[fieldId] ||= { items: [], requested: false, loading: false, error: "" };
+  if (catalog.loading) return;
+  capturePluginWizardFields();
+  catalog.requested = true;
+  catalog.loading = true;
+  catalog.error = "";
+  renderPluginSourceWizard();
+  try {
+    const result = await request(`/plugins/${encodeURIComponent(state.id)}/settings/${encodeURIComponent(fieldId)}/catalog`,
+      { method: "POST", body: "{}" });
+    if (pluginSourceWizard !== state) return;
+    catalog.items = result.items || [];
+  } catch (error) {
+    if (pluginSourceWizard !== state) return;
+    catalog.error = error.message;
+  } finally {
+    if (pluginSourceWizard === state) { catalog.loading = false; renderPluginSourceWizard(); }
+  }
+}
+
 function renderPluginSourceWizard() {
   const state = pluginSourceWizard;
   if (!state) return;
@@ -131,7 +160,18 @@ function renderPluginSourceWizard() {
     let input;
     if (field.table) {
       const rows = pluginWizardStatusRows(value);
-      if (field.id === "channel_ids") {
+      if (field.catalog_handler) {
+        const catalog = state.catalogs[field.id] ||= { items: [], requested: false, loading: false, error: "" };
+        const known = new Set(catalog.items.map(item => item.id));
+        const choices = [...catalog.items, ...rows.filter(id => !known.has(id)).map(id => ({ id, name: id }))];
+        input = `<div class="plugin-status-table" data-plugin-setting-catalog="${escapeAttr(field.id)}">
+          <button type="button" data-plugin-catalog-refresh="${escapeAttr(field.id)}" ${catalog.loading ? "disabled" : ""}>${tr("Обновить список")}</button>
+          ${catalog.loading ? `<p class="hint">${tr("Загрузка списка…")}</p>` : ""}
+          ${catalog.error ? `<p class="error">${escapeText(catalog.error)}</p>` : ""}
+          ${choices.length ? `<input type="search" data-plugin-catalog-search placeholder="${escapeAttr(tr("Поиск"))}">
+            <div class="plugin-channel-list"><table><thead><tr><th>${tr("Выбрать")}</th><th>${escapeText(tr(field.label))}</th></tr></thead><tbody>${choices.map(item => `<tr><td><input type="checkbox" value="${escapeAttr(item.id)}" ${rows.includes(item.id) ? "checked" : ""} aria-label="${escapeAttr(item.name)}"></td><td>${escapeText(item.name)}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
+        if (!catalog.requested) queueMicrotask(() => { if (pluginSourceWizard === state) void refreshPluginSettingCatalog(field.id); });
+      } else if (field.id === "channel_ids") {
         const known = new Set(state.channelCatalog.map(channel => channel.id));
         const choices = [...state.channelCatalog, ...rows.filter(id => !known.has(id)).map(id => ({ id, name: id }))];
         input = `<div class="plugin-status-table" data-plugin-channel-catalog="${escapeAttr(field.id)}">
@@ -154,9 +194,10 @@ function renderPluginSourceWizard() {
     } else if (field.multiline) {
       input = `<textarea name="${escapeAttr(field.id)}" rows="4" ${required}>${escapeText(value)}</textarea>`;
     } else {
-      input = `<input name="${escapeAttr(field.id)}" type="${field.secret ? "password" : "text"}" value="${escapeAttr(value)}" ${required} autocomplete="off" ${field.secret && saved ? `placeholder="${escapeAttr(tr("Ключ сохранён · введите новый для замены"))}"` : ""}>`;
+      input = `<input name="${escapeAttr(field.id)}" type="${field.secret ? "password" : field.integer_max ? "number" : "text"}" ${field.integer_max ? `min="${field.integer_min || 0}" max="${field.integer_max}" step="1"` : ""} value="${escapeAttr(value)}" ${required} autocomplete="off" ${field.secret && saved ? `placeholder="${escapeAttr(tr("Ключ сохранён · введите новый для замены"))}"` : ""}>`;
     }
-    const patField = state.values.auth_type === "pat" &&
+    const patField = plugin.package_id === "gitlab_resources" && field.id === "api_token" ||
+      state.values.auth_type === "pat" &&
       (plugin.package_id === "jira_resources" && field.id === "api_token" ||
         plugin.package_id === "confluence_resources" && field.id === "personal_token");
     const patURL = patField ? pluginPATURL(plugin, state.values.base_url) : "";
@@ -201,6 +242,8 @@ $("pluginSourceWizardFields").addEventListener("click", event => {
     void refreshPluginChannelCatalog();
     return;
   }
+  const catalogRefresh = event.target.closest("[data-plugin-catalog-refresh]");
+  if (catalogRefresh) { void refreshPluginSettingCatalog(catalogRefresh.dataset.pluginCatalogRefresh); return; }
   if (event.target.closest("[data-plugin-auth-discover], [data-plugin-auth-prepare]")) {
     void pluginWizardAuthAction(Boolean(event.target.closest("[data-plugin-auth-prepare]")));
     return;
@@ -279,9 +322,9 @@ $("pluginSourceWizardFields").addEventListener("change", event => {
   renderPluginSourceWizard();
 });
 $("pluginSourceWizardFields").addEventListener("input", event => {
-  if (!event.target.matches("[data-plugin-channel-search]")) return;
+  if (!event.target.matches("[data-plugin-channel-search], [data-plugin-catalog-search]")) return;
   const query = event.target.value.trim().toLocaleLowerCase();
-  event.target.closest("[data-plugin-channel-catalog]").querySelectorAll("tbody tr").forEach(row => {
+  event.target.closest("[data-plugin-channel-catalog], [data-plugin-setting-catalog]").querySelectorAll("tbody tr").forEach(row => {
     row.hidden = !row.textContent.toLocaleLowerCase().includes(query);
   });
 });
@@ -318,13 +361,18 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
   for (const field of plugin.settings_fields || []) {
     if (!field.table || !step.fields?.includes(field.id)) continue;
     const rows = pluginWizardStatusRows(state.values[field.id]).map(row => row.trim()).filter(Boolean);
-    if (rows.length > 50 || new Set(rows.map(row => row.toLocaleLowerCase())).size !== rows.length) {
+    if (rows.length > (field.catalog_handler ? 500 : 50) || new Set(rows.map(row => row.toLocaleLowerCase())).size !== rows.length) {
       $("pluginSourceWizardError").textContent = field.id === "channel_ids" ?
         tr("Каналы должны быть уникальными; максимум 50 строк.") : tr("Статусы должны быть уникальными; максимум 50 строк.");
       $("pluginSourceWizardError").hidden = false;
       return;
     }
     state.values[field.id] = JSON.stringify(rows);
+    if (field.catalog_handler && field.required && !rows.length) {
+      $("pluginSourceWizardError").textContent = tr("Выберите хотя бы один проект.");
+      $("pluginSourceWizardError").hidden = false;
+      return;
+    }
   }
   if (step.fields?.includes("base_url") && state.values.auth_type === "sso" &&
       !pluginWizardSsoAddressValid(state.values.base_url)) {

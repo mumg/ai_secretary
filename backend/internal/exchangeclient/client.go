@@ -1,6 +1,7 @@
 package exchangeclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/xml"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +28,28 @@ type Diagnostics struct {
 	Server         string
 	RedirectHost   string
 	TLSVersion     string
+	ResponseBytes  int64
+	DiskCached     bool
+}
+
+const memoryResponseLimit = 64 << 20
+
+// ResponseBody keeps small EWS responses in memory and spills larger ones to a
+// private temporary file. Closing it always removes the temporary file.
+type ResponseBody struct {
+	reader io.ReadCloser
+	path   string
+}
+
+func (b *ResponseBody) Read(p []byte) (int, error) { return b.reader.Read(p) }
+func (b *ResponseBody) Close() error {
+	err := b.reader.Close()
+	if b.path != "" {
+		if removeErr := os.Remove(b.path); err == nil {
+			err = removeErr
+		}
+	}
+	return err
 }
 
 func NTLMTransport() *http.Transport {
@@ -49,6 +73,18 @@ func Do(ctx context.Context, cfg Config, operation string) (int, []byte, error) 
 // DoDetailed exposes transport metadata useful when diagnosing every EWS call.
 // Challenge payloads and redirect queries are deliberately excluded.
 func DoDetailed(ctx context.Context, cfg Config, operation string) (int, []byte, Diagnostics, error) {
+	status, response, diagnostic, err := DoDetailedSpool(ctx, cfg, operation)
+	if err != nil {
+		return status, nil, diagnostic, err
+	}
+	defer response.Close()
+	body, err := io.ReadAll(response)
+	return status, body, diagnostic, err
+}
+
+// DoDetailedSpool preserves a large response on disk until its caller finishes
+// parsing it, avoiding the former silent 64 MiB truncation.
+func DoDetailedSpool(ctx context.Context, cfg Config, operation string) (int, *ResponseBody, Diagnostics, error) {
 	auth := strings.ToLower(cfg.AuthType)
 	var transport http.RoundTripper = http.DefaultTransport
 	if auth == "" || auth == "ntlm" {
@@ -89,8 +125,36 @@ func DoDetailed(ctx context.Context, cfg Config, operation string) (int, []byte,
 	if response.TLS != nil {
 		diagnostic.TLSVersion = tls.VersionName(response.TLS.Version)
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 64<<20))
-	return response.StatusCode, body, diagnostic, err
+	body, err := io.ReadAll(io.LimitReader(response.Body, memoryResponseLimit+1))
+	diagnostic.ResponseBytes = int64(len(body))
+	if err != nil {
+		return response.StatusCode, nil, diagnostic, err
+	}
+	if len(body) <= memoryResponseLimit {
+		return response.StatusCode, &ResponseBody{reader: io.NopCloser(bytes.NewReader(body))}, diagnostic, nil
+	}
+	file, err := os.CreateTemp("", "ai-secretary-ews-*")
+	if err != nil {
+		return response.StatusCode, nil, diagnostic, err
+	}
+	closeAndRemove := func() {
+		file.Close()
+		os.Remove(file.Name())
+	}
+	if _, err = file.Write(body); err == nil {
+		var copied int64
+		copied, err = io.Copy(file, response.Body)
+		diagnostic.ResponseBytes += copied
+	}
+	if err == nil {
+		_, err = file.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		closeAndRemove()
+		return response.StatusCode, nil, diagnostic, err
+	}
+	diagnostic.DiskCached = true
+	return response.StatusCode, &ResponseBody{reader: file, path: file.Name()}, diagnostic, nil
 }
 
 func Escape(value string) string {

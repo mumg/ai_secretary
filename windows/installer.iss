@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.7.168"
+  #define AppVersion "0.7.172"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\dist\windows\payload"
@@ -410,11 +410,13 @@ begin
     Root := ExpandConstant('{app}');
     if not FileExists(Root + '\plugins\jira.secretary-plugin') or
        not FileExists(Root + '\plugins\confluence.secretary-plugin') or
-       not FileExists(Root + '\plugins\mts_link.secretary-plugin') then
+       not FileExists(Root + '\plugins\mts_link.secretary-plugin') or
+       not FileExists(Root + '\plugins\gitlab.secretary-plugin') then
       RaiseException('A bundled source plugin package is missing.');
     PluginList := PluginList + Root + '\plugins\jira.secretary-plugin' + #10
       + Root + '\plugins\confluence.secretary-plugin' + #10
-      + Root + '\plugins\mts_link.secretary-plugin' + #10;
+      + Root + '\plugins\mts_link.secretary-plugin' + #10
+      + Root + '\plugins\gitlab.secretary-plugin' + #10;
     PluginListFile := ExpandConstant('{tmp}\ai-secretary-plugin-list.txt');
     if not SaveStringToFile(PluginListFile, Utf8Encode(PluginList), False) then
       RaiseException('Cannot write the plugin package list.');

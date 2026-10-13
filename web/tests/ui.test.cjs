@@ -100,6 +100,18 @@ test("task source renders linked document conclusions as safe Markdown", async (
   assert.equal(detail.querySelector(".source script, .source img"), null);
   assert.doesNotMatch(detail.textContent, /\*\*Первичный вывод\*\*/);
 });
+
+test("plugin task card offers repeat analysis and shows no new changes", async (t) => {
+  const api = createAPI();
+  api.data.source.analysis_action_available = true;
+  api.data.source.manual_analysis_result = "no_changes";
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  assert.ok(d.querySelector('#detail [data-action="repeat-source-analysis"]'));
+  assert.match(d.querySelector('#detail').textContent, /Новых изменений нет/);
+});
 test("new task is highlighted; double click acknowledges without opening details", async (t) => {
   const api = createAPI();
   api.data.tasks[0].viewed_at = null;

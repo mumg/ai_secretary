@@ -11,7 +11,7 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGINS = ("jira", "confluence", "mts_link")
+PLUGINS = ("jira", "confluence", "mts_link", "gitlab")
 
 
 def build(destination: Path) -> None:

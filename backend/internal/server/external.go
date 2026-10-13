@@ -177,6 +177,17 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 				description = m["title"]
 			}
 			ev := M{"subject": m["title"], "body": description, "source_url": m["source_url"], "occurred_at": occurred, "raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": assignedSnapshot || assignedDelta}}, "content_hash": digest, "analysis_state": "SKIPPED", "analysis_result": M{"external_task": true}, "analysis_error": nil, "analysis_attempts": 0, "next_analysis_at": nil, "semantic_summary": description, "semantic_categories": []any{source["label"]}, "semantic_keywords": []any{}, "semantic_people": []any{}, "semantic_organizations": []any{}, "semantic_decisions": []any{}, "semantic_agreements": []any{}}
+			if event != nil {
+				if previous := obj(obj(event, "analysis_result"), "plugin_state"); len(previous) > 0 {
+					obj(ev, "analysis_result")["plugin_state"] = previous
+				}
+				if requested := str(obj(event, "analysis_result"), "manual_analysis_requested_at"); requested != "" {
+					obj(ev, "analysis_result")["manual_analysis_requested_at"] = requested
+				}
+				if result := str(obj(event, "analysis_result"), "manual_analysis_result"); result != "" {
+					obj(ev, "analysis_result")["manual_analysis_result"] = result
+				}
+			}
 			if !assignedSnapshot && !assignedDelta &&
 				len(extractResourceReferences(str(m, "title")+"\n"+str(ev, "body")+"\n"+str(m, "source_url"), q.activeResourceRules())) > 0 {
 				ev["analysis_state"] = "PENDING"
