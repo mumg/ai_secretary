@@ -30,6 +30,8 @@ type pluginProcess struct {
 	fingerprint string
 	kind        string
 	restarting  bool
+	startedAt   time.Time
+	outOfMemory bool
 }
 
 func pluginNodeBinary() string {
@@ -195,13 +197,20 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		_ = os.RemoveAll(directory)
 		return nil, err
 	}
-	slog.Info("plugin started", "_plugin_event", true, "_plugin_kind", safelog.PluginKind(packageID))
+	nodeVersion := "unavailable"
+	if output, versionErr := exec.Command(node, "--version").Output(); versionErr == nil {
+		nodeVersion = strings.TrimSpace(string(output))
+	}
+	slog.Info("plugin started", "_plugin_event", true, "_plugin_kind", safelog.PluginKind(packageID),
+		"node_version", nodeVersion, "host_os", runtime.GOOS, "host_arch", runtime.GOARCH,
+		"host_memory", pluginHostMemory())
 	process := &pluginProcess{cancel: cancel, done: make(chan error, 1), directory: directory,
-		fingerprint: digest + ":" + encrypted, kind: safelog.PluginKind(packageID)}
+		fingerprint: digest + ":" + encrypted, kind: safelog.PluginKind(packageID), startedAt: time.Now()}
 	go func() {
 		waitErr := command.Wait()
 		stdout.Flush()
 		stderr.Flush()
+		process.outOfMemory = stdout.FatalOutOfMemory() || stderr.FatalOutOfMemory()
 		process.done <- waitErr
 	}()
 	return process, nil
@@ -246,8 +255,20 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 							slog.Info("plugin exited normally", "_plugin_event", true, "_plugin_kind", process.kind)
 							s.pluginRuntimeState(ctx, id, "STOPPED", "Плагин завершил работу; повторный запуск через 30 секунд")
 						} else {
-							slog.Warn("plugin exited", "_plugin_event", true, "_plugin_kind", process.kind, "exit_error", waitErr.Error())
-							s.pluginRuntimeState(ctx, id, "ERROR", "Плагин завершился с ошибкой; повторный запуск через 30 секунд")
+							code := -1
+							var exitErr *exec.ExitError
+							if errors.As(waitErr, &exitErr) {
+								code = exitErr.ExitCode()
+							}
+							slog.Error("plugin exited unexpectedly", "_plugin_event", true, "_plugin_kind", process.kind,
+								"exit_error", waitErr.Error(), "exit_code", code, "uptime_ms", time.Since(process.startedAt).Milliseconds(),
+								"host_os", runtime.GOOS, "host_arch", runtime.GOARCH, "out_of_memory", process.outOfMemory,
+								"host_memory", pluginHostMemory())
+							detail := "Плагин завершился с ошибкой; повторный запуск через 30 секунд"
+							if process.outOfMemory {
+								detail = "Плагину не хватило памяти; повторный запуск через 30 секунд"
+							}
+							s.pluginRuntimeState(ctx, id, "ERROR", detail)
 						}
 					default:
 						if process.fingerprint != wanted[id] {
@@ -264,7 +285,8 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 				if launchErr != nil {
 					cooldown[id] = time.Now().Add(30 * time.Second)
 					s.pluginRuntimeState(ctx, id, "ERROR", "Не удалось запустить плагин")
-					slog.Warn("plugin launch failed", "plugin_id", id, "error_type", fmt.Sprintf("%T", launchErr))
+					slog.Error("plugin launch failed", "_plugin_event", true, "plugin_id", id,
+						"error", launchErr.Error(), "error_type", fmt.Sprintf("%T", launchErr), "host_memory", pluginHostMemory())
 					continue
 				}
 				running[id] = process
