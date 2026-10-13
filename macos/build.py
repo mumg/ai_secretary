@@ -239,7 +239,8 @@ def build(payload_only=False):
     # lipo changes signatures. Sign before hashing/copying to the persistent runtime.
     for file in payload.rglob('*'):
         if native(file):
-            release.sign_native(file)
+            release.sign_native(file, entitlements=HERE / 'node.entitlements' if file == payload / 'bin/node' else None)
+    release.verify_node_runtime(payload / 'bin/node')
     manifest = {}
     for file in sorted(payload.rglob('*')):
         if file.is_symlink():
@@ -274,6 +275,7 @@ def package_dmg(app, version):
     validate_native_tree(app)
     validate_electron_helpers(app)
     release.verify_payload(app / 'Contents/Resources/server')
+    release.verify_node_runtime(app / 'Contents/Resources/server/bin/node')
     verify_bundled_plugins(app / 'Contents/Resources/plugins')
     run('codesign', '--verify', '--deep', '--strict', app)
     if release.signed():
@@ -325,6 +327,7 @@ def verify_dmg(dmg, version):
                 raise ValueError('Missing Applications installation shortcut')
             run('codesign', '--verify', '--deep', '--strict', app)
             release.verify_payload(app / 'Contents/Resources/server')
+            release.verify_node_runtime(app / 'Contents/Resources/server/bin/node')
             verify_bundled_plugins(app / 'Contents/Resources/plugins')
             if release.signed():
                 release.verify_identity(app)
