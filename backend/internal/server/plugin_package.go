@@ -358,7 +358,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	manifest.Label = clean(manifest.Label)
 	seen := map[string]bool{}
 	for _, permission := range manifest.Permissions {
-		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead) || seen[permission] {
+		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze) || seen[permission] {
 			return manifest, "", invalid
 		}
 		seen[permission] = true
@@ -436,7 +436,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 			}
 			capPermissions[permission] = true
 		}
-		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginMeetingWrite] && !capPermissions[pluginResourceRead] ||
+		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginMeetingWrite] && !capPermissions[pluginResourceRead] && !capPermissions[pluginLLMAnalyze] ||
 			len(capability.AuthFlows) > 0 && !capPermissions["auth.interactive"] ||
 			len(capability.ResourceRules) > 0 && !capPermissions[pluginResourceRead] {
 			return manifest, "", invalid
