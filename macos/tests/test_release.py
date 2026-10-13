@@ -42,9 +42,19 @@ class ReleaseTests(unittest.TestCase):
             release.sign_native(Path('server'))
             self.assertIn('--timestamp', run.call_args.args[0])
             self.assertIn('runtime', run.call_args.args[0])
+            release.sign_native(Path('node'), entitlements=HERE / 'node.entitlements')
+            self.assertIn('--entitlements', run.call_args.args[0])
+            self.assertIn(str(HERE / 'node.entitlements'), run.call_args.args[0])
             release.sign_native(Path('image.dmg'), disk_image=True)
             self.assertIn('--timestamp', run.call_args.args[0])
             self.assertNotIn('runtime', run.call_args.args[0])
+
+    def test_bundled_node_must_execute_javascript(self):
+        with patch.object(release.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'ready', '')):
+            release.verify_node_runtime(Path('node'))
+        with patch.object(release.subprocess, 'run', return_value=subprocess.CompletedProcess([], -5, '', 'Fatal process out of memory')):
+            with self.assertRaisesRegex(RuntimeError, 'cannot execute plugin JavaScript'):
+                release.verify_node_runtime(Path('node'))
 
     def test_packaging_detects_resigned_added_and_modified_payload_files(self):
         with tempfile.TemporaryDirectory() as directory:

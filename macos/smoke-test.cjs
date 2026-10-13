@@ -51,6 +51,7 @@ async function main() {
   const services = new (headless ? HeadlessServices : Services)({ payload, data, label: `net.muratov.secretary.smoke.${process.pid}`, progress: console.log });
   if (headless) console.log('Background launchd session: testing packaged services as direct processes');
   assert.equal((await run(path.join(payload, 'bin/node'), ['--version'])).trim(), 'v24.14.0');
+  assert.equal(await run(path.join(payload, 'bin/node'), ['-e', 'process.stdout.write("ready")']), 'ready');
   const c = { publicHost: '' }, used = [];
   for (const key of ['apiPort', 'parserPort', 'databasePort', 'httpsPort', 'httpPort']) {
     c[key] = await availablePort(0, used); used.push(c[key]);

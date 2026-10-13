@@ -22,8 +22,10 @@ def validate_configuration():
         raise ValueError('Signed builds require MACOS_SIGNING_TEAM_ID')
 
 
-def sign_native(file, *, disk_image=False):
+def sign_native(file, *, disk_image=False, entitlements=None):
     args = ['codesign', '--force', '--sign', os.environ.get('MACOS_SIGNING_IDENTITY') or '-']
+    if entitlements is not None:
+        args += ['--entitlements', str(entitlements)]
     if signed():
         args += ['--timestamp']
         if not disk_image:
@@ -31,6 +33,14 @@ def sign_native(file, *, disk_image=False):
         if os.environ.get('MACOS_SIGNING_KEYCHAIN'):
             args += ['--keychain', os.environ['MACOS_SIGNING_KEYCHAIN']]
     subprocess.run([*args, str(file)], check=True)
+
+
+def verify_node_runtime(node):
+    # --version does not initialize V8 and misses missing JIT entitlements.
+    result = subprocess.run([str(node), '-e', 'process.stdout.write("ready")'],
+                            capture_output=True, text=True, timeout=15)
+    if result.returncode != 0 or result.stdout != 'ready':
+        raise RuntimeError('Bundled Node.js cannot execute plugin JavaScript')
 
 
 def verify_identity(file):
