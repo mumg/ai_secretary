@@ -30,7 +30,8 @@
     const settings={source:$('rag-embedding-source-type').value};
     for(const id of ['url','model','revision'])settings[id]=$('rag-embedding-'+id).value.trim();
     try{
-      const state=await api('/rag/embedding',{method:'PUT',body:JSON.stringify({settings,embedding_api_key:$('rag-embedding-key').value,clear_embedding_api_key:$('rag-embedding-clear-key').checked})});
+      const external=settings.source==='external';
+      const state=await api('/rag/embedding',{method:'PUT',body:JSON.stringify({settings,embedding_api_key:external?$('rag-embedding-key').value:'',clear_embedding_api_key:external&&$('rag-embedding-clear-key').checked})});
       sourceDirty=false;$('rag-embedding-key').value='';$('rag-embedding-clear-key').checked=false;
       renderSource(state);renderEmbedding(state);
       $('rag-embedding-source-status').textContent=state.runtime_warning?t(state.runtime_warning):t('Источник эмбеддингов сохранён');
