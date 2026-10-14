@@ -3,7 +3,7 @@
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { Services, SERVICE_NAMES, run } = require('./services.cjs');
+const { Services, run } = require('./services.cjs');
 
 const dataHome = () => process.env.XDG_DATA_HOME && path.isAbsolute(process.env.XDG_DATA_HOME)
   ? process.env.XDG_DATA_HOME : path.join(os.homedir(), '.local/share');
@@ -19,6 +19,7 @@ class LinuxServices extends Services {
   constructor({ payload, configurationFile = '/etc/ai-secretary/secretary-config.json',
     data = path.join(dataHome(), 'ai-secretary'), label = 'net.muratov.secretary', progress = () => {} }) {
     super({ payload, configurationFile, data, label, progress });
+    this.bundledEmbedding = false;
     this.agents = path.join(configHome(), 'systemd/user');
   }
   target(name) { return `${this.label}.${name}.service`; }
@@ -81,7 +82,7 @@ StandardError=append:${unitPath(path.join(this.data, 'logs', `${name}.log`))}
   async uninstall() {
     return this.lock(async () => {
       await this.stopAll();
-      for (const name of SERVICE_NAMES) {
+      for (const name of this.serviceNames) {
         await run('systemctl', ['--user', 'disable', this.target(name)]).catch(() => {});
         await fs.rm(this.agentFile(name), { force: true });
       }

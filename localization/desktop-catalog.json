@@ -2014,5 +2014,57 @@
   "Укажите базовый URL совместимого API и любую доступную текстовую модель. Для анализа нужна поддержка JSON Schema.": {
     "en": "Enter the compatible API base URL and any available text model. Analysis requires JSON Schema support.",
     "zh": "输入兼容 API 的基础 URL 和可用的文本模型。分析需要支持 JSON Schema。"
+  },
+  "Встроенные эмбеддинги": {
+    "en": "Built-in embeddings",
+    "zh": "内置嵌入模型"
+  },
+  "Модель работает на этом компьютере. Интернет используется только для загрузки обновлений модели. Документы никуда не отправляются.": {
+    "en": "The model runs on this computer. Internet access is used only to download model updates. Documents stay on this computer.",
+    "zh": "模型在本机运行。仅下载模型更新时需要联网，文档不会上传。"
+  },
+  "Проверить обновления модели": {
+    "en": "Check for model updates",
+    "zh": "检查模型更新"
+  },
+  "Скачать и установить модель": {
+    "en": "Download and install model",
+    "zh": "下载并安装模型"
+  },
+  "Загрузка модели": {
+    "en": "Loading model",
+    "zh": "正在加载模型"
+  },
+  "Модель готова": {
+    "en": "Model ready",
+    "zh": "模型已就绪"
+  },
+  "Загрузка обновления": {
+    "en": "Downloading update",
+    "zh": "正在下载更新"
+  },
+  "Проверка новой модели": {
+    "en": "Validating new model",
+    "zh": "正在验证新模型"
+  },
+  "Сервис эмбеддингов недоступен": {
+    "en": "Embedding service unavailable",
+    "zh": "嵌入服务不可用"
+  },
+  "Доступно обновление модели. После установки поисковый индекс будет перестроен.": {
+    "en": "A model update is available. The search index will rebuild after installation.",
+    "zh": "模型更新可用。安装后将重建搜索索引。"
+  },
+  "Установлена актуальная модель": {
+    "en": "The model is up to date",
+    "zh": "模型已是最新版本"
+  },
+  "Операция с моделью не выполнена. Сохранена предыдущая рабочая модель. Проверьте подключение и повторите попытку.": {
+    "en": "Model operation failed. The previous working model was retained. Check your connection and try again.",
+    "zh": "模型操作失败。已保留原可用模型，请检查网络后重试。"
+  },
+  "Не удалось выполнить операцию. Проверьте подключение и повторите попытку.": {
+    "en": "Operation failed. Check your connection and try again.",
+    "zh": "操作失败，请检查网络后重试。"
   }
 }
