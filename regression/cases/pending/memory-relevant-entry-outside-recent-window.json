@@ -1,0 +1,19 @@
+{
+  "id": "memory-relevant-entry-outside-recent-window",
+  "kind": "memory_retrieval_before_indexing",
+  "status": "pending",
+  "discovered_during": "Testing memory availability independently of background vector indexing",
+  "condition": "There are nine ACTIVE common memory entries. The oldest contains the answer about a synthetic backup gateway; the eight newer entries are unrelated. Their memory documents are still PENDING and no embedding endpoint is available.",
+  "reported_behavior": "The archive-answer model receives only the eight newest entries. The relevant accepted decision is absent from both evidence-selection candidates and answer records, although it remains ACTIVE and readable in memory.",
+  "expected_behavior": "A relevant accepted decision remains retrievable while vector indexing is delayed or unavailable, without leaking entries from other projects or bypassing status and expiry filters.",
+  "technical_cause": "ragActiveMemory selects at most eight entries by project priority and recency. The other retrieval path requires rag_chunks, which do not exist for pending memory documents.",
+  "reproduction": [
+    "Use an isolated test database and a recording synthetic LLM endpoint with embeddings disabled.",
+    "Create an ACTIVE common decision about a backup gateway and set its updated_at to one day earlier.",
+    "Create eight newer unrelated ACTIVE common notes; leave indexing pending.",
+    "Ask which backup gateway was accepted.",
+    "Assert the old decision appears in the captured model context. The assertion currently fails."
+  ],
+  "diagnostic_check": "TestDiagnosticOldRelevantMemoryIsAvailableBeforeVectorIndexing",
+  "automated_regression_passed": false
+}

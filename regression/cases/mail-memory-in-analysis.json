@@ -1,0 +1,13 @@
+{
+  "id": "mail-memory-in-analysis",
+  "kind": "mail_memory_context",
+  "condition": "An enabled or manually processed synthetic mail source belongs to a project with an accepted decision. Common accepted memory is also present; other-project, unconfirmed, expired and stale-source entries must not be used.",
+  "reported_behavior": "Automatic email analysis received the mail and thread context but no accepted memory, so earlier confirmed decisions could not guide the new analysis.",
+  "expected_behavior": "Email analysis, focused task extraction and delegation analysis receive current accepted common and applicable project memory separately from source evidence. Memory changes invalidate saved results and drafts. Past memory alone never creates an assignment.",
+  "automated_checks": [
+    "TestMailAnalysisUsesCurrentScopedMemoryAtEveryStage",
+    "TestMailMemoryChangeInvalidatesCheckpointAndRemovalClearsInput",
+    "TestMailMemoryBudgetPreservesProvenanceAndStoredContent",
+    "TestMailMemoryChangeDiscardsSavedDraft"
+  ]
+}

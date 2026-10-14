@@ -1,0 +1,19 @@
+{
+  "id": "memory-not-used-in-plugin-analysis",
+  "kind": "memory_analysis_context",
+  "status": "pending",
+  "discovered_during": "Testing automatic memory population and analysis context",
+  "condition": "An ACTIVE synthetic common memory entry contains an accepted policy. An authorized plugin invokes llm:analyze for a synthetic change affected by it.",
+  "reported_behavior": "The plugin analysis model receives only the plugin subject and input; accepted memory is absent. This is separate from the corrected email analysis paths.",
+  "expected_behavior": "Analyses that need accepted decisions receive the applicable current memory with provenance and project isolation. Unconfirmed, expired, forgotten and superseded entries remain excluded.",
+  "reproduction": [
+    "Use an isolated test database and a recording synthetic LLM endpoint.",
+    "Create one ACTIVE common decision with a unique neutral marker.",
+    "Invoke llm:analyze for an authorized synthetic plugin.",
+    "Assert the recorded model input contains the accepted decision. The assertion currently fails."
+  ],
+  "diagnostic_checks": [
+    "TestDiagnosticPluginAnalysisReceivesActiveMemory"
+  ],
+  "automated_regression_passed": false
+}

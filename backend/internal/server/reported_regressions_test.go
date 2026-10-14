@@ -78,6 +78,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMStatusIncludesEveryConnection(t)
 				return
 			}
+			if tc.Kind == "mail_memory_context" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete mail memory regression case")
+				}
+				TestMailAnalysisUsesCurrentScopedMemoryAtEveryStage(t)
+				TestMailMemoryChangeInvalidatesCheckpointAndRemovalClearsInput(t)
+				TestMailMemoryChangeDiscardsSavedDraft(t)
+				TestMailMemoryBudgetPreservesProvenanceAndStoredContent(t)
+				return
+			}
 			if tc.Kind == "rag_embedding_indexing" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
 					t.Fatal("incomplete embedding indexing regression case")
