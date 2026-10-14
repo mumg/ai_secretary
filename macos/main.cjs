@@ -11,7 +11,6 @@ const { Services } = require('./services.cjs');
 const { WindowsServices } = require('./windows-services.cjs');
 const { LinuxServices } = require('./linux-services.cjs');
 const { PluginAuth } = require('./plugin-auth.cjs');
-const { OllamaManager, downloadFetcher, registerIPC: registerOllamaIPC } = require('./ollama.cjs');
 const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 
@@ -149,8 +148,6 @@ else {
   app.whenReady().then(async () => {
     language.configure(app);
     language.registerIPC(electron.ipcMain, () => window?.webContents, internal);
-    const ollama = new OllamaManager({ fetcher: electron.net.fetch.bind(electron.net), downloadFetch: downloadFetcher(electron.net) });
-    registerOllamaIPC(electron.ipcMain, ollama, () => window?.webContents, () => origin);
     if (!isWindows && app.isPackaged && process.execPath.startsWith('/Volumes/')) {
       dialog.showErrorBox(tr("Установка AI Секретаря"), tr("Перетащите AI Secretary в папку «Программы», затем запустите его оттуда."));
       app.quit(); return;

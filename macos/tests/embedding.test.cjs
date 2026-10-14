@@ -21,11 +21,13 @@ async function fixture(t, options = {}) {
     engineFactory: () => { const engine = { stopped: false, async start(file) { this.file = file; }, async encode() { return result(); }, async stop() { this.stopped = true; } }; engines.push(engine); return engine; },
     discover: async () => ({ ...meta, revision: 'b'.repeat(40), sha256: digest('new') }),
     fetchModel: async (meta, file, progress) => { await fs.writeFile(file, 'new'); progress(3, 3); }, ...options });
-  t.after(() => manager.close()); await manager.init(); return { manager, root, engines };
+  t.after(() => manager.close()); await manager.init(options.initOptions); return { manager, root, engines };
 }
 test('offline startup, authenticated control API, transactional update and persisted revision', async t => {
   const { manager, root, engines } = await fixture(t);
   const before = manager.status().profile;
+  assert.equal(manager.status().engine, base.engine.replace(/-cpu$/, ''));
+  assert.ok(before.includes(base.engine));
   const server = serve(manager, 0); await new Promise(resolve => server.once('listening', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const url = `http://127.0.0.1:${server.address().port}`;
@@ -130,4 +132,39 @@ test('sustained interactive traffic still admits background work', async t => {
   const queries = Array.from({ length: 8 }, (_, i) => manager.encode({ model: base.model, input: ['query ' + i], priority: 'interactive' }));
   release.resolve(); await Promise.all([first, background, ...queries]);
   assert.ok(order.indexOf('background') > 1 && order.indexOf('background') < order.length - 1);
+});
+
+test('external selection unloads Gemma and survives restart without loading bundled weights', async t => {
+  const { manager, root, engines } = await fixture(t, { initOptions: { lazy: true } });
+  assert.equal(engines.length, 0); assert.equal(manager.status().state, 'idle');
+  await Promise.all([manager.encode({ model: base.model, input: ['first query'] }), manager.encode({ model: base.model, input: ['second query'] })]);
+  assert.equal(engines.length, 1);
+  await manager.setEnabled(false);
+  assert.equal(engines[0].stopped, true); assert.equal(manager.engine, null);
+  await assert.rejects(manager.encode({ model: base.model, input: ['disabled query'] }), /disabled/);
+  // An external deployment need not even have readable local model weights.
+  await fs.rm(path.join(root, 'model.gguf'));
+  const next = new Manager({ bundle: root, data: path.join(root, 'data'), keyFile: path.join(root, 'key'), engineFactory: () => { throw Error('must not start'); } });
+  t.after(() => next.close()); await next.init({ lazy: true });
+  assert.equal(next.status().state, 'disabled');
+  const server = serve(next, 0); await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/live`)).status, 200);
+  await manager.setEnabled(true);
+  assert.equal(manager.status().state, 'idle'); assert.equal(engines.length, 1);
+});
+
+test('switch to external aborts active and queued embeddings before unloading the engine', async t => {
+  const { manager, engines } = await fixture(t);
+  const started = deferred();
+  engines[0].encode = async (_, { signal }) => {
+    started.resolve();
+    await new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  };
+  const active = manager.encode({ model: base.model, input: ['active'] });
+  await started.promise;
+  const queued = manager.encode({ model: base.model, input: ['queued'] });
+  const rejected = Promise.all([assert.rejects(active, /disabled/), assert.rejects(queued, /disabled/)]);
+  await manager.setEnabled(false); await rejected;
+  assert.equal(manager.requests, 0); assert.equal(engines[0].stopped, true);
 });
