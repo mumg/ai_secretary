@@ -2,13 +2,14 @@
 const { tr } = require('./i18n.cjs');
 
 const fs = require('node:fs/promises');
+const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const net = require('node:net');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 
-const SERVICE_NAMES = ['database', 'parser', 'api', 'worker', 'proxy'];
+const SERVICE_NAMES = ['database', 'embedding', 'parser', 'api', 'worker', 'proxy'];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const exists = async file => { try { await fs.access(file); return true; } catch { return false; } };
 const readJSON = async file => JSON.parse(await fs.readFile(file, 'utf8'));
@@ -32,6 +33,11 @@ async function atomic(file, value) {
   await fs.rename(tmp, file);
 }
 async function json(file, value) { await atomic(file, JSON.stringify(value, null, 2) + '\n'); }
+async function fileDigest(file) {
+  const digest = crypto.createHash('sha256');
+  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return digest.digest('hex');
+}
 function run(executable, args = [], options = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { env: options.env || process.env, cwd: options.cwd,
@@ -64,6 +70,7 @@ async function availablePort(preferred, reserved = []) {
 }
 function validateConnection(c) {
   const ports = [c.apiPort, c.parserPort, c.databasePort, c.httpsPort, c.httpPort];
+  if (c.embeddingPort !== undefined) ports.push(c.embeddingPort);
   if (ports.some(p => !Number.isInteger(p) || p < 1024 || p > 65535) || new Set(ports).size !== ports.length)
     throw Error(tr("В connection.json нужны пять разных портов от 1024 до 65535"));
   if (c.publicHost && !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(c.publicHost))
@@ -82,7 +89,9 @@ class Services {
     this.agents = path.join(os.homedir(), 'Library/LaunchAgents');
     this.domain = `gui/${process.getuid()}`;
     this.progress = progress;
+    this.bundledEmbedding = true;
   }
+  get serviceNames() { return SERVICE_NAMES.filter(name => this.bundledEmbedding || name !== 'embedding'); }
   target(name) { return `${this.domain}/${this.label}.${name}`; }
   agentFile(name) { return path.join(this.agents, `${this.label}.${name}.plist`); }
   async lock(action) {
@@ -107,9 +116,16 @@ class Services {
   }
   async connection() {
     const file = path.join(this.data, 'connection.json');
-    if (await exists(file)) return validateConnection(await readJSON(file));
+    if (await exists(file)) {
+      const c = validateConnection(await readJSON(file));
+      if (this.bundledEmbedding && c.embeddingPort === undefined) {
+        c.embeddingPort = await availablePort(18090, [c.apiPort, c.parserPort, c.databasePort, c.httpsPort, c.httpPort]);
+        await json(file, c);
+      }
+      return c;
+    }
     const c = { publicHost: '' }, reserved = [];
-    for (const [key, preferred] of Object.entries({ apiPort: 18000, parserPort: 18080, databasePort: 15432, httpsPort: 18443, httpPort: 18081 })) {
+    for (const [key, preferred] of Object.entries({ apiPort: 18000, parserPort: 18080, databasePort: 15432, httpsPort: 18443, httpPort: 18081, ...(this.bundledEmbedding ? { embeddingPort: 18090 } : {}) })) {
       c[key] = await availablePort(preferred, reserved); reserved.push(c[key]);
     }
     await json(file, c);
@@ -128,6 +144,9 @@ class Services {
       LISTEN_ADDR: `127.0.0.1:${c.apiPort}`,
       DOCUMENT_PARSER_URL: `http://127.0.0.1:${c.parserPort}`,
       OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+      ...(this.bundledEmbedding ? { RAG_EMBEDDING_URL: `http://127.0.0.1:${c.embeddingPort}/v1/embeddings`,
+      RAG_EMBEDDING_MANAGED_URL: `http://127.0.0.1:${c.embeddingPort}`,
+      RAG_EMBEDDING_KEY_FILE: path.join(this.data, 'secrets/embedding-key') } : {}),
       LOCAL_WEB_ONLY: String(!c.publicHost),
       PUBLIC_URL: c.publicHost ? `https://${c.publicHost}` : `http://127.0.0.1:${c.apiPort}`,
       LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8'
@@ -144,6 +163,8 @@ class Services {
         await atomic(file, crypto.randomBytes(48).toString('hex') + '\n');
       }
     }
+    const embeddingKey = path.join(this.data, 'secrets/embedding-key');
+    if (this.bundledEmbedding && !await exists(embeddingKey)) await atomic(embeddingKey, crypto.randomBytes(48).toString('hex') + '\n');
   }
   async certificates() {
     const dir = path.join(this.data, 'certificates');
@@ -164,6 +185,9 @@ class Services {
           '-p', String(c.databasePort), '-h', '127.0.0.1', '-c', "unix_socket_directories=", '-c', 'password_encryption=scram-sha-256'];
         env = { LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' }; break;
       case 'parser': args = [binary('document-parser'), 'serve', '--listen', `127.0.0.1:${c.parserPort}`]; break;
+      case 'embedding':
+        args = [binary('node'), path.join(this.runtime, 'embedding/desktop.cjs')];
+        env = { ...env, EMBEDDING_PORT: String(c.embeddingPort), EMBEDDING_DATA_DIR: path.join(this.data, 'embedding') }; break;
       case 'api': args = [binary('improver'), 'serve', '--listen', `127.0.0.1:${c.apiPort}`, '--web-dir', path.join(this.runtime, 'web')]; break;
       case 'worker': args = [binary('improver'), 'worker']; break;
       case 'proxy':
@@ -206,13 +230,13 @@ class Services {
       throw Error(tr("Служба {0} не завершилась; обновление отменено", name));
     }
   }
-  async stopAll() { for (const name of [...SERVICE_NAMES].reverse()) await this.stop(name); }
+  async stopAll() { for (const name of [...this.serviceNames].reverse()) await this.stop(name); }
   async restoreService(name) { await run('/bin/launchctl', ['bootstrap', this.domain, this.agentFile(name)]); }
   async prepareRuntime() {}
   async uninstall() {
     return this.lock(async () => {
       await this.stopAll();
-      for (const name of SERVICE_NAMES) await fs.rm(this.agentFile(name), { force: true });
+      for (const name of this.serviceNames) await fs.rm(this.agentFile(name), { force: true });
     });
   }
   async sql(c, statement, database = 'postgres') {
@@ -305,7 +329,7 @@ class Services {
         const source = path.resolve(this.payload, name);
         if (!source.startsWith(this.payload + path.sep)) throw Error(tr("Недопустимый путь в манифесте"));
         const actual = expected.startsWith('symlink:') ? 'symlink:' + await fs.readlink(source) :
-          crypto.createHash('sha256').update(await fs.readFile(source)).digest('hex');
+          await fileDigest(source);
         if (actual !== expected) throw Error(tr("Повреждён компонент: {0}", name));
       }
       const temporary = `${this.runtime}.partial`;
@@ -316,7 +340,7 @@ class Services {
     if (upgrading) {
       this.progress(tr("Резервная копия перед обновлением…"));
       const previousJobs = [];
-      for (const name of SERVICE_NAMES) if (await this.loaded(name)) previousJobs.push(name);
+      for (const name of this.serviceNames) if (await this.loaded(name)) previousJobs.push(name);
       await this.stopAll();
       let backup;
       try { backup = await this.backup(); }
@@ -327,7 +351,7 @@ class Services {
       }
       await json(path.join(this.data, 'upgrade.json'), { phase: 'prepared', backup, target: manifest.version });
       // A failed migration must not let old API/worker jobs restart on the next login.
-      for (const name of SERVICE_NAMES) await fs.rm(this.agentFile(name), { force: true });
+      for (const name of this.serviceNames) await fs.rm(this.agentFile(name), { force: true });
     }
     await this.certificates();
     if (!hasCluster) {
@@ -359,6 +383,7 @@ class Services {
       await run(path.join(this.runtime, 'bin/improver'), ['migrate'], { env: { ...process.env, ...this.environment(c) }, timeout: 300000 });
     }
     this.progress(tr("Запуск сервера и обработчика задач…"));
+    if (this.bundledEmbedding) await this.start('embedding', c);
     await this.start('parser', c);
     await this.waitURL(`http://127.0.0.1:${c.parserPort}/health`);
     await this.start('api', c);

@@ -74,6 +74,14 @@ func ragSplit(text string) []ragChunk {
 }
 
 func ragEmbed(ctx context.Context, texts []string, query bool) ([][]float32, error) {
+	profile, err := ragCurrentProfile(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return ragEmbedProfile(ctx, texts, query, profile)
+}
+
+func ragEmbedProfile(ctx context.Context, texts []string, query bool, profile string) ([][]float32, error) {
 	endpoint := os.Getenv("RAG_EMBEDDING_URL")
 	if endpoint == "" {
 		return nil, fmt.Errorf("embedding endpoint not configured")
@@ -115,13 +123,17 @@ func ragEmbed(ctx context.Context, texts []string, query bool) ([][]float32, err
 		return nil, fmt.Errorf("embedding service returned %d", response.StatusCode)
 	}
 	var result struct {
-		Data []struct {
+		Profile string `json:"profile"`
+		Data    []struct {
 			Index     int       `json:"index"`
 			Embedding []float32 `json:"embedding"`
 		} `json:"data"`
 	}
 	if json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&result) != nil || len(result.Data) != len(texts) {
 		return nil, fmt.Errorf("invalid embedding response")
+	}
+	if os.Getenv("RAG_EMBEDDING_MANAGED_URL") != "" && (result.Profile == "" || result.Profile+":search-v1:chunk-1800-200" != profile) {
+		return nil, fmt.Errorf("embedding model changed; retry required")
 	}
 	vectors := make([][]float32, len(texts))
 	for _, row := range result.Data {
@@ -175,13 +187,14 @@ func (q *request) ragPutDocument(kind, id, source, folder, title, content string
 }
 
 func (s *Server) processRAG(ctx context.Context) bool {
+	profile, profileErr := ragCurrentProfile(ctx)
 	worked, err := s.job(ctx, func(q *request) bool {
 		q.ragReconcile()
 		rows := q.rows(`SELECT * FROM rag_documents WHERE
-          (state='PENDING' OR (state='FAILED' AND retry_at<=now()) OR (state='READY' AND profile<>$1))
+          (state='PENDING' OR (state='FAILED' AND retry_at<=now()) OR (state='READY' AND $1<>'' AND profile<>$1))
           AND (source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=source_id AND s.enabled))
           AND (folder_id IS NULL OR EXISTS(SELECT 1 FROM rag_folders f WHERE f.id=folder_id AND f.enabled))
-          ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED`, ragProfile())
+          ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED`, profile)
 		if len(rows) == 0 {
 			return false
 		}
@@ -193,7 +206,7 @@ func (s *Server) processRAG(ctx context.Context) bool {
 			q.exec(`INSERT INTO rag_chunks(document_id,ordinal,start_offset,end_offset,content,version)
           VALUES($1,$2,$3,$4,$5,$6)`, doc["id"], i, c.Start, c.End, c.Text, doc["version"])
 		}
-		var embeddingErr error
+		embeddingErr := profileErr
 		if !ragVectorAvailable(q) {
 			embeddingErr = fmt.Errorf("pgvector is not installed")
 		}
@@ -203,13 +216,13 @@ func (s *Server) processRAG(ctx context.Context) bool {
 			for _, c := range chunks[begin:end] {
 				texts = append(texts, str(doc, "title")+"\n"+c.Text)
 			}
-			vectors, err := ragEmbed(ctx, texts, false)
+			vectors, err := ragEmbedProfile(ctx, texts, false, profile)
 			if err != nil {
 				embeddingErr = err
 				break
 			}
 			for i, v := range vectors {
-				q.exec("UPDATE rag_chunks SET embedding=$3,profile=$4 WHERE document_id=$1 AND ordinal=$2", doc["id"], begin+i, v, ragProfile())
+				q.exec("UPDATE rag_chunks SET embedding=$3,profile=$4 WHERE document_id=$1 AND ordinal=$2", doc["id"], begin+i, v, profile)
 			}
 		}
 		if embeddingErr != nil {
@@ -217,7 +230,7 @@ func (s *Server) processRAG(ctx context.Context) bool {
 			q.exec(`UPDATE rag_documents SET state='FAILED',error=$2,attempts=attempts+1,
                 retry_at=now()+least(3600,30*power(2,least(attempts,7))) * interval '1 second' WHERE id=$1`, doc["id"], embeddingErr.Error())
 		} else {
-			q.exec("UPDATE rag_documents SET state='READY',profile=$2,error=NULL,retry_at=NULL,attempts=0 WHERE id=$1", doc["id"], ragProfile())
+			q.exec("UPDATE rag_documents SET state='READY',profile=$2,error=NULL,retry_at=NULL,attempts=0 WHERE id=$1", doc["id"], profile)
 		}
 		q.ragRememberAnalysis(doc)
 		return true
@@ -285,13 +298,17 @@ func (q *request) ragSearch(query string, projects []string, all bool, limit int
 	reason := ""
 	semantic := []M{}
 	if ragVectorAvailable(q) {
-		vectors, err := ragEmbed(q.Context, []string{query}, true)
+		profile, err := ragCurrentProfile(q.Context)
+		var vectors [][]float32
+		if err == nil {
+			vectors, err = ragEmbedProfile(q.Context, []string{query}, true, profile)
+		}
 		if err == nil {
 			if _, ok := q.db.(interface{ Commit(context.Context) error }); ok {
 				q.exec("SET LOCAL hnsw.iterative_scan = strict_order")
 			}
 			vector, _ := json.Marshal(vectors[0])
-			vargs := append(append([]any{}, args...), string(vector), ragProfile())
+			vargs := append(append([]any{}, args...), string(vector), profile)
 			semantic = q.rows("SELECT "+selectFields+from+` AND c.embedding IS NOT NULL AND c.profile=$5
               AND length($2)>=0 ORDER BY c.embedding::public.vector(768) OPERATOR(public.<=>) $4::public.vector(768) LIMIT 60`, vargs...)
 			mode = "hybrid"
@@ -345,6 +362,7 @@ func (q *request) ragSearch(query string, projects []string, all bool, limit int
 }
 
 func (s *Server) ragRoutes() {
+	s.ragEmbeddingRoutes()
 	s.route("POST /api/v1/rag/projects/suggest", true, func(q *request) any {
 		m := q.body()
 		result := q.ragSearch(str(m, "query"), nil, true, 30)
@@ -371,7 +389,8 @@ func (s *Server) ragRoutes() {
 		return M{"items": items, "confirmed": false, "mode": result["mode"], "degraded_reason": result["degraded_reason"]}
 	})
 	s.route("GET /api/v1/rag/status", false, func(q *request) any {
-		return M{"vector_available": ragVectorAvailable(q), "embedding_configured": os.Getenv("RAG_EMBEDDING_URL") != "", "profile": ragProfile(),
+		profile, _ := ragCurrentProfile(q.Context)
+		return M{"vector_available": ragVectorAvailable(q), "embedding_configured": os.Getenv("RAG_EMBEDDING_URL") != "", "profile": profile,
 			"documents": q.rows("SELECT state,count(*) AS count FROM rag_documents GROUP BY state ORDER BY state"),
 			"errors":    q.rows("SELECT id,title,state,error FROM rag_documents WHERE error IS NOT NULL ORDER BY updated_at DESC LIMIT 10")}
 	})

@@ -80,6 +80,11 @@ jobs:
           key: macos-vendors-${{ hashFiles('macos/vendor.json', 'macos/package-lock.json') }}
       - run: npm ci --prefix macos --no-audit --no-fund
       - run: npm test --prefix macos
+      - name: Install pinned embedding build tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/embedding-build-tools"
+          "$RUNNER_TEMP/embedding-build-tools/bin/pip" install cmake==4.3.4
+          echo "$RUNNER_TEMP/embedding-build-tools/bin" >> "$GITHUB_PATH"
       - name: Test signing and notarization pipeline
         run: python3 -m unittest discover -s macos/tests -p 'test_*.py' -v
       - name: Test native components
