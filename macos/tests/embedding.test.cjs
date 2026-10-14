@@ -26,6 +26,8 @@ async function fixture(t, options = {}) {
 test('offline startup, authenticated control API, transactional update and persisted revision', async t => {
   const { manager, root, engines } = await fixture(t);
   const before = manager.status().profile;
+  assert.equal(manager.status().engine, base.engine.replace(/-cpu$/, ''));
+  assert.ok(before.includes(base.engine));
   const server = serve(manager, 0); await new Promise(resolve => server.once('listening', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const url = `http://127.0.0.1:${server.address().port}`;

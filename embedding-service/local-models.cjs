@@ -34,8 +34,10 @@ class LocalModels {
   model(id) { const model = this.catalog.models.find(model => model.id === id); if (!model) throw Error('Unknown local model'); return model; }
   file(model) { return path.join(this.data, model.id + '.gguf'); }
   status() {
+    const child = this.engine?.child;
+    const live = this.loaded && (!child || (child.exitCode === null && child.signalCode === null));
     return { managed: true, default_model: this.catalog.default_model, active_requests: this.active,
-      loaded_model: this.loaded?.model || null, acceleration: this.engine?.acceleration?.() || null,
+      loaded_model: live ? this.loaded.model : null, acceleration: live ? this.engine.acceleration?.() || null : null,
       models: this.catalog.models.map(model => ({ id: model.id, label: model.label, bytes: model.bytes, license: model.license, license_url: model.license_url,
         installed: this.installed.has(model.id), ...(this.downloadState.id === model.id ? this.downloadState : {}) })) };
   }

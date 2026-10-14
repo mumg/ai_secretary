@@ -78,3 +78,12 @@ test('parallel GPU failures drain active requests before the next attempt switch
   gate.resolve();await failures;await next;
   assert.equal(restarts,1);
 });
+
+test('exited engines do not retain a loaded model or GPU placement in status',async t=>{
+  const {manager}=await fixture(t);manager.download(id);await manager.pending;
+  await manager.prepare({model:id,context:4096,parallel:1});
+  assert.equal(manager.status().loaded_model,id);
+  manager.engine.child={exitCode:1,signalCode:null};
+  assert.equal(manager.status().loaded_model,null);assert.equal(manager.status().acceleration,null);
+  assert.equal(manager.status().models[0].installed,true);
+});
