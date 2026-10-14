@@ -15,8 +15,10 @@ def compiler_environment():
     if not installation:
         raise RuntimeError('Visual Studio x64 C++ build tools are required for the pgvector payload')
     script = Path(installation) / 'VC/Auxiliary/Build/vcvars64.bat'
-    # The path comes from vswhere; cmd is used only to import Microsoft's environment.
-    lines = subprocess.check_output(['cmd', '/d', '/c', f'call "{script}" >nul && set'], text=True)
+    # Pass cmd's command as a raw string: list2cmdline escapes the nested quotes
+    # with backslashes, which cmd treats as literal characters in the batch path.
+    # /s strips the enclosing command quotes while retaining the quoted path.
+    lines = subprocess.check_output(f'cmd /d /s /c "call "{script}" >nul && set"', text=True)
     result = os.environ.copy()
     for line in lines.splitlines():
         key, separator, value = line.partition('=')
