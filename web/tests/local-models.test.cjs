@@ -34,3 +34,13 @@ test('download progress and GPU placement display safely', async t => {
   assert.equal(w.document.querySelector('#localModelsList img'),null);
   assert.ok(w.document.querySelector('[data-action="cancel"]'));
 });
+
+test('first-run model setup refreshes installation progress outside an active settings tab', async t => {
+  const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});t.after(()=>dom.window.close());const w=dom.window;
+  w.document.body.classList.add('setup-model');let poll,requests=0;
+  w.setInterval=fn=>{poll=fn;return 1;};
+  w.fetch=async()=>{requests++;return {ok:true,json:async()=>({managed:true,models:[]})};};
+  w.eval(fs.readFileSync(path.join(root,'assets/local-models.js'),'utf8'));await settle();
+  assert.equal(w.document.getElementById('analysisConfig').classList.contains('active'),false);
+  poll();await settle();assert.equal(requests,2);
+});
