@@ -521,7 +521,8 @@ func (q *request) analyzeEvent(event M) {
 		payload["body"] = str(event, "analysis_delta")
 	}
 	payload["relationships"] = settings["relationships"]
-	analysis := must(q.structuredAnalysis(event["id"], "message_analysis", "0", str(obj(llmDefinitions, "prompts"), "analyze"), "AnalysisResult", payload))
+	prompt := q.mailMemoryPrompt(event, payload, "message_analysis", str(obj(llmDefinitions, "prompts"), "analyze"))
+	analysis := must(q.structuredAnalysis(event["id"], "message_analysis", "0", prompt, "AnalysisResult", payload))
 	if q.lastLLMConfig != nil {
 		llm = q.lastLLMConfig
 	}

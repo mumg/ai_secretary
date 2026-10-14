@@ -111,6 +111,8 @@ The installed version appears at the bottom of the app and settings pages. Updat
 
 In the web interface, Memory is next to Conversations. Select personal memory or a project, then search and filter entries by type and status. Generated summaries initially need review. Open an entry, inspect its evidence and save it as active when appropriate. You can add, edit or forget entries without deleting their original messages.
 
+Automatic email analysis, task extraction and assignment analysis use active common memory and memory from the source's assigned projects, including subprojects. Unconfirmed, expired and stale entries are excluded. An earlier decision provides context for the email; it does not create a new task or assignment by itself.
+
 In Settings → Projects, create roots and nested projects of any depth, or move a branch by changing its parent. Search and memory include all descendants of the selected project. Full paths distinguish duplicate names in separate branches. Move children before deleting their parent; linked folders and memory must also be handled explicitly first.
 
 Select the common space, a project with its descendants or All projects in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех проектов: …” saves personal memory for all projects. Switching projects does not include the other project's chat history.

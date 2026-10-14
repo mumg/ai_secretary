@@ -94,7 +94,8 @@ func (q *request) completeTaskExtraction(event M) {
 		"previous_events_in_thread": priorContext,
 		"current_analysis_summary":  bounded(str(analysis, "summary"), 1200),
 	}
-	focused := must(q.structuredAnalysis(event["id"], "task_extraction", "0", str(obj(llmDefinitions, "prompts"), "extract_tasks"), "TaskExtractionResult", payload))
+	prompt := q.mailMemoryPrompt(event, payload, "task_extraction", str(obj(llmDefinitions, "prompts"), "extract_tasks"))
+	focused := must(q.structuredAnalysis(event["id"], "task_extraction", "0", prompt, "TaskExtractionResult", payload))
 	if candidates, ok := focused["tasks"].([]any); ok {
 		for _, value := range candidates {
 			candidate, ok := value.(map[string]any)

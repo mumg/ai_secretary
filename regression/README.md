@@ -22,8 +22,27 @@ LLM остаётся отдельной проверкой качества мо
 (`TestRAGManagedLongDocumentAndPerInputDeadline`). Отмена HTTP-запроса и порядок
 фоновой обработки и поиска дополнительно проверяются в `macos/tests/embedding.test.cjs`.
 
+Проверки памяти находятся в `backend/internal/server/memory_integration_test.go`:
+автоматическое предложение решения после анализа письма, сводки переписок и
+встреч, подтверждение, области проектов, сроки действия, изменение оснований,
+забывание и исключение старых векторов. Запуск с отдельной тестовой PostgreSQL:
+`go -C backend test -race ./internal/server -run '^TestMemory' -count=1`.
+Необязательный `TestMemoryRealModelUsesCurrentAcceptedDecision` требует
+`MEMORY_REAL_LLM_URL` и `MEMORY_REAL_LLM_MODEL` для локальной Ollama. Он использует
+только искусственные записи в изолированной схеме; действующая память приложения
+не изменяется. Эти проверки не означают, что ожидающие решения случаи ниже исправлены.
+
 Ожидают решения:
 
+- Принятые решения из памяти пока не передаются в вызовы LLM плагинами.
+  Автоматический анализ писем исправлен и проверяется сценарием
+  `cases/mail-memory-in-analysis.json` (`TestMailAnalysisUsesCurrentScopedMemoryAtEveryStage`).
+  Воспроизведение оставшегося ограничения плагинов
+  с записью фактических запросов к тестовой модели:
+  `cases/pending/memory-not-used-in-plugin-analysis.json`.
+- Пока индекс памяти не готов, релевантная действующая запись теряется из
+  контекста после появления восьми более свежих записей. Воспроизведение:
+  `cases/pending/memory-relevant-entry-outside-recent-window.json`.
 - Локальная PostgreSQL на macOS с `LC_CTYPE=C` не всегда нормализует регистр
   кириллицы в полнотекстовом поиске. Сценарий:
   `cases/pending/macos-c-locale-cyrillic-search.json`. Общий набор проходит
