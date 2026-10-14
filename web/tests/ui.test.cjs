@@ -1013,3 +1013,26 @@ test('chat URL restores selected conversation and conversation drafts stay separ
  const select=d.getElementById('chat-session');select.value='session1';select.dispatchEvent(new w.Event('change'));await settle();assert.equal(input.value,'');input.value='Draft for first chat';input.dispatchEvent(new w.Event('input'));
  select.value='session2';select.dispatchEvent(new w.Event('change'));await settle();assert.equal(input.value,'Draft for second chat');
 });
+
+test('composer keeps the question box in the wide grid column',()=>{
+ const css=fs.readFileSync(path.join(root,'assets','app.css'),'utf8');
+ const blocks=css.match(/#project-suggestions[^{]*\{[^}]*\}/g)||[];
+ assert.ok(blocks.some(b=>b.startsWith('#project-suggestions {')&&/grid-column:\s*1\s*\/\s*-1/.test(b)),
+   'project suggestions must span the full composer row; otherwise grid auto-placement pushes #message into the narrow column next to #suggest-project');
+ assert.ok(blocks.some(b=>/#project-suggestions:empty/.test(b)&&/display:\s*none/.test(b)),
+   'the empty suggestions block must not reserve a grid row');
+ assert.ok(/#send\s*\{[^}]*justify-self:\s*end/.test(css),'send button stays compact at the right edge instead of stretching to the suggest-button column width');
+});
+
+test('failed first list load shows a failure placeholder, not an eternal loading state',async t=>{
+ const api=createAPI();const original=api.handle;let fail=true;
+ api.handle=async(url,options={})=>fail&&String(url).includes('/tasks?')?{ok:false,status:500,json:async()=>({detail:'db unavailable'})}:original(url,options);
+ const {d}=setup(t,api);await settle();
+ assert.match(d.getElementById('list').textContent,/Не удалось загрузить\./);
+ assert.match(d.getElementById('list-error').textContent,/db unavailable/);
+ assert.doesNotMatch(d.getElementById('list-error').textContent,/Ранее загруженные данные сохранены/);
+ fail=false;d.querySelector('#list-error [data-retry="list"]').click();await settle();
+ assert.doesNotMatch(d.getElementById('list').textContent,/Не удалось загрузить\./);
+ assert.doesNotMatch(d.getElementById('list').textContent,/Загрузка…/);
+ assert.ok(d.getElementById('list').textContent.trim().length>0);
+});
