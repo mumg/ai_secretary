@@ -98,7 +98,7 @@ func analyzeExternalDocumentWith(resource M, _ int, call func(string, any, strin
 }
 
 func (q *request) externalDocumentCheckpoint(eventID any, reference, content string) documentAnalysisCheckpoint {
-	digest := sha256.Sum256([]byte("document-direct-stream-v2\x00" + content))
+	digest := sha256.Sum256([]byte("document-direct-stream-v2\x00" + content + "\x00" + q.llmRoutingSignature("external_resource_analysis_result")))
 	contentHash := hex.EncodeToString(digest[:])
 	return documentAnalysisCheckpoint{
 		load: func(stage, key string) (string, error) {
@@ -134,7 +134,7 @@ func (q *request) externalDocumentCheckpoint(eventID any, reference, content str
 }
 
 func (q *request) startExternalDocumentRun(eventID any, reference, title, content string) {
-	digest := sha256.Sum256([]byte("document-direct-stream-v2\x00" + content))
+	digest := sha256.Sum256([]byte("document-direct-stream-v2\x00" + content + "\x00" + q.llmRoutingSignature("external_resource_analysis_result")))
 	contentHash := hex.EncodeToString(digest[:])
 	total := 0
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(q.Context), 5*time.Second)

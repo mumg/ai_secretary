@@ -205,6 +205,7 @@ func (q *request) settingsRead() M {
 	return M{"settings": settings, "local_web_only": q.server.Config.LocalOnly, "firebase_configured": firebase, "llm_api_key_configured": key, "filter_reconciliation": nil, "identity_requeued": nil}
 }
 func (s *Server) adminRoutes() {
+	s.llmRoutingRoutes()
 	s.setupWizardRoutes()
 	s.mobileIdentityRoutes()
 	s.gatewayRoutes()

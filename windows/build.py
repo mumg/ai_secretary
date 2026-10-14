@@ -13,6 +13,8 @@ import sys
 import tomllib
 import urllib.request
 import zipfile
+import embedding_payload
+import pgvector_payload
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "dist" / "windows"
@@ -136,11 +138,13 @@ def build(cross=False):
     source_copy(payload)
     desktop_copy(payload)
     extract(vendors["postgres"], payload / "postgres", "pgsql/",
-            ("bin", "lib", "share", "server_license.txt", "commandlinetools_3rd_party_licenses.txt"))
+            ("bin", "lib", "share", "include", "server_license.txt", "commandlinetools_3rd_party_licenses.txt"))
+    pgvector_payload.bundle(OUT, payload, vendors["pgvector_source"])
     extract(vendors["caddy"], payload / "caddy")
     extract(vendors["node"], payload / "bin", "node-v24.14.0-win-x64/", ("node.exe", "LICENSE"))
     if not (payload / "bin/node.exe").is_file():
         raise RuntimeError("Node.js runtime is missing from the Windows installer")
+    embedding_payload.bundle(ROOT, OUT, payload, vendors, verified_download)
     (payload / "vendor").mkdir()
     for name in ("winsw", "vcredist"):
         shutil.copyfile(vendors[name], payload / "vendor" / entries[name]["filename"])

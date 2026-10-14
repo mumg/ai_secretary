@@ -24,6 +24,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
   }
   const md = window.markdownit({ html: false, breaks: true, linkify: false });
+  md.linkify.set({ fuzzyLink: true });
   md.validateLink = (value) => !!safeURL(value);
   md.renderer.rules.image = (tokens, idx) =>
     escape(tokens[idx].content || tr("Изображение"));
@@ -38,6 +39,46 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   };
   function markdown(value) {
     return md.render(String(value || ""));
+  }
+  // Link existing read-only text without interpreting it as HTML or nesting
+  // anchors. The Markdown parser already provides URL/punctuation matching.
+  function linkifyText(container) {
+    const walk = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walk.nextNode()) {
+      const node = walk.currentNode;
+      if (node.parentElement && !node.parentElement.closest("a,button,form,input,textarea,select,script,style,[contenteditable]")) nodes.push(node);
+    }
+    for (const node of nodes) {
+      const text = node.textContent;
+      // Bound matcher input without losing URLs near the end of long fields.
+      const matches = [];
+      for (const token of text.matchAll(/\S+/g)) {
+        if (token[0].length > 10000 || !/[.:@]/.test(token[0])) continue;
+        for (const match of md.linkify.match(token[0]) || []) {
+          matches.push({ ...match, index: match.index + token.index, lastIndex: match.lastIndex + token.index });
+        }
+      }
+      if (!matches.length) continue;
+      const fragment = document.createDocumentFragment();
+      let at = 0;
+      for (const match of matches) {
+        const url = safeURL(match.url);
+        if (!url) continue;
+        fragment.append(text.slice(at, match.index));
+        const a = document.createElement("a");
+        a.href = url;
+        a.textContent = text.slice(match.index, match.lastIndex);
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        fragment.append(a);
+        at = match.lastIndex;
+      }
+      if (at) {
+        fragment.append(text.slice(at));
+        node.replaceWith(fragment);
+      }
+    }
   }
   function plainText(value) {
     const node = document.createElement("div");
@@ -86,6 +127,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     safeURL,
     markdown,
     plainText,
+    linkifyText,
     healthClass,
     zonedISO,
   };

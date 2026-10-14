@@ -368,6 +368,7 @@ function createAPI(data = fixtures()) {
       status: 200,
       json: async () => structuredClone(value),
     });
+    if (p === "/admin/tags") return ok([]);
     if (p === "/ui/config") return ok({ timezone: "Europe/Moscow" });
     if (p === "/system/status") return ok(data.system);
     if (p === "/system/processing/force" && method === "POST") return ok({released: 3, queues: {events: 3}});
@@ -484,12 +485,23 @@ function createAPI(data = fixtures()) {
     if (seg[0] === "threads" && id)
       return ok(data.threads.find((t) => t.id === id));
     if (seg[0] === "events" && id) return ok({ ...data.source, id });
+    if(p==="/chat/sessions") {
+      data.chatSessions ||= [{id:"session1",title:"Existing chat",tag_ids:[],all_projects:false,created_at:"2025-01-01T00:00:00Z"}];
+      if(method==="POST") {const session={id:`session${data.chatSessions.length+1}`,title:"Новый чат",...body};data.chatSessions.unshift(session);return ok(session);}
+      const scope=new URL(url,"http://localhost").searchParams.get("scope");
+      return ok(data.chatSessions.filter(session=>scope==="all"?session.all_projects:!session.all_projects&&JSON.stringify(session.tag_ids||[])===JSON.stringify(scope&&scope!=="common"?[scope]:[])));
+    }
+    if(p.startsWith("/chat/sessions/")&&method==="DELETE") {
+      const session=p.split("/").at(-1);data.chatSessions=(data.chatSessions||[]).filter(item=>item.id!==session);data.chat=data.chat.filter(row=>(row.session_id||"session1")!==session);return ok(null);
+    }
     if (p === "/chat/requests") {
       if (method === "POST") {
         const r = {
           ...data.chat[0],
           id: `request${data.chat.length + 1}`,
           query: body.query,
+          session_id:body.session_id,
+          tag_ids:body.tag_ids||[],all_projects:body.all_projects||false,
           status: "PENDING",
           answer: null,
           references: [],
@@ -498,7 +510,8 @@ function createAPI(data = fixtures()) {
         data.chat.push(r);
         return ok(r);
       }
-      return ok(data.chat);
+      const session=new URL(url,"http://localhost").searchParams.get("session_id");
+      return ok(session?data.chat.filter(row=>(row.session_id||"session1")===session):data.chat);
     }
     return {
       ok: false,

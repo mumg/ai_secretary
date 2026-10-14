@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.8.1"
+  #define AppVersion "0.8.2"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\dist\windows\payload"
@@ -219,6 +219,8 @@ begin
   ConnectionPage.Values[0] := ExpandConstant('{param:APIPORT|18000}');
   ConnectionPage.Values[1] := ExpandConstant('{param:PARSERPORT|18080}');
   ConnectionPage.Values[2] := ExpandConstant('{param:DBPORT|15432}');
+  ConnectionPage.Add(CustomMessage('TextEmbeddingPort'), False);
+  ConnectionPage.Values[3] := ExpandConstant('{param:EMBEDDINGPORT|18090}');
   AccessPage := CreateInputOptionPage(ConnectionPage.ID, CustomMessage('Text966ba0147f'),
     CustomMessage('Text82b4e76f13'),
     CustomMessage('Text460548bcc1'), True, False);
@@ -249,13 +251,16 @@ begin
     if not Result then MsgBox(CustomMessage('Texte21d44021c'), mbError, MB_OK);
   end;
   if CurPageID = ConnectionPage.ID then begin
-    for I := 0 to 2 do begin
+    for I := 0 to 3 do begin
       P := StrToIntDef(ConnectionPage.Values[I], 0);
       if (P < 1024) or (P > 65535) then Result := False;
     end;
     if (ConnectionPage.Values[0] = ConnectionPage.Values[1]) or
        (ConnectionPage.Values[0] = ConnectionPage.Values[2]) or
-       (ConnectionPage.Values[1] = ConnectionPage.Values[2]) then Result := False;
+       (ConnectionPage.Values[1] = ConnectionPage.Values[2]) or
+       (ConnectionPage.Values[3] = ConnectionPage.Values[0]) or
+       (ConnectionPage.Values[3] = ConnectionPage.Values[1]) or
+       (ConnectionPage.Values[3] = ConnectionPage.Values[2]) then Result := False;
     if not Result then MsgBox(CustomMessage('Text1099bb4343'), mbError, MB_OK);
   end;
   if CurPageID = HostPage.ID then begin
@@ -429,7 +434,7 @@ begin
     if AccessPage.SelectedValueIndex = 1 then Host := HostPage.Values[0];
     Params := 'configure --language ' + ActiveLanguage + ' --root ' + Q(Root) + ' --data ' + Q(DataRoot)
       + ' --api-port ' + Q(ConnectionPage.Values[0]) + ' --parser-port ' + Q(ConnectionPage.Values[1])
-      + ' --database-port ' + Q(ConnectionPage.Values[2]) + ' --public-host ' + Q(Host);
+      + ' --database-port ' + Q(ConnectionPage.Values[2]) + ' --embedding-port ' + Q(ConnectionPage.Values[3]) + ' --public-host ' + Q(Host);
     if PluginListFile <> '' then Params := Params + ' --plugin-list ' + Q(PluginListFile);
     if not RunHelper(Root + '\setup\secretary-setup.exe', Params, Root) then
       RaiseException(CustomMessage('Text1f3cd0171c') + #13#10

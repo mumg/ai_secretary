@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import tls from 'node:tls';
 import {PluginClient, createLLMTransport, createSignedTransport} from './sdk/index.mjs';
-import {GitLabAPI, assignmentDate, digest, externalID, issueActive, mrActive, projectIDs} from './gitlab.mjs';
+import {GitLabAPI, assignmentDate, digest, externalID, groupIDs, issueActive, mrActive, projectIDs} from './gitlab.mjs';
 
 if (['darwin', 'win32'].includes(process.platform) &&
     typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
@@ -28,9 +28,9 @@ export async function analyzeWithCheckpoint(client, externalId, kind, title, con
   for (let index = progress.index; index < chunks.length; index++) {
     const answer = await client.analyze({
       system: kind === 'issue'
-        ? 'Проанализируй назначенную задачу GitLab. Верни краткое резюме, план действий, недостающие требования и вопросы. Сохраняй важные выводы из предыдущих частей. Ответ на русском языке в Markdown.'
-        : 'Проведи ревью merge request GitLab. Оцени корректность изменений, объясни изменения и перечисли конкретные замечания с файлами. Сохраняй важные выводы из предыдущих частей. Ответ на русском языке в Markdown.',
-      input: `Часть ${index + 1} из ${chunks.length}. Предыдущие выводы:\n${progress.summary || 'нет'}\n\nНовый материал:\n${chunks[index]}`,
+        ? 'Проанализируй назначенную задачу GitLab. Верни краткое резюме, план действий, недостающие требования и вопросы. Сохраняй только существенные выводы из предыдущих частей. Ответ — только итоговый Markdown на русском языке, до 3000 знаков. Не описывай ход рассуждений, не пересказывай инструкцию и переданный контекст.'
+        : 'Проведи ревью merge request GitLab. Оцени корректность изменений, кратко объясни изменения и перечисли конкретные замечания с файлами. Сохраняй только существенные выводы из предыдущих частей. Ответ — только итоговый Markdown на русском языке, до 4000 знаков. Не описывай ход рассуждений, не пересказывай инструкцию и переданный контекст.',
+      input: `Часть ${index + 1} из ${chunks.length}. Предыдущие выводы:\n${progress.summary || 'нет'}\n\nНовый материал:\n${chunks[index]}\n\n/no_think`,
       subject: clip(title, 500), request_type: kind === 'issue' ? 'gitlab_issue_review' : 'gitlab_mr_review',
     });
     progress = {fingerprint, index: index + 1, summary: clip(answer, 8000)};
@@ -50,15 +50,23 @@ function markdownUploadURLs(description) {
     });
 }
 
-async function issueMaterial(api, client, project, issue, notes, kind = 'issue') {
+function noteCheckpoint(notes) {
+  return {max_note_id: notes.reduce((max, note) => Math.max(max, Number(note.id) || 0), 0),
+    note_hashes: Object.fromEntries(notes.slice(-400)
+      .map(note => [String(note.id), digest(note.body || '')]))};
+}
+
+async function issueMaterial(api, client, project, issue, notes, kind = 'issue',
+    {includeDescription = true, includeLinks = true} = {}) {
   let links = [], related = [];
-  try { links = kind === 'work_item' ? await api.workItemLinks(project, issue.iid) :
+  try { if (includeLinks) links = kind === 'work_item' && !issue.legacy_issue_api ? await api.workItemLinks(project, issue.iid) :
     await api.issueLinks(project, issue.iid); }
   catch (error) { log('GitLab issue links unavailable', 'WARN', {project, iid: issue.iid, error: String(error)}); }
-  try { related = kind === 'work_item' ? await api.workItemRelatedMRs(project, issue.iid) :
+  try { if (includeLinks) related = kind === 'work_item' && !issue.legacy_issue_api ? await api.workItemRelatedMRs(project, issue.iid) :
     await api.relatedMRs(project, issue.iid); }
   catch (error) { log('GitLab related MRs unavailable', 'WARN', {project, iid: issue.iid, error: String(error)}); }
-  const uploads = markdownUploadURLs([issue.description, ...notes.filter(note => !note.system).map(note => note.body)].join('\n'));
+  const uploads = markdownUploadURLs([includeDescription ? issue.description : '',
+    ...notes.filter(note => !note.system).map(note => note.body)].join('\n'));
   const attachments = [];
   for (const upload of uploads.slice(0, 100)) {
     try {
@@ -79,7 +87,8 @@ async function issueMaterial(api, client, project, issue, notes, kind = 'issue')
   }
   if (uploads.length > 100) attachments.push(`Остальные вложения: ${uploads.length - 100} (превышен лимит обработки)`);
   return [
-    `Задача: ${issue.title}`, `URL: ${issue.web_url}`, `Описание:\n${issue.description || 'Нет описания'}`,
+    `Задача: ${issue.title}`, `URL: ${issue.web_url}`,
+    includeDescription ? `Описание:\n${issue.description || 'Нет описания'}` : 'Описание не изменилось.',
     `Комментарии:\n${notes.filter(note => !note.system).map(note => `${note.created_at} ${note.author?.username || ''}: ${note.body}`).join('\n\n') || 'Нет'}`,
     `Вложения:\n${attachments.join('\n\n') || 'Нет'}`,
     `Связанные задачи:\n${links.map(link => `${link.title || ''} ${link.web_url || ''}`).join('\n') || 'Нет'}`,
@@ -93,7 +102,8 @@ async function mrMaterial(api, project, mr, priorSha) {
     try {
       const comparison = await api.compare(project, priorSha, mr.sha);
       if (comparison?.compare_timeout || comparison?.compare_same_ref || !Array.isArray(comparison?.diffs) ||
-          comparison.diffs.length === 0)
+          comparison.diffs.length === 0 || comparison.diffs.some(file =>
+            file.too_large || file.collapsed || typeof file.diff !== 'string' || !file.diff.trim()))
         throw new Error('Incomplete GitLab comparison');
       diffs = comparison.diffs;
       mode = `новые коммиты ${priorSha.slice(0, 12)} → ${mr.sha.slice(0, 12)}`;
@@ -103,6 +113,10 @@ async function mrMaterial(api, project, mr, priorSha) {
     }
   }
   if (!diffs) diffs = await api.mrDiffs(project, mr.iid);
+  const unchecked = diffs.filter(file => file.too_large || file.collapsed ||
+    typeof file.diff !== 'string' || !file.diff.trim())
+    .map(file => file.new_path || file.old_path || '(имя файла недоступно)');
+  if (!diffs.length) unchecked.push('(список файлов пуст)');
   const notes = await api.notes(project, 'merge_requests', mr.iid);
   let pipelines = [];
   try { pipelines = await api.pipelines(project, mr.iid); }
@@ -117,13 +131,13 @@ async function mrMaterial(api, project, mr, priorSha) {
         path: file.new_path, error: String(error)});
     }
   }
-  return [
+  return {unchecked, content: [
     `MR: ${mr.title}`, `URL: ${mr.web_url}`, `Описание:\n${mr.description || 'Нет описания'}`,
     `Режим: ${mode}`, `CI: ${pipelines[0]?.status || mr.head_pipeline?.status || 'неизвестно'}`,
     `Обсуждения:\n${notes.filter(note => !note.system).map(note => `${note.author?.username || ''}: ${note.body}`).join('\n\n') || 'Нет'}`,
     `Изменённые файлы:\n${diffs.map(file => `${file.old_path || ''} → ${file.new_path || ''}\n${file.diff || ''}`).join('\n\n')}`,
     `Текущий контекст файлов:\n${files.join('\n\n') || 'Недоступен'}`,
-  ].join('\n\n');
+  ].join('\n\n')};
 }
 
 async function listInstalled(client) {
@@ -154,27 +168,44 @@ async function processIssue(api, client, project, issue, user, existing, manual,
   const installed = existing.has(id);
   let state = installed ? (await client.taskState({external_id: id})).value || {} : {};
   if (installed && state.last_seen_update === issue.updated_at && !manual &&
-      existing.get(id)?.assignment_active !== false) return id;
-  const notes = kind === 'work_item' ? await api.workItemNotes(project, issue.iid) :
+      existing.get(id)?.assignment_active !== false && state.note_hashes &&
+      state.title === issue.title && state.url === issue.web_url) return id;
+  const notes = kind === 'work_item' && !issue.legacy_issue_api ? await api.workItemNotes(project, issue.iid) :
     await api.notes(project, 'issues', issue.iid);
   if (!installed && Date.parse(assignmentDate(notes, user.username, issue.created_at, 'issue')) < depthStart) return null;
-  const content = await issueMaterial(api, client, project, issue, notes, kind);
+  const descriptionHash = digest(issue.description || '');
+  const comments = notes.filter(note => !note.system);
+  const previousNotes = state.note_hashes || {};
+  const changedNotes = comments.filter(note => !state.note_hashes ||
+    Number(note.id) > Number(state.max_note_id || 0) ||
+    previousNotes[String(note.id)] && previousNotes[String(note.id)] !== digest(note.body || ''));
+  const descriptionChanged = !installed || state.description_hash !== descriptionHash;
   const fingerprint = digest({description: issue.description || '',
-    comments: notes.filter(note => !note.system).map(note => [note.id, note.body])});
+    comments: comments.map(note => [note.id, note.body])});
+  if (state.fingerprint === fingerprint && !state.note_hashes) {
+    state.description_hash = descriptionHash;
+    Object.assign(state, noteCheckpoint(comments));
+  }
   if (!installed) {
     await upsert(client, {id, kind: 'issue', title: issue.title, url: issue.web_url,
       created_at: issue.created_at, updated_at: issue.updated_at}, 'Анализ ожидается.');
     existing.set(id, {external_id: id});
   }
   if (state.fingerprint === fingerprint) {
-    if (existing.get(id)?.assignment_active === false)
+    if (existing.get(id)?.assignment_active === false || state.title !== issue.title ||
+        state.url !== issue.web_url)
       await upsert(client, {id, kind: 'issue', title: issue.title, url: issue.web_url,
         created_at: issue.created_at, updated_at: issue.updated_at}, state.analysis || 'Анализ ожидается.');
     state.last_seen_update = issue.updated_at;
+    state.title = issue.title;
+    state.url = issue.web_url;
     await client.taskState({external_id: id, value: state});
     if (manual) await client.taskAnalysisResult({external_id: id, requested_at: manual, result: 'no_changes'});
     return id;
   }
+  const content = await issueMaterial(api, client, project, issue,
+    installed ? changedNotes : notes, kind,
+    {includeDescription: descriptionChanged, includeLinks: !installed});
   let summary;
   try {
     summary = await analyzeWithCheckpoint(client, id, 'issue', issue.title, content,
@@ -184,7 +215,10 @@ async function processIssue(api, client, project, issue, user, existing, manual,
     if (manual) await client.taskAnalysisResult({external_id: id, requested_at: manual, result: 'failed'}).catch(() => {});
     throw new AnalysisError(String(error?.message || error));
   }
-  state = {...state, fingerprint, analysis: summary, last_seen_update: issue.updated_at, progress: null};
+  state = {...state, fingerprint, analysis: summary, last_seen_update: issue.updated_at,
+    description_hash: descriptionHash, title: issue.title, url: issue.web_url,
+    ...noteCheckpoint(comments),
+    progress: null};
   await upsert(client, {id, kind: 'issue', title: issue.title, url: issue.web_url,
     created_at: issue.created_at, updated_at: issue.updated_at}, summary);
   await client.taskState({external_id: id, value: state});
@@ -203,9 +237,15 @@ async function processMR(api, client, project, mr, user, existing, manual, depth
   if (!mrActive(mr, user.id, approved)) return null;
   let state = installed ? (await client.taskState({external_id: id})).value || {} : {};
   if (installed && state.sha === mr.sha) {
-    if (existing.get(id)?.assignment_active === false)
+    if (existing.get(id)?.assignment_active === false || state.title !== mr.title ||
+        state.url !== mr.web_url)
       await upsert(client, {id, kind: 'mr', title: mr.title, url: mr.web_url,
         created_at: mr.created_at, updated_at: mr.updated_at}, state.analysis || 'Анализ ожидается.');
+    if (state.title !== mr.title || state.url !== mr.web_url) {
+      state.title = mr.title;
+      state.url = mr.web_url;
+      await client.taskState({external_id: id, value: state});
+    }
     if (manual) await client.taskAnalysisResult({external_id: id, requested_at: manual, result: 'no_changes'});
     return id;
   }
@@ -216,17 +256,33 @@ async function processMR(api, client, project, mr, user, existing, manual, depth
       created_at: mr.created_at, updated_at: mr.updated_at}, 'Анализ ожидается.');
     existing.set(id, {external_id: id});
   }
-  const content = await mrMaterial(api, project, mr, state.sha);
+  const material = await mrMaterial(api, project, mr, state.sha);
+  if (material.unchecked.length) {
+    const visible = material.unchecked.slice(0, 100);
+    const warning = `Ревью ожидает полного diff. Не проверены файлы:\n${visible.map(path => `- ${path}`).join('\n')}` +
+      (material.unchecked.length > visible.length ? `\n- Ещё ${material.unchecked.length - visible.length} файлов` : '');
+    await upsert(client, {id, kind: 'mr', title: mr.title, url: mr.web_url,
+      created_at: mr.created_at, updated_at: mr.updated_at},
+      `${warning}${state.analysis ? `\n\nПредыдущий анализ:\n${state.analysis}` : ''}`);
+    state.incomplete_diff = visible;
+    state.incomplete_diff_count = material.unchecked.length;
+    await client.taskState({external_id: id, value: state});
+    if (manual) await client.taskAnalysisResult({external_id: id, requested_at: manual, result: 'failed'});
+    log('GitLab MR diff incomplete', 'WARN', {external_id: id, unchecked: visible,
+      unchecked_count: material.unchecked.length});
+    throw new AnalysisError('GitLab MR diff incomplete');
+  }
   let summary;
   try {
-    summary = await analyzeWithCheckpoint(client, id, 'mr', mr.title, content,
+    summary = await analyzeWithCheckpoint(client, id, 'mr', mr.title, material.content,
       state.analysis || '', state);
   } catch (error) {
     log('GitLab MR analysis failed', 'WARN', {external_id: id, error: String(error?.stack || error)});
     if (manual) await client.taskAnalysisResult({external_id: id, requested_at: manual, result: 'failed'}).catch(() => {});
     throw new AnalysisError(String(error?.message || error));
   }
-  state = {...state, sha: mr.sha, analysis: summary, progress: null};
+  state = {...state, sha: mr.sha, analysis: summary, progress: null,
+    incomplete_diff: null, incomplete_diff_count: 0, title: mr.title, url: mr.web_url};
   await upsert(client, {id, kind: 'mr', title: mr.title, url: mr.web_url,
     created_at: mr.created_at, updated_at: mr.updated_at}, summary);
   await client.taskState({external_id: id, value: state});
@@ -234,8 +290,125 @@ async function processMR(api, client, project, mr, user, existing, manual, depth
   return id;
 }
 
+function issueKind(issue) {
+  return ['task', 'incident', 'test_case', 'requirement'].includes(
+    String(issue.issue_type || issue.type?.name || issue.type || issue.work_item_type?.name || '').toLowerCase())
+    ? 'work_item' : 'issue';
+}
+
+async function closeChanged(client, id, item, existing) {
+  if (!existing.has(id) || existing.get(id)?.assignment_active === false) return;
+  await client.taskBatch({mode: 'assigned_delta', tasks: [{external_id: id,
+    title: clip(item.title, 500), status: 'COMPLETED',
+    source_updated_at: item.updated_at || new Date().toISOString()}]});
+  existing.set(id, {...existing.get(id), assignment_active: false});
+}
+
+async function incrementalSync(api, client, projects, user, existing, previous, depthStart, onProgress) {
+  const resume = previous.in_progress?.mode === 'incremental' ? previous.in_progress : null;
+  const cutoff = resume?.cutoff || new Date().toISOString();
+  const since = resume?.since || new Date(Date.parse(previous.last_sync) - 120000).toISOString();
+  let issues = 0, mergeRequests = 0;
+  const processed = new Set();
+  const saveProgress = async (nextIndex, phase, page, offset) =>
+    client.setContext('gitlab_sync', {...previous, projects,
+      in_progress: {mode: 'incremental', cutoff, since, next_index: nextIndex,
+        phase, page, offset}});
+  const processChanged = async (project, item, mr = false, fromIssuesAPI = false) => {
+    const kind = mr ? 'mr' : issueKind(item);
+    if (kind === 'work_item' && fromIssuesAPI) item.legacy_issue_api = true;
+    const id = externalID(project, kind, item.iid);
+    if (processed.has(id)) return;
+    processed.add(id);
+    if (mr) {
+      const accepted = await processMR(api, client, project, item, user, existing,
+        existing.get(id)?.manual_requested_at, depthStart);
+      if (accepted) mergeRequests++;
+      else await closeChanged(client, id, item, existing);
+    } else {
+      const accepted = await processIssue(api, client, project, item, user, existing,
+        existing.get(id)?.manual_requested_at, depthStart, kind);
+      if (accepted) issues++;
+      else await closeChanged(client, id, item, existing);
+    }
+  };
+  for (let index = resume?.next_index || 0; index < projects.length; index++) {
+    const project = projects[index];
+    await onProgress({project, index: index + 1, done: index, total: projects.length, issues, mergeRequests});
+    const startPhase = index === resume?.next_index ? resume.phase || 0 : 0;
+    // Approvals can change without updating the MR timestamp. Recheck open
+    // reviewer assignments separately from the incremental change feed.
+    for (let phase = startPhase; phase < 4; phase++) {
+      if (phase === 2 && previous.work_items_rest !== true) {
+        await saveProgress(index, phase + 1, 1, 0);
+        continue;
+      }
+      for (let page = phase === startPhase && index === resume?.next_index ? resume.page || 1 : 1;
+        page <= 100;) {
+        if (phase === 2) {
+          const items = await api.assignedWorkItems(project, user.id, {since, before: cutoff});
+          const offset = phase === startPhase && index === resume?.next_index ? resume.offset || 0 : 0;
+          for (let position = offset; position < items.length; position++) {
+            await processChanged(project, items[position]);
+            await saveProgress(index, phase, 1, position + 1);
+          }
+          break;
+        }
+        const type = phase === 0 ? 'issue' : 'mr';
+        const result = type === 'issue' ? await api.issuePage(project, user.id, page, {since, before: cutoff}) :
+          await api.mrPage(project, user.id, phase === 3 ? 'reviewer' : 'assignee', page,
+            phase === 3 ? {full: true, openOnly: true} : {since, before: cutoff});
+        const offset = phase === startPhase && page === resume?.page && index === resume?.next_index ?
+          resume.offset || 0 : 0;
+        if (offset > result.items.length) throw new Error('GitLab incremental checkpoint offset exceeds page length');
+        for (let position = offset; position < result.items.length; position++) {
+          await processChanged(project, result.items[position], type === 'mr', type === 'issue');
+          await saveProgress(index, phase, page, position + 1);
+        }
+        if (!result.next) break;
+        page = result.next;
+        await saveProgress(index, phase, page, 0);
+      }
+      await saveProgress(index, phase + 1, 1, 0);
+    }
+    // A manual request can target an object that has not changed since the checkpoint.
+    for (const [id, task] of existing) {
+      if (!task.manual_requested_at || processed.has(id) || !id.startsWith(`gitlab:${project}:`)) continue;
+      const parts = /^gitlab:\d+:(issue|work_item|mr):(\d+)$/.exec(id);
+      if (!parts) continue;
+      const path = parts[1] === 'mr' ? `merge_requests/${parts[2]}` : `issues/${parts[2]}`;
+      try {
+        const item = (await api.get(`/projects/${project}/${path}`)).data;
+        if (parts[1] === 'work_item') item.legacy_issue_api = true;
+        await processChanged(project, item, parts[1] === 'mr', parts[1] === 'work_item');
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        await closeChanged(client, id, {title: id}, existing);
+      }
+    }
+    await saveProgress(index + 1, 0, 1, 0);
+    await onProgress({project, index: index + 1, done: index + 1, total: projects.length, issues, mergeRequests});
+  }
+  await client.setContext('gitlab_sync', {...previous, projects, in_progress: undefined,
+    last_sync: cutoff});
+  return {issues, mergeRequests, analysisFailures: 0};
+}
+
 export async function syncGitLab(config, client, api = new GitLabAPI(config), onProgress = async () => {}) {
-  const projects = projectIDs(config);
+  const groups = groupIDs(config);
+  const selectedProjects = projectIDs(config);
+  if (!groups.length && !selectedProjects.length) throw new Error('Выберите проекты или группы GitLab');
+  const projects = [...selectedProjects];
+  const knownProjects = new Set(projects);
+  for (const group of groups) {
+    for (const project of await api.groupProjects(group)) {
+      const id = String(project.id);
+      if (!/^\d+$/.test(id) || knownProjects.has(id)) continue;
+      knownProjects.add(id);
+      projects.push(id);
+    }
+  }
+  if (projects.length > 500) throw new Error('Выбрано более 500 проектов GitLab');
   const depthDays = Number(config.initial_sync_days || 30);
   if (!Number.isInteger(depthDays) || depthDays < 1 || depthDays > 3650) throw new Error('Глубина загрузки: от 1 до 3650 дней');
   const depthStart = Date.now() - depthDays * 86400000;
@@ -253,12 +426,23 @@ export async function syncGitLab(config, client, api = new GitLabAPI(config), on
     log('GitLab deselected project removed', 'INFO', {project, cards: ids.length});
   }
   const previous = saved.value || {};
+  if (previous.last_sync && previous.last_full_sync &&
+      (!previous.in_progress || previous.in_progress.mode === 'incremental') && !previous.retry_full &&
+      JSON.stringify(previous.projects) === JSON.stringify(projects) &&
+      (previous.in_progress?.mode === 'incremental' ||
+        Date.now() - Date.parse(previous.last_full_sync) < 6 * 3600000) &&
+      typeof api.issuePage === 'function' && typeof api.mrPage === 'function') {
+    return incrementalSync(api, client, projects, user, existing, previous, depthStart, onProgress);
+  }
   const checkpoint = JSON.stringify(previous.projects) === JSON.stringify(projects) ? previous.in_progress : null;
   let resumeAt = Number.isInteger(checkpoint?.next_index) && checkpoint.next_index >= 0 &&
     checkpoint.next_index <= projects.length && Number.isInteger(checkpoint.chunks) &&
     checkpoint.chunks >= 0 && checkpoint.chunks <= 40 ? checkpoint.next_index : 0;
+  let resumePhase = resumeAt === checkpoint?.next_index ? Number(checkpoint?.phase || 0) : 0;
+  let resumePage = resumeAt === checkpoint?.next_index ? Number(checkpoint?.page || 1) : 1;
+  let resumeOffset = resumeAt === checkpoint?.next_index ? Number(checkpoint?.offset || 0) : 0;
   const active = [];
-  if (resumeAt) {
+  if (checkpoint && resumeAt === checkpoint.next_index) {
     let valid = true;
     for (let chunk = 0; chunk < checkpoint.chunks; chunk++) {
       const stored = await client.getContext(`gitlab_active_${chunk}`);
@@ -273,80 +457,117 @@ export async function syncGitLab(config, client, api = new GitLabAPI(config), on
     else {
       log('GitLab checkpoint invalid; restarting full scan', 'WARN');
       resumeAt = 0;
+      resumePhase = 0;
+      resumePage = 1;
+      resumeOffset = 0;
       active.length = 0;
     }
   }
-  let issues = resumeAt ? Number(checkpoint.issues || 0) : 0;
-  let mergeRequests = resumeAt ? Number(checkpoint.merge_requests || 0) : 0;
-  let analysisFailures = resumeAt ? Number(checkpoint.analysis_failures || 0) : 0;
+  let issues = checkpoint && resumeAt === checkpoint.next_index ? Number(checkpoint.issues || 0) : 0;
+  let mergeRequests = checkpoint && resumeAt === checkpoint.next_index ? Number(checkpoint.merge_requests || 0) : 0;
+  let analysisFailures = checkpoint && resumeAt === checkpoint.next_index ? Number(checkpoint.analysis_failures || 0) : 0;
+  const activeSet = new Set(active);
+  const saveProgress = async (nextIndex, phase, page, offset) => {
+    const chunks = Math.ceil(active.length / 500);
+    if (chunks) {
+      const chunk = chunks - 1;
+      await client.setContext(`gitlab_active_${chunk}`, active.slice(chunk * 500, (chunk + 1) * 500));
+    }
+    await client.setContext('gitlab_sync', {projects, in_progress: {
+      next_index: nextIndex, phase, page, offset, chunks,
+      issues, merge_requests: mergeRequests, analysis_failures: analysisFailures},
+      last_sync: previous.last_sync || null, last_full_sync: previous.last_full_sync || null});
+  };
+  const remember = (id, kind) => {
+    if (!id || activeSet.has(id)) return;
+    activeSet.add(id);
+    active.push(id);
+    if (kind === 'mr') mergeRequests++;
+    else issues++;
+  };
   for (let index = resumeAt; index < projects.length; index++) {
     const project = projects[index];
     log('GitLab project sync started', 'INFO', {project});
     await onProgress({project, index: index + 1, done: index, total: projects.length, issues, mergeRequests});
-    const assignedIssues = await api.assignedIssues(project, user.id);
-    const workItems = typeof api.assignedWorkItems === 'function' ?
-      await api.assignedWorkItems(project, user.id) : [];
-    const issueIIDs = new Set(assignedIssues.map(issue => String(issue.iid)));
-    const assignedWorkItems = workItems.filter(item => !issueIIDs.has(String(item.iid)));
-    const assigneeMRs = await api.assignedMRs(project, user.id, 'assignee');
-    const reviewerMRs = await api.assignedMRs(project, user.id, 'reviewer');
-    const mrs = new Map([...assigneeMRs, ...reviewerMRs].map(mr => [mr.iid, mr]));
-    for (const issue of assignedIssues) {
-      const id = externalID(project, 'issue', issue.iid);
-      try {
-        const accepted = await processIssue(api, client, project, issue, user, existing,
-          existing.get(id)?.manual_requested_at, depthStart);
-        if (accepted) {active.push(accepted); issues++;}
-      } catch (error) {
-        if (error instanceof AnalysisError) {analysisFailures++; active.push(id);}
-        else throw error;
+    const startPhase = index === resumeAt ? resumePhase : 0;
+    for (let phase = startPhase; phase < 4; phase++) {
+      let page = phase === startPhase && index === resumeAt ? resumePage : 1;
+      for (;;) {
+        const response = phase === 0 ?
+          (typeof api.issuePage === 'function' ? await api.issuePage(project, user.id, page, {full: true}) :
+            {items: await api.assignedIssues(project, user.id), next: null}) :
+          phase === 1 ? {items: typeof api.assignedWorkItems === 'function' ?
+            await api.assignedWorkItems(project, user.id) : [], next: null} :
+          (typeof api.mrPage === 'function' ? await api.mrPage(project, user.id,
+            phase === 2 ? 'assignee' : 'reviewer', page, {full: true}) :
+            {items: await api.assignedMRs(project, user.id,
+              phase === 2 ? 'assignee' : 'reviewer'), next: null});
+        const offset = phase === startPhase && page === resumePage && index === resumeAt ? resumeOffset : 0;
+        if (offset > response.items.length) throw new Error('GitLab checkpoint offset exceeds page length');
+        for (let position = offset; position < response.items.length; position++) {
+          const item = response.items[position];
+          const kind = phase >= 2 ? 'mr' : issueKind(item);
+          if (phase === 0 && kind === 'work_item') item.legacy_issue_api = true;
+          const id = externalID(project, kind, item.iid);
+          if (!activeSet.has(id)) try {
+            const accepted = kind === 'mr' ?
+              await processMR(api, client, project, item, user, existing,
+                existing.get(id)?.manual_requested_at, depthStart) :
+              await processIssue(api, client, project, item, user, existing,
+                existing.get(id)?.manual_requested_at, depthStart, kind);
+            remember(accepted, kind);
+          } catch (error) {
+            if (error instanceof AnalysisError) {analysisFailures++; remember(id, kind);}
+            else throw error;
+          }
+          if (active.length > 20000) throw new Error('Too many active GitLab assignments');
+          await saveProgress(index, phase, page, position + 1);
+        }
+        if (!response.next) break;
+        page = response.next;
+        await saveProgress(index, phase, page, 0);
       }
+      await saveProgress(index, phase + 1, 1, 0);
     }
-    for (const item of assignedWorkItems) {
-      const id = externalID(project, 'work_item', item.iid);
-      try {
-        const accepted = await processIssue(api, client, project, item, user, existing,
-          existing.get(id)?.manual_requested_at, depthStart, 'work_item');
-        if (accepted) {active.push(accepted); issues++;}
-      } catch (error) {
-        if (error instanceof AnalysisError) {analysisFailures++; active.push(id);}
-        else throw error;
-      }
-    }
-    for (const mr of mrs.values()) {
-      const id = externalID(project, 'mr', mr.iid);
-      try {
-        const accepted = await processMR(api, client, project, mr, user, existing,
-          existing.get(id)?.manual_requested_at, depthStart);
-        if (accepted) {active.push(accepted); mergeRequests++;}
-      } catch (error) {
-        if (error instanceof AnalysisError) {analysisFailures++; active.push(id);}
-        else throw error;
-      }
-    }
-    if (active.length > 20000) throw new Error('Too many active GitLab assignments');
-    const chunks = Math.ceil(active.length / 500);
-    for (let chunk = 0; chunk < chunks; chunk++)
-      await client.setContext(`gitlab_active_${chunk}`, active.slice(chunk * 500, (chunk + 1) * 500));
-    await client.setContext('gitlab_sync', {projects, in_progress: {next_index: index + 1, chunks,
-      issues, merge_requests: mergeRequests, analysis_failures: analysisFailures},
-      last_sync: previous.last_sync || null});
-    log('GitLab project sync completed', 'INFO', {project, issues: assignedIssues.length, mrs: mrs.size});
+    await saveProgress(index + 1, 0, 1, 0);
+    log('GitLab project sync completed', 'INFO', {project});
     await onProgress({project, index: index + 1, done: index + 1, total: projects.length, issues, mergeRequests});
   }
   await client.taskBatch({mode: 'assigned_snapshot', tasks: [], close_missing: true, active_external_ids: active});
-  await client.setContext('gitlab_sync', {projects, last_sync: new Date().toISOString()});
+  const completedAt = new Date().toISOString();
+  await client.setContext('gitlab_sync', {projects, work_items_rest: api.workItemsREST === true,
+    last_sync: analysisFailures ? previous.last_sync || null : completedAt,
+    last_full_sync: completedAt, retry_full: analysisFailures > 0});
   return {issues, mergeRequests, analysisFailures};
 }
 
 export async function loadConfig(path) {
   const config = JSON.parse(await readFile(path, 'utf8'));
   new GitLabAPI(config);
-  projectIDs(config);
+  if (!projectIDs(config).length && !groupIDs(config).length)
+    throw new Error('Выберите проекты или группы GitLab');
   const interval = Number(config.poll_interval_seconds || 300);
   if (!Number.isInteger(interval) || interval < 30 || interval > 86400)
     throw new Error('Интервал опроса: от 30 до 86400 секунд');
   return config;
+}
+
+export function createGitLabClient(common, signedTransport = createSignedTransport,
+    llmTransport = createLLMTransport) {
+  const client = new PluginClient({
+    taskTransport: signedTransport({...common, resource: 'tasks'}),
+    llmTransport: llmTransport(common),
+    statusTransport: signedTransport({...common, resource: 'status'}),
+    contextTransport: {
+      get: signedTransport({...common, resource: 'contextGet'}),
+      put: signedTransport({...common, resource: 'contextPut'}),
+      delete: signedTransport({...common, resource: 'contextDelete'}),
+    },
+  });
+  for (const [name, resource] of Object.entries({taskBatch: 'tasks', taskList: 'taskList', taskState: 'taskState',
+    taskDelete: 'taskDelete', taskAnalysisResult: 'taskAnalysisResult', documentExtract: 'documentExtract'}))
+    client[name] = signedTransport({...common, resource});
+  return client;
 }
 
 async function main() {
@@ -354,19 +575,7 @@ async function main() {
     SECRETARY_PLUGIN_BASE_URL: gateway, SECRETARY_PLUGIN_CONFIG_FILE: configFile} = process.env;
   if (!pluginId || !secret || !gateway || !configFile) return;
   const common = {baseUrl: gateway, pluginId, secret};
-  const client = new PluginClient({
-    taskTransport: createSignedTransport({...common, resource: 'tasks'}),
-    llmTransport: createLLMTransport(common),
-    statusTransport: createSignedTransport({...common, resource: 'status'}),
-    contextTransport: {
-      get: createSignedTransport({...common, resource: 'contextGet'}),
-      put: createSignedTransport({...common, resource: 'contextPut'}),
-      delete: createSignedTransport({...common, resource: 'contextDelete'}),
-    },
-  });
-  for (const [name, resource] of Object.entries({taskList: 'taskList', taskState: 'taskState',
-    taskDelete: 'taskDelete', taskAnalysisResult: 'taskAnalysisResult', documentExtract: 'documentExtract'}))
-    client[name] = createSignedTransport({...common, resource});
+  const client = createGitLabClient(common);
   for (;;) {
     let interval = 300;
     try {

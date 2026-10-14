@@ -10,7 +10,16 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.2.10"
+STATUS_METRICS = [{'key': 'source_events', 'label': 'Записей', 'format': 'integer', 'summary': True},
+ {'key': 'source_pending', 'label': 'Ожидают анализа', 'format': 'integer', 'summary': True},
+ {'key': 'source_tasks_active', 'label': 'Активных задач', 'format': 'integer', 'summary': True},
+ {'key': 'source_threads', 'label': 'Переписок', 'format': 'integer', 'summary': False},
+ {'key': 'source_events_24h', 'label': 'Новых за сутки', 'format': 'integer', 'summary': False},
+ {'key': 'source_failed', 'label': 'Ошибок анализа', 'format': 'integer', 'summary': False},
+ {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
+ {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
+
+VERSION = "1.2.11"
 
 
 def build(output: Path) -> None:
@@ -31,6 +40,7 @@ def build(output: Path) -> None:
         "entrypoint": "plugin.mjs",
         "permissions": ["resources.read"],
         "source_capabilities": [{
+            "status_metrics": STATUS_METRICS,
             "id": "pages",
             "label": "Страницы Confluence",
             "permissions": ["resources.read"],

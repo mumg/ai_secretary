@@ -10,7 +10,17 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.2.10"
+STATUS_METRICS = [{'key': 'assigned_tasks', 'label': 'Назначенных задач', 'format': 'integer', 'summary': True},
+ {'key': 'source_events', 'label': 'Записей', 'format': 'integer', 'summary': False},
+ {'key': 'source_pending', 'label': 'Ожидают анализа', 'format': 'integer', 'summary': False},
+ {'key': 'source_tasks_active', 'label': 'Активных задач', 'format': 'integer', 'summary': False},
+ {'key': 'source_threads', 'label': 'Переписок', 'format': 'integer', 'summary': False},
+ {'key': 'source_events_24h', 'label': 'Новых за сутки', 'format': 'integer', 'summary': False},
+ {'key': 'source_failed', 'label': 'Ошибок анализа', 'format': 'integer', 'summary': False},
+ {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
+ {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
+
+VERSION = "1.2.11"
 RULE = {
     "url_setting": "base_url",
     "pattern": r"(?:browse/[A-Za-z][A-Za-z0-9_]*-[0-9]+|jira/software/projects/[^/]+/issues/[A-Za-z][A-Za-z0-9_]*-[0-9]+)\b",
@@ -26,6 +36,7 @@ def capability(identifier: str, label: str, fields: list[dict], data_center: boo
         field["when"] = {"field": "auth_type", "equals": method}
         field["required"] = True
     result = {
+        "status_metrics": STATUS_METRICS,
         "id": identifier,
         "label": label,
         "permissions": ["resources.read", "tasks.write"],

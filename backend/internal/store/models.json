@@ -1,7 +1,19 @@
 {
   "chat_requests": {
-    "context_valid": {"nullable": false, "type": "BOOLEAN", "primary": false, "default": true, "server_default": true},
-    "all_projects": {"nullable": false, "type": "BOOLEAN", "primary": false, "default": false, "server_default": true},
+    "context_valid": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "default": true,
+      "server_default": true
+    },
+    "all_projects": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "default": false,
+      "server_default": true
+    },
     "id": {
       "nullable": false,
       "type": "CHAR(32)",
@@ -78,6 +90,11 @@
       "type": "DATETIME",
       "primary": false,
       "server_default": true
+    },
+    "session_id": {
+      "nullable": true,
+      "type": "CHAR(32)",
+      "primary": false
     }
   },
   "communication_sources": {
@@ -359,7 +376,11 @@
     }
   },
   "tags": {
-    "parent_id": {"nullable": true, "type": "CHAR(32)", "primary": false},
+    "parent_id": {
+      "nullable": true,
+      "type": "CHAR(32)",
+      "primary": false
+    },
     "id": {
       "nullable": false,
       "type": "CHAR(32)",
@@ -720,16 +741,61 @@
     }
   },
   "conversation_threads": {
-    "topics": {"nullable": false, "type": "JSON", "primary": false, "default": []},
-    "topic_changes": {"nullable": false, "type": "JSON", "primary": false, "default": []},
-    "topic_summary_status": {"nullable": false, "type": "TEXT", "primary": false, "default": "PENDING"},
-    "topic_summary_version": {"nullable": true, "type": "TEXT", "primary": false},
-    "topic_summary_event_count": {"nullable": false, "type": "INTEGER", "primary": false, "default": 0},
-    "topic_summary_target_version": {"nullable": true, "type": "TEXT", "primary": false},
-    "topic_summary_target_count": {"nullable": true, "type": "INTEGER", "primary": false},
-    "topic_summary_attempts": {"nullable": false, "type": "INTEGER", "primary": false, "default": 0},
-    "topic_summary_retry_at": {"nullable": true, "type": "DATETIME", "primary": false},
-    "topic_summary_error": {"nullable": true, "type": "TEXT", "primary": false},
+    "topics": {
+      "nullable": false,
+      "type": "JSON",
+      "primary": false,
+      "default": []
+    },
+    "topic_changes": {
+      "nullable": false,
+      "type": "JSON",
+      "primary": false,
+      "default": []
+    },
+    "topic_summary_status": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false,
+      "default": "PENDING"
+    },
+    "topic_summary_version": {
+      "nullable": true,
+      "type": "TEXT",
+      "primary": false
+    },
+    "topic_summary_event_count": {
+      "nullable": false,
+      "type": "INTEGER",
+      "primary": false,
+      "default": 0
+    },
+    "topic_summary_target_version": {
+      "nullable": true,
+      "type": "TEXT",
+      "primary": false
+    },
+    "topic_summary_target_count": {
+      "nullable": true,
+      "type": "INTEGER",
+      "primary": false
+    },
+    "topic_summary_attempts": {
+      "nullable": false,
+      "type": "INTEGER",
+      "primary": false,
+      "default": 0
+    },
+    "topic_summary_retry_at": {
+      "nullable": true,
+      "type": "DATETIME",
+      "primary": false
+    },
+    "topic_summary_error": {
+      "nullable": true,
+      "type": "TEXT",
+      "primary": false
+    },
     "id": {
       "nullable": false,
       "type": "CHAR(32)",
@@ -1416,10 +1482,26 @@
     }
   },
   "delegation_history": {
-    "old_assignee_name": {"nullable": true, "type": "TEXT", "primary": false},
-    "old_assignee_email": {"nullable": true, "type": "TEXT", "primary": false},
-    "new_assignee_name": {"nullable": true, "type": "TEXT", "primary": false},
-    "new_assignee_email": {"nullable": true, "type": "TEXT", "primary": false},
+    "old_assignee_name": {
+      "nullable": true,
+      "type": "TEXT",
+      "primary": false
+    },
+    "old_assignee_email": {
+      "nullable": true,
+      "type": "TEXT",
+      "primary": false
+    },
+    "new_assignee_name": {
+      "nullable": true,
+      "type": "TEXT",
+      "primary": false
+    },
+    "new_assignee_email": {
+      "nullable": true,
+      "type": "TEXT",
+      "primary": false
+    },
     "id": {
       "nullable": false,
       "type": "CHAR(32)",
@@ -1466,6 +1548,43 @@
       "nullable": false,
       "type": "TEXT",
       "primary": false
+    }
+  },
+  "chat_sessions": {
+    "id": {
+      "nullable": false,
+      "type": "CHAR(32)",
+      "primary": true
+    },
+    "title": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false,
+      "default": "Новый чат"
+    },
+    "tag_ids": {
+      "nullable": false,
+      "type": "JSON",
+      "primary": false,
+      "default": []
+    },
+    "all_projects": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "default": false
+    },
+    "created_at": {
+      "nullable": false,
+      "type": "DATETIME",
+      "primary": false,
+      "server_default": true
+    },
+    "updated_at": {
+      "nullable": false,
+      "type": "DATETIME",
+      "primary": false,
+      "server_default": true
     }
   }
 }

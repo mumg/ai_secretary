@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { Manager, download, serve } = require('../../embedding-service/desktop.cjs');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const base = require('../../embedding-service/model.json');
+function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 function result() { return { data: [{ index: 0, embedding: [1, ...Array(767).fill(0)] }] }; }
 async function fixture(t, options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'embedding-test-'));
@@ -61,4 +62,72 @@ test('model download checks size and SHA-256 and removes partial files', async t
   global.fetch = async () => new Response('new');
   await download({ ...base, bytes: 3, sha256: digest('new') }, file, () => {});
   assert.equal(await fs.readFile(file, 'utf8'), 'new');
+});
+
+test('interactive search runs between background sequences, with one inference at a time', async t => {
+  const { manager, engines } = await fixture(t);
+  const started = deferred(), release = deferred(), order = []; let active = 0, peak = 0;
+  engines[0].encode = async ([input]) => {
+    active++; peak = Math.max(peak, active); order.push(input);
+    try { if (input === 'chunk 0') { started.resolve(); await release.promise; } return result(); }
+    finally { active--; }
+  };
+  const background = manager.encode({ model: base.model, input: ['chunk 0', 'chunk 1', 'chunk 2'], priority: 'background' });
+  await started.promise;
+  const another = manager.encode({ model: base.model, input: ['other chunk'], priority: 'background' });
+  const search = manager.encode({ model: base.model, input: ['search query'], priority: 'interactive' });
+  release.resolve();
+  const [batch] = await Promise.all([background, another, search]);
+  assert.equal(peak, 1); assert.deepEqual(order.slice(0, 2), ['chunk 0', 'search query']);
+  assert.deepEqual(batch.data.map(row => row.index), [0, 1, 2]); assert.equal(manager.status().active_requests, 0);
+});
+
+test('cancelled queued work is removed without entering the engine', async t => {
+  const { manager, engines } = await fixture(t);
+  const started = deferred(), release = deferred(), order = [];
+  engines[0].encode = async ([input]) => { order.push(input); if (input === 'running') { started.resolve(); await release.promise; } return result(); };
+  const running = manager.encode({ model: base.model, input: ['running'], priority: 'background' });
+  await started.promise;
+  const controller = new AbortController();
+  const queued = manager.encode({ model: base.model, input: ['cancelled', 'also cancelled'] }, { signal: controller.signal });
+  controller.abort(); await assert.rejects(queued, { name: 'AbortError' });
+  release.resolve(); await running;
+  assert.deepEqual(order, ['running']); assert.equal(manager.status().active_requests, 0);
+});
+
+test('HTTP disconnect aborts active inference and stops the remaining batch', async t => {
+  const { manager, engines } = await fixture(t);
+  const started = deferred(), aborted = deferred(), order = [];
+  engines[0].encode = async ([input], { signal }) => {
+    order.push(input);
+    if (input === 'long chunk') {
+      started.resolve();
+      await new Promise((resolve, reject) => signal.addEventListener('abort', () => { aborted.resolve(); reject(signal.reason); }, { once: true }));
+    }
+    return result();
+  };
+  const server = serve(manager, 0); await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const url = `http://127.0.0.1:${server.address().port}/v1/embeddings`;
+  const headers = { Authorization: 'Bearer ' + 'k'.repeat(48), 'Content-Type': 'application/json' };
+  const controller = new AbortController();
+  const request = fetch(url, { method: 'POST', headers, signal: controller.signal,
+    body: JSON.stringify({ model: base.model, input: ['long chunk', 'unused chunk', 'another unused chunk'] }) });
+  await started.promise; controller.abort(); await assert.rejects(request, { name: 'AbortError' });
+  await aborted.promise;
+  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ model: base.model, input: ['new query'] }) });
+  assert.equal(response.status, 200); await response.json();
+  assert.deepEqual(order, ['long chunk', 'new query']); assert.equal(manager.status().active_requests, 0);
+});
+
+test('sustained interactive traffic still admits background work', async t => {
+  const { manager, engines } = await fixture(t);
+  const started = deferred(), release = deferred(), order = [];
+  engines[0].encode = async ([input]) => { order.push(input); if (input === 'first') { started.resolve(); await release.promise; } return result(); };
+  const first = manager.encode({ model: base.model, input: ['first'], priority: 'background' });
+  await started.promise;
+  const background = manager.encode({ model: base.model, input: ['background'], priority: 'background' });
+  const queries = Array.from({ length: 8 }, (_, i) => manager.encode({ model: base.model, input: ['query ' + i], priority: 'interactive' }));
+  release.resolve(); await Promise.all([first, background, ...queries]);
+  assert.ok(order.indexOf('background') > 1 && order.indexOf('background') < order.length - 1);
 });

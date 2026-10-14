@@ -515,6 +515,7 @@ function populateSettings(data) {
   setValue("pollInterval", s.worker.poll_interval_seconds);
   $("firebaseState").textContent = data.firebase_configured ? tr("Ключ настроен") : tr("Ключ не настроен");
   $("firebaseState").classList.toggle("ok", data.firebase_configured);
+	globalThis.SecretaryLLMRouting?.reload().catch(() => {});
 }
 
 async function saveSettings(event) {
@@ -641,6 +642,28 @@ function escapeText(value) {
 function escapeAttr(value) {
   return escapeText(value).replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
+const pluginSelectionCatalogs = new Map();
+function refreshPluginSelectionCatalogs() {
+  for (const plugin of pluginsState) {
+    for (const field of plugin.settings_fields || []) {
+      if (!field.table || !field.catalog_handler) continue;
+      let selected;
+      try { selected = JSON.parse(plugin.settings_values?.[field.id] || "[]"); } catch { continue; }
+      if (!Array.isArray(selected) || !selected.length) continue;
+      const key = `${plugin.id}:${field.id}`;
+      const previous = pluginSelectionCatalogs.get(key);
+      if (previous?.loading || previous?.labels && selected.every(id => previous.labels.has(id))) continue;
+      pluginSelectionCatalogs.set(key, {loading: true, labels: previous?.labels || new Map()});
+      void request(`/plugins/${encodeURIComponent(plugin.id)}/settings/${encodeURIComponent(field.id)}/catalog`,
+        {method: "POST", body: "{}"}).then(result => {
+        const labels = new Map((result.items || []).map(item => [item.id, item.name]));
+        pluginSelectionCatalogs.set(key, {loading: false, labels});
+      }).catch(() => {
+        pluginSelectionCatalogs.set(key, {loading: false, labels: previous?.labels || new Map()});
+      }).finally(() => renderSources());
+    }
+  }
+}
 function pluginSettingsMarkup(plugin) {
   const configured = plugin.configuration_complete || plugin.enabled;
   const fields = (plugin.settings_fields || []).filter(field => !field.secret && !field.hidden &&
@@ -651,8 +674,13 @@ function pluginSettingsMarkup(plugin) {
       if (field.table) {
         let rows = [];
         try { rows = JSON.parse(value || "[]"); } catch { /* invalid saved value is shown as empty */ }
-        return `<div class="plugin-status-summary"><strong>${escapeText(field.label)}</strong>${Array.isArray(rows) && rows.length ?
-          `<table><tbody>${rows.map(row => `<tr><td>${escapeText(row)}</td></tr>`).join("")}</tbody></table>` :
+        if (field.catalog_handler && (!Array.isArray(rows) || !rows.length)) return "";
+        const catalog = pluginSelectionCatalogs.get(`${plugin.id}:${field.id}`);
+        const loading = field.catalog_handler && rows.some(row => !catalog?.labels?.has(row)) &&
+          (!catalog || catalog.loading);
+        return `<div class="plugin-status-summary"><strong>${escapeText(tr(field.label))}</strong>${Array.isArray(rows) && rows.length ?
+          loading ? `<p>${tr("Загрузка списка…")}</p>` :
+          `<table><tbody>${rows.map(row => `<tr><td>${escapeText(catalog?.labels?.get(row) || row)}</td></tr>`).join("")}</tbody></table>` :
           `<p>${tr("Список пуст")}</p>`}</div>`;
       }
       return value ? `<p>${escapeText(field.label)}: <strong>${escapeText(field.options?.find(option => option.value === value)?.label || value)}</strong></p>` : "";
@@ -692,10 +720,12 @@ async function loadSources() {
       request("/sources"), request("/configuration-widgets").catch(() => ({ widgets: {} })), request("/plugins"),
     ]);
     pluginsState = plugins.items || [];
+    renderLogComponentOptions();
     refreshSourceTypeOptions();
     sourcesState = sources.map(source => ({ ...source,
       configuration_verified: Boolean(status.widgets?.[`source:${source.id}`]?.verified) }));
     renderSources();
+    refreshPluginSelectionCatalogs();
   } catch (error) { toast(error.message, true); }
 }
 
@@ -708,11 +738,42 @@ function logComponent(entry) {
   return entry.component === "plugin" ? `plugin:${entry.plugin || ""}` : entry.component;
 }
 
+function pluginLogLabel(kind) {
+  const known = {Jira: "jira_resources", Confluence: "confluence_resources",
+    GitLab: "gitlab_resources"};
+  const packageId = known[kind] || kind;
+  return pluginsState.find(plugin => plugin.is_template && plugin.id === packageId)?.label || kind;
+}
+
+function renderLogComponentOptions() {
+  const group = $("logsPluginOptions");
+  if (!group) return;
+  const select = $("logsComponentFilter");
+  const selected = select.value;
+  const kinds = new Map();
+  for (const plugin of pluginsState) {
+    if (!plugin.is_template && plugin.package_id && plugin.package_id !== plugin.id) continue;
+    const packageId = plugin.package_id || plugin.id;
+    if (packageId === "mts_link_meetings") continue;
+    const kind = ({jira_resources: "Jira", confluence_resources: "Confluence",
+      gitlab_resources: "GitLab"})[packageId] || packageId;
+    kinds.set(kind, plugin.label || kind);
+  }
+  group.replaceChildren(...[...kinds].sort((a, b) => a[1].localeCompare(b[1])).map(([kind, label]) => {
+    const option = document.createElement("option");
+    option.value = `plugin:${kind}`;
+    option.textContent = label;
+    return option;
+  }));
+  if ([...select.options].some(option => option.value === selected)) select.value = selected;
+  else select.value = "all";
+  renderLogs();
+}
+
 function matchesLogFilter(entry) {
   const filter = $("logsComponentFilter").value;
   if (filter === "all") return true;
   if (filter === "mts_link") return entry.component === "mts_link" || entry.component === "plugin" && entry.plugin === "МТС Линк";
-  if (filter === "plugin") return entry.component === "plugin" && !["Jira", "Confluence", "МТС Линк"].includes(entry.plugin);
   return logComponent(entry) === filter;
 }
 
@@ -736,7 +797,8 @@ function logNode(entry) {
   time.dateTime = entry.time;
   time.textContent = new Date(entry.time).toLocaleString();
   const source = document.createElement("strong");
-  source.textContent = entry.plugin || ({ mts_link: "МТС Линк", exchange: "Exchange", imap: "IMAP", worker: tr("Обработчик"), server: tr("Сервер"), application: tr("Приложение"), migrate: tr("Миграции") })[entry.component] || entry.component;
+  source.textContent = entry.plugin ? pluginLogLabel(entry.plugin) :
+    ({ mts_link: "МТС Линк", exchange: "Exchange", imap: "IMAP", worker: tr("Обработчик"), server: tr("Сервер"), application: tr("Приложение"), migrate: tr("Миграции") })[entry.component] || entry.component;
   const level = document.createElement("span");
   level.textContent = entry.level;
   const message = document.createElement("span");
@@ -821,6 +883,7 @@ async function loadPlugins(force = false) {
   try {
     const result = await request("/plugins", { cache: "no-store" });
     pluginsState = result.items || [];
+    renderLogComponentOptions();
     renderPlugins();
     refreshSourceTypeOptions();
     showPluginError();
@@ -1197,7 +1260,7 @@ async function loadStatus() {
   try {
     const status = await request("/status");
     $("healthDot").classList.add("ok"); $("healthText").textContent = tr("Сервер работает");
-    $("metricSources").textContent = status.sources; $("metricTasks").textContent = status.tasks; $("metricDevices").textContent = status.devices; $("metricOllama").textContent = status.ollama;
+    $("metricSources").textContent = status.sources; $("metricTasks").textContent = status.tasks; $("metricDevices").textContent = status.devices; $("metricModels").textContent = status.llm_connections ?? "—";
   } catch (_) { $("healthText").textContent = tr("Сервер недоступен"); }
 }
 

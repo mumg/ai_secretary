@@ -13,8 +13,12 @@ x-app-common: &app-common
     DATA_DIR: ${DATA_DIR:-/data}
     APP_MASTER_KEY_FILE: ${APP_MASTER_KEY_FILE:-/run/secrets/app_master_key}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    RAG_EMBEDDING_URL: http://embedding:8090/v1/embeddings
+    RAG_EMBEDDING_MANAGED_URL: http://embedding:8090
+    RAG_EMBEDDING_KEY_FILE: /run/embedding/service-key
   volumes:
     - app_data:/data
+    - embedding_secrets:/run/embedding:ro
   secrets:
     - postgres_password
     - app_master_key
@@ -28,7 +32,12 @@ x-app-common: &app-common
 
 services:
   db:
-    image: postgres:17.6-alpine
+    image: improver-backend:${APP_IMAGE_TAG:-${APP_VERSION:-0.1.30}}-postgres
+    build:
+      context: .
+      dockerfile: postgres/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-0.1.30}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-improver}
       POSTGRES_USER: ${POSTGRES_USER:-improver}
@@ -60,7 +69,10 @@ services:
     volumes:
       - app_data:/data
       - client_issuer:/run/client-issuer:ro
+      - embedding_secrets:/run/embedding:ro
     depends_on:
+      embedding:
+        condition: service_started
       cert-init:
         condition: service_completed_successfully
       db:
@@ -75,10 +87,27 @@ services:
       timeout: 3s
       retries: 10
 
+  embedding:
+    image: improver-backend:${APP_IMAGE_TAG:-${APP_VERSION:-0.1.30}}-embedding
+    build:
+      context: .
+      dockerfile: embedding-service/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-0.1.30}
+    volumes:
+      - embedding_models:/models
+      - embedding_secrets:/run/embedding
+    networks:
+      - app_net
+      - egress_net
+    restart: unless-stopped
+
   worker:
     <<: *app-common
     command: ["improver", "worker"]
     depends_on:
+      embedding:
+        condition: service_healthy
       db:
         condition: service_healthy
       migrate:
@@ -163,6 +192,8 @@ secrets:
     file: ./secrets/app_master_key
 
 volumes:
+  embedding_models:
+  embedding_secrets:
   postgres_data:
   app_data:
   tls_certs:

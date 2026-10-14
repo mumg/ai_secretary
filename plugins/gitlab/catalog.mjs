@@ -1,10 +1,4 @@
 import {GitLabAPI} from './gitlab.mjs';
-import tls from 'node:tls';
-
-if (['darwin', 'win32'].includes(process.platform) &&
-    typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
-  tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]);
-}
 
 async function main() {
   let input;
@@ -19,9 +13,11 @@ async function main() {
     const api = new GitLabAPI(input.settings || {});
     const user = await api.user();
     if (!user?.id) throw new Error('Не удалось определить пользователя GitLab');
-    const projects = await api.projects();
-    process.stdout.write(JSON.stringify({items: projects.map(project => ({id: String(project.id),
-      name: project.path_with_namespace || project.name_with_namespace || project.name})).filter(item => /^\d+$/.test(item.id) && item.name)}));
+    const groups = input.field === 'group_ids';
+    const values = groups ? await api.groups() : await api.projects();
+    process.stdout.write(JSON.stringify({items: values.map(item => ({id: String(item.id),
+      name: groups ? item.full_name || item.full_path || item.name :
+        item.name_with_namespace || item.path_with_namespace || item.name})).filter(item => /^\d+$/.test(item.id) && item.name)}));
   } catch (error) {
     process.stdout.write(JSON.stringify({error: String(error?.message || error)}));
   }

@@ -1,0 +1,8 @@
+{
+  "id": "llm-cascade-model-unavailable",
+  "kind": "llm_cascade_unavailable",
+  "condition": "A synthetic analysis cascade has three models. The first returns an empty answer; the second temporarily returns HTTP 503.",
+  "reported_behavior": "Any error advances to the next model, including temporary unavailability. A retry starts from the first model.",
+  "expected_behavior": "Stop at the unavailable second model. Retry the same model, including after restart. The third model is never called; success clears the waiting cursor.",
+  "automated_check": "TestLLMRoutingUnavailableModelWaitsAtSameStep"
+}

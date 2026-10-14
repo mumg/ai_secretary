@@ -22,6 +22,7 @@ var pluginVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
+	StatusMetrics              []sourceMetricDefinition  `json:"status_metrics,omitzero"`
 	ID                         string                    `json:"id"`
 	Label                      string                    `json:"label"`
 	Version                    string                    `json:"version"`
@@ -38,9 +39,11 @@ type pluginManifest struct {
 	Icon                       string                    `json:"icon,omitempty"`
 	SourceCapabilities         []pluginSourceCapability  `json:"source_capabilities,omitempty"`
 	DeleteImportedDataOnDelete bool                      `json:"delete_imported_data_on_delete,omitempty"`
+	AnalysisTypes              []pluginAnalysisType      `json:"analysis_types,omitempty"`
 }
 
 type pluginSourceCapability struct {
+	StatusMetrics              []sourceMetricDefinition  `json:"status_metrics,omitzero"`
 	ID                         string                    `json:"id"`
 	Label                      string                    `json:"label"`
 	Permissions                []string                  `json:"permissions"`
@@ -361,6 +364,9 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		return manifest, "", invalid
 	}
 	manifest.Label = clean(manifest.Label)
+	if !validMetricDefinitions(manifest.StatusMetrics) {
+		return manifest, "", invalid
+	}
 	seen := map[string]bool{}
 	for _, permission := range manifest.Permissions {
 		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract) || seen[permission] {
@@ -370,6 +376,18 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	if len(seen) == 0 {
 		return manifest, "", invalid
+	}
+	if len(manifest.AnalysisTypes) > 64 || len(manifest.AnalysisTypes) > 0 && !seen[pluginLLMAnalyze] {
+		return manifest, "", invalid
+	}
+	analysisIDs := map[string]bool{}
+	for _, analysis := range manifest.AnalysisTypes {
+		if !pluginMetricName.MatchString(analysis.ID) || analysisIDs[analysis.ID] ||
+			clean(analysis.Label) == "" || len([]rune(analysis.Label)) > 255 ||
+			len([]rune(analysis.Description)) > 2000 || validateLLMOverrides(M(analysis.DefaultSettings)) != nil {
+			return manifest, "", invalid
+		}
+		analysisIDs[analysis.ID] = true
 	}
 	if len(manifest.ResourceRules) > 16 || len(manifest.ResourceRules) > 0 && !seen[pluginResourceRead] {
 		return manifest, "", invalid
@@ -427,7 +445,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	capabilityIDs := map[string]bool{}
 	for _, capability := range manifest.SourceCapabilities {
-		if !sourceID.MatchString(capability.ID) || len(capability.ID) > 64 || capabilityIDs[capability.ID] ||
+		if !validMetricDefinitions(capability.StatusMetrics) || !sourceID.MatchString(capability.ID) || len(capability.ID) > 64 || capabilityIDs[capability.ID] ||
 			clean(capability.Label) == "" || len([]rune(capability.Label)) > 100 ||
 			len(capability.Permissions) == 0 || len(capability.Permissions) > len(manifest.Permissions) ||
 			len(capability.SettingsFields) > 16 || len(capability.AuthFlows) > 4 ||

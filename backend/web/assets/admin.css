@@ -378,3 +378,18 @@ html[data-theme="light"] #toast { background: #fff; }
 }
 
 #folderSourceError:empty { display: none; }
+
+.llm-connection-list, .llm-analysis-list { display: grid; gap: 12px; margin-block: 16px; }
+.llm-connection-card, .llm-analysis-row, .llm-cascade-step { border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.llm-connection-card, .llm-analysis-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.llm-connection-card p, .llm-analysis-row p { margin: 4px 0; overflow-wrap: anywhere; }
+.llm-parameter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px,1fr)); gap: 12px; margin-block: 16px; }
+.llm-parameter-grid .llm-prompt { grid-column: 1 / -1; }
+.llm-cascade-step { margin-block: 12px; }
+#llmConnectionForm, #llmCascadeForm { padding: 20px; border: 1px solid var(--line); border-radius: 12px; margin-block: 20px; }
+#llmRoutingStatus:empty { display: none; }
+body.setup-mode #llmRouting { display: none; }
+
+.llm-parameter-grid > label { display: flex; flex-direction: column; gap: 6px; margin: 0; min-width: 0; }
+.llm-parameter-label { min-height: 3em; flex: 1; }
+.llm-parameter-grid input, .llm-parameter-grid textarea { margin-top: 0; }

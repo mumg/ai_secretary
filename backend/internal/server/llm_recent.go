@@ -75,6 +75,25 @@ func (s *Server) setLLMRecentRunning(id int64) {
 	}
 }
 
+func (s *Server) annotateLLMRecent(id int64, cfg M) {
+	if id == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	connection := str(cfg, "connection_id")
+	if connection == "" {
+		connection = "default"
+	}
+	step := int(num(cfg, "cascade_step"))
+	if step < 1 {
+		step = 1
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET connection_id=$2,model=$3,cascade_step=$4 WHERE id=$1`, id, connection, str(cfg, "model"), step); err != nil {
+		slog.Warn("LLM attempt metadata could not be saved")
+	}
+}
+
 func (s *Server) finishLLMRecent(id int64, m llmMeasurement, outcome string) {
 	if id == 0 {
 		return
@@ -102,7 +121,7 @@ func (s *Server) setLLMRecentInputBytes(id int64, inputBytes int) {
 }
 
 func (q *request) llmRecent() []M {
-	return q.rows(`SELECT id,started_at,finished_at,request_type,subject,phase,
+	return q.rows(`SELECT id,started_at,finished_at,request_type,subject,phase,connection_id,model,cascade_step,
  CASE WHEN outcome='pending' AND started_at < now()-interval '1 hour' THEN 'interrupted' ELSE outcome END AS outcome,
  CASE WHEN outcome='pending' AND started_at >= now()-interval '1 hour'
  THEN EXTRACT(EPOCH FROM (now()-started_at))*1000 ELSE duration_ms END AS duration_ms,

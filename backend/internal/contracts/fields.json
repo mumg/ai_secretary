@@ -326,7 +326,9 @@
     "updated_at",
     "completed_at",
     "tag_ids",
-    "all_projects", "context_valid"
+    "all_projects",
+    "context_valid",
+    "session_id"
   ],
   "AdminSettingsWrite": [
     "settings",
@@ -447,7 +449,11 @@
     "message",
     "metrics",
     "observed_at",
-    "expires_at"
+    "expires_at",
+    "metric_definitions",
+    "connection_id",
+    "model",
+    "provider"
   ],
   "SystemStatusRead": [
     "overall_status",
@@ -456,5 +462,14 @@
     "llm_metrics",
     "llm_recent",
     "document_analyses"
+  ],
+  "ChatSessionRead": [
+    "id",
+    "title",
+    "tag_ids",
+    "all_projects",
+    "created_at",
+    "updated_at",
+    "message_count"
   ]
 }
