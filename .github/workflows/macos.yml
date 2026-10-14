@@ -60,6 +60,11 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
+      - name: Use Python 3.13 installed on the Mac runner
+        run: |
+          /opt/homebrew/opt/python@3.13/bin/python3 --version
+          echo /opt/homebrew/bin >> "$GITHUB_PATH"
+          echo /opt/homebrew/opt/python@3.13/bin >> "$GITHUB_PATH"
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.0'
@@ -67,11 +72,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-      - name: Use Python 3.13 installed on the Mac runner
-        run: |
-          /opt/homebrew/opt/python@3.13/bin/python3 --version
-          echo /opt/homebrew/bin >> "$GITHUB_PATH"
-          echo /opt/homebrew/opt/python@3.13/bin >> "$GITHUB_PATH"
       - uses: actions/cache@v4
         with:
           path: |
