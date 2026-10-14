@@ -5,12 +5,12 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Services, plist, compareVersions, validateConnection } = require('../services.cjs');
-const connection = { apiPort: 18000, parserPort: 18080, databasePort: 15432, httpsPort: 18443, httpPort: 18081, publicHost: '' };
+const connection = { apiPort: 18000, parserPort: 18080, databasePort: 15432, httpsPort: 18443, httpPort: 18081, embeddingPort: 18090, publicHost: '' };
 
 test('launchd runs independent jobs with private secret files, loopback ports and escaped paths', { skip: process.platform === 'win32' }, () => {
   const s = new Services({ payload: '/tmp/payload', data: '/tmp/AI Secretary & тест' });
   s.runtime = '/tmp/runtime & version';
-  for (const name of ['database', 'parser', 'api', 'worker', 'proxy']) {
+  for (const name of ['database', 'embedding', 'parser', 'api', 'worker', 'proxy']) {
     const job = s.definition(name, connection);
     assert.equal(job.KeepAlive, true);
     assert.equal(job.RunAtLoad, true);
@@ -24,6 +24,7 @@ test('launchd runs independent jobs with private secret files, loopback ports an
   assert.equal(s.environment(connection).LISTEN_ADDR, '127.0.0.1:18000');
   for (const name of ['api', 'worker']) {
     assert.equal(s.definition(name, connection).EnvironmentVariables.LISTEN_ADDR, '127.0.0.1:18000');
+    assert.equal(s.definition(name, connection).EnvironmentVariables.RAG_EMBEDDING_URL, 'http://127.0.0.1:18090/v1/embeddings');
   }
   assert.equal(s.environment({ ...connection, publicHost: 'secretary.example.org' }).PUBLIC_URL, 'https://secretary.example.org');
   assert.ok(s.definition('database', connection).ProgramArguments.includes('127.0.0.1'));
@@ -45,7 +46,7 @@ test('stop order drains HTTP and worker clients before PostgreSQL', { skip: proc
   const s = new Services({ payload: '/tmp/payload' });
   const stopped = []; s.stop = async name => stopped.push(name);
   await s.stopAll();
-  assert.deepEqual(stopped, ['proxy', 'worker', 'api', 'parser', 'database']);
+  assert.deepEqual(stopped, ['proxy', 'worker', 'api', 'parser', 'embedding', 'database']);
 });
 
 test('preconfiguration uses a stable policy path for API, worker and migration', { skip: process.platform === 'win32' }, () => {

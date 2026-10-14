@@ -16,6 +16,7 @@ import tempfile
 import time
 
 import release
+import embedding
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / 'macos'
@@ -235,6 +236,7 @@ def build(payload_only=False):
     # Remove finder metadata, never package a working tree, user configuration or secrets.
     for file in payload.rglob('.DS_Store'):
         file.unlink()
+    embedding.bundle(ROOT, OUT, payload, download)
     validate_native_tree(payload)
     # lipo changes signatures. Sign before hashing/copying to the persistent runtime.
     for file in payload.rglob('*'):

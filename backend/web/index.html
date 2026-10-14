@@ -168,6 +168,15 @@
     <section id="knowledge" class="panel">
       <h2>База знаний</h2><p>Папки читаются на машине, где работает сервер. Подключайте только доступные серверу каталоги. Тексты передаются настроенному сервису эмбеддингов.</p>
       <p id="rag-status" role="status"></p>
+      <article id="rag-embedding" class="source-card" hidden>
+        <h3>Встроенные эмбеддинги</h3>
+        <p>Модель работает на этом компьютере. Интернет используется только для загрузки обновлений модели. Документы никуда не отправляются.</p>
+        <p id="rag-embedding-status" role="status"></p>
+        <p id="rag-embedding-update-info"></p>
+        <button id="rag-embedding-check" type="button">Проверить обновления модели</button>
+        <button id="rag-embedding-update" type="button" disabled>Скачать и установить модель</button>
+        <p id="rag-embedding-error" role="alert"></p>
+      </article>
       <form id="rag-folder-form" class="settings-grid">
         <label>Название<input name="label" required maxlength="200"></label>
         <label>Путь к папке на сервере<input name="root" required maxlength="4096" placeholder="/data/documents"></label>
