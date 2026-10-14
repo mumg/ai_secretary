@@ -44,6 +44,6 @@
     finally{busy=false;await load();if(failure)$('localModelsStatus').textContent=failure;}
   };
   document.querySelector('[data-panel="analysisConfig"]')?.addEventListener('click',load);
-  setInterval(()=>{if($('analysisConfig')?.classList.contains('active')&&!busy)void load();},2000);
+  setInterval(()=>{if(($('analysisConfig')?.classList.contains('active')||document.body.classList.contains('setup-model'))&&!busy)void load();},2000);
   void load();
 })();
