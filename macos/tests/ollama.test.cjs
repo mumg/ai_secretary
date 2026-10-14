@@ -119,11 +119,12 @@ test('cancelled download cannot execute installer and concurrent clicks do not d
   assert.equal(downloads,1);assert.equal(installs,0);assert.equal(manager.state.phase,'cancelled');
 });
 
-test('desktop package definitions include installer code and pinned release metadata', () => {
+test('desktop package definitions retire the Ollama installer', () => {
   const fsSync=require('node:fs');
   for(const config of [require('../electron-builder.cjs'),require('../../windows/electron-builder.cjs')]) {
-    for(const file of ['ollama.cjs','ollama-system.cjs','ollama-release.json','plugin-auth.cjs']) {
-      assert.ok(config.files.includes(file));assert.ok(fsSync.existsSync(path.join(__dirname,'..',file)));
+    assert.ok(config.files.includes('plugin-auth.cjs'));
+    for(const file of ['ollama.cjs','ollama-system.cjs','ollama-release.json']) {
+      assert.ok(!config.files.includes(file));assert.ok(fsSync.existsSync(path.join(__dirname,'..',file)));
     }
   }
   const manifest=require('../ollama-release.json');

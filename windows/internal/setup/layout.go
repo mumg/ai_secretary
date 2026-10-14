@@ -78,6 +78,7 @@ func Environment(data string, o Options) map[string]string {
 		"LISTEN_ADDR":               fmt.Sprintf("127.0.0.1:%d", o.APIPort),
 		"RAG_EMBEDDING_URL":         fmt.Sprintf("http://127.0.0.1:%d/v1/embeddings", o.EmbeddingPort),
 		"RAG_EMBEDDING_MANAGED_URL": fmt.Sprintf("http://127.0.0.1:%d", o.EmbeddingPort),
+		"LOCAL_LLM_URL":             fmt.Sprintf("http://127.0.0.1:%d", o.EmbeddingPort),
 		"RAG_EMBEDDING_KEY_FILE":    filepath.Join(data, "secrets", "embedding-key"),
 		"DOCUMENT_PARSER_URL":       fmt.Sprintf("http://127.0.0.1:%d", o.ParserPort), "OLLAMA_BASE_URL": o.LLMURL,
 	}

@@ -50,7 +50,8 @@ async function available(candidate) {
     const { stdout } = await execute(candidate.binary, ['--list-devices'], {
       env: environment(candidate.binary), timeout: 15000, maxBuffer: 512 * 1024, windowsHide: true,
     });
-    return devices(stdout).filter(device => device.id.toLowerCase().startsWith(candidate.backend));
+    const prefix = candidate.backend === 'metal' ? 'mtl' : candidate.backend;
+    return devices(stdout).filter(device => device.id.toLowerCase().startsWith(prefix));
   } catch { return []; }
 }
 async function port() {
@@ -96,10 +97,10 @@ class Engine {
     this.gpuLayers = candidate.backend === 'cpu' ? 0 : null; this.totalLayers = null;
     const embedding = (settings.task || 'embedding') === 'embedding';
     const args = ['--model', this.file, '--host', '127.0.0.1', '--port', String(listen),
-      '--ctx-size', String(settings.context || (embedding ? 8192 : 16384)),
+      '--ctx-size', String((settings.context || (embedding ? 8192 : 16384)) * (embedding ? 1 : (settings.parallel || 1))),
       '--parallel', String(settings.parallel || 1), '--gpu-layers', candidate.backend === 'cpu' ? '0' : 'auto',
       '--device', candidate.backend === 'cpu' ? 'none' : found.map(device => device.id).join(','),
-      '--threads', '4', '--no-webui', '--api-key-file', this.keyFile];
+      '--threads', '4', '--no-webui', '--verbosity', '4', '--api-key-file', this.keyFile];
     if (embedding) args.push('--embedding', '--pooling', 'mean', '--batch-size', '8192', '--ubatch-size', '8192');
     else args.push('--jinja', '--alias', settings.model, '--batch-size', '512', '--ubatch-size', '256');
     this.child = (this.options.spawn || spawn)(candidate.binary, args, { stdio: ['ignore', 'ignore', 'pipe'], env: environment(candidate.binary), windowsHide: true });

@@ -207,6 +207,7 @@ func (q *request) settingsRead() M {
 	return M{"settings": settings, "local_web_only": q.server.Config.LocalOnly, "firebase_configured": firebase, "llm_api_key_configured": key, "filter_reconciliation": nil, "identity_requeued": nil}
 }
 func (s *Server) adminRoutes() {
+	s.localModelRoutes()
 	s.llmRoutingRoutes()
 	s.setupWizardRoutes()
 	s.mobileIdentityRoutes()
@@ -242,6 +243,14 @@ func (s *Server) adminRoutes() {
 		p := config.Merge(config.Object(q.settings()), incoming)
 		config.MigrateMailSignature(p, incoming)
 		config.MigrateMeetingAutomation(p, incoming)
+		if config.Text(config.Section(p, "llm"), "provider") == "llama_cpp" {
+			base, err := localLLMURL()
+			if err != nil {
+				fail(422, err.Error())
+			}
+			config.Section(p, "llm")["base_url"] = base
+			m["llm_api_key"] = ""
+		}
 		if e := config.Validate(p); e != nil {
 			fail(422, e.Error())
 		}

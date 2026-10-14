@@ -314,7 +314,6 @@ const listValues = (value) => (value || "").split(/[\n,]/).map((item) => item.tr
 const setValue = (id, value) => { $(id).value = value ?? ""; };
 
 const compatibleModelProvider = provider => ["openai", "lmstudio", "openai_compatible"].includes(provider);
-let localOllamaAvailable = false;
 let modelSelectionEdited = false;
 let llmModelsRevision = 0;
 let llmModelsTimer;
@@ -338,7 +337,6 @@ function scheduleLLMModels(delay = 400) {
   llmModelsAbort?.abort();
   const revision = ++llmModelsRevision;
   $("refreshLlmModels").disabled = false;
-  if ($("llmProvider").value === "local") return;
   // Discard options from the old connection immediately, but retain the choice.
   setModelOptions([], $("llmModel").value);
   $("llmModelsStatus").textContent = tr("Загрузка списка моделей…");
@@ -390,43 +388,18 @@ $("llmManualModel").addEventListener("change", () => {
     $("llmCustomModel").focus();
   }
 });
-function savedModelProvider(llm) {
-  const provider = llm.provider || "ollama";
-  if (localOllamaAvailable && provider === "ollama") {
-    try {
-      const url = new URL(llm.base_url);
-      if (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && url.port === "11434" && url.pathname === "/") return "local";
-    } catch (_) { /* An incomplete URL remains editable as a remote connection. */ }
-  }
-  return provider;
-}
-let localOllamaRuntime = null;
-function setLocalOllamaRuntime(runtime) { localOllamaRuntime = runtime; }
-function localOllamaInUse() {
-  if (!settingsState?.llm || savedModelProvider(settingsState.llm) !== "local" || !localOllamaRuntime?.available) return false;
-  const canonical = model => typeof model === "string" ? (model.includes(":") ? model : model + ":latest") : "";
-  const selected = canonical(settingsState.llm.model);
-  const installed = localOllamaRuntime.installedModels || [];
-  const loaded = (localOllamaRuntime.models || []).map(model => model.name);
-  return Boolean(selected && [...installed, ...loaded].some(model => canonical(model) === selected));
-}
+function savedModelProvider(llm) { return llm.provider || "ollama"; }
 function renderModelSettings() {
   const provider = $("llmProvider").value;
-  const local = provider === "local";
-  $("remoteModelSettings").hidden = local;
+  $("remoteModelSettings").hidden = false;
+  $("llmUrl").disabled = provider === "llama_cpp";
+  $("llmUrl").closest('label').hidden = provider === "llama_cpp";
   $("openaiKeySettings").hidden = !compatibleModelProvider(provider);
   $("lmstudioUrlHint").hidden = provider !== "lmstudio";
   $("compatibleUrlHint").hidden = provider !== "openai_compatible";
   $("openaiUrlHint").hidden = provider !== "openai";
   $("ollamaUrlHint").hidden = provider !== "ollama";
-  $("localOllama").hidden = !local || !localOllamaAvailable;
-  $("localOllamaUnavailable").hidden = !local || localOllamaAvailable;
   window.dispatchEvent(new Event("model-settings-rendered"));
-}
-function enableLocalOllama() {
-  localOllamaAvailable = true;
-  if (settingsState && !modelSelectionEdited) setValue("llmProvider", savedModelProvider(settingsState.llm));
-  renderModelSettings();
 }
 $("llmProvider").addEventListener("change", () => {
   modelSelectionEdited = true;
@@ -437,10 +410,23 @@ $("llmProvider").addEventListener("change", () => {
   }
   $("llmApiKey").value="";
   $("clearLlmApiKey").checked=false;
+  if ($("llmProvider").value === "llama_cpp") {
+    $("llmUrl").value = 'http://127.0.0.1';
+    setSelectedModel('qwen3-4b-q4-k-m');
+  }
   renderModelSettings();
   scheduleLLMModels(0);
 });
 renderModelSettings();
+
+window.addEventListener('local-llm-selected', event => {
+  if (!settingsState) return;
+  settingsState.llm = event.detail.settings.llm;
+  setValue('llmProvider', settingsState.llm.provider);
+  setValue('llmUrl', settingsState.llm.base_url);
+  setSelectedModel(settingsState.llm.model);
+  renderModelSettings(); scheduleLLMModels(0);
+});
 
 function populateSettings(data) {
   settingsState = data.settings;
@@ -528,7 +514,7 @@ async function saveSettings(event) {
       ? $(setupIdentity ? "identitySettings" : "llmSettings")
       : event?.currentTarget?.closest(".panel");
     const fields = editor?.querySelectorAll("input, textarea, select") || [];
-    if (![...fields].filter(field => !field.closest("#localOllama") && !field.closest("[hidden]"))
+    if (![...fields].filter(field => !field.closest("[hidden]"))
       .every(field => field.reportValidity())) return;
     const s = structuredClone(settingsState);
     // Embedding configuration is saved by its own form and may have changed
@@ -553,10 +539,9 @@ async function saveSettings(event) {
     delete s.mail_delivery;
     s.mail_signature = { text: signature, images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
     s.communication_sources.initial_sync_days = Number($("initialDays").value);
-    // Local installation switches the connection only after its model test succeeds.
     const provider = $("llmProvider").value;
-    if (provider !== "local") {
-      s.llm.base_url = $("llmUrl").value.trim();
+    {
+      s.llm.base_url = provider === 'llama_cpp' ? 'http://127.0.0.1' : $("llmUrl").value.trim();
       s.llm.provider = provider;
       s.llm.model = ($("llmManualModel").checked ? $("llmCustomModel").value : $("llmModel").value).trim();
       if (!s.llm.model) throw Error(tr("Выберите модель"));
@@ -609,11 +594,6 @@ async function saveSettings(event) {
     }) });
 
     populateSettings(result);
-    if (provider === "local") {
-      setValue("llmProvider", "local");
-      modelSelectionEdited = true;
-      renderModelSettings();
-    }
     const scan = result.filter_reconciliation;
     const scanMessage = scan
       ? tr(" Архив проверен: исключено {0}, возвращено в очередь {1}.", scan.skipped + scan.ignored, scan.requeued)

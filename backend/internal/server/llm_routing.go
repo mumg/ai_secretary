@@ -62,6 +62,9 @@ func (q *request) llmConnection(id string) (M, error) {
 	if id == "default" || id == "" {
 		cfg := q.llmConfig()
 		cfg["connection_id"] = "default"
+		if message := str(cfg, "connection_error"); message != "" {
+			return cfg, fmt.Errorf("%s", message)
+		}
 		return cfg, nil
 	}
 	rows := q.rows("SELECT * FROM llm_connections WHERE id=$1", id)
@@ -83,6 +86,10 @@ func (q *request) llmConnection(id string) (M, error) {
 	}
 	if !boolean(row, "enabled") {
 		return cfg, fmt.Errorf("Подключение модели выключено")
+	}
+	cfg = localLLMConfig(cfg)
+	if message := str(cfg, "connection_error"); message != "" {
+		return cfg, fmt.Errorf("%s", message)
 	}
 	return cfg, nil
 }
@@ -206,6 +213,13 @@ func (s *Server) llmRoutingRoutes() {
 	})
 	writeConnection := func(q *request) any {
 		body := q.body()
+		if str(body, "provider") == "llama_cpp" {
+			base, err := localLLMURL()
+			if err != nil {
+				fail(422, err.Error())
+			}
+			body["base_url"], body["api_key"], body["clear_api_key"] = base, "", true
+		}
 		id := q.r.PathValue("connection")
 		if id == "default" {
 			fail(409, "Измените подключение по умолчанию в общих настройках модели")

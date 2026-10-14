@@ -1,0 +1,80 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { LocalModels } = require('../../embedding-service/local-models.cjs');
+const base = require('../../embedding-service/llm-models.json');
+const id = base.default_model;
+const digest = text => crypto.createHash('sha256').update(text).digest('hex');
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return {promise,resolve}; };
+async function fixture(t, options={}) {
+  const data=await fs.mkdtemp(path.join(os.tmpdir(),'qwen-models-'));t.after(()=>fs.rm(data,{recursive:true,force:true}));
+  let downloads=0;const engines=[];
+  const manager=new LocalModels({bundle:data,data,keyFile:path.join(data,'key'),token:'synthetic-key',
+    catalog:{...base,models:base.models.slice(0,2).map(m=>({...m,bytes:3,sha256:digest('new')}))},
+    fetchModel:async()=>{downloads++;return new Response('new');},
+    engineFactory:()=>{const engine={async start(file,settings){this.settings=settings;},async stop(){this.stopped=true;},acceleration:()=>({backend:'cpu'})};engines.push(engine);return engine;},...options});
+  await manager.init();t.after(()=>manager.close());return {manager,data,engines,downloads:()=>downloads};
+}
+test('inference never downloads; explicit installation verifies weights and persists across restart',async t=>{
+  const {manager,data,downloads,engines}=await fixture(t);
+  await assert.rejects(manager.run({model:id},()=>{},new AbortController().signal),/not installed/);
+  assert.equal(downloads(),0);assert.equal(engines.length,0);
+  manager.download(id);await manager.pending;
+  assert.equal(downloads(),1);assert.equal(manager.status().models[0].installed,true);assert.equal(engines.length,0);
+  await manager.run({model:id,local_context_length:8192,local_parallel:2},async()=>{});
+  assert.equal(engines[0].settings.context,8192);assert.equal(engines[0].settings.parallel,2);
+  const next=new LocalModels({bundle:data,data,keyFile:'unused',token:'unused',catalog:manager.catalog});await next.init();t.after(()=>next.close());
+  assert.equal(next.status().models[0].installed,true);
+  await manager.remove(id);assert.equal(engines[0].stopped,true);assert.equal(manager.status().models[0].installed,false);
+});
+test('corrupt or cancelled downloads never become installed and remove partial files',async t=>{
+  const {manager,data}=await fixture(t,{fetchModel:async()=>new Response('bad')});
+  manager.download(id);await manager.pending;
+  assert.equal(manager.status().models[0].installed,false);assert.equal(manager.downloadState.state,'failed');
+  assert.deepEqual(await fs.readdir(path.join(data,'llm')),[]);
+  manager.fetchModel=async(_, {signal})=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+  manager.download(id);manager.cancel(id);await manager.pending;
+  assert.equal(manager.downloadState.state,'cancelled');assert.deepEqual(await fs.readdir(path.join(data,'llm')),[]);
+});
+test('different models wait for active inference; matching requests respect configured parallel slots',async t=>{
+  const {manager,engines}=await fixture(t);
+  for(const m of manager.catalog.models){manager.download(m.id);await manager.pending;}
+  const gate=deferred(),started=deferred();let active=0,peak=0;
+  const work=()=>manager.run({model:id,local_parallel:2},async()=>{active++;peak=Math.max(peak,active);if(active===2)started.resolve();await gate.promise;active--;});
+  const a=work(),b=work();await started.promise;
+  const other=manager.run({model:manager.catalog.models[1].id},async()=>{assert.equal(active,0);});
+  await assert.rejects(manager.remove(id),/busy/);
+  assert.equal(engines.length,1);gate.resolve();await Promise.all([a,b,other]);
+  assert.equal(peak,2);assert.equal(engines[0].stopped,true);assert.equal(engines.length,2);
+});
+test('cancelled queued model switch does not load a model or interrupt active work',async t=>{
+  const {manager,engines}=await fixture(t);
+  for(const m of manager.catalog.models){manager.download(m.id);await manager.pending;}
+  const gate=deferred(),started=deferred();
+  const active=manager.run({model:id},async()=>{started.resolve();await gate.promise;});await started.promise;
+  const cancel=new AbortController();const queued=manager.run({model:manager.catalog.models[1].id},()=>{},cancel.signal);
+  cancel.abort();await assert.rejects(queued,{name:'AbortError'});gate.resolve();await active;
+  assert.equal(engines.length,1);assert.equal(engines[0].stopped,undefined);
+});
+
+test('parallel GPU failures drain active requests before the next attempt switches to CPU',async t=>{
+  const {manager}=await fixture(t);
+  manager.download(id);await manager.pending;
+  const settings={model:id,context:16384,parallel:2};await manager.prepare(settings);
+  manager.engine.selectedBackend='vulkan';let restarts=0;
+  manager.engine.restartCPU=async()=>{assert.equal(manager.active,0);restarts++;manager.engine.selectedBackend='cpu';};
+  const original=global.fetch;t.after(()=>{global.fetch=original;});
+  const gate=deferred(),started=deferred();let requests=0;
+  global.fetch=async()=>{if(++requests===2)started.resolve();await gate.promise;return new Response('{}',{status:500});};
+  const body={model:id,local_parallel:2,messages:[{role:'user',content:'Synthetic question'}]};
+  const res={writeHead(){throw Error('must fail before sending answer');}};
+  const failures=Promise.all([assert.rejects(manager.chat(body,res),/GPU/),assert.rejects(manager.chat(body,res),/GPU/)]);
+  await started.promise;
+  const next=manager.run(body,async engine=>{assert.equal(engine.selectedBackend,'cpu');});
+  gate.resolve();await failures;await next;
+  assert.equal(restarts,1);
+});

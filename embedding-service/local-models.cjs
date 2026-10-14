@@ -1,0 +1,166 @@
+'use strict';
+// Explicit installation of checksum-pinned models; inference never downloads.
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { once } = require('node:events');
+const { Engine } = require('./llama-runtime.cjs');
+const { hash, secureFetch } = require('./desktop.cjs');
+
+class LocalModels {
+  constructor({ bundle, data, keyFile, token, catalog, engineFactory, fetchModel = secureFetch }) {
+    Object.assign(this, { bundle, data: path.join(data, 'llm'), keyFile, token, catalog, engineFactory, fetchModel });
+    this.installed = new Set(); this.verified = new Set(); this.queue = []; this.active = 0;
+    this.downloadState = {}; this.shutdown = new AbortController();
+  }
+  async init() {
+    this.catalog ||= JSON.parse(await fs.readFile(path.join(this.bundle, 'llm-models.json')));
+    if (this.catalog.schema !== 1 || !Array.isArray(this.catalog.models)) throw Error('Invalid local model catalog');
+    const ids = new Set();
+    for (const model of this.catalog.models) {
+      if (!/^qwen3-(4|8|14|32)b-q4-k-m$/.test(model.id) || ids.has(model.id) ||
+          !/^Qwen\/Qwen3-(4|8|14|32)B-GGUF$/.test(model.repo) || !/^Qwen3-(4|8|14|32)B-Q4_K_M\.gguf$/.test(model.filename) ||
+          !/^[a-f0-9]{40}$/.test(model.revision) || !/^[a-f0-9]{64}$/.test(model.sha256) || !Number.isSafeInteger(model.bytes) || model.bytes <= 0 || model.bytes > 50 * 1024 ** 3) throw Error('Invalid local model catalog');
+      ids.add(model.id);
+    }
+    await fs.mkdir(this.data, { recursive: true, mode: 0o700 });
+    for (const model of this.catalog.models) {
+      await fs.rm(this.file(model) + '.partial', { force: true });
+      try { if ((await fs.stat(this.file(model))).size === model.bytes) this.installed.add(model.id); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), this.keyFile, this.token);
+  }
+  model(id) { const model = this.catalog.models.find(model => model.id === id); if (!model) throw Error('Unknown local model'); return model; }
+  file(model) { return path.join(this.data, model.id + '.gguf'); }
+  status() {
+    return { managed: true, default_model: this.catalog.default_model, active_requests: this.active,
+      loaded_model: this.loaded?.model || null, acceleration: this.engine?.acceleration?.() || null,
+      models: this.catalog.models.map(model => ({ id: model.id, label: model.label, bytes: model.bytes, license: model.license, license_url: model.license_url,
+        installed: this.installed.has(model.id), ...(this.downloadState.id === model.id ? this.downloadState : {}) })) };
+  }
+  download(id) {
+    const model = this.model(id);
+    if (this.closed) throw Error('Service stopped');
+    if (this.downloading) throw Error('Model download already running');
+    if (this.installed.has(id)) return this.status();
+    this.downloading = new AbortController();
+    this.downloadState = { id, state: 'downloading', downloaded: 0, total: model.bytes, error: '' };
+    const signal = AbortSignal.any([this.downloading.signal, this.shutdown.signal, AbortSignal.timeout(2 * 60 * 60 * 1000)]);
+    this.pending = (async () => {
+      const file = this.file(model), temporary = file + '.partial';
+      let response, output;
+      try {
+        const disk = await fs.statfs(this.data);
+        if (disk.bavail * disk.bsize < model.bytes + 64 * 1024 ** 2) throw Error('Insufficient disk space');
+        signal.throwIfAborted();
+        response = await this.fetchModel(`https://huggingface.co/${model.repo}/resolve/${model.revision}/${model.filename}`, { signal });
+        output = await fs.open(temporary, 'w', 0o600);
+        const digest = crypto.createHash('sha256'); let count = 0;
+        for await (const chunk of response.body) {
+          signal.throwIfAborted(); count += chunk.length;
+          if (count > model.bytes) throw Error('Model size mismatch');
+          digest.update(chunk); await output.writeFile(chunk); this.downloadState.downloaded = count;
+        }
+        if (count !== model.bytes || digest.digest('hex') !== model.sha256) throw Error('Model checksum mismatch');
+        await output.sync(); await output.close(); output = null;
+        await fs.rename(temporary, file); this.installed.add(id); this.verified.add(id);
+        this.downloadState.state = 'installed';
+      } catch (error) {
+        this.downloadState.state = signal.aborted ? 'cancelled' : 'failed';
+        this.downloadState.error = error.message === 'Insufficient disk space' ? error.message : signal.aborted ? '' : 'Model download failed; retry installation';
+      } finally {
+        await response?.body?.cancel().catch(() => {}); await output?.close();
+        await fs.rm(temporary, { force: true }); this.downloading = null;
+      }
+    })();
+    return this.status();
+  }
+  cancel(id) { this.model(id); if (this.downloadState.id === id) this.downloading?.abort(); return this.status(); }
+  async remove(id) {
+    const model = this.model(id);
+    if (this.removing || this.active || this.loading || this.queue.length || (this.downloading && this.downloadState.id === id)) throw Error('Model is busy');
+    this.removing = true;
+    try {
+      if (this.loaded?.model === id) { await this.engine?.stop(); this.engine = null; this.loaded = null; }
+      await fs.rm(this.file(model), { force: true }); this.installed.delete(id); this.verified.delete(id);
+      if (this.downloadState.id === id) this.downloadState = {};
+      return this.status();
+    } finally { this.removing = false; }
+  }
+  async prepare(settings) {
+    const model = this.model(settings.model);
+    if (!this.installed.has(model.id)) throw Error('Model not installed; use Download in settings');
+    if (!this.verified.has(model.id)) {
+      if (await hash(this.file(model)) !== model.sha256) { this.installed.delete(model.id); throw Error('Model checksum mismatch; reinstall model'); }
+      this.verified.add(model.id);
+    }
+    const child = this.engine?.child;
+    const dead = child && (child.exitCode !== null || child.signalCode !== null);
+    if (this.forceCPU && JSON.stringify(this.loaded) === JSON.stringify(settings) && this.engine) {
+      await this.engine.restartCPU(); this.forceCPU = false; return;
+    }
+    if (JSON.stringify(this.loaded) === JSON.stringify(settings) && this.engine && !dead) return;
+    await this.engine?.stop(); this.engine = this.engineFactory(); this.loaded = null; this.forceCPU = false;
+    await this.engine.start(this.file(model), { ...settings, task: 'chat' }); this.loaded = settings;
+  }
+  run(body, action, signal) {
+    signal = AbortSignal.any([this.shutdown.signal, ...(signal ? [signal] : [])]);
+    signal.throwIfAborted(); this.model(body.model);
+    if (this.removing) return Promise.reject(Error('Model is busy'));
+    // Fail before queueing: a missing model is unavailable, never an invitation
+    // to download or to advance the analysis cascade.
+    if (!this.installed.has(body.model)) return Promise.reject(Error('Model not installed; use Download in settings'));
+    const settings = { model: body.model, context: body.local_context_length ?? 16384, parallel: body.local_parallel ?? 1 };
+    if (!Number.isInteger(settings.context) || settings.context < 4096 || settings.context > 131072 || !Number.isInteger(settings.parallel) || settings.parallel < 1 || settings.parallel > 16) throw Error('Invalid local model settings');
+    if (this.queue.length >= 64) return Promise.reject(Error('Local model queue is full'));
+    return new Promise((resolve, reject) => {
+      const job = { settings, action, signal, resolve, reject };
+      job.abort = () => { const index = this.queue.indexOf(job); if (index !== -1) { this.queue.splice(index, 1); reject(signal.reason); } };
+      signal.addEventListener('abort', job.abort, { once: true }); this.queue.push(job); void this.drain();
+    });
+  }
+  async drain() {
+    if (this.draining || this.closed) return;
+    this.draining = true;
+    try {
+      while (this.queue.length) {
+        if (this.forceCPU && this.active) break;
+        const job = this.queue[0];
+        if (this.active && (JSON.stringify(job.settings) !== JSON.stringify(this.loaded) || this.active >= job.settings.parallel)) break;
+        this.queue.shift(); job.signal.removeEventListener('abort', job.abort);
+        try {
+          job.signal.throwIfAborted(); this.loading = true; await this.prepare(job.settings); this.loading = false;
+          job.signal.throwIfAborted(); this.active++;
+          Promise.resolve().then(() => job.action(this.engine, job.signal)).then(job.resolve, job.reject).finally(() => { this.active--; void this.drain(); });
+        } catch (error) { this.loading = false; job.reject(error); }
+      }
+    } finally { this.draining = false; }
+  }
+  async chat(body, res, signal) {
+    if (!Array.isArray(body.messages) || !body.messages.length) throw Error('Invalid chat request');
+    return this.run(body, async (engine, requestSignal) => {
+      const payload = { ...body, chat_template_kwargs: { enable_thinking: false } };
+      delete payload.local_context_length; delete payload.local_parallel;
+      const send = () => fetch(engine.url + '/v1/chat/completions', { method: 'POST', signal: requestSignal,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token }, body: JSON.stringify(payload) });
+      let response;
+      try { response = await send(); if (response.status >= 500) throw Error('GPU inference failed'); }
+      catch (error) {
+        await response?.body?.cancel();
+        // A CPU restart is safe only before an answer is emitted and while no
+        // other request is using this engine.
+        if (requestSignal.aborted || engine.selectedBackend === 'cpu') throw error;
+        if (this.active !== 1 || this.loaded.parallel !== 1) { this.forceCPU = true; throw error; }
+        await engine.restartCPU(); response = await send();
+      }
+      try {
+        res.writeHead(response.status, { 'Content-Type': response.headers.get('content-type') || 'application/json' });
+        for await (const chunk of response.body) { requestSignal.throwIfAborted(); if (!res.write(chunk)) await once(res, 'drain', { signal: requestSignal }); }
+        res.end();
+      } finally { await response.body?.cancel().catch(() => {}); }
+    }, signal);
+  }
+  async close() { this.closed = true; this.shutdown.abort(); await this.pending; await this.engine?.stop(); }
+}
+module.exports = { LocalModels };

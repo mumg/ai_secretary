@@ -1794,7 +1794,8 @@
                       "ollama",
                       "openai",
                       "lmstudio",
-                      "openai_compatible"
+                      "openai_compatible",
+                      "llama_cpp"
                     ]
                   },
                   "base_url": {
@@ -4301,7 +4302,8 @@
               "ollama",
               "openai",
               "lmstudio",
-              "openai_compatible"
+              "openai_compatible",
+              "llama_cpp"
             ]
           },
           "base_url": {
@@ -4339,7 +4341,8 @@
               "ollama",
               "openai",
               "lmstudio",
-              "openai_compatible"
+              "openai_compatible",
+              "llama_cpp"
             ]
           },
           "base_url": {

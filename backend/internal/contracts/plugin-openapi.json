@@ -2224,6 +2224,167 @@
           }
         }
       }
+    },
+    "/api/v1/admin/llm/local-models": {
+      "get": {
+        "tags": [
+          "llm"
+        ],
+        "summary": "Installed and downloadable local models",
+        "responses": {
+          "200": {
+            "description": "Local model runtime state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/llm/local-models/{model}/download": {
+      "post": {
+        "tags": [
+          "llm"
+        ],
+        "summary": "download local model",
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Local model runtime state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Local model runtime state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown model"
+          },
+          "503": {
+            "description": "Model unavailable or busy"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/llm/local-models/{model}/cancel": {
+      "post": {
+        "tags": [
+          "llm"
+        ],
+        "summary": "cancel local model",
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Local model runtime state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Local model runtime state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown model"
+          },
+          "503": {
+            "description": "Model unavailable or busy"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/llm/local-models/{model}/delete": {
+      "post": {
+        "tags": [
+          "llm"
+        ],
+        "summary": "delete local model",
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Local model runtime state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Local model runtime state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown model"
+          },
+          "503": {
+            "description": "Model unavailable or busy"
+          }
+        }
+      }
     }
   },
   "components": {

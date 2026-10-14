@@ -256,6 +256,11 @@ func (q *request) settings() M {
 	rows := q.rows("SELECT payload FROM system_settings WHERE id=1")
 	if len(rows) > 0 {
 		payload := config.Object(obj(rows[0], "payload"))
+		if payload["legacy_local_llm_defaults"] == true {
+			llm := config.Section(p, "llm")
+			llm["provider"], llm["base_url"], llm["model"] = "ollama", q.server.Config.LLMURL, "qwen3.8:27b-q4_K_M"
+			config.Merge(p, q.server.Config.Preconfiguration.Settings)
+		}
 		config.Merge(p, payload)
 		config.MigrateMailSignature(p, payload)
 		config.MigrateMeetingAutomation(p, payload)
