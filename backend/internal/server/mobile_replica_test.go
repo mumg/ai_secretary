@@ -33,7 +33,7 @@ func TestMobileApiCompatibilityAndTaskReplica(t *testing.T) {
 	if firstPageID == "" || page["next_after"] != firstPageID {
 		t.Fatal("invalid replica cursor", page)
 	}
-	secondPage := call(t, s, "GET", "/api/v1/mobile/replica/tasks?days=30&limit=1&after="+firstPageID+"&snapshot="+page["snapshot"].(string), nil, 200).(map[string]any)
+	secondPage := call(t, s, "GET", "/api/v1/mobile/replica/tasks?days=30&limit=1&after="+firstPageID+"&snapshot="+url.QueryEscape(page["snapshot"].(string)), nil, 200).(map[string]any)
 	if len(secondPage["items"].([]any)) != 1 || secondPage["has_more"] != false {
 		t.Fatal("expected final replica page", secondPage)
 	}
