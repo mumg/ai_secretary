@@ -215,10 +215,10 @@ class Services {
       for (const name of SERVICE_NAMES) await fs.rm(this.agentFile(name), { force: true });
     });
   }
-  async sql(c, statement) {
+  async sql(c, statement, database = 'postgres') {
     const password = (await fs.readFile(path.join(this.data, 'secrets/postgres-admin-password'), 'utf8')).trim();
     return run(path.join(this.runtime, 'postgres/bin/psql'), ['-X', '-w', '-h', '127.0.0.1', '-p', String(c.databasePort),
-      '-U', 'postgres', '-d', 'postgres', '-At', '-v', 'ON_ERROR_STOP=1'], {
+      '-U', 'postgres', '-d', database, '-At', '-v', 'ON_ERROR_STOP=1'], {
       env: { ...process.env, PGPASSWORD: password, PGCONNECT_TIMEOUT: '3' }, input: statement, private: true, timeout: 10000
     });
   }
@@ -350,6 +350,11 @@ class Services {
       }
       if (await this.sql(c, "SELECT 1 FROM pg_database WHERE datname='improver';") !== '1')
         await this.sql(c, 'CREATE DATABASE improver OWNER improver;');
+      await this.sql(c, `DO $$ BEGIN
+        IF EXISTS(SELECT 1 FROM pg_available_extensions WHERE name='vector') THEN
+          CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+        END IF;
+      END $$;`, 'improver');
       this.progress(tr("Подготовка схемы базы данных…"));
       await run(path.join(this.runtime, 'bin/improver'), ['migrate'], { env: { ...process.env, ...this.environment(c) }, timeout: 300000 });
     }

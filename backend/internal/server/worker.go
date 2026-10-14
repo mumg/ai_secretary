@@ -107,6 +107,8 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("chat", 2*time.Second, s.processChat)
 	loop("task-extraction", 2*time.Second, s.processTaskExtraction)
 	loop("contexts", 15*time.Second, s.processContext)
+	loop("rag-index", 10*time.Second, s.processRAG)
+	loop("rag-folders", 15*time.Second, s.processRAGFolder)
 	loop("sources", 10*time.Second, s.syncSources)
 	loop("maintenance", 30*time.Second, s.maintenance)
 	loop("notifications", 10*time.Second, s.dispatchNotifications)

@@ -287,7 +287,7 @@ func Validate(p Object) error {
 		}
 	}
 	llm := Section(p, "llm")
-	if Text(llm, "provider") != "ollama" && Text(llm, "provider") != "openai" {
+	if Text(llm, "provider") != "ollama" && Text(llm, "provider") != "openai" && Text(llm, "provider") != "lmstudio" && Text(llm, "provider") != "openai_compatible" {
 		return errors.New("invalid LLM provider")
 	}
 	u, e := url.Parse(Text(llm, "base_url"))

@@ -844,3 +844,43 @@ test("status force button prevents duplicate requests across live refresh and re
   assert.equal(d.querySelector('[data-force-llm]').disabled, false);
   assert.match(d.getElementById('toast').textContent, /Снято задержек: 3/);
 });
+
+test('memory tab scopes project records and drops previous detail on switch', async t => {
+  const base=createAPI(), original=base.handle;
+  const entries={common:{id:'mem-common',title:'Common preference',content:'Concise answers',kind:'preference',status:'ACTIVE',updated_at:new Date().toISOString(),revision:1},project:{id:'mem-project',title:'Project decision',content:'Use sample component',kind:'decision',status:'ACTIVE',project_id:'project-sample',project_name:'Sample project',updated_at:new Date().toISOString(),revision:1}};
+  const requests=[];
+  base.handle=async (url, options={})=>{
+    const u=new URL(url,'http://localhost');
+    const reply=body=>Promise.resolve({ok:true,status:200,json:async()=>body});
+    if(u.pathname==='/api/v1/admin/tags')return reply([{id:'project-sample',name:'Sample project'}]);
+    if(u.pathname==='/api/v1/memory'){requests.push(u.search);return reply({items:[u.searchParams.get('project_id')?entries.project:entries.common],has_more:false,counts:[{status:'ACTIVE',count:1}]});}
+    if(u.pathname.startsWith('/api/v1/memory/'))return reply({...Object.values(entries).find(x=>u.pathname.endsWith(x.id)),history:[]});
+    return original(url, options);
+  };
+  const {d,w}=setup(t,base);await settle();
+  const tabs=[...d.querySelectorAll('#tabs button')].map(x=>x.dataset.tab);assert.equal(tabs[tabs.indexOf('threads')+1],'memory');
+  d.querySelector('[data-tab="memory"]').click();await settle();
+  assert.match(d.getElementById('detail').textContent,/Common preference/);
+  const select=d.getElementById('memory-project');select.value='project-sample';select.dispatchEvent(new w.Event('change'));await settle();
+  assert.match(d.getElementById('detail').textContent,/Project decision/);
+  assert.doesNotMatch(d.getElementById('detail').textContent,/Common preference/);
+  assert.ok(requests.some(x=>x.includes('project_id=project-sample')));
+});
+
+test('project suggestions require selection and chat omits invalidated context', async t => {
+  const base=createAPI(), original=base.handle;let submitted;
+  base.handle=async (url,options={})=>{
+    const u=new URL(url,'http://localhost');const reply=body=>({ok:true,status:200,json:async()=>body});
+    if(u.pathname==='/api/v1/admin/tags') return reply([{id:'sample-project',name:'Sample project'}]);
+    if(u.pathname==='/api/v1/rag/projects/suggest')return reply({items:[{project_id:'sample-project',name:'Sample project',evidence:[{title:'Example guide',content:'Example protocol'}]}]});
+    if(u.pathname==='/api/v1/chat/requests' && options.method==='POST') {submitted=JSON.parse(options.body);return reply({id:'new',...submitted,status:'PENDING',created_at:new Date().toISOString()});}
+    if(u.pathname==='/api/v1/chat/requests')return reply(u.searchParams.get('scope')==='sample-project'?[{id:'old',query:'Old project question',answer:'Obsolete decision',tag_ids:['sample-project'],context_valid:false,status:'COMPLETED',created_at:'2025-01-01T00:00:00Z'}]:[]);
+    return original(url,options);
+  };
+  const {d,w}=setup(t,base);await settle();click(d,'#chat-toggle');await settle();
+  d.getElementById('message').value='How does the sample protocol work?';click(d,'#suggest-project');await settle();
+  assert.equal(d.getElementById('chat-project').value,'');assert.match(d.getElementById('project-suggestions').textContent,/Example guide/);
+  click(d,'[data-choose-project]');await settle();assert.equal(d.getElementById('chat-project').value,'sample-project');
+  d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+  assert.deepEqual(submitted.tag_ids,['sample-project']);assert.deepEqual(submitted.history,[]);
+});

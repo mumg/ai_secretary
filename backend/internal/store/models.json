@@ -1,5 +1,7 @@
 {
   "chat_requests": {
+    "context_valid": {"nullable": false, "type": "BOOLEAN", "primary": false, "default": true, "server_default": true},
+    "all_projects": {"nullable": false, "type": "BOOLEAN", "primary": false, "default": false, "server_default": true},
     "id": {
       "nullable": false,
       "type": "CHAR(32)",

@@ -1766,5 +1766,253 @@
   "Тёмная": {
     "en": "Dark",
     "zh": "深色"
+  },
+  "Память": {
+    "en": "Memory",
+    "zh": "记忆"
+  },
+  "памяти": {
+    "en": "memory",
+    "zh": "记忆"
+  },
+  "Общая память": {
+    "en": "Personal memory",
+    "zh": "个人记忆"
+  },
+  "Область памяти": {
+    "en": "Memory scope",
+    "zh": "记忆范围"
+  },
+  "Память проекта": {
+    "en": "Project memory",
+    "zh": "项目记忆"
+  },
+  "Действующие": {
+    "en": "Active",
+    "zh": "有效"
+  },
+  "Требует проверки": {
+    "en": "Needs review",
+    "zh": "待审核"
+  },
+  "Предложения": {
+    "en": "Proposals",
+    "zh": "建议"
+  },
+  "Отменённые": {
+    "en": "Cancelled",
+    "zh": "已取消"
+  },
+  "Заменённые": {
+    "en": "Superseded",
+    "zh": "已替代"
+  },
+  "Все типы": {
+    "en": "All types",
+    "zh": "所有类型"
+  },
+  "Предпочтение": {
+    "en": "Preference",
+    "zh": "偏好"
+  },
+  "Решение": {
+    "en": "Decision",
+    "zh": "决定"
+  },
+  "Ограничение": {
+    "en": "Constraint",
+    "zh": "限制"
+  },
+  "Открытый вопрос": {
+    "en": "Open question",
+    "zh": "待解决问题"
+  },
+  "Сводка": {
+    "en": "Summary",
+    "zh": "摘要"
+  },
+  "Добавить запись": {
+    "en": "Add memory",
+    "zh": "添加记忆"
+  },
+  "Запись памяти": {
+    "en": "Memory entry",
+    "zh": "记忆条目"
+  },
+  "Забыть запись": {
+    "en": "Forget entry",
+    "zh": "忘记条目"
+  },
+  "Забыть эту запись памяти?": {
+    "en": "Forget this memory entry?",
+    "zh": "忘记此记忆条目？"
+  },
+  "Запись удалена": {
+    "en": "Entry deleted",
+    "zh": "条目已删除"
+  },
+  "Основание изменилось. Проверьте запись.": {
+    "en": "The source has changed. Review this entry.",
+    "zh": "来源已更改，请审核此条目。"
+  },
+  "Открыть основание": {
+    "en": "Open evidence",
+    "zh": "打开依据"
+  },
+  "Показан фрагмент материала": {
+    "en": "Showing part of the material",
+    "zh": "显示部分资料"
+  },
+  "Содержимое": {
+    "en": "Content",
+    "zh": "内容"
+  },
+  "Проект": {
+    "en": "Project",
+    "zh": "项目"
+  },
+  "Проекты": {
+    "en": "Projects",
+    "zh": "项目"
+  },
+  "Все проекты": {
+    "en": "All projects",
+    "zh": "所有项目"
+  },
+  "Общее пространство": {
+    "en": "Common space",
+    "zh": "通用空间"
+  },
+  "База знаний": {
+    "en": "Knowledge base",
+    "zh": "知识库"
+  },
+  "Проекты источников": {
+    "en": "Source projects",
+    "zh": "来源项目"
+  },
+  "Новый проект": {
+    "en": "New project",
+    "zh": "新项目"
+  },
+  "Добавить проект": {
+    "en": "Add project",
+    "zh": "添加项目"
+  },
+  "Загрузка проектов…": {
+    "en": "Loading projects…",
+    "zh": "正在加载项目…"
+  },
+  "Название проекта": {
+    "en": "Project name",
+    "zh": "项目名称"
+  },
+  "Справочник пуст. Добавьте первый проект.": {
+    "en": "No projects yet. Add your first project.",
+    "zh": "尚无项目。请添加第一个项目。"
+  },
+  "Проект добавлен": {
+    "en": "Project added",
+    "zh": "已添加项目"
+  },
+  "Проект удалён": {
+    "en": "Project deleted",
+    "zh": "已删除项目"
+  },
+  "Проект сохранён": {
+    "en": "Project saved",
+    "zh": "已保存项目"
+  },
+  "Название проекта не может быть пустым": {
+    "en": "Project name cannot be empty",
+    "zh": "项目名称不能为空"
+  },
+  "Удалить проект «{0}»?{1}": {
+    "en": "Delete project “{0}”?{1}",
+    "zh": "删除项目“{0}”？{1}"
+  },
+  "Объединяйте источники по проектам. Источники без проекта относятся к общему пространству.": {
+    "en": "Group sources by project. Sources without a project belong to the common space.",
+    "zh": "按项目分组来源。未分配项目的来源属于通用空间。"
+  },
+  "Справочник пуст. Сначала добавьте проект во вкладке «Проекты».": {
+    "en": "First add a project in the Projects tab.",
+    "zh": "请先在“项目”选项卡中添加项目。"
+  },
+  "Путь к папке на сервере": {
+    "en": "Folder path on the server",
+    "zh": "服务器上的文件夹路径"
+  },
+  "Исключения (по одному шаблону на строку)": {
+    "en": "Exclusions (one pattern per line)",
+    "zh": "排除规则（每行一个模式）"
+  },
+  "Подключить папку": {
+    "en": "Connect folder",
+    "zh": "连接文件夹"
+  },
+  "Папки читаются на машине, где работает сервер. Подключайте только доступные серверу каталоги. Тексты передаются настроенному сервису эмбеддингов.": {
+    "en": "Folders are read on the server machine. Connect directories accessible to the server. Text is sent to the configured embedding service.",
+    "zh": "文件夹在服务器上读取。请连接服务器可访问的目录。文本会发送到配置的嵌入服务。"
+  },
+  "Векторный поиск доступен": {
+    "en": "Vector search available",
+    "zh": "向量搜索可用"
+  },
+  "pgvector не установлен: доступен поиск по словам": {
+    "en": "pgvector is missing: keyword search available",
+    "zh": "未安装 pgvector：可进行关键词搜索"
+  },
+  "Сервис эмбеддингов настроен": {
+    "en": "Embedding service configured",
+    "zh": "嵌入服务已配置"
+  },
+  "Сервис эмбеддингов не настроен": {
+    "en": "Embedding service not configured",
+    "zh": "嵌入服务未配置"
+  },
+  "Ожидает синхронизации": {
+    "en": "Awaiting synchronization",
+    "zh": "等待同步"
+  },
+  "Отключить папку": {
+    "en": "Disconnect folder",
+    "zh": "断开文件夹"
+  },
+  "Папки не подключены": {
+    "en": "No folders connected",
+    "zh": "未连接文件夹"
+  },
+  "Отключить папку и удалить её поисковый индекс? Файлы сохранятся.": {
+    "en": "Disconnect the folder and delete its search index? Files will be kept.",
+    "zh": "断开文件夹并删除搜索索引？文件将保留。"
+  },
+  "Предложить проект по вопросу": {
+    "en": "Suggest projects for this question",
+    "zh": "根据问题推荐项目"
+  },
+  "Возможные проекты: выберите подходящий или оставьте текущую область.": {
+    "en": "Possible projects: choose one or keep the current scope.",
+    "zh": "可能的项目：请选择项目或保留当前范围。"
+  },
+  "Выбрать проект": {
+    "en": "Select project",
+    "zh": "选择项目"
+  },
+  "Недостаточно данных для предложения проекта.": {
+    "en": "Not enough evidence to suggest a project.",
+    "zh": "没有足够的依据推荐项目。"
+  },
+  "Совместимый API": {
+    "en": "Compatible API",
+    "zh": "兼容 API"
+  },
+  "Запустите сервер в LM Studio. Адрес, доступный серверу AI Секретаря: например http://localhost:1234/v1. Ключ нужен, только если включена авторизация.": {
+    "en": "Start the server in LM Studio. Enter an address reachable from the AI Secretary server, for example http://localhost:1234/v1. A key is needed only when authentication is enabled.",
+    "zh": "在 LM Studio 中启动服务器。输入 AI 秘书服务器可访问的地址，例如 http://localhost:1234/v1。仅在启用身份验证时需要密钥。"
+  },
+  "Укажите базовый URL совместимого API и любую доступную текстовую модель. Для анализа нужна поддержка JSON Schema.": {
+    "en": "Enter the compatible API base URL and any available text model. Analysis requires JSON Schema support.",
+    "zh": "输入兼容 API 的基础 URL 和可用的文本模型。分析需要支持 JSON Schema。"
   }
 }
