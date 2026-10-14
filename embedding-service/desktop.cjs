@@ -92,10 +92,11 @@ class Engine {
       throw Error('Embedding engine startup timed out');
     } catch (error) { await this.stop(); throw error; }
   }
-  async encode(inputs) {
+  async encode(inputs, { signal } = {}) {
     const response = await fetch(this.url + '/v1/embeddings', { method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token },
-      body: JSON.stringify({ input: inputs, encoding_format: 'float' }), signal: AbortSignal.timeout(60000) });
+      body: JSON.stringify({ input: inputs, encoding_format: 'float' }),
+      signal: AbortSignal.any([AbortSignal.timeout(60000), ...(signal ? [signal] : [])]) });
     if (!response.ok) throw Error('Embedding inference unavailable');
     return vectors(await response.json(), inputs.length);
   }
@@ -106,18 +107,54 @@ class Engine {
     try { await ended; } finally { clearTimeout(timer); }
   }
 }
+// Queue individual sequences, rather than whole batches. A search can run
+// after the current index chunk, without competing engine requests or abandoned
+// batches filling the engine's internal queue. Periodically admit background
+// work even when interactive queries keep arriving.
+class InferenceQueue {
+  constructor() { this.pending = []; this.running = false; this.interactiveRun = 0; }
+  run(action, { signal, priority }) {
+    signal.throwIfAborted();
+    if (this.pending.length >= 64) return Promise.reject(Error('Embedding queue is full'));
+    return new Promise((resolve, reject) => {
+      const job = { action, signal, priority, resolve, reject };
+      job.abort = () => {
+        const index = this.pending.indexOf(job);
+        if (index !== -1) { this.pending.splice(index, 1); reject(signal.reason); }
+      };
+      signal.addEventListener('abort', job.abort, { once: true });
+      this.pending.push(job); void this.drain();
+    });
+  }
+  async drain() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      while (this.pending.length) {
+        const preferred = this.interactiveRun >= 4 ? 'background' : 'interactive';
+        const index = this.pending.findIndex(job => job.priority === preferred);
+        const [job] = this.pending.splice(index === -1 ? 0 : index, 1);
+        job.signal.removeEventListener('abort', job.abort);
+        this.interactiveRun = job.priority === 'interactive' ? this.interactiveRun + 1 : 0;
+        try { job.signal.throwIfAborted(); job.resolve(await job.action()); }
+        catch (error) { job.reject(error); }
+      }
+    } finally { this.running = false; }
+  }
+}
 class Manager {
   constructor({ bundle, data, keyFile, engineFactory, discover = latest, fetchModel = download }) {
     Object.assign(this, { bundle, data, keyFile, engineFactory, discover, fetchModel });
     this.state = { state: 'starting', ready: false, candidate: null, error: '', downloaded: 0, total: 0 };
     this.requests = 0; this.busy = false;
+    this.inference = new InferenceQueue(); this.shutdown = new AbortController();
     this.engines = new Set();
   }
   profile(meta) { return `${MODEL}:${meta.sha256}:${this.manifest.engine}:768:mean-v1`; }
   async init() {
     this.manifest = JSON.parse(await fs.readFile(path.join(this.bundle, 'model.json'))); validate(this.manifest);
     this.token = (await fs.readFile(this.keyFile, 'utf8')).trim(); if (this.token.length < 32) throw Error('Missing local service key');
-    this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine/llama-server'), this.keyFile, this.token);
+    this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), this.keyFile, this.token);
     await fs.mkdir(this.data, { recursive: true, mode: 0o700 });
     let meta = this.manifest, file = path.join(this.bundle, 'model.gguf');
     if (await hash(file) !== meta.sha256) throw Error('Bundled model checksum mismatch');
@@ -151,7 +188,7 @@ class Manager {
       this.engines.delete(old);
     } catch (error) { await next.stop(); this.engines.delete(next); throw error; }
   }
-  status() { return { managed: true, busy: this.busy, ...this.state }; }
+  status() { return { managed: true, busy: this.busy, active_requests: this.requests, ...this.state }; }
   async check() {
     if (this.busy) throw Error('Model operation already running');
     this.busy = true; this.state.error = '';
@@ -177,26 +214,35 @@ class Manager {
     })();
     return this.status();
   }
-  async encode(body) {
+  async encode(body, { signal } = {}) {
     if (!this.state.ready || !this.engine) throw Error('Embedding service is starting');
     if (body.model !== MODEL || !Array.isArray(body.input) || !body.input.length || body.input.length > 16 ||
         body.input.some(v => typeof v !== 'string' || !v.trim() || v.length > 16000) ||
-        (body.dimensions ?? 768) !== 768 || (body.encoding_format ?? 'float') !== 'float') throw Error('Invalid embedding request');
+        (body.dimensions ?? 768) !== 768 || (body.encoding_format ?? 'float') !== 'float' ||
+        (body.priority !== undefined && !['interactive', 'background'].includes(body.priority))) throw Error('Invalid embedding request');
+    signal = AbortSignal.any([this.shutdown.signal, ...(signal ? [signal] : [])]);
+    signal.throwIfAborted();
+    const priority = body.priority || (body.input.length === 1 ? 'interactive' : 'background');
     const profile = this.profile(this.active), engine = this.engine;
     this.requests++;
     try {
       // One sequence at a time avoids the non-causal encoder's aggregate batch limit.
       const data = [];
-      for (const input of body.input) { const result = await engine.encode([input]); data.push({ ...result.data[0], index: data.length }); }
+      for (const input of body.input) {
+        const result = await this.inference.run(() => engine.encode([input], { signal }), { signal, priority });
+        signal.throwIfAborted();
+        data.push({ ...result.data[0], index: data.length });
+      }
       return { object: 'list', model: MODEL, profile, data };
     } finally { this.requests--; }
   }
-  async close() { this.closed = true; await Promise.all([...this.engines].map(e => e.stop())); }
+  async close() { this.closed = true; this.shutdown.abort(Error('Service stopped')); await Promise.all([...this.engines].map(e => e.stop())); }
 }
 function serve(manager, listen) {
   const server = http.createServer(async (req, res) => {
-    const reply = (code, value) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
+    const reply = (code, value) => { if (res.destroyed || res.writableEnded) return; res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
     // No CORS; also require a private key, including all management operations.
+    if (req.method === 'GET' && req.url === '/live') return reply(manager.state.ready ? 200 : 503, {status: manager.state.ready ? 'ok' : 'starting'});
     const actual = Buffer.from(req.headers.authorization || ''), expected = Buffer.from('Bearer ' + manager.token);
     if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return reply(401, { error: 'Unauthorized' });
     try {
@@ -204,14 +250,19 @@ function serve(manager, listen) {
       if (req.method === 'POST' && req.url === '/check') return reply(200, await manager.check());
       if (req.method === 'POST' && req.url === '/update') return reply(202, manager.update());
       if (req.method === 'POST' && req.url === '/v1/embeddings') {
-        let size = 0; const parts = [];
-        for await (const chunk of req) { size += chunk.length; if (size > 1024 * 1024) return reply(413, { error: 'Request too large' }); parts.push(chunk); }
-        return reply(200, await manager.encode(JSON.parse(Buffer.concat(parts))));
+        const controller = new AbortController();
+        const cancel = () => { if (!res.writableFinished) controller.abort(); };
+        req.once('aborted', cancel); res.once('close', cancel);
+        try {
+          let size = 0; const parts = [];
+          for await (const chunk of req) { size += chunk.length; if (size > 1024 * 1024) return reply(413, { error: 'Request too large' }); parts.push(chunk); }
+          return reply(200, await manager.encode(JSON.parse(Buffer.concat(parts)), { signal: controller.signal }));
+        } finally { req.removeListener('aborted', cancel); res.removeListener('close', cancel); }
       }
       reply(404, { error: 'Not found' });
     } catch { reply(503, { error: 'Embedding operation failed', ...manager.status() }); }
   });
-  server.requestTimeout = 70000; server.listen(listen, '127.0.0.1'); return server;
+  server.requestTimeout = 70000; server.listen(listen, process.env.EMBEDDING_HOST || '127.0.0.1'); return server;
 }
 async function main() {
   const manager = new Manager({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: process.env.RAG_EMBEDDING_KEY_FILE });
@@ -227,4 +278,4 @@ async function main() {
   }, 1000).unref();
 }
 if (require.main === module) main().catch(() => { console.error('Embedding service startup failed'); process.exit(1); });
-module.exports = { Manager, Engine, validate, vectors, download, hash, serve };
+module.exports = { Manager, Engine, validate, vectors, download, hash, serve, main };

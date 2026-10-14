@@ -180,7 +180,7 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 				failures++
 				return nil
 			}
-			q.ragPutDocument("file", origin, "", id, filepath.ToSlash(path), text, M{"kind": "document", "path": filepath.ToSlash(path), "file_hash": fileHash, "truncated": truncated || len([]rune(text)) >= 200000, "modified_at": info.ModTime()})
+			q.ragPutDocument("file", origin, str(folder, "source_id"), id, filepath.ToSlash(path), text, M{"kind": "document", "path": filepath.ToSlash(path), "file_hash": fileHash, "truncated": truncated || len([]rune(text)) >= 200000, "modified_at": info.ModTime()})
 			return nil
 		})
 		if err != nil {
@@ -199,6 +199,7 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 }
 
 func (s *Server) ragFolderRoutes() {
+	s.folderSourceRoutes()
 	s.route("GET /api/v1/rag/folders", false, func(q *request) any {
 		return q.rows(`SELECT f.*,t.name AS project_name,
       (SELECT count(*) FROM rag_documents d WHERE d.folder_id=f.id) AS document_count
@@ -233,9 +234,15 @@ func (s *Server) ragFolderRoutes() {
 				fail(422, "Invalid exclusion pattern")
 			}
 		}
+		source := q.insert("communication_sources", M{"id": "folder-" + newID(), "label": m["label"], "source_type": "folder", "enabled": true, "settings": M{"root": root, "excludes": patterns}})
+		ids := []any{}
+		if project != nil {
+			ids = append(ids, project)
+		}
+		q.tags(str(source, "id"), ids)
 		q.status = 201
-		return q.ragReturning(`WITH changed AS (INSERT INTO rag_folders(label,root,project_id,excludes)
-          VALUES($1,$2,$3,$4) RETURNING *) SELECT * FROM changed`, m["label"], root, project, patterns)
+		return q.ragReturning(`WITH changed AS (INSERT INTO rag_folders(label,root,project_id,excludes,source_id)
+          VALUES($1,$2,$3,$4,$5) RETURNING *) SELECT * FROM changed`, m["label"], root, project, patterns, source["id"])
 	})
 	s.route("PATCH /api/v1/rag/folders/{id}", true, func(q *request) any {
 		id := q.id("id")
@@ -253,14 +260,45 @@ func (s *Server) ragFolderRoutes() {
 			}
 			enabled = b
 		}
+		ids := []any{}
+		if project != nil {
+			ids = append(ids, project)
+		}
+		q.tags(str(old, "source_id"), ids)
+		q.update("communication_sources", old["source_id"], M{"enabled": enabled})
 		return q.ragReturning(`WITH changed AS (UPDATE rag_folders SET project_id=$2,enabled=$3,next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed`, id, project, enabled)
 	})
 	s.route("POST /api/v1/rag/folders/{id}/scan", true, func(q *request) any {
 		return q.ragReturning("WITH changed AS (UPDATE rag_folders SET next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed", q.id("id"))
 	})
 	s.route("DELETE /api/v1/rag/folders/{id}", true, func(q *request) any {
-		q.exec("DELETE FROM rag_folders WHERE id=$1", q.id("id"))
+		folder := q.one("SELECT * FROM rag_folders WHERE id=$1", q.id("id"))
+		q.exec("DELETE FROM communication_sources WHERE id=$1", folder["source_id"])
 		q.status = 204
 		return nil
 	})
+}
+
+type folderMetricsProvider struct{}
+
+func (folderMetricsProvider) Definitions() []sourceMetricDefinition {
+	return []sourceMetricDefinition{
+		{Key: "source_documents", Label: "Документов", Format: "integer", Summary: true},
+		{Key: "source_documents_indexed", Label: "Проиндексировано", Format: "integer", Summary: true},
+		{Key: "source_documents_pending", Label: "Ожидают индексации", Format: "integer", Summary: true},
+		{Key: "source_documents_failed", Label: "Ошибок индексации", Format: "integer", Summary: true},
+	}
+}
+func (folderMetricsProvider) Collect(q *request) map[string]M {
+	result := map[string]M{}
+	for _, row := range q.rows(`SELECT f.source_id,count(d.id) AS source_documents,
+  count(d.id) FILTER (WHERE d.state='READY') AS source_documents_indexed,
+  count(d.id) FILTER (WHERE d.state='PENDING') AS source_documents_pending,
+  count(d.id) FILTER (WHERE d.state='FAILED') AS source_documents_failed
+  FROM rag_folders f LEFT JOIN rag_documents d ON d.folder_id=f.id GROUP BY f.source_id`) {
+		id := str(row, "source_id")
+		delete(row, "source_id")
+		result[id] = row
+	}
+	return result
 }

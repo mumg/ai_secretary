@@ -65,7 +65,8 @@ func (q *request) finishAnalysisRun(scopeID any, purpose string) {
 // analysisStep persists a completed LLM call outside the event transaction so
 // a later timeout resumes from the first unfinished step.
 func (q *request) analysisStep(scopeID any, purpose, stage, key, prompt string, input any, schema string) (M, error) {
-	encoded, err := json.Marshal([]any{prompt, input, schema})
+	routing := q.llmRoutingSignature(purpose)
+	encoded, err := json.Marshal([]any{prompt, input, schema, routing})
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +85,7 @@ func (q *request) analysisStep(scopeID any, purpose, stage, key, prompt string, 
 		}
 		stableInput = copy
 	}
-	stableEncoded, err := json.Marshal([]any{prompt, stableInput, schema})
+	stableEncoded, err := json.Marshal([]any{prompt, stableInput, schema, routing})
 	if err != nil {
 		return nil, err
 	}

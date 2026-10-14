@@ -959,19 +959,19 @@ dialog select {
 .queue-note { font-size: 12px; margin-bottom: 0; }
 @media (max-width: 1000px) { .queue-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .queue-panel { padding: 16px; } }
 
-/* Each section owns one equal-width part of the list pane, including its underline. */
+/* Keep tab names intact; narrow panes can scroll through the single row. */
 #tabs {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  display: flex;
   gap: 0;
   padding: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 #tabs button {
-  min-width: 0;
-  width: 100%;
-  padding: 12px 2px;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  flex: 1 0 auto;
+  min-width: max-content;
+  padding: 12px 4px;
+  white-space: nowrap;
   text-align: center;
 }
 #delegation-filters:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -1040,3 +1040,8 @@ html[data-theme="light"] .llm-bad { color: var(--red); }
 #memory-editor { display: grid; gap: 1rem; }
 #memory-editor input, #memory-editor textarea, #memory-editor select { width: 100%; box-sizing: border-box; }
 #chat-project { max-width: 100%; }
+
+.chat-session-controls { display:flex; align-items:end; gap:8px; flex-wrap:wrap; padding:0 18px 12px; }
+.chat-session-controls label { flex:1 1 180px; min-width:0; margin:0; }
+.chat-session-controls select { width:100%; min-width:0; text-overflow:ellipsis; }
+.chat-session-controls button { flex:0 0 auto; }

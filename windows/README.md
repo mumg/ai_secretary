@@ -355,3 +355,16 @@ Inno Setup; он не подписывает EXE и не отменяет пол
 ранее успешно загруженные пакеты сохраняются и повторно не загружаются.
 Пакеты появляются во вкладке «Плагины». Подключения и их учётные данные
 настраиваются отдельно через «Подключить источник».
+
+
+PostgreSQL 17 includes pgvector 0.8.1 compiled against the bundled headers.
+Setup activates it as the database administrator before application migration.
+Building the installer requires Visual Studio x64 C++ tools on the build host;
+they are not needed on the user's computer. Cross-packaging on another OS cannot
+produce or validate this DLL: use the native Windows build and smoke test.
+
+EmbeddingGemma 2, its CPU engine and the offline GGUF file are included.
+The `AISecretaryEmbedding` service starts before the API and worker. Its private
+API uses a separate generated key; updated models stay in the data directory.
+The port defaults to 18090 and is configurable with `--embedding-port` or the
+installer's `EMBEDDINGPORT` parameter.

@@ -1,0 +1,18 @@
+{
+  "id": "gitlab-analysis-truncation",
+  "kind": "gitlab_plugin_analysis",
+  "status": "pending",
+  "discovered_during": "GitLab integration acceptance testing",
+  "condition": "A completed LLM answer for a synthetic merge request exceeds 8000 characters and contains its final findings near the end.",
+  "reported_behavior": "analyzeWithCheckpoint keeps only the first 8000 characters. The card can end in the middle of a finding even though the LLM request succeeded and the analyzed commit checkpoint advanced.",
+  "expected_behavior": "The card preserves the complete final findings or explicitly reports that analysis is incomplete. Checkpoint recovery must preserve the final findings without repeating confirmed chunks.",
+  "synthetic_response": {
+    "prefix": "A",
+    "repeat": 8500,
+    "suffix": "\n\n## Final findings\nSYNTHETIC_FINAL_FINDING"
+  },
+  "reproduction": "Pass synthetic_response to a stub client.analyze, call analyzeWithCheckpoint for one short chunk, and check that SYNTHETIC_FINAL_FINDING survives in the returned result and after checkpoint recovery.",
+  "observed_returned_characters": 8000,
+  "final_finding_preserved": false,
+  "automated_regression_passed": false
+}

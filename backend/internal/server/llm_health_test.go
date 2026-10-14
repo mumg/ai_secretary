@@ -35,3 +35,33 @@ func TestLLMHealthShowsOnlyRepeatedFailuresAndRecovers(t *testing.T) {
 		t.Fatalf("success did not clear probe failures: %s, failures %d", status, failures)
 	}
 }
+
+func TestLLMHealthConnectionsAreIndependent(t *testing.T) {
+	var health llmHealthState
+	first := M{"connection_id": "first", "provider": "ollama", "base_url": "http://model.example.test", "model": "sample", "api_key": "synthetic-one"}
+	second := copyMap(first)
+	second["connection_id"] = "second"
+	second["api_key"] = "synthetic-two"
+	for i := 0; i < 3; i++ {
+		health.observeRequest(first, "timeout")
+	}
+	if status, _, _ := health.observeProbe(first, "OK", ""); status != "ERROR" {
+		t.Fatal("missing first connection failure")
+	}
+	if status, _, failures := health.observeProbe(second, "OK", ""); status != "OK" || failures != 0 {
+		t.Fatal("first connection affected second")
+	}
+	health.observeRequest(second, "success")
+	if status, _, _ := health.observeProbe(first, "OK", ""); status != "ERROR" {
+		t.Fatal("success on second cleared first errors")
+	}
+	changed := copyMap(first)
+	changed["api_key"] = "synthetic-replaced"
+	if status, _, failures := health.observeProbe(changed, "OK", ""); status != "OK" || failures != 0 {
+		t.Fatal("changed credentials retained obsolete failures")
+	}
+	health.observeRequest(first, "timeout")
+	if _, _, failures := health.observeProbe(changed, "OK", ""); failures != 0 {
+		t.Fatal("late obsolete request replaced active state")
+	}
+}

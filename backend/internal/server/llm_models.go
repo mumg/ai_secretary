@@ -48,8 +48,12 @@ func (q *request) availableLLMModels() any {
 	key := strings.TrimSpace(str(m, "api_key"))
 	// An edited connection must never receive the saved credential belonging
 	// to another endpoint. Discovery does not persist form values.
-	if key == "" && !boolean(m, "clear_api_key") {
-		cfg := q.llmConfig()
+	_, connectionSpecified := m["connection_id"]
+	if key == "" && !boolean(m, "clear_api_key") && (!connectionSpecified || str(m, "connection_id") != "") {
+		cfg, connectionError := q.llmConnection(str(m, "connection_id"))
+		if connectionError != nil {
+			fail(422, connectionError.Error())
+		}
 		savedEndpoint, savedErr := modelListURL(str(cfg, "provider"), str(cfg, "base_url"))
 		if savedErr == nil && endpoint == savedEndpoint && provider == str(cfg, "provider") {
 			key = str(cfg, "api_key")

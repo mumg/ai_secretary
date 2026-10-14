@@ -18,12 +18,12 @@ def bundle(root, out, payload, download):
     build_root.mkdir(parents=True, exist_ok=True)
     with tarfile.open(source) as archive:
         archive.extractall(build_root, filter='data')
-    src = build_root / 'llama.cpp-b11609'
+    src = (build_root / 'llama.cpp-b11609').resolve()
     binaries = []
     # CPU baseline works offline on Intel and Apple Silicon, without Homebrew,
     # Python, architecture-specific GPU libraries or host-native CPU flags.
     for arch in ['arm64', 'x86_64']:
-        target = build_root / arch
+        target = (build_root / arch).resolve()
         shutil.rmtree(target / 'tools/ui/dist', ignore_errors=True)
         subprocess.run([cmake, '-S', str(src), '-B', str(target),
             '-DCMAKE_BUILD_TYPE=Release', f'-DCMAKE_OSX_ARCHITECTURES={arch}',

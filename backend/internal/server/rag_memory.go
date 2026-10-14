@@ -77,6 +77,9 @@ func (q *request) memoryReadable() string {
 
 func (q *request) memoryGet(id string) M {
 	entry := q.one("SELECT m.*,t.name AS project_name FROM memory_entries m LEFT JOIN tags t ON t.id=m.project_id WHERE m.id=$1 AND "+q.memoryReadable(), id)
+	if entry["project_id"] != nil {
+		entry["project_name"] = q.projectPaths()[str(entry, "project_id")]
+	}
 	entry["history"] = q.rows("SELECT revision,snapshot,created_at FROM memory_history WHERE entry_id=$1 ORDER BY revision DESC LIMIT 50", id)
 	if entry["origin_document_id"] != nil {
 		doc := q.one("SELECT title,metadata,version FROM rag_documents WHERE id=$1", entry["origin_document_id"])
@@ -93,6 +96,7 @@ func (q *request) memoryIndex(entry M) {
 }
 
 func (q *request) ragActiveMemory(projects []string, all bool) []M {
+	projects = q.projectSubtree(projects)
 	return q.rows(`SELECT m.id,m.title,left(m.content,1500) AS content,m.kind,m.project_id,m.revision
       FROM memory_entries m WHERE m.status='ACTIVE' AND (m.expires_at IS NULL OR m.expires_at>now())
       AND ($2 OR m.project_id IS NULL OR m.project_id::text=ANY($1::text[])) AND `+q.memoryReadable()+`
@@ -104,20 +108,30 @@ func (s *Server) memoryRoutes() {
 	s.route("GET /api/v1/memory", false, func(q *request) any {
 		v := q.r.URL.Query()
 		project := q.memoryProject(v.Get("project_id"))
+		projects := []string{}
+		if project != nil {
+			projects = q.projectSubtree([]string{project.(string)})
+		}
 		limit := q.paramInt("limit", 30, 1, 100)
 		offset := q.paramInt("offset", 0, 0, 100000)
 		status := v.Get("status")
 		kind := v.Get("kind")
-		where := `m.project_id IS NOT DISTINCT FROM $1::uuid AND ` + q.memoryReadable() + `
+		where := `((cardinality($1::text[])=0 AND m.project_id IS NULL) OR m.project_id::text=ANY($1::text[])) AND ` + q.memoryReadable() + `
           AND ($2='' OR m.title ILIKE '%'||$2||'%' OR m.content ILIKE '%'||$2||'%')
           AND (($3='' AND m.status='ACTIVE') OR $3='ALL' OR m.status=$3)
           AND ($4='' OR m.kind=$4)`
-		rows := q.rows("SELECT m.*,t.name AS project_name FROM memory_entries m LEFT JOIN tags t ON t.id=m.project_id WHERE "+where+" ORDER BY m.updated_at DESC,m.id LIMIT $5 OFFSET $6", project, v.Get("q"), status, kind, limit+1, offset)
+		rows := q.rows("SELECT m.*,t.name AS project_name FROM memory_entries m LEFT JOIN tags t ON t.id=m.project_id WHERE "+where+" ORDER BY m.updated_at DESC,m.id LIMIT $5 OFFSET $6", projects, v.Get("q"), status, kind, limit+1, offset)
+		paths := q.projectPaths()
+		for _, row := range rows {
+			if row["project_id"] != nil {
+				row["project_name"] = paths[str(row, "project_id")]
+			}
+		}
 		more := len(rows) > limit
 		if more {
 			rows = rows[:limit]
 		}
-		counts := q.rows("SELECT m.status,count(*) AS count FROM memory_entries m WHERE m.project_id IS NOT DISTINCT FROM $1::uuid AND "+q.memoryReadable()+" GROUP BY m.status", project)
+		counts := q.rows("SELECT m.status,count(*) AS count FROM memory_entries m WHERE ((cardinality($1::text[])=0 AND m.project_id IS NULL) OR m.project_id::text=ANY($1::text[])) AND "+q.memoryReadable()+" GROUP BY m.status", projects)
 		return M{"items": rows, "has_more": more, "counts": counts}
 	})
 	s.route("GET /api/v1/memory/{id}", false, func(q *request) any { return q.memoryGet(q.id("id")) })

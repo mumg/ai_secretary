@@ -326,7 +326,9 @@
     "updated_at",
     "completed_at",
     "tag_ids",
-    "all_projects", "context_valid"
+    "all_projects",
+    "context_valid",
+    "session_id"
   ],
   "AdminSettingsWrite": [
     "settings",
@@ -344,9 +346,12 @@
   ],
   "TagReference": [
     "id",
-    "name"
+    "name",
+    "parent_id",
+    "path"
   ],
   "TagWrite": [
+    "parent_id",
     "name"
   ],
   "TagRead": [
@@ -354,7 +359,10 @@
     "name",
     "source_count",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "parent_id",
+    "path",
+    "depth"
   ],
   "SourceWrite": [
     "id",
@@ -377,7 +385,8 @@
     "last_sync_at",
     "last_error",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "folder"
   ],
   "ExternalTaskSourceWrite": [
     "label",
@@ -440,7 +449,11 @@
     "message",
     "metrics",
     "observed_at",
-    "expires_at"
+    "expires_at",
+    "metric_definitions",
+    "connection_id",
+    "model",
+    "provider"
   ],
   "SystemStatusRead": [
     "overall_status",
@@ -449,5 +462,14 @@
     "llm_metrics",
     "llm_recent",
     "document_analyses"
+  ],
+  "ChatSessionRead": [
+    "id",
+    "title",
+    "tag_ids",
+    "all_projects",
+    "created_at",
+    "updated_at",
+    "message_count"
   ]
 }

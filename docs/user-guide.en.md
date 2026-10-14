@@ -45,13 +45,15 @@ Under **User and calendar → Meeting results**, set **Summary automation for me
 
 **Chat with AI** answers questions using the saved archive and may cite messages or meeting results. Select a citation to inspect its source. Enter sends a question; Shift+Enter inserts a line break. Verify consequential answers against their cited sources: a model answer is not proof that another person acted.
 
+**New chat** starts an independent conversation in the selected space or project. Select a conversation above the messages and ask follow-up questions: the server retains and uses only that chat’s history. **Delete chat** removes its questions, answers and pending jobs. Existing history is preserved in conversations for the corresponding project scopes. Conversations survive app restarts.
+
 ## Status and notifications
 
 **Status** reports the state of sources, model, workers, and processing queues: pending, processing, completed, and excluded events. Each source, including plugins, shows its own imported-record and task counts; plugins can also report their latest poll counters. Receiving no new data is not a warning. The **LLM semaphore** shows occupied slots and capacity; set the concurrent-request limit from 1 to 16 under **Settings → Model**. The connection indicator shows server reachability. A busy model is not necessarily broken. For a failed source, check its credentials, VPN or proxy, and run its connection check in Settings.
 
 Under **Settings → Notifications**, choose immediate delivery, 15-minute digests, or important events only. Quiet hours delay notifications; daily digests and overdue reminders have separate controls. History imported when a source is first connected does not produce a flood of notifications. Mobile notifications also require Android or iOS permission.
 
-## Sources and tags
+## Sources and projects
 
 Under **Settings → Sources**, add, verify, pause, edit, or remove a source. Mail sources need a server address, credentials, and secure-connection settings. MTS Link supports SSO; manually entered access tokens have a limited lifetime. **Task and assignment creation depth**, measured in days, prevents older imported events from generating new assignments while keeping them available as context.
 
@@ -59,7 +61,7 @@ You can configure meeting-link extraction rules and test a URL in the source for
 
 On the **Plugins** tab, upload or remove a package. On the **Sources** tab, select **Connect source** and choose a type provided by the package. Each connection gets its own card for credentials, sign-in and activation. One package can serve multiple independently configured sources. Removing a package removes all its sources and saved credentials from settings. Imported-data retention depends on the plugin: GitLab removes its cards and analysis history with the source.
 
-For GitLab, create a source, enter the HTTPS URL and a PAT with `read_api` access, then select projects from the catalog. Set the initial history depth in days and polling interval in seconds. The plugin creates one card per directly assigned issue or merge request, analyzes it with the configured LLM, and displays the result in the card. **Repeat analysis** checks for new issue comments or MR commits. Removing a project from the selection deletes that project's cards and analysis history.
+For GitLab, create a source, enter the HTTPS URL and a PAT with `read_api` access, then select projects, groups, or both from the catalogs. A group includes projects in its subgroups; overlaps are processed once. Source details show names instead of IDs. Set the initial history depth in days and polling interval in seconds. The plugin creates one card per directly assigned issue or merge request, analyzes it with the configured LLM, and displays the result in the card. **Repeat analysis** checks for new issue comments or MR commits. Removing a project or group deletes cards and analysis history that are no longer in the selected scope.
 
 ## Attachments and SSO sign-in
 
@@ -74,6 +76,12 @@ Enter every form of your name plus your managers and direct reports with their e
 Edit the shared outgoing signature under Mail. You can paste text from Outlook and paste an image into the editor. If Outlook provides only an image reference, copy the image itself separately. The signature is used in outgoing mail created by the application.
 
 ## Models and personal corrections
+
+Under **Analysis configuration → Analysis models**, add a connection for each model; several models on one Ollama server can share a URL. For an external LLMOps service, choose a compatible API and enter its address, model and optional key. Load the model list or enter a name manually, then save and test the connection.
+
+Under **Analysis types and cascades**, order attempts for each analysis, including types declared by plugins. Reuse a model with simpler settings or select another model. Success ends the cascade; truncated, empty or incorrectly formatted output advances to the next option. Temporary unavailability, network failures, rate limits and timeouts stop the attempt: retries wait for the same model at the same step, including after a server restart. Changing cascade settings starts a new selection.
+
+Settings inherit in order: application → model connection → plugin defaults → analysis type → individual attempt. Empty fields inherit, temperature 0 is explicit, and output limit 0 is automatic. Override context, output limit, temperature, timeout, concurrency, generation parameters and additional instructions per type or attempt. Top K and repetition penalty apply to Ollama. Without an assigned cascade, the existing default model remains in use.
 
 **Analysis configuration** supports remote Ollama, OpenAI-compatible APIs, and local Ollama. OpenAI-compatible services require a URL, model name, and key. Local setup checks computer resources, then installs Ollama and downloads a model while showing progress. Context length, timeout, confidence thresholds, and attachment processing also affect analysis.
 
@@ -103,10 +111,14 @@ The installed version appears at the bottom of the app and settings pages. Updat
 
 In the web interface, Memory is next to Conversations. Select personal memory or a project, then search and filter entries by type and status. Generated summaries initially need review. Open an entry, inspect its evidence and save it as active when appropriate. You can add, edit or forget entries without deleting their original messages.
 
-Select the common space, a project or All projects in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех проектов: …” saves personal memory for all projects. Switching projects does not include the other project's chat history.
+Automatic email analysis, task extraction and assignment analysis use active common memory and memory from the source's assigned projects, including subprojects. Unconfirmed, expired and stale entries are excluded. An earlier decision provides context for the email; it does not create a new task or assignment by itself.
 
-In Knowledge base settings, connect a directory on the server machine and select its project and exclusion patterns. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. Server deployments require pgvector and an embedding service for semantic search; chat reports when only keyword search is available.
+In Settings → Projects, create roots and nested projects of any depth, or move a branch by changing its parent. Search and memory include all descendants of the selected project. Full paths distinguish duplicate names in separate branches. Move children before deleting their parent; linked folders and memory must also be handled explicitly first.
 
-On macOS, EmbeddingGemma 2 and its engine are bundled and start automatically, without internet access or a separate installation. Settings → Knowledge base → Built-in embeddings shows model status and revision and offers update checks and downloads. A failed update retains the working model; a successful update rebuilds the search index automatically. Internet requests only check and download the model; documents remain local. The engine updates with the application.
+Select the common space, a project with its descendants or All projects in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех проектов: …” saves personal memory for all projects. Switching projects does not include the other project's chat history.
+
+In Settings → Sources, choose Connect folders and select one or more directories on the server. Each selected folder becomes a separate source, including its nested files. Choose a project and exclusion patterns or leave the common space. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. macOS, Windows and Docker/Linux provide semantic search automatically using the bundled model. Chat reports when only keyword search is available during a model outage.
+
+EmbeddingGemma 2 and its engine are bundled with the macOS and Windows apps and the Linux Docker stack. They start automatically without internet access or a separate installation. Android and iOS use the connected server’s model. PostgreSQL includes pgvector and activates it automatically; standard PostgreSQL vector search remains available without the extension. Settings → Knowledge base → Built-in embeddings shows model status and revision and offers update checks and downloads. A failed update retains the working model; a successful update rebuilds the search index automatically. Internet requests only check and download the model; documents remain local. The engine updates with the application.
 
 Model settings support Ollama, local Ollama, OpenAI, LM Studio and compatible APIs. Select a model from the server list or enter its identifier manually. In LM Studio, start the server in Developer and enter its address, for example `http://localhost:1234/v1`. The address must be reachable from the AI Secretary server, not only the browser; in Docker, localhost refers to the container. API keys are optional for LM Studio and compatible APIs unless the server requires authentication. Enter a new key when changing the connection. Analysis requires structured JSON support; verify the connection after saving.

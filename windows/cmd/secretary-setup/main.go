@@ -44,6 +44,7 @@ func run(args []string) error {
 	output := f.String("output", "", "client certificate export directory")
 	pluginList := f.String("plugin-list", "", "newline-delimited staged plugin packages")
 	o := setup.DefaultOptions()
+	f.IntVar(&o.EmbeddingPort, "embedding-port", o.EmbeddingPort, "embedding service port")
 	f.IntVar(&o.APIPort, "api-port", o.APIPort, "API port")
 	f.IntVar(&o.ParserPort, "parser-port", o.ParserPort, "parser port")
 	f.IntVar(&o.DatabasePort, "database-port", o.DatabasePort, "database port")

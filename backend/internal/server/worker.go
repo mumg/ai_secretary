@@ -521,7 +521,11 @@ func (q *request) analyzeEvent(event M) {
 		payload["body"] = str(event, "analysis_delta")
 	}
 	payload["relationships"] = settings["relationships"]
-	analysis := must(q.structuredAnalysis(event["id"], "message_analysis", "0", str(obj(llmDefinitions, "prompts"), "analyze"), "AnalysisResult", payload))
+	prompt := q.mailMemoryPrompt(event, payload, "message_analysis", str(obj(llmDefinitions, "prompts"), "analyze"))
+	analysis := must(q.structuredAnalysis(event["id"], "message_analysis", "0", prompt, "AnalysisResult", payload))
+	if q.lastLLMConfig != nil {
+		llm = q.lastLLMConfig
+	}
 	analysis["external_context"] = M{"resources": readyResources, "gaps": resourceGaps}
 	if str(analysis, "summary") == "" || str(analysis, "thread_summary") == "" {
 		panic(fmt.Errorf("invalid semantic analysis"))
@@ -784,16 +788,22 @@ func (s *Server) processChat(ctx context.Context) bool {
 	var id any
 	attempt := 0
 	worked, e := s.job(ctx, func(q *request) bool {
-		rows := q.rows("SELECT * FROM chat_requests WHERE (status='PENDING' AND (next_attempt_at IS NULL OR next_attempt_at<=now())) OR (status='PROCESSING' AND started_at<now()-interval '15 minutes') ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1")
+		rows := q.rows(`SELECT r.* FROM chat_requests r WHERE ((r.status='PENDING' AND (r.next_attempt_at IS NULL OR r.next_attempt_at<=now())) OR (r.status='PROCESSING' AND r.started_at<now()-interval '15 minutes'))
+ AND (r.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM chat_requests previous WHERE previous.session_id=r.session_id
+ AND previous.status IN ('PENDING','PROCESSING') AND (previous.created_at,previous.id)<(r.created_at,r.id)))
+ ORDER BY r.created_at,r.id FOR UPDATE OF r SKIP LOCKED LIMIT 1`)
 		if len(rows) == 0 {
 			return false
 		}
 		m := rows[0]
 		id = m["id"]
 		attempt = int(num(m, "attempts")) + 1
-		q.update("chat_requests", id, M{"status": "PROCESSING", "started_at": time.Now(), "attempts": attempt})
+		if m["session_id"] != nil {
+			m["history"] = q.chatSessionHistory(m)
+		}
+		q.update("chat_requests", id, M{"status": "PROCESSING", "started_at": time.Now(), "attempts": attempt, "history": m["history"]})
 		result := q.archiveAnswer(m, nil)
-		q.update("chat_requests", id, M{"status": "COMPLETED", "answer": result["answer"], "references": result["references"], "error": nil, "next_attempt_at": nil, "completed_at": time.Now()})
+		q.update("chat_requests", id, M{"status": "COMPLETED", "answer": result["answer"], "references": result["references"], "error": nil, "next_attempt_at": nil, "completed_at": time.Now(), "context_valid": true})
 		return true
 	})
 	if e != nil && id != nil {
@@ -846,7 +856,7 @@ func (s *Server) processContext(ctx context.Context) bool {
 }
 func (s *Server) syncSources(ctx context.Context) bool {
 	_, e := s.job(ctx, func(q *request) bool {
-		sources := q.rows("SELECT * FROM communication_sources WHERE enabled AND source_type NOT IN ('external_tasks','plugin') ORDER BY label")
+		sources := q.rows("SELECT * FROM communication_sources WHERE enabled AND source_type NOT IN ('external_tasks','plugin','folder') ORDER BY label")
 		for _, source := range sources {
 			interval := num(obj(source, "settings"), "poll_interval_seconds")
 			if interval == 0 {

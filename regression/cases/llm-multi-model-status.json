@@ -1,0 +1,8 @@
+{
+  "id": "llm-multi-model-status",
+  "kind": "llm_multi_model_status",
+  "condition": "Several synthetic model connections include two models on one Ollama API, a remote authenticated API, a disabled model and a missing model.",
+  "reported_behavior": "Monitoring displays only the default model and settings display the Ollama server version as the model indicator.",
+  "expected_behavior": "Every configured connection has its own component, health state, model identity and declared metrics; disabled models are not probed and failures are isolated. Settings count configured model connections.",
+  "automated_check": "TestLLMStatusIncludesEveryConnection"
+}

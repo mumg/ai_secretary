@@ -5,617 +5,954 @@
     "version": "0.1.29"
   },
   "paths": {
-"/api/v1/rag/status": {
-    "get": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "GET /api/v1/rag/status",
-      "responses": {
-        "200": {
-          "description": "Success",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      }
-    }
-  },
-  "/api/v1/rag/search": {
-    "post": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "POST /api/v1/rag/search",
-      "responses": {
-        "200": {
-          "description": "Success",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      },
-      "requestBody": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "type": "object",
-              "properties": {
-                "query": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 8000
-                },
-                "project_ids": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "maxItems": 50
-                },
-                "all_projects": {
-                  "type": "boolean"
-                },
-                "filters": {"type":"object","additionalProperties":false,"properties":{
-                  "source_id":{"type":"string"},"folder_id":{"type":"string","format":"uuid"},
-                  "kind":{"enum":["file","thread","result","memory"]},
-                  "from":{"type":"string","format":"date-time"},"to":{"type":"string","format":"date-time"}
-                }}
-              },
-              "required": [
-                "query"
-              ],
-              "additionalProperties": false
-            }
-          }
-        }
-      }
-    }
-  },
-  "/api/v1/rag/projects/suggest": {
-    "post": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "POST /api/v1/rag/projects/suggest",
-      "responses": {
-        "200": {
-          "description": "Success",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      },
-      "requestBody": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "type": "object",
-              "properties": {
-                "query": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 8000
-                },
-                "project_ids": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "maxItems": 50
-                },
-                "all_projects": {
-                  "type": "boolean"
+    "/api/v1/admin/llm/connections": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List independent model connections and inherited application defaults",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LLMConnectionRead"
+                      }
+                    }
+                  }
                 }
-              },
-              "required": [
-                "query"
-              ],
-              "additionalProperties": false
-            }
-          }
-        }
-      }
-    }
-  },
-  "/api/v1/rag/documents/{id}": {
-    "get": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "GET /api/v1/rag/documents/{id}",
-      "responses": {
-        "200": {
-          "description": "Success",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
               }
             }
+          },
+          "422": {
+            "description": "Invalid settings"
           }
         }
       },
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "format": "uuid"
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a model connection",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMConnectionRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid settings"
           }
-        }
-      ]
-    }
-  },
-  "/api/v1/rag/folders": {
-    "get": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "GET /api/v1/rag/folders",
-      "responses": {
-        "200": {
-          "description": "Success",
+        },
+        "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "array"
+                "$ref": "#/components/schemas/LLMConnectionWrite"
               }
             }
           }
         }
       }
     },
-    "post": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "POST /api/v1/rag/folders",
-      "responses": {
-        "201": {
-          "description": "Success",
+    "/api/v1/admin/llm/connections/{connection}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace model connection settings; blank key preserves it only for the same endpoint",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMConnectionRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid settings"
+          }
+        },
+        "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "$ref": "#/components/schemas/LLMConnectionWrite"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Delete an unused connection (409 if assigned or default)",
+        "responses": {
+          "204": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid settings"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/llm/connections/{connection}/test": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Test this model without running its assigned cascades",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    },
+                    "model": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid settings"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/llm/analysis-types": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List built-in and plugin-declared analysis types with configured cascades",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LLMAnalysisType"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid settings"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/llm/analysis-types/{kind}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Assign a sequential cascade and type overrides; unavailable models wait at their current step",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LLMAnalysisRoute"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid settings"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LLMAnalysisRoute"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/folders/browse": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "List server directories",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current path, parent path and child directories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Directory is unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/sources/{source}/scan": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Schedule folder source indexing",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rag/status": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "GET /api/v1/rag/status",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rag/search": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "POST /api/v1/rag/search",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "project_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 50
+                  },
+                  "all_projects": {
+                    "type": "boolean"
+                  },
+                  "filters": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "source_id": {
+                        "type": "string"
+                      },
+                      "folder_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "kind": {
+                        "enum": [
+                          "file",
+                          "thread",
+                          "result",
+                          "memory"
+                        ]
+                      },
+                      "from": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "to": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rag/projects/suggest": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "POST /api/v1/rag/projects/suggest",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "project_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 50
+                  },
+                  "all_projects": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rag/documents/{id}": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "GET /api/v1/rag/documents/{id}",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/rag/folders": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "GET /api/v1/rag/folders",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array"
+                }
               }
             }
           }
         }
       },
-      "requestBody": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "type": "object",
-              "properties": {
-                "label": {
-                  "type": "string",
-                  "maxLength": 200
-                },
-                "root": {
-                  "type": "string",
-                  "maxLength": 4096
-                },
-                "project_id": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "excludes": {
-                  "type": "array",
-                  "items": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "POST /api/v1/rag/folders",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": {
                     "type": "string",
                     "maxLength": 200
                   },
-                  "maxItems": 100
-                }
-              },
-              "required": [
-                "label",
-                "root"
-              ],
-              "additionalProperties": false
-            }
-          }
-        }
-      }
-    }
-  },
-  "/api/v1/rag/folders/{id}": {
-    "patch": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "PATCH /api/v1/rag/folders/{id}",
-      "responses": {
-        "200": {
-          "description": "Success",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      },
-      "requestBody": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "type": "object",
-              "properties": {
-                "project_id": {
-                  "anyOf": [
-                    {
+                  "root": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "project_id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "excludes": {
+                    "type": "array",
+                    "items": {
                       "type": "string",
-                      "format": "uuid"
+                      "maxLength": 200
                     },
-                    {
-                      "type": "null"
-                    }
-                  ]
+                    "maxItems": 100
+                  }
                 },
-                "enabled": {
-                  "type": "boolean"
-                }
-              },
-              "required": [],
-              "additionalProperties": false
-            }
-          }
-        }
-      },
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      ]
-    },
-    "delete": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "DELETE /api/v1/rag/folders/{id}",
-      "responses": {
-        "204": {
-          "description": "Success"
-        }
-      },
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      ]
-    }
-  },
-  "/api/v1/rag/folders/{id}/scan": {
-    "post": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "POST /api/v1/rag/folders/{id}/scan",
-      "responses": {
-        "200": {
-          "description": "Success",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      },
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      ]
-    }
-  },
-  "/api/v1/memory": {
-    "get": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "GET /api/v1/memory",
-      "responses": {
-        "200": {
-          "description": "Success",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
+                "required": [
+                  "label",
+                  "root"
+                ],
+                "additionalProperties": false
               }
             }
           }
         }
       }
     },
-    "post": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "POST /api/v1/memory",
-      "responses": {
-        "201": {
-          "description": "Success",
+    "/api/v1/rag/folders/{id}": {
+      "patch": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "PATCH /api/v1/rag/folders/{id}",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "project_id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "DELETE /api/v1/rag/folders/{id}",
+        "responses": {
+          "204": {
+            "description": "Success"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/rag/folders/{id}/scan": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "POST /api/v1/rag/folders/{id}/scan",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/memory": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "GET /api/v1/memory",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
               }
             }
           }
         }
       },
-      "requestBody": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "type": "object",
-              "properties": {
-                "title": {
-                  "type": "string",
-                  "maxLength": 300
-                },
-                "content": {
-                  "type": "string",
-                  "maxLength": 50000
-                },
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "preference",
-                    "decision",
-                    "constraint",
-                    "question",
-                    "summary"
-                  ]
-                },
-                "project_id": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "ACTIVE",
-                    "PROPOSED",
-                    "REVIEW",
-                    "CANCELLED",
-                    "SUPERSEDED"
-                  ]
-                },
-                "expires_at": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "POST /api/v1/memory",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
                 }
-              },
-              "required": [
-                "title",
-                "content"
-              ],
-              "additionalProperties": false
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "content": {
+                    "type": "string",
+                    "maxLength": 50000
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "preference",
+                      "decision",
+                      "constraint",
+                      "question",
+                      "summary"
+                    ]
+                  },
+                  "project_id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ACTIVE",
+                      "PROPOSED",
+                      "REVIEW",
+                      "CANCELLED",
+                      "SUPERSEDED"
+                    ]
+                  },
+                  "expires_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "title",
+                  "content"
+                ],
+                "additionalProperties": false
+              }
             }
           }
         }
       }
-    }
-  },
-  "/api/v1/memory/{id}": {
-    "get": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "GET /api/v1/memory/{id}",
-      "responses": {
-        "200": {
-          "description": "Success",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      },
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      ]
     },
-    "patch": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "PATCH /api/v1/memory/{id}",
-      "responses": {
-        "200": {
-          "description": "Success",
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        }
-      },
-      "requestBody": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "type": "object",
-              "properties": {
-                "title": {
-                  "type": "string",
-                  "maxLength": 300
-                },
-                "content": {
-                  "type": "string",
-                  "maxLength": 50000
-                },
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "preference",
-                    "decision",
-                    "constraint",
-                    "question",
-                    "summary"
-                  ]
-                },
-                "project_id": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "ACTIVE",
-                    "PROPOSED",
-                    "REVIEW",
-                    "CANCELLED",
-                    "SUPERSEDED"
-                  ]
-                },
-                "expires_at": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "revision": {
-                  "type": "integer",
-                  "minimum": 1
+    "/api/v1/memory/{id}": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "GET /api/v1/memory/{id}",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
                 }
-              },
-              "required": [
-                "revision"
-              ],
-              "additionalProperties": false
+              }
             }
           }
-        }
-      },
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "format": "uuid"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
-        }
-      ]
+        ]
+      },
+      "patch": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "PATCH /api/v1/memory/{id}",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "content": {
+                    "type": "string",
+                    "maxLength": 50000
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "preference",
+                      "decision",
+                      "constraint",
+                      "question",
+                      "summary"
+                    ]
+                  },
+                  "project_id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "ACTIVE",
+                      "PROPOSED",
+                      "REVIEW",
+                      "CANCELLED",
+                      "SUPERSEDED"
+                    ]
+                  },
+                  "expires_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "DELETE /api/v1/memory/{id}",
+        "responses": {
+          "204": {
+            "description": "Success"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
     },
-    "delete": {
-      "tags": [
-        "knowledge"
-      ],
-      "summary": "DELETE /api/v1/memory/{id}",
-      "responses": {
-        "204": {
-          "description": "Success"
-        }
-      },
-      "parameters": [
-        {
-          "name": "id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      ]
-    }
-  },
     "/api/v1/tasks": {
       "get": {
         "tags": [
@@ -1447,6 +1784,10 @@
                   "base_url"
                 ],
                 "properties": {
+                  "connection_id": {
+                    "type": "string",
+                    "description": "Saved connection for safe key reuse; empty for a new connection"
+                  },
                   "provider": {
                     "type": "string",
                     "enum": [
@@ -1974,7 +2315,15 @@
         "summary": "List Archive Queries",
         "operationId": "list_archive_queries_api_v1_chat_requests_get",
         "parameters": [
-          {"name":"scope","in":"query","required":false,"description":"common, all or a project UUID; omitted returns the full archive","schema":{"type":"string"}},
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "common, all or a project UUID; omitted returns the full archive",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -2002,6 +2351,14 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -2433,7 +2790,12 @@
             "name": "history",
             "in": "query",
             "required": false,
-            "schema": {"type": "string", "enum": ["1"]},
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
             "description": "Include past calendar meetings, newest first"
           }
         ],
@@ -2577,103 +2939,405 @@
         }
       },
       "patch": {
-        "tags": ["meeting-results"],
+        "tags": [
+          "meeting-results"
+        ],
         "summary": "Edit meeting result",
         "operationId": "edit_meeting_result",
-        "parameters": [{"name": "result_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"summary": {"type": "string", "maxLength": 30000}, "decisions": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 2000}}, "agreements": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 2000}}}, "required": ["summary", "decisions", "agreements"], "additionalProperties": false}}}},
-        "responses": {"200": {"description": "Updated result", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MeetingResultDetail"}}}}}
+        "parameters": [
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 30000
+                  },
+                  "decisions": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  },
+                  "agreements": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2000
+                    }
+                  }
+                },
+                "required": [
+                  "summary",
+                  "decisions",
+                  "agreements"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingResultDetail"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/meeting-results/{result_id}/send": {
       "post": {
-        "tags": ["meeting-results"],
+        "tags": [
+          "meeting-results"
+        ],
         "summary": "Queue meeting summary email",
         "operationId": "send_meeting_result",
-        "parameters": [{"name": "result_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "responses": {"200": {"description": "Mailing status", "content": {"application/json": {"schema": {"type": "object", "properties": {"status": {"type": "string"}, "requested_at": {"type": "string", "format": "date-time"}}, "required": ["status", "requested_at"]}}}}}
+        "parameters": [
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mailing status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string"
+                    },
+                    "requested_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "requested_at"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/meeting-results/{result_id}/calendar-meeting": {
       "put": {
-        "tags": ["meeting-results"],
+        "tags": [
+          "meeting-results"
+        ],
         "summary": "Link an email result to a calendar occurrence",
         "operationId": "link_email_result_calendar_meeting",
         "parameters": [
-          {"name": "result_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
         ],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {
-            "type": "object",
-            "properties": {"meeting_id": {"anyOf": [{"type": "string", "format": "uuid"}, {"type": "null"}]}},
-            "required": ["meeting_id"],
-            "additionalProperties": false
-          }}}
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "meeting_id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "meeting_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
         },
         "responses": {
-          "200": {"description": "Saved link", "content": {"application/json": {"schema": {
-            "type": "object",
-            "properties": {
-              "calendar_meeting_id": {"anyOf": [{"type": "string", "format": "uuid"}, {"type": "null"}]},
-              "calendar_link_manual": {"type": "boolean"}
-            },
-            "required": ["calendar_meeting_id", "calendar_link_manual"]
-          }}}}
+          "200": {
+            "description": "Saved link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "calendar_meeting_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "calendar_link_manual": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "calendar_meeting_id",
+                    "calendar_link_manual"
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/v1/mobile/replica/{kind}": {
       "get": {
-        "tags": ["mobile"],
+        "tags": [
+          "mobile"
+        ],
         "summary": "Bounded mobile snapshot section",
         "parameters": [
-          {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["tasks", "delegations", "meetings", "results", "threads"]}},
-          {"name": "days", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 365}},
-          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 50}},
-          {"name": "after", "in": "query", "schema": {"type": "string", "format": "uuid"}},
-          {"name": "snapshot", "in": "query", "schema": {"type": "string", "format": "date-time"}}
-        ],
-        "responses": {"200": {"description": "Replica page", "content": {"application/json": {"schema": {
-          "type": "object",
-          "properties": {
-            "kind": {"type": "string"}, "snapshot": {"type": "string", "format": "date-time"},
-            "total": {"type": "integer"}, "items": {"type": "array", "items": {"type": "object",
-              "properties": {"id": {"type": "string", "format": "uuid"}, "summary": {"type": "object"}, "detail": {"type": "object"}},
-              "required": ["id", "summary", "detail"]}},
-            "next_after": {"type": "string"}, "has_more": {"type": "boolean"}
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tasks",
+                "delegations",
+                "meetings",
+                "results",
+                "threads"
+              ]
+            }
           },
-          "required": ["kind", "snapshot", "total", "items", "next_after", "has_more"]
-        }}}}}
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "snapshot",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Replica page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "snapshot": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "summary": {
+                            "type": "object"
+                          },
+                          "detail": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "summary",
+                          "detail"
+                        ]
+                      }
+                    },
+                    "next_after": {
+                      "type": "string"
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "snapshot",
+                    "total",
+                    "items",
+                    "next_after",
+                    "has_more"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tasks/{id}/viewed": {
-      "put": {"tags": ["tasks"], "summary": "Mark task viewed", "responses": {
-        "200": {"description": "Task", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TaskRead"}}}
-      }}}
+      "put": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Mark task viewed",
+        "responses": {
+          "200": {
+            "description": "Task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRead"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/api/v1/delegations/{id}/viewed": {
-      "put": {"tags": ["delegations"], "summary": "Mark delegation viewed", "responses": {
-        "200": {"description": "Delegation", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DelegationRead"}}}
-      }}}
+      "put": {
+        "tags": [
+          "delegations"
+        ],
+        "summary": "Mark delegation viewed",
+        "responses": {
+          "200": {
+            "description": "Delegation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationRead"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "/api/v1/system/capabilities": {
       "get": {
-        "tags": ["system-status"],
+        "tags": [
+          "system-status"
+        ],
         "summary": "API compatibility and optional features",
         "responses": {
-          "200": {"description": "API capabilities", "content": {"application/json": {"schema": {
-            "type": "object",
-            "properties": {
-              "api_level": {"type": "integer", "minimum": 1},
-              "min_client_api_level": {"type": "integer", "minimum": 1},
-              "features": {"type": "object", "properties": {
-                "mobile_replica": {"type": "boolean"},
-                "viewed_state": {"type": "boolean"}
-              }, "required": ["mobile_replica", "viewed_state"]}
-            },
-            "required": ["api_level", "min_client_api_level", "features"]
-          }}}}
+          "200": {
+            "description": "API capabilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "api_level": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "min_client_api_level": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "features": {
+                      "type": "object",
+                      "properties": {
+                        "mobile_replica": {
+                          "type": "boolean"
+                        },
+                        "viewed_state": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mobile_replica",
+                        "viewed_state"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "api_level",
+                    "min_client_api_level",
+                    "features"
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2848,10 +3512,17 @@
               "application/json": {
                 "schema": {
                   "properties": {
-                    "timezone": {"type": "string"},
-                    "outgoing_draft_only": {"type": "boolean"}
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "outgoing_draft_only": {
+                      "type": "boolean"
+                    }
                   },
-                  "required": ["timezone", "outgoing_draft_only"],
+                  "required": [
+                    "timezone",
+                    "outgoing_draft_only"
+                  ],
                   "type": "object",
                   "title": "Response Ui Config Api V1 Ui Config Get"
                 }
@@ -3135,28 +3806,59 @@
     },
     "/api/v1/admin/gateway/desktop": {
       "get": {
-        "tags": ["admin"],
+        "tags": [
+          "admin"
+        ],
         "summary": "List issued light desktop identities without secrets",
         "operationId": "gateway_desktop_list",
-        "responses": {"200": {"description": "Desktop identities and revocation state"}}
+        "responses": {
+          "200": {
+            "description": "Desktop identities and revocation state"
+          }
+        }
       },
       "post": {
-        "tags": ["admin"],
+        "tags": [
+          "admin"
+        ],
         "summary": "Issue a one-time downloadable light desktop connection file",
         "operationId": "gateway_desktop_issue",
         "responses": {
-          "200": {"description": "Secret connection file; do not cache or log"},
-          "409": {"description": "Gateway is not registered"}
+          "200": {
+            "description": "Secret connection file; do not cache or log"
+          },
+          "409": {
+            "description": "Gateway is not registered"
+          }
         }
       }
     },
     "/api/v1/admin/gateway/desktop/{id}/revoke": {
       "post": {
-        "tags": ["admin"],
+        "tags": [
+          "admin"
+        ],
         "summary": "Revoke one light desktop client without changing mobile access",
         "operationId": "gateway_desktop_revoke",
-        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "responses": {"200": {"description": "Access revoked"}, "404": {"description": "Client not found"}}
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Access revoked"
+          },
+          "404": {
+            "description": "Client not found"
+          }
+        }
       }
     },
     "/api/v1/admin/gateway/reregister": {
@@ -3409,10 +4111,343 @@
           }
         }
       }
+    },
+    "/api/v1/chat/sessions": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "List conversations in a project scope",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Conversations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSessionRead"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Start an independent conversation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSessionWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSessionRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/sessions/{session}": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Get a conversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Get a conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSessionRead"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Delete conversation and all queued and completed turns",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Delete conversation and all queued and completed turns"
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "LLMAnalysisSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "context_length": {
+            "type": "integer",
+            "minimum": 4096,
+            "maximum": 131072
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 131072
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "request_timeout_seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 1800
+          },
+          "max_parallel_requests": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "top_p": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "top_k": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "repeat_penalty": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 2147483647
+          },
+          "prompt_correction": {
+            "type": "string",
+            "maxLength": 4000
+          }
+        }
+      },
+      "LLMConnectionWrite": {
+        "type": "object",
+        "required": [
+          "label",
+          "provider",
+          "base_url",
+          "model"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "provider": {
+            "enum": [
+              "ollama",
+              "openai",
+              "lmstudio",
+              "openai_compatible"
+            ]
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "api_key": {
+            "type": "string",
+            "writeOnly": true,
+            "maxLength": 8192
+          },
+          "clear_api_key": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "settings": {
+            "$ref": "#/components/schemas/LLMAnalysisSettings"
+          }
+        }
+      },
+      "LLMConnectionRead": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "provider": {
+            "enum": [
+              "ollama",
+              "openai",
+              "lmstudio",
+              "openai_compatible"
+            ]
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "settings": {
+            "$ref": "#/components/schemas/LLMAnalysisSettings"
+          },
+          "id": {
+            "type": "string"
+          },
+          "api_key_configured": {
+            "type": "boolean"
+          },
+          "is_default": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LLMAnalysisRoute": {
+        "type": "object",
+        "required": [
+          "steps"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "readOnly": true
+          },
+          "steps": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "connection_id"
+              ],
+              "properties": {
+                "connection_id": {
+                  "type": "string"
+                },
+                "settings": {
+                  "$ref": "#/components/schemas/LLMAnalysisSettings"
+                }
+              }
+            },
+            "description": "Empty means the default model. Success stops; unavailable connections never advance."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/LLMAnalysisSettings"
+          }
+        }
+      },
+      "LLMAnalysisType": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "readOnly": true
+          },
+          "steps": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "connection_id"
+              ],
+              "properties": {
+                "connection_id": {
+                  "type": "string"
+                },
+                "settings": {
+                  "$ref": "#/components/schemas/LLMAnalysisSettings"
+                }
+              }
+            },
+            "description": "Empty means the default model. Success stops; unavailable connections never advance."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/LLMAnalysisSettings"
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "default_settings": {
+            "$ref": "#/components/schemas/LLMAnalysisSettings"
+          },
+          "available": {
+            "type": "boolean"
+          }
+        }
+      },
       "AdminSettingsRead": {
         "properties": {
           "local_web_only": {
@@ -3536,7 +4571,9 @@
       },
       "ChatQuery": {
         "properties": {
-        "all_projects": {"type": "boolean"},
+          "all_projects": {
+            "type": "boolean"
+          },
           "query": {
             "type": "string",
             "maxLength": 8000,
@@ -3559,6 +4596,10 @@
             "type": "array",
             "maxItems": 50,
             "title": "Tag Ids"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "type": "object",
@@ -3579,7 +4620,8 @@
               "task",
               "event",
               "delegation",
-              "knowledge", "memory"
+              "knowledge",
+              "memory"
             ],
             "title": "Kind"
           },
@@ -3646,9 +4688,19 @@
       },
       "ChatRequestRead": {
         "properties": {
-          "context_valid": {"type":"boolean"},
-          "all_projects": {"type":"boolean"},
-          "tag_ids": {"type":"array","items":{"type":"string","format":"uuid"}},
+          "context_valid": {
+            "type": "boolean"
+          },
+          "all_projects": {
+            "type": "boolean"
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -3716,6 +4768,17 @@
               }
             ],
             "title": "Completed At"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3818,6 +4881,50 @@
               }
             ],
             "title": "Expires At"
+          },
+          "metric_definitions": {
+            "anyOf": [
+              {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "$ref": "#/components/schemas/MetricDefinition"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -4044,11 +5151,35 @@
             ],
             "title": "Summary"
           },
-          "topic_summary_status": {"type": "string"},
-          "topic_summary_version": {"type": ["string", "null"]},
-          "topics": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
-          "topic_changes": {"type": "array", "items": {"type": "object", "additionalProperties": true}},
-          "topic_summary_error": {"type": ["string", "null"]},
+          "topic_summary_status": {
+            "type": "string"
+          },
+          "topic_summary_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "topic_changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "topic_summary_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "event_count": {
             "type": "integer",
             "title": "Event Count"
@@ -4194,8 +5325,15 @@
             ],
             "title": "Summary"
           },
-          "topic_summary_status": {"type": "string"},
-          "topic_summary_version": {"type": ["string", "null"]},
+          "topic_summary_status": {
+            "type": "string"
+          },
+          "topic_summary_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "event_count": {
             "type": "integer",
             "title": "Event Count"
@@ -5211,13 +6349,50 @@
             ],
             "title": "Calendar Meeting Id"
           },
-          "last_edited_at": {"anyOf": [{"type": "string", "format": "date-time"}, {"type": "null"}]},
-          "edit_revision": {"type": "integer"},
-          "send_status": {"type": "string"},
-          "sent_at": {"anyOf": [{"type": "string", "format": "date-time"}, {"type": "null"}]},
-          "send_error": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-          "is_organizer": {"type": "boolean"},
-          "needs_summary_send": {"type": "boolean"},
+          "last_edited_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edit_revision": {
+            "type": "integer"
+          },
+          "send_status": {
+            "type": "string"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "send_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_organizer": {
+            "type": "boolean"
+          },
+          "needs_summary_send": {
+            "type": "boolean"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -5440,13 +6615,50 @@
             ],
             "title": "Calendar Meeting Id"
           },
-          "last_edited_at": {"anyOf": [{"type": "string", "format": "date-time"}, {"type": "null"}]},
-          "edit_revision": {"type": "integer"},
-          "send_status": {"type": "string"},
-          "sent_at": {"anyOf": [{"type": "string", "format": "date-time"}, {"type": "null"}]},
-          "send_error": {"anyOf": [{"type": "string"}, {"type": "null"}]},
-          "is_organizer": {"type": "boolean"},
-          "needs_summary_send": {"type": "boolean"},
+          "last_edited_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edit_revision": {
+            "type": "integer"
+          },
+          "send_status": {
+            "type": "string"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "send_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_organizer": {
+            "type": "boolean"
+          },
+          "needs_summary_send": {
+            "type": "boolean"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -5767,6 +6979,17 @@
       },
       "SourceRead": {
         "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -5875,7 +7098,8 @@
               "imap",
               "exchange",
               "mts_link",
-              "external_tasks"
+              "external_tasks",
+              "folder"
             ],
             "title": "Source Type"
           },
@@ -6004,15 +7228,27 @@
           "document_analyses": {
             "type": "array",
             "description": "Recent linked-document analysis funnels and their current nodes",
-            "items": {"type": "object"}
+            "items": {
+              "type": "object"
+            }
           },
           "llm_metrics": {
             "type": "object",
             "description": "Aggregated LLM attempt statistics for the current and previous 23 hours",
             "properties": {
-              "since": {"type": "string", "format": "date-time"},
-              "hours": {"type": "integer"},
-              "rows": {"type": "array", "items": {"type": "object"}}
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "hours": {
+                "type": "integer"
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
             }
           },
           "overall_status": {
@@ -6042,6 +7278,23 @@
       },
       "TagRead": {
         "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -6078,6 +7331,23 @@
       },
       "TagReference": {
         "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "integer"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -6097,6 +7367,17 @@
       },
       "TagWrite": {
         "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": "string",
             "maxLength": 100,
@@ -6316,7 +7597,10 @@
             "title": "Edited At"
           },
           "viewed_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           }
         },
@@ -6637,7 +7921,10 @@
             "type": "string"
           },
           "viewed_at": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "description": {
@@ -6757,6 +8044,105 @@
           "managers",
           "reports"
         ]
+      },
+      "MetricDefinition": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "number",
+              "integer",
+              "percent"
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "summary": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ]
+      },
+      "ChatSessionRead": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tag_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "all_projects": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "tag_ids",
+          "all_projects"
+        ]
+      },
+      "ChatSessionWrite": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "tag_ids": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "all_projects": {
+            "type": "boolean"
+          }
+        }
       }
     }
   }

@@ -82,6 +82,30 @@ func ragEmbed(ctx context.Context, texts []string, query bool) ([][]float32, err
 }
 
 func ragEmbedProfile(ctx context.Context, texts []string, query bool, profile string) ([][]float32, error) {
+	return ragEmbedProfileTimeout(ctx, texts, query, profile, 60*time.Second)
+}
+
+func ragEmbedProfileTimeout(ctx context.Context, texts []string, query bool, profile string, timeout time.Duration) ([][]float32, error) {
+	if os.Getenv("RAG_EMBEDDING_MANAGED_URL") == "" || len(texts) <= 1 {
+		return ragEmbedBatch(ctx, texts, query, profile, timeout)
+	}
+	// The bundled CPU encoder runs sequences one at a time. Give each input
+	// its own deadline and let interactive queries run between index chunks.
+	vectors := make([][]float32, 0, len(texts))
+	for _, text := range texts {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		batch, err := ragEmbedBatch(ctx, []string{text}, query, profile, timeout)
+		if err != nil {
+			return nil, err
+		}
+		vectors = append(vectors, batch...)
+	}
+	return vectors, nil
+}
+
+func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile string, timeout time.Duration) ([][]float32, error) {
 	endpoint := os.Getenv("RAG_EMBEDDING_URL")
 	if endpoint == "" {
 		return nil, fmt.Errorf("embedding endpoint not configured")
@@ -98,8 +122,15 @@ func ragEmbedProfile(ctx context.Context, texts []string, query bool, profile st
 			inputs[i] = "title: none | text: " + t
 		}
 	}
-	body, _ := json.Marshal(M{"model": config.Env("RAG_EMBEDDING_MODEL", "google/embeddinggemma-2"), "input": inputs, "encoding_format": "float", "dimensions": ragDimensions})
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	payload := M{"model": config.Env("RAG_EMBEDDING_MODEL", "google/embeddinggemma-2"), "input": inputs, "encoding_format": "float", "dimensions": ragDimensions}
+	if os.Getenv("RAG_EMBEDDING_MANAGED_URL") != "" {
+		payload["priority"] = "background"
+		if query {
+			payload["priority"] = "interactive"
+		}
+	}
+	body, _ := json.Marshal(payload)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -207,9 +238,6 @@ func (s *Server) processRAG(ctx context.Context) bool {
           VALUES($1,$2,$3,$4,$5,$6)`, doc["id"], i, c.Start, c.End, c.Text, doc["version"])
 		}
 		embeddingErr := profileErr
-		if !ragVectorAvailable(q) {
-			embeddingErr = fmt.Errorf("pgvector is not installed")
-		}
 		for begin := 0; embeddingErr == nil && begin < len(chunks); begin += 16 {
 			end := min(begin+16, len(chunks))
 			texts := []string{}
@@ -244,17 +272,7 @@ func (s *Server) processRAG(ctx context.Context) bool {
 // SQL scope predicates are evaluated before returning any candidate. Unknown
 // projects are rejected; an empty selection is the common space, not all projects.
 func (q *request) ragScope(projects []string, all bool) (string, []any) {
-	if projects == nil {
-		projects = []string{}
-	}
-	if len(projects) > 50 {
-		fail(422, "Too many projects")
-	}
-	for _, id := range projects {
-		if len(q.rows("SELECT id FROM tags WHERE id::text=$1", id)) == 0 {
-			fail(422, "Unknown project")
-		}
-	}
+	projects = q.projectSubtree(projects)
 	predicate := `(d.source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=d.source_id AND s.enabled))
       AND (d.folder_id IS NULL OR EXISTS(SELECT 1 FROM rag_folders f WHERE f.id=d.folder_id AND f.enabled))
       AND (d.kind<>'memory' OR EXISTS(SELECT 1 FROM memory_entries m WHERE m.id::text=d.origin_id
@@ -269,6 +287,26 @@ func (q *request) ragScope(projects []string, all bool) (string, []any) {
 		predicate += " AND (cardinality(" + scope + ")=0 OR " + scope + " && $1::text[])"
 	}
 	return predicate, []any{projects}
+}
+
+// The array implementation works with standard PostgreSQL (including Windows).
+// pgvector adds indexed nearest-neighbour search without changing the contract.
+func (q *request) ragSemanticCandidates(fields, from string, args []any, vector []float32, profile string, accelerated bool) []M {
+	var encoded any = vector
+	order := `(SELECT 1-sum(v.a::double precision*v.b::double precision)/
+  nullif(sqrt(sum(v.a::double precision*v.a::double precision))*sqrt(sum(v.b::double precision*v.b::double precision)),0)
+  FROM unnest(c.embedding,$4::real[]) AS v(a,b)) ASC NULLS LAST,c.id`
+	if accelerated {
+		if _, ok := q.db.(interface{ Commit(context.Context) error }); ok {
+			q.exec("SET LOCAL hnsw.iterative_scan = strict_order")
+		}
+		raw, _ := json.Marshal(vector)
+		encoded = string(raw)
+		order = `c.embedding::public.vector(768) OPERATOR(public.<=>) $4::public.vector(768)`
+	}
+	parameters := append(append([]any{}, args...), encoded, profile)
+	return q.rows("SELECT "+fields+from+` AND c.embedding IS NOT NULL AND cardinality(c.embedding)=768 AND c.profile=$5
+  AND length($2)>=0 ORDER BY `+order+" LIMIT 60", parameters...)
 }
 
 func (q *request) ragSearch(query string, projects []string, all bool, limit int, filters ...M) M {
@@ -297,27 +335,18 @@ func (q *request) ragSearch(query string, projects []string, all bool, limit int
 	mode := "lexical"
 	reason := ""
 	semantic := []M{}
-	if ragVectorAvailable(q) {
-		profile, err := ragCurrentProfile(q.Context)
-		var vectors [][]float32
-		if err == nil {
-			vectors, err = ragEmbedProfile(q.Context, []string{query}, true, profile)
-		}
-		if err == nil {
-			if _, ok := q.db.(interface{ Commit(context.Context) error }); ok {
-				q.exec("SET LOCAL hnsw.iterative_scan = strict_order")
-			}
-			vector, _ := json.Marshal(vectors[0])
-			vargs := append(append([]any{}, args...), string(vector), profile)
-			semantic = q.rows("SELECT "+selectFields+from+` AND c.embedding IS NOT NULL AND c.profile=$5
-              AND length($2)>=0 ORDER BY c.embedding::public.vector(768) OPERATOR(public.<=>) $4::public.vector(768) LIMIT 60`, vargs...)
-			mode = "hybrid"
-		} else {
-			reason = err.Error()
-		}
-	} else {
-		reason = "pgvector is not installed"
+	profile, err := ragCurrentProfile(q.Context)
+	var vectors [][]float32
+	if err == nil {
+		vectors, err = ragEmbedProfile(q.Context, []string{query}, true, profile)
 	}
+	if err == nil {
+		semantic = q.ragSemanticCandidates(selectFields, from, args, vectors[0], profile, ragVectorAvailable(q))
+		mode = "hybrid"
+	} else {
+		reason = err.Error()
+	}
+
 	scores := map[string]float64{}
 	found := map[string]M{}
 	for _, list := range [][]M{lexical, semantic} {
@@ -367,11 +396,11 @@ func (s *Server) ragRoutes() {
 		m := q.body()
 		result := q.ragSearch(str(m, "query"), nil, true, 30)
 		groups := map[string]M{}
+		paths := q.projectPaths()
 		for _, row := range result["items"].([]M) {
 			for _, id := range stringsArray(row["project_ids"]) {
 				if groups[id] == nil {
-					p := q.one("SELECT name FROM tags WHERE id=$1", id)
-					groups[id] = M{"project_id": id, "name": p["name"], "score": 0.0, "evidence": []M{}}
+					groups[id] = M{"project_id": id, "name": paths[id], "score": 0.0, "evidence": []M{}}
 				}
 				g := groups[id]
 				g["score"] = num(g, "score") + num(row, "score")

@@ -36,10 +36,18 @@ function Run-Installer([switch]$ExpectRemoval) {
     & "$InstallRoot\setup\secretary-setup.exe" check-runtime --root $InstallRoot
     if ($LASTEXITCODE -ne 0) { throw 'Bundled native runtime check failed' }
     if ((& "$InstallRoot\bin\node.exe" --version) -ne 'v24.14.0') { throw 'Bundled plugin Node.js is missing or has the wrong version' }
+    if (-not (Test-Path "$InstallRoot\postgres\lib\vector.dll")) { throw 'Bundled pgvector DLL is missing' }
+    if (-not (Invoke-RestMethod 'http://127.0.0.1:18000/api/v1/rag/status' -TimeoutSec 15).vector_available) { throw 'pgvector was not activated in the application database' }
+    $Embedding = Invoke-RestMethod 'http://127.0.0.1:18000/api/v1/rag/embedding' -TimeoutSec 15
+    if (-not $Embedding.managed -or -not $Embedding.ready) { throw 'Bundled embedding model is not ready' }
+    $EmbeddingHeaders = @{ Authorization = 'Bearer ' + (Get-Content "$DataRoot\secrets\embedding-key" -Raw).Trim() }
+    $EmbeddingBody = @{ model = 'google/embeddinggemma-2'; input = @('task: search result | query: Synthetic test'); dimensions = 768 } | ConvertTo-Json -Compress
+    $Encoded = Invoke-RestMethod 'http://127.0.0.1:18090/v1/embeddings' -Method Post -Headers $EmbeddingHeaders -ContentType 'application/json' -Body $EmbeddingBody -TimeoutSec 90
+    if ($Encoded.data.Count -ne 1 -or $Encoded.data[0].embedding.Count -ne 768 -or $Encoded.profile -ne $Embedding.profile) { throw 'Bundled model embedding contract failed' }
     if (Test-Path "$InstallRoot\python") { throw 'Installer still contains a Python runtime' }
     if (Get-ChildItem $InstallRoot -Recurse -Filter '*.py') { throw 'Installer still contains Python source' }
     if ((& "$InstallRoot\setup\secretary-setup.exe" version) -ne (Get-Content "$InstallRoot\version" -Raw).Trim()) { throw 'Setup helper version mismatch' }
-    foreach ($Name in @('AISecretaryDatabase', 'AISecretaryParser', 'AISecretaryApi', 'AISecretaryWorker')) {
+    foreach ($Name in @('AISecretaryDatabase', 'AISecretaryParser', 'AISecretaryEmbedding', 'AISecretaryApi', 'AISecretaryWorker')) {
         $Service = Get-CimInstance Win32_Service -Filter "Name='$Name'"
         if ($Service.State -ne 'Running' -or $Service.StartMode -ne 'Auto') { throw "Service not running automatically: $Name" }
         if ($Service.StartName -notmatch 'LocalService') { throw "Service runs with unexpected privileges: $Name" }

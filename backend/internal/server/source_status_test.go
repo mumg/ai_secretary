@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/mumg/ai_secretary/backend/internal/config"
@@ -152,4 +154,90 @@ func TestUnpolledSourceDoesNotWarnAndDeletedSourceDisappears(t *testing.T) {
 			t.Fatal("removed source still visible in monitoring")
 		}
 	}
+}
+
+func TestFolderSourceMonitoringUsesScanAndIndex(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "guide.md"), []byte("# Sample project\nNeutral documentation for indexing."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "folder-monitor", "label": "Sample folder", "source_type": "folder", "settings": M{"root": root}}, 201)
+	check := func(want string, documents, indexed, pending, failed float64) M {
+		t.Helper()
+		status := call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+		var found M
+		for _, item := range status["components"].([]any) {
+			row := M(item.(map[string]any))
+			if row["id"] != "source-folder-monitor" {
+				continue
+			}
+			if found != nil {
+				t.Fatal("duplicate folder component")
+			}
+			found = row
+		}
+		if found == nil || found["status"] != want {
+			t.Fatalf("folder component = %v, want %s", found, want)
+		}
+		metrics := obj(found, "metrics")
+		for key, want := range map[string]float64{"source_documents": documents, "source_documents_indexed": indexed, "source_documents_pending": pending, "source_documents_failed": failed} {
+			if num(metrics, key) != want {
+				t.Fatalf("%s = %v, want %v", key, metrics[key], want)
+			}
+		}
+		return found
+	}
+	check("BUSY", 0, 0, 0, 0)
+	if !s.processRAGFolder(ctx) {
+		t.Fatal("folder was not scanned")
+	}
+	row := check("BUSY", 1, 0, 1, 0)
+	ragJob(t, s, func(q *request) {
+		folder := q.one("SELECT * FROM rag_folders WHERE source_id='folder-monitor'")
+		if row["observed_at"] == nil || folder["scanned_at"] == nil {
+			t.Fatal("successful scan timestamp missing")
+		}
+		// A stale mail-style heartbeat must not override authoritative folder state.
+		q.component("source-folder-monitor", M{"label": "Sample folder", "component_type": "event_loader", "status": "UNKNOWN", "metrics": M{"source_events": 0}})
+		q.exec("UPDATE rag_documents SET state='READY' WHERE source_id='folder-monitor'")
+	})
+	row = check("OK", 1, 1, 0, 0)
+	if row["message"] != nil {
+		t.Fatalf("successful folder message: %v", row["message"])
+	}
+	ragJob(t, s, func(q *request) { q.exec("UPDATE rag_documents SET state='FAILED' WHERE source_id='folder-monitor'") })
+	check("DEGRADED", 1, 0, 0, 1)
+	ragJob(t, s, func(q *request) {
+		q.exec("UPDATE rag_documents SET state='READY' WHERE source_id='folder-monitor'")
+		q.exec("UPDATE communication_sources SET enabled=false WHERE id='folder-monitor'")
+	})
+	check("DISABLED", 1, 1, 0, 0)
+	ragJob(t, s, func(q *request) { q.exec("UPDATE communication_sources SET enabled=true WHERE id='folder-monitor'") })
+	offline := root + "-offline"
+	if err := os.Rename(root, offline); err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(offline)
+	call(t, s, "POST", "/api/v1/admin/sources/folder-monitor/scan", nil, 200)
+	if !s.processRAGFolder(ctx) {
+		t.Fatal("unavailable folder was not checked")
+	}
+	row = check("ERROR", 1, 1, 0, 0)
+	if str(row, "message") == "" {
+		t.Fatal("folder access error missing")
+	}
+	if err := os.Rename(offline, root); err != nil {
+		t.Fatal(err)
+	}
+	call(t, s, "POST", "/api/v1/admin/sources/folder-monitor/scan", nil, 200)
+	s.processRAGFolder(ctx)
+	check("OK", 1, 1, 0, 0)
+	if err := os.Remove(filepath.Join(root, "guide.md")); err != nil {
+		t.Fatal(err)
+	}
+	call(t, s, "POST", "/api/v1/admin/sources/folder-monitor/scan", nil, 200)
+	s.processRAGFolder(ctx)
+	check("OK", 0, 0, 0, 0)
 }

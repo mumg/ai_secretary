@@ -49,7 +49,7 @@ func TestOptionsAndServiceConfiguration(t *testing.T) {
 		if !strings.Contains(doc, "&amp;") {
 			t.Fatal("XML did not escape data path")
 		}
-		if name == "AISecretaryApi" && (!strings.HasSuffix(fields.Executable, "improver.exe") || !reflect.DeepEqual(fields.Depends, []string{"AISecretaryDatabase", "AISecretaryParser"})) {
+		if name == "AISecretaryApi" && (!strings.HasSuffix(fields.Executable, "improver.exe") || !reflect.DeepEqual(fields.Depends, []string{"AISecretaryDatabase", "AISecretaryParser", "AISecretaryEmbedding"})) {
 			t.Fatal(fields)
 		}
 		if name == "AISecretaryParser" && fields.Arguments != "serve --listen 127.0.0.1:18080" {
@@ -220,7 +220,7 @@ func TestRuntimeChecksWithoutMutations(t *testing.T) {
 	if err := h.e.CheckRuntime(); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.commands) != 8 || exists(h.e.Data) || exists(filepath.Dir(wrapper)) {
+	if len(h.commands) != 10 || exists(h.e.Data) || exists(filepath.Dir(wrapper)) {
 		t.Fatal("runtime check changed persistent state or leaked files")
 	}
 	for _, c := range h.commands {
@@ -244,12 +244,12 @@ func TestConfigureBackupUninstallAndReinstallPreserveData(t *testing.T) {
 	if err := h.e.Configure(DefaultOptions()); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range Services[:4] {
+	for _, name := range Services[:len(Services)-1] {
 		if h.states[name] != "running" {
 			t.Fatal(h.states)
 		}
 	}
-	if len(h.waits) != 2 {
+	if len(h.waits) != 3 {
 		t.Fatal(h.waits)
 	}
 	key := must(os.ReadFile(filepath.Join(h.e.Data, "secrets", "master-key")))
@@ -522,5 +522,35 @@ func TestPreconfigurationServicePath(t *testing.T) {
 		if !found {
 			t.Fatal("preconfiguration path missing", name)
 		}
+	}
+}
+
+func TestEmbeddingServiceKeyAndUpdatedModelSurviveUpgrade(t *testing.T) {
+	h := newHarness(t)
+	if err := h.e.Configure(DefaultOptions()); err != nil {
+		t.Fatal(err)
+	}
+	key := must(os.ReadFile(filepath.Join(h.e.Data, "secrets", "embedding-key")))
+	marker := filepath.Join(h.e.Data, "embedding", "active.json")
+	check(os.WriteFile(marker, []byte(`{"synthetic":"saved model"}`), 0600))
+	if err := h.e.Configure(DefaultOptions()); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(key, must(os.ReadFile(filepath.Join(h.e.Data, "secrets", "embedding-key")))) || !exists(marker) {
+		t.Fatal("upgrade replaced model or private key")
+	}
+	if h.states["AISecretaryEmbedding"] != "running" {
+		t.Fatal("embedding service did not restart")
+	}
+	o := DefaultOptions()
+	o.EmbeddingPort = o.APIPort
+	if _, err := o.Validate(); err == nil {
+		t.Fatal("embedding port collision accepted")
+	}
+	o = DefaultOptions()
+	o.EmbeddingPort = 0
+	valid, err := o.Validate()
+	if err != nil || valid.EmbeddingPort != 18090 {
+		t.Fatal("legacy configuration did not acquire default embedding port")
 	}
 }

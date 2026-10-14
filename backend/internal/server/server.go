@@ -57,6 +57,7 @@ type request struct {
 	checkpointSource        func(string)
 	llmRetryKind            string
 	llmRetryID              any
+	lastLLMConfig           M
 }
 type apiError struct {
 	Status int
