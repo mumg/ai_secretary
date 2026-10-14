@@ -4814,5 +4814,73 @@
   "＋ Новая задача": {
     "en": "＋ New task",
     "zh": "＋ 新建任务"
+  },
+  "Источник эмбеддингов": {
+    "en": "Embedding source",
+    "zh": "嵌入来源"
+  },
+  "Встроенная EmbeddingGemma 2": {
+    "en": "Bundled EmbeddingGemma 2",
+    "zh": "内置 EmbeddingGemma 2"
+  },
+  "Внешний API эмбеддингов": {
+    "en": "External embedding API",
+    "zh": "外部嵌入 API"
+  },
+  "URL эмбеддингов": {
+    "en": "Embedding endpoint URL",
+    "zh": "嵌入接口地址"
+  },
+  "Ревизия модели": {
+    "en": "Model revision",
+    "zh": "模型修订版本"
+  },
+  "Совместимый API /v1/embeddings, размерность 768. Документы и поисковые запросы передаются выбранному сервису. При изменении модели обновите ревизию, чтобы перестроить индекс.": {
+    "en": "Compatible /v1/embeddings API with 768 dimensions. Documents and search queries are sent to the selected service. Update the revision when the model changes to rebuild the index.",
+    "zh": "兼容的 /v1/embeddings API，向量维度为 768。文档和搜索请求会发送到所选服务。模型更改后请更新修订版本，以重建索引。"
+  },
+  "При выборе внешнего API встроенная модель выгружается из памяти. После смены источника индекс перестраивается автоматически.": {
+    "en": "Selecting an external API unloads the bundled model from memory. Changing the source automatically rebuilds the index.",
+    "zh": "选择外部 API 时，内置模型会从内存卸载。更改来源后索引会自动重建。"
+  },
+  "Сохранить источник эмбеддингов": {
+    "en": "Save embedding source",
+    "zh": "保存嵌入来源"
+  },
+  "Источник эмбеддингов сохранён": {
+    "en": "Embedding source saved",
+    "zh": "嵌入来源已保存"
+  },
+  "Сначала сохраните источник эмбеддингов": {
+    "en": "Save the embedding source first",
+    "zh": "请先保存嵌入来源"
+  },
+  "Подключение проверено": {
+    "en": "Connection verified",
+    "zh": "连接已验证"
+  },
+  "Ключ не задан": {
+    "en": "No key configured",
+    "zh": "未设置密钥"
+  },
+  "Модель будет загружена в память при первом запросе": {
+    "en": "The model will load into memory on the first request",
+    "zh": "模型将在首次请求时加载到内存"
+  },
+  "Встроенные эмбеддинги отключены": {
+    "en": "Bundled embeddings disabled",
+    "zh": "内置嵌入已禁用"
+  },
+  "Не удалось переключить встроенную модель; проверьте состояние службы": {
+    "en": "Could not switch the bundled model; check the service status",
+    "zh": "无法切换内置模型；请检查服务状态"
+  },
+  "Настроен внешний API эмбеддингов; подключение проверяется в базе знаний": {
+    "en": "External embedding API configured; verify the connection in Knowledge base",
+    "zh": "已配置外部嵌入 API；请在知识库中检查连接"
+  },
+  "Эмбеддинги": {
+    "en": "Embeddings",
+    "zh": "嵌入"
   }
 }

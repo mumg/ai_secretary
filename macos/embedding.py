@@ -38,7 +38,7 @@ def bundle(root, out, payload, download):
     destination = payload / 'embedding'
     (destination / 'engine').mkdir(parents=True)
     subprocess.run(['lipo', '-create', *map(str, binaries), '-output', str(destination / 'engine/llama-server')], check=True)
-    for name in ['desktop.cjs', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
+    for name in ['desktop.cjs', 'llama-runtime.cjs', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
         shutil.copy2(root / 'embedding-service' / name, destination / name)
     shutil.copy2(src / 'LICENSE', destination / 'engine/LICENSE')
     for notice in (src / 'vendor').rglob('LICENSE*'):

@@ -51,33 +51,48 @@ func ragManaged(ctx context.Context, method, path string) (M, error) {
 }
 
 func ragCurrentProfile(ctx context.Context) (string, error) {
-	if os.Getenv("RAG_EMBEDDING_MANAGED_URL") == "" {
-		return ragProfile(), nil
+	spec := embeddingFromContext(ctx)
+	if spec.err != nil {
+		return "", spec.err
+	}
+	if !spec.managed {
+		return "external:" + ragDigest(spec.endpoint+"\n"+spec.model+"\n"+spec.revision) + ":768:search-v1:chunk-1800-200", nil
 	}
 	state, err := ragManaged(ctx, "GET", "/status")
 	if err != nil {
 		return "", err
 	}
 	profile := str(state, "profile")
-	if !boolean(state, "ready") || !strings.HasPrefix(profile, "google/embeddinggemma-2:") || len(profile) > 256 {
+	if (!boolean(state, "ready") && str(state, "state") != "idle") || !strings.HasPrefix(profile, "google/embeddinggemma-2:") || len(profile) > 256 {
 		return "", fmt.Errorf("bundled embedding model is not ready")
 	}
 	return profile + ":search-v1:chunk-1800-200", nil
 }
 
 func (s *Server) ragEmbeddingRoutes() {
-	s.route("GET /api/v1/rag/embedding", false, func(q *request) any {
-		if os.Getenv("RAG_EMBEDDING_MANAGED_URL") == "" {
-			return M{"managed": false}
+	s.route("POST /api/v1/rag/embedding/test", false, func(q *request) any {
+		if _, err := ragEmbed(q.ragContext(), []string{"Test document"}, true); err != nil {
+			fail(503, err.Error())
 		}
-		state, err := ragManaged(q.Context, "GET", "/status")
-		if err != nil {
-			return M{"managed": true, "ready": false, "state": "unavailable", "error": err.Error()}
-		}
-		return state
+		return M{"ready": true}
 	})
+	s.route("GET /api/v1/rag/embedding", false, func(q *request) any {
+		return q.embeddingState()
+	})
+	s.route("PUT /api/v1/rag/embedding", true, func(q *request) any { return q.embeddingWrite() })
 	for _, action := range []string{"check", "update"} {
 		s.route("POST /api/v1/rag/embedding/"+action, false, func(q *request) any {
+			if str(obj(q.settings(), "embedding"), "source") == "external" {
+				if action == "update" {
+					fail(422, "External models are managed by their provider")
+				}
+				if _, err := ragEmbed(q.ragContext(), []string{"Test document"}, true); err != nil {
+					fail(503, err.Error())
+				}
+				state := q.embeddingState()
+				state["state"], state["ready"] = "ready", true
+				return state
+			}
 			state, err := ragManaged(q.Context, "POST", "/"+action)
 			if err != nil {
 				fail(503, err.Error())
@@ -91,6 +106,12 @@ func (s *Server) ragEmbeddingRoutes() {
 }
 
 func embeddingComponent(ctx context.Context) M {
+	spec := embeddingFromContext(ctx)
+	if !spec.managed {
+		return M{"id": "embedding", "label": "Эмбеддинги · " + spec.model, "component_type": "embedding", "provider": "external", "model": spec.model,
+			"status": "OK", "message": "Настроен внешний API эмбеддингов; подключение проверяется в базе знаний", "observed_at": time.Now(), "expires_at": nil,
+			"metrics": M{"dimensions": ragDimensions}, "metric_definitions": []sourceMetricDefinition{{Key: "dimensions", Label: "Размерность вектора", Format: "integer", Summary: true}}}
+	}
 	component := M{"id": "embedding", "label": "EmbeddingGemma 2", "component_type": "embedding", "model": "google/embeddinggemma-2", "provider": "llama.cpp", "observed_at": time.Now(), "expires_at": nil, "metrics": M{},
 		"metric_definitions": []sourceMetricDefinition{
 			{Key: "dimensions", Label: "Размерность вектора", Format: "integer", Summary: true},
@@ -112,6 +133,10 @@ func embeddingComponent(ctx context.Context) M {
 		}
 		component["metrics"] = metrics
 		switch {
+		case str(state, "state") == "idle":
+			status, message = "OK", "Модель будет загружена в память при первом запросе"
+		case str(state, "state") == "disabled":
+			status, message = "DISABLED", "Встроенные эмбеддинги отключены"
 		case !boolean(state, "ready") && str(state, "state") == "starting":
 			status, message = "BUSY", "Модель эмбеддингов загружается"
 		case !boolean(state, "ready"):

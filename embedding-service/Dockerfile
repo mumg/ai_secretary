@@ -23,7 +23,7 @@ WORKDIR /service
 COPY --from=engine-build /build/bin/llama-server /service/engine/llama-server
 COPY --from=engine-build /src/LICENSE /service/engine/LICENSE
 COPY --from=model-build /model/model.gguf /service/model.gguf
-COPY embedding-service/desktop.cjs embedding-service/container.cjs embedding-service/model.json embedding-service/MODEL-LICENSE embedding-service/MODEL-NOTICE /service/
+COPY embedding-service/desktop.cjs embedding-service/llama-runtime.cjs embedding-service/container.cjs embedding-service/model.json embedding-service/MODEL-LICENSE embedding-service/MODEL-NOTICE /service/
 USER 10001:10001
 ENV EMBEDDING_HOST=0.0.0.0 EMBEDDING_PORT=8090 EMBEDDING_DATA_DIR=/models
 VOLUME ["/models", "/run/embedding"]

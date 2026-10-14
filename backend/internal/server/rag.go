@@ -12,13 +12,10 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/mumg/ai_secretary/backend/internal/config"
 )
 
 // Embeddings use a dedicated endpoint and never acquire a generative LLM slot.
@@ -34,8 +31,8 @@ func (q *request) ragReturning(sql string, args ...any) M {
 }
 
 func ragProfile() string {
-	return config.Env("RAG_EMBEDDING_MODEL", "google/embeddinggemma-2") + ":" +
-		config.Env("RAG_EMBEDDING_REVISION", "914f7f89142e33e77833254d9c9b90c3cef7303b") + ":768:search-v1:chunk-1800-200"
+	spec := embeddingFromContext(context.Background())
+	return "external:" + ragDigest(spec.endpoint+"\n"+spec.model+"\n"+spec.revision) + ":768:search-v1:chunk-1800-200"
 }
 
 func ragVectorAvailable(q *request) bool {
@@ -86,7 +83,7 @@ func ragEmbedProfile(ctx context.Context, texts []string, query bool, profile st
 }
 
 func ragEmbedProfileTimeout(ctx context.Context, texts []string, query bool, profile string, timeout time.Duration) ([][]float32, error) {
-	if os.Getenv("RAG_EMBEDDING_MANAGED_URL") == "" || len(texts) <= 1 {
+	if !embeddingFromContext(ctx).managed || len(texts) <= 1 {
 		return ragEmbedBatch(ctx, texts, query, profile, timeout)
 	}
 	// The bundled CPU encoder runs sequences one at a time. Give each input
@@ -106,7 +103,11 @@ func ragEmbedProfileTimeout(ctx context.Context, texts []string, query bool, pro
 }
 
 func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile string, timeout time.Duration) ([][]float32, error) {
-	endpoint := os.Getenv("RAG_EMBEDDING_URL")
+	spec := embeddingFromContext(ctx)
+	if spec.err != nil {
+		return nil, spec.err
+	}
+	endpoint := spec.endpoint
 	if endpoint == "" {
 		return nil, fmt.Errorf("embedding endpoint not configured")
 	}
@@ -122,8 +123,8 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 			inputs[i] = "title: none | text: " + t
 		}
 	}
-	payload := M{"model": config.Env("RAG_EMBEDDING_MODEL", "google/embeddinggemma-2"), "input": inputs, "encoding_format": "float", "dimensions": ragDimensions}
-	if os.Getenv("RAG_EMBEDDING_MANAGED_URL") != "" {
+	payload := M{"model": spec.model, "input": inputs, "encoding_format": "float", "dimensions": ragDimensions}
+	if spec.managed {
 		payload["priority"] = "background"
 		if query {
 			payload["priority"] = "interactive"
@@ -137,12 +138,8 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if path := os.Getenv("RAG_EMBEDDING_KEY_FILE"); path != "" {
-		key, e := config.Secret(path)
-		if e != nil {
-			return nil, fmt.Errorf("embedding credential unavailable")
-		}
-		req.Header.Set("Authorization", "Bearer "+key)
+	if spec.key != "" {
+		req.Header.Set("Authorization", "Bearer "+spec.key)
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(req)
@@ -163,7 +160,7 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 	if json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&result) != nil || len(result.Data) != len(texts) {
 		return nil, fmt.Errorf("invalid embedding response")
 	}
-	if os.Getenv("RAG_EMBEDDING_MANAGED_URL") != "" && (result.Profile == "" || result.Profile+":search-v1:chunk-1800-200" != profile) {
+	if spec.managed && (result.Profile == "" || result.Profile+":search-v1:chunk-1800-200" != profile) {
 		return nil, fmt.Errorf("embedding model changed; retry required")
 	}
 	vectors := make([][]float32, len(texts))
@@ -218,8 +215,9 @@ func (q *request) ragPutDocument(kind, id, source, folder, title, content string
 }
 
 func (s *Server) processRAG(ctx context.Context) bool {
-	profile, profileErr := ragCurrentProfile(ctx)
 	worked, err := s.job(ctx, func(q *request) bool {
+		embeddingContext := q.ragContext()
+		profile, profileErr := ragCurrentProfile(embeddingContext)
 		q.ragReconcile()
 		rows := q.rows(`SELECT * FROM rag_documents WHERE
           (state='PENDING' OR (state='FAILED' AND retry_at<=now()) OR (state='READY' AND $1<>'' AND profile<>$1))
@@ -244,7 +242,7 @@ func (s *Server) processRAG(ctx context.Context) bool {
 			for _, c := range chunks[begin:end] {
 				texts = append(texts, str(doc, "title")+"\n"+c.Text)
 			}
-			vectors, err := ragEmbedProfile(ctx, texts, false, profile)
+			vectors, err := ragEmbedProfile(embeddingContext, texts, false, profile)
 			if err != nil {
 				embeddingErr = err
 				break
@@ -335,10 +333,11 @@ func (q *request) ragSearch(query string, projects []string, all bool, limit int
 	mode := "lexical"
 	reason := ""
 	semantic := []M{}
-	profile, err := ragCurrentProfile(q.Context)
+	embeddingContext := q.ragContext()
+	profile, err := ragCurrentProfile(embeddingContext)
 	var vectors [][]float32
 	if err == nil {
-		vectors, err = ragEmbedProfile(q.Context, []string{query}, true, profile)
+		vectors, err = ragEmbedProfile(embeddingContext, []string{query}, true, profile)
 	}
 	if err == nil {
 		semantic = q.ragSemanticCandidates(selectFields, from, args, vectors[0], profile, ragVectorAvailable(q))
@@ -418,8 +417,9 @@ func (s *Server) ragRoutes() {
 		return M{"items": items, "confirmed": false, "mode": result["mode"], "degraded_reason": result["degraded_reason"]}
 	})
 	s.route("GET /api/v1/rag/status", false, func(q *request) any {
-		profile, _ := ragCurrentProfile(q.Context)
-		return M{"vector_available": ragVectorAvailable(q), "embedding_configured": os.Getenv("RAG_EMBEDDING_URL") != "", "profile": profile,
+		embeddingContext := q.ragContext()
+		profile, _ := ragCurrentProfile(embeddingContext)
+		return M{"vector_available": ragVectorAvailable(q), "embedding_configured": embeddingFromContext(embeddingContext).endpoint != "", "profile": profile,
 			"documents": q.rows("SELECT state,count(*) AS count FROM rag_documents GROUP BY state ORDER BY state"),
 			"errors":    q.rows("SELECT id,title,state,error FROM rag_documents WHERE error IS NOT NULL ORDER BY updated_at DESC LIMIT 10")}
 	})

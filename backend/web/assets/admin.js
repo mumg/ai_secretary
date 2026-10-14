@@ -531,6 +531,9 @@ async function saveSettings(event) {
     if (![...fields].filter(field => !field.closest("#localOllama") && !field.closest("[hidden]"))
       .every(field => field.reportValidity())) return;
     const s = structuredClone(settingsState);
+    // Embedding configuration is saved by its own form and may have changed
+    // since the common settings form was populated.
+    delete s.embedding;
     s.relationships = {};
     for (const [key, id] of [["managers", "relationshipManagers"], ["reports", "relationshipReports"]]) {
       s.relationships[key] = readEmployees(id);

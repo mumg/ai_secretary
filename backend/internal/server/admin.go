@@ -196,6 +196,8 @@ func validatePatterns(value any) {
 }
 func (q *request) settingsRead() M {
 	settings := q.settings()
+	delete(settings, "embedding_api_key_encrypted")
+	delete(settings, "embedding_api_key_cleared")
 	rows := q.rows("SELECT * FROM system_settings WHERE id=1")
 	firebase, key := false, q.fileLLMKey() != ""
 	if len(rows) > 0 {
@@ -248,6 +250,7 @@ func (s *Server) adminRoutes() {
 		}
 		rows := q.rows("SELECT * FROM system_settings WHERE id=1 FOR UPDATE")
 		delta := config.Difference(q.server.Config.Defaults(), p)
+		q.embeddingKey(delta, previous, M(p), m)
 		v := M{"payload": delta}
 		if len(rows) > 0 {
 			if key := str(obj(rows[0], "payload"), "llm_api_key_encrypted"); key != "" {
@@ -307,6 +310,11 @@ func (s *Server) adminRoutes() {
 			q.exec("UPDATE setup_wizard_state SET identity_verified=false,updated_at=now() WHERE id=1")
 		}
 		result := q.settingsRead()
+		if hash(previous["embedding"]) != hash(p["embedding"]) {
+			if warning := q.embeddingRuntime(obj(M(p), "embedding")); warning != "" {
+				result["embedding_runtime_warning"] = warning
+			}
+		}
 		if hash(previous["analysis_filters"]) != hash(p["analysis_filters"]) {
 			result["filter_reconciliation"] = q.reconcileFilters()
 		}

@@ -5,9 +5,7 @@ const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const http = require('node:http');
-const net = require('node:net');
-const { spawn } = require('node:child_process');
-const { once } = require('node:events');
+const { Engine, vectors } = require('./llama-runtime.cjs');
 const REPO = 'ggml-org/embeddinggemma-2-GGUF';
 const FILE = 'embeddinggemma-2-BF16.gguf';
 const MODEL = 'google/embeddinggemma-2';
@@ -59,54 +57,6 @@ async function download(meta, destination, progress) {
     await output.sync(); await output.close(); await fs.rename(temp, destination);
   } finally { await output.close().catch(() => {}); await fs.rm(temp, { force: true }); }
 }
-async function port() {
-  const server = net.createServer(); server.listen(0, '127.0.0.1'); await once(server, 'listening');
-  const value = server.address().port; await new Promise(resolve => server.close(resolve)); return value;
-}
-function vectors(data, count) {
-  const indexes = new Set();
-  if (!Array.isArray(data.data) || data.data.length !== count) throw Error('Invalid embeddings');
-  for (const row of data.data) {
-    if (!Number.isInteger(row.index) || row.index < 0 || row.index >= count || indexes.has(row.index) ||
-        !Array.isArray(row.embedding) || row.embedding.length !== 768 ||
-        row.embedding.some(v => !Number.isFinite(v)) || !row.embedding.some(v => v !== 0)) throw Error('Invalid embeddings');
-    indexes.add(row.index);
-  }
-  return data;
-}
-class Engine {
-  constructor(binary, keyFile, token) { Object.assign(this, { binary, keyFile, token }); }
-  async start(file) {
-    const listen = await port(); this.url = `http://127.0.0.1:${listen}`;
-    this.child = spawn(this.binary, ['--model', file, '--host', '127.0.0.1', '--port', String(listen),
-      '--embedding', '--pooling', 'mean', '--ctx-size', '8192', '--batch-size', '8192', '--ubatch-size', '8192',
-      '--parallel', '1', '--gpu-layers', '0', '--threads', '4', '--no-webui', '--log-disable', '--api-key-file', this.keyFile],
-    { stdio: 'ignore' });
-    await once(this.child, 'spawn');
-    try {
-      for (let i = 0; i < 120; i++) {
-        if (this.child.exitCode !== null || this.child.signalCode !== null) throw Error('Embedding engine exited');
-        try { const r = await fetch(this.url + '/health', { signal: AbortSignal.timeout(1000) }); if (r.ok) return; } catch { /* Loading. */ }
-        await delay(500);
-      }
-      throw Error('Embedding engine startup timed out');
-    } catch (error) { await this.stop(); throw error; }
-  }
-  async encode(inputs, { signal } = {}) {
-    const response = await fetch(this.url + '/v1/embeddings', { method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token },
-      body: JSON.stringify({ input: inputs, encoding_format: 'float' }),
-      signal: AbortSignal.any([AbortSignal.timeout(60000), ...(signal ? [signal] : [])]) });
-    if (!response.ok) throw Error('Embedding inference unavailable');
-    return vectors(await response.json(), inputs.length);
-  }
-  async stop() {
-    if (!this.child || this.child.exitCode !== null || this.child.signalCode !== null) return;
-    const ended = once(this.child, 'close'); this.child.kill('SIGTERM');
-    const timer = setTimeout(() => this.child.kill('SIGKILL'), 5000);
-    try { await ended; } finally { clearTimeout(timer); }
-  }
-}
 // Queue individual sequences, rather than whole batches. A search can run
 // after the current index chunk, without competing engine requests or abandoned
 // batches filling the engine's internal queue. Periodically admit background
@@ -149,28 +99,67 @@ class Manager {
     this.requests = 0; this.busy = false;
     this.inference = new InferenceQueue(); this.shutdown = new AbortController();
     this.engines = new Set();
+    this.enabled = true; this.work = new AbortController();
   }
   profile(meta) { return `${MODEL}:${meta.sha256}:${this.manifest.engine}:768:mean-v1`; }
-  async init() {
+  async init({ lazy = false } = {}) {
     this.manifest = JSON.parse(await fs.readFile(path.join(this.bundle, 'model.json'))); validate(this.manifest);
     this.token = (await fs.readFile(this.keyFile, 'utf8')).trim(); if (this.token.length < 32) throw Error('Missing local service key');
     this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), this.keyFile, this.token);
     await fs.mkdir(this.data, { recursive: true, mode: 0o700 });
     let meta = this.manifest, file = path.join(this.bundle, 'model.gguf');
-    if (await hash(file) !== meta.sha256) throw Error('Bundled model checksum mismatch');
     try {
       const saved = validate(JSON.parse(await fs.readFile(path.join(this.data, 'active.json'))));
       const cached = path.join(this.data, saved.sha256 + '.gguf');
-      if (await hash(cached) !== saved.sha256) throw Error('Cached model checksum mismatch');
       meta = saved; file = cached;
     } catch (error) { if (error.code !== 'ENOENT') this.state.error = 'Saved model unavailable; using bundled model'; }
-    try { await this.activate(meta, file); }
+    this.active = meta; this.file = file; this.describe(meta);
+    try { this.enabled = JSON.parse(await fs.readFile(path.join(this.data, 'runtime.json'))).enabled !== false; }
+    catch (error) { if (error.code !== 'ENOENT') throw Error('Invalid embedding runtime settings'); }
+    this.initialized = true;
+    this.state.state = this.enabled ? 'idle' : 'disabled';
+    if (!lazy && this.enabled) await this.ensureReady();
+  }
+  describe(meta) {
+    Object.assign(this.state, { model: MODEL, revision: meta.revision, profile: this.profile(meta), engine: this.manifest.engine, bytes: meta.bytes });
+  }
+  async load() {
+    const meta = this.active, file = this.file;
+    this.state.state = 'starting';
+    try {
+      if (await hash(file) !== meta.sha256) throw Error('Model checksum mismatch');
+      await this.activate(meta, file);
+    }
     catch {
-      if (file === path.join(this.bundle, 'model.gguf')) throw Error('Bundled model startup failed');
+      if (file === path.join(this.bundle, 'model.gguf')) { this.state.state = 'failed'; throw Error('Bundled model startup failed'); }
       this.state.error = 'Updated model incompatible; using bundled model';
+      if (await hash(path.join(this.bundle, 'model.gguf')) !== this.manifest.sha256) throw Error('Bundled model checksum mismatch');
       await this.activate(this.manifest, path.join(this.bundle, 'model.gguf'));
       await fs.rm(path.join(this.data, 'active.json'), { force: true });
     }
+  }
+  async ensureReady() {
+    if (!this.enabled || this.closed) throw Error('Built-in embeddings disabled');
+    if (this.engine && this.state.ready) return;
+    if (!this.starting) this.starting = this.load().finally(() => { this.starting = null; });
+    await this.starting;
+    if (!this.enabled || this.closed) throw Error('Built-in embeddings disabled');
+  }
+  async setEnabled(enabled) {
+    await atomic(path.join(this.data, 'runtime.json'), { enabled });
+    const wasEnabled = this.enabled;
+    this.enabled = enabled;
+    if (!enabled) {
+      this.work.abort(Error('Built-in embeddings disabled'));
+      await this.starting?.catch(() => {});
+      while (this.requests) await delay(20);
+      await this.engine?.stop(); this.engines.delete(this.engine); this.engine = null;
+      this.state.ready = false; this.state.state = 'disabled';
+    } else {
+      if (!wasEnabled) this.work = new AbortController();
+      if (!this.engine) { this.state.ready = false; this.state.state = 'idle'; }
+    }
+    return this.status();
   }
   async activate(meta, file, persist = false) {
     const next = this.engineFactory();
@@ -181,14 +170,14 @@ class Manager {
       // Do not retire an engine while an embedding batch is using it.
       while (this.requests) await delay(20);
       if (persist) await atomic(path.join(this.data, 'active.json'), meta);
-      const old = this.engine; this.engine = next; this.active = meta;
+      const old = this.engine; this.engine = next; this.active = meta; this.file = file;
       Object.assign(this.state, { ready: true, state: 'ready', model: MODEL, revision: meta.revision,
         profile: this.profile(meta), engine: this.manifest.engine, bytes: meta.bytes });
       await old?.stop();
       this.engines.delete(old);
     } catch (error) { await next.stop(); this.engines.delete(next); throw error; }
   }
-  status() { return { managed: true, busy: this.busy, active_requests: this.requests, ...this.state }; }
+  status() { return { managed: true, busy: this.busy, active_requests: this.requests, ...this.state, acceleration: this.engine?.acceleration?.() || null }; }
   async check() {
     if (this.busy) throw Error('Model operation already running');
     this.busy = true; this.state.error = '';
@@ -197,6 +186,7 @@ class Manager {
     finally { this.busy = false; }
   }
   update() {
+    if (!this.enabled) throw Error('Built-in embeddings disabled');
     if (this.busy) throw Error('Model operation already running');
     if (!this.state.candidate) throw Error('Check for a model update first');
     this.busy = true; const meta = this.state.candidate;
@@ -205,7 +195,8 @@ class Manager {
       const file = path.join(this.data, meta.sha256 + '.gguf');
       try {
         await this.fetchModel(meta, file, (downloaded, total) => Object.assign(this.state, { downloaded, total }));
-        this.state.state = 'validating'; await this.activate(meta, file, true);
+        if (this.enabled) { this.state.state = 'validating'; await this.activate(meta, file, true); }
+        else { await atomic(path.join(this.data, 'active.json'), meta); this.active = meta; this.file = file; this.describe(meta); this.state.state = 'disabled'; }
         this.state.candidate = null;
         // Retain only the active download; the offline bundle is always the fallback.
         for (const name of await fs.readdir(this.data)) if (/^[a-f0-9]{64}\.gguf$/.test(name) && name !== path.basename(file)) await fs.rm(path.join(this.data, name), { force: true });
@@ -215,12 +206,13 @@ class Manager {
     return this.status();
   }
   async encode(body, { signal } = {}) {
-    if (!this.state.ready || !this.engine) throw Error('Embedding service is starting');
     if (body.model !== MODEL || !Array.isArray(body.input) || !body.input.length || body.input.length > 16 ||
         body.input.some(v => typeof v !== 'string' || !v.trim() || v.length > 16000) ||
         (body.dimensions ?? 768) !== 768 || (body.encoding_format ?? 'float') !== 'float' ||
         (body.priority !== undefined && !['interactive', 'background'].includes(body.priority))) throw Error('Invalid embedding request');
-    signal = AbortSignal.any([this.shutdown.signal, ...(signal ? [signal] : [])]);
+    signal = AbortSignal.any([this.shutdown.signal, this.work.signal, ...(signal ? [signal] : [])]);
+    signal.throwIfAborted();
+    await this.ensureReady();
     signal.throwIfAborted();
     const priority = body.priority || (body.input.length === 1 ? 'interactive' : 'background');
     const profile = this.profile(this.active), engine = this.engine;
@@ -242,13 +234,15 @@ function serve(manager, listen) {
   const server = http.createServer(async (req, res) => {
     const reply = (code, value) => { if (res.destroyed || res.writableEnded) return; res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
     // No CORS; also require a private key, including all management operations.
-    if (req.method === 'GET' && req.url === '/live') return reply(manager.state.ready ? 200 : 503, {status: manager.state.ready ? 'ok' : 'starting'});
+    if (req.method === 'GET' && req.url === '/live') return reply(manager.initialized ? 200 : 503, {status: manager.initialized ? 'ok' : 'starting'});
     const actual = Buffer.from(req.headers.authorization || ''), expected = Buffer.from('Bearer ' + manager.token);
     if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return reply(401, { error: 'Unauthorized' });
     try {
       if (req.method === 'GET' && ['/health', '/status'].includes(req.url)) return reply(req.url === '/health' && !manager.state.ready ? 503 : 200, manager.status());
       if (req.method === 'POST' && req.url === '/check') return reply(200, await manager.check());
       if (req.method === 'POST' && req.url === '/update') return reply(202, manager.update());
+      if (req.method === 'POST' && req.url === '/disable') return reply(200, await manager.setEnabled(false));
+      if (req.method === 'POST' && req.url === '/enable') return reply(200, await manager.setEnabled(true));
       if (req.method === 'POST' && req.url === '/v1/embeddings') {
         const controller = new AbortController();
         const cancel = () => { if (!res.writableFinished) controller.abort(); };
@@ -271,10 +265,13 @@ async function main() {
   const server = serve(manager, Number(process.env.EMBEDDING_PORT));
   const stop = async () => { server.close(); await manager.close(); process.exit(0); };
   process.once('SIGTERM', stop); process.once('SIGINT', stop);
-  await manager.init();
+  await manager.init({ lazy: true });
   setInterval(() => {
     const child = manager.engine?.child;
-    if (child && (child.exitCode !== null || child.signalCode !== null)) void manager.close().finally(() => process.exit(1));
+    if (child && (child.exitCode !== null || child.signalCode !== null)) {
+      manager.engines.delete(manager.engine); manager.engine = null;
+      manager.state.ready = false; manager.state.state = manager.enabled ? 'idle' : 'disabled';
+    }
   }, 1000).unref();
 }
 if (require.main === module) main().catch(() => { console.error('Embedding service startup failed'); process.exit(1); });
