@@ -1,0 +1,18 @@
+{
+  "id": "embedding-sequential-batch-timeout",
+  "kind": "rag_embedding_indexing",
+  "discovered_during": "Testing the installed EmbeddingGemma 2 CPU service",
+  "condition": "An otherwise idle bundled model indexes one synthetic UTF-8 document. Repeat the sentence 'Настройте защищённый доступ к внутренней сети. Проверьте сертификат, подключение и права пользователя. ' 290 times. The standard chunker produces 19 chunks and the indexer submits the first 16 together.",
+  "reported_behavior": "After approximately 60 seconds the document becomes FAILED with 'embedding service unavailable', one attempt, 19 lexical chunks and no stored vectors. Short single requests and semantic retrieval work; a 1800-character chunk takes approximately 16 seconds on the tested CPU.",
+  "expected_behavior": "Documents that fit the supported chunk and request limits finish indexing on the bundled CPU model. Batch deadlines account for sequential inference, cancelled clients do not leave the rest of their batch running, and interactive search remains usable during indexing.",
+  "technical_cause": "ragEmbedProfile applies one 60-second deadline to a batch of up to 16 texts, while Manager.encode processes its texts sequentially. The manager does not propagate a disconnected client's cancellation to the remaining inputs.",
+  "reproduction": [
+    "Use an isolated PostgreSQL schema and the actual bundled embedding endpoint with its private key; do not copy user documents or credentials into fixtures.",
+    "Pause the background worker and wait for a clean ready embedding service to exclude competing indexing requests.",
+    "Insert the synthetic document via ragPutDocument and call processRAG once.",
+    "Assert state READY and a vector for every chunk, even when the complete batch takes longer than a single input deadline.",
+    "Clear diagnostic inference, remove the test schema and restore the background worker."
+  ],
+  "automated_check": "TestRAGManagedLongDocumentAndPerInputDeadline",
+  "additional_automated_checks": "macos/tests/embedding.test.cjs: cancellation, interactive priority, serialized inference and background fairness"
+}

@@ -1,4 +1,10 @@
 import { createHash } from 'node:crypto';
+import tls from 'node:tls';
+
+if (['darwin', 'win32'].includes(process.platform) &&
+    typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
+  tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]);
+}
 
 const MAX_RESPONSE = 16 << 20;
 const MAX_UPLOAD = 256 << 10;
@@ -13,13 +19,16 @@ export function normalizeBaseURL(raw) {
   return url;
 }
 
-export function projectIDs(config) {
+function selectionIDs(config, key, label) {
   let ids;
-  try { ids = JSON.parse(config.project_ids || '[]'); } catch { throw new Error('Некорректный список проектов'); }
-  if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(id => !/^\d+$/.test(String(id))))
-    throw new Error('Выберите проекты GitLab');
+  try { ids = JSON.parse(config[key] || '[]'); } catch { throw new Error(`Некорректный список ${label}`); }
+  if (!Array.isArray(ids) || ids.length > 500 || ids.some(id => !/^\d+$/.test(String(id))))
+    throw new Error(`Некорректный список ${label}`);
   return [...new Set(ids.map(String))];
 }
+
+export const projectIDs = config => selectionIDs(config, 'project_ids', 'проектов');
+export const groupIDs = config => selectionIDs(config, 'group_ids', 'групп');
 
 export class GitLabAPI {
   constructor(config, fetchImpl = globalThis.fetch) {
@@ -28,9 +37,10 @@ export class GitLabAPI {
       throw new Error('Укажите PAT GitLab');
     this.token = config.api_token;
     this.fetch = fetchImpl;
+    this.workItemsREST = null;
   }
 
-  async get(path, params = {}, {signal} = {}) {
+  async get(path, params = {}, {signal, optional404 = false} = {}) {
     const prefix = this.base.pathname === '/' ? '' : this.base.pathname;
     const url = new URL(`${prefix}/api/v4${path}`, this.base.origin);
     for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
@@ -57,8 +67,11 @@ export class GitLabAPI {
         duration_ms: Date.now() - started});
       return {data: JSON.parse(data), next: response.headers.get('x-next-page') || ''};
     } catch (error) {
-      diagnostic({event: 'GitLab request failed', level: 'WARN', path,
-        duration_ms: Date.now() - started, error: String(error?.stack || error)});
+      diagnostic(error.status === 404 && optional404
+        ? {event: 'GitLab optional endpoint unavailable', level: 'INFO', path,
+          duration_ms: Date.now() - started}
+        : {event: 'GitLab request failed', level: 'WARN', path,
+          duration_ms: Date.now() - started, error: String(error?.stack || error)});
       throw error;
     }
   }
@@ -75,27 +88,70 @@ export class GitLabAPI {
     throw new Error(`GitLab pagination exceeds limit: ${path}`);
   }
 
+  async page(path, params = {}, page = 1, options = {}) {
+    const response = await this.get(path, {...params, per_page: params.per_page || 100, page}, options);
+    if (!Array.isArray(response.data)) throw new Error(`GitLab returned invalid list: ${path}`);
+    const next = response.next ? Number(response.next) : null;
+    if (next !== null && (!Number.isInteger(next) || next <= page || next > 200))
+      throw new Error(`GitLab returned invalid next page: ${path}`);
+    return {items: response.data, next};
+  }
+
   async user(options) { return (await this.get('/user', {}, options)).data; }
   async projects(options) {
     return this.pages('/projects', {membership: true, simple: true, order_by: 'name', sort: 'asc'}, options);
   }
+  async groups(options) {
+    return this.pages('/groups', {all_available: false, order_by: 'name', sort: 'asc'}, options);
+  }
+  async groupProjects(group, options) {
+    return this.pages(`/groups/${group}/projects`,
+      {include_subgroups: true, with_shared: true, simple: true, order_by: 'name', sort: 'asc'}, options);
+  }
   async assignedIssues(project, user, options) {
-    return this.pages(`/projects/${project}/issues`, {assignee_id: user, state: 'all'}, options);
+    return this.pages(`/projects/${project}/issues`, {assignee_id: user, state: 'all',
+      updated_before: options?.before}, options);
+  }
+  async issuePage(project, user, page, {since, before, full = false} = {}) {
+    return this.page(`/projects/${project}/issues`, {state: 'all',
+      order_by: 'created_at', sort: 'asc',
+      assignee_id: full ? user : undefined, updated_after: full ? undefined : since,
+      updated_before: before}, page);
+  }
+  async mrPage(project, user, role, page, {since, before, full = false, openOnly = false} = {}) {
+    return this.page(`/projects/${project}/merge_requests`, {state: openOnly ? 'opened' : 'all',
+      order_by: 'created_at', sort: 'asc',
+      [role === 'reviewer' ? 'reviewer_id' : 'assignee_id']: full ? user : undefined,
+      updated_after: full ? undefined : since, updated_before: before}, page);
   }
   async assignedWorkItems(project, user, options) {
-    try {
+    if (this.workItemsREST !== false) try {
       const items = await this.pages(`/projects/${project}/-/work_items`,
-        {assignee_id: user, state: 'all'}, options);
+        {assignee_id: user, state: 'all', updated_after: options?.since,
+          updated_before: options?.before}, {...options, optional404: true});
+      if (this.workItemsREST !== false) this.workItemsREST = true;
       return items.filter(item => String(item.type?.name || item.type ||
         item.work_item_type?.name || '').toUpperCase() !== 'ISSUE');
     } catch (error) {
-      // Older GitLab servers may not expose the unified Work Items endpoint.
       if (error.status === 404) {
-        diagnostic({event: 'GitLab work items endpoint unavailable', level: 'INFO', project});
-        return [];
-      }
-      throw error;
+        this.workItemsREST = false;
+      } else throw error;
     }
+    if (this.workItemsREST === false) {
+        // GitLab 17.x exposes Task, Incident and Test Case through the Issues API.
+        // The regular issues list can include these too; the caller deduplicates by IID.
+        const result = [];
+        for (const type of ['task', 'incident', 'test_case']) {
+          const items = await this.pages(`/projects/${project}/issues`,
+            {assignee_id: user, state: 'all', issue_type: type});
+          result.push(...items.map(item => ({...item, legacy_issue_api: true,
+            type: type.toUpperCase()})));
+        }
+        diagnostic({event: 'GitLab work items loaded through Issues API', level: 'INFO',
+          types: 3, items: result.length});
+      return result;
+    }
+    return [];
   }
   async assignedMRs(project, user, role, options) {
     return this.pages(`/projects/${project}/merge_requests`, {[role === 'reviewer' ? 'reviewer_id' : 'assignee_id']: user,

@@ -648,6 +648,7 @@ test("a source with no data is neutral in monitoring", async (t) => {
   api.data.system.overall_status = "OK";
   api.data.system.components.push({
     id: "source-empty-source", label: "Empty source", component_type: "event_loader",
+    metric_definitions: [{key:"source_events",label:"Записей",format:"integer",summary:true}],
     status: "UNKNOWN", message: null, metrics: { source_events: 0, source_tasks: 0 }, observed_at: null, expires_at: null,
   });
   const { d } = setup(t, api);
@@ -883,4 +884,132 @@ test('project suggestions require selection and chat omits invalidated context',
   click(d,'[data-choose-project]');await settle();assert.equal(d.getElementById('chat-project').value,'sample-project');
   d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
   assert.deepEqual(submitted.tag_ids,['sample-project']);assert.deepEqual(submitted.history,[]);
+});
+
+test('read-only URL linking preserves punctuation, existing links and editing controls',async t=>{
+  const {w,d}=setup(t);await settle();
+  const root=d.createElement('section');
+  root.innerHTML='<h2></h2><p></p><a href="https://example.test/existing">https://example.test/existing</a><pre><code>https://example.test/code</code></pre><form><textarea>https://example.test/draft</textarea></form><button>https://example.test/action</button>';
+  root.querySelector('h2').textContent='Синтетический текст '.repeat(1000)+'https://example.test/title';
+  root.querySelector('p').textContent='(https://example.test/a_(b)). www.example.org/path и synthetic@example.org; javascript:alert(1), file:///tmp/example, <img onerror="alert(1)">';
+  const before=root.textContent;w.SecretaryCore.linkifyText(root);w.SecretaryCore.linkifyText(root);
+  assert.equal(root.textContent,before);
+  assert.ok(root.querySelector('h2 a'));
+  assert.equal(root.querySelector('p a').href,'https://example.test/a_(b)');
+  assert.ok(root.querySelector('a[href="http://www.example.org/path"]'));
+  assert.ok(root.querySelector('a[href="mailto:synthetic@example.org"]'));
+  assert.equal(root.querySelectorAll('a[href="https://example.test/existing"]').length,1);
+  assert.ok(root.querySelector('code a'));
+  assert.equal(root.querySelector('textarea a,button a,form a,img,script,a a'),null);
+  for(const a of root.querySelectorAll('a'))assert.ok(['http:','https:','mailto:'].includes(new URL(a.href).protocol));
+  for(const a of root.querySelectorAll('h2 a,p a,code a')){assert.equal(a.target,'_blank');assert.equal(a.rel,'noopener noreferrer');}
+});
+
+test('all textual task detail fields expose their URLs as links',async t=>{
+  const api=createAPI(),task=api.data.tasks[0];
+  task.title='Синтетическая задача https://example.test/title';
+  task.description='Описание https://example.test/description\n\n[Готовая ссылка](https://example.test/markdown)';
+  task.evidence='Основание https://example.test/evidence?q=one&next=two.';
+  task.ranking_reasons=['План https://example.test/reason'];
+  Object.assign(api.data.source,{subject:'Синтетический источник https://example.test/subject',author:'Синтетический автор',participants:[],body:'Документ https://example.test/body'});
+  const {d}=setup(t,api);await settle();click(d,'[data-open-id="task1"]');await settle();
+  const detail=d.querySelector('#detail');
+  for(const suffix of ['title','description','markdown','reason','subject','body'])assert.ok(detail.querySelector(`a[href="https://example.test/${suffix}"]`),suffix);
+  assert.ok(detail.querySelector('a[href="https://example.test/evidence?q=one&next=two"]'));
+  assert.equal(detail.querySelectorAll('a[href="https://example.test/markdown"]').length,1);
+  assert.equal(detail.querySelector('a a'),null);
+  click(d,'[data-action="edit-task"]');await settle();
+  assert.equal(d.querySelector('#task-edit-form textarea').value,task.description);
+  assert.equal(d.querySelector('#task-edit-form a'),null);
+});
+
+test('delegation title, recipient, expected result, evidence and history URLs are clickable',async t=>{
+  const api=createAPI(),original=api.handle;
+  const record={id:'synthetic-delegation',title:'Поручение https://example.test/delegation',description:'Описание https://example.test/delegation-description',expected_result:'Результат https://example.test/result',assignee_name:'Синтетический исполнитель https://example.test/recipient',assignee_email:'synthetic@example.org',status:'ASSIGNED',due_at:null,source_event_id:'event1',evidence:'Основание https://example.test/delegation-evidence',history:[{id:'synthetic-history',new_status:'ASSIGNED',actor:'AI',explanation:'История https://example.test/history',created_at:new Date().toISOString()}]};
+  api.handle=async(url,options={})=>{
+    const pathname=new URL(url,'http://localhost').pathname;
+    if(!pathname.includes('/delegations'))return original(url,options);
+    return {ok:true,status:200,json:async()=>structuredClone(pathname.endsWith('/delegations')?{items:[record],has_more:false,recipients:[]}:record)};
+  };
+  const {d}=setup(t,api);await settle();click(d,'[data-tab="delegations"]');await settle();
+  const detail=d.querySelector('#detail');
+  for(const suffix of ['delegation','delegation-description','result','recipient','delegation-evidence','history'])assert.ok(detail.querySelector(`a[href="https://example.test/${suffix}"]`),suffix);
+  assert.ok(detail.querySelector('a[href="mailto:synthetic@example.org"]'));
+});
+
+
+test("folder monitoring shows document counters instead of empty mail counters", async (t) => {
+  const api = createAPI();
+  api.data.system.components.push({
+    id: "source-folder-sample", label: "Sample folder", component_type: "event_loader",
+    status: "BUSY", message: "Документы ожидают индексации", observed_at: "2026-01-01T10:00:00Z", expires_at: null,
+    metric_definitions: [{"key": "source_documents", "label": "Документов", "format": "integer", "summary": true}, {"key": "source_documents_indexed", "label": "Проиндексировано", "format": "integer", "summary": true}, {"key": "source_documents_pending", "label": "Ожидают индексации", "format": "integer", "summary": true}, {"key": "source_documents_failed", "label": "Ошибок индексации", "format": "integer", "summary": true}],
+    metrics: { source_documents: 12, source_documents_indexed: 8, source_documents_pending: 3, source_documents_failed: 1, source_events: 0 },
+  });
+  const { d } = setup(t, api);
+  await settle();click(d,'[data-tab="status"]');await settle();
+  const row = [...d.querySelectorAll("#detail tbody tr")].find(item => item.textContent.includes("Sample folder"));
+  assert.ok(row);
+  for(const text of ["Документов: 12", "Проиндексировано: 8", "Ожидают индексации: 3", "Ошибок индексации: 1"]) assert.ok(row.textContent.includes(text));
+  assert.doesNotMatch(row.textContent, /Нет данных|Записей: 0/);
+});
+
+
+test("source declarations control arbitrary metric labels, order, summary and format safely", async (t) => {
+ const api=createAPI();api.data.system.components.push({id:"source-custom",label:"Custom source",component_type:"external_loader",status:"OK",metrics:{custom_rate:75.25,custom_count:8.6,detail_only:42,hidden_value:900},metric_definitions:[
+  {key:"custom_count",label:"Custom <b>count</b>",format:"integer",unit:"items",summary:true},
+  {key:"custom_rate",label:"Custom rate",format:"percent",summary:true},
+  {key:"detail_only",label:"Details only",summary:false},
+ ],observed_at:null,expires_at:null});
+ const {d}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const row=[...d.querySelectorAll("#detail tbody tr")].find(x=>x.textContent.includes("Custom source"));
+ assert.ok(row.textContent.includes("Custom <b>count</b>: 9 items"));assert.ok(row.textContent.includes("Custom rate: 75,25%"));
+ assert.ok(row.textContent.indexOf("Custom <b>count</b>")<row.textContent.indexOf("Custom rate"));
+ assert.doesNotMatch(row.textContent,/Details only|hidden_value/);assert.equal(row.querySelector('b'),null);
+ row.querySelector('button').click();await settle();
+ assert.ok(d.querySelector('#detail').textContent.includes('Details only'));assert.doesNotMatch(d.querySelector('#detail').textContent,/hidden_value/);
+});
+
+test('chat conversations can be created, switched and deleted without mixing messages', async t => {
+ const api=createAPI();api.data.chat=[{id:"initial-turn",query:"Initial synthetic question",answer:"Initial synthetic answer",status:"COMPLETED",created_at:"2026-01-01T00:00:00Z",references:[],tag_ids:[],context_valid:true}];const {d,w}=setup(t,api);w.confirm=()=>true;
+ await settle();click(d,'#chat-toggle');await settle();
+ assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);
+ click(d,'#chat-new');await settle();const created=d.getElementById('chat-session').value;
+ assert.notEqual(created,'session1');assert.equal(d.querySelectorAll('.chat-turn').length,0);
+ d.getElementById('message').value='New conversation question';d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+ assert.match(d.getElementById('chat-messages').textContent,/New conversation question/);assert.doesNotMatch(d.getElementById('chat-messages').textContent,/Initial synthetic question/);
+ assert.equal(api.data.chat.at(-1).session_id,created);
+ d.getElementById('chat-session').value='session1';d.getElementById('chat-session').dispatchEvent(new w.Event('change'));await settle();
+ assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);assert.doesNotMatch(d.getElementById('chat-messages').textContent,/New conversation question/);
+ d.getElementById('chat-session').value=created;d.getElementById('chat-session').dispatchEvent(new w.Event('change'));await settle();
+ click(d,'#chat-delete');await settle();assert.ok(!api.data.chatSessions.some(s=>s.id===created));assert.ok(!api.data.chat.some(row=>row.session_id===created));
+ assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);
+});
+
+test('failed chat deletion preserves conversation and history',async t=>{
+ const api=createAPI();api.data.chat=[{id:"initial-turn",query:"Initial synthetic question",answer:"Initial synthetic answer",status:"COMPLETED",created_at:"2026-01-01T00:00:00Z",references:[],tag_ids:[],context_valid:true}];const original=api.handle;
+ api.handle=async(url,options={})=>options.method==='DELETE'&&String(url).includes('/chat/sessions/')?{ok:false,status:503,json:async()=>({detail:'Temporary failure'})}:original(url,options);
+ const {d,w}=setup(t,api);w.confirm=()=>true;await settle();click(d,'#chat-toggle');await settle();
+ const id=d.getElementById('chat-session').value;click(d,'#chat-delete');await settle();
+ assert.equal(d.getElementById('chat-session').value,id);assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);assert.match(d.getElementById('chat-error').textContent,/Temporary failure/);
+});
+
+test('status renders each configured model as its own selectable component',async t=>{
+ const api=createAPI();api.data.system.components.push(...[
+  {id:'llm-sample-one',label:'LLM · Local · sample-one',model:'sample-one',connection_id:'sample-one',component_type:'llm',status:'OK',metrics:{latency_ms:5},metric_definitions:[{key:'latency_ms',label:'Задержка API',format:'integer',unit:'мс',summary:true}]},
+  {id:'llm-sample-two',label:'LLM · Remote · sample-two',model:'sample-two',connection_id:'sample-two',component_type:'llm',status:'ERROR',message:'LLM недоступен',metrics:{consecutive_failures:3},metric_definitions:[{key:'consecutive_failures',label:'Ошибок подряд',format:'integer',summary:true}]},
+ ]);
+ const {d}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const rows=[...d.querySelectorAll('#detail tbody tr')];assert.ok(rows.some(r=>r.textContent.includes('sample-one')&&r.textContent.includes('5 мс')));assert.ok(rows.some(r=>r.textContent.includes('sample-two')&&r.textContent.includes('Ошибок подряд: 3')));
+ const second=rows.find(r=>r.textContent.includes('sample-two'));second.querySelector('button').click();await settle();assert.match(d.querySelector('#detail h2').textContent,/sample-two/);assert.match(d.querySelector('#detail').textContent,/LLM недоступен/);
+});
+
+test('chat URL restores selected conversation and conversation drafts stay separate',async t=>{
+ const api=createAPI();api.data.chatSessions=[{id:'session1',title:'First synthetic chat',tag_ids:[]},{id:'session2',title:'Second synthetic chat',tag_ids:[]}];
+ api.data.chat=[{id:'first',session_id:'session1',query:'First conversation question',answer:'First answer',status:'COMPLETED',created_at:'2026-01-01T00:00:00Z',references:[],tag_ids:[]},{id:'second',session_id:'session2',query:'Second conversation question',answer:'Second answer',status:'COMPLETED',created_at:'2026-01-02T00:00:00Z',references:[],tag_ids:[]}];
+ const {d,w}=setup(t,api,'#chat=1&chat_id=session2');await settle();
+ assert.equal(d.getElementById('chat-session').value,'session2');assert.match(d.getElementById('chat-messages').textContent,/Second conversation question/);assert.doesNotMatch(d.getElementById('chat-messages').textContent,/First conversation question/);
+ const input=d.getElementById('message');input.value='Draft for second chat';input.dispatchEvent(new w.Event('input'));
+ const select=d.getElementById('chat-session');select.value='session1';select.dispatchEvent(new w.Event('change'));await settle();assert.equal(input.value,'');input.value='Draft for first chat';input.dispatchEvent(new w.Event('input'));
+ select.value='session2';select.dispatchEvent(new w.Event('change'));await settle();assert.equal(input.value,'Draft for second chat');
 });

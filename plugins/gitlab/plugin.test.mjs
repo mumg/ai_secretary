@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {analyzeWithCheckpoint, syncGitLab} from './plugin.mjs';
-import {assignmentDate, GitLabAPI, mrActive} from './gitlab.mjs';
+import {analyzeWithCheckpoint, createGitLabClient, syncGitLab} from './plugin.mjs';
+import {assignmentDate, GitLabAPI, groupIDs, mrActive} from './gitlab.mjs';
 
 const now = new Date().toISOString();
 const daysAgo = count => new Date(Date.now() - count * 86400000).toISOString();
@@ -19,7 +19,8 @@ function fixture() {
     },
     taskBatch: async body => {
       batches.push(body);
-      for (const task of body.tasks) events.set(task.external_id, {assignment_active: true});
+      for (const task of body.tasks) events.set(task.external_id,
+        {assignment_active: task.status !== 'COMPLETED'});
       if (body.close_missing) for (const id of events.keys())
         if (!body.active_external_ids.includes(id)) events.set(id, {assignment_active: false});
       return {items: body.tasks.map(task => ({external_id: task.external_id}))};
@@ -63,6 +64,47 @@ function apiFixture() {
 
 const config = {base_url: 'https://gitlab.example.test', api_token: 'test-token',
   project_ids: '["42"]', initial_sync_days: '30', poll_interval_seconds: '300'};
+
+test('runtime client exposes the signed task batch transport used for reconciliation', async () => {
+  const calls = [];
+  const client = createGitLabClient({}, ({resource}) => async payload => {
+    calls.push({resource, payload});
+    return {items: []};
+  }, () => async () => ({answer: 'Вывод'}));
+  assert.equal(typeof client.taskBatch, 'function');
+  await client.taskBatch({mode: 'assigned_snapshot', tasks: [], close_missing: true,
+    active_external_ids: []});
+  assert.deepEqual(calls, [{resource: 'tasks', payload: {mode: 'assigned_snapshot',
+    tasks: [], close_missing: true, active_external_ids: []}}]);
+});
+
+test('selected groups include subgroup projects without duplicate cards', async () => {
+  const f = fixture(), g = apiFixture();
+  const seen = [];
+  g.api.groupProjects = async group => {
+    assert.equal(group, '17');
+    return [{id: 42}, {id: 43}];
+  };
+  g.api.assignedIssues = async project => {seen.push(project); return [g.issue];};
+  await syncGitLab({...config, group_ids: '["17"]'}, f.client, g.api);
+  assert.deepEqual(seen, ['42', '43']);
+  assert.deepEqual([...f.events.keys()].sort(),
+    ['gitlab:42:issue:7', 'gitlab:42:mr:3', 'gitlab:43:issue:7', 'gitlab:43:mr:3']);
+  assert.deepEqual(groupIDs({...config, group_ids: '["17"]'}), ['17']);
+});
+
+test('group-only source can synchronize and removing its group deletes its cards', async () => {
+  const f = fixture(), g = apiFixture();
+  let projects = [{id: 42}];
+  g.api.groupProjects = async () => projects;
+  const grouped = {...config, project_ids: '[]', group_ids: '["17"]'};
+  await syncGitLab(grouped, f.client, g.api);
+  assert.equal(f.events.has('gitlab:42:issue:7'), true);
+  projects = [{id: 43}];
+  await syncGitLab(grouped, f.client, g.api);
+  assert.ok(f.deletions.includes('gitlab:42:issue:7'));
+  assert.equal(f.events.has('gitlab:43:issue:7'), true);
+});
 
 test('direct issue and dual-role MR create one card each, without repeat LLM calls', async () => {
   const f = fixture(), g = apiFixture();
@@ -184,12 +226,45 @@ test('GitLab client sends PAT only to configured HTTPS origin and paginates', as
   assert.ok(seen.every(item => item.token === 'fictional-token'));
 });
 
+test('group discovery includes subgroup projects and keeps PAT on the configured origin', async () => {
+  const seen = [];
+  const api = new GitLabAPI(config, async (url, options) => {
+    seen.push({url: String(url), token: options.headers['PRIVATE-TOKEN']});
+    const data = url.pathname.endsWith('/groups')
+      ? [{id: 17, full_name: 'Example / Team'}]
+      : [{id: 42, name_with_namespace: 'Example / Team / Demo'}];
+    return new Response(JSON.stringify(data), {status: 200});
+  });
+  assert.equal((await api.groups())[0].full_name, 'Example / Team');
+  assert.equal((await api.groupProjects('17'))[0].id, 42);
+  assert.ok(seen[0].url.startsWith('https://gitlab.example.test/api/v4/groups?'));
+  assert.match(seen[1].url, /\/api\/v4\/groups\/17\/projects\?/);
+  assert.match(seen[1].url, /include_subgroups=true/);
+  assert.ok(seen.every(item => item.token === 'test-token'));
+});
+
 test('work item catalog keeps Task types and excludes Issues already read from Issues API', async () => {
   const api = new GitLabAPI(config, async () => new Response(JSON.stringify([
     {iid: 7, type: 'ISSUE'}, {iid: 12, type: 'TASK'},
   ]), {status: 200}));
   const items = await api.assignedWorkItems('42', 11);
   assert.deepEqual(items.map(item => item.iid), [12]);
+});
+
+test('older GitLab reads Task work items through the Issues API after optional 404', async () => {
+  const paths = [];
+  const api = new GitLabAPI(config, async url => {
+    paths.push(`${url.pathname}?${url.searchParams}`);
+    if (url.pathname.includes('/-/work_items')) return new Response('{}', {status: 404});
+    return new Response(JSON.stringify(url.searchParams.get('issue_type') === 'task' ?
+      [{iid: 12, issue_type: 'task', title: 'Вымышленная подзадача'}] : []), {status: 200});
+  });
+  const first = await api.assignedWorkItems('42', 11);
+  assert.deepEqual(first.map(item => item.iid), [12]);
+  assert.equal(first[0].legacy_issue_api, true);
+  await api.assignedWorkItems('43', 11);
+  assert.equal(paths.filter(path => path.includes('/-/work_items')).length, 1);
+  assert.equal(paths.filter(path => path.includes('issue_type=')).length, 6);
 });
 
 test('closed GitLab items reactivate the same cards without unnecessary LLM calls', async () => {
@@ -227,4 +302,233 @@ test('issue analysis includes text extracted from a downloaded PDF', async () =>
   g.api.downloadUpload = async () => ({data: Buffer.from('%PDF-test'), contentType: 'application/pdf'});
   await syncGitLab(config, f.client, g.api);
   assert.match(f.llm[0].input, /Fictional PDF details/);
+});
+
+test('new comment sends only the delta and does not download an unchanged attachment', async () => {
+  const f = fixture(), g = apiFixture();
+  g.issue.description = 'Первичное описание [file](/uploads/0123456789abcdef0123456789abcdef/demo.pdf)';
+  let downloads = 0;
+  g.api.downloadUpload = async () => {downloads++; return {data: Buffer.from('%PDF-demo'), contentType: 'application/pdf'};};
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(downloads, 1);
+  g.api.notes = async (_project, kind) => kind === 'issues' ?
+    [{id: 99, system: false, body: 'Новое вымышленное условие', created_at: now,
+      author: {username: 'fictional'}}] : [];
+  g.issue.updated_at = new Date(Date.now() + 1000).toISOString();
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(downloads, 1);
+  assert.match(f.llm.at(-1).input, /Новое вымышленное условие/);
+  assert.doesNotMatch(f.llm.at(-1).input, /Первичное описание|Fictional PDF details/);
+  assert.match(f.llm.at(-1).input, /Предыдущие выводы:\nВывод/);
+});
+
+test('ordinary poll reads updated pages and completes a removed assignment without a full snapshot', async () => {
+  const f = fixture(), g = apiFixture();
+  let changed = [], pageReads = [];
+  g.api.issuePage = async (_project, _user, page, options) => {
+    pageReads.push({kind: 'issue', page, ...options});
+    return {items: options.full ? [g.issue] : changed, next: null};
+  };
+  g.api.mrPage = async (_project, _user, role, page, options) => {
+    pageReads.push({kind: 'mr', role, page, ...options});
+    return {items: options.full && role === 'assignee' ? [g.mr] : [], next: null};
+  };
+  await syncGitLab(config, f.client, g.api);
+  const firstSnapshots = f.batches.filter(batch => batch.close_missing).length;
+  pageReads = [];
+  await syncGitLab(config, f.client, g.api);
+  assert.ok(pageReads.filter(read => read.role !== 'reviewer').every(read => !read.full && read.since));
+  assert.ok(pageReads.some(read => read.role === 'reviewer' && read.full && read.openOnly));
+  assert.equal(f.batches.filter(batch => batch.close_missing).length, firstSnapshots);
+  assert.equal(f.llm.length, 2);
+  g.issue.assignees = [];
+  g.issue.updated_at = new Date(Date.now() + 1000).toISOString();
+  changed = [g.issue];
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.events.get('gitlab:42:issue:7').assignment_active, false);
+});
+
+test('full scan resumes on the next page of an interrupted project', async () => {
+  const f = fixture(), g = apiFixture();
+  let fail = true;
+  const reads = [];
+  g.api.issuePage = async (_project, _user, page) => {
+    reads.push(page);
+    if (page === 2 && fail) throw new Error('temporary page failure');
+    return page === 1 ? {items: [g.issue], next: 2} :
+      {items: [{...g.issue, iid: 8, title: 'Другая вымышленная задача'}], next: null};
+  };
+  g.api.mrPage = async (_project, _user, role) =>
+    ({items: role === 'assignee' ? [g.mr] : [], next: null});
+  await assert.rejects(syncGitLab(config, f.client, g.api), /temporary page failure/);
+  assert.equal(f.context.get('gitlab_sync').in_progress.page, 2);
+  assert.equal(f.batches.some(batch => batch.close_missing), false);
+  fail = false;
+  await syncGitLab(config, f.client, g.api);
+  assert.deepEqual(reads, [1, 2, 2]);
+  assert.equal(f.llm.length, 3);
+  assert.deepEqual(f.batches.at(-1).active_external_ids.sort(),
+    ['gitlab:42:issue:7', 'gitlab:42:issue:8', 'gitlab:42:mr:3']);
+});
+
+test('truncated MR diff is shown as incomplete and retried when available', async () => {
+  const f = fixture(), g = apiFixture();
+  g.api.mrDiffs = async () => [{old_path: 'large.txt', new_path: 'large.txt',
+    too_large: true, diff: ''}];
+  const first = await syncGitLab(config, f.client, g.api);
+  assert.equal(first.analysisFailures, 1);
+  assert.equal(f.llm.length, 1);
+  assert.ok(f.batches.some(batch => batch.tasks.some(task => /large\.txt/.test(task.description))));
+  assert.equal(f.states.get('gitlab:42:mr:3').sha, undefined);
+  g.api.mrDiffs = async () => [{old_path: 'large.txt', new_path: 'large.txt', diff: '+новый текст'}];
+  const second = await syncGitLab(config, f.client, g.api);
+  assert.equal(second.analysisFailures, 0);
+  assert.equal(f.llm.length, 2);
+  assert.equal(f.states.get('gitlab:42:mr:3').sha, g.mr.sha);
+});
+
+test('title changes refresh existing cards without another LLM analysis', async () => {
+  const f = fixture(), g = apiFixture();
+  await syncGitLab(config, f.client, g.api);
+  g.issue.title = 'Обновлённая вымышленная задача';
+  g.mr.title = 'Обновлённый вымышленный MR';
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.llm.length, 2);
+  assert.ok(f.batches.some(batch => batch.tasks.some(task => task.title === g.issue.title)));
+  assert.ok(f.batches.some(batch => batch.tasks.some(task => task.title === g.mr.title)));
+});
+
+test('incremental scan resumes on the failed page without a full reconciliation', async () => {
+  const f = fixture(), g = apiFixture();
+  let fail = false;
+  const reads = [];
+  g.api.issuePage = async (_project, _user, page, options) => {
+    if (options.full) return {items: [g.issue], next: null};
+    reads.push(page);
+    if (page === 2 && fail) throw new Error('temporary incremental failure');
+    return page === 1 ? {items: [], next: 2} : {items: [], next: null};
+  };
+  g.api.mrPage = async (_project, _user, role, _page, options) =>
+    ({items: options.full && role === 'assignee' ? [g.mr] : [], next: null});
+  await syncGitLab(config, f.client, g.api);
+  fail = true;
+  await assert.rejects(syncGitLab(config, f.client, g.api), /temporary incremental failure/);
+  assert.equal(f.context.get('gitlab_sync').in_progress.mode, 'incremental');
+  assert.equal(f.context.get('gitlab_sync').in_progress.page, 2);
+  f.context.get('gitlab_sync').last_full_sync = new Date(Date.now() - 7 * 3600000).toISOString();
+  fail = false;
+  await syncGitLab(config, f.client, g.api);
+  assert.deepEqual(reads, [1, 2, 2]);
+  assert.equal(f.batches.filter(batch => batch.close_missing).length, 1);
+  assert.equal(f.llm.length, 2);
+});
+
+test('failed group discovery preserves cards, analyses and selected projects', async () => {
+  const f = fixture(), g = apiFixture();
+  g.api.groupProjects = async () => [{id: 42}];
+  const grouped = {...config, project_ids: '[]', group_ids: '["17"]'};
+  await syncGitLab(grouped, f.client, g.api);
+  const saved = structuredClone([...f.states]);
+  g.api.groupProjects = async () => {throw new Error('GitLab HTTP 403');};
+  await assert.rejects(syncGitLab(grouped, f.client, g.api), /403/);
+  assert.deepEqual([...f.states], saved);
+  assert.equal(f.deletions.length, 0);
+  assert.deepEqual(f.context.get('gitlab_sync').projects, ['42']);
+});
+
+test('manual issue analysis with new material acknowledges the requested analysis', async () => {
+  const f = fixture(), g = apiFixture();
+  await syncGitLab(config, f.client, g.api);
+  g.issue.description = 'Изменённые вымышленные требования';
+  f.events.set('gitlab:42:issue:7', {assignment_active: true, manual_requested_at: now});
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.llm.length, 3);
+  assert.match(f.llm.at(-1).input, /Изменённые вымышленные требования/);
+  assert.deepEqual(f.results.at(-1), {external_id: 'gitlab:42:issue:7',
+    requested_at: now, result: 'analyzed'});
+});
+
+test('edited issue comments are reanalyzed even when their IDs do not change', async () => {
+  const f = fixture(), g = apiFixture();
+  let body = 'Первое вымышленное условие';
+  g.api.notes = async (_project, kind) => kind === 'issues' ?
+    [{id: 21, body, system: false, created_at: now}] : [];
+  await syncGitLab(config, f.client, g.api);
+  body = 'Исправленное вымышленное условие';
+  g.issue.updated_at = new Date(Date.now() + 1000).toISOString();
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.llm.length, 3);
+  assert.match(f.llm.at(-1).input, /Исправленное вымышленное условие/);
+  assert.doesNotMatch(f.llm.at(-1).input, /Первое вымышленное условие/);
+});
+
+test('rewritten MR history falls back to a full current diff', async () => {
+  const f = fixture(), g = apiFixture();
+  await syncGitLab(config, f.client, g.api);
+  g.mr.sha = 'c'.repeat(40);
+  g.api.compare = async () => {throw new Error('GitLab HTTP 404');};
+  g.api.mrDiffs = async () => [{old_path: 'module.txt', new_path: 'module.txt', diff: '+rewritten'}];
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.llm.length, 3);
+  assert.match(f.llm.at(-1).input, /полный diff/);
+  assert.match(f.llm.at(-1).input, /\+rewritten/);
+  assert.equal(f.states.get('gitlab:42:mr:3').sha, g.mr.sha);
+});
+
+test('incomplete MR comparison falls back to a full diff before advancing SHA', async () => {
+  const f = fixture(), g = apiFixture();
+  await syncGitLab(config, f.client, g.api);
+  g.mr.sha = 'd'.repeat(40);
+  g.api.compare = async () => ({compare_timeout: true, diffs: []});
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.llm.length, 3);
+  assert.match(f.llm.at(-1).input, /полный diff/);
+  assert.equal(f.states.get('gitlab:42:mr:3').sha, g.mr.sha);
+});
+
+test('merged MR completes its existing card without another analysis', async () => {
+  const f = fixture(), g = apiFixture();
+  await syncGitLab(config, f.client, g.api);
+  const saved = structuredClone(f.states.get('gitlab:42:mr:3'));
+  g.mr.state = 'merged';
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.events.get('gitlab:42:mr:3').assignment_active, false);
+  assert.deepEqual(f.states.get('gitlab:42:mr:3'), saved);
+  assert.equal(f.llm.length, 2);
+});
+
+test('work item access errors are not treated as an unavailable optional API', async () => {
+  const api = new GitLabAPI(config, async () => new Response('{}', {status: 403}));
+  await assert.rejects(api.assignedWorkItems('42', 11), /403/);
+  assert.equal(api.workItemsREST, null);
+});
+
+test('GitLab redirects are rejected without forwarding the PAT', async () => {
+  let calls = 0;
+  const api = new GitLabAPI(config, async (_url, options) => {
+    calls++;
+    assert.equal(options.redirect, 'manual');
+    return new Response('', {status: 302, headers: {location: 'https://other.example.test/'}});
+  });
+  await assert.rejects(api.user(), /302/);
+  assert.equal(calls, 1);
+});
+
+test('reviewer approval changes are reconciled even without a new MR updated_at', async () => {
+  const f = fixture(), g = apiFixture();
+  g.mr.assignees = [];
+  let approved = false;
+  g.api.approvals = async () => ({approved_by: approved ? [{user: {id: 11}}] : []});
+  g.api.issuePage = async (_project, _user, _page, options) =>
+    ({items: options.full ? [g.issue] : [], next: null});
+  g.api.mrPage = async (_project, _user, role, _page, options) =>
+    ({items: options.full && role === 'reviewer' ? [g.mr] : [], next: null});
+  await syncGitLab(config, f.client, g.api);
+  approved = true;
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.events.get('gitlab:42:mr:3').assignment_active, false);
+  approved = false;
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.events.get('gitlab:42:mr:3').assignment_active, true);
+  assert.equal(f.llm.length, 2);
 });

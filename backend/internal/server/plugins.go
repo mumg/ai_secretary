@@ -501,6 +501,9 @@ func (s *Server) pluginRoutes() {
 		for key, value := range obj(root, "package_manifest") {
 			clone[key] = value
 		}
+		if _, ok := capability["status_metrics"]; ok {
+			clone["status_metrics"] = capability["status_metrics"]
+		}
 		clone["configuration_steps"] = capability["configuration_steps"]
 		clone["settings_fields"] = capability["settings_fields"]
 		clone["auth_flows"] = capability["auth_flows"]
@@ -709,6 +712,7 @@ func (s *Server) pluginRoutes() {
 					}
 					clone := M{}
 					_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
+					inheritMetricDefinitions(clone, capability.StatusMetrics)
 					clone["configuration_steps"] = capability.ConfigurationSteps
 					clone["settings_fields"] = capability.SettingsFields
 					clone["auth_flows"] = capability.AuthFlows
@@ -775,6 +779,7 @@ func (s *Server) pluginRoutes() {
 					}
 					clone := M{}
 					_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
+					inheritMetricDefinitions(clone, capability.StatusMetrics)
 					clone["configuration_steps"] = capability.ConfigurationSteps
 					clone["settings_fields"] = capability.SettingsFields
 					clone["auth_flows"] = capability.AuthFlows
@@ -1104,6 +1109,7 @@ func (q *request) migrateMTSLinkSources(manifest pluginManifest, raw []byte, dig
 		}
 		clone := M{}
 		_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
+		inheritMetricDefinitions(clone, capability.StatusMetrics)
 		clone["configuration_steps"] = capability.ConfigurationSteps
 		clone["settings_fields"] = capability.SettingsFields
 		clone["auth_flows"] = capability.AuthFlows

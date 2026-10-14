@@ -213,13 +213,18 @@ type PluginWriter struct {
 
 // NewPluginWriter records plugin stdout and stderr, including unstructured lines.
 func PluginKind(packageID string) string {
-	kind := "External"
+	kind := packageID
+	if kind == "" {
+		kind = "External"
+	}
 	if packageID == "jira_resources" {
 		kind = "Jira"
 	} else if packageID == "confluence_resources" {
 		kind = "Confluence"
 	} else if packageID == "mts_link_meetings" {
 		kind = "МТС Линк"
+	} else if packageID == "gitlab_resources" {
+		kind = "GitLab"
 	}
 	return kind
 }

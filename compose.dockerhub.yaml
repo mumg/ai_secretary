@@ -1,7 +1,13 @@
 # Docker Compose >= 2.24.4. Add after compose.yaml and any deployment overrides.
-# Releases: 0.1.0, 0.1.0-document-parser, 0.1.0-cert-init.
+# Every release includes the API, parser, certificate, embedding and PostgreSQL images.
 # Main branch builds: sha-<full Git SHA> with the same component suffixes.
 services:
+  db:
+    image: mumg/ai_secretary:${SECRETARY_IMAGE_TAG:-latest}-postgres
+    build: !reset null
+  embedding:
+    image: mumg/ai_secretary:${SECRETARY_IMAGE_TAG:-latest}-embedding
+    build: !reset null
   api:
     image: mumg/ai_secretary:${SECRETARY_IMAGE_TAG:-latest}
     build: !reset null

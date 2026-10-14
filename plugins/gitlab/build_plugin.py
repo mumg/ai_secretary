@@ -9,7 +9,23 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.0.0"
+STATUS_METRICS = [{'key': 'assigned_issues', 'label': 'Назначенных задач', 'format': 'integer', 'summary': True},
+ {'key': 'assigned_merge_requests',
+  'label': 'Назначенных merge request',
+  'format': 'integer',
+  'summary': True},
+ {'key': 'projects_done', 'label': 'Проверено проектов', 'format': 'integer', 'summary': True},
+ {'key': 'projects_total', 'label': 'Всего проектов', 'format': 'integer', 'summary': True},
+ {'key': 'source_events', 'label': 'Записей', 'format': 'integer', 'summary': False},
+ {'key': 'source_pending', 'label': 'Ожидают анализа', 'format': 'integer', 'summary': False},
+ {'key': 'source_tasks_active', 'label': 'Активных задач', 'format': 'integer', 'summary': False},
+ {'key': 'source_threads', 'label': 'Переписок', 'format': 'integer', 'summary': False},
+ {'key': 'source_events_24h', 'label': 'Новых за сутки', 'format': 'integer', 'summary': False},
+ {'key': 'source_failed', 'label': 'Ошибок анализа', 'format': 'integer', 'summary': False},
+ {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
+ {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
+
+VERSION = "1.1.1"
 
 
 def build(output: Path) -> None:
@@ -18,13 +34,16 @@ def build(output: Path) -> None:
         "assets/icon.png", "assets/NOTICE.md",
     )}
     capability = {
+        "status_metrics": STATUS_METRICS,
         "id": "assignments", "label": "Назначения GitLab",
         "permissions": ["tasks.write", "llm.analyze", "documents.extract"],
         "delete_imported_data_on_delete": True,
         "settings_fields": [
             {"id": "base_url", "label": "GitLab URL", "required": True},
             {"id": "api_token", "label": "Личный маркер доступа (PAT)", "secret": True, "required": True},
-            {"id": "project_ids", "label": "Проекты", "table": True, "required": True,
+            {"id": "project_ids", "label": "Проекты", "table": True,
+             "catalog_handler": "catalog.mjs"},
+            {"id": "group_ids", "label": "Группы (включая подгруппы)", "table": True,
              "catalog_handler": "catalog.mjs"},
             {"id": "initial_sync_days", "label": "Глубина начальной загрузки, дней", "required": True,
              "integer_min": 1, "integer_max": 3650},
@@ -33,7 +52,7 @@ def build(output: Path) -> None:
         ],
         "configuration_steps": [
             {"id": "connection", "label": "Подключение", "fields": ["base_url", "api_token"]},
-            {"id": "projects", "label": "Проекты", "fields": ["project_ids"]},
+            {"id": "projects", "label": "Проекты и группы", "fields": ["group_ids", "project_ids"]},
             {"id": "sync", "label": "Синхронизация", "fields": ["initial_sync_days", "poll_interval_seconds"]},
         ],
     }
@@ -42,6 +61,12 @@ def build(output: Path) -> None:
         "icon": "assets/icon.png", "api_version": "0.1.0", "runtime": "nodejs",
         "entrypoint": "plugin.mjs", "permissions": ["tasks.write", "llm.analyze", "documents.extract"],
         "source_capabilities": [capability],
+        "analysis_types": [
+            {"id": "gitlab_issue_review", "label": "GitLab: анализ задачи",
+             "description": "Резюме, план действий, требования и вопросы по назначенной задаче."},
+            {"id": "gitlab_mr_review", "label": "GitLab: ревью merge request",
+             "description": "Проверка изменений, связанных файлов, CI и обсуждений merge request."},
+        ],
         "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
     }
     output.parent.mkdir(parents=True, exist_ok=True)

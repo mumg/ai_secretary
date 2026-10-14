@@ -278,3 +278,27 @@ func (s *Server) ragFolderRoutes() {
 		return nil
 	})
 }
+
+type folderMetricsProvider struct{}
+
+func (folderMetricsProvider) Definitions() []sourceMetricDefinition {
+	return []sourceMetricDefinition{
+		{Key: "source_documents", Label: "Документов", Format: "integer", Summary: true},
+		{Key: "source_documents_indexed", Label: "Проиндексировано", Format: "integer", Summary: true},
+		{Key: "source_documents_pending", Label: "Ожидают индексации", Format: "integer", Summary: true},
+		{Key: "source_documents_failed", Label: "Ошибок индексации", Format: "integer", Summary: true},
+	}
+}
+func (folderMetricsProvider) Collect(q *request) map[string]M {
+	result := map[string]M{}
+	for _, row := range q.rows(`SELECT f.source_id,count(d.id) AS source_documents,
+  count(d.id) FILTER (WHERE d.state='READY') AS source_documents_indexed,
+  count(d.id) FILTER (WHERE d.state='PENDING') AS source_documents_pending,
+  count(d.id) FILTER (WHERE d.state='FAILED') AS source_documents_failed
+  FROM rag_folders f LEFT JOIN rag_documents d ON d.folder_id=f.id GROUP BY f.source_id`) {
+		id := str(row, "source_id")
+		delete(row, "source_id")
+		result[id] = row
+	}
+	return result
+}

@@ -14,25 +14,29 @@ import (
 	"strings"
 )
 
-var Services = []string{"AISecretaryDatabase", "AISecretaryParser", "AISecretaryApi", "AISecretaryWorker", "AISecretaryProxy"}
+var Services = []string{"AISecretaryDatabase", "AISecretaryParser", "AISecretaryEmbedding", "AISecretaryApi", "AISecretaryWorker", "AISecretaryProxy"}
 
 type Options struct {
-	APIPort      int      `json:"api_port"`
-	ParserPort   int      `json:"parser_port"`
-	DatabasePort int      `json:"database_port"`
-	PublicHost   string   `json:"public_host"`
-	LLMURL       string   `json:"llm_url"`
-	PluginFiles  []string `json:"-"`
+	EmbeddingPort int      `json:"embedding_port"`
+	APIPort       int      `json:"api_port"`
+	ParserPort    int      `json:"parser_port"`
+	DatabasePort  int      `json:"database_port"`
+	PublicHost    string   `json:"public_host"`
+	LLMURL        string   `json:"llm_url"`
+	PluginFiles   []string `json:"-"`
 }
 
 func DefaultOptions() Options {
-	return Options{APIPort: 18000, ParserPort: 18080, DatabasePort: 15432, LLMURL: "http://127.0.0.1:11434"}
+	return Options{EmbeddingPort: 18090, APIPort: 18000, ParserPort: 18080, DatabasePort: 15432, LLMURL: "http://127.0.0.1:11434"}
 }
 func (o Options) Validate() (Options, error) {
+	if o.EmbeddingPort == 0 {
+		o.EmbeddingPort = 18090
+	}
 	seen := map[int]bool{}
-	for _, p := range []int{o.APIPort, o.ParserPort, o.DatabasePort} {
+	for _, p := range []int{o.APIPort, o.ParserPort, o.DatabasePort, o.EmbeddingPort} {
 		if p < 1024 || p > 65535 || seen[p] {
-			return o, errors.New(i18n.Tr("укажите три разных порта от 1024 до 65535"))
+			return o, errors.New(i18n.Tr("укажите разные порты от 1024 до 65535"))
 		}
 		seen[p] = true
 	}
@@ -71,8 +75,11 @@ func Environment(data string, o Options) map[string]string {
 		"DATABASE_URL":            fmt.Sprintf("postgresql://improver@127.0.0.1:%d/improver", o.DatabasePort),
 		"DATABASE_PASSWORD_FILE":  filepath.Join(data, "secrets", "database-password"), "APP_MASTER_KEY_FILE": filepath.Join(data, "secrets", "master-key"),
 		"DATA_DIR": filepath.Join(data, "data"), "PUBLIC_URL": public, "LOCAL_WEB_ONLY": strconv.FormatBool(o.PublicHost == ""),
-		"LISTEN_ADDR": fmt.Sprintf("127.0.0.1:%d", o.APIPort),
-		"DOCUMENT_PARSER_URL": fmt.Sprintf("http://127.0.0.1:%d", o.ParserPort), "OLLAMA_BASE_URL": o.LLMURL,
+		"LISTEN_ADDR":               fmt.Sprintf("127.0.0.1:%d", o.APIPort),
+		"RAG_EMBEDDING_URL":         fmt.Sprintf("http://127.0.0.1:%d/v1/embeddings", o.EmbeddingPort),
+		"RAG_EMBEDDING_MANAGED_URL": fmt.Sprintf("http://127.0.0.1:%d", o.EmbeddingPort),
+		"RAG_EMBEDDING_KEY_FILE":    filepath.Join(data, "secrets", "embedding-key"),
+		"DOCUMENT_PARSER_URL":       fmt.Sprintf("http://127.0.0.1:%d", o.ParserPort), "OLLAMA_BASE_URL": o.LLMURL,
 	}
 }
 
@@ -165,12 +172,16 @@ func ServiceXML(root, data string, o Options, name string) (string, error) {
 		}
 	default:
 		var args []string
-		if name == "AISecretaryParser" {
+		if name == "AISecretaryEmbedding" {
+			add("executable", filepath.Join(root, "bin", "node.exe"))
+			args = []string{filepath.Join(root, "embedding", "desktop.cjs")}
+		} else if name == "AISecretaryParser" {
 			add("executable", filepath.Join(root, "parser", "document-parser.exe"))
 			args = []string{"serve", "--listen", fmt.Sprintf("127.0.0.1:%d", o.ParserPort)}
 		} else {
 			add("depend", "AISecretaryDatabase")
 			add("depend", "AISecretaryParser")
+			add("depend", "AISecretaryEmbedding")
 			add("executable", filepath.Join(root, "backend", "improver.exe"))
 			args = []string{"worker"}
 			if name == "AISecretaryApi" {
@@ -179,6 +190,10 @@ func ServiceXML(root, data string, o Options, name string) (string, error) {
 		}
 		add("arguments", CommandLine(args...))
 		env := Environment(data, o)
+		if name == "AISecretaryEmbedding" {
+			env["EMBEDDING_PORT"] = strconv.Itoa(o.EmbeddingPort)
+			env["EMBEDDING_DATA_DIR"] = filepath.Join(data, "embedding")
+		}
 		env["APP_CONFIG_DEFAULT_FILE"] = filepath.Join(root, "secretary-config.json")
 		keys := []string{}
 		for k := range env {

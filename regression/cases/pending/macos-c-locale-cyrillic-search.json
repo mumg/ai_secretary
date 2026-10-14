@@ -1,0 +1,13 @@
+{
+  "id": "macos-c-locale-cyrillic-search",
+  "kind": "postgresql_text_search_locale",
+  "status": "pending",
+  "discovered_during": "Local GitLab integration testing and the full precommit suite",
+  "condition": "The local macOS PostgreSQL cluster is initialized with LC_CTYPE=C, as configured by the macOS installer.",
+  "reported_behavior": "Russian full-text search does not consistently normalize uppercase Cyrillic. TestOpenAIStreamAndReferences and TestDelegationLifecycleSearchAndReplay fail on this cluster; they pass on a separate en_US.UTF-8 cluster.",
+  "expected_behavior": "Russian word forms match regardless of the database installation locale, including existing local macOS installations.",
+  "reproduction_sql": "SELECT to_tsvector('russian', 'Таблица') @@ plainto_tsquery('russian', 'таблицы');",
+  "observed_on_c_locale": false,
+  "expected": true,
+  "automated_regression_passed": false
+}
