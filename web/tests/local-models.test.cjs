@@ -1,0 +1,36 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+const root = path.resolve(__dirname, '../../backend/web');
+const settle = () => new Promise(r => setTimeout(r, 20));
+test('local Qwen downloads only after a button click and connects as a model source', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());const w=dom.window;
+  let state={managed:true,models:[{id:'qwen3-4b-q4-k-m',label:'Qwen3 4B',bytes:2497280256,license:'Apache 2.0',installed:false}]};
+  const requests=[];
+  w.SecretaryLLMRouting={reload:async()=>{}};
+  w.fetch=async(url,opts={})=>{requests.push({url,...opts});if(url.endsWith('/download'))state={...state,models:state.models.map(m=>({...m,installed:true}))};return {ok:true,json:async()=>state};};
+  w.eval(fs.readFileSync(path.join(root,'assets/local-models.js'),'utf8'));await settle();
+  const $=s=>w.document.querySelector(s);
+  assert.equal($('#localModels').hidden,false);
+  assert.equal(requests.filter(r=>r.method==='POST').length,0);
+  assert.equal($('#localOllama'),null);
+  assert.equal(w.document.querySelector('option[value="local"]'),null);
+  $('[data-action="download"]').click();await settle();
+  assert.equal(requests.filter(r=>r.url.endsWith('/download')).length,1);
+  $('[data-action="connect"]').click();await settle();
+  const source=JSON.parse(requests.find(r=>r.url.endsWith('/llm/connections')).body);
+  assert.equal(source.provider,'llama_cpp');assert.equal(source.model,'qwen3-4b-q4-k-m');assert.deepEqual(source.settings,{});
+});
+test('download progress and GPU placement display safely', async t => {
+  const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});t.after(()=>dom.window.close());const w=dom.window;
+  w.fetch=async()=>({ok:true,json:async()=>({managed:true,acceleration:{backend:'metal',gpu_layers:37,total_layers:37},models:[{id:'sample',label:'<img src=x onerror=alert(1)>',bytes:100,downloaded:42,state:'downloading',license:'Apache 2.0'}]})});
+  w.eval(fs.readFileSync(path.join(root,'assets/local-models.js'),'utf8'));await settle();
+  assert.match(w.document.getElementById('localModelsStatus').textContent,/METAL.*37\/37/);
+  assert.match(w.document.getElementById('localModelsList').textContent,/42%/);
+  assert.equal(w.document.querySelector('#localModelsList img'),null);
+  assert.ok(w.document.querySelector('[data-action="cancel"]'));
+});

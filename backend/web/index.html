@@ -247,6 +247,12 @@
 
     <section id="analysisConfig" class="panel" data-configuration-widget="analysisConfig">
       <div class="section-heading"><div><p class="eyebrow">СЕРВЕР</p><h2>Конфигурация анализа</h2></div></div>
+      <article id="localModels" class="source-card" hidden>
+        <h3>Локальные модели Qwen</h3>
+        <p>Модели работают во встроенной llama.cpp. Загрузка начинается только по кнопке «Загрузить». Движок использует доступный GPU и переключается на CPU при ошибке ускорения.</p>
+        <p id="localModelsStatus" role="status"></p>
+        <div id="localModelsList" class="source-grid"></div>
+      </article>
       <section id="llmRouting" aria-label="Модели и виды анализа">
         <div class="section-heading"><h3>Модели анализа</h3><button id="llmConnectionAdd" type="button">Подключить модель</button></div>
         <p class="hint">Подключите несколько моделей Ollama или внешних API. Каждому виду анализа назначьте свой каскад. Следующая попытка выполняется при обрезанном или некорректном ответе. Если модель временно недоступна, повтор ждёт её на том же шаге.</p>
@@ -255,7 +261,7 @@
         <form id="llmConnectionForm" class="settings-grid" hidden>
           <h3 class="wide">Подключение модели</h3>
           <label>Название<input id="llmConnectionLabel" required maxlength="255"></label>
-          <label>Тип API<select id="llmConnectionProvider"><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
+          <label>Тип API<select id="llmConnectionProvider"><option value="llama_cpp">Встроенная llama.cpp</option><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
           <label>URL API<input id="llmConnectionUrl" type="url" required></label>
           <label>API-ключ<input id="llmConnectionKey" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
           <label>Доступные модели<select id="llmConnectionModels"><option value="">Загрузите список или введите модель вручную</option></select></label>
@@ -278,7 +284,7 @@
       </section>
       <form id="analysisConfigForm" class="settings-grid">
         <fieldset id="llmSettings" class="wide" data-configuration-widget="llm"><legend>Модель и настройки по умолчанию</legend>
-          <label>Подключение модели<select id="llmProvider"><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option><option value="openai_compatible">Совместимый API</option><option value="local">Локальная Ollama</option></select></label>
+          <label>Подключение модели<select id="llmProvider"><option value="llama_cpp">Встроенная llama.cpp</option><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option><option value="openai_compatible">Совместимый API</option></select></label>
           <div id="remoteModelSettings">
           <div class="two-columns"><label>URL API<input id="llmUrl" type="url"><small id="ollamaUrlHint">Адрес сервера Ollama, например http://localhost:11434</small><small id="lmstudioUrlHint" hidden>Запустите сервер в LM Studio. Адрес, доступный серверу AI Секретаря: например http://localhost:1234/v1. Ключ нужен, только если включена авторизация.</small><small id="compatibleUrlHint" hidden>Укажите базовый URL совместимого API и любую доступную текстовую модель. Для анализа нужна поддержка JSON Schema.</small><small id="openaiUrlHint" hidden>Для OpenAI укажите https://api.openai.com/v1 или URL совместимого API.</small></label><label>Модель<select id="llmModel" aria-describedby="llmModelsStatus"></select><small id="llmModelsStatus" role="status" aria-live="polite"></small></label></div>
           <div class="actions"><button id="refreshLlmModels" type="button">Обновить список моделей</button><label class="toggle"><input id="llmManualModel" type="checkbox">Указать модель вручную</label></div>
@@ -287,31 +293,6 @@
           <label class="toggle"><input id="clearLlmApiKey" type="checkbox">Удалить сохранённый API_KEY при сохранении</label></div>
           <label>Контекст<input id="contextLength" type="number" min="4096" max="131072" step="1024"></label>
           </div>
-          <p id="localOllamaUnavailable" class="hint" hidden>Для установки локальной Ollama откройте настройки в приложении AI Секретарь для macOS или Windows.</p>
-          <section id="localOllama" class="local-ollama" hidden aria-labelledby="localOllamaTitle">
-            <h3 id="localOllamaTitle">Локальная Ollama</h3>
-            <section class="ollama-runtime" aria-labelledby="localOllamaRuntimeTitle">
-              <h4 id="localOllamaRuntimeTitle">Работающая Ollama</h4>
-              <p id="localOllamaRuntimeStatus" role="status">Получение параметров Ollama…</p>
-              <p id="localOllamaRuntimeVersion" class="hint"></p>
-              <div id="localOllamaRuntimeModels"></div>
-            </section>
-            <p class="hint">Проверим компьютер автоматически. Затем установим Ollama, загрузим модель и подключим её одной кнопкой.</p>
-            <div class="two-columns">
-              <label>Модель для локального запуска<input id="localOllamaModel" value="qwen3:4b" list="localOllamaModels" maxlength="160" spellcheck="false"></label>
-              <label>Контекст локальной модели<input id="localOllamaContext" type="number" min="4096" max="131072" step="4096" value="8192"></label>
-            </div>
-            <datalist id="localOllamaModels"><option value="qwen3:4b"><option value="qwen3:8b"><option value="qwen3:14b"><option value="llama3.2:3b"><option value="gemma3:4b"></datalist>
-            <p id="localOllamaStatus" role="status" aria-live="polite">Сначала проверьте совместимость компьютера.</p>
-            <p id="localOllamaSummary" class="hint"></p>
-            <ul id="localOllamaChecks"></ul>
-            <div id="localOllamaProgressGroup" hidden><progress id="localOllamaProgress" max="100" value="0" aria-label="Прогресс установки Ollama"></progress><p id="localOllamaPercent" role="status" aria-live="polite">0%</p></div>
-            <div class="ollama-actions">
-              <button id="localOllamaUse" type="button" disabled class="primary">Использовать локально</button>
-              <button id="localOllamaCancel" type="button" hidden>Отменить загрузку</button>
-            </div>
-            <p class="hint">Текущая модель продолжит работать до завершения установки и проверки локальной модели.</p>
-          </section>
           <div class="three-columns"><label>Температура<input id="temperature" type="number" min="0" max="2" step="0.05"></label><label>Автосоздание от<input id="autoConfidence" type="number" min="0" max="1" step="0.01"></label><label>Выполнение от<input id="completionConfidence" type="number" min="0" max="1" step="0.01"></label></div>
           <div class="two-columns"><label>Таймаут запроса, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label><label>Параллельных запросов к LLM<input id="llmParallel" type="number" min="1" max="16" step="1"></label></div>
           <details class="llm-corrections">
@@ -479,10 +460,10 @@
   <script src="/admin/assets/admin.js?v=0.7.168" defer></script>
   <script src="/admin/assets/llm-routing.js?v=2" defer></script>
   <script src="/admin/assets/plugin-source-wizard.js?v=0.7.168" defer></script>
-  <script src="/admin/assets/ollama-setup.js?v=7" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=0.7.168" defer></script>
   <script src="/admin/assets/setup-wizard.js?v=0.7.168" defer></script>
   <script src="/admin/assets/folder-sources.js" defer></script>
   <script src="/admin/assets/rag-settings.js" defer></script>
+  <script src="/admin/assets/local-models.js?v=1" defer></script>
 </body>
 </html>

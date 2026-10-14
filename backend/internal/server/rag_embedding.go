@@ -17,7 +17,10 @@ import (
 // Management is available only for the private bundled service. Remote embedding
 // endpoints never acquire download/update capabilities through this API.
 func ragManaged(ctx context.Context, method, path string) (M, error) {
-	base := os.Getenv("RAG_EMBEDDING_MANAGED_URL")
+	return managedModelRequest(ctx, os.Getenv("RAG_EMBEDDING_MANAGED_URL"), method, path)
+}
+
+func managedModelRequest(ctx context.Context, base, method, path string) (M, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "http" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "embedding") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" {
 		return nil, fmt.Errorf("bundled embedding service is not configured")
@@ -118,6 +121,7 @@ func embeddingComponent(ctx context.Context) M {
 			{Key: "active_requests", Label: "Активных запросов", Format: "integer", Summary: true},
 			{Key: "model_megabytes", Label: "Размер модели", Format: "number", Unit: "МБ", Summary: true},
 			{Key: "update_percent", Label: "Загрузка обновления", Format: "percent", Summary: true},
+			{Key: "gpu_layers", Label: "Слоёв на GPU", Format: "integer", Summary: true},
 		}}
 	state, err := ragManaged(ctx, "GET", "/status")
 	status, message := "OK", "Модель эмбеддингов готова"
@@ -132,6 +136,10 @@ func embeddingComponent(ctx context.Context) M {
 			metrics["update_percent"] = min(100, 100*num(state, "downloaded")/num(state, "total"))
 		}
 		component["metrics"] = metrics
+		component["acceleration"] = state["acceleration"]
+		if acceleration := obj(state, "acceleration"); acceleration["gpu_layers"] != nil {
+			metrics["gpu_layers"] = acceleration["gpu_layers"]
+		}
 		switch {
 		case str(state, "state") == "idle":
 			status, message = "OK", "Модель будет загружена в память при первом запросе"

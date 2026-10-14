@@ -146,6 +146,7 @@ class Services {
       OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
       ...(this.bundledEmbedding ? { RAG_EMBEDDING_URL: `http://127.0.0.1:${c.embeddingPort}/v1/embeddings`,
       RAG_EMBEDDING_MANAGED_URL: `http://127.0.0.1:${c.embeddingPort}`,
+      LOCAL_LLM_URL: `http://127.0.0.1:${c.embeddingPort}`,
       RAG_EMBEDDING_KEY_FILE: path.join(this.data, 'secrets/embedding-key') } : {}),
       LOCAL_WEB_ONLY: String(!c.publicHost),
       PUBLIC_URL: c.publicHost ? `https://${c.publicHost}` : `http://127.0.0.1:${c.apiPort}`,

@@ -97,10 +97,14 @@ func PublicURL(s string) error {
 	return nil
 }
 func (c Config) Defaults() Object {
+	provider, baseURL, model := "ollama", c.LLMURL, "qwen3.8:27b-q4_K_M"
+	if local := os.Getenv("LOCAL_LLM_URL"); local != "" {
+		provider, baseURL, model = "llama_cpp", local, "qwen3-4b-q4-k-m"
+	}
 	base := Merge(Object{
 		"server":                 Object{"timezone": "Europe/Moscow", "public_url": c.PublicURL, "log_level": Env("LOG_LEVEL", "INFO")},
 		"calendar":               Object{"country": "RU", "workday_start": "10:00", "workday_end": "17:00", "daily_plan_time": "08:00", "auto_update": true, "weekend_due_policy": "previous_workday", "working_dates": []any{}, "non_working_dates": []any{}},
-		"llm":                    Object{"provider": "ollama", "base_url": c.LLMURL, "model": "qwen3.8:27b-q4_K_M", "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300), "max_parallel_requests": float64(1)},
+		"llm":                    Object{"provider": provider, "base_url": baseURL, "model": model, "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300), "max_parallel_requests": float64(1)},
 		"embedding":              EmbeddingDefaults(),
 		"llm_prompt_corrections": Object{"message_analysis": "", "task_extraction": "", "delegation_analysis": "", "meeting_delegations": "", "meeting_summary_facts": "", "meeting_summary": "", "thread_topics": "", "email_thread_match": "", "meeting_topic_match": "", "archive_reference_selection": "", "archive_answer": "", "task_formalization": "", "due_date_resolution": "", "diagnostic_redaction": ""},
 		"worker":                 Object{"poll_interval_seconds": float64(60), "batch_size": float64(10), "ranking_interval_seconds": float64(900)},
@@ -291,7 +295,7 @@ func Validate(p Object) error {
 		}
 	}
 	llm := Section(p, "llm")
-	if Text(llm, "provider") != "ollama" && Text(llm, "provider") != "openai" && Text(llm, "provider") != "lmstudio" && Text(llm, "provider") != "openai_compatible" {
+	if Text(llm, "provider") != "llama_cpp" && Text(llm, "provider") != "ollama" && Text(llm, "provider") != "openai" && Text(llm, "provider") != "lmstudio" && Text(llm, "provider") != "openai_compatible" {
 		return errors.New("invalid LLM provider")
 	}
 	u, e := url.Parse(Text(llm, "base_url"))

@@ -27,19 +27,3 @@ if (window === window.top && ['/app/', '/app', '/admin', '/admin/'].includes(loc
     if (['system', 'ru', 'en', 'zh'].includes(event.detail)) ipcRenderer.sendSync('secretary:language', event.detail);
   });
 }
-
-// Fixed operations only; no command, URL, filesystem path or privilege option
-// can be supplied by a renderer. Main independently checks the exact frame.
-if (window === window.top && ['/admin', '/admin/'].includes(location.pathname) &&
-    location.protocol === 'http:' && location.hostname === '127.0.0.1') {
-  const ollamaChannel = 'improver-local-ollama-v1';
-  window.addEventListener('message', event => {
-    if (event.source !== window || event.origin !== location.origin || event.data?.channel !== ollamaChannel || event.data?.from !== 'admin') return;
-    const { action, model, contextLength } = event.data;
-    if (['status', 'runtime', 'inspect', 'setup', 'install', 'start', 'pull', 'cancel'].includes(action))
-      ipcRenderer.send('secretary:ollama', { action, model, contextLength });
-  });
-  ipcRenderer.on('secretary:ollama', (_event, state) => {
-    window.postMessage({ channel: ollamaChannel, from: 'desktop', state }, location.origin);
-  });
-}

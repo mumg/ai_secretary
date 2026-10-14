@@ -51,7 +51,9 @@
     if(!state.managed)return;
     const labels={idle:t('Модель будет загружена в память при первом запросе'),disabled:t('Встроенные эмбеддинги отключены'),starting:t('Загрузка модели'),ready:t('Модель готова'),downloading:t('Загрузка обновления'),validating:t('Проверка новой модели'),unavailable:t('Сервис эмбеддингов недоступен'),failed:t('Сервис эмбеддингов недоступен')};
     const progress=state.total?` · ${Math.round((state.downloaded||0)/1048576)} / ${Math.round(state.total/1048576)} MB`:'';
-    $('rag-embedding-status').textContent=[labels[state.state]||state.state,state.model,state.revision?.slice(0,12)].filter(Boolean).join(' · ')+(state.state==='downloading'?progress:'');
+    const acceleration=state.acceleration;
+    const placement=acceleration ? ` · ${acceleration.backend.toUpperCase()}${acceleration.gpu_layers != null ? ` · ${acceleration.gpu_layers}/${acceleration.total_layers || '?'} GPU` : ''}` : '';
+    $('rag-embedding-status').textContent=[labels[state.state]||state.state,state.model,state.revision?.slice(0,12)].filter(Boolean).join(' · ')+(state.state==='downloading'?progress:'')+placement;
     $('rag-embedding-update-info').textContent=state.candidate?t('Доступно обновление модели. После установки поисковый индекс будет перестроен.') : state.checked?t('Установлена актуальная модель'):'';
     const available=state.ready||state.state==='idle';
     $('rag-embedding-check').disabled=embeddingBusy||state.busy||!available;

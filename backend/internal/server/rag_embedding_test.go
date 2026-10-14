@@ -202,7 +202,7 @@ func TestEmbeddingModelHasIndependentDeclaredStatus(t *testing.T) {
 		if component["status"] != tc.status || component["model"] != "google/embeddinggemma-2" {
 			t.Fatal(component)
 		}
-		if len(component["metric_definitions"].([]sourceMetricDefinition)) != 4 {
+		if len(component["metric_definitions"].([]sourceMetricDefinition)) != 5 {
 			t.Fatal("embedding model metrics missing")
 		}
 		if tc.mode == 0 && (num(obj(component, "metrics"), "dimensions") != 768 || num(obj(component, "metrics"), "active_requests") != 2) {

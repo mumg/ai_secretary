@@ -12,7 +12,9 @@ const MODEL = 'google/embeddinggemma-2';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function hash(file) { const h = crypto.createHash('sha256'); for await (const part of createReadStream(file)) h.update(part); return h.digest('hex'); }
 async function atomic(file, value) {
-  const temp = file + '.tmp'; await fs.writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await fs.rename(temp, file);
+  const temp = file + '.' + crypto.randomUUID() + '.tmp';
+  try { await fs.writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await fs.rename(temp, file); }
+  finally { await fs.rm(temp, { force: true }); }
 }
 function validate(meta) {
   if (meta.model !== MODEL || meta.repo !== REPO || meta.filename !== FILE ||
@@ -145,7 +147,11 @@ class Manager {
     await this.starting;
     if (!this.enabled || this.closed) throw Error('Built-in embeddings disabled');
   }
-  async setEnabled(enabled) {
+  setEnabled(enabled) {
+    const operation = (this.toggling || Promise.resolve()).then(() => this.toggleEnabled(enabled));
+    this.toggling = operation.catch(() => {}); return operation;
+  }
+  async toggleEnabled(enabled) {
     await atomic(path.join(this.data, 'runtime.json'), { enabled });
     const wasEnabled = this.enabled;
     this.enabled = enabled;
@@ -166,7 +172,7 @@ class Manager {
     this.engines.add(next);
     try {
       await next.start(file); vectors(await next.encode(['task: search result | query: Test document']), 1);
-      if (this.closed) throw Error('Service stopped');
+      if (this.closed || !this.enabled) throw Error('Built-in embeddings disabled');
       // Do not retire an engine while an embedding batch is using it.
       while (this.requests) await delay(20);
       if (persist) await atomic(path.join(this.data, 'active.json'), meta);
@@ -200,7 +206,7 @@ class Manager {
         this.state.candidate = null;
         // Retain only the active download; the offline bundle is always the fallback.
         for (const name of await fs.readdir(this.data)) if (/^[a-f0-9]{64}\.gguf$/.test(name) && name !== path.basename(file)) await fs.rm(path.join(this.data, name), { force: true });
-      } catch { this.state.state = this.engine ? 'ready' : 'failed'; this.state.error = 'Model update failed; current model retained'; }
+      } catch { this.state.state = !this.enabled ? 'disabled' : this.engine ? 'ready' : 'failed'; this.state.error = 'Model update failed; current model retained'; }
       finally { this.busy = false; }
     })();
     return this.status();
@@ -230,31 +236,40 @@ class Manager {
   }
   async close() { this.closed = true; this.shutdown.abort(Error('Service stopped')); await Promise.all([...this.engines].map(e => e.stop())); }
 }
-function serve(manager, listen) {
+function serve(manager, listen, local = null) {
   const server = http.createServer(async (req, res) => {
-    const reply = (code, value) => { if (res.destroyed || res.writableEnded) return; res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
+    const reply = (code, value) => { if (res.destroyed || res.writableEnded) return; if (res.headersSent) { res.destroy(); return; } res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
     // No CORS; also require a private key, including all management operations.
     if (req.method === 'GET' && req.url === '/live') return reply(manager.initialized ? 200 : 503, {status: manager.initialized ? 'ok' : 'starting'});
     const actual = Buffer.from(req.headers.authorization || ''), expected = Buffer.from('Bearer ' + manager.token);
     if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return reply(401, { error: 'Unauthorized' });
     try {
+      if (local && req.method === 'GET' && req.url === '/llm/status') return reply(200, local.status());
+      if (local && req.method === 'GET' && req.url === '/v1/models') return reply(200, { object: 'list', data: local.status().models.filter(model => model.installed).map(model => ({ id: model.id, object: 'model', owned_by: 'Qwen' })) });
+      const operation = /^\/llm\/(download|cancel|delete)\/([a-z0-9-]+)$/.exec(req.url);
+      if (local && req.method === 'POST' && operation) {
+        const [, action, id] = operation;
+        return reply(action === 'download' ? 202 : 200, await (action === 'download' ? local.download(id) : action === 'cancel' ? local.cancel(id) : local.remove(id)));
+      }
       if (req.method === 'GET' && ['/health', '/status'].includes(req.url)) return reply(req.url === '/health' && !manager.state.ready ? 503 : 200, manager.status());
       if (req.method === 'POST' && req.url === '/check') return reply(200, await manager.check());
       if (req.method === 'POST' && req.url === '/update') return reply(202, manager.update());
       if (req.method === 'POST' && req.url === '/disable') return reply(200, await manager.setEnabled(false));
       if (req.method === 'POST' && req.url === '/enable') return reply(200, await manager.setEnabled(true));
-      if (req.method === 'POST' && req.url === '/v1/embeddings') {
+      if (req.method === 'POST' && (req.url === '/v1/embeddings' || (local && req.url === '/v1/chat/completions'))) {
         const controller = new AbortController();
         const cancel = () => { if (!res.writableFinished) controller.abort(); };
         req.once('aborted', cancel); res.once('close', cancel);
         try {
           let size = 0; const parts = [];
-          for await (const chunk of req) { size += chunk.length; if (size > 1024 * 1024) return reply(413, { error: 'Request too large' }); parts.push(chunk); }
-          return reply(200, await manager.encode(JSON.parse(Buffer.concat(parts)), { signal: controller.signal }));
+          for await (const chunk of req) { size += chunk.length; if (size > 4 * 1024 * 1024) return reply(413, { error: 'Request too large' }); parts.push(chunk); }
+          const body = JSON.parse(Buffer.concat(parts));
+          if (req.url === '/v1/chat/completions') { await local.chat(body, res, controller.signal); return; }
+          return reply(200, await manager.encode(body, { signal: controller.signal }));
         } finally { req.removeListener('aborted', cancel); res.removeListener('close', cancel); }
       }
       reply(404, { error: 'Not found' });
-    } catch { reply(503, { error: 'Embedding operation failed', ...manager.status() }); }
+    } catch { reply(503, { error: 'Local model operation unavailable', ...manager.status() }); }
   });
   server.requestTimeout = 70000; server.listen(listen, process.env.EMBEDDING_HOST || '127.0.0.1'); return server;
 }
@@ -262,8 +277,11 @@ async function main() {
   const manager = new Manager({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: process.env.RAG_EMBEDDING_KEY_FILE });
   // The HTTP control endpoint remains available during model loading.
   manager.token = (await fs.readFile(manager.keyFile, 'utf8')).trim();
-  const server = serve(manager, Number(process.env.EMBEDDING_PORT));
-  const stop = async () => { server.close(); await manager.close(); process.exit(0); };
+  const { LocalModels } = require('./local-models.cjs');
+  const local = new LocalModels({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: manager.keyFile, token: manager.token });
+  await local.init();
+  const server = serve(manager, Number(process.env.EMBEDDING_PORT), local);
+  const stop = async () => { server.close(); await Promise.all([manager.close(), local.close()]); process.exit(0); };
   process.once('SIGTERM', stop); process.once('SIGINT', stop);
   await manager.init({ lazy: true });
   setInterval(() => {
@@ -275,4 +293,4 @@ async function main() {
   }, 1000).unref();
 }
 if (require.main === module) main().catch(() => { console.error('Embedding service startup failed'); process.exit(1); });
-module.exports = { Manager, Engine, validate, vectors, download, hash, serve, main };
+module.exports = { Manager, Engine, validate, vectors, download, hash, secureFetch, serve, main };
