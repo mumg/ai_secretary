@@ -98,7 +98,10 @@ func (e *Engine) databaseEnv() map[string]string {
 	return map[string]string{"PGPASSWORD": must(readText(filepath.Join(e.Data, "secrets", "postgres-admin-password")))}
 }
 func (e *Engine) sql(o Options, statement string) string {
-	c := e.command(filepath.Join(e.Root, "postgres", "bin", "psql.exe"), "-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", strconv.Itoa(o.DatabasePort), "-U", "postgres", "-d", "postgres", "-t", "-A")
+	return e.sqlDatabase(o, "postgres", statement)
+}
+func (e *Engine) sqlDatabase(o Options, database, statement string) string {
+	c := e.command(filepath.Join(e.Root, "postgres", "bin", "psql.exe"), "-X", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", strconv.Itoa(o.DatabasePort), "-U", "postgres", "-d", database, "-t", "-A")
 	c.Env = e.databaseEnv()
 	c.Input = &statement
 	return must(e.Run(c))
@@ -123,6 +126,7 @@ func (e *Engine) CheckRuntime() error {
 		probes := []struct{ name, path, arg string }{
 			{"Go server", filepath.Join(e.Root, "backend", "improver.exe"), "version"}, {"Go document parser", filepath.Join(e.Root, "parser", "document-parser.exe"), "version"},
 			{"PostgreSQL", filepath.Join(e.Root, "postgres", "bin", "postgres.exe"), "--version"}, {"PostgreSQL initdb", filepath.Join(e.Root, "postgres", "bin", "initdb.exe"), "--version"}, {"PostgreSQL client", filepath.Join(e.Root, "postgres", "bin", "psql.exe"), "--version"}, {"PostgreSQL backup", filepath.Join(e.Root, "postgres", "bin", "pg_dump.exe"), "--version"},
+			{"Node.js", filepath.Join(e.Root, "bin", "node.exe"), "--version"}, {"Embedding engine", filepath.Join(e.Root, "embedding", "engine", "llama-server.exe"), "--version"},
 			{"WinSW", wrapper, "version"}, {"Caddy", filepath.Join(e.Root, "caddy", "caddy.exe"), "version"},
 		}
 		for _, p := range probes {
@@ -164,14 +168,14 @@ func (e *Engine) configure(proposed Options) {
 		o = must(readOptions(e.Data))
 	}
 	o.PluginFiles = proposed.PluginFiles
-	for _, n := range []string{"secrets", "data", "logs", "certificates", "caddy", "backups"} {
+	for _, n := range []string{"secrets", "data", "logs", "certificates", "caddy", "backups", "embedding"} {
 		check(os.MkdirAll(filepath.Join(e.Data, n), 0700))
 	}
 	if fresh {
 		check(e.CheckPorts(o))
 		check(writeJSON(filepath.Join(e.Data, "connection.json"), o))
 	}
-	for _, n := range []string{"master-key", "database-password", "postgres-admin-password"} {
+	for _, n := range []string{"master-key", "database-password", "postgres-admin-password", "embedding-key"} {
 		path := filepath.Join(e.Data, "secrets", n)
 		if exists(path) {
 			if must(readText(path)) == "" {
@@ -179,7 +183,7 @@ func (e *Engine) configure(proposed Options) {
 			}
 			continue
 		}
-		if exists(filepath.Join(e.Data, "postgres", "PG_VERSION")) {
+		if n != "embedding-key" && exists(filepath.Join(e.Data, "postgres", "PG_VERSION")) {
 			panic(errors.New(i18n.Tr("отсутствует ключ или пароль существующей установки; восстановите secrets из копии")))
 		}
 		check(writeAtomic(path, []byte(must(secret(48)))))
@@ -227,6 +231,7 @@ func (e *Engine) configure(proposed Options) {
 	if strings.TrimSpace(e.sql(o, "SELECT 1 FROM pg_database WHERE datname='improver';")) != "1" {
 		e.sql(o, "CREATE DATABASE improver OWNER improver;")
 	}
+	e.sqlDatabase(o, "improver", "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;")
 	check(writeJSON(filepath.Join(e.Data, "upgrade-state.json"), map[string]string{"phase": "migrating"}))
 	migrate := e.command(filepath.Join(e.Root, "backend", "improver.exe"), "migrate")
 	migrate.Dir = filepath.Join(e.Root, "backend")
@@ -235,6 +240,8 @@ func (e *Engine) configure(proposed Options) {
 	must(e.Run(migrate))
 	e.wrapper("AISecretaryParser", "start")
 	check(e.WaitURL(fmt.Sprintf("http://127.0.0.1:%d/health", o.ParserPort)))
+	e.wrapper("AISecretaryEmbedding", "start")
+	check(e.WaitURL(fmt.Sprintf("http://127.0.0.1:%d/live", o.EmbeddingPort)))
 	e.wrapper("AISecretaryApi", "start")
 	check(e.WaitURL(fmt.Sprintf("http://127.0.0.1:%d/health/ready", o.APIPort)))
 	check(installPluginPackages(fmt.Sprintf("http://127.0.0.1:%d", o.APIPort), o.PluginFiles, nil))
@@ -389,7 +396,7 @@ func checkPorts(o Options) error {
 			l.Close()
 		}
 	}()
-	for _, p := range []int{o.APIPort, o.ParserPort, o.DatabasePort} {
+	for _, p := range []int{o.APIPort, o.ParserPort, o.DatabasePort, o.EmbeddingPort} {
 		l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", p))
 		if err != nil {
 			return fmt.Errorf(i18n.Tr("порт %d занят"), p)

@@ -10,7 +10,7 @@
   <meta name="description" content="Настройки AI Секретаря">
   <title>AI Секретарь — Настройки</title>
   <link rel="icon" type="image/svg+xml" href="/admin/assets/secretary-robot.svg">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=0.7.162-checkbox">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=llm-alignment-2">
   <script src="/admin/assets/version.js?v=2" defer></script>
 </head>
 <body>
@@ -39,7 +39,7 @@
         <article><strong id="metricSources">—</strong><span>источников</span></article>
         <article><strong id="metricTasks">—</strong><span>задач</span></article>
         <article id="devicesMetric"><strong id="metricDevices">—</strong><span>устройств</span></article>
-        <article><strong id="metricOllama">—</strong><span>Модель</span></article>
+        <article><strong id="metricModels">—</strong><span>Подключений моделей</span></article>
       </div>
     </section>
 
@@ -148,8 +148,8 @@
 
     <section id="sources" class="panel active" data-configuration-widget="sources">
       <div class="section-heading">
-        <div><p class="eyebrow">АДАПТЕРЫ</p><h2>Источники переписки</h2><p>IMAP, локальный Exchange и интеграции встреч работают независимо.</p></div>
-        <button id="addSource" class="primary">+ Подключить источник</button>
+        <div><p class="eyebrow">АДАПТЕРЫ</p><h2>Источники</h2><p>Почта, встречи и папки на сервере. Каждый выбранный каталог подключается как отдельный источник.</p></div>
+        <div class="card-actions"><button id="addFolderSources">+ Подключить папки</button><button id="addSource" class="primary">+ Подключить источник</button></div>
       </div>
       <div id="sourceList" class="source-grid"><div class="empty">Загрузка источников…</div></div>
     </section>
@@ -166,32 +166,26 @@
     </section>
 
     <section id="knowledge" class="panel">
-      <h2>База знаний</h2><p>Папки читаются на машине, где работает сервер. Подключайте только доступные серверу каталоги. Тексты передаются настроенному сервису эмбеддингов.</p>
+      <h2>База знаний</h2><p>Настройка поискового индекса и эмбеддингов. Папки подключаются во вкладке «Источники».</p>
       <p id="rag-status" role="status"></p>
       <article id="rag-embedding" class="source-card" hidden>
         <h3>Встроенные эмбеддинги</h3>
-        <p>Модель работает на этом компьютере. Интернет используется только для загрузки обновлений модели. Документы никуда не отправляются.</p>
+        <p>Модель работает на сервере AI Секретаря или в локальном приложении. Интернет используется только для загрузки обновлений модели. Документы не отправляются во внешние сервисы.</p>
         <p id="rag-embedding-status" role="status"></p>
         <p id="rag-embedding-update-info"></p>
         <button id="rag-embedding-check" type="button">Проверить обновления модели</button>
         <button id="rag-embedding-update" type="button" disabled>Скачать и установить модель</button>
         <p id="rag-embedding-error" role="alert"></p>
       </article>
-      <form id="rag-folder-form" class="settings-grid">
-        <label>Название<input name="label" required maxlength="200"></label>
-        <label>Путь к папке на сервере<input name="root" required maxlength="4096" placeholder="/data/documents"></label>
-        <label>Проект<select name="project_id" id="rag-folder-project"><option value="">Общее пространство</option></select></label>
-        <label>Исключения (по одному шаблону на строку)<textarea name="excludes" rows="3"></textarea></label>
-        <button type="submit" class="primary">Подключить папку</button>
-      </form><p id="rag-folder-error" role="alert"></p><div id="rag-folder-list"></div>
+
     </section>
     <section id="tags" class="panel" data-configuration-widget="tags">
       <div class="section-heading">
-        <div><p class="eyebrow">СПРАВОЧНИК</p><h2>Проекты источников</h2><p>Объединяйте источники по проектам. Источники без проекта относятся к общему пространству.</p></div>
+        <div><p class="eyebrow">СПРАВОЧНИК</p><h2>Проекты</h2><p>Создавайте проекты и подпроекты любой глубины. Поиск и память выбранного проекта включают все его подпроекты. Источники без проекта относятся к общему пространству.</p></div>
       </div>
       <form id="tagCreateForm" class="tag-create-form">
         <label>Новый проект<input id="newTagName" maxlength="100" required placeholder="Например, Работа"></label>
-        <button class="primary" type="submit">Добавить проект</button>
+        <label>Родительский проект<select id="newTagParent"><option value="">Корневой проект</option></select></label><button class="primary" type="submit">Добавить проект</button>
       </form>
       <div id="tagList" class="tag-list"><div class="empty">Загрузка проектов…</div></div>
     </section>
@@ -237,8 +231,37 @@
 
     <section id="analysisConfig" class="panel" data-configuration-widget="analysisConfig">
       <div class="section-heading"><div><p class="eyebrow">СЕРВЕР</p><h2>Конфигурация анализа</h2></div></div>
+      <section id="llmRouting" aria-label="Модели и виды анализа">
+        <div class="section-heading"><h3>Модели анализа</h3><button id="llmConnectionAdd" type="button">Подключить модель</button></div>
+        <p class="hint">Подключите несколько моделей Ollama или внешних API. Каждому виду анализа назначьте свой каскад. Следующая попытка выполняется при обрезанном или некорректном ответе. Если модель временно недоступна, повтор ждёт её на том же шаге.</p>
+        <p id="llmRoutingStatus" role="status" aria-live="polite"></p>
+        <div id="llmConnectionList" class="llm-connection-list"></div>
+        <form id="llmConnectionForm" class="settings-grid" hidden>
+          <h3 class="wide">Подключение модели</h3>
+          <label>Название<input id="llmConnectionLabel" required maxlength="255"></label>
+          <label>Тип API<select id="llmConnectionProvider"><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
+          <label>URL API<input id="llmConnectionUrl" type="url" required></label>
+          <label>API-ключ<input id="llmConnectionKey" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
+          <label>Доступные модели<select id="llmConnectionModels"><option value="">Загрузите список или введите модель вручную</option></select></label>
+          <label>Название модели<input id="llmConnectionModel" required spellcheck="false"></label>
+          <div class="wide actions"><button id="llmConnectionDiscover" type="button">Загрузить модели</button><label class="toggle"><input id="llmConnectionClearKey" type="checkbox">Удалить сохранённый ключ</label><label class="toggle"><input id="llmConnectionEnabled" type="checkbox" checked>Подключение включено</label></div>
+          <div id="llmConnectionDefaults" class="wide llm-parameter-grid"></div>
+          <div class="wide actions"><button type="submit" class="primary">Сохранить подключение</button><button id="llmConnectionCancel" type="button">Отмена</button></div>
+        </form>
+        <h3>Виды анализа и каскады</h3>
+        <p class="hint">Без отдельного назначения используется модель по умолчанию. Пустые настройки наследуются; значение 0 для лимита ответа означает автоматический выбор. При успехе каскад останавливается.</p>
+        <div id="llmAnalysisTypeList" class="llm-analysis-list"></div>
+        <form id="llmCascadeForm" hidden>
+          <h3 id="llmCascadeTitle"></h3>
+          <p class="hint">Попытки выполняются сверху вниз. Можно несколько раз выбрать одно подключение с разными настройками.</p>
+          <details><summary>Настройки по умолчанию для этого вида анализа</summary><div id="llmTypeDefaults" class="llm-parameter-grid"></div></details>
+          <div id="llmCascadeSteps"></div>
+          <div class="actions"><button id="llmCascadeAdd" type="button">Добавить попытку</button><button id="llmCascadeReset" type="button">Использовать модель по умолчанию</button></div>
+          <div class="actions"><button type="submit" class="primary">Сохранить каскад</button><button id="llmCascadeCancel" type="button">Отмена</button></div>
+        </form>
+      </section>
       <form id="analysisConfigForm" class="settings-grid">
-        <fieldset id="llmSettings" class="wide" data-configuration-widget="llm"><legend>Модель</legend>
+        <fieldset id="llmSettings" class="wide" data-configuration-widget="llm"><legend>Модель и настройки по умолчанию</legend>
           <label>Подключение модели<select id="llmProvider"><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option><option value="openai_compatible">Совместимый API</option><option value="local">Локальная Ollama</option></select></label>
           <div id="remoteModelSettings">
           <div class="two-columns"><label>URL API<input id="llmUrl" type="url"><small id="ollamaUrlHint">Адрес сервера Ollama, например http://localhost:11434</small><small id="lmstudioUrlHint" hidden>Запустите сервер в LM Studio. Адрес, доступный серверу AI Секретаря: например http://localhost:1234/v1. Ключ нужен, только если включена авторизация.</small><small id="compatibleUrlHint" hidden>Укажите базовый URL совместимого API и любую доступную текстовую модель. Для анализа нужна поддержка JSON Schema.</small><small id="openaiUrlHint" hidden>Для OpenAI укажите https://api.openai.com/v1 или URL совместимого API.</small></label><label>Модель<select id="llmModel" aria-describedby="llmModelsStatus"></select><small id="llmModelsStatus" role="status" aria-live="polite"></small></label></div>
@@ -351,9 +374,7 @@
           <option value="exchange">Exchange</option>
           <option value="mts_link">МТС Линк</option>
           <option value="imap">IMAP</option>
-          <option value="plugin:Jira">Jira</option>
-          <option value="plugin:Confluence">Confluence</option>
-          <option value="plugin">Другие плагины</option>
+          <optgroup id="logsPluginOptions" label="Плагины"></optgroup>
           <option value="application">Приложение</option>
           <option value="migrate">Миграции</option>
         </select>
@@ -420,12 +441,32 @@
     </form>
   </dialog>
 
+  <dialog id="folderSourceDialog">
+    <form id="folderSourceForm" class="form-stack">
+      <h2 id="folderSourceTitle">Подключить папки</h2>
+      <p>Папки выбираются на машине, где работает сервер. Файлы в подпапках также попадут в индекс этого источника.</p>
+      <section id="folderBrowser">
+        <label>Путь на сервере<input id="folderBrowsePath" maxlength="4096" placeholder="/data/documents"></label>
+        <div class="card-actions"><button type="button" id="folderBrowseGo">Открыть</button><button type="button" id="folderBrowseUp">На уровень выше</button><button type="button" id="folderSelectCurrent">Выбрать эту папку</button></div>
+        <div id="folderBrowseList" class="folder-browser" aria-label="Папки на сервере"></div>
+        <h3>Выбранные папки</h3><div id="folderSelectedList"></div>
+      </section>
+      <section id="folderEditFields" hidden><label>Название<input id="folderSourceLabel" maxlength="200"></label><p id="folderSourceRoot"></p><label class="toggle"><input id="folderSourceEnabled" type="checkbox"><span>Источник включён</span></label></section>
+      <label>Проект<select id="folderSourceProject"><option value="">Общее пространство</option></select></label>
+      <label>Исключения (по одному шаблону на строку)<textarea id="folderSourceExcludes" rows="3"></textarea></label>
+      <p id="folderSourceError" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" id="folderSourceCancel">Отмена</button><button type="submit" id="folderSourceSave" class="primary">Подключить выбранные папки</button></div>
+    </form>
+  </dialog>
+
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="/admin/assets/admin.js?v=0.7.168" defer></script>
+  <script src="/admin/assets/llm-routing.js?v=2" defer></script>
   <script src="/admin/assets/plugin-source-wizard.js?v=0.7.168" defer></script>
   <script src="/admin/assets/ollama-setup.js?v=7" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=0.7.168" defer></script>
   <script src="/admin/assets/setup-wizard.js?v=0.7.168" defer></script>
+  <script src="/admin/assets/folder-sources.js" defer></script>
   <script src="/admin/assets/rag-settings.js" defer></script>
 </body>
 </html>

@@ -65,6 +65,12 @@ jobs:
           docker build --pull --platform linux/amd64 \
             --build-arg "APP_VERSION=$VERSION" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
             -f infra/certs/Dockerfile -t "$image:$VERSION-cert-init" infra/certs
+          docker build --pull --platform linux/amd64 \
+            --build-arg "APP_VERSION=$VERSION" \
+            -f embedding-service/Dockerfile -t "$image:$VERSION-embedding" .
+          docker build --pull --platform linux/amd64 \
+            --build-arg "APP_VERSION=$VERSION" \
+            -f postgres/Dockerfile -t "$image:$VERSION-postgres" .
       - name: Publish images
         if: github.event_name == 'workflow_dispatch' && inputs.publish
         env:
@@ -76,13 +82,13 @@ jobs:
           [[ "$GITHUB_REF" == refs/heads/main ]]
           [[ -n "$DOCKERHUB_USERNAME" && -n "$DOCKERHUB_TOKEN" ]]
           image='mumg/ai_secretary'
-          for tag in "$VERSION" "$VERSION-document-parser" "$VERSION-cert-init"; do
+          for tag in "$VERSION" "$VERSION-document-parser" "$VERSION-cert-init" "$VERSION-embedding" "$VERSION-postgres"; do
             status="$(curl -sS -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/$image/tags/$tag")"
             [[ "$status" == 404 ]] || { echo "Version tag $tag already exists or Docker Hub is unavailable (HTTP $status)" >&2; exit 1; }
           done
           trap 'docker logout >/dev/null 2>&1 || true' EXIT
           printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-          for suffix in '' '-document-parser' '-cert-init'; do
+          for suffix in '' '-document-parser' '-cert-init' '-embedding' '-postgres'; do
             docker push "$image:$VERSION$suffix"
             docker tag "$image:$VERSION$suffix" "$image:latest$suffix"
             docker push "$image:latest$suffix"

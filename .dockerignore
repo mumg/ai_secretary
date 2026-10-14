@@ -29,3 +29,13 @@ backend/web/downloads/
 !document-parser/internal/**
 !document-parser/third_party/
 !document-parser/third_party/**
+!embedding-service/
+!embedding-service/Dockerfile
+!embedding-service/desktop.cjs
+!embedding-service/container.cjs
+!embedding-service/model.json
+!embedding-service/download_model.py
+!embedding-service/MODEL-LICENSE
+!embedding-service/MODEL-NOTICE
+!postgres/
+!postgres/Dockerfile

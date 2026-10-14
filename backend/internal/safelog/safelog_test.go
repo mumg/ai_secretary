@@ -46,6 +46,13 @@ func TestPluginWriterHighlightsNativeMemoryFailure(t *testing.T) {
 	}
 }
 
+func TestPluginLogsKeepPackageIdentity(t *testing.T) {
+	if PluginKind("gitlab_resources") != "GitLab" ||
+		PluginKind("sample_custom_plugin") != "sample_custom_plugin" {
+		t.Fatal("plugin logs must be filterable by installed package")
+	}
+}
+
 func TestReadLastThousandAndIncrementalEntries(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "events.jsonl")
 	file, err := os.Create(path)

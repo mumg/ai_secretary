@@ -9,7 +9,7 @@ import (
 // uses the configured model and records it in the normal LLM history.
 func (s *Server) pluginLLMRoutes() {
 	s.route("POST /api/v1/plugins/{plugin}/llm:analyze", true, func(q *request) any {
-		_, raw := q.signedPlugin(pluginLLMAnalyze)
+		plugin, raw := q.signedPlugin(pluginLLMAnalyze)
 		var body struct {
 			System      string `json:"system"`
 			Input       string `json:"input"`
@@ -24,6 +24,20 @@ func (s *Server) pluginLLMRoutes() {
 			fail(422, "Invalid plugin LLM request")
 		}
 		purpose := "plugin_" + body.RequestType
+		if declared, ok := obj(plugin, "package_manifest")["analysis_types"].([]any); ok && len(declared) > 0 {
+			found := false
+			for _, raw := range declared {
+				item, ok := raw.(map[string]any)
+				if ok && str(M(item), "id") == body.RequestType {
+					found = true
+					break
+				}
+			}
+			if !found {
+				fail(422, "Plugin analysis type is not declared")
+			}
+			purpose = "plugin:" + str(plugin, "package_id") + ":" + body.RequestType
+		}
 		answer, err := q.llm(body.System, M{"subject": body.Subject, "content": body.Input}, "", nil, purpose)
 		if err != nil {
 			panic(err)

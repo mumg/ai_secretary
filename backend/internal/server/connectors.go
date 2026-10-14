@@ -65,6 +65,8 @@ func (s *Server) connectorRoutes() {
 		case "mts_link":
 			q.mtsSync(source, true)
 		case "external_tasks":
+		case "folder":
+			serverFolder(str(obj(source, "settings"), "root"))
 		default:
 			fail(422, "Unknown source type")
 		}

@@ -2040,15 +2040,15 @@
     "zh": "模型已就绪"
   },
   "Загрузка обновления": {
-    "en": "Downloading update",
-    "zh": "正在下载更新"
+    "en": "Update download",
+    "zh": "更新下载"
   },
   "Проверка новой модели": {
     "en": "Validating new model",
     "zh": "正在验证新模型"
   },
   "Сервис эмбеддингов недоступен": {
-    "en": "Embedding service unavailable",
+    "en": "Embedding service is unavailable",
     "zh": "嵌入服务不可用"
   },
   "Доступно обновление модели. После установки поисковый индекс будет перестроен.": {
@@ -2066,5 +2066,561 @@
   "Не удалось выполнить операцию. Проверьте подключение и повторите попытку.": {
     "en": "Operation failed. Check your connection and try again.",
     "zh": "操作失败，请检查网络后重试。"
+  },
+  "Папка на сервере": {
+    "en": "Server folder",
+    "zh": "服务器文件夹"
+  },
+  "Документов:": {
+    "en": "Documents:",
+    "zh": "文档："
+  },
+  "Обновить индекс": {
+    "en": "Refresh index",
+    "zh": "更新索引"
+  },
+  "Индексация запланирована": {
+    "en": "Indexing scheduled",
+    "zh": "已计划索引"
+  },
+  "Корневой проект": {
+    "en": "Root project",
+    "zh": "根项目"
+  },
+  "Родительский проект": {
+    "en": "Parent project",
+    "zh": "父项目"
+  },
+  "Подпроекты": {
+    "en": "Subprojects",
+    "zh": "子项目"
+  },
+  "Добавить подпроект": {
+    "en": "Add subproject",
+    "zh": "添加子项目"
+  },
+  "+ Подключить папки": {
+    "en": "+ Connect folders",
+    "zh": "+ 连接文件夹"
+  },
+  "Подключить папки": {
+    "en": "Connect folders",
+    "zh": "连接文件夹"
+  },
+  "Изменить источник-папку": {
+    "en": "Edit folder source",
+    "zh": "编辑文件夹来源"
+  },
+  "Подключить выбранные папки": {
+    "en": "Connect selected folders",
+    "zh": "连接所选文件夹"
+  },
+  "Выбранные папки": {
+    "en": "Selected folders",
+    "zh": "已选文件夹"
+  },
+  "Папки не выбраны": {
+    "en": "No folders selected",
+    "zh": "尚未选择文件夹"
+  },
+  "Папки на сервере": {
+    "en": "Server folders",
+    "zh": "服务器文件夹"
+  },
+  "Путь на сервере": {
+    "en": "Server path",
+    "zh": "服务器路径"
+  },
+  "На уровень выше": {
+    "en": "Parent folder",
+    "zh": "上一级"
+  },
+  "Выбрать эту папку": {
+    "en": "Select this folder",
+    "zh": "选择此文件夹"
+  },
+  "Вложенных папок нет": {
+    "en": "No subfolders",
+    "zh": "没有子文件夹"
+  },
+  "Источник включён": {
+    "en": "Source enabled",
+    "zh": "来源已启用"
+  },
+  "Папки выбираются на машине, где работает сервер. Файлы в подпапках также попадут в индекс этого источника.": {
+    "en": "Folders are selected on the server machine. Files in subfolders are included in the same source index.",
+    "zh": "文件夹从服务器所在的计算机选择。子文件夹中的文件也会纳入同一来源的索引。"
+  },
+  "Почта, встречи и папки на сервере. Каждый выбранный каталог подключается как отдельный источник.": {
+    "en": "Mail, meetings and server folders. Each selected directory becomes a separate source.",
+    "zh": "邮件、会议和服务器文件夹。每个选定目录都会成为独立来源。"
+  },
+  "Настройка поискового индекса и эмбеддингов. Папки подключаются во вкладке «Источники».": {
+    "en": "Search index and embedding settings. Connect folders on the Sources tab.",
+    "zh": "搜索索引和嵌入设置。请在“来源”选项卡连接文件夹。"
+  },
+  "Создавайте проекты и подпроекты любой глубины. Поиск и память выбранного проекта включают все его подпроекты. Источники без проекта относятся к общему пространству.": {
+    "en": "Create projects and subprojects of any depth. Search and memory include all descendants of the selected project. Sources without a project belong to the common space.",
+    "zh": "创建任意深度的项目和子项目。搜索和记忆包含所选项目的所有子项目。未指定项目的来源属于通用空间。"
+  },
+  "Проект нельзя поместить в себя или свой подпроект": {
+    "en": "A project cannot be moved into itself or its descendant",
+    "zh": "无法将项目移入自身或其子项目"
+  },
+  "Проект с таким названием уже существует в этой ветке": {
+    "en": "A project with this name already exists in this branch",
+    "zh": "此分支中已存在同名项目"
+  },
+  "Сначала перенесите или удалите подпроекты": {
+    "en": "Move or delete the subprojects first",
+    "zh": "请先移动或删除子项目"
+  },
+  "Сначала перенесите источники-папки и удалите память проекта": {
+    "en": "Move the folder sources and delete the project memory first",
+    "zh": "请先移动文件夹来源并删除项目记忆"
+  },
+  "Укажите абсолютный путь к папке на сервере": {
+    "en": "Enter an absolute server folder path",
+    "zh": "请输入服务器文件夹的绝对路径"
+  },
+  "Папка недоступна на сервере": {
+    "en": "Folder unavailable on the server",
+    "zh": "服务器上的文件夹不可用"
+  },
+  "Указанный путь не является папкой": {
+    "en": "The path is not a folder",
+    "zh": "指定路径不是文件夹"
+  },
+  "Не удалось прочитать папку на сервере": {
+    "en": "Could not read the server folder",
+    "zh": "无法读取服务器文件夹"
+  },
+  "Для другого пути подключите отдельный источник": {
+    "en": "Connect a separate source for a different path",
+    "zh": "其他路径需要连接独立来源"
+  },
+  "Выберите один проект для папки": {
+    "en": "Select one project for the folder",
+    "zh": "请为文件夹选择一个项目"
+  },
+  "Это не источник-папка": {
+    "en": "This is not a folder source",
+    "zh": "此来源不是文件夹"
+  },
+  "Тип источника нельзя изменить": {
+    "en": "The source type cannot be changed",
+    "zh": "无法更改来源类型"
+  },
+  "Группы (включая подгруппы)": {
+    "en": "Groups (including subgroups)",
+    "zh": "群组（包括子群组）"
+  },
+  "Проекты и группы": {
+    "en": "Projects and groups",
+    "zh": "项目和群组"
+  },
+  "Выберите хотя бы один проект или группу.": {
+    "en": "Select at least one project or group.",
+    "zh": "请至少选择一个项目或群组。"
+  },
+  "API-ключ": {
+    "en": "API key",
+    "zh": "API 密钥"
+  },
+  "LLMOps / совместимый API": {
+    "en": "LLMOps / compatible API",
+    "zh": "LLMOps / 兼容 API"
+  },
+  "Ollama (локальная или серверная)": {
+    "en": "Ollama (local or remote)",
+    "zh": "Ollama（本地或远程）"
+  },
+  "Без дополнительных требований": {
+    "en": "No additional requirements",
+    "zh": "无附加要求"
+  },
+  "Виды анализа и каскады": {
+    "en": "Analysis types and cascades",
+    "zh": "分析类型与级联"
+  },
+  "Выключено": {
+    "en": "Disabled",
+    "zh": "已禁用"
+  },
+  "Добавить попытку": {
+    "en": "Add attempt",
+    "zh": "添加尝试"
+  },
+  "Дополнительные требования к ответу": {
+    "en": "Additional response requirements",
+    "zh": "附加回答要求"
+  },
+  "Доступные модели": {
+    "en": "Available models",
+    "zh": "可用模型"
+  },
+  "Загрузите список или введите модель вручную": {
+    "en": "Load the list or enter a model manually",
+    "zh": "加载列表或手动输入模型"
+  },
+  "Загрузить модели": {
+    "en": "Load models",
+    "zh": "加载模型"
+  },
+  "Использовать модель по умолчанию": {
+    "en": "Use the default model",
+    "zh": "使用默认模型"
+  },
+  "Каскад анализа сохранён": {
+    "en": "Analysis cascade saved",
+    "zh": "分析级联已保存"
+  },
+  "Контекст, токенов": {
+    "en": "Context, tokens",
+    "zh": "上下文令牌数"
+  },
+  "Лимит ответа (0 — автоматически)": {
+    "en": "Output token limit (0 = automatic)",
+    "zh": "回答令牌上限（0 为自动）"
+  },
+  "Модели анализа": {
+    "en": "Analysis models",
+    "zh": "分析模型"
+  },
+  "Модель по умолчанию": {
+    "en": "Default model",
+    "zh": "默认模型"
+  },
+  "Настроить каскад": {
+    "en": "Configure cascade",
+    "zh": "配置级联"
+  },
+  "Настройки по умолчанию для этого вида анализа": {
+    "en": "Defaults for this analysis type",
+    "zh": "此分析类型的默认设置"
+  },
+  "Не удалось сохранить настройки": {
+    "en": "Could not save settings",
+    "zh": "无法保存设置"
+  },
+  "Недоступная модель": {
+    "en": "Unavailable model",
+    "zh": "不可用模型"
+  },
+  "Параллельных запросов": {
+    "en": "Parallel requests",
+    "zh": "并行请求数"
+  },
+  "Переместить выше": {
+    "en": "Move up",
+    "zh": "上移"
+  },
+  "Переместить ниже": {
+    "en": "Move down",
+    "zh": "下移"
+  },
+  "По умолчанию API": {
+    "en": "API default",
+    "zh": "API 默认值"
+  },
+  "Подключение включено": {
+    "en": "Connection enabled",
+    "zh": "连接已启用"
+  },
+  "Подключение выключено": {
+    "en": "Connection disabled",
+    "zh": "连接已禁用"
+  },
+  "Подключение модели сохранено": {
+    "en": "Model connection saved",
+    "zh": "模型连接已保存"
+  },
+  "Подключение модели удалено": {
+    "en": "Model connection deleted",
+    "zh": "模型连接已删除"
+  },
+  "Подключить модель": {
+    "en": "Connect model",
+    "zh": "连接模型"
+  },
+  "Попытка": {
+    "en": "Attempt",
+    "zh": "尝试"
+  },
+  "Проверка модели…": {
+    "en": "Checking model…",
+    "zh": "正在检查模型…"
+  },
+  "Проверьте настройки запроса": {
+    "en": "Check request settings",
+    "zh": "请检查请求设置"
+  },
+  "Сохранить каскад": {
+    "en": "Save cascade",
+    "zh": "保存级联"
+  },
+  "Сохранить подключение": {
+    "en": "Save connection",
+    "zh": "保存连接"
+  },
+  "Список моделей загружен": {
+    "en": "Model list loaded",
+    "zh": "模型列表已加载"
+  },
+  "Таймаут, секунд": {
+    "en": "Timeout, seconds",
+    "zh": "超时秒数"
+  },
+  "Удалить сохранённый ключ": {
+    "en": "Delete saved key",
+    "zh": "删除已保存密钥"
+  },
+  "Штраф повторов (Ollama)": {
+    "en": "Repetition penalty (Ollama)",
+    "zh": "重复惩罚（Ollama）"
+  },
+  "Модели и виды анализа": {
+    "en": "Models and analysis types",
+    "zh": "模型与分析类型"
+  },
+  "Анализ сообщения": {
+    "en": "Message analysis",
+    "zh": "消息分析"
+  },
+  "Выделение задач": {
+    "en": "Task extraction",
+    "zh": "任务提取"
+  },
+  "Поручения из переписки": {
+    "en": "Delegations from conversations",
+    "zh": "对话中的委派"
+  },
+  "Поручения из встреч": {
+    "en": "Delegations from meetings",
+    "zh": "会议中的委派"
+  },
+  "Факты встречи": {
+    "en": "Meeting facts",
+    "zh": "会议事实"
+  },
+  "Резюме встречи": {
+    "en": "Meeting summary",
+    "zh": "会议摘要"
+  },
+  "Темы переписки": {
+    "en": "Conversation topics",
+    "zh": "对话主题"
+  },
+  "Сопоставление писем": {
+    "en": "Email matching",
+    "zh": "邮件匹配"
+  },
+  "Сопоставление встречи": {
+    "en": "Meeting matching",
+    "zh": "会议匹配"
+  },
+  "Выбор источников архива": {
+    "en": "Archive reference selection",
+    "zh": "档案来源选择"
+  },
+  "Ответ по архиву": {
+    "en": "Archive answer",
+    "zh": "档案回答"
+  },
+  "Задача из заметки": {
+    "en": "Task from note",
+    "zh": "从笔记创建任务"
+  },
+  "Определение срока": {
+    "en": "Due date resolution",
+    "zh": "确定期限"
+  },
+  "Обезличивание обращения": {
+    "en": "Support request anonymization",
+    "zh": "支持请求匿名化"
+  },
+  "Анализ внешнего документа": {
+    "en": "External document analysis",
+    "zh": "外部文档分析"
+  },
+  "Свободный запрос / проверка модели": {
+    "en": "Freeform request / model check",
+    "zh": "自由请求 / 模型检查"
+  },
+  "Попытки выполняются сверху вниз. Можно несколько раз выбрать одно подключение с разными настройками.": {
+    "en": "Attempts run from top to bottom. The same connection can appear multiple times with different settings.",
+    "zh": "按从上到下的顺序尝试。同一连接可使用不同设置多次出现。"
+  },
+  "Без отдельного назначения используется модель по умолчанию. Пустые настройки наследуются; значение 0 для лимита ответа означает автоматический выбор. При успехе каскад останавливается.": {
+    "en": "Without a specific assignment, the default model is used. Empty settings are inherited; an output limit of 0 is automatic. The cascade stops on success.",
+    "zh": "未单独指定时使用默认模型。空设置继承默认值；回答上限为 0 表示自动。成功后停止级联。"
+  },
+  "Подключите несколько моделей Ollama или внешних API. Каждому виду анализа назначьте свой каскад. Следующая попытка выполняется при обрезанном или некорректном ответе. Если модель временно недоступна, повтор ждёт её на том же шаге.": {
+    "en": "Connect multiple Ollama models or external APIs and assign a cascade to each analysis type. Truncated or invalid answers advance to the next attempt. If a model is temporarily unavailable, retries wait at the same step.",
+    "zh": "连接多个 Ollama 模型或外部 API，并为每种分析类型分配级联。回答被截断或无效时尝试下一项。模型暂时不可用时，重试等待同一步骤。"
+  },
+  "Модель и настройки по умолчанию": {
+    "en": "Default model and settings",
+    "zh": "默认模型与设置"
+  },
+  "Документов": {
+    "en": "Documents",
+    "zh": "文档数"
+  },
+  "Проиндексировано": {
+    "en": "Indexed",
+    "zh": "已索引"
+  },
+  "Ожидают индексации": {
+    "en": "Awaiting indexing",
+    "zh": "待索引"
+  },
+  "Ошибок индексации": {
+    "en": "Indexing failures",
+    "zh": "索引失败"
+  },
+  "Ожидает первого обхода папки": {
+    "en": "Waiting for the first folder scan",
+    "zh": "等待首次扫描文件夹"
+  },
+  "Документы ожидают индексации": {
+    "en": "Documents are awaiting indexing",
+    "zh": "文档正在等待索引"
+  },
+  "Не все документы проиндексированы; обработка будет повторена": {
+    "en": "Some documents could not be indexed; processing will be retried",
+    "zh": "部分文档未能索引；将重试处理"
+  },
+  "Назначенных задач": {
+    "en": "Assigned issues",
+    "zh": "已分配任务"
+  },
+  "Назначенных merge request": {
+    "en": "Assigned merge requests",
+    "zh": "已分配合并请求"
+  },
+  "Проверено проектов": {
+    "en": "Projects checked",
+    "zh": "已检查项目"
+  },
+  "Всего проектов": {
+    "en": "Total projects",
+    "zh": "项目总数"
+  },
+  "Добавлено транскриптов": {
+    "en": "Transcripts added",
+    "zh": "新增转录"
+  },
+  "Добавлено сообщений": {
+    "en": "Messages added",
+    "zh": "新增消息"
+  },
+  "Проверено чатов": {
+    "en": "Chats checked",
+    "zh": "已检查聊天"
+  },
+  "Доступных каналов": {
+    "en": "Available channels",
+    "zh": "可用频道"
+  },
+  "Подключений моделей": {
+    "en": "Model connections",
+    "zh": "模型连接数"
+  },
+  "Задержка API": {
+    "en": "API latency",
+    "zh": "API 延迟"
+  },
+  "Моделей в API": {
+    "en": "Models in API",
+    "zh": "API 中的模型数"
+  },
+  "Ошибок подряд": {
+    "en": "Consecutive failures",
+    "zh": "连续失败次数"
+  },
+  "мс": {
+    "en": "ms",
+    "zh": "毫秒"
+  },
+  "Модель работает на сервере AI Секретаря или в локальном приложении. Интернет используется только для загрузки обновлений модели. Документы не отправляются во внешние сервисы.": {
+    "en": "The model runs on the AI Secretary server or in the local app. Internet access is used only to download model updates. Documents are not sent to external services.",
+    "zh": "模型在 AI 秘书服务器或本地应用中运行。互联网仅用于下载模型更新。文档不会发送至外部服务。"
+  },
+  "Новый чат": {
+    "en": "New chat",
+    "zh": "新聊天"
+  },
+  "История чата": {
+    "en": "Chat history",
+    "zh": "聊天历史"
+  },
+  "Удалить чат": {
+    "en": "Delete chat",
+    "zh": "删除聊天"
+  },
+  "Удалить этот чат вместе со всей историей?": {
+    "en": "Delete this chat and its entire history?",
+    "zh": "删除此聊天及其全部历史记录？"
+  },
+  "Разговор": {
+    "en": "Conversation",
+    "zh": "对话"
+  },
+  "Выбрать разговор": {
+    "en": "Select conversation",
+    "zh": "选择对话"
+  },
+  "Разговор с AI": {
+    "en": "AI conversation",
+    "zh": "AI 对话"
+  },
+  "Порт эмбеддингов:": {
+    "en": "Embedding service port:",
+    "zh": "嵌入服务端口："
+  },
+  "Укажите разные порты от 1024 до 65535.": {
+    "en": "Enter distinct ports from 1024 to 65535.",
+    "zh": "请输入 1024 到 65535 之间的不同端口。"
+  },
+  "укажите разные порты от 1024 до 65535": {
+    "en": "choose distinct ports from 1024 to 65535",
+    "zh": "请选择 1024 到 65535 之间的不同端口"
+  },
+  "Размерность вектора": {
+    "en": "Vector dimensions",
+    "zh": "向量维度"
+  },
+  "Активных запросов": {
+    "en": "Active requests",
+    "zh": "活跃请求数"
+  },
+  "Размер модели": {
+    "en": "Model size",
+    "zh": "模型大小"
+  },
+  "МБ": {
+    "en": "MB",
+    "zh": "MB"
+  },
+  "Модель эмбеддингов готова": {
+    "en": "Embedding model is ready",
+    "zh": "嵌入模型已就绪"
+  },
+  "Модель эмбеддингов загружается": {
+    "en": "Embedding model is loading",
+    "zh": "嵌入模型正在加载"
+  },
+  "Не удалось запустить модель эмбеддингов": {
+    "en": "Could not start the embedding model",
+    "zh": "无法启动嵌入模型"
+  },
+  "Проверяется или обновляется модель эмбеддингов": {
+    "en": "Embedding model is being checked or updated",
+    "zh": "正在检查或更新嵌入模型"
+  },
+  "Модель работает; последняя операция завершилась ошибкой": {
+    "en": "The model is running; the last operation failed",
+    "zh": "模型正在运行；上次操作失败"
   }
 }

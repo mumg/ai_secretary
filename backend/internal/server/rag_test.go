@@ -330,3 +330,84 @@ func TestRAGRealEmbeddingSmoke(t *testing.T) {
 		t.Fatalf("real semantic retrieval failed: %v", result)
 	}
 }
+
+func TestRAGRealEmbeddingLongDocument(t *testing.T) {
+	endpoint := os.Getenv("RAG_SMOKE_URL")
+	if endpoint == "" || os.Getenv("RAG_EMBEDDING_MANAGED_URL") == "" {
+		t.Skip("set RAG_SMOKE_URL and managed service credentials to test the installed CPU model")
+	}
+	s := testServer(t)
+	t.Setenv("RAG_EMBEDDING_URL", endpoint)
+	ragJob(t, s, func(q *request) {
+		q.ragPutDocument("file", "synthetic-network", "", "", "Remote access", "Для удалённого доступа к внутренней сети настройте VPN и введите код подтверждения.", M{})
+	})
+	if !s.processRAG(context.Background()) {
+		t.Fatal("short document was not indexed")
+	}
+	ragJob(t, s, func(q *request) {
+		text := strings.Repeat("Настройте защищённый доступ к внутренней сети. Проверьте сертификат, подключение и права пользователя. ", 290)
+		q.ragPutDocument("file", "synthetic-network-manual", "", "", "Synthetic network manual", text, M{})
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	done := make(chan struct{})
+	var worked bool
+	started := time.Now()
+	go func() { worked = s.processRAG(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		state, err := ragManaged(ctx, "GET", "/status")
+		if err == nil && num(state, "active_requests") > 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	queryStarted := time.Now()
+	result := call(t, s, "POST", "/api/v1/rag/search", M{"query": "Как подключиться к корпоративной сети из дома?"}, 200).(map[string]any)
+	queryDuration := time.Since(queryStarted)
+	items := result["items"].([]any)
+	if result["mode"] != "hybrid" || len(items) == 0 || items[0].(map[string]any)["origin_id"] != "synthetic-network" {
+		t.Fatal("semantic search failed during indexing")
+	}
+	<-done
+	if !worked {
+		t.Fatal("long document was not indexed")
+	}
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT state,error FROM rag_documents WHERE origin_id='synthetic-network-manual'")
+		chunks := q.one("SELECT count(*) AS total,count(*) FILTER(WHERE embedding IS NOT NULL) AS embedded FROM rag_chunks c JOIN rag_documents d ON d.id=c.document_id WHERE d.origin_id='synthetic-network-manual'")
+		if str(doc, "state") != "READY" || num(chunks, "total") <= 16 || num(chunks, "embedded") != num(chunks, "total") {
+			t.Fatalf("long document incomplete: state=%s chunks=%v", str(doc, "state"), chunks)
+		}
+		t.Logf("long document READY: chunks=%v, total=%s, interactive search=%s", chunks["total"], time.Since(started), queryDuration)
+	})
+}
+
+func TestRAGStandardPostgresCosineSearch(t *testing.T) {
+	s := testServer(t)
+	ragJob(t, s, func(q *request) {
+		first := q.ragPutDocument("file", "synthetic-exact", "", "", "Exact direction", "Synthetic documentation", M{})
+		second := q.ragPutDocument("file", "synthetic-other", "", "", "Other direction", "Other synthetic documentation", M{})
+		vector := make([]float32, 768)
+		vector[0] = 1
+		other := make([]float32, 768)
+		other[1] = 1
+		for _, item := range []struct {
+			id any
+			v  []float32
+		}{{first["id"], vector}, {second["id"], other}} {
+			q.exec("INSERT INTO rag_chunks(document_id,ordinal,start_offset,end_offset,content,version,embedding,profile) VALUES($1,0,0,8,'Synthetic','v1',$2,'sample-profile')", item.id, item.v)
+		}
+		fields := "d.id,c.content"
+		from := " FROM rag_chunks c JOIN rag_documents d ON d.id=c.document_id WHERE cardinality($1::text[])>=0 AND length($2)>=0 AND $3::jsonb IS NOT NULL"
+		rows := q.ragSemanticCandidates(fields, from, []any{[]string{}, "query", `{}`}, vector, "sample-profile", false)
+		if len(rows) != 2 || rows[0]["id"] != first["id"] {
+			t.Fatal("standard PostgreSQL cosine ranking failed", rows)
+		}
+		rows = q.ragSemanticCandidates(fields, from, []any{[]string{}, "query", `{}`}, vector, "another-profile", false)
+		if len(rows) != 0 {
+			t.Fatal("incompatible model profile mixed into search")
+		}
+	})
+}

@@ -74,6 +74,35 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "llm_multi_model_status" {
+				TestLLMStatusIncludesEveryConnection(t)
+				return
+			}
+			if tc.Kind == "mail_memory_context" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete mail memory regression case")
+				}
+				TestMailAnalysisUsesCurrentScopedMemoryAtEveryStage(t)
+				TestMailMemoryChangeInvalidatesCheckpointAndRemovalClearsInput(t)
+				TestMailMemoryChangeDiscardsSavedDraft(t)
+				TestMailMemoryBudgetPreservesProvenanceAndStoredContent(t)
+				return
+			}
+			if tc.Kind == "rag_embedding_indexing" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete embedding indexing regression case")
+				}
+				TestRAGManagedLongDocumentAndPerInputDeadline(t)
+				return
+			}
+			if tc.Kind == "folder_source_monitoring" {
+				TestFolderSourceMonitoringUsesScanAndIndex(t)
+				return
+			}
+			if tc.Kind == "llm_cascade_unavailable" {
+				TestLLMRoutingUnavailableModelWaitsAtSameStep(t)
+				return
+			}
 			if tc.Kind == "streamed_json_continuation" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
 					t.Fatal("incomplete JSON continuation case")

@@ -515,6 +515,7 @@ function populateSettings(data) {
   setValue("pollInterval", s.worker.poll_interval_seconds);
   $("firebaseState").textContent = data.firebase_configured ? tr("Ключ настроен") : tr("Ключ не настроен");
   $("firebaseState").classList.toggle("ok", data.firebase_configured);
+	globalThis.SecretaryLLMRouting?.reload().catch(() => {});
 }
 
 async function saveSettings(event) {
@@ -630,16 +631,38 @@ async function saveSettings(event) {
   finally { if (checking) window.ConfigurationWidgets.setChecking(false); }
 }
 
-const sourceKind = { imap: "IMAP", exchange: "Exchange EWS", mts_link: tr("МТС Линк"), external_tasks: tr("Внешний API задач"), plugin: tr("Источник плагина") };
+const sourceKind = { folder: tr("Папка на сервере"), imap: "IMAP", exchange: "Exchange EWS", mts_link: tr("МТС Линк"), external_tasks: tr("Внешний API задач"), plugin: tr("Источник плагина") };
 function sourceEndpoint(source) {
   if (pluginsState.some(plugin => !plugin.is_template && plugin.source_id === source.id)) return tr("Источник плагина");
-  return source.settings.host || source.settings.ews_url || source.settings.base_url || tr("Адрес не указан");
+  return source.settings.root || source.settings.host || source.settings.ews_url || source.settings.base_url || tr("Адрес не указан");
 }
 function escapeText(value) {
   const node = document.createElement("span"); node.textContent = value ?? ""; return node.innerHTML;
 }
 function escapeAttr(value) {
   return escapeText(value).replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+const pluginSelectionCatalogs = new Map();
+function refreshPluginSelectionCatalogs() {
+  for (const plugin of pluginsState) {
+    for (const field of plugin.settings_fields || []) {
+      if (!field.table || !field.catalog_handler) continue;
+      let selected;
+      try { selected = JSON.parse(plugin.settings_values?.[field.id] || "[]"); } catch { continue; }
+      if (!Array.isArray(selected) || !selected.length) continue;
+      const key = `${plugin.id}:${field.id}`;
+      const previous = pluginSelectionCatalogs.get(key);
+      if (previous?.loading || previous?.labels && selected.every(id => previous.labels.has(id))) continue;
+      pluginSelectionCatalogs.set(key, {loading: true, labels: previous?.labels || new Map()});
+      void request(`/plugins/${encodeURIComponent(plugin.id)}/settings/${encodeURIComponent(field.id)}/catalog`,
+        {method: "POST", body: "{}"}).then(result => {
+        const labels = new Map((result.items || []).map(item => [item.id, item.name]));
+        pluginSelectionCatalogs.set(key, {loading: false, labels});
+      }).catch(() => {
+        pluginSelectionCatalogs.set(key, {loading: false, labels: previous?.labels || new Map()});
+      }).finally(() => renderSources());
+    }
+  }
 }
 function pluginSettingsMarkup(plugin) {
   const configured = plugin.configuration_complete || plugin.enabled;
@@ -651,8 +674,13 @@ function pluginSettingsMarkup(plugin) {
       if (field.table) {
         let rows = [];
         try { rows = JSON.parse(value || "[]"); } catch { /* invalid saved value is shown as empty */ }
-        return `<div class="plugin-status-summary"><strong>${escapeText(field.label)}</strong>${Array.isArray(rows) && rows.length ?
-          `<table><tbody>${rows.map(row => `<tr><td>${escapeText(row)}</td></tr>`).join("")}</tbody></table>` :
+        if (field.catalog_handler && (!Array.isArray(rows) || !rows.length)) return "";
+        const catalog = pluginSelectionCatalogs.get(`${plugin.id}:${field.id}`);
+        const loading = field.catalog_handler && rows.some(row => !catalog?.labels?.has(row)) &&
+          (!catalog || catalog.loading);
+        return `<div class="plugin-status-summary"><strong>${escapeText(tr(field.label))}</strong>${Array.isArray(rows) && rows.length ?
+          loading ? `<p>${tr("Загрузка списка…")}</p>` :
+          `<table><tbody>${rows.map(row => `<tr><td>${escapeText(catalog?.labels?.get(row) || row)}</td></tr>`).join("")}</tbody></table>` :
           `<p>${tr("Список пуст")}</p>`}</div>`;
       }
       return value ? `<p>${escapeText(field.label)}: <strong>${escapeText(field.options?.find(option => option.value === value)?.label || value)}</strong></p>` : "";
@@ -674,13 +702,13 @@ function renderSources() {
     return `
     <article class="source-card" data-configuration-widget="source:${escapeAttr(source.id)}">
       <div class="source-card-header"><div class="plugin-heading">${plugin?.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(source.label)}</h3><p>${plugin ? escapeText(pluginsState.find(item => item.id === plugin.package_id)?.label || plugin.package_id || tr("Источник плагина")) : sourceKind[source.source_type] || source.source_type}</p></div></div><span class="badge ${enabled ? "" : "off"}">${enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</span></div>
-      ${source.tags.length ? `<div class="source-tags">${source.tags.map((tag) => `<span>${escapeText(tag.name)}</span>`).join("")}</div>` : `<div class="source-tags"><span>${tr("Общее пространство")}</span></div>`}
+      ${source.tags.length ? `<div class="source-tags">${source.tags.map((tag) => `<span>${escapeText(tag.path || tag.name)}</span>`).join("")}</div>` : `<div class="source-tags"><span>${tr("Общее пространство")}</span></div>`}
       <div class="source-details"><div>${tr("Подключение")}<strong>${escapeText(sourceEndpoint(source))}</strong></div><div>${tr("Последняя синхронизация")}<strong>${source.last_sync_at ? new Date(source.last_sync_at).toLocaleString() : tr("ещё не запускалась")}</strong></div></div>
       ${source.source_type === "mts_link" ? `<p class="credential-state">${source.refresh_token_configured ? tr("SSO подключён · токены обновляются автоматически") : tr("Автоматическое обновление токенов не настроено")}</p>` : ""}
-      ${!plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
+      ${source.source_type === "folder" ? `<p>${tr("Документов:")} ${Number(source.folder?.document_count || 0)}</p>` : !plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
       ${plugin?.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       ${source.last_error ? `<div class="source-error">${tr("Последняя ошибка:")} ${escapeText(source.last_error)}</div>` : ""}
-      <div class="card-actions">${plugin ? `<button type="button" data-plugin-action="configure" data-id="${escapeAttr(plugin.id)}">${tr("Настроить")}</button><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `<button data-action="test" data-id="${source.id}">${tr("Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
+      <div class="card-actions">${plugin ? `<button type="button" data-plugin-action="configure" data-id="${escapeAttr(plugin.id)}">${tr("Настроить")}</button><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `<button data-action="${source.source_type === "folder" ? "scan" : "test"}" data-id="${source.id}">${tr(source.source_type === "folder" ? "Обновить индекс" : "Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
     </article>`; }).join("");
   list.replaceChildren(...rendered.children);
   sourcesState.forEach(source => window.ConfigurationWidgets?.get(`source:${source.id}`));
@@ -692,10 +720,12 @@ async function loadSources() {
       request("/sources"), request("/configuration-widgets").catch(() => ({ widgets: {} })), request("/plugins"),
     ]);
     pluginsState = plugins.items || [];
+    renderLogComponentOptions();
     refreshSourceTypeOptions();
     sourcesState = sources.map(source => ({ ...source,
       configuration_verified: Boolean(status.widgets?.[`source:${source.id}`]?.verified) }));
     renderSources();
+    refreshPluginSelectionCatalogs();
   } catch (error) { toast(error.message, true); }
 }
 
@@ -708,11 +738,42 @@ function logComponent(entry) {
   return entry.component === "plugin" ? `plugin:${entry.plugin || ""}` : entry.component;
 }
 
+function pluginLogLabel(kind) {
+  const known = {Jira: "jira_resources", Confluence: "confluence_resources",
+    GitLab: "gitlab_resources"};
+  const packageId = known[kind] || kind;
+  return pluginsState.find(plugin => plugin.is_template && plugin.id === packageId)?.label || kind;
+}
+
+function renderLogComponentOptions() {
+  const group = $("logsPluginOptions");
+  if (!group) return;
+  const select = $("logsComponentFilter");
+  const selected = select.value;
+  const kinds = new Map();
+  for (const plugin of pluginsState) {
+    if (!plugin.is_template && plugin.package_id && plugin.package_id !== plugin.id) continue;
+    const packageId = plugin.package_id || plugin.id;
+    if (packageId === "mts_link_meetings") continue;
+    const kind = ({jira_resources: "Jira", confluence_resources: "Confluence",
+      gitlab_resources: "GitLab"})[packageId] || packageId;
+    kinds.set(kind, plugin.label || kind);
+  }
+  group.replaceChildren(...[...kinds].sort((a, b) => a[1].localeCompare(b[1])).map(([kind, label]) => {
+    const option = document.createElement("option");
+    option.value = `plugin:${kind}`;
+    option.textContent = label;
+    return option;
+  }));
+  if ([...select.options].some(option => option.value === selected)) select.value = selected;
+  else select.value = "all";
+  renderLogs();
+}
+
 function matchesLogFilter(entry) {
   const filter = $("logsComponentFilter").value;
   if (filter === "all") return true;
   if (filter === "mts_link") return entry.component === "mts_link" || entry.component === "plugin" && entry.plugin === "МТС Линк";
-  if (filter === "plugin") return entry.component === "plugin" && !["Jira", "Confluence", "МТС Линк"].includes(entry.plugin);
   return logComponent(entry) === filter;
 }
 
@@ -736,7 +797,8 @@ function logNode(entry) {
   time.dateTime = entry.time;
   time.textContent = new Date(entry.time).toLocaleString();
   const source = document.createElement("strong");
-  source.textContent = entry.plugin || ({ mts_link: "МТС Линк", exchange: "Exchange", imap: "IMAP", worker: tr("Обработчик"), server: tr("Сервер"), application: tr("Приложение"), migrate: tr("Миграции") })[entry.component] || entry.component;
+  source.textContent = entry.plugin ? pluginLogLabel(entry.plugin) :
+    ({ mts_link: "МТС Линк", exchange: "Exchange", imap: "IMAP", worker: tr("Обработчик"), server: tr("Сервер"), application: tr("Приложение"), migrate: tr("Миграции") })[entry.component] || entry.component;
   const level = document.createElement("span");
   level.textContent = entry.level;
   const message = document.createElement("span");
@@ -821,6 +883,7 @@ async function loadPlugins(force = false) {
   try {
     const result = await request("/plugins", { cache: "no-store" });
     pluginsState = result.items || [];
+    renderLogComponentOptions();
     renderPlugins();
     refreshSourceTypeOptions();
     showPluginError();
@@ -932,18 +995,33 @@ function setSourceDialogMode() {
   $("sourceSubmit").textContent = isPlugin ? tr("Добавить источник") : tr("Сохранить источник");
 }
 
-function renderTags() {
-  const list = $("tagList");
-  if (!tagsState.length) {
-    list.innerHTML = `<div class="empty">${tr("Справочник пуст. Добавьте первый проект.")}</div>`;
-    return;
+const collapsedProjects = new Set();
+function projectDescendant(id, ancestor) {
+  const byID = new Map(tagsState.map(p=>[p.id,p]));
+  const seen = new Set();
+  while (id && !seen.has(id)) {
+    if (id === ancestor) return true;
+    seen.add(id); id=byID.get(id)?.parent_id;
   }
-  list.innerHTML = tagsState.map((tag) => `
-    <article class="tag-row" data-tag-id="${tag.id}">
-      <input class="tag-name" maxlength="100" value="${escapeAttr(tag.name)}" aria-label="${tr("Название проекта")}">
+  return false;
+}
+function projectParentOptions(current = "", excluded = "") {
+  return `<option value="">${tr("Корневой проект")}</option>` + tagsState.filter(p=>!excluded || !projectDescendant(p.id,excluded)).map(p=>`<option value="${escapeAttr(p.id)}" ${p.id===current?'selected':''}>${escapeText(p.path || p.name)}</option>`).join("");
+}
+function renderTags() {
+  const list = $("tagList"), parent=$("newTagParent"), selected=parent.value;
+  parent.innerHTML=projectParentOptions(selected);
+  if (!tagsState.length) { list.innerHTML=`<div class="empty">${tr("Справочник пуст. Добавьте первый проект.")}</div>`; return; }
+  list.innerHTML=tagsState.filter(tag=>![...collapsedProjects].some(id=>id!==tag.id && projectDescendant(tag.id,id))).map(tag=>{
+    const children=tagsState.some(p=>p.parent_id===tag.id);
+    return `<article class="tag-row project-tree-row" data-tag-id="${tag.id}" style="margin-inline-start:${Math.min(Number(tag.depth)||0,12)*16}px">
+      <div class="project-heading">${children?`<button data-tag-action="toggle" data-id="${tag.id}" aria-expanded="${!collapsedProjects.has(tag.id)}" aria-label="${tr("Подпроекты")}">${collapsedProjects.has(tag.id)?'▸':'▾'}</button>`:''}<span>${escapeText(tag.path || tag.name)}</span></div>
+      <label>${tr("Название проекта")}<input class="tag-name" maxlength="100" value="${escapeAttr(tag.name)}"></label>
+      <label>${tr("Родительский проект")}<select class="tag-parent">${projectParentOptions(tag.parent_id,tag.id)}</select></label>
       <span class="tag-usage">${tr("Источников:")} ${tag.source_count}</span>
-      <div class="card-actions"><button data-tag-action="save" data-id="${tag.id}">${tr("Сохранить")}</button><button class="danger" data-tag-action="delete" data-id="${tag.id}">${tr("Удалить")}</button></div>
-    </article>`).join("");
+      <div class="card-actions"><button data-tag-action="child" data-id="${tag.id}">${tr("Добавить подпроект")}</button><button data-tag-action="save" data-id="${tag.id}">${tr("Сохранить")}</button><button class="danger" data-tag-action="delete" data-id="${tag.id}">${tr("Удалить")}</button></div>
+    </article>`;
+  }).join("");
 }
 
 async function loadTags() {
@@ -956,7 +1034,7 @@ async function createTag(event) {
   const name = input.value.trim();
   if (!name) return;
   try {
-    await request("/tags", { method: "POST", body: JSON.stringify({ name }) });
+    await request("/tags", { method: "POST", body: JSON.stringify({ name, parent_id: $("newTagParent").value || null }) });
     input.value = "";
     toast(tr("Проект добавлен"));
     await loadTags();
@@ -969,6 +1047,13 @@ async function tagAction(event) {
   if (!button) return;
   const tag = tagsState.find((item) => item.id === button.dataset.id);
   if (!tag) return;
+  if (button.dataset.tagAction === "toggle") {
+    if (collapsedProjects.has(tag.id)) collapsedProjects.delete(tag.id); else collapsedProjects.add(tag.id);
+    renderTags(); return;
+  }
+  if (button.dataset.tagAction === "child") {
+    $("newTagParent").value=tag.id; $("newTagName").focus(); return;
+  }
   if (button.dataset.tagAction === "delete") {
     const suffix = tag.source_count
       ? tr(" Он будет снят с {0} источник(ов).", tag.source_count)
@@ -987,7 +1072,7 @@ async function tagAction(event) {
   if (!name) return toast(tr("Название проекта не может быть пустым"), true);
   button.disabled = true;
   try {
-    await request(`/tags/${tag.id}`, { method: "PUT", body: JSON.stringify({ name }) });
+    await request(`/tags/${tag.id}`, { method: "PUT", body: JSON.stringify({ name, parent_id: row.querySelector(".tag-parent").value || null }) });
     toast(tr("Проект сохранён"));
     document.dispatchEvent(new CustomEvent("secretary:widget-saved", { detail: { id: "tags" } }));
     await Promise.all([loadTags(), loadSources()]);
@@ -1003,7 +1088,7 @@ function renderSourceTagPicker(selectedTags = []) {
     return;
   }
   picker.innerHTML = tagsState.map((tag) => `
-    <label class="tag-option"><input type="checkbox" value="${tag.id}" ${selected.has(tag.id) ? "checked" : ""}><span>${escapeText(tag.name)}</span></label>`).join("");
+    <label class="tag-option"><input type="checkbox" value="${tag.id}" ${selected.has(tag.id) ? "checked" : ""}><span>${escapeText(tag.path || tag.name)}</span></label>`).join("");
 }
 
 function sourceFields(type, values = {}) {
@@ -1028,6 +1113,7 @@ function defaultSourceLinkPatterns(type) {
 }
 
 function openSourceDialog(source = null) {
+  if (source?.source_type === "folder") return window.FolderSources.open(source);
   sourceLinkCheckSerial++;
   refreshSourceTypeOptions();
   editingSourceId = source?.id || null;
@@ -1146,10 +1232,19 @@ async function saveSource(event) {
 async function sourceAction(event) {
   const button = event.target.closest("button[data-action]"); if (!button) return;
   const source = sourcesState.find((item) => item.id === button.dataset.id); if (!source) return;
+  if (source.source_type === "folder") {
+    if (button.dataset.action === "edit") return window.FolderSources.open(source);
+    if (button.dataset.action === "scan") {
+      button.disabled = true;
+      try { await request(`/sources/${source.id}/scan`, {method:"POST"}); toast(tr("Индексация запланирована")); }
+      catch (error) { toast(error.message,true); } finally { button.disabled=false; }
+      return;
+    }
+  }
   const widget = window.ConfigurationWidgets?.get(`source:${source.id}`);
   if (button.dataset.action === "edit") return widget ? widget.configure() : openSourceDialog(source);
   if (button.dataset.action === "delete") {
-    if (!confirm(tr("Удалить источник «{0}» вместе со всеми его переписками, задачами и вложениями? Ручные задачи сохранятся.", source.label))) return;
+    if (!confirm(source.source_type === "folder" ? tr("Отключить папку и удалить её поисковый индекс? Файлы сохранятся.") : tr("Удалить источник «{0}» вместе со всеми его переписками, задачами и вложениями? Ручные задачи сохранятся.", source.label))) return;
     try { await request(`/sources/${source.id}`, { method: "DELETE" }); toast(tr("Источник и связанные данные удалены")); await loadSources(); loadStatus(); } catch (error) { toast(error.message, true); }
     return;
   }
@@ -1165,7 +1260,7 @@ async function loadStatus() {
   try {
     const status = await request("/status");
     $("healthDot").classList.add("ok"); $("healthText").textContent = tr("Сервер работает");
-    $("metricSources").textContent = status.sources; $("metricTasks").textContent = status.tasks; $("metricDevices").textContent = status.devices; $("metricOllama").textContent = status.ollama;
+    $("metricSources").textContent = status.sources; $("metricTasks").textContent = status.tasks; $("metricDevices").textContent = status.devices; $("metricModels").textContent = status.llm_connections ?? "—";
   } catch (_) { $("healthText").textContent = tr("Сервер недоступен"); }
 }
 

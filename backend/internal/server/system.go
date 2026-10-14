@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -300,7 +301,7 @@ func (s *Server) systemRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(422, "Invalid component ID")
 		}
-		if strings.HasPrefix(id, "source-") || id == "worker-main" || id == "ollama" || id == "processing" || id == "ollama-semaphore" {
+		if strings.HasPrefix(id, "llm-") || strings.HasPrefix(id, "source-") || id == "worker-main" || id == "ollama" || id == "processing" || id == "ollama-semaphore" {
 			fail(409, "Component ID is reserved")
 		}
 		m := q.body()
@@ -371,16 +372,20 @@ func (s *Server) systemRoutes() {
 		}
 		return M{"status": "ready", "time": time.Now().UTC(), "tasks": q.one("SELECT count(*) AS n FROM tasks")["n"], "devices": q.one("SELECT count(*) AS n FROM devices WHERE active")["n"], "sources": q.one(`SELECT count(*) AS n FROM communication_sources s
 			WHERE NOT s.configuration_deleted
-			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)`)["n"], "ollama": ollama}
+			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)`)["n"], "ollama": ollama, "llm_connections": 1 + num(q.one("SELECT count(*) AS n FROM llm_connections"), "n"), "llm_connections_enabled": 1 + num(q.one("SELECT count(*) AS n FROM llm_connections WHERE enabled"), "n")}
 	})
 }
 
 func (q *request) systemStatus() M {
 	out := []M{}
-	sources := q.rows(`SELECT s.*,p.id AS plugin_id,p.enabled AS plugin_enabled FROM communication_sources s
+	sources := q.rows(`SELECT s.*,p.id AS plugin_id,p.enabled AS plugin_enabled,p.package_manifest FROM communication_sources s
 		LEFT JOIN plugin_installations p ON p.source_id=s.id
 		WHERE NOT s.configuration_deleted AND (p.id IS NULL OR NOT p.is_template) ORDER BY s.label`)
-	statistics := q.sourceStatistics()
+	measurements := q.sourceMeasurements(sources)
+	folders := map[string]M{}
+	for _, folder := range q.rows("SELECT * FROM rag_folders") {
+		folders[str(folder, "source_id")] = folder
+	}
 	componentSources := map[string]M{}
 	for _, source := range sources {
 		id := "source-" + str(source, "id")
@@ -393,12 +398,17 @@ func (q *request) systemStatus() M {
 	for _, row := range q.rows("SELECT * FROM component_statuses ORDER BY id") {
 		id := str(row, "id")
 		source, isSource := componentSources[id]
+		if isSource && str(source, "source_type") == "folder" {
+			continue // Folder scans and indexing are authoritative, not mail-loader heartbeats.
+		}
 		if (str(row, "component_type") == "event_loader" || strings.HasPrefix(id, "plugin-")) && !isSource {
 			continue
 		}
 		if isSource {
 			row["label"] = source["label"]
-			row["metrics"] = mergeSourceMetrics(obj(row, "metrics"), statistics[str(source, "id")])
+			measurement := measurements[str(source, "id")]
+			row["metrics"] = mergeSourceMetrics(obj(row, "metrics"), measurement.Values)
+			row["metric_definitions"] = measurement.definitions(obj(row, "metrics"))
 			if !boolean(source, "enabled") || (source["plugin_id"] != nil && !boolean(source, "plugin_enabled")) {
 				row["status"] = "DISABLED"
 				row["message"] = nil
@@ -416,6 +426,12 @@ func (q *request) systemStatus() M {
 		if seen[id] {
 			continue
 		}
+		if str(r, "source_type") == "folder" {
+			component := folderStatus(r, folders[str(r, "id")], measurements[str(r, "id")].Values)
+			component["metric_definitions"] = measurements[str(r, "id")].Definitions
+			out = append(out, component)
+			continue
+		}
 		status := "UNKNOWN"
 		if !boolean(r, "enabled") || (r["plugin_id"] != nil && !boolean(r, "plugin_enabled")) {
 			status = "DISABLED"
@@ -429,10 +445,12 @@ func (q *request) systemStatus() M {
 			componentType = "external_loader"
 		}
 		out = append(out, M{"id": id, "label": r["label"], "component_type": componentType, "status": status,
-			"message": r["last_error"], "metrics": mergeSourceMetrics(nil, statistics[str(r, "id")]),
-			"observed_at": r["updated_at"], "expires_at": nil})
+			"message": r["last_error"], "metrics": mergeSourceMetrics(nil, measurements[str(r, "id")].Values),
+			"metric_definitions": measurements[str(r, "id")].Definitions,
+			"observed_at":        r["updated_at"], "expires_at": nil})
 	}
-	out = append(out, q.processingStatus(), q.semaphoreStatus(), q.llmStatus())
+	out = append(out, q.processingStatus(), q.semaphoreStatus())
+	out = append(out, q.modelStatuses()...)
 	if gateway := q.server.gatewayComponent(); gateway != nil {
 		out = append(out, gateway)
 	}
@@ -443,6 +461,30 @@ func (q *request) systemStatus() M {
 		}
 	}
 	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "document_analyses": q.documentAnalysisStatus(), "analysis_runs": q.analysisRunStatus()}
+}
+
+func folderStatus(source, folder, metrics M) M {
+	status := "OK"
+	var message any
+	observed := folder["scanned_at"]
+	if observed == nil {
+		observed = source["created_at"]
+	}
+	switch {
+	case !boolean(source, "enabled") || !boolean(folder, "enabled"):
+		status = "DISABLED"
+	case str(folder, "error") != "":
+		status, message = "ERROR", folder["error"]
+	case folder["scanned_at"] == nil:
+		status, message = "BUSY", "Ожидает первого обхода папки"
+	case num(metrics, "source_documents_failed") > 0:
+		status, message = "DEGRADED", "Не все документы проиндексированы; обработка будет повторена"
+	case num(metrics, "source_documents_pending") > 0:
+		status, message = "BUSY", "Документы ожидают индексации"
+	}
+	return M{"id": "source-" + str(source, "id"), "label": source["label"],
+		"component_type": "event_loader", "status": status, "message": message,
+		"metrics": metrics, "observed_at": observed, "expires_at": nil}
 }
 
 func (q *request) analysisRunStatus() []M {
@@ -496,41 +538,6 @@ func limitCompletedAnalyses(rows []M) []M {
 	return visible
 }
 
-// Source counters are computed from persisted records, independently of the
-// most recent poll. This also covers plugins that have not reported status yet.
-func (q *request) sourceStatistics() map[string]M {
-	stats := map[string]M{}
-	add := func(sourceID string, row M) {
-		if stats[sourceID] == nil {
-			stats[sourceID] = M{}
-		}
-		for key, value := range row {
-			if key != "source_id" {
-				stats[sourceID][key] = value
-			}
-		}
-	}
-	for _, row := range q.rows(`SELECT source_id,count(*) AS source_events,
-		count(*) FILTER (WHERE created_at>=now()-interval '24 hours') AS source_events_24h,
-		count(*) FILTER (WHERE analysis_state IN ('PENDING','PROCESSING')) AS source_pending,
-		count(*) FILTER (WHERE analysis_state='FAILED') AS source_failed
-		FROM communication_events GROUP BY source_id`) {
-		add(str(row, "source_id"), row)
-	}
-	for _, row := range q.rows(`SELECT e.source_id,count(*) AS source_tasks,
-		count(*) FILTER (WHERE t.status NOT IN ('COMPLETED','CANCELLED')) AS source_tasks_active
-		FROM tasks t JOIN communication_events e ON e.id=t.source_event_id GROUP BY e.source_id`) {
-		add(str(row, "source_id"), row)
-	}
-	for _, row := range q.rows("SELECT source_id,count(*) AS source_threads FROM conversation_threads GROUP BY source_id") {
-		add(str(row, "source_id"), row)
-	}
-	for _, row := range q.rows("SELECT source_id,count(*) AS source_meeting_results FROM meeting_results GROUP BY source_id") {
-		add(str(row, "source_id"), row)
-	}
-	return stats
-}
-
 func mergeSourceMetrics(reported, persisted M) M {
 	metrics := M{}
 	for key, value := range reported {
@@ -538,12 +545,6 @@ func mergeSourceMetrics(reported, persisted M) M {
 	}
 	for key, value := range persisted {
 		metrics[key] = value
-	}
-	for _, key := range []string{"source_events", "source_events_24h", "source_pending", "source_failed",
-		"source_tasks", "source_tasks_active", "source_threads", "source_meeting_results"} {
-		if metrics[key] == nil {
-			metrics[key] = 0
-		}
 	}
 	return metrics
 }
@@ -673,8 +674,68 @@ func (q *request) semaphoreStatus() M {
 	return M{"id": "ollama-semaphore", "label": "Семафор LLM", "component_type": "semaphore", "status": status, "message": nil, "metrics": metrics, "observed_at": time.Now(), "expires_at": nil}
 }
 func (q *request) llmStatus() M {
+	cfg, _ := q.llmConnection("default")
+	return q.server.llmConnectionStatus(q.Context, cfg, "LLM", true)
+}
+
+func (q *request) modelStatuses() []M {
+	type probe struct {
+		cfg     M
+		label   string
+		enabled bool
+	}
+	cfg, _ := q.llmConnection("default")
+	probes := []probe{{cfg: cfg, label: "LLM", enabled: true}}
+	for _, row := range q.rows("SELECT id,label,provider,base_url,model,enabled FROM llm_connections ORDER BY label,id") {
+		config := copyMap(row)
+		config["connection_id"] = row["id"]
+		if boolean(row, "enabled") {
+			config, _ = q.llmConnection(str(row, "id"))
+		}
+		probes = append(probes, probe{cfg: config, label: "LLM · " + str(row, "label"), enabled: boolean(row, "enabled")})
+	}
+	extra := 0
+	if os.Getenv("RAG_EMBEDDING_MANAGED_URL") != "" {
+		extra = 1
+	}
+	results := make([]M, len(probes)+extra)
+	slots := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, p := range probes {
+		wg.Add(1)
+		go func(i int, p probe) {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			results[i] = q.server.llmConnectionStatus(q.Context, p.cfg, p.label, p.enabled)
+		}(i, p)
+	}
+	if extra > 0 {
+		wg.Add(1)
+		go func() { defer wg.Done(); results[len(probes)] = embeddingComponent(q.Context) }()
+	}
+	wg.Wait()
+	return results
+}
+
+func (s *Server) llmConnectionStatus(parent context.Context, cfg M, label string, enabled bool) M {
 	started := time.Now()
-	cfg := q.llmConfig()
+	componentID := "llm-" + llmConnectionID(cfg)
+	if llmConnectionID(cfg) == "default" {
+		componentID = "ollama"
+	}
+	definitions := []sourceMetricDefinition{
+		{Key: "latency_ms", Label: "Задержка API", Format: "integer", Unit: "мс", Summary: true},
+		{Key: "model_count", Label: "Моделей в API", Format: "integer", Summary: true},
+		{Key: "consecutive_failures", Label: "Ошибок подряд", Format: "integer", Summary: true},
+	}
+	component := M{"id": componentID, "label": label + " · " + str(cfg, "model"), "component_type": "llm", "connection_id": llmConnectionID(cfg), "model": cfg["model"], "provider": cfg["provider"], "metric_definitions": definitions, "observed_at": time.Now(), "expires_at": nil}
+	if !enabled {
+		component["status"] = "DISABLED"
+		component["message"] = nil
+		component["metrics"] = M{}
+		return component
+	}
 	status := "ERROR"
 	message := "LLM недоступен"
 	metrics := M{}
@@ -690,7 +751,7 @@ func (q *request) llmStatus() M {
 		field = "data"
 		id = "id"
 	}
-	ctx, cancel := context.WithTimeout(q.Context, 3*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", base+path, nil)
 	if err == nil {
@@ -722,7 +783,8 @@ func (q *request) llmStatus() M {
 		}
 	}
 	metrics["latency_ms"] = time.Since(started).Milliseconds()
-	status, message, failures := q.server.llmHealth.observeProbe(cfg, status, message)
+	status, message, failures := s.llmHealth.observeProbe(cfg, status, message)
 	metrics["consecutive_failures"] = failures
-	return M{"id": "ollama", "label": "LLM", "component_type": "llm", "status": status, "message": message, "metrics": metrics, "observed_at": time.Now(), "expires_at": nil}
+	component["status"], component["message"], component["metrics"] = status, message, metrics
+	return component
 }

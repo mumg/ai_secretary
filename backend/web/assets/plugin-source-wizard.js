@@ -374,6 +374,13 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
       return;
     }
   }
+  if (plugin.package_id === "gitlab_resources" && step.id === "projects" &&
+      !pluginWizardStatusRows(state.values.project_ids).length &&
+      !pluginWizardStatusRows(state.values.group_ids).length) {
+    $("pluginSourceWizardError").textContent = tr("Выберите хотя бы один проект или группу.");
+    $("pluginSourceWizardError").hidden = false;
+    return;
+  }
   if (step.fields?.includes("base_url") && state.values.auth_type === "sso" &&
       !pluginWizardSsoAddressValid(state.values.base_url)) {
     $("pluginSourceWizardError").textContent = tr("Укажите полный HTTPS-адрес источника, например https://wiki.example.test.");

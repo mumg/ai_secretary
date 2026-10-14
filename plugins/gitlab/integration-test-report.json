@@ -1,0 +1,182 @@
+{
+  "date": "2026-10-14",
+  "overall_result": "completed_with_open_findings",
+  "privacy": "Synthetic fixtures only; account names, server addresses, credentials and private object identifiers are omitted.",
+  "environment": {
+    "platform": "local macOS",
+    "application_version": "0.8.2",
+    "gitlab_server_version": "19.4.2",
+    "plugin_version": "1.0.6",
+    "plugin_sha256": "2a3ecde4fdceb55e63a9d9c63198200d2e92abb5b14a2350e9448e9170ed0ae8",
+    "llm_provider": "ollama",
+    "llm_model": "qwen3:4b",
+    "llm_context_length": 16384
+  },
+  "installed_configuration": {
+    "enabled": true,
+    "runtime_state": "RUNNING",
+    "runtime_error": "",
+    "poll_interval_seconds": 300,
+    "initial_sync_days": 30,
+    "scope": "selected test parent group including subgroups, plus one explicit project",
+    "token_scopes": [
+      "read_api"
+    ],
+    "token_expires_at": "2027-01-12",
+    "credential_file_mode": "0600",
+    "active_fixture_cards": 2,
+    "completed_fixture_cards": 1
+  },
+  "automated_checks": {
+    "plugin_tests": {
+      "passed": 33,
+      "failed": 0,
+      "command": "node --test plugins/gitlab/*.test.mjs"
+    },
+    "web_tests": {
+      "passed": 107,
+      "failed": 0,
+      "command": "npm test --prefix web"
+    },
+    "full_precommit": {
+      "result": "passed",
+      "command": "scripts/precommit.sh",
+      "environment": "An isolated devel checkout and dedicated PostgreSQL with en_US.UTF-8 locale; original worktree and Git index preserved.",
+      "includes": [
+        "Python checks",
+        "web and desktop JavaScript tests",
+        "plugin tests",
+        "Go vet and race tests for all modules",
+        "TestReportedProcessingRegressions",
+        "Android unit tests"
+      ]
+    },
+    "root_release_versions": {
+      "result": "consistent",
+      "version": "0.8.2"
+    }
+  },
+  "live_checks_passed": [
+    "issue, Task and dual-role MR have real LLM analysis",
+    "complete initial sync",
+    "one card per assignment across project + parent group + subgroup",
+    "mention and 90-day-old assignment excluded",
+    "card exposes analysis and repeat action issue",
+    "card exposes analysis and repeat action work_item",
+    "card exposes analysis and repeat action mr",
+    "unchanged repeated poll",
+    "no duplicate cards or LLM requests",
+    "manual analysis without changes returns no_changes",
+    "manual no-change skips LLM",
+    "issue close preserves identity",
+    "issue reopen preserves identity",
+    "issue unassign preserves identity",
+    "issue reassign preserves identity",
+    "issue lifecycle preserves analysis without LLM",
+    "reviewer approval observed",
+    "dual-role MR remains active after reviewer approval",
+    "approved reviewer-only MR completes same card",
+    "unapproval reopens same reviewer card",
+    "removing last MR role completes card",
+    "MR reassign resumes original card",
+    "MR close",
+    "MR reopen",
+    "MR lifecycle makes no extra LLM calls",
+    "renamed issue and MR refresh cards",
+    "discussion-only poll complete",
+    "titles and MR discussions do not trigger LLM",
+    "new issue comment advances analysis checkpoint",
+    "new MR commit advances SHA checkpoint",
+    "one successful analysis per changed item, with permitted token-limit recovery",
+    "GitLab 401 is visible in source status",
+    "temporary auth failure preserves cards and analysis",
+    "source recovers after valid token restored",
+    "recovery reuses confirmed analyses",
+    "persistent PAT cannot write to GitLab",
+    "GitLab icon package",
+    "GitLab icon source",
+    "two temporary source cards analyzed",
+    "deselected project cards and analysis removed",
+    "retained project preserves identity and analysis",
+    "previous live scenarios complete",
+    "reviewer-only MR active before stale approval",
+    "Task close preserves identity",
+    "Task reopen preserves identity",
+    "manual unchanged MR skips analysis",
+    "MR timestamp older than overlap",
+    "poll checkpoint advanced beyond stale MR",
+    "real GitLab approval did not update MR timestamp",
+    "stale timestamp approval completes original reviewer card",
+    "unapproval reopens original reviewer card",
+    "approval lifecycle still skips unchanged-code analysis",
+    "MR is mergeable",
+    "merged MR completes original card",
+    "configured source completed healthy poll at final settings",
+    "runtime credential configuration is private",
+    "temporary operator token rejected",
+    "temporary reporter token rejected"
+  ],
+  "simulated_fault_and_boundary_checks_passed": [
+    "Assignment-date depth and creation-date fallback",
+    "Group discovery failure preserves cards and analysis",
+    "Full and incremental pagination checkpoint recovery",
+    "LLM chunk checkpoint recovery",
+    "Rewritten MR history and incomplete comparisons fall back to full diff",
+    "Incomplete MR diff remains pending and is retried",
+    "Edited issue comments trigger analysis",
+    "Unchanged attachments are not downloaded again",
+    "Unavailable optional Work Items endpoint uses legacy Issues API",
+    "Work Item access errors remain errors",
+    "Cross-origin redirects do not receive the PAT",
+    "Approval and unapproval without MR timestamp changes"
+  ],
+  "live_approval_evidence": "Approval did not change updated_at after the MR timestamp aged beyond the incremental overlap; the next poll completed the original reviewer card. Unapproval changed updated_at on this server and reopened the same card. The unchanged-timestamp unapproval branch also passes the deterministic plugin test.",
+  "llm_observations": {
+    "pdf_requirement_reflected_in_analysis": true,
+    "new_issue_comment_advances_analysis_checkpoint": true,
+    "new_mr_commit_advances_sha_checkpoint": true,
+    "old_context_length": 8192,
+    "final_context_length": 16384,
+    "final_mr_analysis_request_succeeded": true,
+    "final_mr_analysis_duration_ms": 273776.69,
+    "confirmed_analysis_survived_runtime_interruptions": true,
+    "concise_complete_long_answer": "failed: final findings can be truncated by the plugin summary limit"
+  },
+  "open_findings": [
+    {
+      "id": "gitlab-analysis-truncation",
+      "status": "pending",
+      "scope": "GitLab plugin / LLM result",
+      "case": "../../regression/cases/pending/gitlab-analysis-truncation.json",
+      "observed": "A complete long model answer is cut to its first 8000 characters, including possible truncation in the middle of final findings. Concision prompts do not reliably prevent this with the tested local model.",
+      "acceptance": "Not counted as a passed regression."
+    },
+    {
+      "id": "macos-c-locale-cyrillic-search",
+      "status": "pending",
+      "scope": "Existing local macOS PostgreSQL / shared search",
+      "case": "../../regression/cases/pending/macos-c-locale-cyrillic-search.json",
+      "observed": "Russian word-form search fails under LC_CTYPE=C; two shared server tests pass on the isolated UTF-8 cluster but fail on a C-locale cluster. The installed database remains unchanged.",
+      "acceptance": "Not counted as fixed or passed on the installed database."
+    }
+  ],
+  "coverage_limits": [
+    "Native application visual interaction was unavailable through Computer Use; web interface behavior was checked by the automated DOM suite and runtime API checks.",
+    "Large-context chunk and page interruption cases use deterministic fault injection; the live runtime restart separately verifies preservation of confirmed analysis."
+  ],
+  "cleanup": {
+    "temporary_source_removed": true,
+    "temporary_project_deletion_requested": true,
+    "temporary_write_tokens_revoked_and_rejected": true,
+    "permanent_read_only_token_retained_in_application": true,
+    "main_synthetic_project_retained_for_review": true
+  },
+  "delivery": {
+    "source_changes_in_branch": "devel",
+    "plugin_package_built": "dist/gitlab-1.0.6.secretary-plugin",
+    "plugin_installed_locally": true,
+    "application_dmg_rebuilt": false,
+    "public_release_published": false,
+    "production_updated": false
+  }
+}

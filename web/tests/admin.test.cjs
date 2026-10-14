@@ -567,3 +567,10 @@ test('employee tables preserve structured records, edit, add, delete and reject 
   await w.saveSettings();
   assert.equal(writes.length, 2, 'blank employee name must prevent a request');
 });
+
+test('settings overview counts model connections instead of displaying the Ollama version',async t=>{
+ const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});t.after(()=>dom.window.close());const w=dom.window;w.structuredClone=structuredClone;
+ w.fetch=async url=>({ok:true,status:200,json:async()=>String(url).endsWith('/status')?{sources:2,tasks:3,devices:0,llm_connections:4,ollama:'0.34.2'}:[]});
+ w.eval(fs.readFileSync(path.join(root,'assets/admin.js'),'utf8'));await settle();await w.loadStatus();
+ assert.equal(w.document.getElementById('metricModels').textContent,'4');assert.equal(w.document.getElementById('metricOllama'),null);
+});

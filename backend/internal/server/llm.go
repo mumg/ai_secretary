@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,11 +34,24 @@ const llmLockBase = 2026091101
 var llmWaiting atomic.Int64
 
 func acquireLLMSlot(ctx context.Context, tx pgx.Tx, capacity int) error {
+	return acquireLLMSlotAt(ctx, tx, capacity, llmLockBase)
+}
+
+func acquireLLMConnectionSlot(ctx context.Context, tx pgx.Tx, capacity int, id string) error {
+	base := int64(llmLockBase)
+	if id != "" && id != "default" {
+		sum := sha256.Sum256([]byte("llm-connection:" + id))
+		base = int64(binary.BigEndian.Uint64(sum[:8])&((1<<58)-1))*16 + (1 << 40)
+	}
+	return acquireLLMSlotAt(ctx, tx, capacity, base)
+}
+
+func acquireLLMSlotAt(ctx context.Context, tx pgx.Tx, capacity int, base int64) error {
 	if capacity < 1 {
 		capacity = 1
 	}
 	if capacity == 1 {
-		_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", llmLockBase)
+		_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", base)
 		return err
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -50,7 +65,7 @@ func acquireLLMSlot(ctx context.Context, tx pgx.Tx, capacity int) error {
 	for {
 		for slot := 0; slot < capacity; slot++ {
 			var acquired bool
-			if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", llmLockBase+slot).Scan(&acquired); err != nil {
+			if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", base+int64(slot)).Scan(&acquired); err != nil {
 				return err
 			}
 			if acquired {
@@ -141,9 +156,10 @@ func (q *request) llmConfig() M {
 // llmFailure contains only application-generated diagnostics, never provider
 // response bodies, credentials, prompts or transport URLs.
 type llmFailure struct {
-	message    string
-	tokenLimit bool
-	terminal   bool
+	message     string
+	tokenLimit  bool
+	terminal    bool
+	unavailable bool
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -163,9 +179,101 @@ func (q *request) llm(system string, user any, schema string, emit func(string),
 // progress receives the current attempt's uncommitted output. Callers may
 // checkpoint it, but must only publish a result after llmProgress succeeds.
 func (q *request) llmProgress(system string, user any, schema string, emit func(string), progress func(string), purpose ...string) (M, error) {
-	cfg := q.llmConfig()
+	if err := q.Context.Err(); err != nil {
+		return nil, err
+	}
+	requestPurpose := ""
 	if len(purpose) > 0 {
-		system = correctedLLMPrompt(system, obj(cfg, "prompt_corrections"), purpose[0])
+		requestPurpose = purpose[0]
+	}
+	cascade, explicit := q.llmCascade(requestPurpose)
+	// Remember a waiting step outside the processing transaction. A retry must
+	// not restart earlier models when a later model is temporarily unavailable.
+	cursorKey := llmCascadeRequestKey(system, user, schema, requestPurpose, cascade)
+	start := 1
+	if explicit {
+		err := q.server.Pool.QueryRow(q.Context, "SELECT cascade_step FROM llm_cascade_waits WHERE request_hash=$1", cursorKey).Scan(&start)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+	}
+	clearWait := func() {
+		if explicit {
+			q.clearLLMCascadeWait(cursorKey)
+		}
+	}
+	waitAt := func(cfg M) {
+		if explicit {
+			q.saveLLMCascadeWait(cursorKey, int(num(cfg, "cascade_step")))
+		}
+	}
+	var last error
+	for _, cfg := range cascade {
+		if int(num(cfg, "cascade_step")) < start {
+			continue
+		}
+		if err := q.Context.Err(); err != nil {
+			return nil, err
+		}
+		if message := str(cfg, "connection_error"); message != "" {
+			waitAt(cfg)
+			return nil, &llmFailure{message: message, unavailable: true}
+		}
+		var output []string
+		var buffered func(string)
+		if emit != nil {
+			buffered = func(chunk string) { output = append(output, chunk) }
+		}
+		stepProgress := progress
+		completeProgress := ""
+		if explicit && progress != nil {
+			stepProgress = func(value string) { completeProgress = value }
+		}
+		result, err := q.llmConfigured(system, user, schema, buffered, stepProgress, cfg, explicit, purpose...)
+		if err == nil && schema == "" && strings.TrimSpace(str(result, "answer")) == "" {
+			err = &llmFailure{message: "Модель вернула пустой ответ"}
+		}
+		if err == nil {
+			q.lastLLMConfig = cfg
+			clearWait()
+			if explicit && progress != nil {
+				progress(completeProgress)
+			}
+			if emit != nil {
+				for _, chunk := range output {
+					emit(chunk)
+				}
+			}
+			return result, nil
+		}
+		last = err
+		if q.Context.Err() != nil {
+			waitAt(cfg)
+			return nil, err
+		}
+		if explicit && progress != nil {
+			progress("")
+		}
+		var failure *llmFailure
+		if !errors.As(err, &failure) || failure.unavailable {
+			waitAt(cfg)
+			return nil, err
+		}
+	}
+	clearWait()
+	return nil, last
+}
+
+func (q *request) llmConfigured(system string, user any, schema string, emit func(string), progress func(string), cfg M, explicit bool, purpose ...string) (M, error) {
+	corrections := obj(cfg, "prompt_corrections")
+	if corrections == nil || len(corrections) == 0 {
+		corrections = copyMap(obj(q.settings(), "llm_prompt_corrections"))
+	}
+	if len(purpose) > 0 {
+		system = correctedLLMPrompt(system, corrections, purpose[0])
+	}
+	if correction := str(cfg, "prompt_correction"); correction != "" {
+		system += "\n\nДополнительные требования этого вида анализа:\n" + correction
 	}
 	tokens := min(8192, int(num(cfg, "context_length"))/2)
 	if schema == "" {
@@ -178,6 +286,9 @@ func (q *request) llmProgress(system string, user any, schema string, emit func(
 	}
 	if schema == "RelevantReferenceSelection" || schema == "EmailThreadMatch" || schema == "MeetingTopicMatch" {
 		tokens = 512
+	}
+	if configured := int(num(cfg, "max_output_tokens")); configured > 0 {
+		tokens = configured
 	}
 	const attempts = 3
 	for attempt := 1; attempt <= attempts; attempt++ {
@@ -198,6 +309,14 @@ func (q *request) llmProgress(system string, user any, schema string, emit func(
 			requestPurpose = purpose[0]
 		}
 		answer, err := q.llmAttempt(system, user, schema, requestPurpose, collect, cfg, tokens)
+		if explicit || num(cfg, "max_output_tokens") > 0 {
+			if err == nil && emit != nil {
+				for _, chunk := range chunks {
+					emit(chunk)
+				}
+			}
+			return answer, err
+		}
 		var failure *llmFailure
 		if progress != nil && len(chunks) > 0 && errors.As(err, &failure) && failure.tokenLimit {
 			// Analysis continues from the streamed prefix. Restarting from
@@ -228,6 +347,7 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 	started := time.Now()
 	measurement := llmMeasurement{started: started}
 	recentID := q.server.startLLMRecent(schema, purpose, user, q.llmRetryKind, q.llmRetryID)
+	q.server.annotateLLMRecent(recentID, cfg)
 	defer func() {
 		outcome := llmOutcome(err)
 		if measurement.httpRequests > 0 {
@@ -251,7 +371,7 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 				safe.message = detail
 				err = safe
 			} else {
-				err = &llmFailure{message: detail}
+				err = &llmFailure{message: detail, unavailable: true}
 			}
 			slog.Warn("LLM request failed", "schema", schema, "elapsed_seconds", time.Since(started).Seconds(), "reason", detail)
 		} else {
@@ -265,7 +385,7 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 		return nil, e
 	}
 	defer tx.Rollback(context.Background())
-	e = acquireLLMSlot(q.Context, tx, int(num(cfg, "max_parallel_requests")))
+	e = acquireLLMConnectionSlot(q.Context, tx, int(num(cfg, "max_parallel_requests")), str(cfg, "connection_id"))
 	measurement.wait = time.Since(started)
 	if e != nil {
 		return nil, e
@@ -292,6 +412,11 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 	// Otherwise short selection/matching calls can exhaust all 512 tokens
 	// before producing content, causing the same work to retry indefinitely.
 	payload := M{"model": cfg["model"], "messages": messages, "stream": emit != nil, "think": false, "options": M{"temperature": cfg["temperature"], "num_ctx": cfg["context_length"], "num_predict": outputTokens, "num_gpu": -1}, "keep_alive": -1}
+	for _, key := range []string{"top_p", "top_k", "repeat_penalty", "seed"} {
+		if value, ok := cfg[key]; ok {
+			obj(payload, "options")[key] = value
+		}
+	}
 	if schema != "" {
 		payload["format"] = generationSchema(schema, user)
 	}
@@ -304,6 +429,11 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 		}
 		endpoint = base + "/chat/completions"
 		payload = M{"model": cfg["model"], "messages": messages, "stream": emit != nil, "temperature": cfg["temperature"], "max_tokens": outputTokens}
+		for _, key := range []string{"top_p", "seed"} {
+			if value, ok := cfg[key]; ok {
+				payload[key] = value
+			}
+		}
 		if schema != "" {
 			payload["response_format"] = M{"type": "json_schema", "json_schema": M{"name": "response", "schema": generationSchema(schema, user)}}
 		}
@@ -316,7 +446,11 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 	q.server.setLLMRecentInputBytes(recentID, measurement.inputBytes)
 	slog.Info("LLM request started", "schema", schema, "input_bytes", len(encoded))
 	var response *http.Response
-	for attempt := 0; attempt < 3; attempt++ {
+	httpAttempts := 3
+	if boolean(cfg, "explicit_cascade") {
+		httpAttempts = 1
+	}
+	for attempt := 0; attempt < httpAttempts; attempt++ {
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
@@ -339,13 +473,13 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 			// A gateway may close the socket at its own deadline instead of
 			// returning 504. Repeating the same large call wastes another minute.
 			if time.Since(started)-measurement.wait >= 45*time.Second {
-				return nil, &llmFailure{message: "Превышено время ожидания ответа модели"}
+				return nil, &llmFailure{message: "Превышено время ожидания ответа модели", unavailable: true}
 			}
 			continue
 		}
 		if response.StatusCode >= 500 {
 			response.Body.Close()
-			e = &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)}
+			e = &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode), unavailable: response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusUnprocessableEntity && response.StatusCode != http.StatusRequestEntityTooLarge}
 			// A gateway timeout already consumed the upstream deadline. Repeating
 			// the same request here ties up the worker and LLM slot for minutes;
 			// the queue schedules a later retry instead.
@@ -364,11 +498,11 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 		if errors.As(e, &failure) {
 			return nil, failure
 		}
-		return nil, &llmFailure{message: "Ошибка соединения с моделью"}
+		return nil, &llmFailure{message: "Ошибка соединения с моделью", unavailable: true}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
-		return nil, &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)}
+		return nil, &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode), unavailable: response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusUnprocessableEntity && response.StatusCode != http.StatusRequestEntityTooLarge}
 	}
 	var content string
 	streamResponse := emit != nil && !strings.Contains(response.Header.Get("Content-Type"), "application/json")
@@ -424,10 +558,10 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, &llmFailure{message: "Поток модели оборвался до завершения"}
+			return nil, &llmFailure{message: "Поток модели оборвался до завершения", unavailable: true}
 		}
 		if !completed {
-			return nil, &llmFailure{message: "Поток модели оборвался до завершения"}
+			return nil, &llmFailure{message: "Поток модели оборвался до завершения", unavailable: true}
 		}
 		content = answer.String()
 	} else {
@@ -436,7 +570,7 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, &llmFailure{message: "Некорректный ответ модели"}
+			return nil, &llmFailure{message: "Некорректный ответ модели", unavailable: errors.Is(e, io.ErrUnexpectedEOF)}
 		}
 		if !openai && str(result, "done_reason") == "length" {
 			return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
@@ -529,7 +663,9 @@ func (q *request) discardInvalidChatHistory(m M) {
 	}
 }
 func (q *request) archiveAnswer(m M, emit func(string)) M {
-	q.discardInvalidChatHistory(m)
+	if m["session_id"] == nil {
+		q.discardInvalidChatHistory(m)
+	}
 	query := str(m, "query")
 	if result, ok := q.rememberChatCommand(m); ok {
 		if emit != nil {
@@ -541,7 +677,8 @@ func (q *request) archiveAnswer(m M, emit func(string)) M {
 	references := []M{}
 	records := []M{}
 	settings := q.settings()
-	llmConfig := q.llmConfig()
+	cascade, _ := q.llmCascade("archive_answer")
+	llmConfig := cascade[0]
 	contextLength := int(num(llmConfig, "context_length"))
 	corrections := obj(llmConfig, "prompt_corrections")
 	for _, event := range events {
@@ -582,6 +719,9 @@ func (q *request) archiveAnswer(m M, emit func(string)) M {
 	}
 	records = append(records[archiveCount:], records[:archiveCount]...)
 	if len(records) == 0 {
+		if m["session_id"] != nil {
+			return q.conversationalAnswer(m, emit)
+		}
 		answer := "В архиве не нашлось данных для ответа на этот вопрос."
 		if emit != nil {
 			emit(answer)
@@ -605,6 +745,9 @@ func (q *request) archiveAnswer(m M, emit func(string)) M {
 		}
 	}
 	if len(chosen) == 0 {
+		if m["session_id"] != nil {
+			return q.conversationalAnswer(m, emit)
+		}
 		answer := "В архиве не нашлось данных для ответа на этот вопрос."
 		if emit != nil {
 			emit(answer)
@@ -645,6 +788,7 @@ func (q *request) archiveAnswer(m M, emit func(string)) M {
 	return result
 }
 func (s *Server) llmRoutes() {
+	s.chatSessionRoutes()
 	s.route("POST /api/v1/tasks/from-text", true, func(q *request) any {
 		m := q.body()
 		textField(m, "text", 1, 10000, true)
@@ -683,15 +827,34 @@ func (s *Server) llmRoutes() {
 	s.route("POST /api/v1/chat/requests", true, func(q *request) any {
 		m := q.body()
 		validateChat(m)
-		q.discardInvalidChatHistory(m)
+
+		if m["session_id"] != nil {
+			textField(m, "session_id", 36, 36, true)
+			session := q.chatSession(str(m, "session_id"))
+			m["tag_ids"], m["all_projects"], m["history"] = session["tag_ids"], session["all_projects"], []any{}
+			title := str(session, "title")
+			if title == "Новый чат" {
+				title = bounded(str(m, "query"), 80)
+			}
+			q.update("chat_sessions", session["id"], M{"title": title})
+		} else {
+			q.discardInvalidChatHistory(m)
+		}
 		q.status = 202
-		return project("ChatRequestRead", q.insert("chat_requests", pick(m, "query", "history", "tag_ids", "all_projects")))
+		return project("ChatRequestRead", q.insert("chat_requests", pick(m, "query", "history", "tag_ids", "all_projects", "session_id")))
 	})
 	s.route("GET /api/v1/chat/requests", false, func(q *request) any {
 		limit := q.paramInt("limit", 100, 1, 500)
 		before := q.r.URL.Query().Get("before")
 		sql := "SELECT * FROM chat_requests WHERE true"
+
 		args := []any{limit}
+		sessionID := q.r.URL.Query().Get("session_id")
+		if sessionID != "" {
+			q.chatSession(sessionID)
+			args = append(args, sessionID)
+			sql += " AND session_id=$2"
+		}
 		if scope := q.r.URL.Query().Get("scope"); scope != "" {
 			if scope == "all" {
 				sql += " AND all_projects"
@@ -707,6 +870,9 @@ func (s *Server) llmRoutes() {
 		}
 		if before != "" {
 			cursor := q.get("chat_requests", before)
+			if sessionID != "" && str(cursor, "session_id") != sessionID {
+				fail(422, "Cursor belongs to another chat")
+			}
 			sql += fmt.Sprintf(" AND (created_at,id)<($%d,$%d)", len(args)+1, len(args)+2)
 			args = append(args, cursor["created_at"], cursor["id"])
 		}

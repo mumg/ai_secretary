@@ -1,11 +1,19 @@
 package server
 
-import "sync"
+import (
+	"crypto/sha256"
+	"fmt"
+	"sync"
+)
 
 // The model-list probe and inference requests both contribute to LLM health.
 // A successful inference clears all errors, including earlier probe failures.
 type llmHealthState struct {
 	sync.Mutex
+	states map[string]*llmConnectionHealth
+}
+
+type llmConnectionHealth struct {
 	key             string
 	requestFailures int
 	probeFailures   int
@@ -13,7 +21,28 @@ type llmHealthState struct {
 }
 
 func llmHealthKey(cfg M) string {
-	return str(cfg, "provider") + "\x00" + str(cfg, "base_url") + "\x00" + str(cfg, "model")
+	return str(cfg, "provider") + "\x00" + str(cfg, "base_url") + "\x00" + str(cfg, "model") + fmt.Sprintf("\x00%x", sha256.Sum256([]byte(str(cfg, "api_key"))))
+}
+
+func llmConnectionID(cfg M) string {
+	id := str(cfg, "connection_id")
+	if id == "" {
+		return "default"
+	}
+	return id
+}
+
+// Caller holds the manager mutex. Connections with identical URLs/models still
+// have independent credentials and failure histories.
+func (h *llmHealthState) connection(cfg M) *llmConnectionHealth {
+	if h.states == nil {
+		h.states = map[string]*llmConnectionHealth{}
+	}
+	id := llmConnectionID(cfg)
+	if h.states[id] == nil {
+		h.states[id] = &llmConnectionHealth{}
+	}
+	return h.states[id]
 }
 
 func (h *llmHealthState) observeRequest(cfg M, outcome string) {
@@ -22,48 +51,50 @@ func (h *llmHealthState) observeRequest(cfg M, outcome string) {
 	}
 	h.Lock()
 	defer h.Unlock()
+	state := h.connection(cfg)
 	key := llmHealthKey(cfg)
-	if h.key != key {
+	if state.key != key {
 		// A late response from a previously selected model must not replace
 		// the state of the current model.
-		if h.key != "" {
+		if state.key != "" {
 			return
 		}
-		h.key = key
+		state.key = key
 	}
 	if outcome == "success" {
-		h.requestFailures = 0
-		h.probeFailures = 0
-		h.lastGood = true
+		state.requestFailures = 0
+		state.probeFailures = 0
+		state.lastGood = true
 	} else {
-		h.requestFailures++
+		state.requestFailures++
 	}
 }
 
 func (h *llmHealthState) observeProbe(cfg M, status, message string) (string, string, int) {
 	h.Lock()
 	defer h.Unlock()
+	state := h.connection(cfg)
 	key := llmHealthKey(cfg)
-	if h.key != key {
-		h.key = key
-		h.requestFailures = 0
-		h.probeFailures = 0
-		h.lastGood = false
+	if state.key != key {
+		state.key = key
+		state.requestFailures = 0
+		state.probeFailures = 0
+		state.lastGood = false
 	}
 	if status == "OK" {
-		h.probeFailures = 0
-		h.lastGood = true
+		state.probeFailures = 0
+		state.lastGood = true
 	} else {
-		h.probeFailures++
+		state.probeFailures++
 	}
-	if h.requestFailures >= 3 {
-		return "ERROR", "Не удалось выполнить три запроса к модели подряд", h.requestFailures
+	if state.requestFailures >= 3 {
+		return "ERROR", "Не удалось выполнить три запроса к модели подряд", state.requestFailures
 	}
-	if status != "OK" && h.probeFailures < 3 {
-		if h.lastGood {
-			return "OK", "API модели доступен", h.probeFailures
+	if status != "OK" && state.probeFailures < 3 {
+		if state.lastGood {
+			return "OK", "API модели доступен", state.probeFailures
 		}
-		return "UNKNOWN", "Проверка API модели выполняется", h.probeFailures
+		return "UNKNOWN", "Проверка API модели выполняется", state.probeFailures
 	}
-	return status, message, max(h.probeFailures, h.requestFailures)
+	return status, message, max(state.probeFailures, state.requestFailures)
 }

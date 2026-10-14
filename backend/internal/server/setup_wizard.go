@@ -77,7 +77,7 @@ func sourceWizardConfigured(source M, _ string) bool {
 		return false
 	}
 	switch str(source, "source_type") {
-	case "external_tasks":
+	case "external_tasks", "folder":
 		return true
 	case "imap":
 		settings := obj(source, "settings")
@@ -154,7 +154,8 @@ func (s *Server) setupWizardRoutes() {
 	s.route("GET /api/v1/admin/configuration-widgets", false, func(q *request) any { return M{"widgets": q.configurationWidgets()} })
 	s.route("GET /api/v1/admin/setup-wizard", false, func(q *request) any { return q.setupWizardStatus() })
 	s.route("POST /api/v1/admin/setup-wizard/llm/test", false, func(q *request) any {
-		if _, err := q.llm("Ответьте одним словом: готово.", M{"probe": "готово"}, "", nil); err != nil {
+		cfg := must(q.llmConnection("default"))
+		if _, err := q.llmConfigured("Ответьте одним словом: готово.", M{"probe": "готово"}, "", nil, nil, cfg, true, "freeform"); err != nil {
 			panic(err)
 		}
 		q.exec("INSERT INTO setup_wizard_state(id,completed,llm_verified) VALUES(1,true,true) ON CONFLICT(id) DO UPDATE SET llm_verified=true,updated_at=now()")
