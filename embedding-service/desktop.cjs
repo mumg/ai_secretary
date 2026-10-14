@@ -103,6 +103,8 @@ class Manager {
     this.engines = new Set();
     this.enabled = true; this.work = new AbortController();
   }
+  // Retain the original encoder profile across CPU/GPU placement: weights and
+  // vector semantics are the same. Runtime placement is reported separately.
   profile(meta) { return `${MODEL}:${meta.sha256}:${this.manifest.engine}:768:mean-v1`; }
   async init({ lazy = false } = {}) {
     this.manifest = JSON.parse(await fs.readFile(path.join(this.bundle, 'model.json'))); validate(this.manifest);
@@ -123,7 +125,7 @@ class Manager {
     if (!lazy && this.enabled) await this.ensureReady();
   }
   describe(meta) {
-    Object.assign(this.state, { model: MODEL, revision: meta.revision, profile: this.profile(meta), engine: this.manifest.engine, bytes: meta.bytes });
+    Object.assign(this.state, { model: MODEL, revision: meta.revision, profile: this.profile(meta), engine: this.manifest.engine.replace(/-cpu$/, ''), bytes: meta.bytes });
   }
   async load() {
     const meta = this.active, file = this.file;
@@ -177,8 +179,7 @@ class Manager {
       while (this.requests) await delay(20);
       if (persist) await atomic(path.join(this.data, 'active.json'), meta);
       const old = this.engine; this.engine = next; this.active = meta; this.file = file;
-      Object.assign(this.state, { ready: true, state: 'ready', model: MODEL, revision: meta.revision,
-        profile: this.profile(meta), engine: this.manifest.engine, bytes: meta.bytes });
+      this.describe(meta); Object.assign(this.state, { ready: true, state: 'ready' });
       await old?.stop();
       this.engines.delete(old);
     } catch (error) { await next.stop(); this.engines.delete(next); throw error; }
