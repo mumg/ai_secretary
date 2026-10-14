@@ -13,6 +13,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/mumg/ai_secretary/backend/internal/contracts"
+	"github.com/mumg/ai_secretary/backend/internal/safelog"
 )
 
 func testPluginPackage(t *testing.T, digest string) []byte {
@@ -746,6 +748,73 @@ process.stdout.write(JSON.stringify(result));`),
 		}
 		if item["id"] == "sample_auth" && item["auth_configured"] == true {
 			t.Fatal("package template must not have account settings")
+		}
+	}
+}
+
+func TestPluginAuthFailuresAreLoggedWithPluginContext(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is unavailable")
+	}
+	t.Setenv("SECRETARY_PLUGIN_NODE", node)
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	files := map[string][]byte{
+		"plugin.mjs": []byte("export default async function run() {}\n"),
+		"auth.mjs": []byte(`let raw=''; for await (const part of process.stdin) raw+=part;
+process.stderr.write('fictional transport diagnostics\n');
+process.stdout.write(JSON.stringify({error:'fetch failed: unable to verify the first certificate'}));`),
+	}
+	checksums := M{}
+	for name, contents := range files {
+		digest := sha256.Sum256(contents)
+		checksums[name] = hex.EncodeToString(digest[:])
+	}
+	flow := M{"id": "corporate_sso", "label": "Corporate SSO", "start_url": "https://login.example.test/sso/",
+		"start_url_callback_param": "returnUrl", "exchange_path": "/api/v1/admin/plugin-auth/{plugin}/exchange",
+		"handler": "auth.mjs", "identity_label": "Work email", "credential_field": "access_token",
+		"capture": M{"kind": "response_location_query", "origin": "https://login.example.test",
+			"callback_url": "sampleapp://mobile/login", "parameter": "authCode"}, "verification": M{}}
+	manifest := M{"id": "sample_auth", "label": "Sample auth", "version": "1.0.0", "api_version": "0.1.0",
+		"runtime": "nodejs", "entrypoint": "plugin.mjs", "permissions": []string{pluginMeetingWrite, "auth.interactive"},
+		"sha256": checksums, "source_capabilities": []M{{"id": "meetings", "label": "Meetings",
+			"permissions": []string{pluginMeetingWrite, "auth.interactive"},
+			"settings_fields": []M{{"id": "base_url", "label": "Gateway", "required": true},
+				{"id": "access_token", "label": "Access", "secret": true, "hidden": true, "required": true}},
+			"auth_flows": []M{flow}, "configuration_steps": []M{
+				{"id": "connection", "label": "Connection", "fields": []string{"base_url"}},
+				{"id": "corporate_sso", "label": "Corporate SSO", "auth_flow": "corporate_sso"}}}}}
+	files["manifest.json"] = must(json.Marshal(manifest))
+	var packed bytes.Buffer
+	archive := zip.NewWriter(&packed)
+	for name, contents := range files {
+		header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		header.SetMode(0600)
+		_, _ = must(archive.CreateHeader(header)).Write(contents)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	uploadSourcePluginPackage(t, s, packed.Bytes(), 201)
+	created := call(t, s, "POST", "/api/v1/admin/plugins/sample_auth/sources",
+		M{"label": "Fictional meetings", "capability_id": "meetings"}, 201).(map[string]any)
+	id := created["id"].(string)
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(safelog.NewHandler(&logs, "server")))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	failed := call(t, s, "POST", "/api/v1/admin/plugin-auth/"+id+"/corporate_sso/discover",
+		M{"identity": "user@example.test"}, 502).(map[string]any)
+	if failed["detail"] != "fetch failed: unable to verify the first certificate" {
+		t.Fatal("authorization error detail was not surfaced", failed)
+	}
+	record := logs.String()
+	for _, expected := range []string{`"msg":"plugin authorization failed"`, `"plugin":"sample_auth"`,
+		`"plugin_id":"` + id + `"`, `"action":"discover"`,
+		"unable to verify the first certificate", "fictional transport diagnostics"} {
+		if !strings.Contains(record, expected) {
+			t.Fatalf("authorization failure diagnostics missing %q in %s", expected, record)
 		}
 	}
 }

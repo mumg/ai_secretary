@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MTSLink, loadConfig, preciseJSON, sync, transcriptRecord } from './plugin.mjs';
+import { MTSLink, errorDetail, loadConfig, preciseJSON, sync, transcriptRecord } from './plugin.mjs';
 import { MTSChatSocket, chatMessageRecord, selectedChannelIDs, syncChats } from './chat.mjs';
 
 function memoryContext() {
@@ -28,6 +28,28 @@ test('transcript conversion rejects incomplete meetings and preserves utterance 
   assert.match(record.body, /First point[\s\S]*Second point/);
   assert.equal(record.participants.length, 2);
   assert.equal(transcriptRecord(session, state, {}, []), null);
+});
+
+test('transport failures keep the underlying cause in reports and refresh logs', async t => {
+  assert.equal(errorDetail(new TypeError('fetch failed')), 'fetch failed');
+  const failure = new TypeError('fetch failed');
+  failure.cause = new Error('unable to verify the first certificate');
+  assert.equal(errorDetail(failure), 'fetch failed: unable to verify the first certificate');
+
+  const original = console.log;
+  const lines = [];
+  console.log = line => lines.push(line);
+  t.after(() => { console.log = original; });
+  const config = loadConfig(JSON.stringify({ base_url: 'https://gateway.example.test', access_token: 'expired', refresh_token: 'refresh' }));
+  const provider = new MTSLink(config, memoryContext(), async url => {
+    if (String(url).endsWith('/AccountUcaas.Refresh')) throw failure;
+    return new Response('{}', { status: 401 });
+  });
+  await assert.rejects(() => provider.probe(), /fetch failed/);
+  const logged = lines.map(line => JSON.parse(line));
+  assert.ok(logged.some(item => item.event === 'MTS Link request failed' && item.level === 'ERROR' &&
+    item.path === '/accountUcaas/AccountUcaas.Refresh' && item.cause === 'unable to verify the first certificate'),
+    'refresh transport failure is logged with its cause');
 });
 
 test('token refresh is saved in plugin context and reused after restart', async () => {

@@ -1,4 +1,4 @@
-import { preciseJSON } from './plugin.mjs';
+import { preciseJSON, errorDetail } from './plugin.mjs';
 import { createHash } from 'node:crypto';
 import { MTSChatSocket, listChannels } from './chat.mjs';
 
@@ -99,5 +99,5 @@ if (process.argv[1]?.endsWith('/auth.mjs') || process.argv[1]?.endsWith('\\auth.
     if (raw.length > 262144) throw new Error('Запрос авторизации слишком велик');
   }
   try { process.stdout.write(JSON.stringify(await authorize(JSON.parse(raw)))); }
-  catch (error) { process.stdout.write(JSON.stringify({ error: String(error?.message || error) })); }
+  catch (error) { process.stdout.write(JSON.stringify({ error: errorDetail(error).slice(0, 500) })); }
 }
