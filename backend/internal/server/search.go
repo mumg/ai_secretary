@@ -175,7 +175,10 @@ func (q *request) retrieveArchive(m M) ([]M, []M) {
 	retrieve := func(tasks, delegations bool) []M {
 		args := []any{stringsArray(m["tag_ids"])}
 		add := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-		where := []string{"(cardinality($1::text[])=0 OR EXISTS(SELECT 1 FROM communication_source_tags st WHERE st.source_id=e.source_id AND st.tag_id::text=ANY($1::text[])))"}
+		where := []string{"(NOT EXISTS(SELECT 1 FROM communication_source_tags st WHERE st.source_id=e.source_id) OR EXISTS(SELECT 1 FROM communication_source_tags st WHERE st.source_id=e.source_id AND st.tag_id::text=ANY($1::text[])))"}
+		if boolean(m, "all_projects") {
+			where = []string{"cardinality($1::text[])>=0"}
+		}
 		table, date := "e", "e.occurred_at"
 		query := "SELECT e.*,s.label AS source_label FROM communication_events e LEFT JOIN communication_sources s ON s.id=e.source_id"
 		order := "e.occurred_at DESC"

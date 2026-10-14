@@ -87,7 +87,7 @@ internal fun chatNotificationCopy(request: ChatRequestDto?): NotificationCopy {
         query?.let { tr("Вопрос: {0}" , it.take(300)) },
         answer?.let { tr("Ответ: {0}" , it.take(800)) },
     ).joinToString("\n\n").ifBlank { text }
-    return NotificationCopy(tr("Ответ Qwen готов"), text, expanded)
+    return NotificationCopy(tr("Ответ AI готов"), text, expanded)
 }
 
 class ImproverMessagingService : FirebaseMessagingService() {
@@ -199,7 +199,7 @@ class ImproverMessagingService : FirebaseMessagingService() {
             manager.createNotificationChannel(
                 NotificationChannel(
                     channelId,
-                    tr("Ответы Qwen"),
+                    tr("Ответы AI"),
                     NotificationManager.IMPORTANCE_HIGH,
                 ),
             )

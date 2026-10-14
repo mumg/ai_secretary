@@ -121,7 +121,7 @@ private fun ChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(tr("Чат с Qwen")) },
+                title = { Text(tr("Чат с AI")) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Назад"))
@@ -165,7 +165,7 @@ private fun ChatScreen(
             ) {
                 Text(tr("Спросите о задачах, письмах, сообщениях или встречах"))
                 Text(
-                    error ?: tr("Qwen найдёт подходящие записи в сохранённом архиве и покажет источники."),
+                    error ?: tr("AI найдёт подходящие записи в сохранённом архиве и покажет источники."),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )

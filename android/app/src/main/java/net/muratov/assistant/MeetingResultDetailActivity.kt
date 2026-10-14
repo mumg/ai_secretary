@@ -172,7 +172,7 @@ private fun MeetingResultDetailContent(
                     ?: if (detail.analysisState == "COMPLETED") {
                         tr("Резюме не сформировано")
                     } else {
-                        tr("Qwen анализирует материалы встречи…")
+                        tr("AI анализирует материалы встречи…")
                     },
                 modifier = Modifier.fillMaxWidth(),
         )
