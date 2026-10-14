@@ -11,7 +11,6 @@ import (
 	"github.com/mumg/ai_secretary/backend/internal/config"
 	"github.com/mumg/ai_secretary/backend/internal/safelog"
 	"github.com/mumg/ai_secretary/backend/internal/store"
-	"golang.org/x/text/cases"
 )
 
 const mtsPattern = config.MTSLinkPattern
@@ -20,7 +19,16 @@ var sourceID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
 func newID() string { return store.UUID() }
 func (q *request) sourceRead(row M, external bool) M {
-	row["tags"] = q.rows("SELECT t.id,t.name FROM tags t JOIN communication_source_tags st ON st.tag_id=t.id WHERE st.source_id=$1 ORDER BY t.name", row["id"])
+	row["tags"] = q.rows("SELECT t.id,t.name,t.parent_id FROM tags t JOIN communication_source_tags st ON st.tag_id=t.id WHERE st.source_id=$1 ORDER BY t.name", row["id"])
+	paths := q.projectPaths()
+	for _, tag := range row["tags"].([]M) {
+		tag["path"] = paths[str(tag, "id")]
+	}
+	if str(row, "source_type") == "folder" {
+		folder := q.one(`SELECT f.*,(SELECT count(*) FROM rag_documents d WHERE d.folder_id=f.id) AS document_count FROM rag_folders f WHERE source_id=$1`, row["id"])
+		row["folder"] = folder
+		row["last_sync_at"], row["last_error"] = folder["scanned_at"], folder["error"]
+	}
 	if external {
 		return project("ExternalTaskSourceRead", row)
 	}
@@ -68,6 +76,9 @@ func (q *request) tags(source string, ids any) {
 	}
 }
 func (q *request) saveSource(m M, existing M) M {
+	if str(m, "source_type") == "folder" || str(existing, "source_type") == "folder" {
+		return q.saveFolderSource(m, existing)
+	}
 	textField(m, "id", 1, 128, true)
 	id := str(m, "id")
 	if !sourceID.MatchString(id) {
@@ -339,39 +350,7 @@ func (s *Server) adminRoutes() {
 		q.status = 204
 		return nil
 	})
-	s.route("GET /api/v1/admin/tags", false, func(q *request) any {
-		return q.rows("SELECT t.id,t.name,t.created_at,t.updated_at,(SELECT count(*) FROM communication_source_tags st WHERE st.tag_id=t.id) AS source_count FROM tags t ORDER BY name")
-	})
-	for _, method := range []string{"POST", "PUT"} {
-		path := "/api/v1/admin/tags"
-		if method == "PUT" {
-			path += "/{id}"
-		}
-		s.route(method+" "+path, true, func(q *request) any {
-			m := q.body()
-			m["name"] = clean(str(m, "name"))
-			textField(m, "name", 1, 100, true)
-			v := M{"name": m["name"], "normalized_name": cases.Fold().String(str(m, "name"))}
-			var row M
-			if method == "POST" {
-				q.status = 201
-				row = q.insert("tags", v)
-			} else {
-				id := q.id("id")
-				q.get("tags", id)
-				row = q.update("tags", id, v)
-			}
-			row["source_count"] = q.one("SELECT count(*) AS n FROM communication_source_tags WHERE tag_id=$1", row["id"])["n"]
-			return project("TagRead", row)
-		})
-	}
-	s.route("DELETE /api/v1/admin/tags/{id}", true, func(q *request) any {
-		id := q.id("id")
-		q.get("tags", id)
-		q.exec("DELETE FROM tags WHERE id=$1", id)
-		q.status = 204
-		return nil
-	})
+	s.projectRoutes()
 	s.route("POST /api/v1/admin/source-link-preview", false, func(q *request) any {
 		m := q.body()
 		validatePatterns(m["patterns"])

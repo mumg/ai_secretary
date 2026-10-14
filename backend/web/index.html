@@ -148,8 +148,8 @@
 
     <section id="sources" class="panel active" data-configuration-widget="sources">
       <div class="section-heading">
-        <div><p class="eyebrow">АДАПТЕРЫ</p><h2>Источники переписки</h2><p>IMAP, локальный Exchange и интеграции встреч работают независимо.</p></div>
-        <button id="addSource" class="primary">+ Подключить источник</button>
+        <div><p class="eyebrow">АДАПТЕРЫ</p><h2>Источники</h2><p>Почта, встречи и папки на сервере. Каждый выбранный каталог подключается как отдельный источник.</p></div>
+        <div class="card-actions"><button id="addFolderSources">+ Подключить папки</button><button id="addSource" class="primary">+ Подключить источник</button></div>
       </div>
       <div id="sourceList" class="source-grid"><div class="empty">Загрузка источников…</div></div>
     </section>
@@ -166,7 +166,7 @@
     </section>
 
     <section id="knowledge" class="panel">
-      <h2>База знаний</h2><p>Папки читаются на машине, где работает сервер. Подключайте только доступные серверу каталоги. Тексты передаются настроенному сервису эмбеддингов.</p>
+      <h2>База знаний</h2><p>Настройка поискового индекса и эмбеддингов. Папки подключаются во вкладке «Источники».</p>
       <p id="rag-status" role="status"></p>
       <article id="rag-embedding" class="source-card" hidden>
         <h3>Встроенные эмбеддинги</h3>
@@ -177,21 +177,15 @@
         <button id="rag-embedding-update" type="button" disabled>Скачать и установить модель</button>
         <p id="rag-embedding-error" role="alert"></p>
       </article>
-      <form id="rag-folder-form" class="settings-grid">
-        <label>Название<input name="label" required maxlength="200"></label>
-        <label>Путь к папке на сервере<input name="root" required maxlength="4096" placeholder="/data/documents"></label>
-        <label>Проект<select name="project_id" id="rag-folder-project"><option value="">Общее пространство</option></select></label>
-        <label>Исключения (по одному шаблону на строку)<textarea name="excludes" rows="3"></textarea></label>
-        <button type="submit" class="primary">Подключить папку</button>
-      </form><p id="rag-folder-error" role="alert"></p><div id="rag-folder-list"></div>
+
     </section>
     <section id="tags" class="panel" data-configuration-widget="tags">
       <div class="section-heading">
-        <div><p class="eyebrow">СПРАВОЧНИК</p><h2>Проекты источников</h2><p>Объединяйте источники по проектам. Источники без проекта относятся к общему пространству.</p></div>
+        <div><p class="eyebrow">СПРАВОЧНИК</p><h2>Проекты</h2><p>Создавайте проекты и подпроекты любой глубины. Поиск и память выбранного проекта включают все его подпроекты. Источники без проекта относятся к общему пространству.</p></div>
       </div>
       <form id="tagCreateForm" class="tag-create-form">
         <label>Новый проект<input id="newTagName" maxlength="100" required placeholder="Например, Работа"></label>
-        <button class="primary" type="submit">Добавить проект</button>
+        <label>Родительский проект<select id="newTagParent"><option value="">Корневой проект</option></select></label><button class="primary" type="submit">Добавить проект</button>
       </form>
       <div id="tagList" class="tag-list"><div class="empty">Загрузка проектов…</div></div>
     </section>
@@ -420,12 +414,31 @@
     </form>
   </dialog>
 
+  <dialog id="folderSourceDialog">
+    <form id="folderSourceForm" class="form-stack">
+      <h2 id="folderSourceTitle">Подключить папки</h2>
+      <p>Папки выбираются на машине, где работает сервер. Файлы в подпапках также попадут в индекс этого источника.</p>
+      <section id="folderBrowser">
+        <label>Путь на сервере<input id="folderBrowsePath" maxlength="4096" placeholder="/data/documents"></label>
+        <div class="card-actions"><button type="button" id="folderBrowseGo">Открыть</button><button type="button" id="folderBrowseUp">На уровень выше</button><button type="button" id="folderSelectCurrent">Выбрать эту папку</button></div>
+        <div id="folderBrowseList" class="folder-browser" aria-label="Папки на сервере"></div>
+        <h3>Выбранные папки</h3><div id="folderSelectedList"></div>
+      </section>
+      <section id="folderEditFields" hidden><label>Название<input id="folderSourceLabel" maxlength="200"></label><p id="folderSourceRoot"></p><label class="toggle"><input id="folderSourceEnabled" type="checkbox"><span>Источник включён</span></label></section>
+      <label>Проект<select id="folderSourceProject"><option value="">Общее пространство</option></select></label>
+      <label>Исключения (по одному шаблону на строку)<textarea id="folderSourceExcludes" rows="3"></textarea></label>
+      <p id="folderSourceError" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" id="folderSourceCancel">Отмена</button><button type="submit" id="folderSourceSave" class="primary">Подключить выбранные папки</button></div>
+    </form>
+  </dialog>
+
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="/admin/assets/admin.js?v=0.7.168" defer></script>
   <script src="/admin/assets/plugin-source-wizard.js?v=0.7.168" defer></script>
   <script src="/admin/assets/ollama-setup.js?v=7" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=0.7.168" defer></script>
   <script src="/admin/assets/setup-wizard.js?v=0.7.168" defer></script>
+  <script src="/admin/assets/folder-sources.js" defer></script>
   <script src="/admin/assets/rag-settings.js" defer></script>
 </body>
 </html>

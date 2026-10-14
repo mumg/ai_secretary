@@ -244,17 +244,7 @@ func (s *Server) processRAG(ctx context.Context) bool {
 // SQL scope predicates are evaluated before returning any candidate. Unknown
 // projects are rejected; an empty selection is the common space, not all projects.
 func (q *request) ragScope(projects []string, all bool) (string, []any) {
-	if projects == nil {
-		projects = []string{}
-	}
-	if len(projects) > 50 {
-		fail(422, "Too many projects")
-	}
-	for _, id := range projects {
-		if len(q.rows("SELECT id FROM tags WHERE id::text=$1", id)) == 0 {
-			fail(422, "Unknown project")
-		}
-	}
+	projects = q.projectSubtree(projects)
 	predicate := `(d.source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=d.source_id AND s.enabled))
       AND (d.folder_id IS NULL OR EXISTS(SELECT 1 FROM rag_folders f WHERE f.id=d.folder_id AND f.enabled))
       AND (d.kind<>'memory' OR EXISTS(SELECT 1 FROM memory_entries m WHERE m.id::text=d.origin_id
@@ -367,11 +357,11 @@ func (s *Server) ragRoutes() {
 		m := q.body()
 		result := q.ragSearch(str(m, "query"), nil, true, 30)
 		groups := map[string]M{}
+		paths := q.projectPaths()
 		for _, row := range result["items"].([]M) {
 			for _, id := range stringsArray(row["project_ids"]) {
 				if groups[id] == nil {
-					p := q.one("SELECT name FROM tags WHERE id=$1", id)
-					groups[id] = M{"project_id": id, "name": p["name"], "score": 0.0, "evidence": []M{}}
+					groups[id] = M{"project_id": id, "name": paths[id], "score": 0.0, "evidence": []M{}}
 				}
 				g := groups[id]
 				g["score"] = num(g, "score") + num(row, "score")

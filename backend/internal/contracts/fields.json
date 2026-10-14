@@ -344,9 +344,12 @@
   ],
   "TagReference": [
     "id",
-    "name"
+    "name",
+    "parent_id",
+    "path"
   ],
   "TagWrite": [
+    "parent_id",
     "name"
   ],
   "TagRead": [
@@ -354,7 +357,10 @@
     "name",
     "source_count",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "parent_id",
+    "path",
+    "depth"
   ],
   "SourceWrite": [
     "id",
@@ -377,7 +383,8 @@
     "last_sync_at",
     "last_error",
     "created_at",
-    "updated_at"
+    "updated_at",
+    "folder"
   ],
   "ExternalTaskSourceWrite": [
     "label",

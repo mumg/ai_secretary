@@ -172,8 +172,9 @@ func (q *request) retrieveArchive(m M) ([]M, []M) {
 	if before := timestamp(m["before"]); before != nil && (intent.end == nil || before.Before(*intent.end)) {
 		intent.end = before
 	}
+	projects := q.projectSubtree(stringsArray(m["tag_ids"]))
 	retrieve := func(tasks, delegations bool) []M {
-		args := []any{stringsArray(m["tag_ids"])}
+		args := []any{projects}
 		add := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 		where := []string{"(NOT EXISTS(SELECT 1 FROM communication_source_tags st WHERE st.source_id=e.source_id) OR EXISTS(SELECT 1 FROM communication_source_tags st WHERE st.source_id=e.source_id AND st.tag_id::text=ANY($1::text[])))"}
 		if boolean(m, "all_projects") {

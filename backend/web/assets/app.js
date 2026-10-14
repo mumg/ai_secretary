@@ -314,13 +314,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const project=$("chat-project").value;
     return project==="*" ? Boolean(row.all_projects) : !row.all_projects && (project ? (row.tag_ids || []).length===1 && row.tag_ids[0]===project : !(row.tag_ids || []).length);
   }
-  async function loadMemoryProjects() {
-    if(memoryProjectsLoaded) return;
+  async function loadMemoryProjects(force=false) {
+    if(memoryProjectsLoaded && !force) return;
     const projects=await api("/admin/tags");
     for(const id of ["memory-project","chat-project"]) {
       const select=$(id), current=select.value;
-      for(const project of projects) { if([...select.options].some(x=>x.value===project.id)) continue; const option=document.createElement("option");option.value=project.id;option.textContent=project.name;select.append(option); }
-      select.value=current;
+      for (const option of [...select.options]) { if (option.value && option.value!=="*") option.remove(); }
+      for(const project of projects) { if([...select.options].some(x=>x.value===project.id)) continue; const option=document.createElement("option");option.value=project.id;option.textContent=project.path || project.name;select.append(option); }
+      select.value=[...select.options].some(option=>option.value===current)?current:"";
     }
     memoryProjectsLoaded=true;
   }
@@ -1726,6 +1727,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     liveBusy = true;
     try {
       if (!state.configured) await configure();
+      if (topics.has("all")) await loadMemoryProjects(true);
       const listChanged = {
         tasks: has("tasks", "meetings"),
         delegations: has("delegations"),
