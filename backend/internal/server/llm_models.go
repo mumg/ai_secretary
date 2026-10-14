@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+func openAICompatible(provider string) bool {
+	return provider == "openai" || provider == "lmstudio" || provider == "openai_compatible"
+}
+
 func modelListURL(provider, base string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(base))
 	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -22,7 +26,7 @@ func modelListURL(provider, base string) (string, error) {
 	switch provider {
 	case "ollama":
 		u.Path += "/api/tags"
-	case "openai":
+	case "openai", "lmstudio", "openai_compatible":
 		if !strings.HasSuffix(u.Path, "/v1") {
 			u.Path += "/v1"
 		}
@@ -75,7 +79,7 @@ func (q *request) availableLLMModels() any {
 		fail(502, "Некорректный ответ API списка моделей")
 	}
 	field, id := "models", "name"
-	if provider == "openai" {
+	if openAICompatible(provider) {
 		field, id = "data", "id"
 	}
 	var items []map[string]any

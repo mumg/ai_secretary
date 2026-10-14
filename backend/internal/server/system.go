@@ -346,7 +346,7 @@ func (s *Server) systemRoutes() {
 		defer cancel()
 		base := strings.TrimRight(str(cfg, "base_url"), "/")
 		path := "/api/version"
-		if cfg["provider"] == "openai" {
+		if openAICompatible(str(cfg, "provider")) {
 			if !strings.HasSuffix(base, "/v1") {
 				base += "/v1"
 			}
@@ -682,7 +682,7 @@ func (q *request) llmStatus() M {
 	path := "/api/tags"
 	field := "models"
 	id := "name"
-	if cfg["provider"] == "openai" {
+	if openAICompatible(str(cfg, "provider")) {
 		if !strings.HasSuffix(base, "/v1") {
 			base += "/v1"
 		}

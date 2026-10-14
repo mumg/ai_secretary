@@ -43,9 +43,9 @@
     "en": "+ Connect source",
     "zh": "+ 连接来源"
   },
-  ". Занятость Qwen не означает сбой.": {
-    "en": ". Qwen being busy does not indicate a failure.",
-    "zh": "。Qwen 忙碌并不表示发生故障。"
+  ". Занятость AI не означает сбой.": {
+    "en": ". AI being busy does not indicate a failure.",
+    "zh": "。AI 忙碌并不表示发生故障。"
   },
   ". Новая версия не установлена. Данные и резервная копия сохранены.": {
     "en": ". The new version was not installed. Data and backup are preserved.",
@@ -179,21 +179,21 @@
     "en": "The QR code contains a secret access key. Do not share it or save a screenshot.",
     "zh": "二维码包含秘密访问密钥。请勿分享或保存截图。"
   },
-  "Qwen анализирует архив…": {
-    "en": "Qwen is analyzing the archive…",
-    "zh": "Qwen 正在分析归档…"
+  "AI анализирует архив…": {
+    "en": "AI is analyzing the archive…",
+    "zh": "AI 正在分析归档…"
   },
-  "Qwen анализирует материалы встречи…": {
-    "en": "Qwen is analyzing meeting materials…",
-    "zh": "Qwen 正在分析会议资料…"
+  "AI анализирует материалы встречи…": {
+    "en": "AI is analyzing meeting materials…",
+    "zh": "AI 正在分析会议资料…"
   },
-  "Qwen найдёт подходящие записи в сохранённом архиве и покажет источники.": {
-    "en": "Qwen will find relevant records in the saved archive and show the sources.",
-    "zh": "Qwen 将在已保存的归档中查找相关记录并显示来源。"
+  "AI найдёт подходящие записи в сохранённом архиве и покажет источники.": {
+    "en": "AI will find relevant records in the saved archive and show the sources.",
+    "zh": "AI 将在已保存的归档中查找相关记录并显示来源。"
   },
-  "Qwen оформляет надиктованную задачу…": {
-    "en": "Qwen is creating a task from your dictation…",
-    "zh": "Qwen 正在根据您的语音创建任务…"
+  "AI оформляет надиктованную задачу…": {
+    "en": "AI is creating a task from your dictation…",
+    "zh": "AI 正在根据您的语音创建任务…"
   },
   "SSO поддерживается для шлюза https://gw.mts-link.ru": {
     "en": "SSO is supported for the https://gw.mts-link.ru gateway",
@@ -539,9 +539,9 @@
     "en": "Sign in with SSO",
     "zh": "使用 SSO 登录"
   },
-  "Вопрос Qwen": {
-    "en": "Ask Qwen",
-    "zh": "向 Qwen 提问"
+  "Вопрос AI": {
+    "en": "Ask AI",
+    "zh": "向 AI 提问"
   },
   "Вопрос по задачам и переписке": {
     "en": "Question about tasks and conversations",
@@ -2471,9 +2471,9 @@
     "en": "Stop the server and quit the app?",
     "zh": "停止服务器并退出应用？"
   },
-  "Ответ Qwen готов": {
-    "en": "Qwen's answer is ready",
-    "zh": "Qwen 的回答已就绪"
+  "Ответ AI готов": {
+    "en": "AI's answer is ready",
+    "zh": "AI 的回答已就绪"
   },
   "Ответ готовится на сервере…": {
     "en": "The server is preparing the answer…",
@@ -2491,9 +2491,9 @@
     "en": "Answer: {0}",
     "zh": "回答：{0}"
   },
-  "Ответы Qwen": {
-    "en": "Qwen answers",
-    "zh": "Qwen 回答"
+  "Ответы AI": {
+    "en": "AI answers",
+    "zh": "AI 回答"
   },
   "Ответы по вашей переписке со ссылками на источники": {
     "en": "Answers about your conversations with links to sources",
@@ -3515,13 +3515,13 @@
     "en": "Summary",
     "zh": "摘要"
   },
-  "Резюме Qwen": {
-    "en": "Qwen summary",
-    "zh": "Qwen 摘要"
+  "Резюме AI": {
+    "en": "AI summary",
+    "zh": "AI 摘要"
   },
-  "Резюме готовится после анализа Qwen…": {
-    "en": "Summary is prepared after Qwen analysis…",
-    "zh": "Qwen 分析完成后将生成摘要…"
+  "Резюме готовится после анализа AI…": {
+    "en": "Summary is prepared after AI analysis…",
+    "zh": "AI 分析完成后将生成摘要…"
   },
   "Резюме ещё не сформировано.": {
     "en": "Summary has not been generated yet.",
@@ -3883,9 +3883,9 @@
     "en": "Messages · newest first",
     "zh": "消息 · 最新优先"
   },
-  "Сообщения сохраняются в архиве и остаются доступны поиску, но не передаются Qwen и не создают задачи. Ответы о принятии/отклонении встреч и автоответы об отсутствии исключаются автоматически.": {
-    "en": "Messages are archived and searchable, but are not sent to Qwen and do not create tasks. Meeting acceptance/decline responses and out-of-office replies are excluded automatically.",
-    "zh": "消息将归档且可搜索，但不会发送给 Qwen 或创建任务。会议接受/拒绝回复和外出自动回复会自动排除。"
+  "Сообщения сохраняются в архиве и остаются доступны поиску, но не передаются AI и не создают задачи. Ответы о принятии/отклонении встреч и автоответы об отсутствии исключаются автоматически.": {
+    "en": "Messages are archived and searchable, but are not sent to AI and do not create tasks. Meeting acceptance/decline responses and out-of-office replies are excluded automatically.",
+    "zh": "消息将归档且可搜索，但不会发送给 AI 或创建任务。会议接受/拒绝回复和外出自动回复会自动排除。"
   },
   "Сообщить об ошибке": {
     "en": "Report an error",
@@ -4023,9 +4023,9 @@
     "en": "Directory is empty. Add a tag in the “Tags” tab first.",
     "zh": "目录为空。请先在“标签”页添加标签。"
   },
-  "Спросите Qwen": {
-    "en": "Ask Qwen",
-    "zh": "向 Qwen 提问"
+  "Спросите AI": {
+    "en": "Ask AI",
+    "zh": "向 AI 提问"
   },
   "Спросите о задачах, письмах, сообщениях или встречах": {
     "en": "Ask about tasks, emails, messages or meetings",
@@ -4075,9 +4075,9 @@
     "en": "Prepare report",
     "zh": "生成报告"
   },
-  "Сформулировать задачу с Qwen": {
-    "en": "Create task with Qwen",
-    "zh": "使用 Qwen 创建任务"
+  "Сформулировать задачу с AI": {
+    "en": "Create task with AI",
+    "zh": "使用 AI 创建任务"
   },
   "Считайте QR-код из раздела удалённого подключения в настройках сервера. Ключ будет храниться только в защищённом хранилище этого устройства.": {
     "en": "Scan the QR code in the remote connection section of server settings. The key will only be stored in this device's secure storage.",
@@ -4411,9 +4411,9 @@
     "en": "Time zone: {0}",
     "zh": "时区：{0}"
   },
-  "Чат с Qwen": {
-    "en": "Chat with Qwen",
-    "zh": "与 Qwen 聊天"
+  "Чат с AI": {
+    "en": "Chat with AI",
+    "zh": "与 AI 聊天"
   },
   "Через гейтвей · ключ сохранён в приложении": {
     "en": "Via gateway · key saved in app",

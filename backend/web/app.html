@@ -43,7 +43,7 @@
           <span class="dot"></span
           ><span id="health-label">Проверка состояния</span>
         </button>
-        <button id="chat-toggle" aria-pressed="false">Чат с Qwen</button>
+        <button id="chat-toggle" aria-pressed="false">Чат с AI</button>
         <a id="diagnostic-reports-open" class="icon-button" href="/app/reports">Обращения <span id="diagnostic-reports-badge" class="diagnostic-badge" hidden></span></a>
         <a class="icon-button" href="/app/help" title="Руководство">Руководство</a>
         <div class="app-theme-settings" data-theme-settings></div>
@@ -62,6 +62,7 @@
             ><button data-tab="meetings">Встречи</button
             ><button data-tab="results">Итоги</button
             ><button data-tab="threads">Переписки</button
+            ><button data-tab="memory">Память</button
             ><button data-tab="status">Статус</button>
           </nav>
           <div class="page-heading">
@@ -114,6 +115,13 @@
                 </select></label
               >
             </div>
+            <div id="memory-filters" hidden>
+              <label>Область памяти<select id="memory-project"><option value="">Общая память</option></select></label>
+              <label>Статус<select id="memory-status"><option value="ACTIVE">Действующие</option><option value="REVIEW">Требует проверки</option><option value="PROPOSED">Предложения</option><option value="CANCELLED">Отменённые</option><option value="SUPERSEDED">Заменённые</option><option value="ALL">Все статусы</option></select></label>
+              <label>Тип<select id="memory-kind"><option value="">Все типы</option><option value="preference">Предпочтение</option><option value="decision">Решение</option><option value="constraint">Ограничение</option><option value="question">Открытый вопрос</option><option value="summary">Сводка</option></select></label>
+              <p id="memory-counts" class="muted"></p>
+              <button id="create-memory" type="button">Добавить запись</button>
+            </div>
             <div class="list-meta">
               <span id="count" aria-live="polite"></span
               ><select id="sort" aria-label="Сортировка задач">
@@ -156,7 +164,7 @@
             <div class="chat-header">
               <div>
                 <div class="eyebrow">Архив переписок</div>
-                <h2>Чат с Qwen</h2>
+                <h2>Чат с AI</h2>
               </div>
               <button id="chat-close" aria-label="Закрыть чат">×</button>
             </div>
@@ -179,7 +187,10 @@
             </div>
             <button id="new-messages" hidden>К новым сообщениям ↓</button>
             <form id="chat-form" class="composer">
-              <label class="sr-only" for="message">Вопрос Qwen</label
+              <label>Проект<select id="chat-project"><option value="">Общее пространство</option><option value="*">Все проекты</option></select></label>
+              <button type="button" id="suggest-project">Предложить проект по вопросу</button>
+              <div id="project-suggestions" aria-live="polite"></div>
+              <label class="sr-only" for="message">Вопрос AI</label
               ><textarea
                 id="message"
                 maxlength="8000"

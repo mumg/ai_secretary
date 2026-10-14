@@ -43,7 +43,7 @@ Under **User and calendar → Meeting results**, set **Summary automation for me
 
 **Threads** groups related messages. Each thread shows its current overview, individual topics, decisions, open questions, next steps, and a history of changes. Messages appear newest first and can be opened in full. The overview is updated for new messages and when a changed analysis algorithm explicitly triggers reanalysis.
 
-**Chat with Qwen** answers questions using the saved archive and may cite messages or meeting results. Select a citation to inspect its source. Enter sends a question; Shift+Enter inserts a line break. Verify consequential answers against their cited sources: a model answer is not proof that another person acted.
+**Chat with AI** answers questions using the saved archive and may cite messages or meeting results. Select a citation to inspect its source. Enter sends a question; Shift+Enter inserts a line break. Verify consequential answers against their cited sources: a model answer is not proof that another person acted.
 
 ## Status and notifications
 
@@ -98,3 +98,13 @@ On the web, open a task, assignment, source message, or meeting result and choos
 Server and phone access depends on the installation's security settings and the issued connection key. Never share QR codes or model secrets. Review anonymized report fields before submission. Disconnecting a phone removes its key and local data.
 
 The installed version appears at the bottom of the app and settings pages. Update Android through its store and iOS through TestFlight or the App Store. Use your organization's installer or update procedure for desktop and server releases. When something fails, check **Status**, then the source and model connections. For a wrong AI result, use **Report an analysis error** with its source rather than sharing screenshots containing personal data.
+
+## Memory and knowledge base
+
+In the web interface, Memory is next to Conversations. Select personal memory or a project, then search and filter entries by type and status. Generated summaries initially need review. Open an entry, inspect its evidence and save it as active when appropriate. You can add, edit or forget entries without deleting their original messages.
+
+Select the common space, a project or All projects in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех проектов: …” saves personal memory for all projects. Switching projects does not include the other project's chat history.
+
+In Knowledge base settings, connect a directory on the server machine and select its project and exclusion patterns. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. Semantic search requires pgvector and a separate embedding service; chat reports when only keyword search is available.
+
+Model settings support Ollama, local Ollama, OpenAI, LM Studio and compatible APIs. Select a model from the server list or enter its identifier manually. In LM Studio, start the server in Developer and enter its address, for example `http://localhost:1234/v1`. The address must be reachable from the AI Secretary server, not only the browser; in Docker, localhost refers to the container. API keys are optional for LM Studio and compatible APIs unless the server requires authentication. Enter a new key when changing the connection. Analysis requires structured JSON support; verify the connection after saving.

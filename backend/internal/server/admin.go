@@ -63,6 +63,9 @@ func (q *request) tags(source string, ids any) {
 	for id := range seen {
 		q.exec("INSERT INTO communication_source_tags (source_id,tag_id) VALUES ($1,$2)", source, id)
 	}
+	for _, doc := range q.rows("SELECT * FROM rag_documents WHERE source_id=$1 AND kind IN ('thread','result')", source) {
+		q.ragRememberAnalysis(doc)
+	}
 }
 func (q *request) saveSource(m M, existing M) M {
 	textField(m, "id", 1, 128, true)
@@ -243,6 +246,13 @@ func (s *Server) adminRoutes() {
 			}
 		}
 		key := strings.TrimSpace(str(m, "llm_api_key"))
+		previousLLM, nextLLM := obj(previous, "llm"), obj(M(p), "llm")
+		oldEndpoint, _ := modelListURL(str(previousLLM, "provider"), str(previousLLM, "base_url"))
+		newEndpoint, _ := modelListURL(str(nextLLM, "provider"), str(nextLLM, "base_url"))
+		if key == "" && (previousLLM["provider"] != nextLLM["provider"] || oldEndpoint != newEndpoint) {
+			delete(delta, "llm_api_key_encrypted")
+			delta["llm_api_key_cleared"] = true
+		}
 		if key != "" && boolean(m, "clear_llm_api_key") {
 			fail(422, "Нельзя одновременно заменить и удалить API_KEY")
 		}

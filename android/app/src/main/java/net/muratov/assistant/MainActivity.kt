@@ -491,7 +491,7 @@ private fun ImproverScreen(
                 }
                 if (voiceProcessing) {
                     Text(
-                        tr("Qwen оформляет надиктованную задачу…"),
+                        tr("AI оформляет надиктованную задачу…"),
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -1120,7 +1120,7 @@ private fun MeetingResultCard(result: MeetingResultDto, onOpen: () -> Unit) {
                             tr("Основные договорённости не выделены")
                         }
                         "FAILED" -> tr("Анализ материалов встречи завершился ошибкой")
-                        else -> tr("Qwen анализирует материалы встречи…")
+                        else -> tr("AI анализирует материалы встречи…")
                     },
                     modifier = Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodyMedium,
@@ -1248,7 +1248,7 @@ private fun ConversationThreadCard(
                 )
             }
             Text(
-                thread.summary ?: tr("Резюме готовится после анализа Qwen…"),
+                thread.summary ?: tr("Резюме готовится после анализа AI…"),
                 modifier = Modifier.padding(top = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 6,
@@ -1328,7 +1328,7 @@ private fun SecondaryActionBar(
                 Icon(Icons.Default.Settings, contentDescription = tr("Настройки"))
             }
             IconButton(onClick = onChat, modifier = Modifier.size(52.dp)) {
-                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = tr("Чат с Qwen"))
+                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = tr("Чат с AI"))
             }
         }
     }
@@ -1368,7 +1368,7 @@ private fun RightThumbActionBar(
                 )
             }
             IconButton(onClick = onChat, modifier = Modifier.size(52.dp)) {
-                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = tr("Чат с Qwen"))
+                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = tr("Чат с AI"))
             }
             Spacer(Modifier.width(6.dp))
             Surface(

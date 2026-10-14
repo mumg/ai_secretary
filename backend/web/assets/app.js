@@ -10,6 +10,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     "meetings",
     "results",
     "threads",
+    "memory",
     "status",
   ];
   const names = {
@@ -18,6 +19,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     meetings: tr("Предстоящие встречи"),
     results: tr("Результаты встреч"),
     threads: tr("Резюме переписок"),
+    memory: tr("Память"),
     status: tr("Состояние компонентов"),
   };
   const searches = {
@@ -26,6 +28,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     meetings: tr("встречам"),
     results: tr("итогам"),
     threads: tr("перепискам"),
+    memory: tr("памяти"),
   };
   const priorities = {
     LOW: tr("Низкий"),
@@ -256,7 +259,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         "result",
         "thread",
         "event",
-        "component",
+        "component", "memory", "knowledge",
       ].includes(kind) && id
         ? { kind, id }
         : null;
@@ -283,6 +286,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     $("search").setAttribute("aria-label", $("search").placeholder);
     $("search-wrap").hidden = state.tab === "status";
     $("clear-search").hidden = !state.q;
+    $("memory-filters").hidden = state.tab !== "memory";
     $("delegation-filters").hidden = state.tab !== "delegations";
     $("delegation-status").querySelectorAll("option").forEach((option) => {
       option.hidden = option.value && (state.archive ? !closed({ status: option.value }) : closed({ status: option.value }));
@@ -303,6 +307,68 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     $("detail").hidden = state.chat;
     $("detail-error").hidden = state.chat || !$("detail-error").textContent;
   }
+  let memoryProjectsLoaded = false;
+  const memoryStatus = s => tr(({ACTIVE:"Действующие",REVIEW:"Требует проверки",PROPOSED:"Предложения",CANCELLED:"Отменённые",SUPERSEDED:"Заменённые"})[s] || s);
+  function chatScopeQuery() { return encodeURIComponent($("chat-project").value === "*" ? "all" : $("chat-project").value || "common"); }
+  function chatInScope(row) {
+    const project=$("chat-project").value;
+    return project==="*" ? Boolean(row.all_projects) : !row.all_projects && (project ? (row.tag_ids || []).length===1 && row.tag_ids[0]===project : !(row.tag_ids || []).length);
+  }
+  async function loadMemoryProjects() {
+    if(memoryProjectsLoaded) return;
+    const projects=await api("/admin/tags");
+    for(const id of ["memory-project","chat-project"]) {
+      const select=$(id), current=select.value;
+      for(const project of projects) { if([...select.options].some(x=>x.value===project.id)) continue; const option=document.createElement("option");option.value=project.id;option.textContent=project.name;select.append(option); }
+      select.value=current;
+    }
+    memoryProjectsLoaded=true;
+  }
+  function knowledgePath(id) { const scope=$("chat-project").value; return `/rag/documents/${id}?${scope==="*"?"all_projects=true":`project_ids=${encodeURIComponent(scope)}`}`; }
+  function knowledgeHTML(x) {
+    return head(tr("База знаний"))+`<h2>${e(x.title)}</h2><p class="muted">${e(x.metadata?.kind || x.kind)} · ${e(date(x.updated_at))}</p>${x.metadata?.truncated || x.has_more ? `<p>${tr("Показан фрагмент материала")}</p>`:""}${markdown(x.content)}${x.has_more?`<button data-knowledge-more>${tr("Показать ещё")}</button>`:""}${x.metadata?.source_kind ? openButton(x.metadata.source_kind,x.metadata.source_record_id,tr("Открыть оригинал")):""}`;
+  }
+  function memoryHTML(x) {
+    const origin=x.origin?.metadata;
+    return head(tr("Память"))+`<h2>${e(x.title)}</h2><p>${badge(x.project_name || tr("Общая память"))} ${badge(memoryStatus(x.status))}</p><p class="muted">${e(date(x.updated_at))} · ${e(x.kind)}</p>${x.stale?`<p class="inline-error">${tr("Основание изменилось. Проверьте запись.")}</p>`:""}${markdown(x.content)}<div class="actions"><button data-memory-edit>${tr("Редактировать")}</button><button data-memory-delete>${tr("Забыть запись")}</button></div>${origin?.source_kind?openButton(origin.source_kind,origin.source_record_id,tr("Открыть основание")):""}<h3>${tr("История изменений")}</h3>${(x.history||[]).map(h=>`<article class="source"><p>${e(date(h.created_at))} · ${e(memoryStatus(h.snapshot.status))}</p>${markdown(h.snapshot.content)}</article>`).join("")}`;
+  }
+  function memoryEditor(x={}) {
+    state.detail=x;
+    setDetail(`<form id="memory-editor"><h2>${tr("Запись памяти")}</h2><p>${e(x.project_name || ($("memory-project").selectedOptions[0]?.textContent) || tr("Общая память"))}</p><label>${tr("Название")}<input name="title" required maxlength="300" value="${e(x.title||"")}"></label><label>${tr("Содержимое")}<textarea name="content" rows="14" required maxlength="50000">${e(x.content||"")}</textarea></label><label>${tr("Тип")}<select name="kind">${["decision","preference","constraint","question","summary"].map(k=>`<option value="${k}" ${k===(x.kind||"decision")?"selected":""}>${e(tr(({decision:"Решение",preference:"Предпочтение",constraint:"Ограничение",question:"Открытый вопрос",summary:"Сводка"})[k]))}</option>`).join("")}</select></label><label>${tr("Статус")}<select name="status">${["ACTIVE","REVIEW","PROPOSED","CANCELLED","SUPERSEDED"].map(k=>`<option value="${k}" ${k===(x.status||"ACTIVE")?"selected":""}>${e(memoryStatus(k))}</option>`).join("")}</select></label><div class="actions"><button type="submit">${tr("Сохранить")}</button><button type="button" data-memory-cancel>${tr("Отмена")}</button></div><p id="memory-save-error" role="alert"></p></form>`);
+    $("memory-editor").onsubmit=async ev=>{
+      ev.preventDefault(); const form=ev.currentTarget;const payload=Object.fromEntries(new FormData(form));
+      payload.project_id=x.id ? x.project_id : $("memory-project").value || null;payload.revision=x.revision;
+      const button=form.querySelector('[type="submit"]');button.disabled=true;
+      try { const saved=await api(x.id?`/memory/${x.id}`:"/memory",{method:x.id?"PATCH":"POST",body:JSON.stringify(payload)});form.remove();state.detailKey="";await selectRecord("memory",saved.id);void loadList(); }
+      catch(err){$("memory-save-error").textContent=failText(err);button.disabled=false;}
+    };
+  }
+  $("create-memory").onclick=()=>memoryEditor();
+  for(const id of ["memory-project","memory-status","memory-kind"]) $(id).onchange=()=>{detailSerial++;detailController?.abort();state.selected=null;state.detail=null;state.detailKey="";view().rows=[];setDetail(`<p>${tr("Выберите запись слева.")}</p>`);void loadList();};
+  $("suggest-project").onclick=async()=>{
+    const query=$("message").value.trim(); if(!query)return;
+    const button=$("suggest-project"), output=$("project-suggestions");button.disabled=true;
+    try {
+      await loadMemoryProjects();
+      const result=await api("/rag/projects/suggest",{method:"POST",body:JSON.stringify({query})});
+      output.innerHTML=(result.items||[]).length ? `<p>${tr("Возможные проекты: выберите подходящий или оставьте текущую область.")}</p>`+(result.items||[]).map(p=>`<details><summary>${e(p.name)}</summary>${(p.evidence||[]).slice(0,2).map(x=>`<p><strong>${e(x.title)}</strong> · ${e(x.content.slice(0,300))}</p>`).join("")}<button type="button" data-choose-project="${e(p.project_id)}">${tr("Выбрать проект")}</button></details>`).join("") : `<p>${tr("Недостаточно данных для предложения проекта.")}</p>`;
+    }catch(err){output.textContent=failText(err);}finally{button.disabled=false;}
+  };
+  $("project-suggestions").onclick=ev=>{const choice=ev.target.closest("[data-choose-project]");if(!choice)return;$("chat-project").value=choice.dataset.chooseProject;$("chat-project").onchange();$("project-suggestions").replaceChildren();};
+  $("chat-project").onchange=()=>{chatRevision++;state.chatRows=[];renderChat();void loadChat();};
+  $("detail").addEventListener("click",async ev=>{
+    const button=ev.target.closest("button");if(!button)return;
+    if(button.hasAttribute("data-knowledge-more")) {
+      const current=state.detail, revision=detailSerial;button.disabled=true;
+      try {const page=await api(knowledgePath(current.id)+`&offset=${current.next_offset}`);if(revision!==detailSerial)return;state.detail={...page,content:current.content+page.content};setDetail(knowledgeHTML(state.detail));}
+      catch(err){errorBox("detail-error",failText(err));button.disabled=false;}
+    }
+    if(button.hasAttribute("data-memory-edit"))memoryEditor(state.detail);
+    if(button.hasAttribute("data-memory-cancel")){button.closest("form").remove();state.detailKey="";if(state.selected)void loadDetail();else setDetail(`<p>${tr("Выберите запись слева.")}</p>`);}
+    if(button.hasAttribute("data-memory-delete") && confirm(tr("Забыть эту запись памяти?"))) {
+      try{await api(`/memory/${state.detail.id}`,{method:"DELETE"});state.selected=null;state.detailKey="";setDetail(`<p>${tr("Запись удалена")}</p>`);await loadList();}catch(err){errorBox("detail-error",failText(err));}
+    }
+  });
   function taskCard(x) {
     const overdue = x.due_at && Date.parse(x.due_at) < Date.now() && !closed(x);
     return {
@@ -354,6 +420,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
             ? badge(tr("Дополнений: {0}", x.supplement_count))
             : "") + (x.needs_summary_send ? badge(tr("Резюме не отправлено"), "warning") : ""),
       };
+    else if (row.kind === "memory") c = {title:x.title, sub:date(x.updated_at), preview:x.content, tags:badge(memoryStatus(x.status)) + badge(x.project_name || tr("Общая память"))};
     else if (row.kind === "thread")
       c = {
         title: x.title || tr("Без темы"),
@@ -430,6 +497,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           value,
           group: tr("Компоненты"),
         }));
+      } else if (tab === "memory") {
+        await loadMemoryProjects();
+        const page = await api(`/memory?${new URLSearchParams({project_id:$("memory-project").value, status:$("memory-status").value, kind:$("memory-kind").value, q:state.q, offset:more?v.rows.length:0, limit:30})}`, {signal});
+        rows = page.items.map(value => ({kind:"memory",value})); hasMore=page.has_more;
+        $("memory-counts").textContent=(page.counts || []).map(x=>`${memoryStatus(x.status)}: ${x.count}`).join(" · ");
       } else if (tab === "tasks") {
         const [tasks, plan] = await Promise.all([
           api(
@@ -814,7 +886,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       );
     return (
       head(tr("Мониторинг")) +
-      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость Qwen не означает сбой.")}</p>${processingControlsHTML()}${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
+      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость AI не означает сбой.")}</p>${processingControlsHTML()}${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
         .map(
           (c) =>
             `<tr><td>${openButton("component", c.id, componentName(c))}</td><td class="${componentHealthClass(c)}"><span class="dot"></span>${e(label(c.status))}<p class="muted">${e(tr(c.message || ""))}</p></td><td>${e(date(c.observed_at))}</td><td class="numbers">${statusMetrics(
@@ -873,6 +945,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           result: `/meeting-results/${selected.id}`,
           thread: `/threads/${selected.id}?events_limit=30`,
           event: `/events/${selected.id}`,
+          memory: `/memory/${selected.id}`,
+          knowledge: knowledgePath(selected.id),
         }[selected.kind];
         data = await api(path, { signal });
         if (quiet && selected.kind === "thread") {
@@ -902,11 +976,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         JSON.stringify(data) !== JSON.stringify(state.detail);
       state.detail = data;
       state.detailKey = key;
+      if (selected.kind === "memory" && $("memory-editor")) return;
       if (selected.kind === "result" && $("result-edit-form")?.dataset.resultId === selected.id) return;
       if (selected.kind === "task" && $("task-edit-form")?.dataset.taskId === selected.id) return;
       if (changed)
         setDetail(
-          (selected.kind === "delegation"
+          (selected.kind === "memory" ? memoryHTML(data) : selected.kind === "knowledge" ? knowledgeHTML(data) : selected.kind === "delegation"
             ? delegationHTML(data)
             : selected.kind === "task"
               ? taskHTML(data)
@@ -1039,7 +1114,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     chatBusy = true;
     const revision = chatRevision;
     try {
-      const rows = await api("/chat/requests?limit=100");
+      const rows = (await api(`/chat/requests?limit=100&scope=${chatScopeQuery()}`)).filter(chatInScope);
       if (revision !== chatRevision) return;
       const initial = !state.chatRows.length;
       const byId = new Map(state.chatRows.map((r) => [r.id, r]));
@@ -1058,11 +1133,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       errorBox("chat-error", failText(err), "chat");
     } finally {
       chatBusy = false;
+      if (revision !== chatRevision && state.chat) void loadChat();
     }
   }
   async function openChat(open) {
     storeScroll();
     state.chat = open;
+    if (open) void loadMemoryProjects().catch(err=>errorBox("chat-error",failText(err)));
     saveLocation();
     chrome();
     if (open) {
@@ -1526,6 +1603,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     errorBox("chat-error", "");
     try {
       const history = state.chatRows
+        .filter(r => r.context_valid !== false && chatInScope(r))
         .flatMap((r) => [
           { role: "user", content: r.query },
           ...(r.answer ? [{ role: "assistant", content: r.answer }] : []),
@@ -1534,7 +1612,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         .map((m) => ({ ...m, content: m.content.slice(0, 8000) }));
       const row = await api("/chat/requests", {
         method: "POST",
-        body: JSON.stringify({ query, history }),
+        body: JSON.stringify({ query, history, tag_ids: $("chat-project").value && $("chat-project").value !== "*" ? [$("chat-project").value] : [], all_projects: $("chat-project").value === "*" }),
       });
       chatRevision++;
       state.chatRows.push(row);
@@ -1559,17 +1637,19 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   };
   $("older-chat").onclick = async () => {
     const button = $("older-chat");
+    const revision = chatRevision;
     if (button.disabled || !state.chatRows.length) return;
     button.disabled = true;
     try {
       const rows = await api(
-        `/chat/requests?limit=100&before=${state.chatRows[0].id}`,
+        `/chat/requests?limit=100&scope=${chatScopeQuery()}&before=${state.chatRows[0].id}`,
       );
+      if (revision !== chatRevision) return;
       const scroller = $("chat-scroll"),
         height = scroller.scrollHeight,
         top = scroller.scrollTop;
       state.chatRows = [
-        ...rows.filter((r) => !state.chatRows.some((old) => old.id === r.id)),
+        ...rows.filter(chatInScope).filter((r) => !state.chatRows.some((old) => old.id === r.id)),
         ...state.chatRows,
       ];
       renderChat();
@@ -1652,6 +1732,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         meetings: has("meetings"),
         results: has("results", "events"),
         threads: has("threads", "events"),
+        memory: has("memory", "threads", "results"),
         status: has("status", "tasks", "events", "chat", "contexts"),
       }[state.tab];
       const detailChanged = {
@@ -1660,6 +1741,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         meeting: has("contexts", "meetings", "events"),
         result: has("results", "events"),
         thread: has("threads", "events"),
+        memory: has("memory", "threads", "results"),
+        knowledge: has("threads", "results", "memory"),
         event: has("events"),
         component: has("status"),
       }[state.selected?.kind];

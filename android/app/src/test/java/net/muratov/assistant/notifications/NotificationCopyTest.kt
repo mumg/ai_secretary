@@ -60,7 +60,7 @@ class NotificationCopyTest {
 
         val copy = chatNotificationCopy(request)
 
-        assertEquals("Ответ Qwen готов", copy.title)
+        assertEquals("Ответ AI готов", copy.title)
         assertEquals("Согласовали срок до пятницы.", copy.text)
         assertTrue(copy.expandedText.contains("О чём договорились?"))
     }

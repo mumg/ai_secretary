@@ -1033,3 +1033,10 @@ html[data-theme="light"] .tag.blue { background: #e0f0f6; }
 html[data-theme="light"] .toast { background: #e8f4ee; border-color: #90bea4; }
 html[data-theme="light"] .llm-good { color: var(--green); }
 html[data-theme="light"] .llm-bad { color: var(--red); }
+
+#memory-filters { display: grid; gap: .6rem; }
+#memory-filters[hidden] { display: none; }
+#memory-filters label, #memory-editor label { display: grid; gap: .35rem; }
+#memory-editor { display: grid; gap: 1rem; }
+#memory-editor input, #memory-editor textarea, #memory-editor select { width: 100%; box-sizing: border-box; }
+#chat-project { max-width: 100%; }

@@ -313,6 +313,7 @@ const csv = (value) => (value || "").split(",").map((item) => item.trim()).filte
 const listValues = (value) => (value || "").split(/[\n,]/).map((item) => item.trim()).filter(Boolean);
 const setValue = (id, value) => { $(id).value = value ?? ""; };
 
+const compatibleModelProvider = provider => ["openai", "lmstudio", "openai_compatible"].includes(provider);
 let localOllamaAvailable = false;
 let modelSelectionEdited = false;
 let llmModelsRevision = 0;
@@ -358,7 +359,7 @@ async function loadLLMModels(revision) {
   try {
     const result = await request("/llm/models", {method: "POST", cache: "no-store", signal: controller.signal,
       body: JSON.stringify({provider: $("llmProvider").value, base_url: base,
-        api_key: $("llmProvider").value === "openai" ? $("llmApiKey").value.trim() : "",
+        api_key: compatibleModelProvider($("llmProvider").value) ? $("llmApiKey").value.trim() : "",
         clear_api_key: $("clearLlmApiKey").checked})});
     if (revision !== llmModelsRevision) return;
     if (!Array.isArray(result.models)) throw Error(tr("Некорректный ответ API списка моделей"));
@@ -413,7 +414,9 @@ function renderModelSettings() {
   const provider = $("llmProvider").value;
   const local = provider === "local";
   $("remoteModelSettings").hidden = local;
-  $("openaiKeySettings").hidden = provider !== "openai";
+  $("openaiKeySettings").hidden = !compatibleModelProvider(provider);
+  $("lmstudioUrlHint").hidden = provider !== "lmstudio";
+  $("compatibleUrlHint").hidden = provider !== "openai_compatible";
   $("openaiUrlHint").hidden = provider !== "openai";
   $("ollamaUrlHint").hidden = provider !== "ollama";
   $("localOllama").hidden = !local || !localOllamaAvailable;
@@ -427,6 +430,13 @@ function enableLocalOllama() {
 }
 $("llmProvider").addEventListener("change", () => {
   modelSelectionEdited = true;
+  const defaults={ollama:"http://localhost:11434",lmstudio:"http://localhost:1234/v1",openai:"https://api.openai.com/v1"};
+  const current=$("llmUrl").value.trim().replace(/\/$/,"");
+  if (!current || Object.values(defaults).includes(current) || current==="http://ollama:11434" || current==="http://127.0.0.1:11434") {
+    $("llmUrl").value=defaults[$("llmProvider").value] || "";
+  }
+  $("llmApiKey").value="";
+  $("clearLlmApiKey").checked=false;
   renderModelSettings();
   scheduleLLMModels(0);
 });
@@ -590,8 +600,8 @@ async function saveSettings(event) {
     const result = await request("/settings", { method: "PUT", body: JSON.stringify({
       settings: s,
 
-      llm_api_key: provider === "openai" ? $("llmApiKey").value.trim() || null : null,
-      clear_llm_api_key: provider === "openai" && $("clearLlmApiKey").checked,
+      llm_api_key: compatibleModelProvider(provider) ? $("llmApiKey").value.trim() || null : null,
+      clear_llm_api_key: compatibleModelProvider(provider) && $("clearLlmApiKey").checked,
     }) });
 
     populateSettings(result);
@@ -664,7 +674,7 @@ function renderSources() {
     return `
     <article class="source-card" data-configuration-widget="source:${escapeAttr(source.id)}">
       <div class="source-card-header"><div class="plugin-heading">${plugin?.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(source.label)}</h3><p>${plugin ? escapeText(pluginsState.find(item => item.id === plugin.package_id)?.label || plugin.package_id || tr("Источник плагина")) : sourceKind[source.source_type] || source.source_type}</p></div></div><span class="badge ${enabled ? "" : "off"}">${enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</span></div>
-      ${source.tags.length ? `<div class="source-tags">${source.tags.map((tag) => `<span>${escapeText(tag.name)}</span>`).join("")}</div>` : ""}
+      ${source.tags.length ? `<div class="source-tags">${source.tags.map((tag) => `<span>${escapeText(tag.name)}</span>`).join("")}</div>` : `<div class="source-tags"><span>${tr("Общее пространство")}</span></div>`}
       <div class="source-details"><div>${tr("Подключение")}<strong>${escapeText(sourceEndpoint(source))}</strong></div><div>${tr("Последняя синхронизация")}<strong>${source.last_sync_at ? new Date(source.last_sync_at).toLocaleString() : tr("ещё не запускалась")}</strong></div></div>
       ${source.source_type === "mts_link" ? `<p class="credential-state">${source.refresh_token_configured ? tr("SSO подключён · токены обновляются автоматически") : tr("Автоматическое обновление токенов не настроено")}</p>` : ""}
       ${!plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
@@ -925,12 +935,12 @@ function setSourceDialogMode() {
 function renderTags() {
   const list = $("tagList");
   if (!tagsState.length) {
-    list.innerHTML = `<div class="empty">${tr("Справочник пуст. Добавьте первый тег.")}</div>`;
+    list.innerHTML = `<div class="empty">${tr("Справочник пуст. Добавьте первый проект.")}</div>`;
     return;
   }
   list.innerHTML = tagsState.map((tag) => `
     <article class="tag-row" data-tag-id="${tag.id}">
-      <input class="tag-name" maxlength="100" value="${escapeAttr(tag.name)}" aria-label="${tr("Название тега")}">
+      <input class="tag-name" maxlength="100" value="${escapeAttr(tag.name)}" aria-label="${tr("Название проекта")}">
       <span class="tag-usage">${tr("Источников:")} ${tag.source_count}</span>
       <div class="card-actions"><button data-tag-action="save" data-id="${tag.id}">${tr("Сохранить")}</button><button class="danger" data-tag-action="delete" data-id="${tag.id}">${tr("Удалить")}</button></div>
     </article>`).join("");
@@ -948,7 +958,7 @@ async function createTag(event) {
   try {
     await request("/tags", { method: "POST", body: JSON.stringify({ name }) });
     input.value = "";
-    toast(tr("Тег добавлен"));
+    toast(tr("Проект добавлен"));
     await loadTags();
     document.dispatchEvent(new CustomEvent("secretary:widget-saved", { detail: { id: "tags" } }));
   } catch (error) { toast(error.message, true); }
@@ -963,10 +973,10 @@ async function tagAction(event) {
     const suffix = tag.source_count
       ? tr(" Он будет снят с {0} источник(ов).", tag.source_count)
       : "";
-    if (!confirm(tr("Удалить тег «{0}»?{1}", tag.name, suffix))) return;
+    if (!confirm(tr("Удалить проект «{0}»?{1}", tag.name, suffix))) return;
     try {
       await request(`/tags/${tag.id}`, { method: "DELETE" });
-      toast(tr("Тег удалён"));
+      toast(tr("Проект удалён"));
       await Promise.all([loadTags(), loadSources()]);
       document.dispatchEvent(new CustomEvent("secretary:widget-saved", { detail: { id: "tags" } }));
     } catch (error) { toast(error.message, true); }
@@ -974,11 +984,11 @@ async function tagAction(event) {
   }
   const row = button.closest(".tag-row");
   const name = row.querySelector(".tag-name").value.trim();
-  if (!name) return toast(tr("Название тега не может быть пустым"), true);
+  if (!name) return toast(tr("Название проекта не может быть пустым"), true);
   button.disabled = true;
   try {
     await request(`/tags/${tag.id}`, { method: "PUT", body: JSON.stringify({ name }) });
-    toast(tr("Тег сохранён"));
+    toast(tr("Проект сохранён"));
     document.dispatchEvent(new CustomEvent("secretary:widget-saved", { detail: { id: "tags" } }));
     await Promise.all([loadTags(), loadSources()]);
   } catch (error) { toast(error.message, true); }
@@ -989,7 +999,7 @@ function renderSourceTagPicker(selectedTags = []) {
   const selected = new Set(selectedTags.map((tag) => tag.id));
   const picker = $("sourceTagPicker");
   if (!tagsState.length) {
-    picker.innerHTML = `<p class="hint">${tr("Справочник пуст. Сначала добавьте тег во вкладке «Теги».")}</p>`;
+    picker.innerHTML = `<p class="hint">${tr("Справочник пуст. Сначала добавьте проект во вкладке «Проекты».")}</p>`;
     return;
   }
   picker.innerHTML = tagsState.map((tag) => `
