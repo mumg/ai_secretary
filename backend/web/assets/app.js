@@ -465,7 +465,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           return h + card(row);
         })
         .join("") ||
-      `<div class="empty">${!v.loaded ? tr("Загрузка…") : state.q ? tr("По запросу ничего не найдено.") : tr("Здесь пока нет записей.")}</div>`;
+      `<div class="empty">${!v.loaded ? (v.failed ? tr("Не удалось загрузить.") : tr("Загрузка…")) : state.q ? tr("По запросу ничего не найдено.") : tr("Здесь пока нет записей.")}</div>`;
     if (html !== renderedList) {
       const focused = document.activeElement?.closest("#list [data-open-id]")
         ?.dataset.openId;
@@ -601,6 +601,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         : rows;
       v.hasMore = hasMore;
       v.loaded = true;
+      v.failed = false;
       v.signature = signature;
       renderList();
       errorBox("list-error", "");
@@ -619,9 +620,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       }
     } catch (err) {
       if (err.name !== "AbortError" && serial === listSerial) {
+        if (!v.loaded) {
+          v.failed = true;
+          renderList();
+        }
         errorBox(
           "list-error",
-          failText(err) + tr(" Ранее загруженные данные сохранены."),
+          failText(err) + (v.loaded ? tr(" Ранее загруженные данные сохранены.") : ""),
           "list",
         );
         $("count").textContent = tr("Не удалось обновить");
