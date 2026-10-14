@@ -60,4 +60,9 @@ test('external embedding form saves an independent key and keeps edits during st
   $('rag-embedding-test').click(); await settle();
   assert.ok(requests.some(r => r.method === 'POST' && r.url === '/api/v1/rag/embedding/test'));
   assert.match($('rag-embedding-source-status').textContent, /Подключение проверено/);
+  $('rag-embedding-key').value='unused-hidden-key';$('rag-embedding-source-type').value='builtin';
+  $('rag-embedding-source-type').dispatchEvent(new w.Event('input',{bubbles:true}));
+  $('rag-embedding-source').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+  const builtin=JSON.parse(requests.filter(r=>r.method==='PUT').at(-1).body);
+  assert.equal(builtin.settings.source,'builtin');assert.equal(builtin.embedding_api_key,'');
 });
