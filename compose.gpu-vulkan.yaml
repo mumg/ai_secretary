@@ -1,0 +1,9 @@
+# Linux AMD/Intel (and NVIDIA with a Vulkan-capable driver).
+# GPU_RENDER_GID and GPU_VIDEO_GID must match the host device groups.
+services:
+  embedding:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${GPU_RENDER_GID:-107}"
+      - "${GPU_VIDEO_GID:-44}"

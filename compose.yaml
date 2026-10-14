@@ -15,6 +15,7 @@ x-app-common: &app-common
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
     RAG_EMBEDDING_URL: http://embedding:8090/v1/embeddings
     RAG_EMBEDDING_MANAGED_URL: http://embedding:8090
+    LOCAL_LLM_URL: http://embedding:8090
     RAG_EMBEDDING_KEY_FILE: /run/embedding/service-key
   volumes:
     - app_data:/data

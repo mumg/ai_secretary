@@ -12,21 +12,42 @@ FROM python:3.12-slim AS model-build
 COPY embedding-service/model.json embedding-service/download_model.py /model/
 RUN python /model/download_model.py /model/model.gguf
 
-FROM node:24.14.0-bookworm-slim
+FROM debian:bookworm-slim AS vulkan-build
+ADD --checksum=sha256:8aff188828de76492343e19905f72408c10f5b870a03592155b0e7dd19b76ed0 https://github.com/ggml-org/llama.cpp/releases/download/b11609/llama-b11609-bin-ubuntu-vulkan-x64.tar.gz /tmp/vulkan.tar.gz
+RUN mkdir /vulkan && tar -xzf /tmp/vulkan.tar.gz -C /vulkan --strip-components=1
+
+FROM node:24.14.0-trixie-slim@sha256:8c8f12cedb96c3b59642cf30d713943c2b223990c9919b96a141681f62e6e292 AS runtime
 ARG APP_VERSION
 LABEL org.opencontainers.image.version=${APP_VERSION}
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 libgomp1 libssl3t64 libvulkan1 mesa-vulkan-drivers \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 improver && useradd --uid 10001 --gid 10001 --no-create-home improver \
     && mkdir -p /service/engine /models /run/embedding && chown -R 10001:10001 /models /run/embedding
 WORKDIR /service
 COPY --from=engine-build /build/bin/llama-server /service/engine/llama-server
 COPY --from=engine-build /src/LICENSE /service/engine/LICENSE
+COPY --from=vulkan-build /vulkan /service/engine/vulkan/
+COPY embedding-service/engines-linux.json /service/engine/engines.json
 COPY --from=model-build /model/model.gguf /service/model.gguf
-COPY embedding-service/desktop.cjs embedding-service/container.cjs embedding-service/model.json embedding-service/MODEL-LICENSE embedding-service/MODEL-NOTICE /service/
+COPY embedding-service/desktop.cjs embedding-service/llama-runtime.cjs embedding-service/local-models.cjs embedding-service/llm-models.json embedding-service/container.cjs embedding-service/model.json embedding-service/MODEL-LICENSE embedding-service/MODEL-NOTICE /service/
 USER 10001:10001
 ENV EMBEDDING_HOST=0.0.0.0 EMBEDDING_PORT=8090 EMBEDDING_DATA_DIR=/models
 VOLUME ["/models", "/run/embedding"]
 EXPOSE 8090
 HEALTHCHECK --interval=10s --start-period=180s --timeout=5s CMD node -e "fetch('http://127.0.0.1:8090/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "container.cjs"]
+
+# The larger CUDA runtime is built only with --target cuda. CPU and Vulkan
+# hosts do not download it. Official CUDA binaries require glibc >= 2.38 and
+# GLIBCXX >= 3.4.32; the pinned Trixie runtime provides both.
+FROM debian:bookworm-slim AS cuda-build
+ADD --checksum=sha256:79d13d97eeee576a9e5a5194c678fdac67cb038c37a68e77530ba7cd4df0802d https://github.com/ggml-org/llama.cpp/releases/download/b11609/llama-b11609-bin-ubuntu-cuda-12.8-x64.tar.gz /tmp/cuda.tar.gz
+ADD --checksum=sha256:4a99871b8b69bac3ae8ca4f6b8a965e426a17330c38af43addc2debea448acab https://github.com/ggml-org/llama.cpp/releases/download/b11609/cudart-llama-b11609-bin-ubuntu-cuda-12.8-x64.tar.gz /tmp/runtime.tar.gz
+RUN mkdir /cuda && tar -xzf /tmp/cuda.tar.gz -C /cuda --strip-components=1 \
+    && tar -xzf /tmp/runtime.tar.gz -C /cuda --strip-components=1
+
+FROM runtime AS cuda
+COPY --from=cuda-build /cuda /service/engine/cuda/
+COPY embedding-service/engines-linux-cuda.json /service/engine/engines.json
+
+FROM runtime AS final

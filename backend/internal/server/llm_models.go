@@ -13,10 +13,17 @@ import (
 )
 
 func openAICompatible(provider string) bool {
-	return provider == "openai" || provider == "lmstudio" || provider == "openai_compatible"
+	return provider == "openai" || provider == "lmstudio" || provider == "openai_compatible" || provider == "llama_cpp"
 }
 
 func modelListURL(provider, base string) (string, error) {
+	if provider == "llama_cpp" {
+		var err error
+		base, err = localLLMURL()
+		if err != nil {
+			return "", err
+		}
+	}
 	u, err := url.Parse(strings.TrimSpace(base))
 	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("Укажите корректный HTTP(S) URL API без пароля и параметров")
@@ -26,7 +33,7 @@ func modelListURL(provider, base string) (string, error) {
 	switch provider {
 	case "ollama":
 		u.Path += "/api/tags"
-	case "openai", "lmstudio", "openai_compatible":
+	case "openai", "lmstudio", "openai_compatible", "llama_cpp":
 		if !strings.HasSuffix(u.Path, "/v1") {
 			u.Path += "/v1"
 		}
@@ -46,6 +53,9 @@ func (q *request) availableLLMModels() any {
 		fail(422, err.Error())
 	}
 	key := strings.TrimSpace(str(m, "api_key"))
+	if provider == "llama_cpp" {
+		key = str(localLLMConfig(M{"provider": provider}), "api_key")
+	}
 	// An edited connection must never receive the saved credential belonging
 	// to another endpoint. Discovery does not persist form values.
 	_, connectionSpecified := m["connection_id"]

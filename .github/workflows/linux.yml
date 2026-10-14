@@ -9,6 +9,10 @@ on:
         description: 'Publish versioned and latest images to Docker Hub'
         type: boolean
         default: false
+      publish_commit:
+        description: 'Publish exact-commit images for the Docker updater, without replacing version tags'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -72,24 +76,49 @@ jobs:
             --build-arg "APP_VERSION=$VERSION" \
             -f postgres/Dockerfile -t "$image:$VERSION-postgres" .
       - name: Publish images
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        if: github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.publish_commit)
         env:
           VERSION: ${{ steps.version.outputs.version }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          PUBLISH_VERSION: ${{ inputs.publish }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF" == refs/heads/main ]]
+          # Promotion must assign a version before any application image is published.
+          if grep -q '^## \[Не выпущено\]' CHANGELOG.md; then
+            echo 'Wait for backlog promotion before publishing'; exit 1
+          fi
           [[ -n "$DOCKERHUB_USERNAME" && -n "$DOCKERHUB_TOKEN" ]]
           image='mumg/ai_secretary'
-          for tag in "$VERSION" "$VERSION-document-parser" "$VERSION-cert-init" "$VERSION-embedding" "$VERSION-postgres"; do
-            status="$(curl -sS -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/$image/tags/$tag")"
-            [[ "$status" == 404 ]] || { echo "Version tag $tag already exists or Docker Hub is unavailable (HTTP $status)" >&2; exit 1; }
-          done
+          if [[ "$PUBLISH_VERSION" == true ]]; then
+            for tag in "$VERSION" "$VERSION-document-parser" "$VERSION-cert-init" "$VERSION-embedding" "$VERSION-postgres"; do
+              status="$(curl -sS -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/$image/tags/$tag")"
+              [[ "$status" == 404 ]] || { echo "Version tag $tag already exists or Docker Hub is unavailable (HTTP $status)" >&2; exit 1; }
+            done
+          fi
           trap 'docker logout >/dev/null 2>&1 || true' EXIT
           printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
           for suffix in '' '-document-parser' '-cert-init' '-embedding' '-postgres'; do
-            docker push "$image:$VERSION$suffix"
-            docker tag "$image:$VERSION$suffix" "$image:latest$suffix"
-            docker push "$image:latest$suffix"
+            commit_tag="sha-$GITHUB_SHA$suffix"
+            status="$(curl -sS -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/$image/tags/$commit_tag")"
+            if [[ "$status" == 404 ]]; then
+              docker tag "$image:$VERSION$suffix" "$image:$commit_tag"
+              docker push "$image:$commit_tag"
+            elif [[ "$status" == 200 ]]; then
+              docker pull "$image:$commit_tag"
+              actual_version="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image:$commit_tag")"
+              [[ "$actual_version" == "$VERSION" ]]
+              if [[ "$suffix" == '' || "$suffix" == '-document-parser' || "$suffix" == '-cert-init' ]]; then
+                actual_revision="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image:$commit_tag")"
+                [[ "$actual_revision" == "$GITHUB_SHA" ]]
+              fi
+            else
+              echo "Docker Hub unavailable (HTTP $status)"; exit 1
+            fi
+            if [[ "$PUBLISH_VERSION" == true ]]; then
+              docker push "$image:$VERSION$suffix"
+              docker tag "$image:$VERSION$suffix" "$image:latest$suffix"
+              docker push "$image:latest$suffix"
+            fi
           done

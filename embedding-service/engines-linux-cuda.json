@@ -1,0 +1,5 @@
+[
+  {"backend": "cuda", "binary": "cuda/llama-server"},
+  {"backend": "vulkan", "binary": "vulkan/llama-server"},
+  {"backend": "cpu", "binary": "llama-server"}
+]

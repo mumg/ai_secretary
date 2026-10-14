@@ -38,5 +38,20 @@
     "filename": "pgvector-v0.8.1.tar.gz",
     "url": "https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.1.tar.gz",
     "sha256": "a9094dfb85ccdde3cbb295f1086d4c71a20db1d26bf1d6c39f07a7d164033eb4"
+  },
+  "embedding_vulkan": {
+    "filename": "llama-b11609-bin-win-vulkan-x64.zip",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11609/llama-b11609-bin-win-vulkan-x64.zip",
+    "sha256": "7b50bdb2a27b5fe17759104b1d86e082a05583ff1bca8b3202bcfb2a7232a005"
+  },
+  "embedding_cuda": {
+    "filename": "llama-b11609-bin-win-cuda-12.4-x64.zip",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11609/llama-b11609-bin-win-cuda-12.4-x64.zip",
+    "sha256": "4449924de9ff9e7d1b582a197fcbd47652fe1d42c609935079fd46b941a8dfc2"
+  },
+  "embedding_cuda_runtime": {
+    "filename": "cudart-llama-bin-win-cuda-12.4-x64.zip",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b11609/cudart-llama-bin-win-cuda-12.4-x64.zip",
+    "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"
   }
 }

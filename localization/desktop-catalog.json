@@ -2622,5 +2622,73 @@
   "Модель работает; последняя операция завершилась ошибкой": {
     "en": "The model is running; the last operation failed",
     "zh": "模型正在运行；上次操作失败"
+  },
+  "Встроенная llama.cpp": {
+    "en": "Bundled llama.cpp",
+    "zh": "内置 llama.cpp"
+  },
+  "Локальные модели Qwen": {
+    "en": "Local Qwen models",
+    "zh": "本地 Qwen 模型"
+  },
+  "Модели работают во встроенной llama.cpp. Загрузка начинается только по кнопке «Загрузить». Движок использует доступный GPU и переключается на CPU при ошибке ускорения.": {
+    "en": "Models run in bundled llama.cpp. Downloads start only when you select Download. The engine uses an available GPU and falls back to CPU if acceleration fails.",
+    "zh": "模型在内置 llama.cpp 中运行。仅点击“下载”后才开始下载。引擎使用可用 GPU，加速失败时回退到 CPU。"
+  },
+  "Ускорение": {
+    "en": "Acceleration",
+    "zh": "加速"
+  },
+  "слоёв на GPU": {
+    "en": "layers on GPU",
+    "zh": "层位于 GPU"
+  },
+  "Используется CPU после проверки GPU": {
+    "en": "Using CPU after checking GPU availability",
+    "zh": "检查 GPU 可用性后使用 CPU"
+  },
+  "Модель загружается в память при первом запросе": {
+    "en": "The model loads into memory on the first request",
+    "zh": "模型在首次请求时加载到内存"
+  },
+  "Модель установлена": {
+    "en": "Model installed",
+    "zh": "模型已安装"
+  },
+  "Модель не установлена": {
+    "en": "Model not installed",
+    "zh": "模型未安装"
+  },
+  "Использовать по умолчанию": {
+    "en": "Use as default",
+    "zh": "设为默认"
+  },
+  "Удалить модель": {
+    "en": "Delete model",
+    "zh": "删除模型"
+  },
+  "Операция с локальной моделью не выполнена": {
+    "en": "Local model operation failed",
+    "zh": "本地模型操作失败"
+  },
+  "Встроенный движок моделей недоступен": {
+    "en": "Bundled model engine unavailable",
+    "zh": "内置模型引擎不可用"
+  },
+  "Top K (локальные модели)": {
+    "en": "Top K (local models)",
+    "zh": "Top K（本地模型）"
+  },
+  "Штраф повторов (локальные модели)": {
+    "en": "Repetition penalty (local models)",
+    "zh": "重复惩罚（本地模型）"
+  },
+  "Insufficient disk space": {
+    "en": "Insufficient disk space",
+    "zh": "磁盘空间不足"
+  },
+  "Model download failed; retry installation": {
+    "en": "Model download failed; retry installation",
+    "zh": "模型下载失败；请重试安装"
   }
 }

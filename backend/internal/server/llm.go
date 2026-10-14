@@ -150,7 +150,7 @@ func (q *request) llmConfig() M {
 			cfg["api_key"] = must(q.server.Config.Decrypt(key))
 		}
 	}
-	return cfg
+	return localLLMConfig(cfg)
 }
 
 // llmFailure contains only application-generated diagnostics, never provider
@@ -344,6 +344,10 @@ func (q *request) llmConfigured(system string, user any, schema string, emit fun
 }
 
 func (q *request) llmAttempt(system string, user any, schema, purpose string, emit func(string), cfg M, outputTokens int) (answer M, err error) {
+	cfg = localLLMConfig(copyMap(cfg))
+	if message := str(cfg, "connection_error"); message != "" {
+		return nil, &llmFailure{message: message, unavailable: true}
+	}
 	started := time.Now()
 	measurement := llmMeasurement{started: started}
 	recentID := q.server.startLLMRecent(schema, purpose, user, q.llmRetryKind, q.llmRetryID)
@@ -429,6 +433,15 @@ func (q *request) llmAttempt(system string, user any, schema, purpose string, em
 		}
 		endpoint = base + "/chat/completions"
 		payload = M{"model": cfg["model"], "messages": messages, "stream": emit != nil, "temperature": cfg["temperature"], "max_tokens": outputTokens}
+		if str(cfg, "provider") == "llama_cpp" {
+			payload["local_context_length"], payload["local_parallel"] = cfg["context_length"], cfg["max_parallel_requests"]
+			payload["chat_template_kwargs"] = M{"enable_thinking": false}
+			for _, key := range []string{"top_k", "repeat_penalty"} {
+				if value, ok := cfg[key]; ok {
+					payload[key] = value
+				}
+			}
+		}
 		for _, key := range []string{"top_p", "seed"} {
 			if value, ok := cfg[key]; ok {
 				payload[key] = value
