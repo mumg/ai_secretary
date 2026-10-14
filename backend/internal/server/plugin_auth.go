@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -11,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/mumg/ai_secretary/backend/internal/safelog"
 )
 
 var pluginAuthChoiceID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._-]{0,255}$`)
@@ -101,15 +105,31 @@ func (q *request) runPluginAuth(id string, row, flow M, settings map[string]stri
 	input["settings"] = settings
 	request, _ := json.Marshal(input)
 	command.Stdin = strings.NewReader(string(request))
+	// Authorization runs outside the supervised plugin process, so without this
+	// writer its diagnostics would never reach the application log at all.
+	stderr := safelog.NewPluginWriter(str(row, "package_id"))
+	command.Stderr = stderr
 	output, err := command.Output()
+	stderr.Flush()
+	logFailure := func(event, detail string) {
+		slog.Warn(event, "_plugin_event", true, "_plugin_kind", safelog.PluginKind(str(row, "package_id")),
+			"plugin_id", id, "action", str(input, "action"), "detail", bounded(detail, 300))
+	}
 	if err != nil || len(output) > maxOutput {
+		reason := "output limit exceeded"
+		if err != nil {
+			reason = fmt.Sprintf("%v", err)
+		}
+		logFailure("plugin authorization subprocess failed", reason)
 		fail(502, "Plugin authorization failed")
 	}
 	var result M
 	if json.Unmarshal(output, &result) != nil || result == nil {
+		logFailure("plugin authorization response invalid", string(output))
 		fail(502, "Invalid plugin authorization response")
 	}
 	if message := str(result, "error"); message != "" {
+		logFailure("plugin authorization failed", message)
 		fail(502, bounded(message, 500))
 	}
 	return result

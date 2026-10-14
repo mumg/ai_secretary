@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { authorize } from './auth.mjs';
 
 test('source authorization discovers an organization, prepares SSO and exchanges the code', async t => {
@@ -41,6 +46,24 @@ test('source authorization rejects a choice absent from current organizations', 
 test('SSO refuses a source configured for another gateway', async () => {
   await assert.rejects(() => authorize({ action: 'discover', identity: 'user@example.test',
     settings: { base_url: 'https://other.example.test' } }), /только для шлюза/);
+});
+
+test('authorization driver reports the transport cause instead of a bare fetch failed', t => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'mts-auth-'));
+  t.after(() => { rmSync(directory, { recursive: true, force: true }); });
+  const shim = path.join(directory, 'break-tls.mjs');
+  writeFileSync(shim, `import tls from 'node:tls';
+const original = tls.connect.bind(tls);
+tls.connect = (...args) => { const socket = original(...args);
+  setImmediate(() => socket.destroy(new Error('unable to verify the first certificate'))); return socket; };
+`);
+  const result = spawnSync(process.execPath, ['--import', shim, fileURLToPath(new URL('./auth.mjs', import.meta.url))], {
+    input: JSON.stringify({ action: 'discover', identity: 'user@example.test',
+      settings: { base_url: 'https://gw.mts-link.ru' } }),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(JSON.parse(result.stdout).error, /^fetch failed: unable to verify the first certificate/);
 });
 
 test('channel choices load directly with the SSO token and refresh an expired token', async t => {
