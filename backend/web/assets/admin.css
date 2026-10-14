@@ -358,3 +358,23 @@ html[data-theme="light"] .card-actions button:hover,
 html[data-theme="light"] .icon-button:hover,
 html[data-theme="light"] .tab:hover { background: #e3ebed; }
 html[data-theme="light"] #toast { background: #fff; }
+
+.project-tree-row { display: flex; flex-wrap: wrap; border-inline-start: 2px solid var(--border, #ccd0d6); }
+.project-heading { width: 100%; display: flex; align-items: center; gap: .5rem; overflow-wrap: anywhere; }
+.project-tree-row label { min-width: 12rem; flex: 1; }
+.project-tree-row select { max-width: 100%; }
+.folder-browser { max-height: 35vh; overflow: auto; }
+.folder-browser-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .3rem; }
+.folder-browser-row label { display: flex; align-items: center; gap: .5rem; overflow-wrap: anywhere; }
+.folder-browser-row input { width: auto; }
+#folderSelectedList { overflow-wrap: anywhere; }
+
+#folderSourceForm { padding: 24px; margin: 0; }
+#folderSourceDialog { max-height: calc(100dvh - 32px); overflow: auto; }
+.tag-create-form { grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; max-width: 900px; }
+@media (max-width: 760px) {
+  .tag-create-form { grid-template-columns: 1fr; }
+  .project-tree-row { margin-inline-start: 0 !important; }
+}
+
+#folderSourceError:empty { display: none; }

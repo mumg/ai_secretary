@@ -77,7 +77,7 @@ func sourceWizardConfigured(source M, _ string) bool {
 		return false
 	}
 	switch str(source, "source_type") {
-	case "external_tasks":
+	case "external_tasks", "folder":
 		return true
 	case "imap":
 		settings := obj(source, "settings")

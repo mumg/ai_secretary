@@ -359,6 +359,7 @@
     }
   },
   "tags": {
+    "parent_id": {"nullable": true, "type": "CHAR(32)", "primary": false},
     "id": {
       "nullable": false,
       "type": "CHAR(32)",

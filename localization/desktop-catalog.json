@@ -2066,5 +2066,149 @@
   "Не удалось выполнить операцию. Проверьте подключение и повторите попытку.": {
     "en": "Operation failed. Check your connection and try again.",
     "zh": "操作失败，请检查网络后重试。"
+  },
+  "Папка на сервере": {
+    "en": "Server folder",
+    "zh": "服务器文件夹"
+  },
+  "Документов:": {
+    "en": "Documents:",
+    "zh": "文档："
+  },
+  "Обновить индекс": {
+    "en": "Refresh index",
+    "zh": "更新索引"
+  },
+  "Индексация запланирована": {
+    "en": "Indexing scheduled",
+    "zh": "已计划索引"
+  },
+  "Корневой проект": {
+    "en": "Root project",
+    "zh": "根项目"
+  },
+  "Родительский проект": {
+    "en": "Parent project",
+    "zh": "父项目"
+  },
+  "Подпроекты": {
+    "en": "Subprojects",
+    "zh": "子项目"
+  },
+  "Добавить подпроект": {
+    "en": "Add subproject",
+    "zh": "添加子项目"
+  },
+  "+ Подключить папки": {
+    "en": "+ Connect folders",
+    "zh": "+ 连接文件夹"
+  },
+  "Подключить папки": {
+    "en": "Connect folders",
+    "zh": "连接文件夹"
+  },
+  "Изменить источник-папку": {
+    "en": "Edit folder source",
+    "zh": "编辑文件夹来源"
+  },
+  "Подключить выбранные папки": {
+    "en": "Connect selected folders",
+    "zh": "连接所选文件夹"
+  },
+  "Выбранные папки": {
+    "en": "Selected folders",
+    "zh": "已选文件夹"
+  },
+  "Папки не выбраны": {
+    "en": "No folders selected",
+    "zh": "尚未选择文件夹"
+  },
+  "Папки на сервере": {
+    "en": "Server folders",
+    "zh": "服务器文件夹"
+  },
+  "Путь на сервере": {
+    "en": "Server path",
+    "zh": "服务器路径"
+  },
+  "На уровень выше": {
+    "en": "Parent folder",
+    "zh": "上一级"
+  },
+  "Выбрать эту папку": {
+    "en": "Select this folder",
+    "zh": "选择此文件夹"
+  },
+  "Вложенных папок нет": {
+    "en": "No subfolders",
+    "zh": "没有子文件夹"
+  },
+  "Источник включён": {
+    "en": "Source enabled",
+    "zh": "来源已启用"
+  },
+  "Папки выбираются на машине, где работает сервер. Файлы в подпапках также попадут в индекс этого источника.": {
+    "en": "Folders are selected on the server machine. Files in subfolders are included in the same source index.",
+    "zh": "文件夹从服务器所在的计算机选择。子文件夹中的文件也会纳入同一来源的索引。"
+  },
+  "Почта, встречи и папки на сервере. Каждый выбранный каталог подключается как отдельный источник.": {
+    "en": "Mail, meetings and server folders. Each selected directory becomes a separate source.",
+    "zh": "邮件、会议和服务器文件夹。每个选定目录都会成为独立来源。"
+  },
+  "Настройка поискового индекса и эмбеддингов. Папки подключаются во вкладке «Источники».": {
+    "en": "Search index and embedding settings. Connect folders on the Sources tab.",
+    "zh": "搜索索引和嵌入设置。请在“来源”选项卡连接文件夹。"
+  },
+  "Создавайте проекты и подпроекты любой глубины. Поиск и память выбранного проекта включают все его подпроекты. Источники без проекта относятся к общему пространству.": {
+    "en": "Create projects and subprojects of any depth. Search and memory include all descendants of the selected project. Sources without a project belong to the common space.",
+    "zh": "创建任意深度的项目和子项目。搜索和记忆包含所选项目的所有子项目。未指定项目的来源属于通用空间。"
+  },
+  "Проект нельзя поместить в себя или свой подпроект": {
+    "en": "A project cannot be moved into itself or its descendant",
+    "zh": "无法将项目移入自身或其子项目"
+  },
+  "Проект с таким названием уже существует в этой ветке": {
+    "en": "A project with this name already exists in this branch",
+    "zh": "此分支中已存在同名项目"
+  },
+  "Сначала перенесите или удалите подпроекты": {
+    "en": "Move or delete the subprojects first",
+    "zh": "请先移动或删除子项目"
+  },
+  "Сначала перенесите источники-папки и удалите память проекта": {
+    "en": "Move the folder sources and delete the project memory first",
+    "zh": "请先移动文件夹来源并删除项目记忆"
+  },
+  "Укажите абсолютный путь к папке на сервере": {
+    "en": "Enter an absolute server folder path",
+    "zh": "请输入服务器文件夹的绝对路径"
+  },
+  "Папка недоступна на сервере": {
+    "en": "Folder unavailable on the server",
+    "zh": "服务器上的文件夹不可用"
+  },
+  "Указанный путь не является папкой": {
+    "en": "The path is not a folder",
+    "zh": "指定路径不是文件夹"
+  },
+  "Не удалось прочитать папку на сервере": {
+    "en": "Could not read the server folder",
+    "zh": "无法读取服务器文件夹"
+  },
+  "Для другого пути подключите отдельный источник": {
+    "en": "Connect a separate source for a different path",
+    "zh": "其他路径需要连接独立来源"
+  },
+  "Выберите один проект для папки": {
+    "en": "Select one project for the folder",
+    "zh": "请为文件夹选择一个项目"
+  },
+  "Это не источник-папка": {
+    "en": "This is not a folder source",
+    "zh": "此来源不是文件夹"
+  },
+  "Тип источника нельзя изменить": {
+    "en": "The source type cannot be changed",
+    "zh": "无法更改来源类型"
   }
 }

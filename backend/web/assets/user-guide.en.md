@@ -51,7 +51,7 @@ Under **User and calendar → Meeting results**, set **Summary automation for me
 
 Under **Settings → Notifications**, choose immediate delivery, 15-minute digests, or important events only. Quiet hours delay notifications; daily digests and overdue reminders have separate controls. History imported when a source is first connected does not produce a flood of notifications. Mobile notifications also require Android or iOS permission.
 
-## Sources and tags
+## Sources and projects
 
 Under **Settings → Sources**, add, verify, pause, edit, or remove a source. Mail sources need a server address, credentials, and secure-connection settings. MTS Link supports SSO; manually entered access tokens have a limited lifetime. **Task and assignment creation depth**, measured in days, prevents older imported events from generating new assignments while keeping them available as context.
 
@@ -103,9 +103,11 @@ The installed version appears at the bottom of the app and settings pages. Updat
 
 In the web interface, Memory is next to Conversations. Select personal memory or a project, then search and filter entries by type and status. Generated summaries initially need review. Open an entry, inspect its evidence and save it as active when appropriate. You can add, edit or forget entries without deleting their original messages.
 
-Select the common space, a project or All projects in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех проектов: …” saves personal memory for all projects. Switching projects does not include the other project's chat history.
+In Settings → Projects, create roots and nested projects of any depth, or move a branch by changing its parent. Search and memory include all descendants of the selected project. Full paths distinguish duplicate names in separate branches. Move children before deleting their parent; linked folders and memory must also be handled explicitly first.
 
-In Knowledge base settings, connect a directory on the server machine and select its project and exclusion patterns. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. Server deployments require pgvector and an embedding service for semantic search; chat reports when only keyword search is available.
+Select the common space, a project with its descendants or All projects in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех проектов: …” saves personal memory for all projects. Switching projects does not include the other project's chat history.
+
+In Settings → Sources, choose Connect folders and select one or more directories on the server. Each selected folder becomes a separate source, including its nested files. Choose a project and exclusion patterns or leave the common space. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. Server deployments require pgvector and an embedding service for semantic search; chat reports when only keyword search is available.
 
 On macOS, EmbeddingGemma 2 and its engine are bundled and start automatically, without internet access or a separate installation. Settings → Knowledge base → Built-in embeddings shows model status and revision and offers update checks and downloads. A failed update retains the working model; a successful update rebuilds the search index automatically. Internet requests only check and download the model; documents remain local. The engine updates with the application.
 

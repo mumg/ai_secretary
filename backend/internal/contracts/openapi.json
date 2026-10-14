@@ -5,6 +5,68 @@
     "version": "0.1.29"
   },
   "paths": {
+  "/api/v1/admin/folders/browse": {
+    "get": {
+      "tags": [
+        "knowledge"
+      ],
+      "summary": "List server directories",
+      "parameters": [
+        {
+          "name": "path",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Current path, parent path and child directories",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "422": {
+          "description": "Directory is unavailable"
+        }
+      }
+    }
+  },
+  "/api/v1/admin/sources/{source}/scan": {
+    "post": {
+      "tags": [
+        "knowledge"
+      ],
+      "summary": "Schedule folder source indexing",
+      "parameters": [
+        {
+          "name": "source",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Source",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRead"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
 "/api/v1/rag/status": {
     "get": {
       "tags": [
@@ -5767,6 +5829,7 @@
       },
       "SourceRead": {
         "properties": {
+          "folder": {"anyOf": [{"type": "object", "additionalProperties": true}, {"type": "null"}]},
           "id": {
             "type": "string",
             "title": "Id"
@@ -5875,7 +5938,8 @@
               "imap",
               "exchange",
               "mts_link",
-              "external_tasks"
+              "external_tasks",
+              "folder"
             ],
             "title": "Source Type"
           },
@@ -6042,6 +6106,9 @@
       },
       "TagRead": {
         "properties": {
+          "parent_id": {"anyOf": [{"type": "string", "format": "uuid"}, {"type": "null"}]},
+          "path": {"type": "string"},
+          "depth": {"type": "integer"},
           "id": {
             "type": "string",
             "format": "uuid",
@@ -6078,6 +6145,9 @@
       },
       "TagReference": {
         "properties": {
+          "parent_id": {"anyOf": [{"type": "string", "format": "uuid"}, {"type": "null"}]},
+          "path": {"type": "string"},
+          "depth": {"type": "integer"},
           "id": {
             "type": "string",
             "format": "uuid",
@@ -6097,6 +6167,7 @@
       },
       "TagWrite": {
         "properties": {
+          "parent_id": {"anyOf": [{"type": "string", "format": "uuid"}, {"type": "null"}]},
           "name": {
             "type": "string",
             "maxLength": 100,
