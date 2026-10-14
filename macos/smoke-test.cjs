@@ -67,10 +67,10 @@ async function main() {
     let embedding;
     for (let attempt = 0; attempt < 120; attempt++) {
       embedding = await fetch(`${origin}/api/v1/rag/embedding`).then(r => r.json());
-      if (embedding.ready) break;
+      if (embedding.ready || embedding.state === 'idle') break;
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
-    assert.equal(embedding.ready, true, JSON.stringify(embedding));
+    assert.ok(embedding.ready || embedding.state === 'idle', JSON.stringify(embedding));
     const embeddingKey = (await fs.readFile(path.join(data, 'secrets/embedding-key'), 'utf8')).trim();
     const vectors = await fetch(`http://127.0.0.1:${c.embeddingPort}/v1/embeddings`, { method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + embeddingKey },

@@ -168,6 +168,22 @@
     <section id="knowledge" class="panel">
       <h2>База знаний</h2><p>Настройка поискового индекса и эмбеддингов. Папки подключаются во вкладке «Источники».</p>
       <p id="rag-status" role="status"></p>
+      <form id="rag-embedding-source" class="settings-grid">
+        <h3 class="wide">Источник эмбеддингов</h3>
+        <label>Источник<select id="rag-embedding-source-type"><option value="builtin">Встроенная EmbeddingGemma 2</option><option value="external">Внешний API эмбеддингов</option></select></label>
+        <div id="rag-embedding-external" class="wide settings-grid" hidden>
+          <label>URL эмбеддингов<input id="rag-embedding-url" type="url" placeholder="https://example.test/v1/embeddings"></label>
+          <label>Название модели<input id="rag-embedding-model" spellcheck="false" placeholder="google/embeddinggemma-2"></label>
+          <label>Ревизия модели<input id="rag-embedding-revision" spellcheck="false"></label>
+          <label>API-ключ<input id="rag-embedding-key" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
+          <label class="toggle"><input id="rag-embedding-clear-key" type="checkbox">Удалить сохранённый ключ</label>
+          <p id="rag-embedding-key-status"></p>
+          <p class="wide hint">Совместимый API /v1/embeddings, размерность 768. Документы и поисковые запросы передаются выбранному сервису. При изменении модели обновите ревизию, чтобы перестроить индекс.</p>
+        </div>
+        <p class="wide hint">При выборе внешнего API встроенная модель выгружается из памяти. После смены источника индекс перестраивается автоматически.</p>
+        <div class="wide actions"><button id="rag-embedding-save" type="submit" class="primary">Сохранить источник эмбеддингов</button><button id="rag-embedding-test" type="button">Проверить подключение</button></div>
+        <p id="rag-embedding-source-status" class="wide" role="status"></p>
+      </form>
       <article id="rag-embedding" class="source-card" hidden>
         <h3>Встроенные эмбеддинги</h3>
         <p>Модель работает на сервере AI Секретаря или в локальном приложении. Интернет используется только для загрузки обновлений модели. Документы не отправляются во внешние сервисы.</p>

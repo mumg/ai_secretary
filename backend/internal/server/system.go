@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -695,7 +694,8 @@ func (q *request) modelStatuses() []M {
 		probes = append(probes, probe{cfg: config, label: "LLM · " + str(row, "label"), enabled: boolean(row, "enabled")})
 	}
 	extra := 0
-	if os.Getenv("RAG_EMBEDDING_MANAGED_URL") != "" {
+	embeddingContext := q.ragContext()
+	if embeddingFromContext(embeddingContext).endpoint != "" {
 		extra = 1
 	}
 	results := make([]M, len(probes)+extra)
@@ -712,7 +712,7 @@ func (q *request) modelStatuses() []M {
 	}
 	if extra > 0 {
 		wg.Add(1)
-		go func() { defer wg.Done(); results[len(probes)] = embeddingComponent(q.Context) }()
+		go func() { defer wg.Done(); results[len(probes)] = embeddingComponent(embeddingContext) }()
 	}
 	wg.Wait()
 	return results

@@ -2076,6 +2076,154 @@
           }
         ]
       }
+    },
+    "/api/v1/rag/embedding": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Manage embedding source",
+        "responses": {
+          "200": {
+            "description": "Embedding source state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid source settings"
+          },
+          "503": {
+            "description": "Embedding operation unavailable"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Manage embedding source",
+        "responses": {
+          "200": {
+            "description": "Embedding source state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid source settings"
+          },
+          "503": {
+            "description": "Embedding operation unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbeddingSourceWrite"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rag/embedding/test": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Manage embedding source",
+        "responses": {
+          "200": {
+            "description": "Embedding source state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid source settings"
+          },
+          "503": {
+            "description": "Embedding operation unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/rag/embedding/check": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Manage embedding source",
+        "responses": {
+          "200": {
+            "description": "Embedding source state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid source settings"
+          },
+          "503": {
+            "description": "Embedding operation unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/rag/embedding/update": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Manage embedding source",
+        "responses": {
+          "200": {
+            "description": "Embedding source state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid source settings"
+          },
+          "503": {
+            "description": "Embedding operation unavailable"
+          },
+          "202": {
+            "description": "Embedding source state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2442,6 +2590,56 @@
           },
           "when": {
             "$ref": "#/components/schemas/PluginSettingCondition"
+          }
+        }
+      },
+      "EmbeddingSourceSettings": {
+        "type": "object",
+        "required": [
+          "source",
+          "url",
+          "model",
+          "revision"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "external"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "revision": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        }
+      },
+      "EmbeddingSourceWrite": {
+        "type": "object",
+        "required": [
+          "settings"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/EmbeddingSourceSettings"
+          },
+          "embedding_api_key": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "clear_embedding_api_key": {
+            "type": "boolean"
           }
         }
       }
