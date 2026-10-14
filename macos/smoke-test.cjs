@@ -60,6 +60,9 @@ async function main() {
   try {
     const origin = await services.ensure();
     assert.equal((await fetch(`${origin}/health/ready`).then(r => r.json())).status, 'ready');
+    assert.equal(await services.sql(c, "SELECT extname FROM pg_extension WHERE extname='vector';", 'improver'), 'vector');
+    const rag = await fetch(`${origin}/api/v1/rag/status`).then(r => r.json());
+    assert.equal(rag.vector_available, true);
     for (const route of ['/app/', '/admin', '/app/assets/app.js', '/api/v1/admin/settings', '/api/v1/admin/gateway']) {
       const r = await fetch(origin + route);
       assert.equal(r.status, 200, route);
@@ -74,7 +77,7 @@ async function main() {
       await run(executable, ['--secretary-smoke-test'], { env: { ...process.env,
         AI_SECRETARY_SMOKE_ROOT: data, AI_SECRETARY_SMOKE_LABEL: services.label }, timeout: 180000 });
       const renderer = JSON.parse(await fs.readFile(path.join(data, 'electron-smoke.json')));
-      assert.equal(renderer.tabs, 6);
+      assert.equal(renderer.tabs, 7);
       assert.equal(renderer.node, 'undefined');
       assert.equal(renderer.require, 'undefined');
       assert.equal(renderer.pluginAuth, true);

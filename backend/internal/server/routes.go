@@ -1,6 +1,7 @@
 package server
 
 func (s *Server) routes() {
+	s.ragRoutes()
 	s.taskRoutes()
 	s.delegationRoutes()
 	s.adminRoutes()

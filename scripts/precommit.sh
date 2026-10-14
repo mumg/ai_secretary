@@ -44,6 +44,7 @@ if [[ -z "${PRECOMMIT_PYTHON:-}" ]]; then
 fi
 
 step 'Python tests'
+"$PYTHON" -m unittest discover -s embedding-service -p 'test_*.py' -v
 "$PYTHON" -m unittest discover -s tests -p 'test_*.py' -v
 "$PYTHON" -m unittest discover -s windows/tests -p 'test_*.py' -v
 "$PYTHON" -m unittest discover -s macos/tests -p 'test_*.py' -v
@@ -71,7 +72,7 @@ if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
   require docker
   DB_CONTAINER="improver-precommit-$$"
   docker run --rm -d --name "$DB_CONTAINER" -e POSTGRES_PASSWORD=test \
-    -e POSTGRES_DB=precommit -p 127.0.0.1::5432 postgres:17.6-alpine >/dev/null
+    -e POSTGRES_DB=precommit -p 127.0.0.1::5432 pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d >/dev/null
   for attempt in {1..30}; do
     if docker exec "$DB_CONTAINER" psql -U postgres -d precommit -Atqc 'SELECT 1' >/dev/null 2>&1; then break; fi
     if [[ "$attempt" == 30 ]]; then echo 'PostgreSQL did not become ready' >&2; exit 1; fi

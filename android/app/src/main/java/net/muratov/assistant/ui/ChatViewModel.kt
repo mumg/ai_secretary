@@ -136,7 +136,7 @@ class ChatViewModel(private val repository: TaskRepository) : ViewModel() {
             )
             "PROCESSING" -> ChatMessageUi(
                 role = "assistant",
-                content = tr("Qwen анализирует архив…"),
+                content = tr("AI анализирует архив…"),
                 pending = true,
                 requestId = request.id,
             )
