@@ -1,0 +1,16 @@
+{
+  "id": "mts-chat-microsecond-timestamp",
+  "kind": "source_sync",
+  "discovered_during": "Диагностика ошибки синхронизации МТС Линк из журнала установленного приложения (октябрь 2026)",
+  "condition": "Плагин МТС Линк синхронизирует канал, в котором среди обычных сообщений есть сообщение с createdAtMs в микросекундах вместо миллисекунд (порядок значения 1e15 вместо 1e12). Все имена и тексты в воспроизведении вымышленные.",
+  "reported_behavior": "Синхронизация чатов МТС Линк падает целиком с ошибкой «PluginApiError: occurred_at must be an RFC3339 timestamp»; сообщения канала не загружаются, источник переходит в DEGRADED и повторяет попытку с тем же результатом.",
+  "expected_behavior": "Сообщение с невосприимчивым к RFC3339 временем (год за пределами четырёх цифр или Invalid Date) пропускается с одной записью WARN «mts chat messages skipped» на чат; остальные сообщения канала загружаются, синхронизация завершается успешно. Серверный отказ валидации при этом называет само значение поля, а не только его имя.",
+  "technical_cause": "chat.mjs timestamp() принимал любое конечное положительное число миллисекунд; значение в микросекундах даёт Date с годом больше 9999, toISOString() формирует «+05775…», который Go-сервер отвергает в dateField (time.Parse RFC3339Nano допускает только четырёхзначный год). Чаты отправляются сырым транспортом conversations без клиентской валидации normalizeMessage, поэтому неверное значение доходило до сервера, а 422 прерывал весь вызов syncChats.",
+  "reproduction": [
+    "Запустить node --test plugins/mts_link/chat.test.mjs: сценарий syncChats с заглушкой сокета и серверно-строгой проверкой occurred_at.",
+    "Проверить, что сообщение с микросекундным createdAtMs отбрасывается, нормальное сообщение доходит до отправки и журнал содержит «mts chat messages skipped».",
+    "Проверить серверную сторону: go test ./internal/server -run TestDateField — отказ 422 содержит само значение occurred_at."
+  ],
+  "automated_check": "plugins/mts_link/chat.test.mjs",
+  "additional_automated_checks": "backend/internal/server/date_field_test.go"
+}
