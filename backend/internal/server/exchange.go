@@ -165,7 +165,14 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 	}
 	for _, code := range root.all("ResponseCode") {
 		if code.Text != "NoError" {
-			slog.Warn("Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text, "message_text", sourceErrorText(fmt.Errorf("%s", bounded(root.first("MessageText").Text, 1000)), password), "ignored", ignored[code.Text])
+			// Игнорируемый код — ожидаемый ответ каталога (например, ResolveNames
+			// без совпадений для внешнего организатора); синхронизация
+			// продолжается, поэтому это не предупреждение.
+			level := slog.LevelWarn
+			if ignored[code.Text] {
+				level = slog.LevelInfo
+			}
+			slog.Log(q.Context, level, "Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text, "message_text", sourceErrorText(fmt.Errorf("%s", bounded(root.first("MessageText").Text, 1000)), password), "ignored", ignored[code.Text])
 			if ignored[code.Text] {
 				continue
 			}
