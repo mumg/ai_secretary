@@ -49,7 +49,7 @@ func policyTask(t *testing.T, s *Server) string {
 	t.Helper()
 	var id string
 	policyJob(t, s, func(q *request) {
-		id = str(q.insert("tasks", M{"title": "Test notification", "manually_created": false}), "id")
+		id = str(q.createTask(M{"title": "Test notification", "manually_created": false}), "id")
 	})
 	return id
 }
@@ -100,7 +100,7 @@ func TestNotificationQueueCoalescesAndSurvivesRestart(t *testing.T) {
 func TestNotificationQueueRollsBackWithTask(t *testing.T) {
 	s := testServer(t)
 	_, err := s.job(context.Background(), func(q *request) bool {
-		q.insert("tasks", M{"title": "Rolled back"})
+		q.createTask(M{"title": "Rolled back"})
 		q.enqueueNotifications()
 		fail(422, "abort")
 		return true
@@ -153,14 +153,14 @@ func TestNotificationHistoryIsSilent(t *testing.T) {
 	s.push = f
 	policyJob(t, s, func(q *request) {
 		q.insert("communication_sources", M{"id": "history", "label": "History", "source_type": "imap", "enabled": true})
-		event := q.insert("communication_events", M{"source_id": "history", "source_type": "imap", "external_id": "1", "event_type": "email", "body": "Old mail", "occurred_at": time.Now().Add(-48 * time.Hour), "content_hash": "old"})
+		event := q.createEvent(M{"source_id": "history", "source_type": "imap", "external_id": "1", "event_type": "email", "body": "Old mail", "occurred_at": time.Now().Add(-48 * time.Hour), "content_hash": "old"})
 		// Reminders from imported history must also remain silent.
-		task := q.insert("tasks", M{"title": "Imported overdue task", "source_event_id": event["id"], "due_at": time.Now().Add(-time.Hour)})
+		task := q.createTask(M{"title": "Imported overdue task", "source_event_id": event["id"], "due_at": time.Now().Add(-time.Hour)})
 		q.notify("TASK_OVERDUE", str(task, "id"))
 		q.enqueueNotifications()
 		q.historicalNotifications = true
 		for i := 0; i < 5; i++ {
-			q.insert("tasks", M{"title": "Imported task"})
+			q.createTask(M{"title": "Imported task"})
 		}
 	})
 	if policyCount(t, s, "notification_queue") != 0 {
@@ -211,7 +211,7 @@ func TestNotificationModesAndQuietHours(t *testing.T) {
 	policySQL(t, s, "UPDATE notification_policy_state SET next_send_at=now()-interval '1 minute'")
 	policySettings(t, s, M{"mode": "important"})
 	policyJob(t, s, func(q *request) {
-		id := str(q.insert("tasks", M{"title": "Confirmation", "manually_created": true, "status": "POSSIBLY_COMPLETED"}), "id")
+		id := str(q.createTask(M{"title": "Confirmation", "manually_created": true, "status": "POSSIBLY_COMPLETED"}), "id")
 		q.notify("TASK_POSSIBLY_COMPLETED", id)
 	})
 	policyAge(t, s)
@@ -295,9 +295,9 @@ func TestNotificationSourceAdditionBoundary(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var eventID string
 			policyJob(t, s, func(q *request) {
-				event := q.insert("communication_events", M{"source_id": "boundary", "source_type": "imap", "external_id": test.name, "event_type": "email", "body": "Mail", "occurred_at": test.occurred, "content_hash": test.name})
+				event := q.createEvent(M{"source_id": "boundary", "source_type": "imap", "external_id": test.name, "event_type": "email", "body": "Mail", "occurred_at": test.occurred, "content_hash": test.name})
 				eventID = str(event, "id")
-				q.insert("tasks", M{"title": test.name, "source_event_id": event["id"]})
+				q.createTask(M{"title": test.name, "source_event_id": event["id"]})
 			})
 			var historical bool
 			if err := s.Pool.QueryRow(context.Background(), "SELECT notification_history FROM communication_events WHERE id=$1", eventID).Scan(&historical); err != nil || historical != test.history {
@@ -318,8 +318,8 @@ func TestNotificationSourceAdditionBoundary(t *testing.T) {
 	// An old message discovered on a later poll still does not create a push.
 	policyJob(t, s, func(q *request) {
 		q.exec("UPDATE communication_sources SET last_sync_at=now() WHERE id='boundary'")
-		event := q.insert("communication_events", M{"source_id": "boundary", "source_type": "imap", "external_id": "late-old", "event_type": "email", "body": "Late history", "occurred_at": cutoff.Add(-time.Hour), "content_hash": "late-old"})
-		q.insert("tasks", M{"title": "Late history", "source_event_id": event["id"]})
+		event := q.createEvent(M{"source_id": "boundary", "source_type": "imap", "external_id": "late-old", "event_type": "email", "body": "Late history", "occurred_at": cutoff.Add(-time.Hour), "content_hash": "late-old"})
+		q.createTask(M{"title": "Late history", "source_event_id": event["id"]})
 	})
 	if policyCount(t, s, "notification_queue") != 0 {
 		t.Fatal("late history queued a notification")

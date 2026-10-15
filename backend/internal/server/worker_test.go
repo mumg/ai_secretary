@@ -288,7 +288,7 @@ func TestTimedOutEmailRetriesOriginalInput(t *testing.T) {
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": model.URL, "model": "test"}}}, 200)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 	policyJob(t, s, func(q *request) {
-		q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "previous", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "subject": "Рабочий вопрос", "subject_key": subjectKey("Рабочий вопрос"), "body": "Ранее обсудили содержание документа.", "author": "colleague@example.test", "occurred_at": time.Date(2026, 9, 17, 10, 0, 0, 0, time.UTC), "content_hash": "previous", "analysis_state": "COMPLETED", "semantic_summary": strings.Repeat("Обсудили требования документа. ", 60), "semantic_version": 2})
+		q.createEvent(M{"source_id": "mail", "source_type": "imap", "external_id": "previous", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "subject": "Рабочий вопрос", "subject_key": subjectKey("Рабочий вопрос"), "body": "Ранее обсудили содержание документа.", "author": "colleague@example.test", "occurred_at": time.Date(2026, 9, 17, 10, 0, 0, 0, time.UTC), "content_hash": "previous", "analysis_state": "COMPLETED", "semantic_summary": strings.Repeat("Обсудили требования документа. ", 60), "semantic_version": 2})
 	})
 	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "current", "thread_external_id": "thread", "event_type": "email", "body": "Получил новую версию документа.", "subject": "Рабочий вопрос", "author": "colleague@example.test", "occurred_at": "2026-09-17T10:01:00Z"}, 202).(map[string]any)
 	s.processEvent(context.Background())
@@ -361,7 +361,7 @@ func TestTaskCandidateRequiresEvidenceInCurrentEmail(t *testing.T) {
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 	policyJob(t, s, func(q *request) {
 		body := "Роман, подготовьте отчёт по смете.\n@Лена, подтвердите отсутствие возражений.\nFrom: colleague@example.test\nЛена, подтвердите отсутствие возражений."
-		event := q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "message", "event_type": "email", "direction": "INCOMING", "body": body, "participants": []M{{"name": "Роман Иванов", "address": "me@example.test", "role": "to"}, {"name": "Лена Петрова", "address": "colleague@example.test", "role": "to"}}, "occurred_at": time.Now().UTC(), "content_hash": "message"})
+		event := q.createEvent(M{"source_id": "mail", "source_type": "imap", "external_id": "message", "event_type": "email", "direction": "INCOMING", "body": body, "participants": []M{{"name": "Роман Иванов", "address": "me@example.test", "role": "to"}, {"name": "Лена Петрова", "address": "colleague@example.test", "role": "to"}}, "occurred_at": time.Now().UTC(), "content_hash": "message"})
 		candidate := M{"title": "Подтвердить отсутствие возражений", "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99}
 		for _, evidence := range []string{"В старом письме Лена должна подтвердить отсутствие возражений", "Лена, подтвердите отсутствие возражений.", "@Лена, подтвердите отсутствие возражений."} {
 			candidate["evidence"] = evidence
@@ -384,7 +384,7 @@ func TestCompletedTaskIsNotRecreatedWhenSourceEventIsReanalyzed(t *testing.T) {
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 	policyJob(t, s, func(q *request) {
 		at := time.Now().UTC()
-		event := q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "first", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at, "content_hash": "first"})
+		event := q.createEvent(M{"source_id": "mail", "source_type": "imap", "external_id": "first", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at, "content_hash": "first"})
 		candidate := M{"title": "Подготовить отчёт", "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99, "evidence": "Подготовь отчёт", "assignment_evidence": "Подготовь отчёт"}
 		assignment := M{"eligible": true}
 		addresses := []string{"me@example.test"}
@@ -394,12 +394,12 @@ func TestCompletedTaskIsNotRecreatedWhenSourceEventIsReanalyzed(t *testing.T) {
 		if len(rows) != 1 {
 			t.Fatalf("first analysis created %d tasks", len(rows))
 		}
-		q.update("tasks", rows[0]["id"], M{"status": "COMPLETED", "completed_at": q.now()})
+		q.updateTask(rows[0]["id"], M{"status": "COMPLETED", "completed_at": q.now()})
 		q.taskCandidate(event, candidate, assignment, addresses, nil, llm)
 		if count := len(q.rows("SELECT id FROM tasks")); count != 1 {
 			t.Fatalf("reanalysis created %d tasks", count)
 		}
-		newEvent := q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "second", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at.Add(time.Minute), "content_hash": "second"})
+		newEvent := q.createEvent(M{"source_id": "mail", "source_type": "imap", "external_id": "second", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at.Add(time.Minute), "content_hash": "second"})
 		q.taskCandidate(newEvent, candidate, assignment, addresses, nil, llm)
 		if count := len(q.rows("SELECT id FROM tasks")); count != 2 {
 			t.Fatalf("new message should create a new task, got %d", count)
@@ -412,7 +412,7 @@ func TestEditedTaskSurvivesNewMessageInThread(t *testing.T) {
 	at := time.Now().UTC()
 	var id string
 	policyJob(t, s, func(q *request) {
-		event := q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "first", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at, "content_hash": "first"})
+		event := q.createEvent(M{"source_id": "mail", "source_type": "imap", "external_id": "first", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at, "content_hash": "first"})
 		candidate := M{"title": "Подготовить отчёт", "description": "Исходное описание", "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99, "evidence": "Подготовь отчёт", "assignment_evidence": "Подготовь отчёт"}
 		q.taskCandidate(event, candidate, M{"eligible": true}, []string{"me@example.test"}, nil, obj(q.settings(), "llm"))
 		rows := q.rows("SELECT id FROM tasks")
@@ -423,7 +423,7 @@ func TestEditedTaskSurvivesNewMessageInThread(t *testing.T) {
 	})
 	call(t, s, "PATCH", "/api/v1/tasks/"+id, M{"title": "Проверить отчёт", "description": "Исправленное описание"}, 200)
 	policyJob(t, s, func(q *request) {
-		event := q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": "second", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at.Add(time.Minute), "content_hash": "second"})
+		event := q.createEvent(M{"source_id": "mail", "source_type": "imap", "external_id": "second", "thread_external_id": "thread", "event_type": "email", "direction": "INCOMING", "body": "Подготовь отчёт", "occurred_at": at.Add(time.Minute), "content_hash": "second"})
 		candidate := M{"title": "Подготовить отчёт", "description": "Новое описание модели", "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99, "evidence": "Подготовь отчёт", "assignment_evidence": "Подготовь отчёт"}
 		q.taskCandidate(event, candidate, M{"eligible": true}, []string{"me@example.test"}, nil, obj(q.settings(), "llm"))
 		rows := q.rows("SELECT id,title,description,analysis_title FROM tasks")

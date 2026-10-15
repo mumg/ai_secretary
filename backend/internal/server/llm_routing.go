@@ -95,20 +95,9 @@ func (q *request) llmConnection(id string) (M, error) {
 }
 
 func (q *request) llmAnalysisTypes() []M {
-	labels := map[string]string{
-		"chat_conversation": "Разговор с AI",
-		"message_analysis":  "Анализ сообщения", "task_extraction": "Выделение задач",
-		"delegation_analysis": "Поручения из переписки", "meeting_delegations": "Поручения из встреч",
-		"meeting_summary_facts": "Факты встречи", "meeting_summary": "Резюме встречи",
-		"thread_topics": "Темы переписки", "email_thread_match": "Сопоставление писем",
-		"meeting_topic_match": "Сопоставление встречи", "archive_reference_selection": "Выбор источников архива",
-		"archive_answer": "Ответ по архиву", "task_formalization": "Задача из заметки",
-		"due_date_resolution": "Определение срока", "diagnostic_redaction": "Обезличивание обращения",
-		"external_resource_analysis_result": "Анализ внешнего документа", "freeform": "Свободный запрос / проверка модели",
-	}
 	types := []M{}
-	for id, label := range labels {
-		types = append(types, M{"id": id, "label": label, "owner": "system", "default_settings": M{}})
+	for id, definition := range builtinAnalysisDefinitions {
+		types = append(types, M{"id": string(id), "label": definition.Label, "owner": "system", "default_settings": M{}})
 	}
 	for _, row := range q.rows(`SELECT DISTINCT ON (package_id) package_id,package_manifest FROM plugin_installations
 		WHERE package_bytes IS NOT NULL ORDER BY package_id,is_template DESC`) {
@@ -293,7 +282,7 @@ func (s *Server) llmRoutingRoutes() {
 		if err != nil {
 			fail(422, err.Error())
 		}
-		_, err = q.llmConfigured("Ответьте одним словом: готово.", M{"probe": "готово"}, "", nil, nil, cfg, true, "freeform")
+		_, err = q.configuredLLM(AnalysisRequest{Prompt: "Ответьте одним словом: готово.", Input: M{"probe": "готово"}, Schema: "", Stream: AnalysisStream{Emit: nil, Progress: nil}, Purpose: AnalysisPurpose("freeform")}, cfg, true)
 		if err != nil {
 			panic(err)
 		}

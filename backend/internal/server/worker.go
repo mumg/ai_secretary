@@ -196,7 +196,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		// A permanently failing oldest mail must not hold every later mail in
 		// the source behind its retry timer forever.
 		retired := q.rows(`SELECT id FROM communication_events WHERE analysis_state='PENDING'
-			AND analysis_attempts>=8 ORDER BY occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
+			AND analysis_attempts>=$1 ORDER BY occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`, maxEventAnalysisAttempts)
 		if len(retired) > 0 {
 			q.exec(`UPDATE communication_events SET analysis_state='FAILED',
 				analysis_error=coalesce(analysis_error,'Ошибка обработки') || '; автоматические повторы остановлены после 8 неудачных попыток',
@@ -205,29 +205,9 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		}
 		// Start with the earliest available event. An older mail in the same
 		// thread must finish before a later one can use its summary as context.
-		rows := q.rows(`SELECT * FROM communication_events e
-			WHERE ((analysis_state='PENDING' AND (next_analysis_at IS NULL OR next_analysis_at<=now()))
-				OR (analysis_state='PROCESSING' AND updated_at<now()-interval '15 minutes'))
-			AND (e.event_type<>'email' OR NOT EXISTS (SELECT 1 FROM communication_sources source
-				WHERE source.id=e.source_id AND source.enabled AND source.sync_in_progress))
-			AND (e.event_type<>'email' OR NOT EXISTS (SELECT 1 FROM communication_events earlier_source
-				WHERE earlier_source.source_id=e.source_id AND earlier_source.event_type='email'
-				AND (earlier_source.occurred_at,earlier_source.id)<(e.occurred_at,e.id)
-				AND earlier_source.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED','FAILED')))
-			AND (e.event_type<>'email' OR NULLIF(e.thread_external_id,'') IS NULL OR NOT EXISTS (
-				SELECT 1 FROM communication_events active WHERE active.source_id=e.source_id
-				AND active.thread_external_id=e.thread_external_id AND active.id<>e.id
-				AND active.analysis_state='PROCESSING'))
-			AND (e.event_type<>'email' OR NULLIF(e.thread_external_id,'') IS NULL OR NOT EXISTS (
-				SELECT 1 FROM communication_events earlier WHERE earlier.source_id=e.source_id
-				AND earlier.thread_external_id=e.thread_external_id AND earlier.event_type='email'
-				AND (earlier.occurred_at,earlier.id)<(e.occurred_at,e.id)
-				AND (earlier.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED','FAILED')
-					OR (earlier.analysis_state='COMPLETED' AND earlier.analysis_result::jsonb->'task_extraction'->>'status'='PENDING'))))
-			ORDER BY CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,
-			occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`, s.eventPreferTranscript.Load())
+		rows := q.rows(eventClaimSQL(), s.eventPreferTranscript.Load())
 		if len(rows) == 0 {
-			rows = q.rows(`SELECT * FROM communication_events e WHERE analysis_state='COMPLETED' AND event_type<>'meeting_invitation' AND NOT is_mailing AND (next_analysis_at IS NULL OR next_analysis_at<=now()) AND (e.event_type<>'email' OR NOT EXISTS (SELECT 1 FROM communication_sources source WHERE source.id=e.source_id AND source.enabled AND source.sync_in_progress)) AND (semantic_version<2 OR NULLIF(btrim(semantic_summary),'') IS NULL OR (event_type='meeting_transcript' AND analysis_result::jsonb->>'meeting_summary_version' IS DISTINCT FROM '2') OR ((event_type='meeting_transcript' OR (event_type='email' AND analysis_result::jsonb->'meeting_result'->>'detected'='true')) AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND direction='OUTGOING' AND analysis_result::jsonb->>'delegation_extraction_version' IS DISTINCT FROM '4') OR (event_type='email' AND (mailing_version<1 OR NOT (analysis_result::jsonb ? 'task_extraction_version') OR NOT (analysis_result::jsonb ? 'delegation_extraction_version')))) ORDER BY occurred_at ASC FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
+			rows = q.rows(eventRequeueSQL())
 		}
 		if len(rows) == 0 {
 			return false
@@ -268,8 +248,8 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		// Cancellation must also release a committed claim during shutdown.
 		retryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if (failure != nil && failure.terminal) || attempts >= 8 {
-			stopReason := "Автоматические повторы остановлены после 8 неудачных попыток"
+		if eventRetryStops(attempts, failure != nil && failure.terminal) {
+			stopReason := fmt.Sprintf("Автоматические повторы остановлены после %d неудачных попыток", maxEventAnalysisAttempts)
 			if failure != nil {
 				stopReason = failure.Error()
 			}
@@ -280,7 +260,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 			slog.Warn("event analysis stopped", "event_id", eventID, "reason", stopReason)
 			return true
 		}
-		delay := time.Duration(math.Min(30*math.Pow(2, float64(min(attempts-1, 7))), 3600)) * time.Second
+		delay := eventRetryDelay(attempts)
 		_, updateErr := s.Pool.Exec(retryCtx, "UPDATE communication_events SET analysis_state='PENDING',analysis_error=$2,analysis_attempts=$3,next_analysis_at=$4,updated_at=now() WHERE id=$1 AND analysis_state IN ('PENDING','PROCESSING','COMPLETED')", eventID, detail, attempts, time.Now().Add(delay))
 		if updateErr != nil {
 			slog.Error("cannot schedule event retry")
@@ -320,8 +300,7 @@ func (q *request) eventThreadReady(event M) bool {
 		SELECT 1 FROM communication_events earlier
 		WHERE earlier.source_id=$1 AND earlier.id<>$2 AND earlier.event_type='email'
 		AND (($3<>'' AND earlier.thread_external_id=$3) OR ($3='' AND $4<>'' AND earlier.subject=$4))
-		AND (earlier.analysis_state NOT IN ('COMPLETED','IGNORED','SKIPPED','FAILED')
-			OR (earlier.analysis_state='COMPLETED' AND earlier.analysis_result::jsonb->'task_extraction'->>'status'='PENDING'))
+		AND `+eventBlockingSQL("earlier", true)+`
 		AND (earlier.occurred_at,earlier.id)<($5,$2)
 	) AS blocked`, event["source_id"], event["id"], thread, subject, event["occurred_at"])
 	if !boolean(blocked, "blocked") {
@@ -459,7 +438,6 @@ func (q *request) attachmentTexts(event M) []string {
 	return out
 }
 func (q *request) analyzeEvent(event M) {
-	q.llmRetryKind, q.llmRetryID = "event", event["id"]
 	q.historicalNotifications = boolean(event, "notification_history") || event["analyzed_at"] != nil
 	now := q.now()
 	if str(event, "thread_external_id") == "" {
@@ -467,12 +445,12 @@ func (q *request) analyzeEvent(event M) {
 	}
 	if event["event_type"] == "meeting_invitation" {
 		q.upsertMeeting(event)
-		q.update("communication_events", event["id"], M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_result": M{"calendar_event": true}, "analyzed_at": now, "semantic_version": 2, "semantic_summary": event["subject"]})
+		q.update("communication_events", event["id"], M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_result": M{"calendar_event": true}, "analyzed_at": now, "semantic_version": currentSemanticVersion, "semantic_summary": event["subject"]})
 		q.rebuildPlan()
 		return
 	}
 	if filter := q.filtered(event); filter != nil {
-		q.update("communication_events", event["id"], M{"analysis_state": filter["state"], "analysis_error": nil, "next_analysis_at": nil, "analysis_result": M{"skipped": true, "filter": pick(filter, "kind", "value")}, "analyzed_at": now, "semantic_summary": bounded(str(event, "subject"), 8000), "semantic_categories": []string{"Исключено из автоматического анализа"}, "semantic_version": 2})
+		q.update("communication_events", event["id"], M{"analysis_state": filter["state"], "analysis_error": nil, "next_analysis_at": nil, "analysis_result": M{"skipped": true, "filter": pick(filter, "kind", "value")}, "analyzed_at": now, "semantic_summary": bounded(str(event, "subject"), 8000), "semantic_categories": []string{"Исключено из автоматического анализа"}, "semantic_version": currentSemanticVersion})
 		q.rebuildThread(event, M{})
 		return
 	}
@@ -481,51 +459,20 @@ func (q *request) analyzeEvent(event M) {
 	if waitingForResource {
 		return
 	}
-	attachments := q.attachmentTexts(event)
-	contextRows := q.rows("SELECT id,occurred_at,author,direction,subject,body,participants,semantic_summary FROM communication_events WHERE source_id=$1 AND thread_external_id=$2 AND (occurred_at,id)<($4,$3) AND NOT is_mailing AND analysis_state NOT IN ('IGNORED','SKIPPED') ORDER BY occurred_at DESC,id DESC LIMIT 8", event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
-	previousThreadSummary := ""
-	previousBody := ""
-	modelContext := []M{}
-	for i, row := range contextRows {
-		if i == 0 {
-			previousBody = str(row, "body")
-		}
-		if previousThreadSummary == "" {
-			previousThreadSummary = str(row, "semantic_summary")
-		}
-		if i < 3 {
-			context := pick(row, "occurred_at", "author", "direction", "subject", "participants", "semantic_summary")
-			context["semantic_summary"] = bounded(str(context, "semantic_summary"), 800)
-			modelContext = append(modelContext, context)
-		}
-		delete(row, "semantic_summary")
-		row["body"] = bounded(str(row, "body"), 4000)
-	}
-	tasks := q.rows("SELECT t.* FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE e.source_id=$1 AND e.thread_external_id=$2 AND t.status NOT IN ('CANCELLED','COMPLETED')", event["source_id"], event["thread_external_id"])
-	activeTaskContext := make([]M, 0, len(tasks))
-	for _, task := range tasks {
-		activeTaskContext = append(activeTaskContext, pick(task, "id", "title", "status", "priority", "due_at", "description", "evidence"))
-	}
-	assignment := q.assignment(event, contextRows...)
-	names, addresses := q.identity()
+	context := q.messageAnalysisContext(event)
+	contextRows, tasks := context.Previous, context.Tasks
+	assignment, names, addresses := context.Assignment, context.Names, context.Addresses
 	settings := q.settings()
-	readyResources, resourceGaps := externalContextPayload(externalRows, 8000)
 	llm := obj(settings, "llm")
+	readyResources, resourceGaps := externalContextPayload(externalRows, 8000)
 	q.analyzeLongExternalResources(event["id"], externalRows, readyResources)
-	payload := M{"current_datetime": now, "timezone": obj(settings, "server")["timezone"], "user_identity": M{"names": names, "addresses": addresses}, "assignment_signals": assignment, "workday": obj(settings, "calendar"), "source_type": event["source_type"], "event_type": event["event_type"], "direction": event["direction"], "subject": event["subject"], "author": event["author"], "participants": event["participants"], "body": str(event, "body"), "attachments_text": attachments, "previous_thread_summary": bounded(previousThreadSummary, 4000), "previous_events_in_thread": modelContext, "active_tasks_in_thread": activeTaskContext}
-	payload["work_role"] = settings["work_role"]
+	payload := context.Payload
 	payload["external_resources"] = readyResources
 	payload["external_resource_gaps"] = resourceGaps
-	if event["event_type"] == "email" {
-		event["analysis_delta"] = emailDelta(str(event, "body"), previousBody)
-		payload["body"] = str(event, "analysis_delta")
-	}
-	payload["relationships"] = settings["relationships"]
 	prompt := q.mailMemoryPrompt(event, payload, "message_analysis", str(obj(llmDefinitions, "prompts"), "analyze"))
-	analysis := must(q.structuredAnalysis(event["id"], "message_analysis", "0", prompt, "AnalysisResult", payload))
-	if q.lastLLMConfig != nil {
-		llm = q.lastLLMConfig
-	}
+	response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: "message_analysis", Prompt: prompt, Schema: "AnalysisResult", Input: payload}))
+	analysis := response.Value
+	llm = response.Model.settings(llm)
 	analysis["external_context"] = M{"resources": readyResources, "gaps": resourceGaps}
 	if str(analysis, "summary") == "" || str(analysis, "thread_summary") == "" {
 		panic(fmt.Errorf("invalid semantic analysis"))
@@ -554,7 +501,7 @@ func (q *request) analyzeEvent(event M) {
 				}
 				for _, t := range tasks {
 					if t["id"] == c["task_id"] {
-						q.update("tasks", t["id"], M{"status": "POSSIBLY_COMPLETED", "evidence": c["evidence"]})
+						q.updateTask(t["id"], M{"status": "POSSIBLY_COMPLETED", "evidence": c["evidence"]})
 					}
 				}
 			}
@@ -566,12 +513,12 @@ func (q *request) analyzeEvent(event M) {
 		analysis["thread_summary"] = meetingSummary["summary"]
 		analysis["decisions"] = meetingSummary["decisions"]
 		analysis["agreements"] = meetingSummary["agreements"]
-		analysis["meeting_summary_version"] = 2
+		analysis["meeting_summary_version"] = currentMeetingSummaryVersion
 	}
-	update := M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_model": llm["model"], "analysis_result": analysis, "analyzed_at": now, "semantic_version": 2, "semantic_summary": bounded(str(analysis, "thread_summary"), 8000)}
+	update := M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_model": llm["model"], "analysis_result": analysis, "analyzed_at": now, "semantic_version": currentSemanticVersion, "semantic_summary": bounded(str(analysis, "thread_summary"), 8000)}
 	analysis["assignment_signals"] = assignment
-	analysis["task_extraction_version"] = 2
-	analysis["delegation_extraction_version"] = 4
+	analysis["task_extraction_version"] = currentTaskExtractionVersion
+	analysis["delegation_extraction_version"] = currentDelegationExtractionVersion
 	index := []string{str(update, "semantic_summary")}
 	for key, limit := range map[string]int{"categories": 12, "keywords": 30, "people": 30, "organizations": 20, "decisions": 20, "agreements": 20} {
 		values := stringsArray(analysis[key])
@@ -586,7 +533,7 @@ func (q *request) analyzeEvent(event M) {
 		update["is_mailing"] = isMailing
 		update["mailing_confidence"] = mailing["confidence"]
 		update["mailing_kind"] = mailing["kind"]
-		update["mailing_version"] = 1
+		update["mailing_version"] = currentMailingVersion
 		update["mailing_analyzed_at"] = now
 	}
 	event = q.update("communication_events", event["id"], update)
@@ -679,7 +626,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 				if task["due_at"] == nil {
 					update["due_at"] = q.normalizeDue(candidate["due_at"])
 				}
-				q.update("tasks", task["id"], update)
+				q.updateTask(task["id"], update)
 			}
 		}
 		return
@@ -702,7 +649,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 		priority = "HIGH"
 		prioritySource = "SOURCE"
 	}
-	q.insert("tasks", M{"title": candidate["title"], "description": candidate["description"], "status": status, "priority": priority, "priority_source": prioritySource, "due_at": q.normalizeDue(candidate["due_at"]), "source_event_id": event["id"], "evidence": candidate["evidence"], "confidence": candidate["confidence"], "manually_created": false})
+	q.createTask(M{"title": candidate["title"], "description": candidate["description"], "status": status, "priority": priority, "priority_source": prioritySource, "due_at": q.normalizeDue(candidate["due_at"]), "source_event_id": event["id"], "evidence": candidate["evidence"], "confidence": candidate["confidence"], "manually_created": false})
 }
 func (q *request) rebuildThread(event, analysis M) {
 	rows := q.rows("SELECT * FROM communication_events e WHERE source_id=$1 AND thread_external_id=$2 AND "+visibleEvent+" ORDER BY occurred_at,id", event["source_id"], event["thread_external_id"])
@@ -801,9 +748,9 @@ func (s *Server) processChat(ctx context.Context) bool {
 		if m["session_id"] != nil {
 			m["history"] = q.chatSessionHistory(m)
 		}
-		q.update("chat_requests", id, M{"status": "PROCESSING", "started_at": time.Now(), "attempts": attempt, "history": m["history"]})
+		q.updateChatRequest(id, M{"status": "PROCESSING", "started_at": time.Now(), "attempts": attempt, "history": m["history"]})
 		result := q.archiveAnswer(m, nil)
-		q.update("chat_requests", id, M{"status": "COMPLETED", "answer": result["answer"], "references": result["references"], "error": nil, "next_attempt_at": nil, "completed_at": time.Now(), "context_valid": true})
+		q.updateChatRequest(id, M{"status": "COMPLETED", "answer": result["answer"], "references": result["references"], "error": nil, "next_attempt_at": nil, "completed_at": time.Now(), "context_valid": true})
 		return true
 	})
 	if e != nil && id != nil {
@@ -854,81 +801,6 @@ func (s *Server) processContext(ctx context.Context) bool {
 	}
 	return worked
 }
-func (s *Server) syncSources(ctx context.Context) bool {
-	_, e := s.job(ctx, func(q *request) bool {
-		sources := q.rows("SELECT * FROM communication_sources WHERE enabled AND source_type NOT IN ('external_tasks','plugin','folder') ORDER BY label")
-		for _, source := range sources {
-			interval := num(obj(source, "settings"), "poll_interval_seconds")
-			if interval == 0 {
-				interval = num(obj(q.settings(), "worker"), "poll_interval_seconds")
-			}
-			if last := timestamp(source["last_sync_at"]); last != nil && time.Since(*last) < time.Duration(interval)*time.Second {
-				continue
-			}
-			id := str(source, "id")
-			sourceType := str(source, "source_type")
-			if num(source, "sync_failure_count") > 0 {
-				rows := q.rows("SELECT observed_at FROM component_statuses WHERE id=$1", "source-"+id)
-				if len(rows) > 0 {
-					if last := timestamp(rows[0]["observed_at"]); last != nil && time.Since(*last) < time.Duration(interval)*time.Second {
-						continue
-					}
-				}
-			}
-			started := time.Now()
-			slog.Info("source sync started", "_log_component", sourceType, "source_id", id)
-			items := 0
-			_, syncErr := s.job(ctx, func(sourceQ *request) bool {
-				sourceQ.exec("SELECT pg_advisory_xact_lock(hashtext($1))", "source:"+id)
-				source = sourceQ.one("SELECT * FROM communication_sources WHERE id=$1 AND enabled", id)
-				if sourceType == "imap" || sourceType == "exchange" {
-					sourceQ.update("communication_sources", id, M{"sync_in_progress": true})
-					sourceQ.checkpointSource(id)
-				}
-				stopHeartbeat := s.sourceHeartbeat(ctx, id, 30*time.Second)
-				defer stopHeartbeat()
-				switch source["source_type"] {
-				case "imap":
-					items = sourceQ.imapSync(source, false)
-				case "exchange":
-					items = sourceQ.exchangeSync(source, false)
-				case "mts_link":
-					items = sourceQ.mtsSync(source, false)
-				}
-				stopHeartbeat()
-				sourceQ.update("communication_sources", id, M{"last_sync_at": time.Now(), "last_error": nil, "sync_failure_count": 0, "sync_in_progress": false})
-				sourceQ.component("source-"+id, M{"label": source["label"], "component_type": "event_loader", "status": "OK", "message": nil, "metrics": M{}, "ttl_seconds": max(900, interval*3)})
-				return true
-			})
-			if syncErr != nil {
-				message := "Ошибка загрузки данных; проверьте соединение и учётные данные"
-				var safe *sourceFailure
-				if errors.As(syncErr, &safe) {
-					message = safe.Error()
-				}
-				failures := int(num(source, "sync_failure_count")) + 1
-				status := "UNKNOWN"
-				var visibleMessage any
-				if source["last_sync_at"] != nil {
-					status = "OK"
-				}
-				if failures >= 3 {
-					status, visibleMessage = "ERROR", message
-				}
-				q.update("communication_sources", id, M{"last_error": visibleMessage, "sync_failure_count": failures})
-				q.component("source-"+id, M{"label": source["label"], "component_type": "event_loader", "status": status, "message": visibleMessage, "metrics": M{}, "ttl_seconds": max(900, interval*3)})
-				slog.Warn("source sync failed", "_log_component", sourceType, "source_id", id, "reason", message, "error", syncErr, "consecutive_failures", failures, "duration_ms", time.Since(started).Milliseconds())
-			} else {
-				slog.Info("source sync completed", "_log_component", sourceType, "source_id", id, "items", items, "duration_ms", time.Since(started).Milliseconds())
-			}
-		}
-		return false
-	})
-	if e != nil {
-		slog.Warn("source sync failed")
-	}
-	return false
-}
 
 // Repair archives imported by versions that indexed threads only after LLM analysis.
 // Bounded batches also allow an interrupted repair to resume without changing mail cursors.
@@ -946,7 +818,7 @@ func (s *Server) maintenance(ctx context.Context) bool {
 		slog.Warn("mail thread indexing will be retried")
 	}
 	_, e := s.job(ctx, func(q *request) bool {
-		q.exec("SELECT pg_advisory_xact_lock(726941831)")
+		q.exec("SELECT pg_advisory_xact_lock($1)", taskWriteLock)
 		q.component("worker-main", M{"label": "Фоновая обработка", "component_type": "worker", "status": "OK", "metrics": M{}, "ttl_seconds": 180})
 		now := q.now()
 		settings := q.settings()
@@ -978,14 +850,14 @@ func (s *Server) maintenance(ctx context.Context) bool {
 		dueUntil := now.Add(time.Duration(num(obj(settings, "notifications"), "due_soon_minutes")) * time.Minute)
 		for _, task := range q.rows("SELECT * FROM tasks WHERE status IN ('NEW','IN_PROGRESS') AND due_at>$1 AND due_at<=$2 AND due_reminder_sent_at IS NULL FOR UPDATE SKIP LOCKED", now, dueUntil) {
 			if q.notify("TASK_DUE_SOON", str(task, "id")) > 0 {
-				q.update("tasks", task["id"], M{"due_reminder_sent_at": now})
+				q.updateTask(task["id"], M{"due_reminder_sent_at": now})
 			}
 		}
 		{
 			date := now.Format("2006-01-02")
 			for _, task := range q.rows("SELECT * FROM tasks WHERE status IN ('NEW','IN_PROGRESS') AND due_at<$1 AND (overdue_notification_date IS NULL OR ($3 AND overdue_notification_date<>$2)) FOR UPDATE SKIP LOCKED", now, date, boolean(obj(settings, "notifications"), "daily_summary") && now.Hour() >= int(num(obj(settings, "notifications"), "overdue_repeat_hour"))) {
 				if q.notify("TASK_OVERDUE", str(task, "id")) > 0 {
-					q.update("tasks", task["id"], M{"overdue_notification_date": date})
+					q.updateTask(task["id"], M{"overdue_notification_date": date})
 				}
 			}
 		}

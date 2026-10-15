@@ -25,7 +25,7 @@ func TestSignatureImageCandidatesOnlyUseOwnersSentImages(t *testing.T) {
 	_, err = s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"primary_smtp_address": "owner@example.test"}})
 		for index, author := range []string{"owner@example.test", "owner@example.test", "outsider@example.test"} {
-			event := q.insert("communication_events", M{"source_id": source["id"], "source_type": "exchange", "external_id": fmt.Sprintf("sent-%d", index), "event_type": "email", "direction": "OUTGOING", "author": author, "participants": []M{{"address": author, "role": "from"}}, "body": "Sent", "occurred_at": time.Now().UTC(), "content_hash": fmt.Sprintf("sent-%d", index)})
+			event := q.createEvent(M{"source_id": source["id"], "source_type": "exchange", "external_id": fmt.Sprintf("sent-%d", index), "event_type": "email", "direction": "OUTGOING", "author": author, "participants": []M{{"address": author, "role": "from"}}, "body": "Sent", "occurred_at": time.Now().UTC(), "content_hash": fmt.Sprintf("sent-%d", index)})
 			q.insert("attachments", M{"event_id": event["id"], "filename": "image001.png", "media_type": "image/png", "size_bytes": len(data), "sha256": digest, "storage_path": path})
 		}
 		return true

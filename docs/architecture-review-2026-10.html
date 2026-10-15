@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Architecture review — ai_secretary</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    </script>
+    <style>
+      .seam { border-style: dashed; }
+      .band { border-left-width: 4px; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .modlabel { font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900 font-sans">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+      <!-- ============ HEADER ============ -->
+      <header class="space-y-3">
+        <h1 class="font-serif text-3xl text-slate-900">Architecture review — <span class="font-mono text-2xl">ai_secretary</span></h1>
+        <p class="text-sm text-slate-500">14 октября 2026 · фокус: <span class="font-mono">backend/internal/server</span> (78 файлов, ~19,5 тыс. строк) — самый горячий участок по churn с апреля</p>
+        <div class="flex flex-wrap gap-4 text-xs text-slate-600 pt-1">
+          <span class="inline-flex items-center gap-1.5"><span class="w-4 h-3 border border-slate-500 bg-white inline-block rounded-sm"></span> module</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-4 h-0 border-t-2 border-dashed border-slate-500 inline-block"></span> seam</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-4 h-0 border-t-2 border-red-600 inline-block"></span> утечка через seam</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-4 h-3 deep inline-block rounded-sm"></span> deep module</span>
+        </div>
+        <p class="text-xs text-slate-400">GLOSSARY.md и docs/adr/ в репозитории нет — доменная лексика взята из кода и docs/; ADR-конфликтов нет, потому что ADR ещё не существуют.</p>
+      </header>
+
+      <section id="candidates" class="space-y-10">
+
+      <!-- ============ CANDIDATE 1 ============ -->
+      <article id="c1" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl">1. Сузить interface вызова LLM</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="rounded-full bg-emerald-100 text-emerald-800 text-xs font-medium px-2.5 py-1">Strong</span>
+            <span class="rounded-full bg-slate-100 text-slate-600 text-xs px-2.5 py-1">in-process</span>
+          </div>
+        </div>
+        <p class="font-mono text-sm text-slate-600 leading-relaxed">llm.go (974) · llm_routing.go (415) · analysis_steps.go · llm_recent.go · llm_metrics.go · llm_health.go · llm_temporary_corrections.go · llm_contracts.json — ~2400 строк</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <!-- BEFORE: mass diagram -->
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">До — shallow: interface почти равен implementation</p>
+            <div class="flex items-end gap-3 h-[300px]">
+              <div class="flex-1 flex flex-col justify-end h-full">
+                <div class="border-2 border-red-400 bg-red-50 rounded-t-md" style="height:64%">
+                  <p class="modlabel text-red-700 font-semibold p-2 pb-1">interface — что обязан знать вызов</p>
+                  <ul class="text-[11px] text-red-900/80 list-disc pl-4 pr-2 space-y-0.5">
+                    <li>8–10 позиционных параметров</li>
+                    <li>payload как сырой <span class="font-mono">M</span>-map</li>
+                    <li>purpose-строка → label map</li>
+                    <li>4 side-channel таблицы</li>
+                    <li>2 поля контрабанды на <span class="font-mono">request</span></li>
+                  </ul>
+                </div>
+                <div class="border-2 border-slate-300 bg-slate-100 rounded-b-md" style="height:36%">
+                  <p class="modlabel text-slate-500 p-2">implementation</p>
+                </div>
+              </div>
+              <div class="w-40 shrink-0 text-[11px] text-slate-500 space-y-1.5 self-center">
+                <p class="text-slate-700 font-medium">Новый тип анализа = 6 правок:</p>
+                <p>llm_routing.go:91–101 label map</p>
+                <p>analysis_steps.go:16 workflow</p>
+                <p>llm_contracts.json</p>
+                <p>worker.go — сборка payload</p>
+                <p>task_extraction.go — почти копия</p>
+                <p>llm_recent.go:152–170 retry-map</p>
+              </div>
+            </div>
+          </div>
+          <!-- AFTER -->
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">После — deep: узкий interface, всё внутри</p>
+            <div class="h-[300px] flex flex-col">
+              <div class="border-2 border-emerald-500 bg-emerald-50 rounded-md p-3">
+                <p class="modlabel text-emerald-800 font-semibold">interface</p>
+                <p class="text-sm text-emerald-900 mt-1">один типизированный вызов анализа: purpose как тип, payload как структура, результат с метаданными модели</p>
+              </div>
+              <div class="text-center text-slate-400 text-xs py-1">↓</div>
+              <div class="deep rounded-md p-3 flex-1 text-slate-200">
+                <p class="modlabel text-slate-400">implementation — поглощает</p>
+                <div class="grid grid-cols-2 gap-x-3 gap-y-1 mt-2 text-[11px] text-slate-300/90">
+                  <span class="opacity-70">cascade выбор модели (5 слоёв merge)</span>
+                  <span class="opacity-70">resume по streaming-префиксу</span>
+                  <span class="opacity-70">advisory-lock семафор</span>
+                  <span class="opacity-70">health / metrics / recent</span>
+                  <span class="opacity-70">retry-kind мэппинг</span>
+                  <span class="opacity-70">temporary corrections</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-6 text-sm">
+          <div><p class="modlabel text-slate-400 mb-1">Проблема</p><p>Самая глубокая implementation в пакете открыта через самый мелкий interface: позиционные вызовы, сырые карты, purpose-строки; <span class="font-mono">lastLLMConfig</span> и <span class="font-mono">llmRetryKind/ID</span> протаскиваются полями через <span class="font-mono">request</span>.</p></div>
+          <div><p class="modlabel text-slate-400 mb-1">Решение</p><p>Один типизированный interface анализа; cascades, retry, side-channel-таблицы и correction-merge уходят в implementation.</p></div>
+        </div>
+        <ul class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+          <li>▸ leverage: один interface, ~12 вызовов-клиентов</li>
+          <li>▸ locality: retry-мэппинг в одном модуле</li>
+          <li>▸ прямой <span class="font-mono">llm_test.go</span> без HTTP и настроек</li>
+          <li>▸ новый тип анализа = 1 правка</li>
+        </ul>
+      </article>
+
+      <!-- ============ CANDIDATE 2 ============ -->
+      <article id="c2" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl">2. Один сборщик контекста анализа</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="rounded-full bg-emerald-100 text-emerald-800 text-xs font-medium px-2.5 py-1">Strong</span>
+            <span class="rounded-full bg-slate-100 text-slate-600 text-xs px-2.5 py-1">in-process</span>
+          </div>
+        </div>
+        <p class="font-mono text-sm text-slate-600 leading-relaxed">worker.go:461–613 (analyzeEvent) · task_extraction.go:60–110 (completeTaskExtraction) · mail_memory.go · resource_context.go · subjects.go</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <!-- BEFORE: two duplicated pipelines -->
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">До — две почти копии сборки</p>
+            <div class="grid grid-cols-2 gap-3 h-[300px]">
+              <div class="border-2 border-slate-300 rounded-md p-2 flex flex-col gap-1">
+                <p class="modlabel text-slate-600 font-semibold border-b pb-1">analyzeEvent</p>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5">identity → assignment</span>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5">context rows</span>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5">attachments</span>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5">memory prompt</span>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5 mt-auto border-l-4 border-red-500">previous_thread_summary ≤ <b>4000</b></span>
+              </div>
+              <div class="border-2 border-slate-300 rounded-md p-2 flex flex-col gap-1">
+                <p class="modlabel text-slate-600 font-semibold border-b pb-1">completeTaskExtraction</p>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5">identity → assignment</span>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5">context rows</span>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5">attachments</span>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5">memory prompt</span>
+                <span class="text-[10px] bg-slate-100 rounded px-1.5 py-0.5 mt-auto border-l-4 border-red-500">previous_thread_summary ≤ <b>2000</b></span>
+              </div>
+            </div>
+            <p class="text-[11px] text-red-700 mt-2">⚠ уже разошлись молча: модель видит разное в зависимости от пути — связи на compile-time нет</p>
+          </div>
+          <!-- AFTER -->
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">После — один module, два тонких вызова</p>
+            <div class="h-[300px] flex flex-col items-center">
+              <div class="flex gap-3 w-full justify-center">
+                <span class="border border-slate-400 bg-white rounded-md px-3 py-1.5 text-xs">analyzeEvent</span>
+                <span class="border border-slate-400 bg-white rounded-md px-3 py-1.5 text-xs">task extraction loop</span>
+              </div>
+              <div class="text-slate-400 text-xs py-1">↓ &nbsp;&nbsp;&nbsp;&nbsp; ↓</div>
+              <div class="deep rounded-md w-full max-w-xs p-3 text-slate-200">
+                <p class="modlabel text-slate-400">analysis context builder</p>
+                <p class="text-[11px] text-slate-300/90 mt-1">identity · assignment · context rows · attachments · memory · bounds — один набор правил того, что видит модель</p>
+              </div>
+              <div class="text-slate-400 text-xs py-1">↓</div>
+              <span class="border-2 border-dashed border-emerald-500 text-emerald-800 bg-emerald-50 rounded-md px-3 py-1 text-xs">LLM module (кандидат 1)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-6 text-sm">
+          <div><p class="modlabel text-slate-400 mb-1">Проблема</p><p>Сборка того, что видит модель, существует в двух почти одинаковых копиях без связи на compile-time — они уже дрейфуют (лимиты 4000 vs 2000).</p></div>
+          <div><p class="modlabel text-slate-400 mb-1">Решение</p><p>Вынести сборку контекста анализа в один module; оба пути вызывают его через один interface.</p></div>
+        </div>
+        <ul class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+          <li>▸ locality: «что видит модель» меняется в одном месте</li>
+          <li>▸ дрейф путей становится невозможен</li>
+          <li>▸ fixture «одно проанализированное письмо» переиспользуется</li>
+        </ul>
+      </article>
+
+      <!-- ============ CANDIDATE 3 ============ -->
+      <article id="c3" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl">3. Контракт плагина в одном месте</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="rounded-full bg-emerald-100 text-emerald-800 text-xs font-medium px-2.5 py-1">Strong</span>
+            <span class="rounded-full bg-slate-100 text-slate-600 text-xs px-2.5 py-1">ports &amp; adapters</span>
+          </div>
+        </div>
+        <p class="font-mono text-sm text-slate-600 leading-relaxed">plugins.go (1125, 62 SQL) · plugin_package.go (521) · plugin_supervisor.go (311) · plugins/*/sdk/index.mjs (387–389 × 4) · mts_sync.go (592)</p>
+
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+          <p class="modlabel text-slate-400 mb-2">До — одно изменение манифеста расходится веером</p>
+          <pre class="mermaid">
+flowchart LR
+  MF["новое поле манифеста"] --> M1["merge #1<br/>plugins.go:507–514"]
+  MF --> M2["merge #2<br/>plugins.go:713–723"]
+  MF --> M3["merge #3<br/>plugins.go:780–789"]
+  MF --> M4["merge #4<br/>plugins.go:1113–1116"]
+  MF --> M5["pluginConfigurationUnchanged<br/>plugins.go:68"]
+  SDK["sdk/index.mjs"] --> P1["vendored copy: jira"]
+  SDK --> P2["vendored copy: mts_link"]
+  SDK --> P3["vendored copy: gitlab"]
+  SDK --> P4["vendored copy: confluence"]
+  SIGN["signedPlugin (Go)<br/>plugins.go:278–285"] -.пятая копия канонической строки.-> SDK
+  MTS["пакетный id mts_link"] -.утечка в 6 файлов сервера.-> SVR["admin.go · setup_wizard.go ·<br/>source_credentials.go · plugins.go ·<br/>plugin_preconfiguration.go · connectors.go"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class M1,M2,M3,M4,M5,SVR leak
+          </pre>
+        </div>
+        <div class="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4">
+          <p class="modlabel text-emerald-700 mb-2">После — merge и подписание за одним seam</p>
+          <div class="flex items-center gap-3 flex-wrap text-xs">
+            <span class="border border-slate-400 bg-white rounded-md px-3 py-1.5">manifest (данные)</span><span class="text-slate-400">→</span>
+            <span class="deep text-slate-200 rounded-md px-3 py-1.5">module применения манифеста: один merge, одна проверка неизменности</span><span class="text-slate-400">→</span>
+            <span class="border border-slate-400 bg-white rounded-md px-3 py-1.5">install / upgrade / migrate — тонкие вызовы</span>
+          </div>
+          <p class="text-[11px] text-emerald-800 mt-2">SDK — из одного источника (пакет npm или генерация сборкой); подпись канонической строки описана один раз и покрыта тестом на согласование Go ↔ JS.</p>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-6 text-sm">
+          <div><p class="modlabel text-slate-400 mb-1">Проблема</p><p>Контракт плагина размазан: merge capability повторен дословно в четырёх местах, SDK скопирован в четыре плагина и уже дрейфует, а id пакета mts_link протекает в шесть файлов сервера рядом с 592-строчным legacy-коннектором.</p></div>
+          <div><p class="modlabel text-slate-400 mb-1">Решение</p><p>Один module применения манифеста (merge/clone/unchanged — одна реализация), SDK из одного источника, mts-специфика — за adapter миграции, а не в общем коде установщика.</p></div>
+        </div>
+        <ul class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+          <li>▸ locality: поле манифеста = 1 правка вместо 5</li>
+          <li>▸ fix подписи SDK больше не ×4 копий</li>
+          <li>▸ тест контракта Go ↔ JS на одном seam</li>
+          <li>▸ удаление mts_sync.go перестаёт задевать установщик</li>
+        </ul>
+      </article>
+
+      <!-- ============ CANDIDATE 4 ============ -->
+      <article id="c4" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl">4. Скелет синхронизации источников</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2.5 py-1">Worth exploring</span>
+            <span class="rounded-full bg-slate-100 text-slate-600 text-xs px-2.5 py-1">ports &amp; adapters</span>
+          </div>
+        </div>
+        <p class="font-mono text-sm text-slate-600 leading-relaxed">exchange.go (710) · mail.go:313–499 (persistMail) · mts_sync.go (592) · folder_sources.go · source_credentials.go · worker.go:857–931 · internal/exchangeclient (172)</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <!-- BEFORE: 3 identical band stacks -->
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">До — одна форма, три несвязанные копии</p>
+            <div class="grid grid-cols-3 gap-2 h-[300px] text-[10px]">
+              <div class="border-2 border-red-300 rounded-md p-1.5 flex flex-col gap-1"><p class="modlabel text-slate-600 font-semibold text-center border-b pb-1">Exchange</p><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">claim + advisory lock</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">heartbeat</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">fetch (EWS)</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">persistMail</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">cursors</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">checkpoint</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">component status</span></div>
+              <div class="border-2 border-red-300 rounded-md p-1.5 flex flex-col gap-1"><p class="modlabel text-slate-600 font-semibold text-center border-b pb-1">MTS (legacy)</p><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">claim + advisory lock</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">heartbeat</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">fetch (WS API)</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">persistMail</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">cursors</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">checkpoint</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">component status</span></div>
+              <div class="border-2 border-red-300 rounded-md p-1.5 flex flex-col gap-1"><p class="modlabel text-slate-600 font-semibold text-center border-b pb-1">Folder</p><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">claim + advisory lock</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">heartbeat</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">fetch (FS)</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">persistMail</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">cursors</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">checkpoint</span><span class="band border-red-400 bg-red-50 rounded px-1 py-0.5">component status</span></div>
+            </div>
+            <p class="text-[11px] text-red-700 mt-2">⚠ plugins.go:305–360 четвёртый раз повторяет семантику счётчиков отказов; правка checkpoint = 3–4 файла</p>
+          </div>
+          <!-- AFTER -->
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">После — глубокий скелет, тонкие adapter'ы</p>
+            <div class="h-[300px] flex flex-col">
+              <div class="flex justify-center gap-2">
+                <span class="border border-slate-400 bg-white rounded-md px-2.5 py-1 text-[10px]">EWS adapter</span>
+                <span class="border border-slate-400 bg-white rounded-md px-2.5 py-1 text-[10px]">MTS adapter</span>
+                <span class="border border-slate-400 bg-white rounded-md px-2.5 py-1 text-[10px]">FS adapter</span>
+              </div>
+              <div class="text-center text-slate-400 text-xs py-1">↓ только «дай следующую партию событий»</div>
+              <div class="deep rounded-md p-3 flex-1 text-slate-200">
+                <p class="modlabel text-slate-400">source sync module</p>
+                <div class="grid grid-cols-2 gap-x-3 gap-y-1 mt-2 text-[11px] text-slate-300/90">
+                  <span class="opacity-70">advisory lock источника</span>
+                  <span class="opacity-70">heartbeat</span>
+                  <span class="opacity-70">persistMail + дедуп</span>
+                  <span class="opacity-70">курсоры и checkpoint</span>
+                  <span class="opacity-70">счётчики отказов / статус</span>
+                  <span class="opacity-70">маппинг событий</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-6 text-sm">
+          <div><p class="modlabel text-slate-400 mb-1">Проблема</p><p>Форма «занять источник → lock → heartbeat → fetch → persistMail → курсоры → checkpoint → статус» повторена трижды без общего module; seam exchangeclient прикрывает только транспорт, а EWS-протокол (парсер XML, пагинация) живёт в exchange.go.</p></div>
+          <div><p class="modlabel text-slate-400 mb-1">Решение</p><p>Поднять seam: скелет синхронизации — один глубокий module, коннекторы становятся adapter'ами «следующая партия»; EWS-протокол уходит в exchangeclient, где его уже ждёт второй потребитель — <span class="font-mono">cmd/exchange-diagnostic</span>.</p></div>
+        </div>
+        <ul class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+          <li>▸ два adapter'а уже есть — seam настоящий</li>
+          <li>▸ locality: checkpoint и сбои в одном месте</li>
+          <li>▸ новый источник = один adapter</li>
+          <li>▸ тест синхронизации без Exchange</li>
+        </ul>
+      </article>
+
+      <!-- ============ CANDIDATE 5 ============ -->
+      <article id="c5" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl">5. Жизненный цикл события: одно представление</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2.5 py-1">Worth exploring</span>
+            <span class="rounded-full bg-slate-100 text-slate-600 text-xs px-2.5 py-1">in-process</span>
+          </div>
+        </div>
+        <p class="font-mono text-sm text-slate-600 leading-relaxed">worker.go:192–332 (processEvent · claim SQL · requeue SQL) · eventThreadReady</p>
+
+        <div class="rounded-lg border border-slate-200 p-4">
+          <p class="modlabel text-slate-400 mb-3">До — четыре представления одной машины состояний</p>
+          <div class="relative h-[290px]">
+            <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 deep text-slate-200 rounded-lg px-5 py-4 text-center">
+              <p class="modlabel text-slate-400">жизненный цикл события</p>
+              <p class="text-xs text-slate-300 mt-1">PENDING → PROCESSING → COMPLETED / FAILED<br/>+ requeue по версии схемы</p>
+            </div>
+            <div class="absolute top-0 left-0 w-[30%] border-2 border-red-400 bg-red-50 rounded-md p-2"><p class="modlabel text-red-700 font-semibold">1. claim SQL</p><p class="text-[10px] text-red-900/80">worker.go:208–228 — 20 строк, 4 NOT EXISTS-стража</p></div>
+            <div class="absolute top-0 right-0 w-[30%] border-2 border-red-400 bg-red-50 rounded-md p-2"><p class="modlabel text-red-700 font-semibold">2. requeue SQL</p><p class="text-[10px] text-red-900/80">worker.go:230–240 — версии схемы в литерале</p></div>
+            <div class="absolute bottom-0 left-0 w-[30%] border-2 border-red-400 bg-red-50 rounded-md p-2"><p class="modlabel text-red-700 font-semibold">3. eventThreadReady</p><p class="text-[10px] text-red-900/80">worker.go:310 — те же предикаты процедурно</p></div>
+            <div class="absolute bottom-0 right-0 w-[30%] border-2 border-red-400 bg-red-50 rounded-md p-2"><p class="modlabel text-red-700 font-semibold">4. retry-ветка</p><p class="text-[10px] text-red-900/80">worker.go:262–289 + llm_recent.go:142–170</p></div>
+            <svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <line x1="30" y1="18" x2="42" y2="42" stroke="#dc2626" stroke-width="0.5" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>
+              <line x1="70" y1="18" x2="58" y2="42" stroke="#dc2626" stroke-width="0.5" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>
+              <line x1="30" y1="82" x2="42" y2="58" stroke="#dc2626" stroke-width="0.5" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>
+              <line x1="70" y1="82" x2="58" y2="58" stroke="#dc2626" stroke-width="0.5" stroke-dasharray="2 2" vector-effect="non-scaling-stroke"/>
+            </svg>
+          </div>
+          <p class="text-[11px] text-red-700 mt-2">⚠ новое состояние/причина requeue согласуется вручную во всех четырёх местах — и в SQL, и в Go</p>
+        </div>
+        <div class="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 text-xs text-emerald-900">
+          <p class="modlabel text-emerald-700 mb-1">После</p>
+          <p>Предикаты eligible/retry/requeue — один module с одним interface (SQL остаётся внутри implementation); claim, requeue и проверка готовности потока — вызовы, а не копии. Таблица переходов тестируется напрямую, без Postgres.</p>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-6 text-sm">
+          <div><p class="modlabel text-slate-400 mb-1">Проблема</p><p>Одна машина состояний события записана четыре раза на двух языках; согласованность держится только комментариями.</p></div>
+          <div><p class="modlabel text-slate-400 mb-1">Решение</p><p>Свести предикаты и переходы в один module; SQL-представление — деталь implementation.</p></div>
+        </div>
+        <ul class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+          <li>▸ locality: правило порядка событий одно</li>
+          <li>▸ таблица переходов тестируется без БД</li>
+        </ul>
+      </article>
+
+      <!-- ============ CANDIDATE 6 ============ -->
+      <article id="c6" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5 shadow-sm">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl">6. store: поднять seam или зафиксировать как есть</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="rounded-full bg-slate-200 text-slate-700 text-xs font-medium px-2.5 py-1">Speculative</span>
+            <span class="rounded-full bg-slate-100 text-slate-600 text-xs px-2.5 py-1">local-substitutable</span>
+          </div>
+        </div>
+        <p class="font-mono text-sm text-slate-600 leading-relaxed">internal/store (250 + migrations ×62) · server.go:119–174 (q.rows/q.insert/q.update) · 658 inline SQL по пакету server</p>
+
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+          <pre class="mermaid">
+flowchart TD
+  W["worker.go · plugins.go · tasks.go ·<br/>notification_policy.go · delegations.go · …"] -->|"658 inline SQL"| DB[("Postgres")]
+  W --> Q["q.insert / q.update<br/>server.go:137–174"]
+  Q -->|"stringly dispatch по имени таблицы,<br/>side-effect уведомлений, advisory lock"| DB
+  ST["store: Rows/One/Get/Insert/Update<br/>+ Migrate (deep)"] -.прозрачный переходник pgx.-> DB
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class Q leak
+          </pre>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-6 text-sm">
+          <div><p class="modlabel text-slate-400 mb-1">Проблема</p><p>Seam магазина стоит ниже, чем меняется поведение: SQL — лингва-франка всего пакета, а side-effect'ы уведомлений и advisory-лок задач спрятаны в общем write-пути.</p></div>
+          <div><p class="modlabel text-slate-400 mb-1">Решение (узкий вариант)</p><p>Не переписывать данные, а вынести side-effect'ы <span class="font-mono">q.insert/q.update</span> ближе к логике задач и уведомлений; владение запросами — по кластерам из кандидатов 1–5, где они уже образуются.</p></div>
+        </div>
+        <div class="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+          ADR ещё нет, но inline-SQL-везде — это фактически принятое решение: если оставить как есть, стоит зафиксировать ADR, чтобы будущие ревью не поднимали этот кандидат заново.
+        </div>
+        <ul class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+          <li>▸ deletion test: <span class="font-mono">Migrate</span> держит complexity, CRUD-половина — нет</li>
+          <li>▸ уведомления задач перестают прятаться в write-пути</li>
+        </ul>
+      </article>
+
+      </section>
+
+      <!-- ============ TOP RECOMMENDATION ============ -->
+      <section id="top-recommendation" class="rounded-xl border-2 border-emerald-500 bg-emerald-50/50 p-8 space-y-3">
+        <p class="modlabel text-emerald-700">Top recommendation</p>
+        <h2 class="font-serif text-2xl"><a href="#c1" class="underline decoration-emerald-400 underline-offset-4">Кандидат 1 — сузить interface вызова LLM</a></h2>
+        <p class="text-sm text-slate-700 max-w-3xl">Это самый горячий участок по churn (llm.go — 20 коммитов с апреля, worker.go — 35, llm_fix_manifest.json — 98), через него проходит каждый путь анализа, и именно ширина interface — причина того, что у файла в 974 строки нет собственного <span class="font-mono">llm_test.go</span>: сегодня тест = контейнер Postgres + HTTP + настройки + фейковый контракт модели. Кандидат 2 логично докатывается следом тем же движением — сборщики payload являются главными клиентами этого interface.</p>
+      </section>
+
+      <footer class="text-xs text-slate-400 pt-2 pb-8">
+        Словарь: module · interface · implementation · depth/deep/shallow · seam · adapter · leverage · locality (/codebase-design). Доменные термины: событие (communication_events), источник (communication_sources), задача, поручение, результат встречи, плагин.
+      </footer>
+    </main>
+  </body>
+</html>

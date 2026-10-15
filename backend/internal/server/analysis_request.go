@@ -1,0 +1,100 @@
+package server
+
+// AnalysisPurpose also accepts namespaced purposes declared by plugins. The
+// request is the single boundary between domain analysis and the LLM engine.
+type AnalysisPurpose string
+
+type AnalysisStream struct {
+	Emit     func(string)
+	Progress func(string)
+}
+
+type AnalysisRetryKind string
+
+const (
+	RetryEvent          AnalysisRetryKind = "event"
+	RetryTaskExtraction AnalysisRetryKind = "task_extraction"
+	RetryThreadTopics   AnalysisRetryKind = "thread_topics"
+)
+
+type AnalysisRetry struct {
+	Kind AnalysisRetryKind
+	ID   any
+}
+
+type AnalysisScope struct {
+	ID    any
+	Key   string
+	Stage string
+}
+
+type AnalysisRequest struct {
+	Purpose AnalysisPurpose
+	Prompt  string
+	Input   any
+	Schema  string
+	Stream  AnalysisStream
+	Scope   *AnalysisScope
+	Retry   AnalysisRetry
+}
+
+// Only non-secret, effective model settings may cross the analysis boundary
+// or be persisted with a completed checkpoint. API keys stay in the engine.
+type AnalysisModel struct {
+	Name                         string  `json:"name"`
+	ConnectionID                 string  `json:"connection_id"`
+	CascadeStep                  int     `json:"cascade_step"`
+	ContextLength                int     `json:"context_length"`
+	AutoCreateConfidence         float64 `json:"auto_create_confidence"`
+	PossibleCompletionConfidence float64 `json:"possible_completion_confidence"`
+}
+
+type AnalysisResponse struct {
+	Value M
+	Model AnalysisModel
+}
+
+func analysisModel(cfg M) AnalysisModel {
+	return AnalysisModel{
+		Name: str(cfg, "model"), ConnectionID: str(cfg, "connection_id"),
+		CascadeStep: int(num(cfg, "cascade_step")), ContextLength: int(num(cfg, "context_length")),
+		AutoCreateConfidence:         num(cfg, "auto_create_confidence"),
+		PossibleCompletionConfidence: num(cfg, "possible_completion_confidence"),
+	}
+}
+
+func (m AnalysisModel) settings(fallback M) M {
+	if m.Name == "" {
+		return fallback // Checkpoints written before model metadata was recorded.
+	}
+	return M{"model": m.Name, "connection_id": m.ConnectionID, "cascade_step": m.CascadeStep,
+		"context_length": m.ContextLength, "auto_create_confidence": m.AutoCreateConfidence,
+		"possible_completion_confidence": m.PossibleCompletionConfidence}
+}
+
+func (q *request) analyze(call AnalysisRequest) (AnalysisResponse, error) {
+	if call.Scope == nil {
+		return q.runLLMCascade(call)
+	}
+	if call.Retry.ID == nil {
+		if kind := builtinAnalysisDefinitions[call.Purpose].Retry; kind != "" {
+			call.Retry = AnalysisRetry{Kind: kind, ID: call.Scope.ID}
+		}
+	}
+	scope := *call.Scope
+	scope.Stage, scope.Key = "result", scope.Key+".stream-v2"
+	call.Scope = &scope
+	purpose := string(call.Purpose)
+	q.analysisRunState(scope.ID, purpose, scope.Stage, scope.Key, "running", llmSubject(call.Input))
+	answer, err := q.runAnalysisStep(call)
+	if err == nil {
+		q.finishAnalysisRun(scope.ID, purpose)
+	}
+	return answer, err
+}
+
+// Domain callers that do not need model metadata use the same typed request.
+func (q *request) analysisValue(call AnalysisRequest) (M, error) {
+	result, err := q.analyze(call)
+	return result.Value, err
+}

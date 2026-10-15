@@ -522,7 +522,7 @@ func (q *request) mtsImportTranscript(source, session, state M, listed bool) boo
 	}
 	keys := q.mtsReferenceKeys([]string{link}, eventSession, activity, eventID)
 	header := M{"transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "event_id": eventID, "status": state["status"], "visibility": state["visibility"], "is_published": state["isPublished"], "structured_utterances_only": true, "time_basis": basis}
-	event := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": external, "event_type": "meeting_transcript", "direction": "INCOMING", "thread_external_id": "mts-link:" + eventSession, "subject": bounded(title, 500), "author": details["ownerName"], "participants": participants, "occurred_at": *created, "body": body, "source_url": link, "raw_headers": M{"MTS-Link": header}, "content_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(body)))})
+	event := q.createEvent(M{"source_id": source["id"], "source_type": "mts_link", "external_id": external, "event_type": "meeting_transcript", "direction": "INCOMING", "thread_external_id": "mts-link:" + eventSession, "subject": bounded(title, 500), "author": details["ownerName"], "participants": participants, "occurred_at": *created, "body": body, "source_url": link, "raw_headers": M{"MTS-Link": header}, "content_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(body)))})
 	status := str(state, "status")
 	if status == "" {
 		status = "ready"

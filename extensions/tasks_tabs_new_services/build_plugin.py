@@ -10,12 +10,12 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 FILES = ("plugin.mjs", "sdk/index.mjs", "sdk/LICENSE", "assets/tabs-icon.png")
 
 
 def build(output: Path) -> None:
-    contents = {name: (HERE / name).read_bytes() for name in FILES}
+    contents = {name: ((ROOT / "plugin-sdk" / Path(name).name) if name.startswith("sdk/") else (HERE / name)).read_bytes() for name in FILES}
     manifest = {
         "id": "tabs_new_services",
         "label": "Tabs: новые сервисы",

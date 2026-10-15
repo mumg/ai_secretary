@@ -1,0 +1,29 @@
+[
+  {
+    "secret": "abababababababababababababababababababababababababababababababab",
+    "timestamp": "1792022400",
+    "nonce": "fictional_nonce_000001",
+    "method": "POST",
+    "path": "/api/v1/plugins/sample/status",
+    "body": "",
+    "signature": "a1d6d081dadb130ee9fb245f9e7f48ba156ebb334d78c62f233507cd4e78904b"
+  },
+  {
+    "secret": "abababababababababababababababababababababababababababababababab",
+    "timestamp": "1792022400",
+    "nonce": "fictional_nonce_000001",
+    "method": "POST",
+    "path": "/api/v1/plugins/sample/context:put",
+    "body": "{\"subject\":\"Вымышленная запись\",\"value\":42}",
+    "signature": "659a0dcbc46e120dbf77f97af07617e02ced6855719ef52a3869fafc1626aca8"
+  },
+  {
+    "secret": "abababababababababababababababababababababababababababababababab",
+    "timestamp": "1792022400",
+    "nonce": "fictional_nonce_000001",
+    "method": "POST",
+    "path": "/api/v1/plugins/sample%2Fescaped/context:get",
+    "body": "{\"line\":\"a\\nb\",\"emoji\":\"☀\"}",
+    "signature": "09559ffa9ca092992b26bd27fabbfa7cdeb9f965d94143d6fa8076766fe2cc96"
+  }
+]

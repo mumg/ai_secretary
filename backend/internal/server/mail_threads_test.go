@@ -92,7 +92,7 @@ func TestBackfillImportedThreadsWithoutLLM(t *testing.T) {
 			event["direction"] = "INCOMING"
 			event["content_hash"] = state
 			event["analysis_state"] = state
-			q.insert("communication_events", event)
+			q.createEvent(event)
 		}
 		q.setCursor("mail", "imap_uid:INBOX", "42")
 		q.indexMissingThreads()
@@ -144,7 +144,7 @@ func TestThreadRepairWhileAnalysisIsRunning(t *testing.T) {
 		event["source_type"] = "imap"
 		event["direction"] = "INCOMING"
 		event["content_hash"] = "slow"
-		q.insert("communication_events", event)
+		q.createEvent(event)
 		return true
 	}); err != nil {
 		model.Close()

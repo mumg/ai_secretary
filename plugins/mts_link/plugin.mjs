@@ -16,6 +16,13 @@ const list = value => Array.isArray(value) ? value : Array.isArray(value?.data) 
 const text = value => value == null ? '' : String(value);
 const date = value => { if (value == null || value === '') return null;
   const result = new Date(value); return Number.isFinite(result.getTime()) ? result : null; };
+// Node fetch wraps transport failures as "fetch failed" and hides DNS, TLS and
+// connection reasons in error.cause; surface that cause everywhere it matters.
+export const errorDetail = error => {
+  const message = String(error?.message || error);
+  const cause = error?.cause ? String(error.cause?.message || error.cause).slice(0, 300) : '';
+  return cause ? `${message}: ${cause}` : message;
+};
 
 // JavaScript numbers lose precision for MTS Link's decimal session IDs.
 export function preciseJSON(raw) {
@@ -88,7 +95,9 @@ export class MTSLink {
         'User-Agent': 'AI Secretary MTS Link plugin',
       }, redirect: 'manual', signal: AbortSignal.timeout(45000) });
     } catch (error) {
-      log('MTS Link request failed', 'ERROR', { path, error: String(error?.stack || error), duration_ms: Date.now() - started });
+      log('MTS Link request failed', 'ERROR', { path, error: String(error?.stack || error),
+        ...(error?.cause ? { cause: String(error.cause?.message || error.cause).slice(0, 300) } : {}),
+        duration_ms: Date.now() - started });
       throw error;
     }
     log('MTS Link response', response.ok ? 'INFO' : 'WARN', { path, http_status: response.status,
@@ -105,9 +114,21 @@ export class MTSLink {
   async refresh() {
     if (!this.tokens.refresh) throw new Error('MTS Link token expired; set a new access token');
     log('MTS Link token refresh started');
-    const url = this.config.base_url + '/accountUcaas/AccountUcaas.Refresh';
-    const response = await this.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ refreshToken: this.tokens.refresh }), redirect: 'manual', signal: AbortSignal.timeout(45000) });
+    const path = '/accountUcaas/AccountUcaas.Refresh';
+    const url = this.config.base_url + path;
+    const started = Date.now();
+    let response;
+    try {
+      response = await this.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ refreshToken: this.tokens.refresh }), redirect: 'manual', signal: AbortSignal.timeout(45000) });
+    } catch (error) {
+      log('MTS Link request failed', 'ERROR', { path, error: String(error?.stack || error),
+        ...(error?.cause ? { cause: String(error.cause?.message || error.cause).slice(0, 300) } : {}),
+        duration_ms: Date.now() - started });
+      throw error;
+    }
+    log('MTS Link response', response.ok ? 'INFO' : 'WARN', { path, http_status: response.status,
+      duration_ms: Date.now() - started });
     if (!response.ok) throw new Error(`MTS Link token refresh returned HTTP ${response.status}`);
     const payload = preciseJSON(await response.text());
     if (payload.type !== 'Tokens' || !payload.value?.accessToken || !payload.value?.refreshToken)
@@ -316,7 +337,7 @@ async function main() {
         messages_created: chats.created, chats_checked: chats.chats, available_channels: chats.availableChannels });
     } catch (error) {
       log('MTS Link sync failed', 'ERROR', { error: String(error?.stack || error) });
-      await status({ status: 'DEGRADED', message: String(error?.message || error).slice(0, 2000) }).catch(() => {});
+      await status({ status: 'DEGRADED', message: errorDetail(error).slice(0, 2000) }).catch(() => {});
       delay = 30000;
     }
     await wait(delay);

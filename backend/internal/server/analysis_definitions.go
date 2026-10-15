@@ -1,0 +1,29 @@
+package server
+
+// System purpose metadata lives next to the typed analysis boundary. Plugins
+// keep declaring their own purposes in their manifests.
+type analysisDefinition struct {
+	Label    string
+	Workflow string
+	Retry    AnalysisRetryKind
+}
+
+var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
+	"chat_conversation":                 {Label: "Разговор с AI"},
+	"message_analysis":                  {Label: "Анализ сообщения", Retry: RetryEvent},
+	"task_extraction":                   {Label: "Выделение задач", Retry: RetryTaskExtraction},
+	"delegation_analysis":               {Label: "Поручения из переписки", Retry: RetryEvent},
+	"meeting_delegations":               {Label: "Поручения из встреч", Retry: RetryEvent},
+	"meeting_summary_facts":             {Label: "Факты встречи", Retry: RetryEvent, Workflow: "meeting_summary"},
+	"meeting_summary":                   {Label: "Резюме встречи", Retry: RetryEvent},
+	"thread_topics":                     {Label: "Темы переписки", Retry: RetryThreadTopics},
+	"email_thread_match":                {Label: "Сопоставление писем", Retry: RetryEvent},
+	"meeting_topic_match":               {Label: "Сопоставление встречи", Retry: RetryEvent},
+	"archive_reference_selection":       {Label: "Выбор источников архива"},
+	"archive_answer":                    {Label: "Ответ по архиву"},
+	"task_formalization":                {Label: "Задача из заметки"},
+	"due_date_resolution":               {Label: "Определение срока"},
+	"diagnostic_redaction":              {Label: "Обезличивание обращения"},
+	"external_resource_analysis_result": {Label: "Анализ внешнего документа"},
+	"freeform":                          {Label: "Свободный запрос / проверка модели"},
+}

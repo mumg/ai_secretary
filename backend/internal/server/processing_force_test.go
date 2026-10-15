@@ -20,7 +20,7 @@ func TestForceLLMProcessingReleasesRetriesAndSkipsActiveRows(t *testing.T) {
 			if state == "locked" {
 				actual = "PENDING"
 			}
-			row := q.insert("communication_events", M{"source_id": "sample", "source_type": "imap", "external_id": state, "event_type": "email", "body": "Sample body", "direction": "INCOMING", "participants": []M{}, "raw_headers": M{}, "occurred_at": time.Now(), "content_hash": state, "analysis_state": actual, "next_analysis_at": time.Now().Add(time.Hour)})
+			row := q.createEvent(M{"source_id": "sample", "source_type": "imap", "external_id": state, "event_type": "email", "body": "Sample body", "direction": "INCOMING", "participants": []M{}, "raw_headers": M{}, "occurred_at": time.Now(), "content_hash": state, "analysis_state": actual, "next_analysis_at": time.Now().Add(time.Hour)})
 			ids[state] = row["id"]
 		}
 		q.update("communication_events", ids["COMPLETED"], M{"analysis_result": M{"summary": "Saved result", "task_extraction": M{"status": "PENDING", "next_at": time.Now().Add(time.Hour), "attempts": 2}}})

@@ -8,13 +8,13 @@
       lastMessage = 0,
       lastStatus = 0,
       stopped = false;
-    function disconnect() {
+    function disconnect(connection = false) {
       clearTimeout(retry);
       retry = null;
       const old = socket;
       socket = null;
       old?.close();
-      onConnection(false);
+      onConnection(connection);
     }
     function reconnect() {
       if (stopped || document.hidden || retry || socket) return;
@@ -29,6 +29,7 @@
     }
     function connect() {
       if (stopped || document.hidden || socket || !window.WebSocket) return;
+      onConnection(false);
       const url = new URL("/api/v1/realtime", location.href);
       if (onStatus) url.searchParams.set("status", "1");
       url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
@@ -71,7 +72,7 @@
       current.onerror = () => current.close();
     }
     function visibility() {
-      if (document.hidden) disconnect();
+      if (document.hidden) disconnect(null);
       else {
         connect();
         onChanged(["all"]);
@@ -82,6 +83,8 @@
       attempt = 0;
       connect();
     }
+    const offline = () => disconnect();
+    const suspend = () => disconnect(null);
     const watchdog = setInterval(() => {
       if (socket && (Date.now() - lastMessage > 60000 || (onStatus && Date.now() - lastStatus > 20000))) {
         disconnect();
@@ -90,8 +93,8 @@
     }, 10000);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("online", online);
-    window.addEventListener("offline", disconnect);
-    window.addEventListener("pagehide", disconnect);
+    window.addEventListener("offline", offline);
+    window.addEventListener("pagehide", suspend);
     window.addEventListener("pageshow", visibility);
     connect();
     return {
@@ -100,12 +103,12 @@
       },
       stop() {
         stopped = true;
-        disconnect();
+        disconnect(null);
         clearInterval(watchdog);
         document.removeEventListener("visibilitychange", visibility);
         window.removeEventListener("online", online);
-        window.removeEventListener("offline", disconnect);
-        window.removeEventListener("pagehide", disconnect);
+        window.removeEventListener("offline", offline);
+        window.removeEventListener("pagehide", suspend);
         window.removeEventListener("pageshow", visibility);
       },
     };

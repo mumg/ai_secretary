@@ -55,9 +55,6 @@ type request struct {
 	notifications           [][2]string
 	historicalNotifications bool
 	checkpointSource        func(string)
-	llmRetryKind            string
-	llmRetryID              any
-	lastLLMConfig           M
 }
 type apiError struct {
 	Status int
@@ -135,43 +132,17 @@ func (q *request) get(table string, id any) M {
 	return must(r, e)
 }
 func (q *request) insert(table string, m M) M {
-	if table == "tasks" {
-		q.exec("SELECT pg_advisory_xact_lock(726941831)")
-	}
-	row := must(store.Insert(q.Context, q.db, table, m))
-	if table == "tasks" && row["status"] != "COMPLETED" && row["status"] != "CANCELLED" {
-		kind := "NEW_TASK"
-		if row["status"] == "NEEDS_CONFIRMATION" {
-			kind = "TASK_CONFIRMATION_REQUIRED"
-		} else if row["priority"] == "CRITICAL" {
-			kind = "CRITICAL_TASK"
-		}
-		if !boolean(row, "manually_created") || row["priority"] == "CRITICAL" {
-			q.notifications = append(q.notifications, [2]string{kind, str(row, "id")})
-		}
-	}
-	if table == "communication_events" {
-		q.exec("UPDATE communication_events SET notification_history=EXISTS (SELECT 1 FROM communication_sources WHERE id=$3 AND $2::timestamptz<=created_at) WHERE id=$1", row["id"], row["occurred_at"], row["source_id"])
-	}
-	return row
+	return must(store.Insert(q.Context, q.db, table, m))
 }
+
 func (q *request) update(table string, id any, m M) M {
-	if table == "tasks" {
-		q.exec("SELECT pg_advisory_xact_lock(726941831)")
-	}
 	if table == "communication_sources" {
 		must(store.Update(q.Context, q.db, table, id, q.sourceOverrides(id, m)))
 		return q.get(table, id)
 	}
-	row := must(store.Update(q.Context, q.db, table, id, m))
-	if table == "chat_requests" && m["status"] == "COMPLETED" {
-		q.notifications = append(q.notifications, [2]string{"CHAT_RESPONSE_READY", str(row, "id")})
-	}
-	if table == "tasks" && m["status"] == "POSSIBLY_COMPLETED" {
-		q.notifications = append(q.notifications, [2]string{"TASK_POSSIBLY_COMPLETED", str(row, "id")})
-	}
-	return row
+	return must(store.Update(q.Context, q.db, table, id, m))
 }
+
 func (q *request) exec(sql string, args ...any) { _, e := q.db.Exec(q.Context, sql, args...); check(e) }
 func (q *request) id(name string) string {
 	s := q.r.PathValue(name)

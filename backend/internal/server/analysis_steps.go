@@ -14,8 +14,8 @@ import (
 )
 
 func analysisWorkflow(purpose string) string {
-	if purpose == "meeting_summary_facts" {
-		return "meeting_summary"
+	if workflow := builtinAnalysisDefinitions[AnalysisPurpose(purpose)].Workflow; workflow != "" {
+		return workflow
 	}
 	if strings.HasSuffix(purpose, "_merge") {
 		return strings.TrimSuffix(purpose, "_merge")
@@ -64,11 +64,13 @@ func (q *request) finishAnalysisRun(scopeID any, purpose string) {
 
 // analysisStep persists a completed LLM call outside the event transaction so
 // a later timeout resumes from the first unfinished step.
-func (q *request) analysisStep(scopeID any, purpose, stage, key, prompt string, input any, schema string) (M, error) {
+func (q *request) runAnalysisStep(call AnalysisRequest) (AnalysisResponse, error) {
+	scopeID, purpose, stage, key := call.Scope.ID, string(call.Purpose), call.Scope.Stage, call.Scope.Key
+	prompt, input, schema := call.Prompt, call.Input, call.Schema
 	routing := q.llmRoutingSignature(purpose)
 	encoded, err := json.Marshal([]any{prompt, input, schema, routing})
 	if err != nil {
-		return nil, err
+		return AnalysisResponse{}, err
 	}
 	digest := sha256.Sum256(encoded)
 	hash := hex.EncodeToString(digest[:])
@@ -87,7 +89,7 @@ func (q *request) analysisStep(scopeID any, purpose, stage, key, prompt string, 
 	}
 	stableEncoded, err := json.Marshal([]any{prompt, stableInput, schema, routing})
 	if err != nil {
-		return nil, err
+		return AnalysisResponse{}, err
 	}
 	stableDigest := sha256.Sum256(stableEncoded)
 	draftHash := hex.EncodeToString(stableDigest[:])
@@ -109,12 +111,20 @@ func (q *request) analysisStep(scopeID any, purpose, stage, key, prompt string, 
 					}
 				}
 			} else {
-				return result, nil
+				if result["_analysis_model"] != nil {
+					var model AnalysisModel
+					if err := json.Unmarshal(must(json.Marshal(result["_analysis_model"])), &model); err != nil {
+						return AnalysisResponse{}, err
+					}
+					delete(result, "_analysis_model")
+					return AnalysisResponse{Value: result, Model: model}, nil
+				}
+				return AnalysisResponse{Value: result}, nil
 			}
 		}
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
+		return AnalysisResponse{}, err
 	}
 	q.analysisRunState(scopeID, purpose, analysisPhase(purpose), key, "running", llmSubject(input))
 	writeStep := func(value M, inputHash string) error {
@@ -127,39 +137,33 @@ func (q *request) analysisStep(scopeID any, purpose, stage, key, prompt string, 
 			scopeID, purpose, stage, key, inputHash, must(json.Marshal(value)))
 		return writeErr
 	}
+	var model AnalysisModel
 	result, err := resumeAnalysisStream(prompt, input, schema, purpose, draft,
 		func(partial string) error {
 			return writeStep(M{"_stream_draft": partial, "_stream_input": input}, draftHash)
 		},
 		func(prompt string, input any, schema string, progress func(string), purpose string) (M, error) {
-			return q.llmProgress(prompt, input, schema, nil, progress, purpose)
+			attemptCall := call
+			attemptCall.Prompt, attemptCall.Input, attemptCall.Schema = prompt, input, schema
+			attemptCall.Scope = nil
+			attemptCall.Stream = AnalysisStream{Progress: progress}
+			response, callErr := q.runLLMCascade(attemptCall)
+			if callErr == nil {
+				model = response.Model
+			}
+			return response.Value, callErr
 		})
 	if err != nil {
 		q.analysisRunState(scopeID, purpose, analysisPhase(purpose), key, "retry_waiting", "")
-		return nil, err
+		return AnalysisResponse{}, err
 	}
-	err = writeStep(result, hash)
+	// Keep result fields at the top level so older readers can still use a
+	// completed checkpoint after a rollback. Metadata is an additive field.
+	saved := copyMap(result)
+	saved["_analysis_model"] = model
+	err = writeStep(saved, hash)
 	if err == nil {
 		q.analysisRunState(scopeID, purpose, analysisPhase(purpose), key, "running", "")
 	}
-	return result, err
-}
-
-// Analyze the original input in one streamed request. Persisted drafts allow a
-// later attempt to continue the response without replacing source facts with notes.
-func (q *request) structuredAnalysis(scopeID any, purpose, itemKey, prompt, schema string, input M) (M, error) {
-	return q.directAnalysis(scopeID, purpose, itemKey, prompt, schema, input)
-}
-
-func (q *request) pairedAnalysis(scopeID any, purpose, itemKey, prompt, schema string, input []M) (M, error) {
-	return q.directAnalysis(scopeID, purpose, itemKey, prompt, schema, input)
-}
-
-func (q *request) directAnalysis(scopeID any, purpose, itemKey, prompt, schema string, input any) (M, error) {
-	q.analysisRunState(scopeID, purpose, "result", itemKey, "running", llmSubject(input))
-	answer, err := q.analysisStep(scopeID, purpose, "result", itemKey+".stream-v2", prompt, input, schema)
-	if err == nil {
-		q.finishAnalysisRun(scopeID, purpose)
-	}
-	return answer, err
+	return AnalysisResponse{Value: result, Model: model}, err
 }

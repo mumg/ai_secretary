@@ -117,7 +117,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 			assignment := obj(obj(event, "raw_headers"), "External-Task")
 			if assignedDelta && str(m, "status") == "COMPLETED" {
 				if str(task, "status") != "COMPLETED" || assignment["assignment_active"] != false {
-					task = q.update("tasks", task["id"], M{"status": "COMPLETED", "completed_at": m["source_updated_at"]})
+					task = q.updateTask(task["id"], M{"status": "COMPLETED", "completed_at": m["source_updated_at"]})
 					q.update("communication_events", event["id"], M{"raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": false}}})
 					slog.Info("assigned task completed after Jira status change", "source_id", id, "external_id", external, "task_id", task["id"])
 					changed = true
@@ -127,7 +127,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 				}
 			} else if (assignedSnapshot || assignedDelta) && (str(task, "status") == "CANCELLED" ||
 				str(task, "status") == "COMPLETED" && assignment["assignment_active"] == false) {
-				task = q.update("tasks", task["id"], M{"status": "NEW", "completed_at": nil,
+				task = q.updateTask(task["id"], M{"status": "NEW", "completed_at": nil,
 					"title": m["title"], "description": m["description"], "priority": m["priority"],
 					"due_at": m["due_at"]})
 				q.update("communication_events", event["id"], M{"raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": true}}})
@@ -138,7 +138,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 					"action": "updated", "status": "NEW", "active": true})
 				continue
 			} else if assignedDelta && str(task, "status") != "COMPLETED" {
-				task = q.update("tasks", task["id"], M{"title": m["title"], "description": m["description"],
+				task = q.updateTask(task["id"], M{"title": m["title"], "description": m["description"],
 					"due_at": m["due_at"]})
 				changed = true
 				result["updated"] = result["updated"].(int) + 1
@@ -202,7 +202,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 				ev["direction"] = "INTERNAL"
 				ev["thread_external_id"] = external
 				ev["author"] = source["label"]
-				event = q.insert("communication_events", ev)
+				event = q.createEvent(ev)
 			} else {
 				event = q.update("communication_events", event["id"], ev)
 			}
@@ -219,9 +219,9 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 			}
 			if task == nil {
 				tv["source_event_id"] = event["id"]
-				task = q.insert("tasks", tv)
+				task = q.createTask(tv)
 			} else {
-				task = q.update("tasks", task["id"], tv)
+				task = q.updateTask(task["id"], tv)
 			}
 			changed = true
 		}
@@ -245,7 +245,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 		for _, t := range q.rows("SELECT t.id,e.id AS event_id,e.external_id,e.raw_headers,t.status FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE e.source_id=$1 AND e.event_type='external_task' AND t.status!='CANCELLED' AND coalesce(e.raw_headers->'External-Task'->>'assignment_active','true')='true'", id) {
 			if !seen[str(t, "external_id")] {
 				if str(t, "status") != "COMPLETED" {
-					q.update("tasks", t["id"], M{"status": "COMPLETED", "completed_at": now})
+					q.updateTask(t["id"], M{"status": "COMPLETED", "completed_at": now})
 				}
 				assignment := obj(obj(t, "raw_headers"), "External-Task")
 				assignment["assignment_active"] = false
@@ -258,7 +258,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 	} else if !createOnly && boolean(body, "close_missing") {
 		for _, t := range q.rows("SELECT t.id,e.external_id FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE e.source_id=$1 AND e.event_type='external_task' AND t.status NOT IN ('COMPLETED','CANCELLED')", id) {
 			if !seen[str(t, "external_id")] {
-				q.update("tasks", t["id"], M{"status": "CANCELLED", "completed_at": nil})
+				q.updateTask(t["id"], M{"status": "CANCELLED", "completed_at": nil})
 				result["closed_missing"] = result["closed_missing"].(int) + 1
 				changed = true
 			}

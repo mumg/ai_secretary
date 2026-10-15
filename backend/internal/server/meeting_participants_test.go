@@ -65,7 +65,7 @@ func TestSavedCalendarReservationsAreHiddenWithoutReimport(t *testing.T) {
 			{"team", "Team meeting", []M{{"name": "", "address": sampleLegacyExchangeDN}, {"name": "Colleague", "address": "colleague@example.test"}}},
 			{"named-legacy", "Named organizer meeting", []M{}},
 		} {
-			event := q.insert("communication_events", M{"source_id": source["id"], "source_type": "exchange", "external_id": spec.uid, "event_type": "meeting_invitation", "body": spec.title, "occurred_at": start, "content_hash": spec.uid})
+			event := q.createEvent(M{"source_id": source["id"], "source_type": "exchange", "external_id": spec.uid, "event_type": "meeting_invitation", "body": spec.title, "occurred_at": start, "content_hash": spec.uid})
 			organizer := M{"name": "Owner", "address": "owner@example.test"}
 			if spec.uid == "technical-only" {
 				organizer = M{"name": sampleLegacyExchangeDN, "address": sampleLegacyExchangeDN}

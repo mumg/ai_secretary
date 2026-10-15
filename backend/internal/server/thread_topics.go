@@ -115,7 +115,6 @@ func threadMessageBatches(parts []M) [][]M {
 }
 
 func (q *request) analyzeThreadTopics(thread M) M {
-	q.llmRetryKind, q.llmRetryID = "thread_topics", thread["id"]
 	events := q.rows(`SELECT id,occurred_at,author,subject,body FROM communication_events
 		WHERE source_id=$1 AND thread_external_id=$2 AND event_type IN ('email','message')
 		AND analysis_state='COMPLETED' AND NOT is_mailing
@@ -136,7 +135,7 @@ func (q *request) analyzeThreadTopics(thread M) M {
 			known[str(part, "event_id")] = true
 		}
 		input := M{"subject": thread["title"], "rules_revision": threadTopicsRevision, "previous_overview": overview, "previous_topics": topics, "messages": batch}
-		result := must(q.structuredAnalysis(thread["id"], "thread_topics", fmt.Sprint(batchIndex), str(obj(llmDefinitions, "prompts"), "thread_topics"), "ThreadTopicAnalysis", input))
+		result := must(q.analysisValue(AnalysisRequest{Scope: &AnalysisScope{ID: thread["id"], Key: fmt.Sprint(batchIndex)}, Purpose: AnalysisPurpose("thread_topics"), Prompt: str(obj(llmDefinitions, "prompts"), "thread_topics"), Schema: "ThreadTopicAnalysis", Input: input}))
 		overview = strings.TrimSpace(str(result, "overview"))
 		if overview == "" {
 			panic(fmt.Errorf("empty thread topic overview"))

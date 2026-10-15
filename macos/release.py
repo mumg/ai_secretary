@@ -5,8 +5,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import subprocess
+import sys
 
 
 def signed():
@@ -37,10 +39,19 @@ def sign_native(file, *, disk_image=False, entitlements=None):
 
 def verify_node_runtime(node):
     # --version does not initialize V8 and misses missing JIT entitlements.
-    result = subprocess.run([str(node), '-e', 'process.stdout.write("ready")'],
-                            capture_output=True, text=True, timeout=15)
-    if result.returncode != 0 or result.stdout != 'ready':
-        raise RuntimeError('Bundled Node.js cannot execute plugin JavaScript')
+    # On Apple Silicon also exercise the Intel slice under Rosetta: its V8
+    # executable-memory permissions differ from the native arm64 slice.
+    commands = [[str(node)]]
+    if sys.platform == 'darwin' and platform.machine() == 'arm64':
+        commands.append(['arch', '-x86_64', str(node)])
+    for command in commands:
+        # A newly signed Intel binary can require a cold Rosetta translation.
+        timeout = 120 if command[0] == 'arch' else 30
+        result = subprocess.run([*command, '-e', 'process.stdout.write("ready")'],
+                                capture_output=True, text=True, timeout=timeout)
+        if result.returncode != 0 or result.stdout != 'ready':
+            architecture = 'x86_64' if command[0] == 'arch' else 'native'
+            raise RuntimeError(f'Bundled Node.js cannot execute plugin JavaScript ({architecture})')
 
 
 def verify_identity(file):

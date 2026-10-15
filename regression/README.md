@@ -17,6 +17,9 @@ LLM остаётся отдельной проверкой качества мо
 
 Проверка статуса источника-папки и счётчиков индексации: `cases/folder-source-monitoring.json` (`TestFolderSourceMonitoringUsesScanAndIndex`).
 
+Единый контекст первоначального и отложенного анализа письма:
+`cases/shared-mail-analysis-context.json` (`TestMessageAndFocusedAnalysisShareContext`).
+
 Проверка индексации длинного документа встроенной EmbeddingGemma 2 с отдельными
 лимитами для последовательных фрагментов: `cases/embedding-sequential-batch-timeout.json`
 (`TestRAGManagedLongDocumentAndPerInputDeadline`). Отмена HTTP-запроса и порядок

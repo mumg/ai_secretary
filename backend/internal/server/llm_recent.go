@@ -126,14 +126,7 @@ func (q *request) llmRecent() []M {
  CASE WHEN outcome='pending' AND started_at >= now()-interval '1 hour'
  THEN EXTRACT(EPOCH FROM (now()-started_at))*1000 ELSE duration_ms END AS duration_ms,
  input_bytes,output_bytes,
- CASE WHEN outcome='timeout' AND retry_kind='event' THEN EXISTS(
-   SELECT 1 FROM communication_events e WHERE e.id=retry_id AND e.analysis_state IN ('PENDING','FAILED'))
- WHEN outcome='timeout' AND retry_kind='task_extraction' THEN EXISTS(
-   SELECT 1 FROM communication_events e WHERE e.id=retry_id AND e.analysis_state='COMPLETED'
-   AND e.analysis_result::jsonb->'task_extraction'->>'status'='PENDING')
- WHEN outcome='timeout' AND retry_kind='thread_topics' THEN EXISTS(
-   SELECT 1 FROM conversation_threads t WHERE t.id=retry_id AND t.topic_summary_status IN ('PENDING','FAILED'))
- ELSE false END AS retryable
+ ` + analysisRetryEligibilitySQL() + ` AS retryable
  FROM llm_recent_requests
  ORDER BY CASE WHEN outcome='pending' AND started_at >= now()-interval '1 hour' THEN 0 ELSE 1 END,
  started_at DESC,id DESC LIMIT 10`)
@@ -144,29 +137,13 @@ func (q *request) retryTimedOutLLM(id int64) M {
 	if str(row, "outcome") != "timeout" || row["retry_id"] == nil {
 		fail(409, "This LLM request cannot be retried")
 	}
-	update := func(sql string, args ...any) bool {
-		tag, err := q.db.Exec(q.Context, sql, args...)
-		check(err)
-		return tag.RowsAffected() > 0
+	for _, rule := range analysisRetryRules {
+		if string(rule.Kind) == str(row, "retry_kind") {
+			tag, err := q.db.Exec(q.Context, rule.updateSQL(), row["retry_id"])
+			check(err)
+			return M{"queued": tag.RowsAffected() > 0}
+		}
 	}
-	var queued bool
-	switch str(row, "retry_kind") {
-	case "event":
-		queued = update(`UPDATE communication_events SET analysis_state='PENDING',analysis_attempts=0,
-			analysis_error=NULL,next_analysis_at=NULL,updated_at=now() WHERE id=$1
-			AND analysis_state IN ('PENDING','FAILED')`, row["retry_id"])
-	case "task_extraction":
-		queued = update(`UPDATE communication_events SET analysis_result=jsonb_set(
-			analysis_result::jsonb,'{task_extraction}',
-			(analysis_result::jsonb->'task_extraction') - 'next_at' - 'error' || '{"attempts":0}'::jsonb),updated_at=now()
-			WHERE id=$1 AND analysis_state='COMPLETED'
-			AND analysis_result::jsonb->'task_extraction'->>'status'='PENDING'`, row["retry_id"])
-	case "thread_topics":
-		queued = update(`UPDATE conversation_threads SET topic_summary_status='PENDING',
-			topic_summary_retry_at=NULL,topic_summary_attempts=0,topic_summary_error=NULL,updated_at=now()
-			WHERE id=$1 AND topic_summary_status IN ('PENDING','FAILED')`, row["retry_id"])
-	default:
-		fail(409, "This LLM request cannot be retried")
-	}
-	return M{"queued": queued}
+	fail(409, "This LLM request cannot be retried")
+	return nil
 }

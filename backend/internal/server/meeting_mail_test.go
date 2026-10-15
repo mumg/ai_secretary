@@ -33,9 +33,9 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": upstream.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
 		start := time.Now().UTC().Add(-time.Hour)
-		invitation := q.insert("communication_events", M{"source_id": source["id"], "source_type": "exchange", "external_id": "invite", "event_type": "meeting_invitation", "body": "Review", "occurred_at": start, "content_hash": "invite"})
+		invitation := q.createEvent(M{"source_id": source["id"], "source_type": "exchange", "external_id": "invite", "event_type": "meeting_invitation", "body": "Review", "occurred_at": start, "content_hash": "invite"})
 		meeting := q.insert("meetings", M{"source_id": source["id"], "source_event_id": invitation["id"], "external_uid": "one", "last_event_at": start, "title": "Review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "organizer": M{"address": "owner@example.test"}, "attendees": []M{{"address": "guest@example.test"}}})
-		transcript := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Review", "occurred_at": start, "content_hash": "transcript"})
+		transcript := q.createEvent(M{"source_id": source["id"], "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Review", "occurred_at": start, "content_hash": "transcript"})
 		result := q.insert("meeting_results", M{"source_id": source["id"], "source_event_id": transcript["id"], "calendar_meeting_id": meeting["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "summary": "Agreed"})
 		mailing := q.queueMeetingMail(result, false)
 		if boolean(mailing, "draft_only") {
@@ -64,7 +64,7 @@ func TestMeetingSummaryMailEmbedsSignatureImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parent := attachment.first("ParentItemId")
+	parent := attachment.First("ParentItemId")
 	if parent.Attr["Id"] != "draft-1" || parent.Attr["ChangeKey"] != "key-1" || len(parent.Children) != 0 {
 		t.Fatalf("invalid EWS attachment parent item: %+v", parent)
 	}
@@ -134,9 +134,9 @@ func TestMeetingSummaryManualMailSendsRegardlessOfAutomation(t *testing.T) {
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": upstream.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
 		start := time.Now().UTC().Add(-time.Hour)
-		invitation := q.insert("communication_events", M{"source_id": source["id"], "source_type": "exchange", "external_id": "invite", "event_type": "meeting_invitation", "body": "Review", "occurred_at": start, "content_hash": "invite"})
+		invitation := q.createEvent(M{"source_id": source["id"], "source_type": "exchange", "external_id": "invite", "event_type": "meeting_invitation", "body": "Review", "occurred_at": start, "content_hash": "invite"})
 		meeting := q.insert("meetings", M{"source_id": source["id"], "source_event_id": invitation["id"], "external_uid": "one", "last_event_at": start, "title": "Project review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "organizer": M{"address": "other@example.test"}, "attendees": []M{{"address": "owner@example.test"}, {"address": "guest@example.test"}}})
-		transcript := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Review", "occurred_at": time.Now().UTC().Add(time.Second), "content_hash": "transcript"})
+		transcript := q.createEvent(M{"source_id": source["id"], "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Review", "occurred_at": time.Now().UTC().Add(time.Second), "content_hash": "transcript"})
 		result := q.insert("meeting_results", M{"source_id": source["id"], "source_event_id": transcript["id"], "calendar_meeting_id": meeting["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Project review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "summary": "Agreed on rollout", "decisions": []string{"Start pilot"}, "agreements": []string{"Review next week"}, "auto_send_eligible": true})
 		resultID = str(result, "id")
 		if q.queueMeetingMail(result, true) != nil {
@@ -196,9 +196,9 @@ func TestMeetingSummaryAutoSendRequiresOrganizerAndDoesNotResendAfterEdit(t *tes
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "mail", "label": "Mail", "source_type": "exchange", "enabled": true, "settings": M{"primary_smtp_address": "owner@example.test"}})
 		start := time.Now().UTC().Add(-time.Hour)
-		invitation := q.insert("communication_events", M{"source_id": source["id"], "source_type": "exchange", "external_id": "invite", "event_type": "meeting_invitation", "body": "Review", "occurred_at": start, "content_hash": "invite"})
+		invitation := q.createEvent(M{"source_id": source["id"], "source_type": "exchange", "external_id": "invite", "event_type": "meeting_invitation", "body": "Review", "occurred_at": start, "content_hash": "invite"})
 		meeting := q.insert("meetings", M{"source_id": source["id"], "source_event_id": invitation["id"], "external_uid": "one", "last_event_at": start, "title": "Project review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "organizer": M{"address": "owner@example.test"}, "attendees": []M{{"address": "owner@example.test"}, {"address": "guest@example.test"}}})
-		transcript := q.insert("communication_events", M{"source_id": source["id"], "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Review", "occurred_at": time.Now().UTC(), "content_hash": "transcript"})
+		transcript := q.createEvent(M{"source_id": source["id"], "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Review", "occurred_at": time.Now().UTC(), "content_hash": "transcript"})
 		result := q.insert("meeting_results", M{"source_id": source["id"], "source_event_id": transcript["id"], "calendar_meeting_id": meeting["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Project review", "starts_at": start, "ends_at": start.Add(30 * time.Minute), "summary": "Agreed on rollout", "auto_send_eligible": true})
 		resultID = str(result, "id")
 		if mailing := q.queueMeetingMail(result, true); mailing == nil || mailing["status"] != "PENDING" || !boolean(mailing, "draft_only") || !strings.Contains(str(mailing, "body"), "Signed") {
