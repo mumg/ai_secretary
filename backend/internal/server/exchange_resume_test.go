@@ -130,7 +130,7 @@ func TestExchangeGetItemRetriesTruncatedXML(t *testing.T) {
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "exchange_truncated", "label": "Sample Exchange", "source_type": "exchange", "enabled": true,
 			"settings": M{"ews_url": upstream.URL, "auth_type": "noauth"}})
-		if got := q.ews(source, `<m:GetItem><m:ItemIds/></m:GetItem>`).first("ResponseCode").Text; got != "NoError" {
+		if got := q.ews(source, `<m:GetItem><m:ItemIds/></m:GetItem>`).First("ResponseCode").Text; got != "NoError" {
 			t.Errorf("unexpected response: %q", got)
 		}
 		return true
@@ -158,7 +158,7 @@ func TestExchangeGetItemParsesDiskCachedResponse(t *testing.T) {
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "exchange_large_response", "label": "Sample Exchange", "source_type": "exchange", "enabled": true,
 			"settings": M{"ews_url": upstream.URL, "auth_type": "noauth"}})
-		if got := q.ews(source, `<m:GetItem><m:ItemIds/></m:GetItem>`).first("ResponseCode").Text; got != "NoError" {
+		if got := q.ews(source, `<m:GetItem><m:ItemIds/></m:GetItem>`).First("ResponseCode").Text; got != "NoError" {
 			t.Errorf("disk-cached response was not parsed: %q", got)
 		}
 		return true

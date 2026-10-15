@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -57,27 +56,6 @@ func newerPluginVersion(next, current string) bool {
 		}
 	}
 	return false
-}
-
-// A code-only upgrade may keep configured sources running. Changes to the
-// configuration flow, resource ownership or granted permissions need review.
-func pluginConfigurationUnchanged(current, next M, currentPermissions, nextPermissions any) bool {
-	if !samePluginConfigurationValue(currentPermissions, nextPermissions) {
-		return false
-	}
-	for _, key := range []string{"settings_fields", "configuration_steps", "auth_flows", "resource_rules"} {
-		if !samePluginConfigurationValue(current[key], next[key]) {
-			return false
-		}
-	}
-	return true
-}
-
-func samePluginConfigurationValue(current, next any) bool {
-	var left, right any
-	check(json.Unmarshal(must(json.Marshal(current)), &left))
-	check(json.Unmarshal(must(json.Marshal(next)), &right))
-	return reflect.DeepEqual(left, right)
 }
 
 func pluginPermissions(value any) []string {
@@ -276,11 +254,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 		fail(401, "Invalid plugin signature")
 	}
 	secret := must(q.server.Config.Decrypt(str(plugin, "secret_encrypted")))
-	digest := sha256.Sum256(raw)
-	canonical := strings.Join([]string{timestampText, nonce, q.r.Method, q.r.URL.EscapedPath(), hex.EncodeToString(digest[:])}, "\n")
-	mac := hmac.New(sha256.New, []byte(secret))
-	_, _ = mac.Write([]byte(canonical))
-	if !hmac.Equal(signature, mac.Sum(nil)) {
+	if !hmac.Equal(signature, pluginRequestSignature(secret, timestampText, nonce, q.r.Method, q.r.URL.EscapedPath(), raw)) {
 		fail(401, "Invalid plugin signature")
 	}
 	q.exec("DELETE FROM plugin_request_nonces WHERE expires_at<now()")
@@ -328,22 +302,10 @@ func (s *Server) pluginRoutes() {
 		}
 		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
 		reportedStatus := str(body, "status")
-		switch reportedStatus {
-		case "OK":
-			q.update("communication_sources", plugin["source_id"], M{"last_error": nil, "sync_failure_count": 0})
-		case "DEGRADED", "ERROR":
-			failures := int(num(source, "sync_failure_count")) + 1
-			var visibleMessage any
-			if failures < 3 {
-				body["status"] = "UNKNOWN"
-				if source["last_sync_at"] != nil {
-					body["status"] = "OK"
-				}
-				body["message"] = nil
-			} else {
-				visibleMessage = body["message"]
-			}
-			q.update("communication_sources", plugin["source_id"], M{"last_error": visibleMessage, "sync_failure_count": failures})
+		if reportedStatus == "OK" || reportedStatus == "ERROR" || reportedStatus == "DEGRADED" {
+			health := sourceSyncHealthAfter(source, reportedStatus, body["message"])
+			body["status"], body["message"] = health.Status, health.Message
+			q.update("communication_sources", plugin["source_id"], M{"last_error": health.Error, "sync_failure_count": health.Failures})
 		}
 		body["label"] = plugin["label"]
 		body["component_type"] = "external_loader"
@@ -497,21 +459,7 @@ func (s *Server) pluginRoutes() {
 		if capability == nil {
 			fail(422, "Unknown source capability")
 		}
-		clone := M{}
-		for key, value := range obj(root, "package_manifest") {
-			clone[key] = value
-		}
-		if _, ok := capability["status_metrics"]; ok {
-			clone["status_metrics"] = capability["status_metrics"]
-		}
-		clone["configuration_steps"] = capability["configuration_steps"]
-		clone["settings_fields"] = capability["settings_fields"]
-		clone["auth_flows"] = capability["auth_flows"]
-		clone["resource_rules"] = capability["resource_rules"]
-		clone["delete_imported_data_on_delete"] = capability["delete_imported_data_on_delete"]
-		if str(capability, "icon") != "" {
-			clone["icon"] = capability["icon"]
-		}
+		clone := sourcePluginManifest(obj(root, "package_manifest"), capability)
 		if _, exists := body["resource_rules"]; exists {
 			fail(422, "Правила извлечения задаются плагином")
 		}
@@ -710,17 +658,7 @@ func (s *Server) pluginRoutes() {
 					if capability == nil {
 						fail(409, "The new package no longer supports an existing source type")
 					}
-					clone := M{}
-					_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
-					inheritMetricDefinitions(clone, capability.StatusMetrics)
-					clone["configuration_steps"] = capability.ConfigurationSteps
-					clone["settings_fields"] = capability.SettingsFields
-					clone["auth_flows"] = capability.AuthFlows
-					clone["resource_rules"] = capability.ResourceRules
-					clone["delete_imported_data_on_delete"] = capability.DeleteImportedDataOnDelete
-					if capability.Icon != "" {
-						clone["icon"] = capability.Icon
-					}
+					clone := sourcePluginManifest(manifest, capability)
 					compatible := pluginConfigurationUnchanged(obj(instance, "package_manifest"), clone,
 						instance["permissions"], capability.Permissions)
 					if !compatible {
@@ -777,16 +715,7 @@ func (s *Server) pluginRoutes() {
 					} else if !os.IsNotExist(readErr) {
 						fail(500, "Cannot migrate source settings")
 					}
-					clone := M{}
-					_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
-					inheritMetricDefinitions(clone, capability.StatusMetrics)
-					clone["configuration_steps"] = capability.ConfigurationSteps
-					clone["settings_fields"] = capability.SettingsFields
-					clone["auth_flows"] = capability.AuthFlows
-					clone["resource_rules"] = capability.ResourceRules
-					if capability.Icon != "" {
-						clone["icon"] = capability.Icon
-					}
+					clone := sourcePluginManifest(manifest, capability)
 					q.disableResourceRules(manifest.ID)
 					contextEntries := q.rows("SELECT key,value_cipher,updated_at FROM plugin_context_entries WHERE plugin_id=$1", manifest.ID)
 					q.exec("DELETE FROM plugin_installations WHERE id=$1", manifest.ID)
@@ -858,9 +787,7 @@ func (s *Server) pluginRoutes() {
 			must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw, template)
 		if template {
 			q.exec("UPDATE communication_sources SET enabled=false WHERE id=$1", source)
-			if manifest.ID == "mts_link_meetings" {
-				q.migrateMTSLinkSources(manifest, raw, digest)
-			}
+			q.migrateLegacyPluginSources(manifest, raw, digest)
 			check(s.provisionPluginSources(q.Context, q.db, manifest.ID))
 		}
 		q.w.Header().Set("Cache-Control", "no-store")
@@ -1048,7 +975,7 @@ func (s *Server) pluginRoutes() {
 			event["content_hash"] = hash(event)
 			old := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2 FOR UPDATE", source, m["external_id"])
 			if len(old) == 0 {
-				row := q.insert("communication_events", event)
+				row := q.createEvent(event)
 				q.rebuildThread(row, M{})
 				result["created"] = result["created"].(int) + 1
 			} else if str(old[0], "content_hash") == str(event, "content_hash") {
@@ -1074,52 +1001,4 @@ func (s *Server) pluginRoutes() {
 		q.status = http.StatusAccepted
 		return result
 	})
-}
-
-// Move existing MTS Link sources in place. Their source IDs and imported event
-// IDs stay intact, so replays cannot duplicate meetings or discard analysis.
-func (q *request) migrateMTSLinkSources(manifest pluginManifest, raw []byte, digest string) {
-	if len(manifest.SourceCapabilities) != 1 {
-		fail(500, "Invalid MTS Link plugin capability")
-	}
-	capability := manifest.SourceCapabilities[0]
-	for _, candidate := range q.rows("SELECT * FROM communication_sources WHERE source_type='mts_link' AND NOT configuration_deleted ORDER BY id") {
-		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", candidate["id"])
-		access, refresh := q.sourceTokens(source)
-		if access == "" {
-			continue
-		}
-		id := "src_" + strings.ReplaceAll(newID(), "-", "")
-		settings := obj(source, "settings")
-		interval := int(num(settings, "poll_interval_seconds"))
-		if interval < 10 {
-			interval = 900
-		}
-		days := int(num(obj(q.settings(), "communication_sources"), "initial_sync_days"))
-		if days < 1 {
-			days = 90
-		}
-		values := map[string]string{"base_url": str(settings, "base_url"), "access_token": access,
-			"refresh_token": refresh, "poll_interval_seconds": strconv.Itoa(interval), "initial_sync_days": strconv.Itoa(days)}
-		if err := os.MkdirAll(filepath.Dir(q.server.pluginSettingsPath(id)), 0700); err != nil {
-			fail(500, "Cannot migrate MTS Link plugin settings")
-		}
-		if err := os.WriteFile(q.server.pluginSettingsPath(id), must(json.Marshal(values)), 0600); err != nil {
-			fail(500, "Cannot migrate MTS Link plugin settings")
-		}
-		clone := M{}
-		_ = json.Unmarshal(must(json.Marshal(manifest)), &clone)
-		inheritMetricDefinitions(clone, capability.StatusMetrics)
-		clone["configuration_steps"] = capability.ConfigurationSteps
-		clone["settings_fields"] = capability.SettingsFields
-		clone["auth_flows"] = capability.AuthFlows
-		clone["resource_rules"] = capability.ResourceRules
-		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,
-			configuration_completed_at,package_version,package_sha256,package_manifest,package_bytes,package_id,capability_id)
-			VALUES($1,$2,$3,$4,$5,now(),$6,$7,$8,$9,$10,$11)`, id, source["id"],
-			must(q.server.Config.Encrypt(pluginSecret())), must(json.Marshal(capability.Permissions)),
-			boolean(source, "enabled"), manifest.Version, digest, must(json.Marshal(clone)), raw, manifest.ID, capability.ID)
-		q.exec("UPDATE communication_sources SET source_type='plugin',credential_encrypted=NULL,updated_at=now() WHERE id=$1", source["id"])
-		q.exec("DELETE FROM component_statuses WHERE id=$1", "source-"+str(source, "id"))
-	}
 }

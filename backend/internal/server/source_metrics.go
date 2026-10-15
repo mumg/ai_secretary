@@ -97,9 +97,3 @@ func (m sourceMeasurement) definitions(values M) []sourceMetricDefinition {
 	}
 	return definitions
 }
-
-func inheritMetricDefinitions(manifest M, definitions []sourceMetricDefinition) {
-	if definitions != nil {
-		manifest["status_metrics"] = definitions
-	}
-}

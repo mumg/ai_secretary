@@ -68,7 +68,7 @@ func TestEndlessRoomImportsTranscriptListWithoutActivitySession(t *testing.T) {
 	_, err := s.job(context.Background(), func(q *request) bool {
 		event := q.one("SELECT * FROM communication_events WHERE external_id='transcript:789'")
 		result := q.one("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"])
-		invitation := q.insert("communication_events", M{"source_id": "mts", "source_type": "exchange", "external_id": "calendar-789", "event_type": "meeting_invitation", "body": "https://my.mts-link.ru/j/111/222/stream-new/123", "occurred_at": started, "content_hash": "calendar-789"})
+		invitation := q.createEvent(M{"source_id": "mts", "source_type": "exchange", "external_id": "calendar-789", "event_type": "meeting_invitation", "body": "https://my.mts-link.ru/j/111/222/stream-new/123", "occurred_at": started, "content_hash": "calendar-789"})
 		meeting := q.insert("meetings", M{"source_id": "mts", "source_event_id": invitation["id"], "external_uid": "calendar-789", "last_event_at": started, "title": "Обсуждение тестового каталога", "starts_at": started.Add(-time.Minute), "ends_at": finished.Add(time.Minute), "status": "CONFIRMED", "mts_link_keys": []string{"id:123"}})
 		q.linkTranscript(result, event, q.calendarCandidates())
 		if got := q.get("meeting_results", result["id"]); got["calendar_meeting_id"] != meeting["id"] {

@@ -264,7 +264,10 @@ func TestPluginStatusReportsOnlyRepeatedFailuresAndClearsOnSuccess(t *testing.T)
 			t.Fatal("persistent plugin failure was not reported", status, message)
 		}
 	}
-	signedPluginPathCall(t, s, "retry_source", secret, "retry_status_success_01", "status", M{"status": "OK"}, 200)
+	success := signedPluginPathCall(t, s, "retry_source", secret, "retry_status_success_01", "status", M{"status": "OK", "message": "Synthetic synchronization complete"}, 200)
+	if success["message"] != "Synthetic synchronization complete" {
+		t.Fatal("success status message was discarded")
+	}
 	var ttl float64
 	var runtimeState string
 	if err := s.Pool.QueryRow(context.Background(), `SELECT extract(epoch FROM c.expires_at-c.observed_at),p.runtime_state FROM component_statuses c
@@ -922,7 +925,7 @@ func TestMTSLinkPluginMigratesSourceAndKeepsMeetingIdentity(t *testing.T) {
 		"credential": "sample-access"}, 201)
 	now := time.Now().UTC().Truncate(time.Second)
 	_, err := s.job(context.Background(), func(q *request) bool {
-		event := q.insert("communication_events", M{"source_id": "sample_meetings", "source_type": "mts_link",
+		event := q.createEvent(M{"source_id": "sample_meetings", "source_type": "mts_link",
 			"external_id": "transcript:100", "event_type": "meeting_transcript", "direction": "INCOMING",
 			"thread_external_id": "mts-link:200", "subject": "Sample meeting", "body": "Sample discussion",
 			"occurred_at": now, "content_hash": "sample-hash"})

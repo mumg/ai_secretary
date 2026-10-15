@@ -78,6 +78,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMStatusIncludesEveryConnection(t)
 				return
 			}
+			if tc.Kind == "shared_mail_context" {
+				TestMessageAndFocusedAnalysisShareContext(t)
+				return
+			}
 			if tc.Kind == "mail_memory_context" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
 					t.Fatal("incomplete mail memory regression case")
@@ -152,7 +156,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				reply := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-reply", "event_type": "email", "direction": tc.Event.Direction, "thread_external_id": tc.ID, "body": tc.Event.Body, "participants": tc.Event.Participants, "occurred_at": base.Add(time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
 				assignment := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": tc.ID + "-assignment", "event_type": "email", "direction": "OUTGOING", "thread_external_id": tc.ID, "body": tc.DirectAssignment, "occurred_at": base.Add(2 * time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
 				policyJob(t, s, func(q *request) {
-					q.insert("tasks", M{"title": "Поделиться материалами направления А", "source_event_id": prior["id"], "status": "NEW"})
+					q.createTask(M{"title": "Поделиться материалами направления А", "source_event_id": prior["id"], "status": "NEW"})
 					candidate := copyMap(tc.IncorrectDelegation)
 					candidate["delegation_id"] = ""
 					candidate["is_new"] = true
@@ -374,7 +378,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					start = time.Now().UTC().AddDate(0, 0, -tc.DaysAgo)
 				}
 				_, err := s.job(t.Context(), func(q *request) bool {
-					event := q.insert("communication_events", M{"source_id": "mail", "source_type": "exchange", "external_id": tc.ID, "event_type": "meeting_invitation", "body": tc.Subject, "occurred_at": start, "content_hash": tc.ID})
+					event := q.createEvent(M{"source_id": "mail", "source_type": "exchange", "external_id": tc.ID, "event_type": "meeting_invitation", "body": tc.Subject, "occurred_at": start, "content_hash": tc.ID})
 					q.insert("meetings", M{"source_id": "mail", "source_event_id": event["id"], "external_uid": tc.ID, "last_event_at": start, "title": tc.Subject, "starts_at": start, "ends_at": start.Add(time.Hour), "organizer": M{"name": "Сотрудник Примеров", "address": "colleague@example.test"}})
 					return true
 				})
@@ -416,7 +420,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			s := testServer(t)
 			call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 			policyJob(t, s, func(q *request) {
-				event := q.insert("communication_events", M{
+				event := q.createEvent(M{
 					"source_id": "mail", "source_type": "imap", "external_id": tc.ID,
 					"event_type": "email", "direction": tc.Event.Direction,
 					"body": tc.Event.Body, "participants": tc.Event.Participants,

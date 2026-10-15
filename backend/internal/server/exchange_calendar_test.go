@@ -167,7 +167,7 @@ func TestExchangeCalendarBackfillsHistoricalMeetingAddresses(t *testing.T) {
 	_, err := s.job(context.Background(), func(q *request) bool {
 		source := q.insert("communication_sources", M{"id": "exchange", "label": "Exchange", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": ews.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
 		past := time.Now().UTC().AddDate(0, 0, -60)
-		event := q.insert("communication_events", M{"source_id": "exchange", "source_type": "exchange", "external_id": "historical", "event_type": "meeting_invitation", "body": "Historical", "occurred_at": past, "content_hash": "historical"})
+		event := q.createEvent(M{"source_id": "exchange", "source_type": "exchange", "external_id": "historical", "event_type": "meeting_invitation", "body": "Historical", "occurred_at": past, "content_hash": "historical"})
 		meeting := q.insert("meetings", M{"source_id": "exchange", "source_event_id": event["id"], "external_uid": "historical", "last_event_at": past, "title": "Historical", "starts_at": past, "ends_at": past.Add(time.Hour), "organizer": M{"name": "Owner Person", "address": sampleLegacyExchangeDN}, "attendees": []M{}})
 		q.exchangeCalendar(source)
 		stored := q.get("meetings", meeting["id"])

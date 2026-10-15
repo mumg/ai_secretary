@@ -377,7 +377,7 @@ func (q *request) persistMail(source M, direction string, parsed parsedMail) boo
 			event["subject_tokens"] = []string{}
 		}
 	}
-	row := q.insert("communication_events", event)
+	row := q.createEvent(event)
 	for _, attachment := range parsed.Attachments {
 		if len(attachment.Data) > int(num(obj(q.settings(), "document_parser"), "max_bytes")) {
 			continue

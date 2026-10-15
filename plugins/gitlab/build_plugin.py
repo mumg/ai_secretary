@@ -25,11 +25,11 @@ STATUS_METRICS = [{'key': 'assigned_issues', 'label': 'Назначенных з
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 
 
 def build(output: Path) -> None:
-    files = {name: (HERE / name).read_bytes() for name in (
+    files = {name: ((ROOT / "plugin-sdk" / Path(name).name) if name.startswith("sdk/") else (HERE / name)).read_bytes() for name in (
         "plugin.mjs", "gitlab.mjs", "catalog.mjs", "sdk/index.mjs", "sdk/LICENSE",
         "assets/icon.png", "assets/NOTICE.md",
     )}

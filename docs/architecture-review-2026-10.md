@@ -2,6 +2,8 @@
 
 Дата: 2026-10-14 · Фокус: `backend/internal/server` (78 файлов, ~19 500 строк Go, 658 inline-SQL вызовов) — самый горячий участок по churn с апреля 2026 (87 % churn приходится на `backend/internal`).
 
+Проработка замечаний и принятые решения: [результаты от 2026-10-15](architecture-review-2026-10-followup.md).
+
 Визуальная версия отчёта с before/after-диаграммами: [architecture-review-2026-10.html](architecture-review-2026-10.html) (открыть локально; стили и диаграммы подгружаются с CDN).
 
 Словарь терминов (как в `/codebase-design`): **module** — всё, у чего есть interface и implementation; **interface** — всё, что вызовущий обязан знать; **depth** — поведение на единицу interface; **seam** — место, где поведение меняется без правки в этой точке; **adapter** — конкретная реализация на seam; **locality** — концентрация правок в одном месте; **leverage** — выигрыш вызовов от depth.

@@ -146,11 +146,11 @@ func TestTranscriptMatchesAnyCalendarLinkWithShortOverlap(t *testing.T) {
 		}
 		start := "2026-09-25T10:00:00Z"
 		end := "2026-09-25T11:00:00Z"
-		invitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": "calendar-one", "event_type": "meeting_invitation", "body": "Приглашение: https://mts.mts-link.ru/j/MTC/222/session/456?source=mail", "occurred_at": start, "content_hash": "calendar-one"})
+		invitation := q.createEvent(M{"source_id": "source", "source_type": "exchange", "external_id": "calendar-one", "event_type": "meeting_invitation", "body": "Приглашение: https://mts.mts-link.ru/j/MTC/222/session/456?source=mail", "occurred_at": start, "content_hash": "calendar-one"})
 		meeting := q.insert("meetings", M{"source_id": "source", "source_event_id": invitation["id"], "external_uid": "calendar-one", "last_event_at": start, "title": "Обзор платформы", "starts_at": start, "ends_at": end, "location": "https://mts.mts-link.ru/j/MTC/111", "organizer": M{"name": "Ивлев Олег Александрович"}})
-		otherInvitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": "calendar-two", "event_type": "meeting_invitation", "body": "https://mts.mts-link.ru/j/MTC/222", "occurred_at": start, "content_hash": "calendar-two"})
+		otherInvitation := q.createEvent(M{"source_id": "source", "source_type": "exchange", "external_id": "calendar-two", "event_type": "meeting_invitation", "body": "https://mts.mts-link.ru/j/MTC/222", "occurred_at": start, "content_hash": "calendar-two"})
 		q.insert("meetings", M{"source_id": "source", "source_event_id": otherInvitation["id"], "external_uid": "calendar-two", "last_event_at": start, "title": "Разбор инцидента", "starts_at": start, "ends_at": end, "organizer": M{"name": "Другой Сотрудник"}})
-		transcript := q.insert("communication_events", M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Обсудили платформу", "occurred_at": end, "content_hash": "transcript"})
+		transcript := q.createEvent(M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Обсудили платформу", "occurred_at": end, "content_hash": "transcript"})
 		result := q.insert("meeting_results", M{"source_id": "source", "source_event_id": transcript["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Fwd: Re: Обзор платформы", "starts_at": "2026-09-25T10:59:00Z", "ends_at": "2026-09-25T11:20:00Z", "owner_name": "Олег Ивлев", "mts_link_keys": []string{"id:222"}})
 		candidates := q.calendarCandidates()
 		var gotKeys []string
@@ -372,10 +372,10 @@ func TestTranscriptCalendarRequiresUniqueTopicMatch(t *testing.T) {
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": upstream.URL, "model": "test"}}}, 200)
 	call(t, s, "PUT", "/api/v1/external-task-sources/source", M{"label": "Source"}, 200)
 	_, err := s.job(context.Background(), func(q *request) bool {
-		invitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": "calendar", "event_type": "meeting_invitation", "body": "Plan", "occurred_at": "2026-09-17T09:00:00Z", "content_hash": "invitation"})
+		invitation := q.createEvent(M{"source_id": "source", "source_type": "exchange", "external_id": "calendar", "event_type": "meeting_invitation", "body": "Plan", "occurred_at": "2026-09-17T09:00:00Z", "content_hash": "invitation"})
 		values := M{"source_id": "source", "source_event_id": invitation["id"], "external_uid": "one", "last_event_at": "2026-09-17T09:00:00Z", "title": "Plan", "starts_at": "2026-09-17T10:00:00Z", "ends_at": "2026-09-17T11:00:00Z", "mts_link_keys": []string{"id:123"}}
 		meeting := q.insert("meetings", values)
-		transcript := q.insert("communication_events", M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Plan", "occurred_at": "2026-09-17T11:00:00Z", "content_hash": "transcript", "semantic_summary": "Plan", "analysis_result": M{"summary": "Plan"}})
+		transcript := q.createEvent(M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Plan", "occurred_at": "2026-09-17T11:00:00Z", "content_hash": "transcript", "semantic_summary": "Plan", "analysis_result": M{"summary": "Plan"}})
 		result := q.insert("meeting_results", M{"source_id": "source", "source_event_id": transcript["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Plan", "starts_at": values["starts_at"], "ends_at": values["ends_at"], "mts_link_keys": values["mts_link_keys"]})
 		q.linkTranscript(result, transcript, q.calendarCandidates())
 		if got := q.get("meeting_results", result["id"]); got["calendar_meeting_id"] != meeting["id"] {
@@ -416,13 +416,13 @@ func TestTranscriptPrefersRecurringCalendarOccurrence(t *testing.T) {
 				calendar["series_uid"] = "example-series"
 				calendar["calendar_view"] = true
 			}
-			invitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": spec.id, "event_type": "meeting_invitation", "body": "Обзор платформы", "occurred_at": "2026-09-25T09:00:00Z", "content_hash": spec.id, "raw_headers": M{"Calendar-Event": calendar}})
+			invitation := q.createEvent(M{"source_id": "source", "source_type": "exchange", "external_id": spec.id, "event_type": "meeting_invitation", "body": "Обзор платформы", "occurred_at": "2026-09-25T09:00:00Z", "content_hash": spec.id, "raw_headers": M{"Calendar-Event": calendar}})
 			meeting := q.insert("meetings", M{"source_id": "source", "source_event_id": invitation["id"], "external_uid": spec.uid, "last_event_at": "2026-09-25T09:00:00Z", "title": "Обзор платформы", "starts_at": "2026-09-25T10:00:00Z", "ends_at": "2026-09-25T11:00:00Z", "mts_link_keys": []string{"id:12345"}})
 			if spec.view {
 				occurrence = meeting
 			}
 		}
-		transcript := q.insert("communication_events", M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Обзор платформы", "occurred_at": "2026-09-25T11:00:00Z", "content_hash": "transcript", "semantic_summary": "Обсудили платформу", "analysis_result": M{"summary": "Обсудили платформу"}})
+		transcript := q.createEvent(M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Обзор платформы", "occurred_at": "2026-09-25T11:00:00Z", "content_hash": "transcript", "semantic_summary": "Обсудили платформу", "analysis_result": M{"summary": "Обсудили платформу"}})
 		result := q.insert("meeting_results", M{"source_id": "source", "source_event_id": transcript["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Обзор платформы", "starts_at": "2026-09-25T10:05:00Z", "ends_at": "2026-09-25T10:45:00Z", "mts_link_keys": []string{"id:12345"}})
 		q.linkTranscript(result, transcript, q.calendarCandidates())
 		if got := q.get("meeting_results", result["id"]); got["calendar_meeting_id"] != occurrence["id"] {
@@ -442,9 +442,9 @@ func TestLinkedTranscriptUsesCalendarTitleAndTime(t *testing.T) {
 	end := start.Add(30 * time.Minute)
 	var meetingID, resultID string
 	_, err := s.job(context.Background(), func(q *request) bool {
-		invitation := q.insert("communication_events", M{"source_id": "source", "source_type": "exchange", "external_id": "calendar", "event_type": "meeting_invitation", "body": "Календарная встреча", "occurred_at": start, "content_hash": "invitation"})
+		invitation := q.createEvent(M{"source_id": "source", "source_type": "exchange", "external_id": "calendar", "event_type": "meeting_invitation", "body": "Календарная встреча", "occurred_at": start, "content_hash": "invitation"})
 		meeting := q.insert("meetings", M{"source_id": "source", "source_event_id": invitation["id"], "external_uid": "calendar", "last_event_at": start, "title": "Тестовая встреча о каталоге", "starts_at": start, "ends_at": end})
-		transcript := q.insert("communication_events", M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Расшифровка", "occurred_at": end, "content_hash": "transcript", "raw_headers": M{"MTS-Link": M{"time_basis": "transcript"}}})
+		transcript := q.createEvent(M{"source_id": "source", "source_type": "mts_link", "external_id": "transcript", "event_type": "meeting_transcript", "body": "Расшифровка", "occurred_at": end, "content_hash": "transcript", "raw_headers": M{"MTS-Link": M{"time_basis": "transcript"}}})
 		result := q.insert("meeting_results", M{"source_id": "source", "source_event_id": transcript["id"], "calendar_meeting_id": meeting["id"], "origin_type": "mts_transcript", "transcript_status": "ready", "title": "Тестовая постоянная встреча", "starts_at": start.Add(-3 * time.Minute), "ends_at": end.Add(-7 * time.Minute), "mts_link_keys": []string{"id:333333333"}})
 		meetingID, resultID = str(meeting, "id"), str(result, "id")
 		return true
