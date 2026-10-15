@@ -9,7 +9,7 @@ const wait = () => new Promise((resolve) => setTimeout(resolve, 15));
 async function settle() {
   for (let i = 0; i < 4; i++) await wait();
 }
-function setup(t, api = createAPI(), hash = "", language = "ru") {
+function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
   const dom = new JSDOM(fs.readFileSync(path.join(root, "app.html"), "utf8"), {
     url: `http://localhost/app/${hash}`,
     runScripts: "outside-only",
@@ -21,13 +21,25 @@ function setup(t, api = createAPI(), hash = "", language = "ru") {
   w.AbortController = AbortController;
   w.structuredClone = structuredClone;
   w.setInterval = () => 0;
+  const statusTimers = new Map();
+  const setTimeout = w.setTimeout.bind(w), clearTimeout = w.clearTimeout.bind(w);
+  w.setTimeout = (callback, delay, ...args) => {
+    if (delay !== 15000) return setTimeout(callback, delay, ...args);
+    const id = Symbol("status timeout");
+    statusTimers.set(id, () => { statusTimers.delete(id); callback(...args); });
+    return id;
+  };
+  w.clearTimeout = (id) => { if (!statusTimers.delete(id)) clearTimeout(id); };
   const sockets = [];
   w.WebSocket = class {
     constructor(url) {
       this.url = String(url);
       this.readyState = 0;
       sockets.push(this);
-      queueMicrotask(() => { this.open(); this.message({ type: "status", data: api.data.system }); });
+      queueMicrotask(() => {
+        this.open();
+        if (options.autoStatus !== false) this.message({ type: "status", data: api.data.system });
+      });
     }
     open() {
       this.readyState = 1;
@@ -61,7 +73,7 @@ function setup(t, api = createAPI(), hash = "", language = "ru") {
   ])
     w.eval(fs.readFileSync(path.join(root, "assets", file), "utf8"));
   t.after(() => dom.window.close());
-  return { w, d: w.document, api, sockets };
+  return { w, d: w.document, api, sockets, statusTimers };
 }
 function click(d, selector) {
   assert.ok(d.querySelector(selector), selector);
@@ -507,6 +519,63 @@ test("busy global indicator stays green; missing connection is a problem", async
   w.dispatchEvent(new w.Event("offline"));
   assert.match(d.querySelector("#health").className, /warning/);
   assert.equal(d.querySelector("#connection").hidden, false);
+});
+test("initial page checks status; missing snapshots time out and a new snapshot restores health", async (t) => {
+  const { d, api, sockets, statusTimers } = setup(t, createAPI(), "", "ru", { autoStatus: false });
+  await settle();
+  assert.equal(d.querySelector("#health-label").textContent, "Проверка состояния");
+  assert.match(d.querySelector("#health").className, /unknown/);
+  assert.equal(statusTimers.size, 1);
+  [...statusTimers.values()][0]();
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  click(d, '[data-tab="status"]');
+  await settle();
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  sockets[0].message({ type: "status", data: api.data.system });
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  assert.equal(statusTimers.size, 0);
+});
+test("brief reconnects preserve confirmed health across tabs without extending the failure deadline", async (t) => {
+  const { w, d, api, sockets, statusTimers } = setup(t, createAPI(), "", "ru", { autoStatus: false });
+  await settle();
+  sockets[0].message({ type: "status", data: api.data.system });
+  sockets[0].close();
+  const deadline = [...statusTimers.keys()][0];
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  click(d, '[data-tab="status"]');
+  await settle();
+  w.dispatchEvent(new w.Event("online"));
+  assert.equal(statusTimers.size, 1);
+  assert.equal([...statusTimers.keys()][0], deadline);
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  sockets.at(-1).message({ type: "status", data: api.data.system });
+  assert.equal(statusTimers.size, 0);
+  await settle();
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  sockets.at(-1).close();
+  [...statusTimers.values()][0]();
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  click(d, '[data-tab="tasks"]');
+  await settle();
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+});
+test("suspending a hidden page does not signal failure; return waits for fresh status with a deadline", async (t) => {
+  const { w, d, api, sockets, statusTimers } = setup(t, createAPI(), "", "ru", { autoStatus: false });
+  await settle();
+  sockets[0].message({ type: "status", data: api.data.system });
+  Object.defineProperty(d, "hidden", { value: true, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  assert.equal(sockets[0].readyState, 3);
+  assert.equal(statusTimers.size, 0);
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  Object.defineProperty(d, "hidden", { value: false, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  assert.equal(statusTimers.size, 1);
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  sockets.at(-1).message({ type: "status", data: api.data.system });
+  assert.equal(statusTimers.size, 0);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await settle();
 });
 test("Markdown and source URLs cannot execute HTML or load tracking images", async (t) => {
   const { w } = setup(t);
