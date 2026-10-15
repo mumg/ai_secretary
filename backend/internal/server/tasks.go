@@ -44,16 +44,16 @@ func (q *request) taskRead(task M) M {
 	return project("TaskRead", task)
 }
 func (q *request) rerank() {
-	q.exec("SELECT pg_advisory_xact_lock(726941831)")
+	q.exec("SELECT pg_advisory_xact_lock($1)", taskWriteLock)
 	now := q.now()
 	for _, t := range q.rows("SELECT * FROM tasks WHERE status IN ('NEW','IN_PROGRESS','POSSIBLY_COMPLETED')") {
 		score, reasons := domain.Rank(str(t, "priority"), str(t, "status"), timestamp(t["due_at"]), now)
-		q.update("tasks", t["id"], M{"ranking_score": score, "ranking_reasons": reasons})
+		q.updateTask(t["id"], M{"ranking_score": score, "ranking_reasons": reasons})
 	}
 }
 func (q *request) rebuildPlan() M {
 	// Serialize rebuilding today's shared plan across concurrent API and worker writes.
-	q.exec("SELECT pg_advisory_xact_lock(726941831)")
+	q.exec("SELECT pg_advisory_xact_lock($1)", taskWriteLock)
 	q.rerank()
 	now := q.now()
 	date := now.Format("2006-01-02")
@@ -133,7 +133,7 @@ func (s *Server) taskRoutes() {
 		v := pick(m, "title", "description", "priority")
 		v["due_at"] = q.normalizeDue(m["due_at"])
 		v["manually_created"] = true
-		t := q.insert("tasks", v)
+		t := q.createTask(v)
 		q.rebuildPlan()
 		q.status = 201
 		return q.taskRead(q.get("tasks", t["id"]))
@@ -202,7 +202,7 @@ func (s *Server) taskRoutes() {
 				v["completed_at"] = q.now()
 			}
 		}
-		q.update("tasks", id, v)
+		q.updateTask(id, v)
 		q.rebuildPlan()
 		return q.taskRead(q.get("tasks", id))
 	})
@@ -226,7 +226,7 @@ func (s *Server) taskRoutes() {
 				v = M{"status": "CANCELLED", "completed_at": nil}
 				q.exec("UPDATE reminders SET enabled=false,updated_at=now() WHERE task_id=$1", id)
 			}
-			q.update("tasks", id, v)
+			q.updateTask(id, v)
 			q.rebuildPlan()
 			return q.taskRead(q.get("tasks", id))
 		})
@@ -310,6 +310,6 @@ func (s *Server) taskRoutes() {
 		digest := sha256.Sum256([]byte(strings.Join([]string{str(m, "source_id"), str(m, "external_id"), str(m, "author"), pythonTimestamp(m["occurred_at"]), str(m, "body")}, "\x00")))
 		v["content_hash"] = fmt.Sprintf("%x", digest)
 		q.status = 202
-		return project("EventRead", q.insert("communication_events", v))
+		return project("EventRead", q.createEvent(v))
 	})
 }

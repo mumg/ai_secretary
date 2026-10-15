@@ -18,7 +18,7 @@ func TestInitialAssignmentWindowCreatesTasksAndDelegations(t *testing.T) {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			beforeTasks, beforeDelegations := policyCount(t, s, "tasks"), policyCount(t, s, "delegations")
 			policyJob(t, s, func(q *request) {
-				event := q.insert("communication_events", M{"source_id": "limited", "source_type": "imap", "external_id": fmt.Sprint(i), "event_type": "email", "direction": "INCOMING", "thread_external_id": fmt.Sprint(i), "body": "Подготовь отчёт", "occurred_at": tc.at, "content_hash": fmt.Sprint(i)})
+				event := q.createEvent(M{"source_id": "limited", "source_type": "imap", "external_id": fmt.Sprint(i), "event_type": "email", "direction": "INCOMING", "thread_external_id": fmt.Sprint(i), "body": "Подготовь отчёт", "occurred_at": tc.at, "content_hash": fmt.Sprint(i)})
 				if q.initialAssignmentAllowed(event) != tc.allowed {
 					t.Fatal("wrong fixed window")
 				}

@@ -38,7 +38,7 @@ func (s *Server) pluginLLMRoutes() {
 			}
 			purpose = "plugin:" + str(plugin, "package_id") + ":" + body.RequestType
 		}
-		answer, err := q.llm(body.System, M{"subject": body.Subject, "content": body.Input}, "", nil, purpose)
+		answer, err := q.analysisValue(AnalysisRequest{Prompt: body.System, Input: M{"subject": body.Subject, "content": body.Input}, Schema: "", Stream: AnalysisStream{Emit: nil}, Purpose: AnalysisPurpose(purpose)})
 		if err != nil {
 			panic(err)
 		}

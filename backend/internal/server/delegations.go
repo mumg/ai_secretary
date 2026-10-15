@@ -344,7 +344,7 @@ func (q *request) analyzeDelegations(event, payload M) {
 		purpose = "meeting_delegations"
 	}
 	prompt := q.mailMemoryPrompt(event, input, purpose, str(obj(llmDefinitions, "prompts"), "delegations"))
-	result := must(q.structuredAnalysis(event["id"], purpose, "0", prompt, schema, input))
+	result := must(q.analysisValue(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: AnalysisPurpose(purpose), Prompt: prompt, Schema: schema, Input: input}))
 	q.applyDelegationAnalysis(event, result, existing, str(payload, "body"))
 }
 func (q *request) applyDelegationAnalysis(event, result M, existing []M, body string) {

@@ -88,7 +88,7 @@ func TestThreadTopicsRebuildOnlyForRulesAndMessages(t *testing.T) {
 	add := func(external, body string, at time.Time) {
 		t.Helper()
 		policyJob(t, s, func(q *request) {
-			event := q.insert("communication_events", M{"source_id": "mail", "source_type": "imap", "external_id": external, "thread_external_id": "topic-thread", "event_type": "email", "direction": "INCOMING", "subject": "Обсуждение интеграции", "author": "colleague@example.test", "body": body, "content_hash": external, "occurred_at": at, "analysis_state": "COMPLETED", "semantic_summary": body})
+			event := q.createEvent(M{"source_id": "mail", "source_type": "imap", "external_id": external, "thread_external_id": "topic-thread", "event_type": "email", "direction": "INCOMING", "subject": "Обсуждение интеграции", "author": "colleague@example.test", "body": body, "content_hash": external, "occurred_at": at, "analysis_state": "COMPLETED", "semantic_summary": body})
 			q.rebuildThread(event, M{})
 		})
 	}

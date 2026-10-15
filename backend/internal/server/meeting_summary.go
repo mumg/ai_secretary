@@ -7,7 +7,7 @@ import (
 
 func (q *request) summarizeMeeting(event M, contextLength int) M {
 	return summarizeMeetingWith(event, contextLength, func(prompt string, input any, schema, purpose string) M {
-		return must(q.directAnalysis(event["id"], purpose, "meeting", prompt, schema, input))
+		return must(q.analysisValue(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "meeting"}, Retry: AnalysisRetry{Kind: RetryEvent, ID: event["id"]}, Purpose: AnalysisPurpose(purpose), Prompt: prompt, Schema: schema, Input: input}))
 	})
 }
 

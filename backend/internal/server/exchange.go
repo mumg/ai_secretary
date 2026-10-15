@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -20,74 +19,11 @@ import (
 	"github.com/mumg/ai_secretary/backend/internal/exchangeclient"
 )
 
-type xmlNode struct {
-	Name     string
-	Attr     map[string]string
-	Text     string
-	Children []*xmlNode
-	text     strings.Builder
-}
+type xmlNode = exchangeclient.Node
 
-func parseXML(data []byte) (*xmlNode, error) {
-	return parseXMLReader(bytes.NewReader(data))
-}
-
-func parseXMLReader(reader io.Reader) (*xmlNode, error) {
-	decoder := xml.NewDecoder(reader)
-	root := &xmlNode{}
-	stack := []*xmlNode{root}
-	for {
-		token, e := decoder.Token()
-		if e == io.EOF {
-			break
-		}
-		if e != nil {
-			return nil, e
-		}
-		switch t := token.(type) {
-		case xml.StartElement:
-			n := &xmlNode{Name: t.Name.Local, Attr: map[string]string{}}
-			for _, a := range t.Attr {
-				n.Attr[a.Name.Local] = a.Value
-			}
-			parent := stack[len(stack)-1]
-			parent.Children = append(parent.Children, n)
-			stack = append(stack, n)
-		case xml.CharData:
-			stack[len(stack)-1].text.Write(t)
-		case xml.EndElement:
-			stack[len(stack)-1].Text = stack[len(stack)-1].text.String()
-			stack = stack[:len(stack)-1]
-		}
-	}
-	return root, nil
-}
-func (n *xmlNode) all(name string) []*xmlNode {
-	out := []*xmlNode{}
-	if n.Name == name {
-		out = append(out, n)
-	}
-	for _, c := range n.Children {
-		out = append(out, c.all(name)...)
-	}
-	return out
-}
-func (n *xmlNode) first(name string) *xmlNode {
-	if n.Name == name {
-		return n
-	}
-	for _, c := range n.Children {
-		if found := c.first(name); found.Name != "" {
-			return found
-		}
-	}
-	return &xmlNode{Attr: map[string]string{}}
-}
-func esc(s string) string {
-	var b bytes.Buffer
-	check(xml.EscapeText(&b, []byte(s)))
-	return b.String()
-}
+func parseXML(data []byte) (*xmlNode, error)            { return exchangeclient.ParseXML(data) }
+func parseXMLReader(reader io.Reader) (*xmlNode, error) { return exchangeclient.ParseXMLReader(reader) }
+func esc(s string) string                               { return exchangeclient.EscapeXML(s) }
 func (q *request) ews(source M, operation string) *xmlNode {
 	return q.ewsAllow(source, operation, nil)
 }
@@ -101,12 +37,7 @@ func exchangeNTLMTransport() *http.Transport {
 func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) *xmlNode {
 	settings := obj(source, "settings")
 	password, _ := q.sourceTokens(source)
-	operationName := "unknown"
-	if _, tail, ok := strings.Cut(operation, "<m:"); ok {
-		if parts := strings.FieldsFunc(tail, func(r rune) bool { return r == ' ' || r == '>' || r == '/' }); len(parts) > 0 {
-			operationName = parts[0]
-		}
-	}
+	operationName := exchangeclient.OperationName(operation)
 	var status int
 	var err error
 	var root *xmlNode
@@ -142,12 +73,12 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 	}
 	if status != 200 {
 		if root != nil {
-			for _, fault := range root.all("Fault") {
-				slog.Warn("Exchange EWS SOAP fault", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "fault_code", fault.first("faultcode").Text, "fault_message", sourceErrorText(fmt.Errorf("%s", bounded(fault.first("faultstring").Text, 1000)), password))
+			for _, fault := range root.All("Fault") {
+				slog.Warn("Exchange EWS SOAP fault", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "fault_code", fault.First("faultcode").Text, "fault_message", sourceErrorText(fmt.Errorf("%s", bounded(fault.First("faultstring").Text, 1000)), password))
 			}
-			for _, code := range root.all("ResponseCode") {
+			for _, code := range root.All("ResponseCode") {
 				if code.Text != "NoError" {
-					slog.Warn("Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text, "message_text", sourceErrorText(fmt.Errorf("%s", bounded(root.first("MessageText").Text, 1000)), password))
+					slog.Warn("Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text, "message_text", sourceErrorText(fmt.Errorf("%s", bounded(root.First("MessageText").Text, 1000)), password))
 				}
 			}
 		} else if parseErr != nil {
@@ -159,13 +90,13 @@ func (q *request) ewsAllow(source M, operation string, ignored map[string]bool) 
 		logSourceFailure(source, "ews_xml_"+operationName, parseErr)
 		panic(&sourceFailure{message: "Exchange вернул некорректный ответ EWS; проверьте адрес и журнал."})
 	}
-	for _, fault := range root.all("Fault") {
-		slog.Warn("Exchange EWS SOAP fault", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "fault_code", fault.first("faultcode").Text, "fault_message", sourceErrorText(fmt.Errorf("%s", bounded(fault.first("faultstring").Text, 1000)), password))
+	for _, fault := range root.All("Fault") {
+		slog.Warn("Exchange EWS SOAP fault", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "fault_code", fault.First("faultcode").Text, "fault_message", sourceErrorText(fmt.Errorf("%s", bounded(fault.First("faultstring").Text, 1000)), password))
 		panic(&sourceFailure{message: "Exchange вернул SOAP Fault; подробности в журнале."})
 	}
-	for _, code := range root.all("ResponseCode") {
+	for _, code := range root.All("ResponseCode") {
 		if code.Text != "NoError" {
-			slog.Warn("Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text, "message_text", sourceErrorText(fmt.Errorf("%s", bounded(root.first("MessageText").Text, 1000)), password), "ignored", ignored[code.Text])
+			slog.Warn("Exchange EWS response error", "_log_component", "exchange", "source_id", source["id"], "operation", operationName, "response_code", code.Text, "message_text", sourceErrorText(fmt.Errorf("%s", bounded(root.First("MessageText").Text, 1000)), password), "ignored", ignored[code.Text])
 			if ignored[code.Text] {
 				continue
 			}
@@ -202,12 +133,12 @@ func (q *request) exchangeMailFolders(source M) []exchangeMailSpec {
 	response := q.ews(source, `<m:GetFolder><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape></m:FolderShape><m:FolderIds>`+ids.String()+`</m:FolderIds></m:GetFolder>`)
 	knownIDs := map[string]bool{}
 	deletedID := ""
-	messages := response.all("GetFolderResponseMessage")
+	messages := response.All("GetFolderResponseMessage")
 	if len(messages) != len(known) {
 		panic(fmt.Errorf("Exchange returned %d of %d distinguished folders", len(messages), len(known)))
 	}
 	for index, message := range messages {
-		id := message.first("FolderId").Attr["Id"]
+		id := message.First("FolderId").Attr["Id"]
 		if id == "" {
 			panic(fmt.Errorf("Exchange returned an empty %s folder ID", known[index]))
 		}
@@ -222,18 +153,18 @@ func (q *request) exchangeMailFolders(source M) []exchangeMailSpec {
 	for offset := 0; offset < 100000; offset += 100 {
 		operation := `<m:FindFolder Traversal="Deep"><m:FolderShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties><t:FieldURI FieldURI="folder:ParentFolderId"/></t:AdditionalProperties></m:FolderShape><m:IndexedPageFolderView MaxEntriesReturned="100" Offset="` + strconv.Itoa(offset) + `" BasePoint="Beginning"/><m:ParentFolderIds>` + ewsFolder(source, "msgfolderroot") + `</m:ParentFolderIds></m:FindFolder>`
 		page := q.ews(source, operation)
-		folders := page.first("Folders").Children
+		folders := page.First("Folders").Children
 		for _, folder := range folders {
-			id := folder.first("FolderId").Attr["Id"]
+			id := folder.First("FolderId").Attr["Id"]
 			if id == "" {
 				panic(fmt.Errorf("Exchange folder listing contains an empty ID"))
 			}
-			parents[id] = folder.first("ParentFolderId").Attr["Id"]
+			parents[id] = folder.First("ParentFolderId").Attr["Id"]
 			if folder.Name == "Folder" && !knownIDs[id] {
 				candidates[id] = true
 			}
 		}
-		if page.first("RootFolder").Attr["IncludesLastItemInRange"] == "true" {
+		if page.First("RootFolder").Attr["IncludesLastItemInRange"] == "true" {
 			break
 		}
 		if len(folders) == 0 {
@@ -282,13 +213,13 @@ func (q *request) resolveExchangeAddress(source M, address string, cache map[str
 		_ = recover()
 	}()
 	response := q.ewsAllow(source, `<m:ResolveNames ReturnFullContactData="false" SearchScope="ActiveDirectory"><m:UnresolvedEntry>`+esc(address)+`</m:UnresolvedEntry></m:ResolveNames>`, map[string]bool{"ErrorNameResolutionNoResults": true, "ErrorNameResolutionMultipleResults": true})
-	resolutions := response.all("Resolution")
-	if len(resolutions) != 1 || response.first("ResolutionSet").Attr["IncludesLastItemInRange"] == "false" {
+	resolutions := response.All("Resolution")
+	if len(resolutions) != 1 || response.First("ResolutionSet").Attr["IncludesLastItemInRange"] == "false" {
 		return ""
 	}
-	mailbox := resolutions[0].first("Mailbox")
-	resolved := strings.TrimSpace(mailbox.first("EmailAddress").Text)
-	if routing := mailbox.first("RoutingType").Text; routing != "" && !strings.EqualFold(routing, "SMTP") {
+	mailbox := resolutions[0].First("Mailbox")
+	resolved := strings.TrimSpace(mailbox.First("EmailAddress").Text)
+	if routing := mailbox.First("RoutingType").Text; routing != "" && !strings.EqualFold(routing, "SMTP") {
 		return ""
 	}
 	parsed, err := mail.ParseAddress(resolved)
@@ -380,7 +311,7 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 		for offset := progress.Offset; offset < 100000; offset += 100 {
 			request := exchangeclient.FindItem(spec.folder, spec.filterField, since, offset)
 			page := q.ews(source, request)
-			ids := page.first("Items").all("ItemId")
+			ids := page.First("Items").All("ItemId")
 			if len(ids) == 0 {
 				break
 			}
@@ -397,29 +328,29 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 				// A message can be deleted or moved after FindItem. EWS reports that
 				// item as missing while returning the other messages in this batch.
 				response := q.ewsAllow(source, `<m:GetItem><m:ItemShape><t:BaseShape>AllProperties</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent><t:BodyType>Text</t:BodyType></m:ItemShape><m:ItemIds>`+items.String()+`</m:ItemIds></m:GetItem>`, map[string]bool{"ErrorItemNotFound": true})
-				for _, container := range response.all("Items") {
+				for _, container := range response.All("Items") {
 					for _, item := range container.Children {
-						mime := item.first("MimeContent").Text
+						mime := item.First("MimeContent").Text
 						if mime == "" {
 							continue
 						}
 						raw := must(base64.StdEncoding.DecodeString(mime))
-						parsed := must(parseMail(raw, item.first("ItemId").Attr["Id"]))
-						if id := item.first("ConversationId").Attr["Id"]; id != "" {
+						parsed := must(parseMail(raw, item.First("ItemId").Attr["Id"]))
+						if id := item.First("ConversationId").Attr["Id"]; id != "" {
 							parsed.Event["thread_external_id"] = id
 						}
 						field := "DateTimeReceived"
 						if spec.direction == "OUTGOING" {
 							field = "DateTimeSent"
 						}
-						if occurred := timestamp(item.first(field).Text); occurred != nil {
+						if occurred := timestamp(item.First(field).Text); occurred != nil {
 							parsed.Event["occurred_at"] = *occurred
 							if !spec.modifiedCursor && occurred.After(latest) {
 								latest = *occurred
 							}
 						}
 						if spec.modifiedCursor {
-							if modified := timestamp(item.first("LastModifiedTime").Text); modified != nil && modified.After(latest) {
+							if modified := timestamp(item.First("LastModifiedTime").Text); modified != nil && modified.After(latest) {
 								latest = *modified
 							}
 						}
@@ -447,7 +378,7 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 								}
 							}
 							if direction == "OUTGOING" {
-								if sent := timestamp(item.first("DateTimeSent").Text); sent != nil {
+								if sent := timestamp(item.First("DateTimeSent").Text); sent != nil {
 									parsed.Event["occurred_at"] = *sent
 								}
 							}
@@ -464,7 +395,7 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 				q.setCursor(sourceID, progressKey, string(must(json.Marshal(progress))))
 				q.checkpointSource(sourceID)
 			}
-			if page.first("RootFolder").Attr["IncludesLastItemInRange"] == "true" {
+			if page.First("RootFolder").Attr["IncludesLastItemInRange"] == "true" {
 				break
 			}
 		}
@@ -513,12 +444,12 @@ func (q *request) exchangeCalendar(source M) int {
 	own := q.ownMeetingAddresses()
 	resolvedAddresses := map[string]string{}
 	mailbox := func(node *xmlNode) M {
-		return M{"name": node.first("Name").Text, "address": node.first("EmailAddress").Text}
+		return M{"name": node.First("Name").Text, "address": node.First("EmailAddress").Text}
 	}
 	attendeesOf := func(item *xmlNode) []M {
 		attendees := []M{}
 		for _, name := range []string{"RequiredAttendees", "OptionalAttendees", "Resources"} {
-			for _, attendee := range item.first(name).all("Attendee") {
+			for _, attendee := range item.First(name).All("Attendee") {
 				attendees = append(attendees, mailbox(attendee))
 			}
 		}
@@ -535,23 +466,23 @@ func (q *request) exchangeCalendar(source M) int {
 			to = end
 		}
 		response := q.ews(source, `<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>AllProperties</t:BaseShape><t:BodyType>Text</t:BodyType></m:ItemShape><m:CalendarView MaxEntriesReturned="500" StartDate="`+from.Format(time.RFC3339)+`" EndDate="`+to.Format(time.RFC3339)+`"/><m:ParentFolderIds>`+ewsFolder(source, "calendar")+`</m:ParentFolderIds></m:FindItem>`)
-		if response.first("RootFolder").Attr["IncludesLastItemInRange"] == "false" {
+		if response.First("RootFolder").Attr["IncludesLastItemInRange"] == "false" {
 			panic(fmt.Errorf("Exchange calendar window exceeds 500 items; cursor not advanced"))
 		}
 		items := []*calendarItem{}
-		for _, item := range response.all("CalendarItem") {
-			starts, ends := timestamp(item.first("Start").Text), timestamp(item.first("End").Text)
+		for _, item := range response.All("CalendarItem") {
+			starts, ends := timestamp(item.First("Start").Text), timestamp(item.First("End").Text)
 			if starts == nil || ends == nil {
 				continue
 			}
-			uid := item.first("UID").Text
+			uid := item.First("UID").Text
 			if uid == "" {
-				uid = item.first("ItemId").Attr["Id"]
+				uid = item.First("ItemId").Attr["Id"]
 			}
-			recurring := item.first("IsRecurring").Text == "true" || item.first("CalendarItemType").Text == "Occurrence" || item.first("CalendarItemType").Text == "Exception"
+			recurring := item.First("IsRecurring").Text == "true" || item.First("CalendarItemType").Text == "Occurrence" || item.First("CalendarItemType").Text == "Exception"
 			series := uid
 			if recurring {
-				original := timestamp(item.first("OriginalStart").Text)
+				original := timestamp(item.First("OriginalStart").Text)
 				if original == nil {
 					original = starts
 				}
@@ -562,7 +493,7 @@ func (q *request) exchangeCalendar(source M) int {
 			}
 			external := "calendar:" + fmt.Sprintf("%x", sha256.Sum256([]byte(uid)))
 			rows := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2", sourceID, external)
-			entry := &calendarItem{find: item, uid: uid, series: series, external: external, changeKey: item.first("ItemId").Attr["ChangeKey"]}
+			entry := &calendarItem{find: item, uid: uid, series: series, external: external, changeKey: item.First("ItemId").Attr["ChangeKey"]}
 			if len(rows) > 0 {
 				entry.previous = rows[0]
 			}
@@ -573,7 +504,7 @@ func (q *request) exchangeCalendar(source M) int {
 		pending := []*calendarItem{}
 		for _, entry := range items {
 			previous := obj(obj(entry.previous, "raw_headers"), "Calendar-Event")
-			if entry.find.first("ItemId").Attr["Id"] == "" ||
+			if entry.find.First("ItemId").Attr["Id"] == "" ||
 				(entry.changeKey != "" && boolean(previous, "details_loaded") && boolean(previous, "legacy_address_checked") && str(previous, "exchange_change_key") == entry.changeKey) {
 				continue
 			}
@@ -584,36 +515,36 @@ func (q *request) exchangeCalendar(source M) int {
 			var ids strings.Builder
 			byID := map[string]*calendarItem{}
 			for _, entry := range batch {
-				id := entry.find.first("ItemId").Attr["Id"]
+				id := entry.find.First("ItemId").Attr["Id"]
 				ids.WriteString(`<t:ItemId Id="` + esc(id) + `"/>`)
 				byID[id] = entry
 			}
 			details := q.ewsAllow(source, `<m:GetItem><m:ItemShape><t:BaseShape>AllProperties</t:BaseShape><t:BodyType>Text</t:BodyType></m:ItemShape><m:ItemIds>`+ids.String()+`</m:ItemIds></m:GetItem>`, map[string]bool{"ErrorItemNotFound": true, "ErrorCalendarOccurrenceIsDeletedFromRecurrence": true})
-			for _, item := range details.all("CalendarItem") {
-				if entry := byID[item.first("ItemId").Attr["Id"]]; entry != nil {
+			for _, item := range details.All("CalendarItem") {
+				if entry := byID[item.First("ItemId").Attr["Id"]]; entry != nil {
 					entry.detail = item
 				}
 			}
 		}
 		for _, entry := range items {
 			item, uid, series, external := entry.find, entry.uid, entry.series, entry.external
-			starts, ends := timestamp(item.first("Start").Text), timestamp(item.first("End").Text)
-			recurring := item.first("IsRecurring").Text == "true" || item.first("CalendarItemType").Text == "Occurrence" || item.first("CalendarItemType").Text == "Exception"
+			starts, ends := timestamp(item.First("Start").Text), timestamp(item.First("End").Text)
+			recurring := item.First("IsRecurring").Text == "true" || item.First("CalendarItemType").Text == "Occurrence" || item.First("CalendarItemType").Text == "Exception"
 			if seen[external] {
 				continue
 			}
 			seen[external] = true
-			organizer := mailbox(item.first("Organizer"))
+			organizer := mailbox(item.First("Organizer"))
 			attendees := attendeesOf(item)
-			body := item.first("Body").Text
+			body := item.First("Body").Text
 			loaded := len(attendees) > 0
 			if entry.detail != nil {
-				if entry.detail.first("Organizer").Name != "" {
-					organizer = mailbox(entry.detail.first("Organizer"))
+				if entry.detail.First("Organizer").Name != "" {
+					organizer = mailbox(entry.detail.First("Organizer"))
 				}
 				attendees = attendeesOf(entry.detail)
-				if entry.detail.first("Body").Name != "" {
-					body = entry.detail.first("Body").Text
+				if entry.detail.First("Body").Name != "" {
+					body = entry.detail.First("Body").Text
 				}
 				loaded = true
 			} else if previous := obj(obj(entry.previous, "raw_headers"), "Calendar-Event"); entry.changeKey != "" && boolean(previous, "details_loaded") && str(previous, "exchange_change_key") == entry.changeKey {
@@ -639,21 +570,21 @@ func (q *request) exchangeCalendar(source M) int {
 				attendees = append(attendees, meetingPerson(attendee))
 			}
 			status, method := "CONFIRMED", "REQUEST"
-			if item.first("IsCancelled").Text == "true" {
+			if item.First("IsCancelled").Text == "true" {
 				status, method = "CANCELLED", "CANCEL"
 			}
-			title := item.first("Subject").Text
+			title := item.First("Subject").Text
 			if title == "" {
 				title = "Встреча"
 			}
-			calendar := M{"uid": uid, "series_uid": series, "title": bounded(title, 500), "starts_at": starts.Format(time.RFC3339), "ends_at": ends.Format(time.RFC3339), "all_day": item.first("IsAllDayEvent").Text == "true", "location": item.first("Location").Text, "organizer": people["organizer"], "attendees": attendees, "status": status, "method": method, "calendar_view": true, "recurring": recurring}
+			calendar := M{"uid": uid, "series_uid": series, "title": bounded(title, 500), "starts_at": starts.Format(time.RFC3339), "ends_at": ends.Format(time.RFC3339), "all_day": item.First("IsAllDayEvent").Text == "true", "location": item.First("Location").Text, "organizer": people["organizer"], "attendees": attendees, "status": status, "method": method, "calendar_view": true, "recurring": recurring}
 			if entry.changeKey != "" {
 				calendar["exchange_change_key"] = entry.changeKey
 				calendar["details_loaded"] = loaded
 				calendar["legacy_address_checked"] = entry.detail != nil || (boolean(obj(obj(entry.previous, "raw_headers"), "Calendar-Event"), "legacy_address_checked") && loaded)
 			}
 			occurred := now
-			if modified := timestamp(item.first("LastModifiedTime").Text); modified != nil {
+			if modified := timestamp(item.First("LastModifiedTime").Text); modified != nil {
 				occurred = *modified
 			}
 			participants := append([]M{}, attendees...)
@@ -662,7 +593,7 @@ func (q *request) exchangeCalendar(source M) int {
 			}
 			event := M{"source_id": sourceID, "source_type": "exchange", "external_id": external, "event_type": "meeting_invitation", "direction": "INTERNAL", "thread_external_id": "calendar-series:" + fmt.Sprintf("%x", sha256.Sum256([]byte(series))), "subject": bounded(title, 500), "author": organizer["address"], "participants": participants, "occurred_at": occurred, "body": body, "raw_headers": M{"Calendar-Event": calendar, "Calendar-View": true}, "content_hash": hash([]any{calendar, body})}
 			if entry.previous == nil {
-				q.insert("communication_events", event)
+				q.createEvent(event)
 				count++
 			} else if entry.previous["content_hash"] != event["content_hash"] {
 				previousCalendar := copyMap(obj(obj(entry.previous, "raw_headers"), "Calendar-Event"))

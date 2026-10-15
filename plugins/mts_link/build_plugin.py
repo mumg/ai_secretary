@@ -30,7 +30,7 @@ VERSION = "1.2.5"
 
 
 def build(output: Path) -> None:
-    files = {name: (HERE / name).read_bytes() for name in (
+    files = {name: ((ROOT / "plugin-sdk" / Path(name).name) if name.startswith("sdk/") else (HERE / name)).read_bytes() for name in (
         "plugin.mjs", "auth.mjs", "chat.mjs", "sdk/index.mjs", "sdk/LICENSE",
         "assets/icon.png", "assets/NOTICE.md",
     )}

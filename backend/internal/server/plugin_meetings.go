@@ -109,7 +109,7 @@ func (s *Server) pluginMeetingRoutes() {
 				"activity_session_id": activity, "event_id": item["event_id"], "status": status,
 				"visibility": item["visibility"], "is_published": item["is_published"],
 				"structured_utterances_only": true, "time_basis": item["time_basis"]}
-			event := q.insert("communication_events", M{"source_id": sourceID, "source_type": "plugin",
+			event := q.createEvent(M{"source_id": sourceID, "source_type": "plugin",
 				"external_id": external, "event_type": "meeting_transcript", "direction": "INCOMING",
 				"thread_external_id": "mts-link:" + sessionID, "subject": title, "author": item["owner_name"],
 				"participants": participants, "occurred_at": item["occurred_at"], "body": body,

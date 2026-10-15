@@ -265,7 +265,7 @@ func (s *Server) dispatchMeetingMail(ctx context.Context) bool {
 		response := q.ews(source, ewsMeetingMail(mailing, source, draftOnly || len(images) > 0))
 		itemID, changeKey := "", ""
 		if draftOnly || len(images) > 0 {
-			item := response.first("ItemId")
+			item := response.First("ItemId")
 			itemID, changeKey = item.Attr["Id"], item.Attr["ChangeKey"]
 			if itemID == "" {
 				panic(fmt.Errorf("Exchange did not return a draft item ID"))
@@ -275,7 +275,7 @@ func (s *Server) dispatchMeetingMail(ctx context.Context) bool {
 			stage = "добавить изображение в черновик"
 			for _, value := range images {
 				attachment := q.ews(source, ewsMeetingInlineAttachment(itemID, changeKey, meetingPerson(value)))
-				if next := attachment.first("AttachmentId").Attr["RootItemChangeKey"]; next != "" {
+				if next := attachment.First("AttachmentId").Attr["RootItemChangeKey"]; next != "" {
 					changeKey = next
 				}
 			}

@@ -128,7 +128,7 @@ func TestResourceContextWaitsAndResumesFromPluginAvailability(t *testing.T) {
 	}
 	var eventID string
 	if _, err := s.job(context.Background(), func(q *request) bool {
-		event := q.insert("communication_events", M{"source_id": created["source_id"], "source_type": "plugin",
+		event := q.createEvent(M{"source_id": created["source_id"], "source_type": "plugin",
 			"external_id": "resource-test", "event_type": "message", "direction": "INCOMING",
 			"occurred_at": time.Now().UTC(), "subject": "Review sample task", "body": "Check https://jira.example.test/browse/ARC-42",
 			"content_hash": "resource-test"})

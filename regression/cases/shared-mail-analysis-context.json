@@ -1,0 +1,8 @@
+{
+  "id": "shared-mail-analysis-context",
+  "kind": "shared_mail_context",
+  "condition": "A synthetic email thread has a previously confirmed summary with a relevant fact after character 2000 and an active task. The same new email is analyzed normally and by the deferred task-extraction stage.",
+  "reported_behavior": "The normal path received up to 4000 summary characters and thread task context, while deferred extraction received only 2000 characters and a separate set of previous-message fields.",
+  "expected_behavior": "Both stages receive identical source evidence, identity, assignment signals, previous thread context, active tasks and accepted memory under common bounds. The fact after character 2000 remains available to focused extraction.",
+  "automated_checks": ["TestMessageAndFocusedAnalysisShareContext"]
+}
