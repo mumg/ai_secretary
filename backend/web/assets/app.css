@@ -628,6 +628,25 @@ h3 {
 .empty {
   padding: 32px 8px;
   color: var(--muted);
+  text-align: center;
+}
+/* The detail pane renders its empty state from JS as a bare .empty node;
+   give it the mascot illustration without extra markup. */
+.detail .empty::before {
+  content: "";
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 10px;
+  background: center / contain no-repeat url("secretary-robot.svg");
+  opacity: 0.55;
+}
+.empty-icon {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 10px;
+  opacity: 0.55;
 }
 .empty h2 {
   font-size: 21px;
@@ -971,9 +990,30 @@ dialog select {
   .brand {
     font-size: 20px;
   }
+  .header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
   .header-actions button,
   .header-actions .icon-button {
     padding: 7px 8px;
+  }
+}
+
+/* Phone layout: stack the record list above the reading pane instead of
+   forcing a 590px two-column grid wider than the viewport. */
+@media (max-width: 620px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 46%) minmax(0, 1fr);
+    min-width: 0;
+  }
+  .list-pane {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .detail {
+    padding: 16px;
   }
 }
 
@@ -988,6 +1028,7 @@ dialog select {
 .queue-active strong, .queue-rate strong { color: var(--info-text); }
 .queue-done strong { color: var(--positive-text); }
 .queue-progress-label { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.queue-progress-label strong { font-family: var(--font-wide); font-weight: 500; font-size: 15px; color: var(--text); }
 .queue-progress { appearance: none; display: block; width: 100%; height: 12px; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--tint-neutral); accent-color: var(--accent); }
 .queue-progress::-webkit-progress-bar { background: var(--tint-neutral); }
 .queue-progress::-webkit-progress-value { background: var(--accent); border-radius: var(--radius-pill); }
