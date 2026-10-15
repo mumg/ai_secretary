@@ -59,7 +59,7 @@
   --positive: #74df8b;
   --positive-text: #74df8b;
   --warning: #f95721;
-  --warning-text: #ff9d7e; /* derived: accent/negative lifted for dark text */
+  --warning-text: #ffab8f; /* derived: accent/negative lifted for dark text */
   --danger: var(--mts-red);
   --danger-text: #ff8fa3; /* derived: brand red lifted for dark text */
   --info: #45b6fc;

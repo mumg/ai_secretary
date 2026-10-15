@@ -329,8 +329,8 @@ p {
 }
 .list-meta select {
   margin-left: auto;
-  font-size: 11px;
-  padding: 5px 8px;
+  font-size: 12px;
+  padding: 8px 12px;
   min-width: 0;
 }
 .scroll-list {
