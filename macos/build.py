@@ -167,7 +167,7 @@ def icon():
         for scale in [1, 2]:
             suffix = '@2x' if scale == 2 else ''
             run('sips', '-s', 'format', 'png', '-z', str(size * scale), str(size * scale),
-                ROOT / 'browser-extension/src/icon128.png', '--out', iconset / f'icon_{size}x{size}{suffix}.png',
+                ROOT / 'assets/secretary-icon.png', '--out', iconset / f'icon_{size}x{size}{suffix}.png',
                 stdout=subprocess.DEVNULL)
     run('iconutil', '-c', 'icns', iconset, '-o', assets / 'secretary.icns')
 
