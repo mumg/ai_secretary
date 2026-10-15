@@ -1140,6 +1140,18 @@ dialog select {
 #memory-editor { display: grid; gap: 1rem; }
 #memory-editor input, #memory-editor textarea, #memory-editor select { width: 100%; box-sizing: border-box; }
 #chat-project { max-width: 100%; }
+.composer > label:not(.sr-only) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.composer > label:not(.sr-only) select { flex: 1; }
+#send { justify-self: end; }
+/* Composer is a 1fr/auto grid: the suggestions block must take its own full
+   row, otherwise auto-placement pushes the textarea into the narrow column. */
+#project-suggestions { grid-column: 1 / -1; }
+#project-suggestions:empty { display: none; }
 
 .chat-session-controls { display:flex; align-items:end; gap:8px; flex-wrap:wrap; padding:0 18px 12px; }
 .chat-session-controls label { flex:1 1 180px; min-width:0; margin:0; }
