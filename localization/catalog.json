@@ -1239,6 +1239,10 @@
     "en": "Username",
     "zh": "用户名"
   },
+  "Индексировать исходный код": {
+    "en": "Index source code",
+    "zh": "索引源代码"
+  },
   "Интервал опроса, секунд": {
     "en": "Polling interval, seconds",
     "zh": "轮询间隔（秒）"
