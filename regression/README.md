@@ -22,6 +22,10 @@ LLM остаётся отдельной проверкой качества мо
 (`TestRAGManagedLongDocumentAndPerInputDeadline`). Отмена HTTP-запроса и порядок
 фоновой обработки и поиска дополнительно проверяются в `macos/tests/embedding.test.cjs`.
 
+Проверка устойчивости синхронизации чатов МТС Линк к сообщению с микросекундным
+`createdAtMs`: `cases/mts-chat-microsecond-timestamp.json`
+(`plugins/mts_link/chat.test.mjs`, серверная сторона — `backend/internal/server/date_field_test.go`).
+
 Проверки памяти находятся в `backend/internal/server/memory_integration_test.go`:
 автоматическое предложение решения после анализа письма, сводки переписок и
 встреч, подтверждение, области проектов, сроки действия, изменение оснований,

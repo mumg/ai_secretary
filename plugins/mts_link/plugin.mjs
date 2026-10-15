@@ -15,7 +15,10 @@ const list = value => Array.isArray(value) ? value : Array.isArray(value?.data) 
   Array.isArray(value?.data?.items) ? value.data.items : Array.isArray(value?.items) ? value.items : [];
 const text = value => value == null ? '' : String(value);
 const date = value => { if (value == null || value === '') return null;
-  const result = new Date(value); return Number.isFinite(result.getTime()) ? result : null; };
+  const result = new Date(value);
+  // Тот же предел, что и в chat.mjs: RFC3339 с четырёхзначным годом, иначе
+  // сервер отвергнет occurred_at/starts_at/ends_at всей встречи.
+  return Number.isFinite(result.getTime()) && result.getUTCFullYear() <= 9999 ? result : null; };
 
 // JavaScript numbers lose precision for MTS Link's decimal session IDs.
 export function preciseJSON(raw) {
