@@ -2259,6 +2259,10 @@
     "en": "Update the app to read this QR code",
     "zh": "请更新应用以读取此二维码"
   },
+  "Обработать заново": {
+    "en": "Process again",
+    "zh": "重新处理"
+  },
   "Обновить": {
     "en": "Refresh",
     "zh": "刷新"
@@ -3798,6 +3802,10 @@
   "Событий в пакете": {
     "en": "Events per batch",
     "zh": "每批事件数"
+  },
+  "Событие возвращено в очередь": {
+    "en": "Event returned to the queue",
+    "zh": "事件已重新排队"
   },
   "События сервера, обработчика и плагинов. Новые записи появляются сверху.": {
     "en": "Server, worker, and plugin events. New entries appear at the top.",
