@@ -734,7 +734,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     return `${delivery}${x.send_error ? `<p class="inline-error">${e(x.send_error)}</p>` : ""}${x.last_edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(x.last_edited_at)))}</p>` : ""}`;
   }
   function resultHTML(x) {
-    const topActions = `<div class="actions"><button data-action="edit-result">${tr("Редактировать результаты")}</button>${x.summary && !["SENT", "DRAFT", "PENDING", "SENDING", "UNKNOWN"].includes(x.send_status) ? `<button class="primary" data-action="send-result" ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${tr("Отправить резюме")}</button>` : ""}${openButton("meeting", x.calendar_meeting_id, tr("Календарная встреча"))}${["email_followup", "mts_transcript"].includes(x.origin_type) ? `<button data-action="link-meeting">${tr("Связать с календарной встречей")}</button>` : ""}${diagnosticAction("result", x)}</div>`;
+    const topActions = `<div class="actions"><button data-action="edit-result">${tr("Редактировать результаты")}</button>${x.analysis_state === "FAILED" ? `<button data-action="reanalyze-event" data-event-id="${e(x.source_event_id)}">${tr("Обработать заново")}</button>` : ""}${x.summary && !["SENT", "DRAFT", "PENDING", "SENDING", "UNKNOWN"].includes(x.send_status) ? `<button class="primary" data-action="send-result" ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${tr("Отправить резюме")}</button>` : ""}${openButton("meeting", x.calendar_meeting_id, tr("Календарная встреча"))}${["email_followup", "mts_transcript"].includes(x.origin_type) ? `<button data-action="link-meeting">${tr("Связать с календарной встречей")}</button>` : ""}${diagnosticAction("result", x)}</div>`;
     const originalAction = `<div class="actions">${openButton("event", x.source_event_id, tr("Открыть полный оригинал"))}</div>`;
     return (
       head(tr("Итоги встречи")) +
@@ -1009,7 +1009,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
                   : selected.kind === "thread"
                     ? threadHTML(data)
                     : selected.kind === "event"
-                      ? head(tr("Исходное сообщение")) + `<div class="actions">${diagnosticAction("event", data)}</div>` + sourceHTML(data)
+                      ? head(tr("Исходное сообщение")) + `<div class="actions">${data.analysis_state === "FAILED" ? `<button data-action="reanalyze-event" data-event-id="${e(data.id)}">${tr("Обработать заново")}</button>` : ""}${diagnosticAction("event", data)}</div>` + sourceHTML(data)
                       : systemHTML(selected.id)),
           data.references,
           quiet,
@@ -1423,6 +1423,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         toast(tr("Анализ ожидается"));
         await loadDetail({quiet: true});
       } finally { b.disabled = false; }
+      return;
+    }
+    if (b.dataset.action === "reanalyze-event" && b.dataset.eventId) {
+      b.disabled = true;
+      try {
+        await api(`/events/${b.dataset.eventId}/analyze`, {method: "POST"});
+        toast(tr("Событие возвращено в очередь"));
+        await loadDetail({quiet: true});
+      } catch (err) { toast(err.message); } finally { b.disabled = false; }
       return;
     }
     if (b.dataset.action === "edit-result" && selected?.kind === "result") {

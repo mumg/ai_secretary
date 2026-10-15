@@ -295,6 +295,22 @@ func (s *Server) taskRoutes() {
 		read["context_summary"] = str(obj(event, "analysis_result"), "summary")
 		return read
 	})
+	// The worker never picks FAILED events again; without this route a failed
+	// analysis could only be retried through the recent-timeout debug view.
+	s.route("POST /api/v1/events/{id}/analyze", true, func(q *request) any {
+		event := q.get("communication_events", q.id("id"))
+		if str(event, "analysis_state") != "FAILED" {
+			fail(409, "Повторная обработка доступна для событий со статусом «Ошибка»")
+		}
+		tag, err := q.db.Exec(q.Context, `UPDATE communication_events SET analysis_state='PENDING',
+			analysis_attempts=0,analysis_error=NULL,next_analysis_at=NULL,updated_at=now()
+			WHERE id=$1 AND analysis_state='FAILED'`, event["id"])
+		check(err)
+		if tag.RowsAffected() == 0 {
+			fail(409, "Событие уже вернули в очередь")
+		}
+		return project("EventRead", q.get("communication_events", event["id"]))
+	})
 	s.route("POST /api/v1/events", true, func(q *request) any {
 		m := q.body()
 		for k, max := range map[string]int{"source_id": 128, "source_type": 32, "external_id": 512} {
