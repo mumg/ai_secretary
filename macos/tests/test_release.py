@@ -56,6 +56,14 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'cannot execute plugin JavaScript'):
                 release.verify_node_runtime(Path('node'))
 
+    def test_intel_node_failure_rejects_universal_build_even_when_native_node_works(self):
+        results = [subprocess.CompletedProcess([], 0, 'ready', ''),
+                   subprocess.CompletedProcess([], -5, '', 'V8 executable memory denied')]
+        with patch.object(release.sys, 'platform', 'darwin'), patch.object(release.platform, 'machine', return_value='arm64'), patch.object(release.subprocess, 'run', side_effect=results) as run:
+            with self.assertRaisesRegex(RuntimeError, 'JavaScript \\(x86_64\\)'):
+                release.verify_node_runtime(Path('node'))
+            self.assertEqual(run.call_args_list[1].args[0][:3], ['arch', '-x86_64', 'node'])
+
     def test_packaging_detects_resigned_added_and_modified_payload_files(self):
         with tempfile.TemporaryDirectory() as directory:
             payload = Path(directory)
