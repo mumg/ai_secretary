@@ -53,7 +53,9 @@ def download(entry):
     algorithm = 'sha256' if 'sha256' in entry else 'sha512'
     if not file.exists() or digest(file, algorithm) != entry[algorithm]:
         temporary = file.with_suffix(file.suffix + '.download')
-        run('curl', '--fail', '--location', '--retry', '3', '--output', temporary, entry['url'])
+        run('curl', '--http1.1', '--fail', '--location', '--retry', '5',
+            '--retry-all-errors', '--connect-timeout', '20', '--max-time', '1800',
+            '--retry-max-time', '3600', '--output', temporary, entry['url'])
         if digest(temporary, algorithm) != entry[algorithm]:
             temporary.unlink()
             raise ValueError(f'Checksum mismatch: {file.name}')

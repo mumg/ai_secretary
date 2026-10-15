@@ -79,6 +79,8 @@ jobs:
             ~/Library/Caches/electron
             ~/Library/Caches/electron-builder
           key: macos-vendors-${{ hashFiles('macos/vendor.json', 'macos/package-lock.json') }}
+          restore-keys: |
+            macos-vendors-
       - run: npm ci --prefix macos --no-audit --no-fund
       - run: npm test --prefix macos
       - name: Install pinned embedding build tools
