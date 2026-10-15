@@ -172,12 +172,12 @@ func (q *request) analyzeLongExternalResources(eventID any, rows, ready []M) {
 			return resumeAnalysisStream(prompt, input, "", purpose, draft,
 				func(partial string) error { return checkpoint.save("draft."+stage, key, partial) },
 				func(prompt string, input any, schema string, progress func(string), purpose string) (M, error) {
-					return q.llmProgress(prompt, input, schema, nil, progress, purpose)
+					return q.analysisValue(AnalysisRequest{Retry: AnalysisRetry{Kind: RetryEvent, ID: eventID}, Prompt: prompt, Input: input, Schema: schema, Stream: AnalysisStream{Emit: nil, Progress: progress}, Purpose: AnalysisPurpose(purpose)})
 				})
 		}
 		analysis := must(analyzeExternalDocumentProgress(M{"title": resource["title"], "url": resource["url"], "content": content},
 			func(prompt string, input any, schema, purpose string) (M, error) {
-				return q.llm(prompt, input, schema, nil, purpose)
+				return q.analysisValue(AnalysisRequest{Retry: AnalysisRetry{Kind: RetryEvent, ID: eventID}, Prompt: prompt, Input: input, Schema: schema, Stream: AnalysisStream{Emit: nil}, Purpose: AnalysisPurpose(purpose)})
 			}, checkpoint))
 		resource["analysis"] = analysis
 		resource["content"] = bounded(content, 1500)

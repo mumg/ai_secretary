@@ -32,7 +32,7 @@ func TestQueueStatusRateAndWebSocketSnapshots(t *testing.T) {
 			if state == "COMPLETED" || state == "IGNORED" {
 				event["analyzed_at"] = time.Now().Add(-age)
 			}
-			row := q.insert("communication_events", event)
+			row := q.createEvent(event)
 			if state == "PENDING" {
 				pendingID = row["id"]
 			}

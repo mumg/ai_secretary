@@ -66,7 +66,7 @@ func TestLegacyMailSenderDecodedInAPI(t *testing.T) {
 		old["direction"] = "INCOMING"
 		old["content_hash"] = "existing-hash"
 		old["author"] = encodedSender
-		event = q.insert("communication_events", old)
+		event = q.createEvent(old)
 		q.rebuildThread(event, M{})
 		return true
 	})

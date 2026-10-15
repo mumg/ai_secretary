@@ -20,7 +20,7 @@ func (q *request) reconcileFilters() M {
 			if event["analysis_state"] != filter["state"] {
 				stats[key] = stats[key].(int) + 1
 			}
-			q.update("communication_events", event["id"], M{"analysis_state": filter["state"], "analysis_error": nil, "analysis_model": nil, "analysis_result": M{"skipped": true, "filter": pick(filter, "kind", "value")}, "semantic_summary": event["subject"], "semantic_categories": []string{"Исключено из автоматического анализа"}, "semantic_version": 2, "analyzed_at": time.Now(), "next_analysis_at": nil})
+			q.update("communication_events", event["id"], M{"analysis_state": filter["state"], "analysis_error": nil, "analysis_model": nil, "analysis_result": M{"skipped": true, "filter": pick(filter, "kind", "value")}, "semantic_summary": event["subject"], "semantic_categories": []string{"Исключено из автоматического анализа"}, "semantic_version": currentSemanticVersion, "analyzed_at": time.Now(), "next_analysis_at": nil})
 		} else if event["analysis_state"] == "SKIPPED" || event["analysis_state"] == "IGNORED" {
 			q.update("communication_events", event["id"], M{"analysis_state": "PENDING", "analysis_error": nil, "analysis_model": nil, "analysis_result": M{}, "analysis_attempts": 0, "next_analysis_at": nil, "semantic_version": 0, "is_mailing": false, "mailing_version": 0})
 			stats["requeued"] = stats["requeued"].(int) + 1

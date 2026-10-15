@@ -80,6 +80,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     pendingChatDraft: null,
     system: null,
     statusLive: false,
+    statusUnavailable: false,
     forceLLMBusy: false,
   };
   let listController,
@@ -88,6 +89,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     detailSerial = 0,
     searchTimer,
     toastTimer,
+    statusTimer,
     pollBusy = false,
     chatBusy = false,
     listLoading = false,
@@ -465,7 +467,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           return h + card(row);
         })
         .join("") ||
-      `<div class="empty">${!v.loaded ? tr("Загрузка…") : state.q ? tr("По запросу ничего не найдено.") : tr("Здесь пока нет записей.")}</div>`;
+      `<div class="empty">${!v.loaded ? (v.failed ? tr("Не удалось загрузить.") : tr("Загрузка…")) : state.q ? tr("По запросу ничего не найдено.") : tr("Здесь пока нет записей.")}</div>`;
     if (html !== renderedList) {
       const focused = document.activeElement?.closest("#list [data-open-id]")
         ?.dataset.openId;
@@ -601,6 +603,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         : rows;
       v.hasMore = hasMore;
       v.loaded = true;
+      v.failed = false;
       v.signature = signature;
       renderList();
       errorBox("list-error", "");
@@ -619,9 +622,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       }
     } catch (err) {
       if (err.name !== "AbortError" && serial === listSerial) {
+        if (!v.loaded) {
+          v.failed = true;
+          renderList();
+        }
         errorBox(
           "list-error",
-          failText(err) + tr(" Ранее загруженные данные сохранены."),
+          failText(err) + (v.loaded ? tr(" Ранее загруженные данные сохранены.") : ""),
           "list",
         );
         $("count").textContent = tr("Не удалось обновить");
@@ -1051,14 +1058,16 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     setDetail(`<p class="empty">${tr("Выберите запись слева.")}</p>`);
     await loadList();
   }
-  function paintHealth(error) {
+  function paintHealth(error = state.statusUnavailable) {
     const value = error ? "UNKNOWN" : state.system?.overall_status || "UNKNOWN";
-    $("health").className = `health ${C.healthClass(value, true)}`;
+    $("health").className = `health ${!error && !state.system ? "unknown" : C.healthClass(value, true)}`;
     const text = error
       ? tr("Нет связи с сервером")
-      : ["OK", "BUSY"].includes(value)
-        ? tr("Система в норме")
-        : label(value);
+      : !state.system
+        ? tr("Проверка состояния")
+        : ["OK", "BUSY"].includes(value)
+          ? tr("Система в норме")
+          : label(value);
     $("health-label").textContent = text;
     $("health").title = tr("{0} — открыть состояние компонентов", text);
     $("health").setAttribute("aria-label", $("health").title);
@@ -1082,19 +1091,32 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function receiveStatus(system) {
     state.system = system;
-    state.statusLive = true;
-    paintHealth();
-    renderStatusSnapshot();
+    statusConnection(true, true);
   }
-  function statusConnection(connected) {
-    if (state.statusLive === connected) return;
-    state.statusLive = connected;
-    paintHealth(!connected);
+  function statusConnection(connected, snapshot = false) {
+    const wasLive = state.statusLive, wasUnavailable = state.statusUnavailable;
+    state.statusLive = connected === true;
+    if (connected !== false) {
+      clearTimeout(statusTimer);
+      statusTimer = null;
+      if (connected === true) state.statusUnavailable = false;
+    } else if (!statusTimer && !state.statusUnavailable && !document.hidden) {
+      // A socket reconnect is not evidence of an unavailable server. Keep the
+      // last snapshot while retrying, but bound how long it can look healthy.
+      statusTimer = setTimeout(() => {
+        statusTimer = null;
+        state.statusUnavailable = true;
+        paintHealth();
+        renderStatusSnapshot();
+      }, 15000);
+    }
+    if (!snapshot && wasLive === state.statusLive && wasUnavailable === state.statusUnavailable) return;
+    paintHealth();
     renderStatusSnapshot();
   }
   async function loadHealth() {
     // Status comes exclusively from WebSocket snapshots, including reconnects.
-    paintHealth(!state.statusLive);
+    paintHealth();
   }
   function renderChat() {
     const scroller = $("chat-scroll"),
@@ -1802,6 +1824,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     receiveStatus,
     statusConnection,
   );
+  statusConnection(false);
   async function refreshDiagnosticBadge() {
     try {
       const response = await api("/diagnostic-reports/drafts");
@@ -1814,7 +1837,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   refreshDiagnosticBadge();
   window.addEventListener("online", refresh);
   window.addEventListener("offline", () => {
-    paintHealth(true);
+    clearTimeout(statusTimer);
+    statusTimer = null;
+    state.statusUnavailable = true;
+    paintHealth();
     $("connection").textContent =
       tr("Нет соединения. Показаны последние полученные данные.");
     $("connection").hidden = false;

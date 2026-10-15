@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
@@ -106,58 +105,10 @@ func errorKind(err error) string {
 	}
 }
 
-type soapResult struct {
-	codes      []string
-	rootFolder bool
-	messages   []mailMessage
-}
+type soapResult = exchangeclient.MailResponse
+type mailMessage = exchangeclient.MailMessage
 
-type mailMessage struct {
-	ItemID struct {
-		ID string `xml:"Id,attr"`
-	} `xml:"ItemId"`
-	Subject string `xml:"Subject"`
-	Date    string `xml:"DateTimeReceived"`
-	From    struct {
-		Mailbox struct {
-			Address string `xml:"EmailAddress"`
-		} `xml:"Mailbox"`
-	} `xml:"From"`
-}
-
-func parseSOAP(body io.Reader) (soapResult, error) {
-	result := soapResult{}
-	decoder := xml.NewDecoder(body)
-	for {
-		token, err := decoder.Token()
-		if errors.Is(err, io.EOF) {
-			return result, nil
-		}
-		if err != nil {
-			return soapResult{}, errors.New("invalid EWS XML response")
-		}
-		start, ok := token.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		switch start.Name.Local {
-		case "ResponseCode":
-			var code string
-			if err := decoder.DecodeElement(&code, &start); err != nil {
-				return soapResult{}, errors.New("invalid EWS response code")
-			}
-			result.codes = append(result.codes, code)
-		case "RootFolder":
-			result.rootFolder = true
-		case "Message", "MeetingRequest", "MeetingResponse", "MeetingCancellation":
-			var message mailMessage
-			if err := decoder.DecodeElement(&message, &start); err != nil {
-				return soapResult{}, errors.New("invalid EWS message")
-			}
-			result.messages = append(result.messages, message)
-		}
-	}
-}
+func parseSOAP(body io.Reader) (soapResult, error) { return exchangeclient.ParseMailResponse(body) }
 
 func checkEWS(ctx context.Context, cfg input, operation string) (soapResult, error) {
 	status, body, err := exchangeclient.Do(ctx, exchangeclient.Config{URL: cfg.URL, Username: cfg.Username, Password: cfg.Password, AuthType: cfg.AuthType}, operation)
@@ -171,10 +122,10 @@ func checkEWS(ctx context.Context, cfg input, operation string) (soapResult, err
 	if err != nil {
 		return soapResult{}, err
 	}
-	if len(result.codes) == 0 {
+	if len(result.Codes) == 0 {
 		return soapResult{}, errors.New("EWS response code missing")
 	}
-	for _, code := range result.codes {
+	for _, code := range result.Codes {
 		if code != "NoError" {
 			return soapResult{}, fmt.Errorf("EWS response code %s", code)
 		}
@@ -194,14 +145,14 @@ func checkMail(ctx context.Context, cfg input) ([]mailMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mail listing: %w", err)
 	}
-	if !result.rootFolder {
+	if !result.RootFolder {
 		return nil, errors.New("mail listing: EWS RootFolder missing")
 	}
-	if len(result.messages) == 0 {
+	if len(result.Messages) == 0 {
 		return []mailMessage{}, nil
 	}
 	var ids strings.Builder
-	for _, message := range result.messages {
+	for _, message := range result.Messages {
 		if message.ItemID.ID == "" {
 			return nil, errors.New("mail listing: EWS ItemId missing")
 		}
@@ -212,10 +163,10 @@ func checkMail(ctx context.Context, cfg input) ([]mailMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mail details: %w", err)
 	}
-	if len(full.messages) == 0 {
+	if len(full.Messages) == 0 {
 		return nil, errors.New("mail details: EWS returned no messages")
 	}
-	return full.messages, nil
+	return full.Messages, nil
 }
 
 func singleLine(value string) string {

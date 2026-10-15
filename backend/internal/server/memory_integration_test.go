@@ -255,7 +255,7 @@ func TestMemoryAutoPopulationPreservesDecisionsAndRequiresReview(t *testing.T) {
 		q.tags("memory_auto_sample", []any{a["id"], b["id"]})
 		now := time.Now().UTC()
 		thread = q.insert("conversation_threads", M{"source_id": "memory_auto_sample", "source_type": "external_tasks", "thread_external_id": "synthetic-decision-thread", "title": "Synthetic design decision", "summary": "THREAD_DECISION_USE_TLS", "topics": []M{{"decisions": []M{{"text": "THREAD_DECISION_USE_TLS"}}}}, "first_event_at": now, "last_event_at": now})
-		event := q.insert("communication_events", M{"source_id": "memory_auto_sample", "source_type": "mts_link", "external_id": "synthetic-result", "event_type": "meeting_transcript", "body": "Synthetic meeting decisions", "occurred_at": now, "content_hash": "synthetic-result"})
+		event := q.createEvent(M{"source_id": "memory_auto_sample", "source_type": "mts_link", "external_id": "synthetic-result", "event_type": "meeting_transcript", "body": "Synthetic meeting decisions", "occurred_at": now, "content_hash": "synthetic-result"})
 		q.insert("meeting_results", M{"source_id": "memory_auto_sample", "source_event_id": event["id"], "transcript_id": "synthetic-result", "event_session_id": "synthetic-session", "origin_type": "mts_transcript", "title": "Synthetic meeting summary", "starts_at": now, "ends_at": now.Add(time.Hour), "transcript_status": "ready", "mts_link_keys": []string{}, "summary": "MEETING_SUMMARY", "decisions": []string{"MEETING_DECISION_PORT_8443"}, "agreements": []string{"MEETING_AGREEMENT_TEST_BEFORE_RELEASE"}})
 		if num(q.one("SELECT count(*) AS n FROM memory_entries"), "n") != 0 {
 			t.Fatal("unexpected memory before background indexing")

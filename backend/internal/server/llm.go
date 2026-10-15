@@ -172,20 +172,13 @@ func correctedLLMPrompt(system string, corrections M, purpose string) string {
 	return system + "\n\nДополнительные требования этой установки для данного типа запроса:\n" + correction
 }
 
-func (q *request) llm(system string, user any, schema string, emit func(string), purpose ...string) (M, error) {
-	return q.llmProgress(system, user, schema, emit, nil, purpose...)
-}
-
-// progress receives the current attempt's uncommitted output. Callers may
-// checkpoint it, but must only publish a result after llmProgress succeeds.
-func (q *request) llmProgress(system string, user any, schema string, emit func(string), progress func(string), purpose ...string) (M, error) {
+// runLLMCascade owns retry cursors and buffers output until an attempt succeeds.
+func (q *request) runLLMCascade(call AnalysisRequest) (AnalysisResponse, error) {
 	if err := q.Context.Err(); err != nil {
-		return nil, err
+		return AnalysisResponse{}, err
 	}
-	requestPurpose := ""
-	if len(purpose) > 0 {
-		requestPurpose = purpose[0]
-	}
+	system, user, schema := call.Prompt, call.Input, call.Schema
+	requestPurpose := string(call.Purpose)
 	cascade, explicit := q.llmCascade(requestPurpose)
 	// Remember a waiting step outside the processing transaction. A retry must
 	// not restart earlier models when a later model is temporarily unavailable.
@@ -194,7 +187,7 @@ func (q *request) llmProgress(system string, user any, schema string, emit func(
 	if explicit {
 		err := q.server.Pool.QueryRow(q.Context, "SELECT cascade_step FROM llm_cascade_waits WHERE request_hash=$1", cursorKey).Scan(&start)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return nil, err
+			return AnalysisResponse{}, err
 		}
 	}
 	clearWait := func() {
@@ -207,71 +200,20 @@ func (q *request) llmProgress(system string, user any, schema string, emit func(
 			q.saveLLMCascadeWait(cursorKey, int(num(cfg, "cascade_step")))
 		}
 	}
-	var last error
-	for _, cfg := range cascade {
-		if int(num(cfg, "cascade_step")) < start {
-			continue
-		}
-		if err := q.Context.Err(); err != nil {
-			return nil, err
-		}
-		if message := str(cfg, "connection_error"); message != "" {
-			waitAt(cfg)
-			return nil, &llmFailure{message: message, unavailable: true}
-		}
-		var output []string
-		var buffered func(string)
-		if emit != nil {
-			buffered = func(chunk string) { output = append(output, chunk) }
-		}
-		stepProgress := progress
-		completeProgress := ""
-		if explicit && progress != nil {
-			stepProgress = func(value string) { completeProgress = value }
-		}
-		result, err := q.llmConfigured(system, user, schema, buffered, stepProgress, cfg, explicit, purpose...)
-		if err == nil && schema == "" && strings.TrimSpace(str(result, "answer")) == "" {
-			err = &llmFailure{message: "Модель вернула пустой ответ"}
-		}
-		if err == nil {
-			q.lastLLMConfig = cfg
-			clearWait()
-			if explicit && progress != nil {
-				progress(completeProgress)
-			}
-			if emit != nil {
-				for _, chunk := range output {
-					emit(chunk)
-				}
-			}
-			return result, nil
-		}
-		last = err
-		if q.Context.Err() != nil {
-			waitAt(cfg)
-			return nil, err
-		}
-		if explicit && progress != nil {
-			progress("")
-		}
-		var failure *llmFailure
-		if !errors.As(err, &failure) || failure.unavailable {
-			waitAt(cfg)
-			return nil, err
-		}
-	}
-	clearWait()
-	return nil, last
+	return executeAnalysisCascade(q.Context, call, analysisCascade{
+		Steps: cascade, Start: start, Explicit: explicit,
+		Attempt: q.configuredLLM, Wait: waitAt, Clear: clearWait,
+	})
 }
 
-func (q *request) llmConfigured(system string, user any, schema string, emit func(string), progress func(string), cfg M, explicit bool, purpose ...string) (M, error) {
+func (q *request) configuredLLM(call AnalysisRequest, cfg M, explicit bool) (M, error) {
+	system, schema := call.Prompt, call.Schema
+	emit, progress, purpose := call.Stream.Emit, call.Stream.Progress, string(call.Purpose)
 	corrections := obj(cfg, "prompt_corrections")
 	if corrections == nil || len(corrections) == 0 {
 		corrections = copyMap(obj(q.settings(), "llm_prompt_corrections"))
 	}
-	if len(purpose) > 0 {
-		system = correctedLLMPrompt(system, corrections, purpose[0])
-	}
+	system = correctedLLMPrompt(system, corrections, purpose)
 	if correction := str(cfg, "prompt_correction"); correction != "" {
 		system += "\n\nДополнительные требования этого вида анализа:\n" + correction
 	}
@@ -304,11 +246,10 @@ func (q *request) llmConfigured(system string, user any, schema string, emit fun
 				}
 			}
 		}
-		requestPurpose := ""
-		if len(purpose) > 0 {
-			requestPurpose = purpose[0]
-		}
-		answer, err := q.llmAttempt(system, user, schema, requestPurpose, collect, cfg, tokens)
+		attemptCall := call
+		attemptCall.Prompt = system
+		attemptCall.Stream = AnalysisStream{Emit: collect}
+		answer, err := q.attemptLLM(attemptCall, cfg, tokens)
 		if explicit || num(cfg, "max_output_tokens") > 0 {
 			if err == nil && emit != nil {
 				for _, chunk := range chunks {
@@ -343,14 +284,16 @@ func (q *request) llmConfigured(system string, user any, schema string, emit fun
 	panic("unreachable")
 }
 
-func (q *request) llmAttempt(system string, user any, schema, purpose string, emit func(string), cfg M, outputTokens int) (answer M, err error) {
+func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (answer M, err error) {
+	system, user, schema := call.Prompt, call.Input, call.Schema
+	purpose, emit := string(call.Purpose), call.Stream.Emit
 	cfg = localLLMConfig(copyMap(cfg))
 	if message := str(cfg, "connection_error"); message != "" {
 		return nil, &llmFailure{message: message, unavailable: true}
 	}
 	started := time.Now()
 	measurement := llmMeasurement{started: started}
-	recentID := q.server.startLLMRecent(schema, purpose, user, q.llmRetryKind, q.llmRetryID)
+	recentID := q.server.startLLMRecent(schema, purpose, user, string(call.Retry.Kind), call.Retry.ID)
 	q.server.annotateLLMRecent(recentID, cfg)
 	defer func() {
 		outcome := llmOutcome(err)
@@ -749,7 +692,7 @@ func (q *request) archiveAnswer(m M, emit func(string)) M {
 		fail(422, "Вопрос и источники не помещаются в контекст модели")
 	}
 	selection["candidates"] = records
-	selected := must(q.llm(selectionPrompt, selection, "RelevantReferenceSelection", nil, "archive_reference_selection"))
+	selected := must(q.analysisValue(AnalysisRequest{Prompt: selectionPrompt, Input: selection, Schema: "RelevantReferenceSelection", Stream: AnalysisStream{Emit: nil}, Purpose: AnalysisPurpose("archive_reference_selection")}))
 	allowed := setOf(stringsArray(selected["reference_ids"]))
 	chosen := []M{}
 	for _, record := range records {
@@ -782,7 +725,7 @@ func (q *request) archiveAnswer(m M, emit func(string)) M {
 	}
 	envelope["history"] = history
 	envelope["records"] = packed
-	result := must(q.llm(prompt, envelope, "", emit, "archive_answer"))
+	result := must(q.analysisValue(AnalysisRequest{Prompt: prompt, Input: envelope, Schema: "", Stream: AnalysisStream{Emit: emit}, Purpose: AnalysisPurpose("archive_answer")}))
 	used := map[string]bool{}
 	for _, key := range regexp.MustCompile(`\b[TE]\d+\b`).FindAllString(strings.ToUpper(str(result, "answer")), -1) {
 		used[key] = true
@@ -810,7 +753,7 @@ func (s *Server) llmRoutes() {
 			prompt = "Преобразуй текст в задачу: title, description, priority LOW/NORMAL/HIGH/CRITICAL, due_expression, due_at (RFC3339 или null). Не выдумывай срок."
 		}
 		scopeID := analysisScopeID("task_formalization", m["text"])
-		result, e := q.structuredAnalysis(scopeID, "task_formalization", "0", prompt, "FormalizedTask", M{"text": m["text"], "current_datetime": q.now(), "timezone": obj(q.settings(), "server")["timezone"]})
+		result, e := q.analysisValue(AnalysisRequest{Scope: &AnalysisScope{ID: scopeID, Key: "0"}, Purpose: AnalysisPurpose("task_formalization"), Prompt: prompt, Schema: "FormalizedTask", Input: M{"text": m["text"], "current_datetime": q.now(), "timezone": obj(q.settings(), "server")["timezone"]}})
 		if e != nil {
 			fail(502, e.Error())
 		}
@@ -822,7 +765,7 @@ func (s *Server) llmRoutes() {
 				weekday := (int(day.Weekday())+6)%7 + 1
 				nearby = append(nearby, M{"date": day.Format("2006-01-02"), "iso_weekday": weekday})
 			}
-			resolved := must(q.structuredAnalysis(scopeID, "due_date_resolution", "0", "Преобразуй выражение срока в RFC3339. День недели означает ближайший следующий такой день; без времени используй конец рабочего дня. Верни JSON due_at.", "ResolvedDue", M{"current_datetime": now, "timezone": obj(q.settings(), "server")["timezone"], "workday_end": obj(q.settings(), "calendar")["workday_end"], "nearby_dates": nearby, "due_expression": result["due_expression"]}))
+			resolved := must(q.analysisValue(AnalysisRequest{Scope: &AnalysisScope{ID: scopeID, Key: "0"}, Purpose: AnalysisPurpose("due_date_resolution"), Prompt: "Преобразуй выражение срока в RFC3339. День недели означает ближайший следующий такой день; без времени используй конец рабочего дня. Верни JSON due_at.", Schema: "ResolvedDue", Input: M{"current_datetime": now, "timezone": obj(q.settings(), "server")["timezone"], "workday_end": obj(q.settings(), "calendar")["workday_end"], "nearby_dates": nearby, "due_expression": result["due_expression"]}}))
 			result["due_at"] = resolved["due_at"]
 		}
 		validateTask(result, true)
@@ -832,7 +775,7 @@ func (s *Server) llmRoutes() {
 		v["evidence"] = m["text"]
 		v["confidence"] = 1
 		v["manually_created"] = true
-		t := q.insert("tasks", v)
+		t := q.createTask(v)
 		q.rebuildPlan()
 		q.status = 201
 		return q.taskRead(q.get("tasks", t["id"]))
