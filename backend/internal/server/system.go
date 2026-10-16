@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -154,6 +155,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		return conn.Write(writeCtx, websocket.MessageText, data)
 	}
 	var lastStatus time.Time
+	snapshotUnavailable := false
 	sendStatus := func() error {
 		if r.URL.Query().Get("status") != "1" || time.Since(lastStatus) < time.Second {
 			return nil
@@ -162,8 +164,15 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		defer stop()
 		snapshot, err := s.statusSnapshot(snapshotCtx)
 		if err != nil {
-			return err
+			// A busy pool or a slow database must not look like a dead server
+			// to connected clients: skip the frame and retry on the next tick.
+			if !snapshotUnavailable {
+				snapshotUnavailable = true
+				slog.Warn("status snapshot unavailable; realtime socket stays open", "error", err)
+			}
+			return nil
 		}
+		snapshotUnavailable = false
 		lastStatus = time.Now()
 		return send(M{"type": "status", "data": snapshot})
 	}
