@@ -3,12 +3,24 @@ package store
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func TestLatestRevisionMatchesEmbeddedMigrations(t *testing.T) {
+	files, err := fs.Glob(assets, "migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("list embedded migrations: %v", err)
+	}
+	latest := files[len(files)-1]
+	if want := fmt.Sprintf("migrations/%04d.sql", LatestRevision); latest != want {
+		t.Fatalf("latest embedded migration is %s, declared revision is %s", latest, want)
+	}
+}
 
 func TestUpgradeExistingRevisionPreservesData(t *testing.T) {
 	for _, start := range []int{21, 58} {
