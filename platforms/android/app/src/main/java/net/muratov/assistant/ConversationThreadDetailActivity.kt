@@ -243,7 +243,7 @@ private fun ConversationEventCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = if (event.direction == "OUTGOING") {
-                Color(0xFF1D2A31)
+                Color(0xFF233846)
             } else {
                 MaterialTheme.colorScheme.surfaceVariant
             },

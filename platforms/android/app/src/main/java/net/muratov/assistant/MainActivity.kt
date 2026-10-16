@@ -753,15 +753,15 @@ private fun statusLabel(status: String): String = when (status) {
 }
 
 private fun statusColor(status: String): Color = when (status) {
-    "OK" -> Color(0xFF2E7D32)
-    "BUSY" -> Color(0xFF1565C0)
-    "DEGRADED", "STALE", "UNKNOWN" -> Color(0xFFF9A825)
-    "ERROR" -> Color(0xFFC62828)
-    else -> Color(0xFF757575)
+    "OK" -> Color(0xFF74DF8B)
+    "BUSY" -> Color(0xFF45B6FC)
+    "DEGRADED", "STALE", "UNKNOWN" -> Color(0xFFFFAB8F)
+    "ERROR" -> Color(0xFFFF8FA3)
+    else -> Color(0xFF969FA8)
 }
 
 private fun overallStatusColor(status: String): Color = when (status) {
-    "OK", "BUSY" -> Color(0xFF2E7D32)
+    "OK", "BUSY" -> Color(0xFF74DF8B)
     else -> statusColor(status)
 }
 
@@ -931,8 +931,8 @@ private fun MeetingCard(
     Card(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF17252E)),
-        border = BorderStroke(1.dp, Color(0xFF65B5D8).copy(alpha = 0.55f)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF233846)),
+        border = BorderStroke(1.dp, Color(0xFF45B6FC).copy(alpha = 0.55f)),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
@@ -941,7 +941,7 @@ private fun MeetingCard(
             Icon(
                 Icons.Default.Event,
                 contentDescription = null,
-                tint = Color(0xFF65B5D8),
+                tint = Color(0xFF45B6FC),
                 modifier = Modifier.padding(top = 2.dp, end = 12.dp),
             )
             Column(Modifier.weight(1f)) {
@@ -955,7 +955,7 @@ private fun MeetingCard(
                     formatMeetingTime(meeting),
                     modifier = Modifier.padding(top = 3.dp),
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color(0xFF8DD5F2),
+                    color = Color(0xFF45B6FC),
                 )
                 meeting.location?.takeIf(String::isNotBlank)?.let { location ->
                     MeetingLocation(location)
@@ -1080,8 +1080,8 @@ private fun MeetingResultCard(result: MeetingResultDto, onOpen: () -> Unit) {
     Card(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2824)),
-        border = BorderStroke(1.dp, Color(0xFF62C49A).copy(alpha = 0.55f)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF2B3F34)),
+        border = BorderStroke(1.dp, Color(0xFF74DF8B).copy(alpha = 0.55f)),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
@@ -1090,7 +1090,7 @@ private fun MeetingResultCard(result: MeetingResultDto, onOpen: () -> Unit) {
             Icon(
                 Icons.Default.Event,
                 contentDescription = null,
-                tint = Color(0xFF62C49A),
+                tint = Color(0xFF74DF8B),
                 modifier = Modifier.padding(top = 2.dp, end = 12.dp),
             )
             Column(Modifier.weight(1f)) {
@@ -1104,7 +1104,7 @@ private fun MeetingResultCard(result: MeetingResultDto, onOpen: () -> Unit) {
                     formatMeetingResultTime(result),
                     modifier = Modifier.padding(top = 3.dp),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF8CE0BD),
+                    color = Color(0xFF74DF8B),
                 )
                 if (result.calendarMeetingId != null) {
                     Text(
@@ -1132,7 +1132,7 @@ private fun MeetingResultCard(result: MeetingResultDto, onOpen: () -> Unit) {
                         tr("Резюме участников: {0}" , result.supplementCount),
                         modifier = Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF8CE0BD),
+                        color = Color(0xFF74DF8B),
                     )
                 }
                 result.meetingUrl?.let { MeetingLocation(it) }
@@ -1509,10 +1509,10 @@ private data class PriorityVisual(
 )
 
 private fun priorityVisual(priority: String): PriorityVisual = when (priority.uppercase()) {
-    "CRITICAL" -> PriorityVisual(tr("Критический"), Color(0xFFFF7F79), Color(0xFF35181B))
-    "HIGH" -> PriorityVisual(tr("Высокий"), Color(0xFFFFB45E), Color(0xFF302316))
-    "LOW" -> PriorityVisual(tr("Низкий"), Color(0xFF9AA7B2), Color(0xFF1A2025))
-    else -> PriorityVisual(tr("Обычный"), Color(0xFF7CB8D8), Color(0xFF14232D))
+    "CRITICAL" -> PriorityVisual(tr("Критический"), Color(0xFFFF8FA3), Color(0xFF411B25))
+    "HIGH" -> PriorityVisual(tr("Высокий"), Color(0xFFFFAB8F), Color(0xFF402921))
+    "LOW" -> PriorityVisual(tr("Низкий"), Color(0xFF969FA8), Color(0xFF2F3338))
+    else -> PriorityVisual(tr("Обычный"), Color(0xFF45B6FC), Color(0xFF233846))
 }
 
 private fun visibleRankingReasons(value: String): String = value
