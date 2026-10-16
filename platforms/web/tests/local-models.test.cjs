@@ -16,6 +16,7 @@ test('local Qwen downloads only after a button click and connects as a model sou
   w.eval(fs.readFileSync(path.join(root,'assets/local-models.js'),'utf8'));await settle();
   const $=s=>w.document.querySelector(s);
   assert.equal($('#localModels').hidden,false);
+  assert.equal($('#rag-embedding').closest('#localModels'), $('#localModels'));
   assert.equal(requests.filter(r=>r.method==='POST').length,0);
   assert.equal($('#localOllama'),null);
   assert.equal(w.document.querySelector('option[value="local"]'),null);

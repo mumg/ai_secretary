@@ -2631,6 +2631,22 @@
     "en": "Local Qwen models",
     "zh": "本地 Qwen 模型"
   },
+  "Локальные модели": {
+    "en": "Local models",
+    "zh": "本地模型"
+  },
+  "EmbeddingGemma 2 · эмбеддинги": {
+    "en": "EmbeddingGemma 2 · embeddings",
+    "zh": "EmbeddingGemma 2 · 嵌入模型"
+  },
+  "Встроенная модель поискового индекса. Настройка источника эмбеддингов находится в «Базе знаний».": {
+    "en": "Built-in model for the search index. Configure the embedding source in Knowledge Base.",
+    "zh": "用于搜索索引的内置模型。嵌入模型来源可在“知识库”中配置。"
+  },
+  "Модели анализа и EmbeddingGemma 2 работают во встроенной llama.cpp. Модели анализа загружаются по кнопке «Загрузить»; EmbeddingGemma 2 включена в приложение. Движок использует доступный GPU и переключается на CPU при ошибке ускорения.": {
+    "en": "Analysis models and EmbeddingGemma 2 run in bundled llama.cpp. Download analysis models with the Download button; EmbeddingGemma 2 is included with the app. The engine uses an available GPU and falls back to CPU if acceleration fails.",
+    "zh": "分析模型和 EmbeddingGemma 2 均由内置 llama.cpp 运行。分析模型可通过“下载”按钮获取；EmbeddingGemma 2 已包含在应用中。引擎会使用可用的 GPU，加速失败时回退到 CPU。"
+  },
   "Модели работают во встроенной llama.cpp. Загрузка начинается только по кнопке «Загрузить». Движок использует доступный GPU и переключается на CPU при ошибке ускорения.": {
     "en": "Models run in bundled llama.cpp. Downloads start only when you select Download. The engine uses an available GPU and falls back to CPU if acceleration fails.",
     "zh": "模型在内置 llama.cpp 中运行。仅点击“下载”后才开始下载。引擎使用可用 GPU，加速失败时回退到 CPU。"

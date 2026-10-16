@@ -47,6 +47,13 @@ test('interrupted download retains the running model and does not persist a cand
   assert.equal(engines[0].stopped, false); assert.match(manager.status().error, /retained/);
   await assert.rejects(fs.stat(path.join(root, 'data/active.json')), { code: 'ENOENT' });
 });
+test('bundled model startup failure reports its technical cause', async t => {
+  const { manager } = await fixture(t, { initOptions: { lazy: true },
+    engineFactory: () => ({ async start() { throw Error('Local model startup timed out'); }, async stop() {} }) });
+  await assert.rejects(manager.ensureReady(), /Local model startup timed out/);
+  assert.equal(manager.status().state, 'failed');
+  assert.equal(manager.status().error, 'Local model startup timed out');
+});
 test('incompatible updated model is rejected before switching the active engine', async t => {
   const { manager, engines } = await fixture(t); const before = manager.status().profile;
   const factory = manager.engineFactory;

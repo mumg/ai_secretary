@@ -39,7 +39,7 @@ test('folder selection creates separate sources and retries only unsaved folders
  assert.deepEqual(writes[0].tag_ids,['child']);assert.deepEqual(writes[0].settings.excludes,['*.tmp']);
  assert.equal($('folderSourceDialog').open,false);
  assert.equal(w.document.querySelector('#knowledge #rag-folder-form'),null);
- assert.equal($('rag-embedding').closest('section').id,'knowledge');
+ assert.equal($('rag-embedding').closest('section').id,'analysisConfig');
 });
 test('project editor displays paths, creates children, excludes descendants from parent choices',async t=>{
  const w=setup(t),writes=[];

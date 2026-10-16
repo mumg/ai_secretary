@@ -9,7 +9,10 @@
   }
   const text = (tag, value) => { const node=document.createElement(tag);node.textContent=value;return node; };
   function render(state) {
-    $('localModels').hidden=!state.managed;
+    $('localModels').dataset.generationManaged=String(!!state.managed);
+    $('localModels').hidden=!state.managed&&$('localModels').dataset.embeddingManaged!=='true';
+    $('localModelsStatus').hidden=!state.managed;
+    $('localModelsList').hidden=!state.managed;
     if(!state.managed)return;
     const a=state.acceleration;
     $('localModelsStatus').textContent=a ? `${t('Ускорение')}: ${a.backend.toUpperCase()}${a.gpu_layers != null ? ` · ${a.gpu_layers}/${a.total_layers || '?'} ${t('слоёв на GPU')}` : ''}${a.fallback_reason ? ' · '+t('Используется CPU после проверки GPU') : ''}` : t('Модель загружается в память при первом запросе');

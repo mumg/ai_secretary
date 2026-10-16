@@ -185,16 +185,6 @@
         <div class="wide actions"><button id="rag-embedding-save" type="submit" class="primary">Сохранить источник эмбеддингов</button><button id="rag-embedding-test" type="button">Проверить подключение</button></div>
         <p id="rag-embedding-source-status" class="wide" role="status"></p>
       </form>
-      <article id="rag-embedding" class="source-card" hidden>
-        <h3>Встроенные эмбеддинги</h3>
-        <p>Модель работает на сервере AI Секретаря или в локальном приложении. Интернет используется только для загрузки обновлений модели. Документы не отправляются во внешние сервисы.</p>
-        <p id="rag-embedding-status" role="status"></p>
-        <p id="rag-embedding-update-info"></p>
-        <button id="rag-embedding-check" type="button">Проверить обновления модели</button>
-        <button id="rag-embedding-update" type="button" disabled>Скачать и установить модель</button>
-        <p id="rag-embedding-error" role="alert"></p>
-      </article>
-
     </section>
     <section id="tags" class="panel" data-configuration-widget="tags">
       <div class="section-heading">
@@ -249,10 +239,21 @@
     <section id="analysisConfig" class="panel" data-configuration-widget="analysisConfig">
       <div class="section-heading"><div><p class="eyebrow">СЕРВЕР</p><h2>Конфигурация анализа</h2></div></div>
       <article id="localModels" class="source-card" hidden>
-        <h3>Локальные модели Qwen</h3>
-        <p>Модели работают во встроенной llama.cpp. Загрузка начинается только по кнопке «Загрузить». Движок использует доступный GPU и переключается на CPU при ошибке ускорения.</p>
+        <h3>Локальные модели</h3>
+        <p>Модели анализа и EmbeddingGemma 2 работают во встроенной llama.cpp. Модели анализа загружаются по кнопке «Загрузить»; EmbeddingGemma 2 включена в приложение. Движок использует доступный GPU и переключается на CPU при ошибке ускорения.</p>
         <p id="localModelsStatus" role="status"></p>
-        <div id="localModelsList" class="source-grid"></div>
+        <div class="source-grid">
+          <article id="rag-embedding" class="source-card" hidden>
+            <h4>EmbeddingGemma 2 · эмбеддинги</h4>
+            <p>Встроенная модель поискового индекса. Настройка источника эмбеддингов находится в «Базе знаний».</p>
+            <p id="rag-embedding-status" role="status"></p>
+            <p id="rag-embedding-update-info"></p>
+            <button id="rag-embedding-check" type="button">Проверить обновления модели</button>
+            <button id="rag-embedding-update" type="button" disabled>Скачать и установить модель</button>
+            <p id="rag-embedding-error" role="alert"></p>
+          </article>
+          <div id="localModelsList" class="source-grid"></div>
+        </div>
       </article>
       <section id="llmRouting" aria-label="Модели и виды анализа">
         <div class="section-heading"><h3>Модели анализа</h3><button id="llmConnectionAdd" type="button">Подключить модель</button></div>
