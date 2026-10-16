@@ -83,6 +83,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestFilterReconciliationResumesBatchesAndNewestSettings(t)
 				return
 			}
+			if tc.Kind == "excluded_mail_ingestion" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete excluded-mail regression case")
+				}
+				TestExcludedMailIsSkippedDuringImport(t)
+				return
+			}
 			if tc.Kind == "shared_mail_context" {
 				TestMessageAndFocusedAnalysisShareContext(t)
 				return

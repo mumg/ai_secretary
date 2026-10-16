@@ -38,6 +38,9 @@ LLM остаётся отдельной проверкой качества мо
 Сохранение исключений отдельно от фильтрации архива: `cases/exclusions-save-without-archive-scan.json`
 (`TestAsyncFiltersPersistWithoutArchiveLocks`, `TestFilterReconciliationResumesBatchesAndNewestSettings`).
 
+Исключение письма уже при загрузке, даже если очередь анализа занята:
+`cases/excluded-mail-pending-behind-analysis.json` (`TestExcludedMailIsSkippedDuringImport`).
+
 Ожидают решения:
 
 - Принятые решения из памяти пока не передаются в вызовы LLM плагинами.

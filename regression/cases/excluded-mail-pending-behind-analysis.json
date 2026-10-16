@@ -1,0 +1,14 @@
+{
+  "kind": "excluded_mail_ingestion",
+  "id": "excluded-mail-pending-behind-analysis",
+  "reported_behavior": "Письмо от исключённого адреса остаётся в PENDING, пока занята очередь анализа, и отображается как ожидающее обработки.",
+  "expected_behavior": "При загрузке письма точное совпадение адреса отправителя или участника сразу переводит его в SKIPPED без создания переписки или запроса к LLM; обычное письмо остаётся в PENDING.",
+  "event": {
+    "direction": "INCOMING",
+    "body": "Нейтральное уведомление",
+    "participants": [
+      {"name": "Вымышленный отправитель", "address": "blocked@example.test", "role": "from"},
+      {"name": "Вымышленный получатель", "address": "reader@example.test", "role": "to"}
+    ]
+  }
+}
