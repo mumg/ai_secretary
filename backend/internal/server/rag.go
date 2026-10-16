@@ -102,7 +102,7 @@ func ragEmbedProfileTimeout(ctx context.Context, texts []string, query bool, pro
 	return vectors, nil
 }
 
-func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile string, timeout time.Duration) ([][]float32, error) {
+func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile string, timeout time.Duration) (vectors [][]float32, err error) {
 	spec := embeddingFromContext(ctx)
 	if spec.err != nil {
 		return nil, spec.err
@@ -114,6 +114,35 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, fmt.Errorf("invalid embedding endpoint")
+	}
+	var measurement llmMeasurement
+	var recentID int64
+	var telemetry *Server
+	outcome := "success"
+	if trace, ok := ctx.Value(embeddingTraceKey{}).(embeddingTrace); ok && trace.server != nil {
+		telemetry = trace.server
+		requestType := trace.requestType
+		if requestType == "" {
+			requestType = "embedding_index"
+			if query {
+				requestType = "embedding_search"
+			}
+		}
+		cfg := M{"provider": "llama.cpp", "model": spec.model, "connection_id": "embedding"}
+		if !spec.managed {
+			cfg["provider"] = "external"
+		}
+		recentID = telemetry.startLLMRecent(requestType, "", M{"subject": trace.subject}, "", nil)
+		telemetry.annotateLLMRecent(recentID, cfg)
+		telemetry.setLLMRecentRunning(recentID, 0)
+		measurement.started = time.Now()
+		defer func() {
+			if err != nil && outcome == "success" {
+				outcome = "invalid_response"
+			}
+			telemetry.finishLLMRecent(recentID, measurement, outcome)
+			telemetry.recordLLMMetric(cfg, requestType, measurement, outcome)
+		}()
 	}
 	inputs := make([]string, len(texts))
 	for i, t := range texts {
@@ -131,6 +160,10 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 		}
 	}
 	body, _ := json.Marshal(payload)
+	measurement.inputBytes = len(body)
+	if telemetry != nil {
+		telemetry.setLLMRecentInputBytes(recentID, measurement.inputBytes)
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
@@ -142,12 +175,20 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 		req.Header.Set("Authorization", "Bearer "+spec.key)
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	measurement.httpRequests = 1
 	response, err := client.Do(req)
 	if err != nil {
+		outcome = "connection_error"
+		if ctx.Err() == context.DeadlineExceeded {
+			outcome = "timeout"
+		} else if ctx.Err() == context.Canceled {
+			outcome = "cancelled"
+		}
 		return nil, fmt.Errorf("embedding service unavailable")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
+		outcome = "http_error"
 		return nil, fmt.Errorf("embedding service returned %d", response.StatusCode)
 	}
 	var result struct {
@@ -157,13 +198,16 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 			Embedding []float32 `json:"embedding"`
 		} `json:"data"`
 	}
-	if json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&result) != nil || len(result.Data) != len(texts) {
+	var outputBytes byteCounter
+	decodeErr := json.NewDecoder(io.TeeReader(io.LimitReader(response.Body, 4<<20), &outputBytes)).Decode(&result)
+	measurement.outputBytes = int(outputBytes)
+	if decodeErr != nil || len(result.Data) != len(texts) {
 		return nil, fmt.Errorf("invalid embedding response")
 	}
 	if spec.managed && (result.Profile == "" || result.Profile+":search-v1:chunk-1800-200" != profile) {
 		return nil, fmt.Errorf("embedding model changed; retry required")
 	}
-	vectors := make([][]float32, len(texts))
+	vectors = make([][]float32, len(texts))
 	for _, row := range result.Data {
 		if row.Index < 0 || row.Index >= len(texts) || vectors[row.Index] != nil || len(row.Embedding) != ragDimensions {
 			return nil, fmt.Errorf("invalid embedding dimensions or index")
@@ -185,6 +229,13 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 		vectors[row.Index] = row.Embedding
 	}
 	return vectors, nil
+}
+
+type byteCounter int
+
+func (counter *byteCounter) Write(data []byte) (int, error) {
+	*counter += byteCounter(len(data))
+	return len(data), nil
 }
 
 func (q *request) ragReconcile() {
@@ -228,6 +279,7 @@ func (s *Server) processRAG(ctx context.Context) bool {
 			return false
 		}
 		doc := rows[0]
+		embeddingContext = withEmbeddingTrace(embeddingContext, "embedding_index", str(doc, "title"))
 		chunks := ragSplit(str(doc, "content"))
 		// Build the lexical representation even when the embedding service is down.
 		q.exec("DELETE FROM rag_chunks WHERE document_id=$1", doc["id"])
@@ -333,7 +385,7 @@ func (q *request) ragSearch(query string, projects []string, all bool, limit int
 	mode := "lexical"
 	reason := ""
 	semantic := []M{}
-	embeddingContext := q.ragContext()
+	embeddingContext := withEmbeddingTrace(q.ragContext(), "embedding_search", query)
 	profile, err := ragCurrentProfile(embeddingContext)
 	var vectors [][]float32
 	if err == nil {

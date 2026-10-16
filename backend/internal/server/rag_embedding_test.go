@@ -91,6 +91,97 @@ func TestRAGManagedLongDocumentAndPerInputDeadline(t *testing.T) {
 	}
 }
 
+func TestEmbeddingCallsAppearInLLMHistory(t *testing.T) {
+	s := testServer(t)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	var failRequest atomic.Bool
+	const profile = "google/embeddinggemma-2:synthetic:768:search-v1:chunk-1800-200"
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/status" {
+			writeJSON(w, 200, M{"ready": true, "profile": "google/embeddinggemma-2:synthetic:768"})
+			return
+		}
+		if failRequest.Load() {
+			writeJSON(w, 503, M{"error": "synthetic failure"})
+			return
+		}
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-release
+		vector := make([]float32, ragDimensions)
+		vector[0] = 1
+		writeJSON(w, 200, M{"profile": "google/embeddinggemma-2:synthetic:768", "data": []M{{"index": 0, "embedding": vector}}})
+	}))
+	defer remote.Close()
+	key := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(key, []byte("synthetic-embedding-key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RAG_EMBEDDING_KEY_FILE", key)
+	t.Setenv("RAG_EMBEDDING_URL", remote.URL+"/v1/embeddings")
+	t.Setenv("RAG_EMBEDDING_MANAGED_URL", remote.URL)
+	embed := func() error {
+		var embedErr error
+		_, jobErr := s.job(context.Background(), func(q *request) bool {
+			ctx := withEmbeddingTrace(q.ragContext(), "embedding_search", "Synthetic query")
+			_, embedErr = ragEmbedProfile(ctx, []string{"synthetic text"}, true, profile)
+			return false
+		})
+		if embedErr != nil {
+			return embedErr
+		}
+		return jobErr
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- embed() }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("embedding request did not start")
+	}
+	status := call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+	row := status["llm_recent"].([]any)[0].(map[string]any)
+	if row["outcome"] != "pending" || row["phase"] != "running" || row["model"] != "google/embeddinggemma-2" ||
+		row["request_type"] != "embedding_search" || row["subject"] != "Synthetic query" || row["input_bytes"].(float64) <= 0 {
+		t.Fatalf("active embedding request missing from LLM history: %v", row)
+	}
+	close(release)
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	status = call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+	row = status["llm_recent"].([]any)[0].(map[string]any)
+	if row["outcome"] != "success" || row["duration_ms"].(float64) <= 0 || row["output_bytes"].(float64) <= 0 {
+		t.Fatalf("completed embedding request metadata missing: %v", row)
+	}
+	metric := s.Pool.QueryRow(context.Background(), `SELECT attempts,input_bytes,output_bytes FROM llm_metrics
+ WHERE provider='llama.cpp' AND model='google/embeddinggemma-2' AND request_type='embedding_search' AND outcome='success'`)
+	var attempts, inputBytes, outputBytes int
+	if err := metric.Scan(&attempts, &inputBytes, &outputBytes); err != nil || attempts != 1 || inputBytes <= 0 || outputBytes <= 0 {
+		t.Fatalf("embedding metrics missing: %d %d %d, %v", attempts, inputBytes, outputBytes, err)
+	}
+	failRequest.Store(true)
+	if err := embed(); err == nil {
+		t.Fatal("expected embedding HTTP failure")
+	}
+	status = call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+	row = status["llm_recent"].([]any)[0].(map[string]any)
+	if row["outcome"] != "http_error" {
+		t.Fatalf("failed embedding request outcome missing: %v", row)
+	}
+}
+
 func TestRAGManagedModelSwitchReindexesWithoutMixingVectors(t *testing.T) {
 	s := testServer(t)
 	ragJob(t, s, func(q *request) {
