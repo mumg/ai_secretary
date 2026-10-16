@@ -38,9 +38,9 @@ python3 localization/generate.py --check
 Результаты генерации хранятся вместе с исходниками, поэтому для сборки не нужен
 внешний сервис переводов. iOS находится в отдельном репозитории `ios`:
 его изменения, включая каталог и Xcode-проект, нужно сохранять отдельно.
-После добавления Swift-файлов или ресурсов выполните `python3 ios/project.py`.
+После добавления Swift-файлов или ресурсов выполните `python3 platforms/ios/project.py`.
 
-Стандартный перевод Inno Setup `windows/languages/ChineseSimplified.isl` взят из
+Стандартный перевод Inno Setup `platforms/windows/languages/ChineseSimplified.isl` взят из
 https://github.com/jrsoftware/issrc/blob/main/Files/Languages/ChineseSimplified.isl
 (версия сообщений 6.5.0+, совместима с закреплённым Inno Setup 6.7.3).
 Авторские сведения сохранены в файле. Наши строки установщика генерируются в
@@ -48,16 +48,16 @@ https://github.com/jrsoftware/issrc/blob/main/Files/Languages/ChineseSimplified.
 
 ## Проверки
 
-- `cd web && npm test` — системный язык, fallback, переводы WEB, исходный текст
+- `cd platforms/web && npm test` — системный язык, fallback, переводы WEB, исходный текст
   пользовательских записей, подстановки и существующие сценарии приложения.
-- `cd macos && npm test` — выбор языка оболочки, сохранение предпочтения, IPC/SSO.
+- `cd platforms/macos && npm test` — выбор языка оболочки, сохранение предпочтения, IPC/SSO.
 - Android `testDebugUnitTest`, `assembleDebug`, `assembleDebugAndroidTest`;
   инструментальный `net.muratov.assistant.LanguageTest` проверяет реальный каталог
   из APK, контекст ресурсов и сохранение выбора.
 - iOS `LanguageTests` и `LanguageUITests`: три языка, подстановки, вкладки и
   сохранность исходного текста архива. Остальные тесты — регрессия.
 - `cd backend && go test ./...`, с `TEST_DATABASE_URL` — миграция и обновление
-  языка устройства; `cd windows && go test ./...` — помощник установки.
+  языка устройства; `cd platforms/windows && go test ./...` — помощник установки.
 
 Сборка и публикация выпуска выполняются отдельно. Версии должны соответствовать AGENTS.md.
 

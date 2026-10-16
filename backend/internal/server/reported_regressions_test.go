@@ -78,6 +78,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMStatusIncludesEveryConnection(t)
 				return
 			}
+			if tc.Kind == "async_filter_settings" {
+				TestAsyncFiltersPersistWithoutArchiveLocks(t)
+				TestFilterReconciliationResumesBatchesAndNewestSettings(t)
+				return
+			}
 			if tc.Kind == "shared_mail_context" {
 				TestMessageAndFocusedAnalysisShareContext(t)
 				return

@@ -14,6 +14,7 @@ DOCKER = r'''#!/usr/bin/env python3
 import json, os, pathlib, subprocess, sys
 a = sys.argv[1:]
 root = pathlib.Path(os.environ['UPGRADE_TEST_ROOT'])
+compose_dir = root if os.environ.get('UPGRADE_TEST_LEGACY_COMPOSE') else root/'platforms/docker'
 with (root.parent / 'docker.log').open('a') as f:
     f.write(json.dumps({'args': a, 'version': (root / 'version').read_text().strip()}) + '\n')
 fail = os.environ.get('UPGRADE_TEST_FAIL')
@@ -36,7 +37,7 @@ elif a[0] == 'inspect':
             'Env': [k+'='+v for k,v in (db_env if name=='db' else app_env).items()],
             'Labels': {'com.docker.compose.project': 'test_secretary',
             'com.docker.compose.project.working_dir': str(root),
-            'com.docker.compose.project.config_files': str(root/'compose.yaml')+','+str(root/'compose.local-web.yaml')+(','+str(root/'compose.dockerhub.yaml') if os.environ.get('UPGRADE_TEST_HUB') else ''),
+            'com.docker.compose.project.config_files': str(compose_dir/'compose.yaml')+','+str(compose_dir/'compose.local-web.yaml')+(','+str(compose_dir/'compose.dockerhub.yaml') if os.environ.get('UPGRADE_TEST_HUB') else ''),
             'com.docker.compose.service': name, 'com.docker.compose.oneoff': 'False'}}})
     print(json.dumps(result))
 elif a[0] == 'compose':
@@ -53,7 +54,7 @@ elif a[0] == 'compose':
             services['extensions'] = {'image': 'old-extensions:local', 'volumes': [
                 {'type': 'volume', 'source': 'extensions_data', 'target': '/state'}]}
             volumes['extensions_data'] = {'name':'test_secretary_extensions_data'}
-        if str(root/'compose.dockerhub.yaml') in a:
+        if str(compose_dir/'compose.dockerhub.yaml') in a or str(root/'platforms/docker/compose.dockerhub.yaml') in a:
             tag = os.environ.get('SECRETARY_IMAGE_TAG', 'latest')
             for s in ['api','worker','migrate','document-parser']:
                 services[s].pop('build', None)
@@ -86,15 +87,22 @@ class UpgradeTests(unittest.TestCase):
         self.git('init', '--bare', str(self.origin))
         self.git('clone', str(self.origin), str(self.author))
         self.git('-C', str(self.author), 'checkout', '-b', 'main')
-        shutil.copy2(ROOT / 'version_upgrade.sh', self.author)
-        for name, value in {'version': '0.1.0\n', 'compose.yaml': 'name: test_secretary\n',
-                            'compose.local-web.yaml': 'services: {}\n',
-                            'compose.dockerhub.yaml': 'services: {}\n',
+        self.legacy_layout = self._testMethodName == 'test_existing_compose_paths_migrate_after_pull'
+        (self.author/'platforms/docker').mkdir(parents=True)
+        shutil.copy2(ROOT / 'platforms/docker/version_upgrade.sh', self.author/'platforms/docker/version_upgrade.sh')
+        for name, value in {'version': '0.1.0\n', 'platforms/docker/compose.yaml': 'name: test_secretary\n',
+                            'platforms/docker/compose.local-web.yaml': 'services: {}\n',
+                            'platforms/docker/compose.dockerhub.yaml': 'services: {}\n',
                             '.gitignore': '.env\nsecrets/\n.upgrade-backups/\n'}.items():
-            (self.author / name).write_text(value)
+            target = self.author / (Path(name).name if self.legacy_layout and name.startswith('platforms/docker/compose') else name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(value)
         self.commit('initial')
         self.git('-C', str(self.author), 'push', '-u', 'origin', 'main')
         self.git('clone', '-b', 'main', str(self.origin), str(self.install))
+        if self.legacy_layout:
+            for path in self.author.glob('compose*.yaml'):
+                shutil.move(str(path),self.author/'platforms/docker'/path.name)
         (self.author / 'version').write_text('0.1.1\n')
         self.commit('release')
         self.git('-C', str(self.author), 'push')
@@ -107,6 +115,7 @@ class UpgradeTests(unittest.TestCase):
         (bindir / 'docker').chmod(0o755)
         self.env = {**os.environ, 'PATH': str(bindir)+os.pathsep+os.environ['PATH'],
                     'UPGRADE_TEST_ROOT': str(self.install)}
+        if self.legacy_layout: self.env['UPGRADE_TEST_LEGACY_COMPOSE']='1'
 
     def git(self, *args):
         return subprocess.run(['git', '-c', 'user.name=Upgrade Test', '-c', 'user.email=test@example.test', *args],
@@ -119,7 +128,7 @@ class UpgradeTests(unittest.TestCase):
     def execute(self, *args, fail=None):
         env = {**self.env}
         if fail: env['UPGRADE_TEST_FAIL'] = fail
-        return subprocess.run(['bash', str(self.install/'version_upgrade.sh'), *args],
+        return subprocess.run(['bash', str(self.install/'platforms/docker/version_upgrade.sh'), *args],
                               env=env, capture_output=True, text=True, timeout=20)
 
     def commands(self):
@@ -141,7 +150,7 @@ class UpgradeTests(unittest.TestCase):
         self.assertLess(dump, migrate)
         self.assertLess(migrate, up)
         self.assertIn('proxy', commands[up]['args'])
-        self.assertIn(str(self.install/'compose.local-web.yaml'), commands[up]['args'])
+        self.assertIn(str(self.install/'platforms/docker/compose.local-web.yaml'), commands[up]['args'])
         self.assertNotIn('db', commands[up]['args'])
         self.assertFalse(any('down' in c['args'] for c in commands))
         self.assertEqual((self.install/'.env').read_text(), 'LOCAL_SETTING=preserve\n')
@@ -151,12 +160,37 @@ class UpgradeTests(unittest.TestCase):
         for name in ['database.dump','app-data.tar.gz','local-config.tar.gz','sources-before.tar','images-before.json']:
             self.assertGreater((backup/name).stat().st_size, 0)
 
+    def test_existing_compose_paths_migrate_after_pull(self):
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.install/'compose.yaml').exists())
+        self.assertTrue((self.install/'platforms/docker/compose.yaml').is_file())
+        commands = self.commands()
+        startup = next(c['args'] for c in commands if 'up' in c['args'])
+        self.assertIn(str(self.install/'platforms/docker/compose.yaml'),startup)
+        self.assertIn(str(self.install/'platforms/docker/compose.local-web.yaml'),startup)
+        self.assertEqual((self.install/'.env').read_text(),'LOCAL_SETTING=preserve\n')
+        backup = next((self.install/'.upgrade-backups').iterdir())
+        import tarfile
+        with tarfile.open(backup/'local-config.tar.gz') as archive:
+            self.assertIn('compose.yaml',archive.getnames())
+
     def test_check_does_not_pull_or_stop(self):
         result = self.execute('--check')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.install/'version').read_text().strip(), '0.1.0')
         self.assertFalse(any('stop' in c['args'] or 'build' in c['args'] for c in self.commands()))
         self.assertFalse((self.install/'.upgrade-backups').exists())
+
+    def test_existing_container_labels_after_manual_pull(self):
+        self.env['UPGRADE_TEST_LEGACY_COMPOSE'] = '1'
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        config_calls = [c['args'] for c in self.commands() if 'config' in c['args']]
+        self.assertTrue(config_calls)
+        for args in config_calls:
+            self.assertIn(str(self.install/'platforms/docker/compose.yaml'), args)
+            self.assertNotIn(str(self.install/'compose.yaml'), args)
 
     def test_old_extensions_writer_is_retired_during_upgrade(self):
         self.env['UPGRADE_TEST_EXTENSIONS'] = '1'

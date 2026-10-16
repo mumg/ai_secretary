@@ -84,7 +84,7 @@ func (s *Server) Worker(ctx context.Context) {
 			defer wg.Done()
 			for ctx.Err() == nil {
 				var wake <-chan struct{}
-				if name == "thread-topics" || name == "chat" || name == "task-extraction" || name == "contexts" {
+				if name == "thread-topics" || name == "chat" || name == "task-extraction" || name == "contexts" || name == "analysis-filters" {
 					wake = s.processingWake.snapshot()
 				}
 				worked := fn(ctx)
@@ -106,6 +106,7 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("thread-topics", 10*time.Second, s.processThreadTopics)
 	loop("chat", 2*time.Second, s.processChat)
 	loop("task-extraction", 2*time.Second, s.processTaskExtraction)
+	loop("analysis-filters", 2*time.Second, s.processFilterReconciliation)
 	loop("contexts", 15*time.Second, s.processContext)
 	loop("rag-index", 10*time.Second, s.processRAG)
 	loop("rag-folders", 15*time.Second, s.processRAGFolder)
@@ -350,6 +351,10 @@ func (q *request) assignment(event M, previous ...M) M {
 	return assignmentSignals(event, names, addresses, previous)
 }
 func (q *request) filtered(event M) M {
+	return q.filteredWithSettings(event, obj(q.settings(), "analysis_filters"))
+}
+
+func (q *request) filteredWithSettings(event, filters M) M {
 	headers := obj(event, "raw_headers")
 	subject := strings.ToLower(str(event, "subject"))
 	if auto := strings.ToLower(str(headers, "Auto-Submitted")); (auto != "" && auto != "no") || str(headers, "X-Autoreply") != "" || str(headers, "X-Autorespond") != "" {
@@ -366,7 +371,6 @@ func (q *request) filtered(event M) M {
 			return M{"kind": "meeting_response", "value": subject, "state": "IGNORED"}
 		}
 	}
-	filters := obj(q.settings(), "analysis_filters")
 	for _, word := range stringsArray(filters["stop_words"]) {
 		if strings.Contains(strings.ToLower(subject+"\n"+str(event, "body")), strings.ToLower(word)) {
 			return M{"kind": "stop_word", "value": word, "state": "SKIPPED"}

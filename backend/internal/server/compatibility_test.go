@@ -58,7 +58,7 @@ func TestFilterReconciliation(t *testing.T) {
 	call(t, s, "PUT", "/api/v1/external-task-sources/manual", M{"label": "Manual"}, 200)
 	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "manual", "source_type": "external_tasks", "external_id": "one", "subject": "newsletter", "body": "Реклама", "occurred_at": "2026-09-17T10:00:00Z"}, 202).(map[string]any)
 	settings := call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"analysis_filters": M{"stop_words": []string{"реклама"}}}}, 200).(map[string]any)
-	if num(obj(settings, "filter_reconciliation"), "skipped") != 1 {
+	if str(obj(settings, "filter_reconciliation"), "state") != "queued" || !s.processFilterReconciliation(context.Background()) {
 		t.Fatal(settings)
 	}
 	var state string
@@ -67,7 +67,7 @@ func TestFilterReconciliation(t *testing.T) {
 		t.Fatal(state)
 	}
 	settings = call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"analysis_filters": M{"stop_words": []string{}}}}, 200).(map[string]any)
-	if num(obj(settings, "filter_reconciliation"), "requeued") != 1 {
+	if str(obj(settings, "filter_reconciliation"), "state") != "queued" || !s.processFilterReconciliation(context.Background()) {
 		t.Fatal(settings)
 	}
 }

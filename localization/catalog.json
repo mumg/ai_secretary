@@ -4886,5 +4886,21 @@
   "Не удалось загрузить.": {
     "en": "Could not load.",
     "zh": "无法加载。"
+  },
+  " Проверка архива поставлена в очередь и выполнится в фоне.": {
+    "en": " Archive filtering is queued and will run in the background.",
+    "zh": " 归档筛选已加入队列，将在后台执行。"
+  },
+  "Фильтры анализа": {
+    "en": "Analysis filters",
+    "zh": "分析筛选条件"
+  },
+  "Применение фильтров к архиву": {
+    "en": "Applying archive filters",
+    "zh": "正在应用归档筛选条件"
+  },
+  "Фильтры применены к архиву": {
+    "en": "Archive filters applied",
+    "zh": "已应用归档筛选条件"
   }
 }

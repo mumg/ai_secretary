@@ -12,7 +12,7 @@
 Для локальной проверки тестовые сертификаты можно создать командой:
 
 ```bash
-docker compose run --rm cert-init
+platforms/docker/compose.sh run --rm cert-init
 ```
 
 Сгенерированный клиентский PKCS#12 и тестовые TLS-материалы находятся в Docker

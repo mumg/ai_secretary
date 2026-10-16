@@ -62,19 +62,19 @@ jobs:
           image='mumg/ai_secretary'
           docker build --pull --platform linux/amd64 \
             --build-arg "APP_VERSION=$VERSION" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
-            -f backend/Dockerfile -t "$image:$VERSION" .
+            -f platforms/docker/backend.Dockerfile -t "$image:$VERSION" .
           docker build --pull --platform linux/amd64 \
             --build-arg "APP_VERSION=$VERSION" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
-            -f document-parser/Dockerfile -t "$image:$VERSION-document-parser" .
+            -f platforms/docker/document-parser.Dockerfile -t "$image:$VERSION-document-parser" .
           docker build --pull --platform linux/amd64 \
             --build-arg "APP_VERSION=$VERSION" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
-            -f infra/certs/Dockerfile -t "$image:$VERSION-cert-init" infra/certs
+            -f platforms/docker/cert-init.Dockerfile -t "$image:$VERSION-cert-init" .
           docker build --pull --platform linux/amd64 \
             --build-arg "APP_VERSION=$VERSION" \
-            -f embedding-service/Dockerfile -t "$image:$VERSION-embedding" .
+            -f platforms/docker/embedding.Dockerfile -t "$image:$VERSION-embedding" .
           docker build --pull --platform linux/amd64 \
             --build-arg "APP_VERSION=$VERSION" \
-            -f postgres/Dockerfile -t "$image:$VERSION-postgres" .
+            -f platforms/docker/postgres.Dockerfile -t "$image:$VERSION-postgres" .
       - name: Publish images
         if: github.event_name == 'workflow_dispatch' && (inputs.publish || inputs.publish_commit)
         env:

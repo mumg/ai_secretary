@@ -42,13 +42,13 @@ jobs:
             fi
             python3 scripts/update_llm_manifest.py
             python3 scripts/check_changelog.py
-            python3 windows/build.py --check-version
+            python3 platforms/windows/build.py --check-version
             python3 scripts/sync_user_guide.py --check
-            git add version CHANGELOG.md backend/web/assets/changelog.md \
+            git add version CHANGELOG.md platforms/web/public/assets/changelog.md \
               backend/pyproject.toml backend/internal/server/llm_fix_manifest.json \
-              macos/package.json macos/package-lock.json \
-              light-desktop/package.json light-desktop/package-lock.json \
-              windows/installer.iss llm_manifest.json
+              platforms/macos/package.json platforms/macos/package-lock.json \
+              platforms/light-desktop/package.json platforms/light-desktop/package-lock.json \
+              platforms/windows/installer.iss llm_manifest.json
             git diff --cached --check
             git commit -m "release: $current"
             if git push origin HEAD:main; then

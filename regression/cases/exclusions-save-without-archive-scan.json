@@ -1,0 +1,8 @@
+{
+  "id": "exclusions-save-without-archive-scan",
+  "kind": "async_filter_settings",
+  "condition": "A synthetic mail archive contains an event locked by an active worker. The user edits stop words and excluded addresses using only example.test addresses.",
+  "reported_behavior": "Saving exclusions scans and locks the entire archive inside the settings transaction. A slow or locked event delays the response or rolls back the new exclusions.",
+  "expected_behavior": "Persist both exclusion lists and enqueue durable background work in the same short transaction. Saving must finish while the event remains locked. The worker retries locked events, resumes after restart, processes bounded batches, and applies the most recently saved filters.",
+  "automated_check": "TestAsyncFiltersPersistWithoutArchiveLocks and TestFilterReconciliationResumesBatchesAndNewestSettings"
+}

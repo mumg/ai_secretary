@@ -30,7 +30,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          python3 windows/build.py --check-version
+          python3 platforms/windows/build.py --check-version
           version="$(tr -d '\r\n' < version)"
           case "$GITHUB_REF" in
             refs/tags/windows-v*|refs/tags/remote-windows-v*)
@@ -59,37 +59,37 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: light-desktop/package-lock.json
+          cache-dependency-path: platforms/light-desktop/package-lock.json
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13.7'
       - name: Install and test Remote client
         shell: pwsh
         run: |
-          npm ci --prefix light-desktop --no-audit --no-fund
+          npm ci --prefix platforms/light-desktop --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'Remote dependencies failed' }
-          npm test --prefix light-desktop
+          npm test --prefix platforms/light-desktop
           if ($LASTEXITCODE -ne 0) { throw 'Remote JavaScript checks failed' }
-          python -m unittest discover -s light-desktop/tests -p 'test_*.py' -v
+          python -m unittest discover -s platforms/light-desktop/tests -p 'test_*.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Remote artifact checks failed' }
           go -C backend test ./internal/gatewaylink ./cmd/secretary-light-bridge
           if ($LASTEXITCODE -ne 0) { throw 'Remote bridge tests failed' }
       - name: Build Windows Remote installer
         shell: pwsh
         run: |
-          python light-desktop/build.py --platform win
+          python platforms/light-desktop/build.py --platform win
           if ($LASTEXITCODE -ne 0) { throw 'Remote installer build failed' }
       - name: Verify version, executable and checksum
         shell: pwsh
         run: |
-          python light-desktop/artifact.py create --platform win --sha $env:GITHUB_SHA
+          python platforms/light-desktop/artifact.py create --platform win --sha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Remote installer verification failed' }
-          python light-desktop/artifact.py verify --platform win --sha $env:GITHUB_SHA
+          python platforms/light-desktop/artifact.py verify --platform win --sha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Remote installer provenance failed' }
       - name: Install GitHub CLI for release publishing
         if: needs.prepare.outputs.publish == 'true'
         shell: pwsh
-        run: ./windows/install-gh.ps1
+        run: ./platforms/windows/install-gh.ps1
       - name: Publish AI Secretary Remote for Windows
         if: needs.prepare.outputs.publish == 'true'
         shell: bash
@@ -98,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(tr -d '\r\n' < version)"
-          python light-desktop/artifact.py verify --platform win --sha "$GITHUB_SHA"
+          python platforms/light-desktop/artifact.py verify --platform win --sha "$GITHUB_SHA"
           bash scripts/publish_github_release.sh "remote-windows-v$version" "AI Secretary Remote Windows $version" \
             "AI Secretary Remote для Windows x64. Подключение к серверу через защищённый шлюз." \
             "dist/light-desktop/AI-Secretary-Remote-$version-win-x64.exe" dist/light-desktop/SHA256SUMS
