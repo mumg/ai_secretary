@@ -214,8 +214,8 @@ private fun ParticipantSummaryCard(
     Card(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF202725)),
-        border = BorderStroke(1.dp, Color(0xFF4D7164)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF2F3338)),
+        border = BorderStroke(1.dp, Color(0xFF74DF8B).copy(alpha = 0.45f)),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(14.dp),

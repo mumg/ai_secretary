@@ -191,6 +191,7 @@ textarea::placeholder {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-l);
+  box-shadow: var(--shadow-card);
 }
 .list-pane {
   min-width: 0;
@@ -1054,7 +1055,7 @@ dialog select {
   }
 }
 
-.queue-panel { margin: 24px 0; padding: 22px; background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-l); }
+.queue-panel { margin: 24px 0; padding: 22px; background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-l); box-shadow: var(--shadow-card); }
 .queue-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .queue-heading h3 { margin: 0; }
 .queue-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 20px 0; }
