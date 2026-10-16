@@ -292,7 +292,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		return nil, &llmFailure{message: message, unavailable: true}
 	}
 	started := time.Now()
-	measurement := llmMeasurement{started: started}
+	measurement := llmMeasurement{}
 	recentID := q.server.startLLMRecent(schema, purpose, user, string(call.Retry.Kind), call.Retry.ID)
 	q.server.annotateLLMRecent(recentID, cfg)
 	defer func() {
@@ -332,15 +332,17 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		return nil, e
 	}
 	defer tx.Rollback(context.Background())
+	waitStarted := time.Now()
 	e = acquireLLMConnectionSlot(q.Context, tx, int(num(cfg, "max_parallel_requests")), str(cfg, "connection_id"))
-	measurement.wait = time.Since(started)
+	measurement.wait = time.Since(waitStarted)
 	if e != nil {
 		return nil, e
 	}
+	measurement.started = time.Now()
 	// Queueing for a model slot must not consume the upstream request budget.
 	ctx, cancel := context.WithTimeout(q.Context, timeout)
 	defer cancel()
-	q.server.setLLMRecentRunning(recentID)
+	q.server.setLLMRecentRunning(recentID, measurement.wait)
 	var userContent string
 	if plain, ok := user.(string); ok {
 		userContent = plain
