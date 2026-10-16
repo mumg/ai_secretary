@@ -64,13 +64,13 @@ func (s *Server) startLLMRecent(schema, purpose string, user any, retryKind stri
 	return id
 }
 
-func (s *Server) setLLMRecentRunning(id int64) {
+func (s *Server) setLLMRecentRunning(id int64, wait time.Duration) {
 	if id == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET phase='running' WHERE id=$1`, id); err != nil {
+	if _, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET phase='running',running_at=now(),wait_ms=$2 WHERE id=$1`, id, float64(wait.Microseconds())/1000); err != nil {
 		slog.Warn("LLM recent request phase could not be saved")
 	}
 }
@@ -101,8 +101,8 @@ func (s *Server) finishLLMRecent(id int64, m llmMeasurement, outcome string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET finished_at=now(),outcome=$2,
- duration_ms=$3,input_bytes=$4,output_bytes=$5 WHERE id=$1`, id, outcome,
-		float64(time.Since(m.started).Microseconds())/1000, m.inputBytes, m.outputBytes)
+ duration_ms=$3,wait_ms=$4,input_bytes=$5,output_bytes=$6 WHERE id=$1`, id, outcome,
+		float64(m.duration().Microseconds())/1000, float64(m.wait.Microseconds())/1000, m.inputBytes, m.outputBytes)
 	if err != nil {
 		slog.Warn("LLM recent request could not be finished")
 	}
@@ -123,9 +123,10 @@ func (s *Server) setLLMRecentInputBytes(id int64, inputBytes int) {
 func (q *request) llmRecent() []M {
 	return q.rows(`SELECT id,started_at,finished_at,request_type,subject,phase,connection_id,model,cascade_step,
  CASE WHEN outcome='pending' AND started_at < now()-interval '1 hour' THEN 'interrupted' ELSE outcome END AS outcome,
- CASE WHEN outcome='pending' AND started_at >= now()-interval '1 hour'
- THEN EXTRACT(EPOCH FROM (now()-started_at))*1000 ELSE duration_ms END AS duration_ms,
- input_bytes,output_bytes,
+ CASE WHEN outcome='pending' AND started_at >= now()-interval '1 hour' AND phase='running'
+ THEN EXTRACT(EPOCH FROM (now()-COALESCE(running_at,started_at)))*1000
+ WHEN outcome='pending' AND phase='waiting' THEN 0 ELSE duration_ms END AS duration_ms,
+ wait_ms,input_bytes,output_bytes,
  ` + analysisRetryEligibilitySQL() + ` AS retryable
  FROM llm_recent_requests
  ORDER BY CASE WHEN outcome='pending' AND started_at >= now()-interval '1 hour' THEN 0 ELSE 1 END,
