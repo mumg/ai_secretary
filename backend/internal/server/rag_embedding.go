@@ -74,7 +74,7 @@ func ragCurrentProfile(ctx context.Context) (string, error) {
 
 func (s *Server) ragEmbeddingRoutes() {
 	s.route("POST /api/v1/rag/embedding/test", false, func(q *request) any {
-		if _, err := ragEmbed(q.ragContext(), []string{"Test document"}, true); err != nil {
+		if _, err := ragEmbed(withEmbeddingTrace(q.ragContext(), "embedding_check", ""), []string{"Test document"}, true); err != nil {
 			fail(503, err.Error())
 		}
 		return M{"ready": true}
@@ -89,7 +89,7 @@ func (s *Server) ragEmbeddingRoutes() {
 				if action == "update" {
 					fail(422, "External models are managed by their provider")
 				}
-				if _, err := ragEmbed(q.ragContext(), []string{"Test document"}, true); err != nil {
+				if _, err := ragEmbed(withEmbeddingTrace(q.ragContext(), "embedding_check", ""), []string{"Test document"}, true); err != nil {
 					fail(503, err.Error())
 				}
 				state := q.embeddingState()

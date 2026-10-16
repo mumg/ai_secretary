@@ -841,7 +841,10 @@ test("status shows aggregated LLM success, latency and errors", async (t) => {
     {hour: new Date(since.getTime()+23*3600000).toISOString(), provider:"ollama", model:"test-model", request_type:"AnalysisResult", outcome:"success", attempts:3, duration_ms:4500, wait_ms:300, input_bytes:3072, output_bytes:1024, http_requests:3},
     {hour: new Date(since.getTime()+23*3600000).toISOString(), provider:"ollama", model:"test-model", request_type:"AnalysisResult", outcome:"timeout", attempts:1, duration_ms:3000, wait_ms:100, input_bytes:1024, output_bytes:0, http_requests:1},
   ]};
-  api.data.system.llm_recent = [{started_at: new Date().toISOString(), request_type: "message_analysis", subject: "Project Orion <draft>", outcome: "pending", duration_ms: 2150, wait_ms: 4200, input_bytes: 2048, output_bytes: 0}];
+  api.data.system.llm_recent = [
+    {started_at: new Date().toISOString(), request_type: "message_analysis", subject: "Project Orion <draft>", outcome: "pending", duration_ms: 2150, wait_ms: 4200, input_bytes: 2048, output_bytes: 0},
+    {started_at: new Date().toISOString(), request_type: "embedding_index", model: "google/embeddinggemma-2", subject: "Synthetic manual", outcome: "success", duration_ms: 150, wait_ms: 0, input_bytes: 120, output_bytes: 240},
+  ];
   const { d } = setup(t, api);
   await settle(); click(d, '[data-tab="status"]'); await settle();
   const chart=d.querySelectorAll("#detail .llm-metrics")[1];
@@ -857,6 +860,7 @@ test("status shows aggregated LLM success, latency and errors", async (t) => {
   assert.equal(recent.querySelector("td:last-child script"), null);
   assert.match(recent.textContent, /2\.1 с/);
   assert.match(recent.querySelector('tbody tr').children[3].textContent, /4\.2 с/);
+  assert.match(recent.textContent, /google\/embeddinggemma-2 · Индексация базы знаний/);
 });
 
 test("status keeps queues and LLM retry without analysis diagrams", async (t) => {

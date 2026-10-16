@@ -1531,6 +1531,18 @@
     "en": "Slot wait",
     "zh": "等待可用请求槽"
   },
+  "Индексация базы знаний": {
+    "en": "Knowledge base indexing",
+    "zh": "知识库索引"
+  },
+  "Поиск по базе знаний": {
+    "en": "Knowledge base search",
+    "zh": "知识库搜索"
+  },
+  "Проверка модели эмбеддингов": {
+    "en": "Embedding model check",
+    "zh": "嵌入模型检查"
+  },
   "HTTP-запросов": {
     "en": "HTTP requests",
     "zh": "HTTP 请求"
