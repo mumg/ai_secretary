@@ -120,3 +120,49 @@ func TestFilterReconciliationResumesBatchesAndNewestSettings(t *testing.T) {
 		t.Fatalf("newest filters not applied to all rows: %d %v", remaining, err)
 	}
 }
+
+func TestExcludedMailIsSkippedDuringImport(t *testing.T) {
+	s := testServer(t)
+	source := call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Fictional mail", "source_type": "imap", "enabled": false}, 201).(map[string]any)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"analysis_filters": M{
+		"excluded_addresses": []string{"blocked@example.test"},
+	}}}, 200)
+	mail := func(id, from, to string) parsedMail {
+		return parsedMail{Event: M{"external_id": id, "thread_external_id": id,
+			"event_type": "email", "author": from,
+			"participants": []M{{"address": from, "role": "from"}, {"address": to, "role": "to"}},
+			"subject":      "Neutral update", "body": "A routine update.", "occurred_at": time.Now().UTC(), "raw_headers": M{}}}
+	}
+	_, err := s.job(context.Background(), func(q *request) bool {
+		return q.persistMail(source, "INCOMING", mail("excluded", "Blocked <blocked@example.test>", "reader@example.test"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state, kind string
+	if err = s.Pool.QueryRow(context.Background(), `SELECT analysis_state,analysis_result->'filter'->>'kind'
+		FROM communication_events WHERE external_id='excluded'`).Scan(&state, &kind); err != nil || state != "SKIPPED" || kind != "address" {
+		t.Fatalf("excluded mail entered analysis queue: state=%s kind=%s err=%v", state, kind, err)
+	}
+	if items := call(t, s, "GET", "/api/v1/threads", nil, 200).(map[string]any)["items"].([]any); len(items) != 0 {
+		t.Fatal("excluded mail created a conversation")
+	}
+	_, err = s.job(context.Background(), func(q *request) bool {
+		return q.persistMail(source, "INCOMING", mail("excluded-recipient", "Colleague <colleague@example.test>", "blocked@example.test"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Pool.QueryRow(context.Background(), "SELECT analysis_state FROM communication_events WHERE external_id='excluded-recipient'").Scan(&state); err != nil || state != "SKIPPED" {
+		t.Fatalf("excluded participant entered analysis queue: state=%s err=%v", state, err)
+	}
+	_, err = s.job(context.Background(), func(q *request) bool {
+		return q.persistMail(source, "INCOMING", mail("ordinary", "Colleague <colleague@example.test>", "reader@example.test"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Pool.QueryRow(context.Background(), "SELECT analysis_state FROM communication_events WHERE external_id='ordinary'").Scan(&state); err != nil || state != "PENDING" {
+		t.Fatalf("ordinary mail was filtered: state=%s err=%v", state, err)
+	}
+}

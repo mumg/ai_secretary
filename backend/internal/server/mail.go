@@ -338,6 +338,18 @@ func (q *request) persistMail(source M, direction string, parsed parsedMail) boo
 		event["analysis_state"] = "IGNORED"
 		event["analysis_result"] = M{"skipped": true, "filter": M{"kind": "meeting_response", "value": event["subject"]}}
 	}
+	// Classify correspondence as it arrives. A busy analysis queue must not
+	// leave excluded mail visible as pending or send it to a later LLM pass.
+	if event["event_type"] == "email" && event["analysis_state"] == nil {
+		if filter := q.filtered(event); filter != nil {
+			event["analysis_state"] = filter["state"]
+			event["analysis_result"] = M{"skipped": true, "filter": pick(filter, "kind", "value")}
+			event["analyzed_at"] = q.now()
+			event["semantic_summary"] = bounded(str(event, "subject"), 8000)
+			event["semantic_categories"] = []string{"Исключено из автоматического анализа"}
+			event["semantic_version"] = currentSemanticVersion
+		}
+	}
 	rows := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2", source["id"], event["external_id"])
 	if len(rows) > 0 {
 		old := rows[0]
