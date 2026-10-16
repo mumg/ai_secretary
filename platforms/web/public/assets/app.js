@@ -369,7 +369,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }catch(err){output.textContent=failText(err);}finally{button.disabled=false;}
   };
   $("project-suggestions").onclick=ev=>{const choice=ev.target.closest("[data-choose-project]");if(!choice)return;const draft=$("message").value;$("chat-project").value=choice.dataset.chooseProject;$("chat-project").onchange();state.pendingChatDraft={scope:choice.dataset.chooseProject,value:draft};$("message").value=draft;$("project-suggestions").replaceChildren();};
-  $("chat-project").onchange=()=>{saveChatDraft();chatRevision++;state.chatSession=null;state.chatScope=$("chat-project").value;state.chatRows=[];state.chatSessions=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
+  $("chat-project").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=null;state.chatScope=$("chat-project").value;state.chatRows=[];state.chatSessions=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
   $("detail").addEventListener("click",async ev=>{
     const button=ev.target.closest("button");if(!button)return;
     if(button.hasAttribute("data-knowledge-more")) {
@@ -1119,6 +1119,46 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     // Status comes exclusively from WebSocket snapshots, including reconnects.
     paintHealth();
   }
+  const chatStreams = new Map();
+  function closeChatStreams() {
+    for (const stream of chatStreams.values()) stream.close();
+    chatStreams.clear();
+  }
+  function watchChatRows() {
+    if (!state.chat || typeof EventSource === "undefined") { closeChatStreams(); return; }
+    const active = new Set(state.chatRows.filter(row => row.status !== "COMPLETED" && row.status !== "FAILED").map(row => row.id));
+    for (const [id, stream] of chatStreams) if (!active.has(id)) { stream.close(); chatStreams.delete(id); }
+    for (const row of state.chatRows) {
+      if (!active.has(row.id) || chatStreams.has(row.id)) continue;
+      const revision = chatRevision, session = state.chatSession;
+      const stream = new EventSource(`/api/v1/chat/requests/${encodeURIComponent(row.id)}/live`);
+      chatStreams.set(row.id, stream);
+      stream.onmessage = event => {
+        if (revision !== chatRevision || session !== state.chatSession || !state.chat) return;
+        let update;
+        try { update = JSON.parse(event.data); } catch { return; }
+        if (update.type !== "chat_update" || update.id !== row.id) return;
+        const current = state.chatRows.find(item => item.id === row.id);
+        if (!current) return;
+        current.live = update;
+        if (update.status === "COMPLETED" || update.status === "FAILED") {
+          current.status = update.status;
+          current.answer = update.answer;
+          current.references = update.references || [];
+          current.error = update.error;
+          stream.close(); chatStreams.delete(row.id);
+          void loadChat();
+        }
+        renderChat();
+      };
+      stream.onerror = () => {
+        stream.close(); chatStreams.delete(row.id);
+        if (revision === chatRevision && session === state.chatSession && state.chat) {
+          setTimeout(() => { void loadChat(); }, 2000);
+        }
+      };
+    }
+  }
   function renderChat() {
     const scroller = $("chat-scroll"),
       atBottom =
@@ -1128,8 +1168,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     $("chat-messages").innerHTML = state.chatRows.length
       ? state.chatRows
           .map(
-            (r) =>
-              `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(r.status))}</div><div class="answer">${r.answer ? markdown(r.answer) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : `<p class="muted">${tr("Ответ готовится на сервере…")}</p>`}${references(r.references)}</div></article>`,
+            (r) => {
+              const live = r.status === "COMPLETED" || r.status === "FAILED" ? null : r.live;
+              const partial = live?.partial_answer || "";
+              const sources = Array.isArray(live?.sources) ? live.sources : [];
+              const steps = Array.isArray(live?.steps) ? live.steps : [];
+              const progress = live ? `<div class="chat-progress" role="status">${steps.length > 1 ? `<div class="chat-progress-steps">${steps.slice(0,-1).map(step => `<div>${e(step.message || "")}</div>`).join("")}</div>` : ""}<div class="chat-progress-title">${e(live.message || tr("Ответ готовится на сервере…"))}</div>${sources.length ? `<div class="chat-progress-sources">${sources.map(source => `<div>${e(source.key || "")} · ${e(source.source_label || tr("База знаний"))} · ${e(source.title || tr("Без названия"))}</div>`).join("")}</div>` : ""}</div>` : "";
+              const shownStatus = live && live.stage !== "queued" && live.stage !== "retrying" ? "PROCESSING" : r.status;
+              return `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${progress}<div class="answer">${r.answer ? markdown(r.answer) : partial ? markdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
+            },
           )
           .join("")
       : `<div class="empty"><h3>${tr("Что найти в архиве?")}</h3><p>${tr("Спросите о решении, поручении или договорённости. Ответ будет сопровождаться источниками.")}</p></div>`;
@@ -1171,22 +1218,23 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const rows=session ? (await api(`/chat/requests?limit=100&session_id=${encodeURIComponent(session)}&scope=${chatScopeQuery()}`)).filter(chatInScope) : [];
       if(revision!==chatRevision||session!==state.chatSession)return;
       const initial=!state.chatRows.length;
-      const byId=new Map(state.chatRows.map(row=>[row.id,row]));rows.forEach(row=>byId.set(row.id,row));
+      const byId=new Map(state.chatRows.map(row=>[row.id,row]));rows.forEach(row=>byId.set(row.id,{...row,live:row.status==="COMPLETED"||row.status==="FAILED"?undefined:byId.get(row.id)?.live}));
       const merged=[...byId.values()].sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
       if(initial)$("older-chat").hidden=rows.length<100;
       if(JSON.stringify(merged)!==JSON.stringify(state.chatRows)){state.chatRows=merged;renderChat();}else if(!rows.length)renderChat();
+      watchChatRows();
       errorBox("chat-error","");
     } catch(error) {if(revision===chatRevision)errorBox("chat-error",failText(error),"chat");}
     finally {chatBusy=false;if(revision!==chatRevision&&state.chat)void loadChat();}
   }
-  $("chat-session").onchange=()=>{saveChatDraft();chatRevision++;state.chatSession=$("chat-session").value||null;state.chatRows=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
+  $("chat-session").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=$("chat-session").value||null;state.chatRows=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
   $("chat-new").onclick=async()=>{
     const button=$("chat-new");if(button.disabled)return;button.disabled=true;
     const revision=chatRevision;
     try {
       const session=await api("/chat/sessions",{method:"POST",body:JSON.stringify(chatScopeBody())});
       if(revision!==chatRevision)return;
-      saveChatDraft();chatRevision++;state.chatSession=session.id;state.chatSessions.unshift(session);state.chatRows=[];restoreChatDraft();
+      saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=session.id;state.chatSessions.unshift(session);state.chatRows=[];restoreChatDraft();
       saveLocation(true);renderChatSessions();renderChat();$("message").focus();void loadChat();
     }catch(error){errorBox("chat-error",failText(error),"chat");}finally{button.disabled=false;}
   };
@@ -1195,12 +1243,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const button=$("chat-delete");button.disabled=true;
     try {
       await api(`/chat/sessions/${encodeURIComponent(id)}`,{method:"DELETE"});
-      if(state.chatSession===id){delete state.chatDrafts[id];$("message").value="";chatRevision++;state.chatSession=null;state.chatRows=[];state.chatSessions=state.chatSessions.filter(session=>session.id!==id);saveLocation(true);renderChatSessions();renderChat();void loadChat();}
+      if(state.chatSession===id){delete state.chatDrafts[id];$("message").value="";chatRevision++;closeChatStreams();state.chatSession=null;state.chatRows=[];state.chatSessions=state.chatSessions.filter(session=>session.id!==id);saveLocation(true);renderChatSessions();renderChat();void loadChat();}
     }catch(error){errorBox("chat-error",failText(error),"chat");}finally{button.disabled=!state.chatSession;}
   };
   async function openChat(open) {
     storeScroll();
     state.chat = open;
+    if (!open) closeChatStreams();
     if (open) await loadMemoryProjects().then(()=>{if(state.chatScope&&[...$("chat-project").options].some(option=>option.value===state.chatScope))$("chat-project").value=state.chatScope;}).catch(err=>errorBox("chat-error",failText(err)));
     saveLocation();
     chrome();
@@ -1678,6 +1727,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if($("message").value.trim()===query){$("message").value="";state.chatDrafts[session]="";}
       void loadChat();
       renderChat();
+      watchChatRows();
       $("chat-scroll").scrollTop = $("chat-scroll").scrollHeight;
     } catch (err) {
       errorBox(

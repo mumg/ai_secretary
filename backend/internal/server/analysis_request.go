@@ -7,6 +7,7 @@ type AnalysisPurpose string
 type AnalysisStream struct {
 	Emit     func(string)
 	Progress func(string)
+	Live     bool // Only interactive consumers opt into provisional drafts.
 }
 
 type AnalysisRetryKind string
