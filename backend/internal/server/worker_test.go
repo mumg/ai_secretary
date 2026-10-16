@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -742,4 +743,56 @@ func TestTokenExhaustionStopsEventRetriesAndExposesReason(t *testing.T) {
 func retryHistoryBytes(payload M) int {
 	data, _ := json.Marshal(pick(payload, "previous_thread_summary", "previous_events_in_thread", "active_tasks_in_thread"))
 	return len(data)
+}
+
+// A sync failure must not leave the source flagged as mid-import: the flag is
+// committed by an early checkpoint and blocks mail analysis for the whole
+// source until the next fully successful sync.
+func TestFailedSourceSyncDoesNotBlockQueuedMailAnalysis(t *testing.T) {
+	s := testServer(t)
+	probe, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	closedPort := probe.Addr().(*net.TCPAddr).Port
+	if e = probe.Close(); e != nil {
+		t.Fatal(e)
+	}
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": true, "credential": "test-password", "settings": M{"host": "127.0.0.1", "port": closedPort, "tls": false, "poll_interval_seconds": 2, "username": "user@example.test"}}, 201)
+	ids := []any{}
+	for i := range 2 {
+		event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": fmt.Sprintf("message-%d", i), "event_type": "email", "body": "Automatic reply", "occurred_at": time.Now().Add(time.Duration(i-2) * time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
+		id := str(event, "id")
+		ids = append(ids, id)
+		if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET raw_headers=$2 WHERE id=$1", id, `{"Auto-Submitted":"auto-replied"}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	syncDone := make(chan struct{})
+	go func() { defer close(syncDone); s.syncSources(ctx) }()
+	workersDone := make(chan struct{})
+	go func() { defer close(workersDone); s.eventWorkers(ctx) }()
+	defer func() { cancel(); <-syncDone; <-workersDone }()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		var pending int
+		if err := s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM communication_events WHERE analysis_state='PENDING'").Scan(&pending); err != nil {
+			t.Fatal(err)
+		}
+		if pending == 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	var inProgress bool
+	var lastError *string
+	_ = s.Pool.QueryRow(context.Background(), "SELECT sync_in_progress,last_error FROM communication_sources WHERE id='mail'").Scan(&inProgress, &lastError)
+	states := M{}
+	for _, id := range ids {
+		var state string
+		_ = s.Pool.QueryRow(context.Background(), "SELECT analysis_state FROM communication_events WHERE id=$1", id).Scan(&state)
+		states[fmt.Sprint(id)] = state
+	}
+	t.Fatalf("queued mail stayed unprocessed while source sync failed: sync_in_progress=%t last_error=%v states=%v", inProgress, lastError, states)
 }
