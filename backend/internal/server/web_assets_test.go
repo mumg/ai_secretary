@@ -8,7 +8,7 @@ import (
 )
 
 func TestWebAssetsRevalidateCachedInterface(t *testing.T) {
-	s := New(nil, config.Config{WebDir: "../../web"}, "test")
+	s := New(nil, config.Config{WebDir: "../../../platforms/web/public"}, "test")
 	for _, path := range []string{"/app/assets/app.js?v=status-controls-2", "/app/assets/app.css", "/admin/assets/admin.js"} {
 		first := httptest.NewRecorder()
 		s.ServeHTTP(first, httptest.NewRequest("GET", path, nil))

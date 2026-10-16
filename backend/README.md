@@ -11,7 +11,7 @@ PDF/DOCX/XLSX также работает на Go: [описание и запу
 Нужны Go 1.26 и PostgreSQL 17. Из корня репозитория:
 
 ```sh
-python3 browser-extension/build.py
+python3 platforms/browser-extension/build.py
 cd backend
 go build -trimpath -o /tmp/improver ./cmd/improver
 export DATABASE_URL='postgresql://improver:password@127.0.0.1:5432/improver'
@@ -43,7 +43,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/improver
 Интеграционные тесты создают и удаляют собственные схемы `go_test_*`.
 Без `TEST_DATABASE_URL` они пропускаются; модульные тесты выполняются всегда.
 Используйте отдельную тестовую БД. Windows-установщик собирается на Windows,
-как описано в `windows/README.md`; кросс-компиляция бинарника не проверяет службы.
+как описано в `platforms/windows/README.md`; кросс-компиляция бинарника не проверяет службы.
 
 Миграции `internal/store/migrations` — SQL-снимки ревизий `0001`–`0023`.
 Команда `migrate` принимает существующий `alembic_version`, сериализуется
@@ -53,7 +53,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/improver
 ## Совместимость и сопровождение
 
 Python-реализация сервера, Alembic-скрипты и зависимости старого runtime удалены.
-Веб-ресурсы находятся в `web`, серверный код — в `cmd` и `internal`.
+Веб-ресурсы находятся в `platforms/web/public`, серверный код — в `cmd` и `internal`.
 `pyproject.toml` оставлен только для единой версии выпуска и конфигурации
 архивных проверок; Python-пакет сервера больше не собирается.
 
@@ -121,7 +121,7 @@ Python-реализация сервера, Alembic-скрипты и завис
 к одному владельцу; это не многопользовательский сервер с общим доступом
 ко всем личным записям.
 
-Для Docker добавьте `compose.rag.yaml` к текущему набору Compose-файлов,
+Для Docker добавьте `platforms/docker/compose.rag.yaml` к текущему набору Compose-файлов,
 сохранив существующие HTTPS/сети и `APP_VERSION` из корневого `version`.
 Дополнение подключает закреплённый PostgreSQL 17 с pgvector и сервис
 эмбеддингов. Перед заменой образа БД требуется резервная копия и проверка
@@ -145,7 +145,7 @@ Python-реализация сервера, Alembic-скрипты и завис
 API: `/api/v1/rag/search`, `/api/v1/rag/documents/{id}`, `/api/v1/rag/folders`,
 `/api/v1/rag/projects/suggest`, `/api/v1/memory`. Область без выбранного проекта
 означает общее пространство. Предложения проектов не меняют принадлежность
-материала автоматически. MCP-интерфейс описан отдельно в `MCP.md`.
+материала автоматически. MCP-интерфейс описан отдельно в `requirements/MCP.md`.
 
 ### Подключение LM Studio и других моделей
 

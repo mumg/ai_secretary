@@ -19,9 +19,9 @@ __pycache__/
 .venv/
 node_modules/
 dist/
-/light-desktop/bin/
+/platforms/light-desktop/bin/
 build/
-/backend/web/downloads/
+/platforms/web/public/downloads/
 /demo/
 
 # Runtime data and secrets
@@ -31,7 +31,7 @@ secrets/*
 !secrets/.gitkeep
 !secrets/README.md
 config/config.yaml
-compose.letsencrypt.yaml
+platforms/docker/compose.letsencrypt.yaml
 
 # Private keys and certificates must never enter Git, regardless of location.
 *.key
@@ -42,15 +42,15 @@ compose.letsencrypt.yaml
 *.pfx
 
 # Android
-android/.gradle/
-android/local.properties
-android/secretary.local.properties
-android/**/build/
+platforms/android/.gradle/
+platforms/android/local.properties
+platforms/android/secretary.local.properties
+platforms/android/**/build/
 *.jks
 *.keystore
 google-services.json
-/android/.kotlin/
-/android/play/
+/platforms/android/.kotlin/
+/platforms/android/play/
 /dataPack*.json
 /extensions/
 
@@ -59,12 +59,12 @@ google-services.json
 
 # iOS local build state and Firebase configuration
 # iOS is maintained in its own Git repository.
-/ios/
-ios/build/
-ios/GoogleService-Info.plist
-ios/**/*.xcuserstate
-ios/**/xcuserdata/
-/android/rustore/
+/platforms/ios/
+platforms/ios/build/
+platforms/ios/GoogleService-Info.plist
+platforms/ios/**/*.xcuserstate
+platforms/ios/**/xcuserdata/
+/platforms/android/rustore/
 
 # Installation preconfiguration may contain private endpoints and credentials.
 /secretary-config.json

@@ -56,7 +56,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/document-parser.exe ./c
 
 Dockerfile использует корень репозитория как контекст и проверяет `APP_VERSION`
 по файлу `version`. Тег парсера: `improver-backend:<version>-document-parser`.
-В Windows `windows/build.py` собирает `parser/document-parser.exe` с той же
+В Windows `platforms/windows/build.py` собирает `parser/document-parser.exe` с той же
 версией; WinSW запускает его на `127.0.0.1:18080`. Команда `version` показывает
 встроенную версию выпуска, локальная сборка без `-ldflags` показывает `dev`.
 

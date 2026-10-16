@@ -22,7 +22,7 @@ fi
 git diff --cached --check
 
 step 'Release and generated-source checks'
-python3 windows/build.py --check-version
+python3 platforms/windows/build.py --check-version
 python3 scripts/check_changelog.py
 if [[ "$(git branch --show-current)" == devel ]]; then
   echo 'LLM release manifest is checked after the devel backlog receives a version on main.'
@@ -46,19 +46,19 @@ fi
 step 'Python tests'
 "$PYTHON" -m unittest discover -s embedding-service -p 'test_*.py' -v
 "$PYTHON" -m unittest discover -s tests -p 'test_*.py' -v
-"$PYTHON" -m unittest discover -s windows/tests -p 'test_*.py' -v
-"$PYTHON" -m unittest discover -s macos/tests -p 'test_*.py' -v
+"$PYTHON" -m unittest discover -s platforms/windows/tests -p 'test_*.py' -v
+"$PYTHON" -m unittest discover -s platforms/macos/tests -p 'test_*.py' -v
 "$PYTHON" -m unittest discover -s document-parser/tests -p 'test_*.py' -v
-"$PYTHON" -m unittest discover -s android/scripts -p 'test_*.py' -v
+"$PYTHON" -m unittest discover -s platforms/android/scripts -p 'test_*.py' -v
 "$PYTHON" -m unittest discover -s regression -p 'test_*.py' -v
 
 step 'Browser extension and JavaScript tests'
-"$PYTHON" browser-extension/build.py
-if [[ ! -d web/node_modules ]]; then npm ci --prefix web --no-audit --no-fund; fi
-if [[ ! -d macos/node_modules ]]; then npm ci --prefix macos --no-audit --no-fund; fi
-npm run check --prefix web
-npm test --prefix web
-npm test --prefix macos
+"$PYTHON" platforms/browser-extension/build.py
+if [[ ! -d platforms/web/node_modules ]]; then npm ci --prefix platforms/web --no-audit --no-fund; fi
+if [[ ! -d platforms/macos/node_modules ]]; then npm ci --prefix platforms/macos --no-audit --no-fund; fi
+npm run check --prefix platforms/web
+npm test --prefix platforms/web
+npm test --prefix platforms/macos
 node --test plugins/mts_link/*.test.mjs
 node --test plugins/gitlab/*.test.mjs
 
@@ -85,7 +85,7 @@ if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
   export TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:$port/precommit?sslmode=disable"
 fi
 
-for module in backend document-parser windows; do
+for module in backend document-parser platforms/windows; do
   step "Go vet and race tests: $module"
   (cd "$module" && go vet ./... && go test -race ./...)
 done
@@ -98,6 +98,6 @@ require java
 if [[ -z "${ANDROID_HOME:-}" && -d "$HOME/Library/Android/sdk" ]]; then
   export ANDROID_HOME="$HOME/Library/Android/sdk"
 fi
-(cd android && ./gradlew :app:testDebugUnitTest --no-daemon)
+(cd platforms/android && ./gradlew :app:testDebugUnitTest --no-daemon)
 
 step 'All pre-commit checks passed'

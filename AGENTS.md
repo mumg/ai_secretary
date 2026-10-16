@@ -36,21 +36,21 @@ Windows только если корневой файл `version` ещё не и
 
 - Единая версия Docker и Windows хранится в корневом файле `version`.
 - Одновременно обновляйте `backend/pyproject.toml` и значение `AppVersion`
-  по умолчанию в `windows/installer.iss`.
+  по умолчанию в `platforms/windows/installer.iss`.
 - Docker-образы собирайте с `APP_VERSION` из `version` и отдельным тегом этой
   версии. Для компонентов сохраняйте суффиксы `-document-parser`, `-cert-init`
   и другие принятые в проекте суффиксы. Не ограничивайтесь тегами `local`,
   `latest` или датой исправления. Стабильные теги могут оставаться псевдонимами.
 - Windows-сборка должна получать ту же версию из `version`, как уже делает
-  `windows/build.ps1`. Не публикуйте другой код под ранее выпущенной версией.
+  `platforms/windows/build.ps1`. Не публикуйте другой код под ранее выпущенной версией.
 - macOS DMG использует ту же версию из `version`: синхронизируйте
-  `macos/package.json` и `macos/package-lock.json`. Сборка — `python3 macos/build.py`;
+  `platforms/macos/package.json` и `platforms/macos/package-lock.json`. Сборка — `python3 platforms/macos/build.py`;
   DMG должен содержать arm64 и x86_64 для Electron и всех серверных компонентов.
 - Запрос «собери DMG» означает локальную тестовую сборку с ad-hoc подписью,
   без нотариализации и отправки в Apple. Developer ID и нотариализацию
   используйте только при явном запросе подписанного выпуска.
 - При изменении Android-кода также повышайте `versionCode` и `versionName`
-  в `android/app/build.gradle.kts`.
+  в `platforms/android/app/build.gradle.kts`.
 - Перед завершением проверяйте согласованность версий. В отчёте различайте
   обновление исходников, сборку, публикацию и фактическое обновление прода;
   не заявляйте о публикации или установке без проверки результата.
@@ -65,7 +65,7 @@ Windows только если корневой файл `version` ещё не и
   `https://secretary.muratov.net/health/live` возвращает `status: ok` и
   установленную версию. Без клиентского сертификата доступ к API должен быть
   отклонён. Не выводите закрытый ключ или содержимое сертификата в лог.
-- Проверьте, что Compose использует `compose.letsencrypt.yaml`, а у контейнера
+- Проверьте, что Compose использует `platforms/docker/compose.letsencrypt.yaml`, а у контейнера
   `proxy` задан `PUBLIC_HOST=secretary.muratov.net`. Если проверка не прошла,
   не сообщайте, что установка работает: устраните причину и повторите проверку.
 

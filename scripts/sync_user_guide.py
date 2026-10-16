@@ -8,8 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LANGUAGES = ("ru", "en", "zh")
 DESTINATIONS = (
-    ROOT / "backend/web/assets",
-    ROOT / "android/app/src/main/assets",
+    ROOT / "platforms/web/public/assets",
+    ROOT / "platforms/android/app/src/main/assets",
 )
 
 
@@ -22,7 +22,7 @@ def main() -> None:
         content = source.read_bytes()
         if not content.startswith(b"# ") or content.count(b"\n## ") < 10:
             raise SystemExit(f"Incomplete user guide: {source}")
-        directories = DESTINATIONS + ((ROOT / "ios/Secretary",) if (ROOT / "ios/Secretary").exists() else ())
+        directories = DESTINATIONS + ((ROOT / "platforms/ios/Secretary",) if (ROOT / "platforms/ios/Secretary").exists() else ())
         for directory in directories:
             target = directory / f"user-guide.{language}.md"
             if args.check:
@@ -31,7 +31,7 @@ def main() -> None:
             else:
                 target.write_bytes(content)
     changelog = (ROOT / "CHANGELOG.md").read_bytes()
-    changelog_target = ROOT / "backend/web/assets/changelog.md"
+    changelog_target = ROOT / "platforms/web/public/assets/changelog.md"
     if args.check:
         if not changelog_target.exists() or changelog_target.read_bytes() != changelog:
             raise SystemExit(f"Outdated changelog bundle: {changelog_target}")

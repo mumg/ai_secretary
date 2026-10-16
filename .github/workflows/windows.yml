@@ -34,7 +34,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          python3 windows/build.py --check-version
+          python3 platforms/windows/build.py --check-version
           release_version="$(tr -d '\r\n' < version)"
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF" != "refs/tags/windows-v$release_version" ]]; then
             echo 'Windows tag must match root version'; exit 1
@@ -57,7 +57,7 @@ jobs:
           cache-dependency-path: |
             backend/go.sum
             document-parser/go.sum
-            windows/go.sum
+            platforms/windows/go.sum
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13.7'
@@ -65,13 +65,13 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: macos/package-lock.json
+          cache-dependency-path: platforms/macos/package-lock.json
       - name: Install Electron tooling and test SSO isolation
         shell: pwsh
         run: |
-          npm ci --prefix macos --no-audit --no-fund
+          npm ci --prefix platforms/macos --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'Electron dependencies failed' }
-          npm test --prefix macos
+          npm test --prefix platforms/macos
           if ($LASTEXITCODE -ne 0) { throw 'Electron/SSO tests failed' }
       - name: Go document parser tests on Windows
         working-directory: document-parser
@@ -82,7 +82,7 @@ jobs:
           go test ./...
           if ($LASTEXITCODE -ne 0) { throw 'Go parser tests failed' }
       - name: Go setup helper tests
-        working-directory: windows
+        working-directory: platforms/windows
         shell: pwsh
         run: |
           go vet ./...
@@ -92,18 +92,18 @@ jobs:
       - name: Build tooling tests
         shell: pwsh
         run: |
-          python -m unittest discover -s windows/tests -v
+          python -m unittest discover -s platforms/windows/tests -v
           if ($LASTEXITCODE -ne 0) { throw 'Installer tests failed' }
       - name: Test Unicode shortcut inspection
         shell: pwsh
-        run: ./windows/tests/test-shortcuts.ps1
+        run: ./platforms/windows/tests/test-shortcuts.ps1
       - name: Fetch checksum-pinned Windows dependencies
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $directory = Join-Path $PWD 'dist/windows/vendor'
           New-Item -ItemType Directory -Force -Path $directory | Out-Null
-          $vendors = Get-Content windows/vendor.json -Raw | ConvertFrom-Json
+          $vendors = Get-Content platforms/windows/vendor.json -Raw | ConvertFrom-Json
           foreach ($item in $vendors.PSObject.Properties) {
             $entry = $item.Value
             $target = Join-Path $directory $entry.filename
@@ -123,13 +123,13 @@ jobs:
       - name: Install compiler
         shell: pwsh
         run: |
-          python -c "import sys,json; from pathlib import Path; sys.path.insert(0,'windows'); import build; build.verified_download(json.loads(Path('windows/vendor.json').read_text(encoding='utf-8'))['innosetup'],Path('dist/windows/vendor'))"
+          python -c "import sys,json; from pathlib import Path; sys.path.insert(0,'platforms/windows'); import build; build.verified_download(json.loads(Path('platforms/windows/vendor.json').read_text(encoding='utf-8'))['innosetup'],Path('dist/windows/vendor'))"
           if ($LASTEXITCODE -ne 0) { throw 'Compiler checksum verification failed' }
           $Install = Start-Process -FilePath dist/windows/vendor/innosetup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS' -Wait -PassThru
           if ($Install.ExitCode -notin @(0, 3010)) { throw 'Inno Setup installation failed' }
       - name: Build offline EXE
         shell: pwsh
-        run: ./windows/build.ps1
+        run: ./platforms/windows/build.ps1
       - name: Reserve clean installation test paths
         shell: pwsh
         run: |
@@ -139,7 +139,7 @@ jobs:
           New-Item -ItemType File -Path "$env:RUNNER_TEMP\ai-secretary-smoke-owned" -Force | Out-Null
       - name: Verify installation, services, shortcuts and data preservation (Server 2022)
         shell: pwsh
-        run: ./windows/smoke-test.ps1
+        run: ./platforms/windows/smoke-test.ps1
       - name: Clean disposable installation test data
         if: always()
         shell: pwsh
@@ -161,16 +161,16 @@ jobs:
       - name: Record tested installer provenance
         shell: pwsh
         run: |
-          python windows/artifact.py create --sha $env:GITHUB_SHA
+          python platforms/windows/artifact.py create --sha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw 'Installer provenance creation failed' }
       - name: Verify commit, version and installer checksum
         if: needs.prepare.outputs.publish == 'true'
         shell: bash
-        run: python windows/artifact.py verify --sha "$GITHUB_SHA"
+        run: python platforms/windows/artifact.py verify --sha "$GITHUB_SHA"
       - name: Install GitHub CLI for release publishing
         if: needs.prepare.outputs.publish == 'true'
         shell: pwsh
-        run: ./windows/install-gh.ps1
+        run: ./platforms/windows/install-gh.ps1
       - name: Publish tested installer
         if: needs.prepare.outputs.publish == 'true'
         shell: bash

@@ -325,7 +325,9 @@ func (s *Server) adminRoutes() {
 			}
 		}
 		if hash(previous["analysis_filters"]) != hash(p["analysis_filters"]) {
-			result["filter_reconciliation"] = q.reconcileFilters()
+			q.exec("INSERT INTO analysis_filter_jobs DEFAULT VALUES")
+			q.exec("SELECT pg_notify('improver_processing_wake','')")
+			result["filter_reconciliation"] = M{"state": "queued"}
 		}
 		if hash(previous["identity"]) != hash(p["identity"]) {
 			result["identity_requeued"] = q.requeueIdentity()

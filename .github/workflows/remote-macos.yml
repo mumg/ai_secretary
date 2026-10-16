@@ -30,7 +30,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          python3 windows/build.py --check-version
+          python3 platforms/windows/build.py --check-version
           version="$(tr -d '\r\n' < version)"
           case "$GITHUB_REF" in
             refs/tags/macos-v*|refs/tags/remote-macos-v*)
@@ -67,12 +67,12 @@ jobs:
           path: |
             ~/Library/Caches/electron
             ~/Library/Caches/electron-builder
-          key: remote-macos-electron-${{ hashFiles('light-desktop/package-lock.json') }}
-      - run: npm ci --prefix light-desktop --no-audit --no-fund
+          key: remote-macos-electron-${{ hashFiles('platforms/light-desktop/package-lock.json') }}
+      - run: npm ci --prefix platforms/light-desktop --no-audit --no-fund
       - name: Test Remote client and release metadata
         run: |
-          npm test --prefix light-desktop
-          python3 -m unittest discover -s light-desktop/tests -p 'test_*.py' -v
+          npm test --prefix platforms/light-desktop
+          python3 -m unittest discover -s platforms/light-desktop/tests -p 'test_*.py' -v
           go -C backend test ./internal/gatewaylink ./cmd/secretary-light-bridge
       - name: Import Developer ID and validate Apple credentials
         if: needs.prepare.outputs.publish == 'true'
@@ -82,7 +82,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-        run: python3 macos/ci-signing.py setup
+        run: python3 platforms/macos/ci-signing.py setup
       - name: Build universal Remote DMG
         env:
           SIGNED: ${{ needs.prepare.outputs.publish }}
@@ -98,7 +98,7 @@ jobs:
           else
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
-          python3 light-desktop/build.py --platform mac
+          python3 platforms/light-desktop/build.py --platform mac
       - name: Verify application, architectures and image
         env:
           SIGNED: ${{ needs.prepare.outputs.publish }}
@@ -121,8 +121,8 @@ jobs:
             xcrun stapler validate "$app"
           fi
           hdiutil verify "$dmg"
-          python3 light-desktop/artifact.py create --platform mac --sha "$GITHUB_SHA"
-          python3 light-desktop/artifact.py verify --platform mac --sha "$GITHUB_SHA"
+          python3 platforms/light-desktop/artifact.py create --platform mac --sha "$GITHUB_SHA"
+          python3 platforms/light-desktop/artifact.py verify --platform mac --sha "$GITHUB_SHA"
       - name: Install GitHub CLI for release publishing
         if: needs.prepare.outputs.publish == 'true'
         run: bash scripts/install-gh-macos.sh
@@ -133,10 +133,10 @@ jobs:
         run: |
           set -euo pipefail
           version="$(tr -d '\r\n' < version)"
-          python3 light-desktop/artifact.py verify --platform mac --sha "$GITHUB_SHA"
+          python3 platforms/light-desktop/artifact.py verify --platform mac --sha "$GITHUB_SHA"
           bash scripts/publish_github_release.sh "remote-macos-v$version" "AI Secretary Remote macOS $version" \
             "AI Secretary Remote для Apple Silicon и Intel. Подключение к серверу через защищённый шлюз." \
             "dist/light-desktop/AI-Secretary-Remote-$version-mac-universal.dmg" dist/light-desktop/SHA256SUMS
       - name: Remove signing keychain
         if: always() && needs.prepare.outputs.publish == 'true'
-        run: python3 macos/ci-signing.py cleanup
+        run: python3 platforms/macos/ci-signing.py cleanup

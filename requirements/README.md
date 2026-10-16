@@ -1,0 +1,26 @@
+# Требования и спецификации
+
+Здесь собраны продуктовые требования, согласованные сценарии и контракты
+интеграций. Инструкции по разработке и архитектурные обзоры находятся в
+[`docs/`](../docs/), исходники клиентов — в [`platforms/`](../platforms/).
+Документы описывают требования и состояние реализации; наличие документа
+само по себе не подтверждает выпуск или установку функции.
+
+| Область | Документ |
+| --- | --- |
+| Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
+| Веб-интерфейс | [WEB_UI_REQUIREMENTS.md](WEB_UI_REQUIREMENTS.md) |
+| RAG, проекты и память | [RAG.md](RAG.md) |
+| Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
+| Переписки и объединение писем | [EMAIL_THREADS.md](EMAIL_THREADS.md) |
+| Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
+| Предварительная конфигурация | [PRECONFIGURATION.md](PRECONFIGURATION.md) |
+| Совместимость мобильного API | [mobile-api-compatibility.md](mobile-api-compatibility.md) |
+| Отчёты об ошибках анализа | [diagnostic-reporting.md](diagnostic-reporting.md) |
+| Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
+| Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
+| Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
+| Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
+| МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
+| Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |
+| План оставшихся работ | [TODO.md](TODO.md) |

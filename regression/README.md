@@ -23,7 +23,7 @@ LLM остаётся отдельной проверкой качества мо
 Проверка индексации длинного документа встроенной EmbeddingGemma 2 с отдельными
 лимитами для последовательных фрагментов: `cases/embedding-sequential-batch-timeout.json`
 (`TestRAGManagedLongDocumentAndPerInputDeadline`). Отмена HTTP-запроса и порядок
-фоновой обработки и поиска дополнительно проверяются в `macos/tests/embedding.test.cjs`.
+фоновой обработки и поиска дополнительно проверяются в `platforms/macos/tests/embedding.test.cjs`.
 
 Проверки памяти находятся в `backend/internal/server/memory_integration_test.go`:
 автоматическое предложение решения после анализа письма, сводки переписок и
@@ -34,6 +34,9 @@ LLM остаётся отдельной проверкой качества мо
 `MEMORY_REAL_LLM_URL` и `MEMORY_REAL_LLM_MODEL` для локальной Ollama. Он использует
 только искусственные записи в изолированной схеме; действующая память приложения
 не изменяется. Эти проверки не означают, что ожидающие решения случаи ниже исправлены.
+
+Сохранение исключений отдельно от фильтрации архива: `cases/exclusions-save-without-archive-scan.json`
+(`TestAsyncFiltersPersistWithoutArchiveLocks`, `TestFilterReconciliationResumesBatchesAndNewestSettings`).
 
 Ожидают решения:
 

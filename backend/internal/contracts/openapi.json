@@ -4476,7 +4476,7 @@
             "anyOf": [
               {
                 "additionalProperties": {
-                  "type": "integer"
+                  "type": ["integer", "string"]
                 },
                 "type": "object"
               },
