@@ -134,8 +134,13 @@ class Manager {
       if (await hash(file) !== meta.sha256) throw Error('Model checksum mismatch');
       await this.activate(meta, file);
     }
-    catch {
-      if (file === path.join(this.bundle, 'model.gguf')) { this.state.state = 'failed'; throw Error('Bundled model startup failed'); }
+    catch (error) {
+      if (file === path.join(this.bundle, 'model.gguf')) {
+        this.state.state = 'failed';
+        this.state.error = ['Local model startup timed out', 'Embedding engine exited'].includes(error.message)
+          ? error.message : 'Bundled model startup failed';
+        throw Error(this.state.error);
+      }
       this.state.error = 'Updated model incompatible; using bundled model';
       if (await hash(path.join(this.bundle, 'model.gguf')) !== this.manifest.sha256) throw Error('Bundled model checksum mismatch');
       await this.activate(this.manifest, path.join(this.bundle, 'model.gguf'));

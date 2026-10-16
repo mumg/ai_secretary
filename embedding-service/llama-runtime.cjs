@@ -48,7 +48,7 @@ function environment(binary) {
 async function available(candidate) {
   try {
     const { stdout } = await execute(candidate.binary, ['--list-devices'], {
-      env: environment(candidate.binary), timeout: 15000, maxBuffer: 512 * 1024, windowsHide: true,
+      env: environment(candidate.binary), timeout: 30000, maxBuffer: 512 * 1024, windowsHide: true,
     });
     const prefix = candidate.backend === 'metal' ? 'mtl' : candidate.backend;
     return devices(stdout).filter(device => device.id.toLowerCase().startsWith(prefix));
@@ -117,7 +117,7 @@ class Engine {
       const last = partial.lastIndexOf('\n'); if (last !== -1) partial = partial.slice(last + 1);
     });
     await once(this.child, 'spawn');
-    const deadline = Date.now() + (settings.startupTimeout || (embedding ? 60000 : 120000));
+    const deadline = Date.now() + (settings.startupTimeout || (embedding ? 180000 : 120000));
     try {
       while (Date.now() < deadline) {
         if (this.closed || this.child.exitCode !== null || this.child.signalCode !== null) throw Error('Embedding engine exited');

@@ -70,6 +70,8 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .danger { color: var(--danger-text); }
 
 .source-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+#localModelsList { display: contents; }
+#localModelsList[hidden] { display: none; }
 .source-card { padding: 19px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--card); }
 .plugin-upload-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 18px; }
 .plugin-upload-form label { flex-basis: 100%; margin: 0; }

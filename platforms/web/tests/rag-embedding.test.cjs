@@ -21,6 +21,9 @@ test('built-in model settings check updates and disable repeated installation wh
   w.document.querySelector('[data-panel="knowledge"]').click(); await settle();
   const $ = id => w.document.getElementById(id);
   assert.equal($('rag-embedding').hidden, false);
+  assert.equal($('rag-embedding').closest('#localModels'), $('localModels'));
+  assert.equal($('localModels').hidden, false);
+  assert.equal($('rag-embedding-source').closest('section').id, 'knowledge');
   assert.equal($('rag-embedding-update').disabled, true);
   $('rag-embedding-check').click(); await settle();
   assert.equal($('rag-embedding-update').disabled, false);

@@ -49,6 +49,8 @@
   };
   function renderEmbedding(state) {
     $('rag-embedding').hidden=!state.managed;
+    $('localModels').dataset.embeddingManaged=String(!!state.managed);
+    $('localModels').hidden=!state.managed&&$('localModels').dataset.generationManaged!=='true';
     if(!state.managed)return;
     const labels={idle:t('Модель будет загружена в память при первом запросе'),disabled:t('Встроенные эмбеддинги отключены'),starting:t('Загрузка модели'),ready:t('Модель готова'),downloading:t('Загрузка обновления'),validating:t('Проверка новой модели'),unavailable:t('Сервис эмбеддингов недоступен'),failed:t('Сервис эмбеддингов недоступен')};
     const progress=state.total?` · ${Math.round((state.downloaded||0)/1048576)} / ${Math.round(state.total/1048576)} MB`:'';
@@ -69,7 +71,8 @@
     catch{$('rag-embedding-error').textContent=t('Не удалось выполнить операцию. Проверьте подключение и повторите попытку.');}
     finally{embeddingBusy=false;await loadEmbedding();}
   };
-  setInterval(()=>{if(document.getElementById('knowledge')?.classList.contains('active'))void loadEmbedding();},5000);
+  const modelPanelActive=()=>['knowledge','analysisConfig'].some(id=>$(id)?.classList.contains('active'));
+  setInterval(()=>{if(modelPanelActive())void loadEmbedding();},5000);
   async function load() {
     void loadEmbedding();
     try {
@@ -78,4 +81,6 @@
     }catch(err){$('rag-status').textContent=err.message;}
   }
   document.querySelector('[data-panel="knowledge"]')?.addEventListener('click',load);
+  document.querySelector('[data-panel="analysisConfig"]')?.addEventListener('click',loadEmbedding);
+  void loadEmbedding();
 })();
