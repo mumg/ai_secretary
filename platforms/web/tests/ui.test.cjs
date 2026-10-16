@@ -31,6 +31,12 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
   };
   w.clearTimeout = (id) => { if (!statusTimers.delete(id)) clearTimeout(id); };
   const sockets = [];
+  const chatStreams = [];
+  if (options.chatStreams) w.EventSource = class {
+    constructor(url) { this.url = String(url); this.closed = false; chatStreams.push(this); }
+    message(value) { this.onmessage?.({ data: JSON.stringify(value) }); }
+    close() { this.closed = true; }
+  };
   w.WebSocket = class {
     constructor(url) {
       this.url = String(url);
@@ -73,7 +79,7 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
   ])
     w.eval(fs.readFileSync(path.join(root, "assets", file), "utf8"));
   t.after(() => dom.window.close());
-  return { w, d: w.document, api, sockets, statusTimers };
+  return { w, d: w.document, api, sockets, chatStreams, statusTimers };
 }
 function click(d, selector) {
   assert.ok(d.querySelector(selector), selector);
@@ -453,6 +459,33 @@ test("chat Markdown, references and queue survive switching sections", async (t)
   await settle();
   assert.equal(d.querySelector("#chat-pane").hidden, true);
   assert.match(d.querySelector("#detail").textContent, /maxim@example.test/);
+});
+test("chat shows live search sources and streamed draft, then replaces it on retry", async (t) => {
+  const { w, d, api, chatStreams } = setup(t, createAPI(), "", "ru", { chatStreams: true });
+  await settle();
+  click(d, "#chat-toggle");
+  await settle();
+  d.querySelector("#message").value = "Нейтральный вопрос";
+  d.querySelector("#chat-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await settle();
+  const row = api.data.chat.at(-1), stream = chatStreams.at(-1);
+  assert.ok(stream.url.endsWith(`/chat/requests/${row.id}/live`));
+  stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "selected",
+    message: "Отобрано материалов: 1", steps: [{stage:"archive",message:"Проверяю архив"},{stage:"selected",message:"Отобрано материалов: 1"}],
+    sources: [{ key: "E1", source_label: "База знаний", title: "Пример документа" }], partial_answer: "" });
+  assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Пример документа/);
+  assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Проверяю архив/);
+  stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "answer",
+    message: "Модель формирует ответ", sources: [], partial_answer: "**Часть ответа**" });
+  assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer strong`).textContent, /Часть ответа/);
+  stream.message({ type: "chat_update", id: row.id, status: "PENDING", stage: "retrying",
+    message: "Повторю запрос после ошибки модели", sources: [], partial_answer: "" });
+  assert.doesNotMatch(d.querySelector(`[data-request-id="${row.id}"] .answer`).textContent, /Часть ответа/);
+  stream.message({ type: "chat_update", id: row.id, status: "COMPLETED", stage: "complete",
+    message: "Ответ готов", sources: [], partial_answer: "", answer: "Готовый ответ", references: [] });
+  assert.ok(stream.closed);
+  assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer`).textContent, /Готовый ответ/);
+  await settle();
 });
 test("manual creation submits priority and due time in the server zone", async (t) => {
   const { w, d, api } = setup(t);

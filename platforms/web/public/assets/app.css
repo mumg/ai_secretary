@@ -859,6 +859,19 @@ td button {
   color: var(--muted);
   margin: 10px 0;
 }
+.chat-progress {
+  border-left: 3px solid var(--accent);
+  padding: 8px 12px;
+  margin: 12px 0;
+  background: var(--tint-neutral);
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  font-size: 12px;
+}
+.chat-progress-title { font-weight: 600; }
+.chat-progress-steps { color: var(--muted); margin-bottom: 6px; }
+.chat-progress-steps > div { margin: 2px 0; }
+.chat-progress-sources { margin-top: 5px; color: var(--muted); }
+.chat-progress-sources > div { margin-top: 3px; overflow-wrap: anywhere; }
 .composer {
   padding: 16px 28px;
   border-top: 1px solid var(--line);

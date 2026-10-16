@@ -738,6 +738,8 @@ func (q *request) upsertMeeting(event M) {
 func (s *Server) processChat(ctx context.Context) bool {
 	var id any
 	attempt := 0
+	var live *chatLiveWriter
+	var finalAnswer string
 	worked, e := s.job(ctx, func(q *request) bool {
 		rows := q.rows(`SELECT r.* FROM chat_requests r WHERE ((r.status='PENDING' AND (r.next_attempt_at IS NULL OR r.next_attempt_at<=now())) OR (r.status='PROCESSING' AND r.started_at<now()-interval '15 minutes'))
  AND (r.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM chat_requests previous WHERE previous.session_id=r.session_id
@@ -749,17 +751,26 @@ func (s *Server) processChat(ctx context.Context) bool {
 		m := rows[0]
 		id = m["id"]
 		attempt = int(num(m, "attempts")) + 1
+		live = &chatLiveWriter{server: s, ctx: ctx, id: id}
+		live.publish(chatUpdate{Stage: "starting", Message: "Начинаю обработку вопроса"})
 		if m["session_id"] != nil {
 			m["history"] = q.chatSessionHistory(m)
 		}
 		q.updateChatRequest(id, M{"status": "PROCESSING", "started_at": time.Now(), "attempts": attempt, "history": m["history"]})
-		result := q.archiveAnswer(m, nil)
+		result := q.archiveAnswer(m, nil, live.publish)
+		finalAnswer = str(result, "answer")
 		q.updateChatRequest(id, M{"status": "COMPLETED", "answer": result["answer"], "references": result["references"], "error": nil, "next_attempt_at": nil, "completed_at": time.Now(), "context_valid": true})
 		return true
 	})
+	if e == nil && worked && live != nil {
+		live.publish(chatUpdate{Stage: "complete", Message: "Ответ готов", Answer: finalAnswer})
+	}
 	if e != nil && id != nil {
 		var failure *llmFailure
 		if errors.As(e, &failure) && failure.terminal {
+			if live != nil {
+				live.publish(chatUpdate{Stage: "failed", Message: "Обработка завершилась ошибкой", Answer: ""})
+			}
 			_, updateErr := s.Pool.Exec(ctx, "UPDATE chat_requests SET status='FAILED',attempts=$2,error=$3,next_attempt_at=NULL,updated_at=now() WHERE id=$1", id, attempt, failure.Error())
 			if updateErr != nil {
 				slog.Error("cannot mark chat failed")
@@ -767,8 +778,14 @@ func (s *Server) processChat(ctx context.Context) bool {
 			return true
 		}
 		if cause, ok := e.(apiError); ok && cause.Status == 422 {
+			if live != nil {
+				live.publish(chatUpdate{Stage: "failed", Message: "Не удалось обработать вопрос", Answer: ""})
+			}
 			_, _ = s.Pool.Exec(ctx, "UPDATE chat_requests SET status='FAILED',attempts=$2,error=$3,next_attempt_at=NULL,updated_at=now() WHERE id=$1", id, attempt, cause.Detail)
 			return true
+		}
+		if live != nil {
+			live.publish(chatUpdate{Stage: "retrying", Message: "Повторю запрос после ошибки модели", Answer: ""})
 		}
 		_, _ = s.Pool.Exec(ctx, "UPDATE chat_requests SET status='PENDING',attempts=$2,error='Ошибка LLM; будет повторено',next_attempt_at=$3,updated_at=now() WHERE id=$1", id, attempt, time.Now().Add(time.Duration(math.Min(30*math.Pow(2, float64(min(attempt-1, 7))), 3600))*time.Second))
 	}

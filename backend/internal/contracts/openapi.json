@@ -2434,6 +2434,19 @@
         }
       }
     },
+    "/api/v1/chat/requests/{request_id}/live": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "Stream queued chat progress and partial answer",
+        "operationId": "stream_chat_request_live",
+        "parameters": [{"name":"request_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {
+          "200": {"description":"SSE chat_update snapshots until completion","content":{"text/event-stream":{"schema":{"type":"string"}}}},
+          "404": {"description":"Chat request not found"},
+          "422": {"description":"Invalid request ID"}
+        }
+      }
+    },
     "/api/v1/chat/query": {
       "post": {
         "tags": [
