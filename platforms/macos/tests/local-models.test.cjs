@@ -6,6 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { LocalModels } = require('../../../embedding-service/local-models.cjs');
+const { serve } = require('../../../embedding-service/desktop.cjs');
 const base = require('../../../embedding-service/llm-models.json');
 const id = base.default_model;
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -19,6 +20,20 @@ async function fixture(t, options={}) {
     engineFactory:()=>{const engine={async start(file,settings){this.settings=settings;},async stop(){this.stopped=true;},acceleration:()=>({backend:'cpu'})};engines.push(engine);return engine;},...options});
   await manager.init();t.after(()=>manager.close());return {manager,data,engines,downloads:()=>downloads};
 }
+test('local model HTTP download accepts dotted Qwen version identifiers', async t => {
+  const models=base.models.filter(model=>/^qwen3\.(5|6|8)-/.test(model.id));
+  const {manager}=await fixture(t,{catalog:{...base,models:models.map(model=>({...model,bytes:3,sha256:digest('new')}))}});
+  const server=serve({token:'synthetic-key',initialized:true,status:()=>({ready:true})},0,manager);
+  await new Promise(resolve=>server.once('listening',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  for(const model of models){
+    const response=await fetch(`http://127.0.0.1:${server.address().port}/llm/download/${model.id}`,{
+      method:'POST',headers:{Authorization:'Bearer synthetic-key'}});
+    assert.equal(response.status,202,model.id);
+    await manager.pending;
+    assert.equal(manager.status().models.find(item=>item.id===model.id).installed,true);
+  }
+});
 test('inference never downloads; explicit installation verifies weights and persists across restart',async t=>{
   const {manager,data,downloads,engines}=await fixture(t);
   await assert.rejects(manager.run({model:id},()=>{},new AbortController().signal),/not installed/);

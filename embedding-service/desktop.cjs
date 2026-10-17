@@ -326,7 +326,7 @@ function serve(manager, listen, local = null) {
     try {
       if (local && req.method === 'GET' && req.url === '/llm/status') return reply(200, local.status());
       if (local && req.method === 'GET' && req.url === '/v1/models') return reply(200, { object: 'list', data: local.status().models.filter(model => model.installed).map(model => ({ id: model.id, object: 'model', owned_by: 'Qwen' })) });
-      const operation = /^\/llm\/(download|cancel|delete|activate|deactivate)\/([a-z0-9-]+)$/.exec(req.url);
+      const operation = /^\/llm\/(download|cancel|delete|activate|deactivate)\/([a-z0-9.-]+)$/.exec(req.url);
       if (local && req.method === 'POST' && operation) {
         const [, action, id] = operation;
         return reply(action === 'download' ? 202 : 200, await (action === 'download' ? local.download(id) : action === 'cancel' ? local.cancel(id) :
