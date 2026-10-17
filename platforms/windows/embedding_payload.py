@@ -1,4 +1,4 @@
-"""Bundle the shared offline model and checksum-pinned Windows CPU engine."""
+"""Bundle the shared Windows CPU engine and model catalogs without weights."""
 import json
 from pathlib import Path
 import shutil
@@ -39,11 +39,5 @@ def bundle(root, out, payload, vendors, download):
         'sha256': 'd07ca001968d167743b97841298845bdabf86cc5a4e555f39e522e57b7ea0207'}, out / 'vendor')
     with tarfile.open(source) as archive:
         (engine / 'LICENSE').write_bytes(archive.extractfile('llama.cpp-b11609/LICENSE').read())
-    for name in ['desktop.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
+    for name in ['desktop.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'embedding-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
         shutil.copy2(root / 'embedding-service' / name, destination / name)
-    meta = json.loads((destination / 'model.json').read_text())
-    model = download({'filename': meta['filename'], 'sha256': meta['sha256'],
-        'url': f"https://huggingface.co/{meta['repo']}/resolve/{meta['revision']}/{meta['filename']}"}, out / 'vendor')
-    if model.stat().st_size != meta['bytes']:
-        raise ValueError('Embedding model size mismatch')
-    shutil.copy2(model, destination / 'model.gguf')

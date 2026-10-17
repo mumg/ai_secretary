@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "models": [
+    {
+      "id": "embeddinggemma-2-bf16",
+      "label": "EmbeddingGemma 2 · BF16",
+      "model": "google/embeddinggemma-2",
+      "repo": "ggml-org/embeddinggemma-2-GGUF",
+      "filename": "embeddinggemma-2-BF16.gguf",
+      "revision": "bfcd298762cc34d0357ece5ebdd31791a3a374d8",
+      "sha256": "68bae29d62fb8c7d23e98d21fd4662753ddd636e6b62b8a70dfe059a9844f216",
+      "bytes": 557950176
+    },
+    {
+      "id": "embeddinggemma-2-q8-0",
+      "label": "EmbeddingGemma 2 · Q8_0",
+      "model": "google/embeddinggemma-2",
+      "repo": "ggml-org/embeddinggemma-2-GGUF",
+      "filename": "embeddinggemma-2-Q8_0.gguf",
+      "revision": "bfcd298762cc34d0357ece5ebdd31791a3a374d8",
+      "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135",
+      "bytes": 309855456
+    }
+  ]
+}

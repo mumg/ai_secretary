@@ -1,4 +1,4 @@
-"""Package a pinned universal Metal/CPU model engine and an offline GGUF model."""
+"""Package a pinned universal Metal/CPU model engine and model catalogs without weights."""
 import json
 import os
 from pathlib import Path
@@ -44,7 +44,7 @@ def bundle(root, out, payload, download):
         subprocess.run(['lipo', '-create', *map(str, binaries), '-output', str(binary)], check=True)
         variants.append({'backend': backend, 'binary': name})
     (destination / 'engine/engines.json').write_text(json.dumps(variants))
-    for name in ['desktop.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
+    for name in ['desktop.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'embedding-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
         shutil.copy2(root / 'embedding-service' / name, destination / name)
     shutil.copy2(src / 'LICENSE', destination / 'engine/LICENSE')
     for notice in (src / 'vendor').rglob('LICENSE*'):
@@ -52,7 +52,3 @@ def bundle(root, out, payload, download):
             target = destination / 'engine/licenses' / notice.relative_to(src / 'vendor')
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(notice, target)
-    model = json.loads((destination / 'model.json').read_text())
-    file = download({'filename': model['filename'], 'sha256': model['sha256'],
-        'url': f"https://huggingface.co/{model['repo']}/resolve/{model['revision']}/{model['filename']}"})
-    shutil.copy2(file, destination / 'model.gguf')

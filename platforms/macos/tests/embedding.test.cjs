@@ -14,15 +14,38 @@ async function fixture(t, options = {}) {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const meta = { ...base, bytes: 3, sha256: digest('old') };
   await fs.writeFile(path.join(root, 'model.json'), JSON.stringify(meta));
-  await fs.writeFile(path.join(root, 'model.gguf'), 'old');
+  await fs.mkdir(path.join(root, 'data'));
+  if (!options.startEmpty) await fs.writeFile(path.join(root, 'data', meta.sha256 + '.gguf'), 'old');
   await fs.writeFile(path.join(root, 'key'), 'k'.repeat(48));
   const engines = [];
-  const manager = new Manager({ bundle: root, data: path.join(root, 'data'), keyFile: path.join(root, 'key'),
+  const catalog=[{...meta,id:'embeddinggemma-2-bf16',label:'EmbeddingGemma 2 · BF16'},
+    {...meta,id:'embeddinggemma-2-q8-0',label:'EmbeddingGemma 2 · Q8_0',filename:'embeddinggemma-2-Q8_0.gguf',sha256:digest('new')}];
+  const manager = new Manager({ bundle: root, data: path.join(root, 'data'), keyFile: path.join(root, 'key'), catalog,
     engineFactory: () => { const engine = { stopped: false, async start(file) { this.file = file; }, async encode() { return result(); }, async stop() { this.stopped = true; } }; engines.push(engine); return engine; },
     discover: async () => ({ ...meta, revision: 'b'.repeat(40), sha256: digest('new') }),
-    fetchModel: async (meta, file, progress) => { await fs.writeFile(file, 'new'); progress(3, 3); }, ...options });
-  t.after(() => manager.close()); await manager.init(options.initOptions); return { manager, root, engines };
+    fetchModel: async (meta, file, progress) => { await fs.writeFile(file, meta.sha256===digest('old')?'old':'new'); progress(3, 3); }, ...options });
+  t.after(() => manager.close()); await manager.init(options.initOptions); return { manager, root, engines, catalog };
 }
+test('fresh installation has no embedding weights and both variants download, activate and delete explicitly', async t => {
+  const { manager, catalog, engines } = await fixture(t, { startEmpty:true, initOptions:{lazy:true} });
+  assert.equal(manager.status().state, 'missing');
+  assert.ok(manager.status().models.every(model => !model.installed));
+  await assert.rejects(manager.encode({ model:base.model,input:['Synthetic query'] }),/not downloaded/);
+  manager.downloadVariant(catalog[0].id); await manager.variantPending;
+  assert.equal(manager.status().models[0].installed,true);
+  assert.equal(manager.status().loaded_model,null);
+  await manager.activateVariant(catalog[0].id);
+  assert.equal(manager.status().loaded_model,catalog[0].id);
+  await manager.deactivateVariant(catalog[0].id);
+  assert.equal(engines[0].stopped,true);
+  assert.equal(manager.status().loaded_model,null);
+  manager.downloadVariant(catalog[1].id); await manager.variantPending;
+  await manager.activateVariant(catalog[1].id);
+  assert.equal(manager.status().selected_model,catalog[1].id);
+  assert.equal(manager.status().loaded_model,catalog[1].id);
+  await manager.removeVariant(catalog[0].id);
+  assert.equal(manager.status().models[0].installed,false);
+});
 test('offline startup, authenticated control API, transactional update and persisted revision', async t => {
   const { manager, root, engines } = await fixture(t);
   const before = manager.status().profile;
@@ -47,7 +70,7 @@ test('interrupted download retains the running model and does not persist a cand
   assert.equal(engines[0].stopped, false); assert.match(manager.status().error, /retained/);
   await assert.rejects(fs.stat(path.join(root, 'data/active.json')), { code: 'ENOENT' });
 });
-test('bundled model startup failure reports its technical cause', async t => {
+test('downloaded model startup failure reports its technical cause', async t => {
   const { manager } = await fixture(t, { initOptions: { lazy: true },
     engineFactory: () => ({ async start() { throw Error('Local model startup timed out'); }, async stop() {} }) });
   await assert.rejects(manager.ensureReady(), /Local model startup timed out/);
@@ -150,7 +173,7 @@ test('external selection unloads Gemma and survives restart without loading bund
   assert.equal(engines[0].stopped, true); assert.equal(manager.engine, null);
   await assert.rejects(manager.encode({ model: base.model, input: ['disabled query'] }), /disabled/);
   // An external deployment need not even have readable local model weights.
-  await fs.rm(path.join(root, 'model.gguf'));
+  await fs.rm(path.join(root, 'data', digest('old') + '.gguf'));
   const next = new Manager({ bundle: root, data: path.join(root, 'data'), keyFile: path.join(root, 'key'), engineFactory: () => { throw Error('must not start'); } });
   t.after(() => next.close()); await next.init({ lazy: true });
   assert.equal(next.status().state, 'disabled');

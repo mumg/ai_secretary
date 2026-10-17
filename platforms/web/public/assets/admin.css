@@ -70,8 +70,18 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .danger { color: var(--danger-text); }
 
 .source-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-#localModelsList { display: contents; }
-#localModelsList[hidden] { display: none; }
+.source-grid[hidden], #rag-embedding-updates[hidden] { display: none; }
+.local-model-group { margin-top: 20px; }
+.local-model-group h4 { margin: 0 0 8px; font-size: 16px; }
+.local-model-group > p { margin-bottom: 12px; }
+.local-model-card { display: grid; align-content: start; gap: 9px; min-width: 0; }
+.local-model-card[data-state="active"] { border-color: var(--positive); box-shadow: inset 3px 0 var(--positive); }
+.local-model-card[data-state="installed"] { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.local-model-card[data-state="missing"] { border-style: dashed; }
+.local-model-card[data-state="downloading"] { border-color: var(--warning); box-shadow: inset 3px 0 var(--warning); }
+.local-model-card .card-actions { margin-top: 5px; }
+.local-model-card button:disabled { opacity: .5; cursor: default; }
+#rag-embedding-updates { margin: 14px 0 8px; }
 .source-card { padding: 19px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--card); }
 .plugin-upload-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 18px; }
 .plugin-upload-form label { flex-basis: 100%; margin: 0; }

@@ -363,7 +363,7 @@ Building the installer requires Visual Studio x64 C++ tools on the build host;
 they are not needed on the user's computer. Cross-packaging on another OS cannot
 produce or validate this DLL: use the native Windows build and smoke test.
 
-EmbeddingGemma 2, its CPU engine and the offline GGUF file are included.
+The llama.cpp CPU engine is included. EmbeddingGemma 2 weights are downloaded explicitly from the Local Models settings.
 The `AISecretaryEmbedding` service starts before the API and worker. Its private
 API uses a separate generated key; updated models stay in the data directory.
 The port defaults to 18090 and is configurable with `--embedding-port` or the

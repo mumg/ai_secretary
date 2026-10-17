@@ -155,6 +155,9 @@ func (q *request) embeddingState() M {
 	state := M{"managed": false, "source": str(cfg, "source"), "settings": cfg, "api_key_configured": str(q.embeddingSecrets(), "embedding_api_key_encrypted") != ""}
 	if str(cfg, "source") == "external" {
 		state["state"], state["model"] = "external", cfg["model"]
+		if local, err := ragManaged(q.Context, "GET", "/status"); err == nil {
+			state["local"] = local
+		}
 		return state
 	}
 	managed, err := ragManaged(q.Context, "GET", "/status")
@@ -164,6 +167,7 @@ func (q *request) embeddingState() M {
 		for key, value := range managed {
 			state[key] = value
 		}
+		state["local"] = managed
 	}
 	return state
 }

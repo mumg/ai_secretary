@@ -8,10 +8,6 @@ RUN mkdir /src && tar -xzf /tmp/llama.tar.gz -C /src --strip-components=1 \
        -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
     && cmake --build /build --target llama-server -j 4
 
-FROM python:3.12-slim AS model-build
-COPY embedding-service/model.json embedding-service/download_model.py /model/
-RUN python /model/download_model.py /model/model.gguf
-
 FROM debian:bookworm-slim AS vulkan-build
 ADD --checksum=sha256:8aff188828de76492343e19905f72408c10f5b870a03592155b0e7dd19b76ed0 https://github.com/ggml-org/llama.cpp/releases/download/b11609/llama-b11609-bin-ubuntu-vulkan-x64.tar.gz /tmp/vulkan.tar.gz
 RUN mkdir /vulkan && tar -xzf /tmp/vulkan.tar.gz -C /vulkan --strip-components=1
@@ -28,8 +24,7 @@ COPY --from=engine-build /build/bin/llama-server /service/engine/llama-server
 COPY --from=engine-build /src/LICENSE /service/engine/LICENSE
 COPY --from=vulkan-build /vulkan /service/engine/vulkan/
 COPY embedding-service/engines-linux.json /service/engine/engines.json
-COPY --from=model-build /model/model.gguf /service/model.gguf
-COPY embedding-service/desktop.cjs embedding-service/llama-runtime.cjs embedding-service/local-models.cjs embedding-service/llm-models.json embedding-service/container.cjs embedding-service/model.json embedding-service/MODEL-LICENSE embedding-service/MODEL-NOTICE /service/
+COPY embedding-service/desktop.cjs embedding-service/llama-runtime.cjs embedding-service/local-models.cjs embedding-service/llm-models.json embedding-service/embedding-models.json embedding-service/container.cjs embedding-service/model.json embedding-service/MODEL-LICENSE embedding-service/MODEL-NOTICE /service/
 USER 10001:10001
 ENV EMBEDDING_HOST=0.0.0.0 EMBEDDING_PORT=8090 EMBEDDING_DATA_DIR=/models
 VOLUME ["/models", "/run/embedding"]

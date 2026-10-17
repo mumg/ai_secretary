@@ -24,6 +24,8 @@ func TestBuiltinLLMUsesPrivateEndpointAndManualInstallation(t *testing.T) {
 		case "/llm/download/qwen3-4b-q4-k-m":
 			downloads.Add(1)
 			writeJSON(w, 202, M{"managed": true})
+		case "/llm/activate/qwen3-4b-q4-k-m":
+			writeJSON(w, 200, M{"managed": true, "loaded_model": "qwen3-4b-q4-k-m", "models": []M{{"id": "qwen3-4b-q4-k-m", "label": "Qwen3 4B", "installed": true}}})
 		default:
 			w.WriteHeader(404)
 		}
@@ -50,6 +52,11 @@ func TestBuiltinLLMUsesPrivateEndpointAndManualInstallation(t *testing.T) {
 		t.Fatal("manual download did not start")
 	}
 	call(t, s, "POST", "/api/v1/admin/llm/local-models/unknown/download", M{}, 422)
+	call(t, s, "POST", "/api/v1/admin/llm/local-models/qwen3-4b-q4-k-m/activate", M{}, 200)
+	connected := call(t, s, "GET", "/api/v1/admin/llm/connections", nil, 200).(map[string]any)
+	if len(connected["items"].([]any)) != 2 {
+		t.Fatal("activation did not add a model connection")
+	}
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "llama_cpp", "base_url": "https://untrusted.example.test", "model": "qwen3-4b-q4-k-m"}}}, 200)
 }
 

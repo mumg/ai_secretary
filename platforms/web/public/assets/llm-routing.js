@@ -34,7 +34,13 @@
     return result;
   }
   function render() {
-    $('llmConnectionList').innerHTML = connections.map(c => `<article class="llm-connection-card"><div><strong>${escape(c.label)}</strong><p>${escape(c.provider)} · ${escape(c.model)}</p><p>${escape(c.base_url)}</p><small>${escape(t(c.enabled ? 'Подключение включено' : 'Подключение выключено'))} · ${escape(t(c.api_key_configured ? 'Ключ сохранён' : 'Ключ не настроен'))}</small></div><div class="actions"><button type="button" data-connection-edit="${escape(c.id)}">${escape(t('Изменить'))}</button><button type="button" data-connection-test="${escape(c.id)}">${escape(t('Проверить'))}</button>${c.is_default ? '' : `<button type="button" data-connection-delete="${escape(c.id)}">${escape(t('Удалить'))}</button>`}</div></article>`).join('');
+    $('llmConnectionList').innerHTML = connections.map(c => {
+      const local=c.provider==='llama_cpp'||(c.provider==='ollama'&&/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::|\/|$)/i.test(c.base_url||''));
+      const title=local?t('Локальная модель')+' — '+c.model:c.label;
+      const details=local?'':`<p>${escape(c.provider)} · ${escape(c.model)}</p><p>${escape(c.base_url)}</p>`;
+      const key=local?'':` · ${escape(t(c.api_key_configured ? 'Ключ сохранён' : 'Ключ не настроен'))}`;
+      return `<article class="llm-connection-card"><div><strong>${escape(title)}</strong>${details}<small>${escape(t(c.enabled ? 'Подключение включено' : 'Подключение выключено'))}${key}</small></div><div class="actions"><button type="button" data-connection-edit="${escape(c.id)}">${escape(t('Изменить'))}</button><button type="button" data-connection-test="${escape(c.id)}">${escape(t('Проверить'))}</button>${c.is_default ? '' : `<button type="button" data-connection-delete="${escape(c.id)}">${escape(t('Удалить'))}</button>`}</div></article>`;
+    }).join('');
     $('llmAnalysisTypeList').innerHTML = types.map(type => {
       const names = (type.steps || []).map(step => connections.find(c => c.id === step.connection_id)?.label || t('Недоступная модель'));
       return `<article class="llm-analysis-row"><div><strong>${escape(t(type.label))}</strong><p>${escape(names.length ? names.join(' → ') : t('Модель по умолчанию'))}</p>${type.description ? `<small>${escape(type.description)}</small>` : ''}</div><button type="button" data-cascade-edit="${escape(type.id)}">${escape(t('Настроить каскад'))}</button></article>`;

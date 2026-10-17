@@ -33,7 +33,8 @@ function fixture(t) {
 test('model connections are independent sources; new connection can select an Ollama model',async t=>{
   const f=fixture(t),{w,el,writes}=f;
   await wait(()=>el('llmConnectionList').children.length===2);
-  assert.match(el('llmConnectionList').textContent,/Default.*small/s);
+  assert.match(el('llmConnectionList').textContent,/Локальная модель.*small/s);
+  assert.doesNotMatch(el('llmConnectionList').children[0].textContent,/localhost|ollama/i);
   el('llmConnectionAdd').click();assert.equal(el('llmConnectionForm').hidden,false);
   el('llmConnectionLabel').value='Synthetic second model';
   el('llmConnectionDiscover').click();await wait(()=>el('llmConnectionModels').options.length===3);

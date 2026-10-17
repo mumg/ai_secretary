@@ -131,3 +131,32 @@ func TestExternalEmbeddingWorksWithoutBundledService(t *testing.T) {
 	call(t, s, "PUT", "/api/v1/rag/embedding", M{"settings": M{"source": "external", "url": remote.URL, "model": "sample", "revision": ""}}, 200)
 	call(t, s, "POST", "/api/v1/rag/embedding/test", M{}, 200)
 }
+
+func TestEmbeddingVariantActivationSelectsBuiltinSource(t *testing.T) {
+	s := testServer(t)
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer synthetic-local-secret" {
+			t.Error("invalid local credential")
+		}
+		state := "missing"
+		if r.URL.Path == "/models/embeddinggemma-2-q8-0/activate" {
+			state = "ready"
+		}
+		writeJSON(w, 200, M{"managed": true, "state": state, "ready": state == "ready",
+			"selected_model": "embeddinggemma-2-q8-0", "models": []M{{"id": "embeddinggemma-2-bf16", "installed": false}, {"id": "embeddinggemma-2-q8-0", "installed": true}}})
+	}))
+	defer local.Close()
+	keyFile := filepath.Join(t.TempDir(), "service-key")
+	if err := os.WriteFile(keyFile, []byte("synthetic-local-secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RAG_EMBEDDING_MANAGED_URL", local.URL)
+	t.Setenv("RAG_EMBEDDING_URL", local.URL+"/v1/embeddings")
+	t.Setenv("RAG_EMBEDDING_KEY_FILE", keyFile)
+	call(t, s, "PUT", "/api/v1/rag/embedding", M{"settings": M{"source": "external", "url": "https://embedding.example.test/v1/embeddings", "model": "synthetic", "revision": "1"}}, 200)
+	call(t, s, "POST", "/api/v1/rag/embedding/models/embeddinggemma-2-q8-0/activate", M{}, 200)
+	state := call(t, s, "GET", "/api/v1/rag/embedding", nil, 200).(map[string]any)
+	if str(M(state), "source") != "builtin" || str(obj(M(state), "local"), "selected_model") != "embeddinggemma-2-q8-0" {
+		t.Fatal("activated embedding model was not selected as builtin source")
+	}
+}

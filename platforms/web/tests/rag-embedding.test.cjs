@@ -8,7 +8,9 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 test('built-in model settings check updates and disable repeated installation while downloading', async t => {
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), { url: 'http://localhost/admin', runScripts: 'outside-only' });
   t.after(() => dom.window.close()); const w = dom.window;
-  let state = { managed: true, ready: true, state: 'ready', model: 'Sample embedding', revision: '1' };
+  let state = { managed: true, ready: true, state: 'ready', model: 'Sample embedding', revision: '1',
+    settings:{source:'builtin'},selected_model:'embeddinggemma-2-bf16',loaded_model:'embeddinggemma-2-bf16',
+    models:[{id:'embeddinggemma-2-bf16',label:'EmbeddingGemma 2 · BF16',bytes:100,installed:true}] };
   const posts = [];
   w.fetch = async (url, opts = {}) => {
     if (opts.method === 'POST') {
@@ -70,4 +72,36 @@ test('external embedding form saves an independent key and keeps edits during st
   $('rag-embedding-source').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
   const builtin=JSON.parse(requests.filter(r=>r.method==='PUT').at(-1).body);
   assert.equal(builtin.settings.source,'builtin');assert.equal(builtin.embedding_api_key,'');
+});
+
+test('embedding variants show download states and activation selects the search model', async t => {
+  const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());const w=dom.window;
+  let state={managed:true,state:'missing',ready:false,model:'google/embeddinggemma-2',settings:{source:'builtin'},
+    selected_model:'embeddinggemma-2-bf16',loaded_model:null,models:[
+      {id:'embeddinggemma-2-bf16',label:'EmbeddingGemma 2 · BF16',bytes:557950176,installed:false},
+      {id:'embeddinggemma-2-q8-0',label:'EmbeddingGemma 2 · Q8_0',bytes:309855456,installed:true}]};
+  const actions=[];
+  w.fetch=async(url,opts={})=>{
+    if(url.includes('/models/')&&opts.method==='POST'){
+      actions.push(url);
+      if(url.endsWith('/download'))state.models[0].installed=true;
+      if(url.endsWith('/activate'))state={...state,state:'ready',ready:true,selected_model:'embeddinggemma-2-q8-0',loaded_model:'embeddinggemma-2-q8-0'};
+      if(url.endsWith('/deactivate'))state={...state,state:'disabled',ready:false,loaded_model:null};
+    }
+    return {ok:true,json:async()=>url.includes('/rag/embedding')?state:{}};
+  };
+  w.eval(fs.readFileSync(path.join(root,'assets/rag-settings.js'),'utf8'));await settle();
+  const $=selector=>w.document.querySelector(selector);
+  assert.equal($('#embeddingModelsList article:first-child').dataset.state,'missing');
+  assert.equal($('#embeddingModelsList article:last-child').dataset.state,'installed');
+  $('#embeddingModelsList [data-embedding-action="download"]').click();await settle();
+  assert.equal($('#embeddingModelsList article:first-child').dataset.state,'installed');
+  $('#embeddingModelsList article:last-child [data-embedding-action="activate"]').click();await settle();
+  assert.equal($('#embeddingModelsList article:last-child').dataset.state,'active');
+  assert.match($('#embeddingModelsList article:last-child').textContent,/По умолчанию/);
+  $('#embeddingModelsList article:last-child [data-embedding-action="deactivate"]').click();await settle();
+  assert.equal($('#embeddingModelsList article:last-child').dataset.state,'installed');
+  assert.ok($('#embeddingModelsList article:last-child [data-embedding-action="delete"]'));
+  assert.equal(actions.length,3);
 });

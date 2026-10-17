@@ -219,20 +219,21 @@
       <div class="section-heading"><div><p class="eyebrow">СЕРВЕР</p><h2>Конфигурация анализа</h2></div></div>
       <article id="localModels" class="source-card" hidden>
         <h3>Локальные модели</h3>
-        <p>Модели анализа и EmbeddingGemma 2 работают во встроенной llama.cpp. Модели анализа загружаются по кнопке «Загрузить»; EmbeddingGemma 2 включена в приложение. Движок использует доступный GPU и переключается на CPU при ошибке ускорения.</p>
-        <p id="localModelsStatus" role="status"></p>
-        <div class="source-grid">
-          <article id="rag-embedding" class="source-card" hidden>
-            <h4>EmbeddingGemma 2 · эмбеддинги</h4>
-            <p>Встроенная модель поискового индекса. Источник эмбеддингов настраивается ниже, рядом с каскадами анализа.</p>
-            <p id="rag-embedding-status" role="status"></p>
-            <p id="rag-embedding-update-info"></p>
-            <button id="rag-embedding-check" type="button">Проверить обновления модели</button>
-            <button id="rag-embedding-update" type="button" disabled>Скачать и установить модель</button>
-            <p id="rag-embedding-error" role="alert"></p>
-          </article>
+        <p>Модели анализа и эмбеддингов работают во встроенной llama.cpp. Скачивание начинается по кнопке; выбранная модель загружается в память при активации или первом запросе.</p>
+        <section class="local-model-group" aria-labelledby="localAnalysisModelsTitle">
+          <h4 id="localAnalysisModelsTitle">Модели анализа</h4>
+          <p id="localModelsStatus" role="status"></p>
           <div id="localModelsList" class="source-grid"></div>
-        </div>
+        </section>
+        <section id="rag-embedding" class="local-model-group" aria-labelledby="localEmbeddingModelsTitle" hidden>
+          <h4 id="localEmbeddingModelsTitle">Модели эмбеддингов</h4>
+          <p>BF16 и Q8_0 скачиваются по отдельности. При смене модели поисковый индекс перестраивается.</p>
+          <p id="rag-embedding-status" role="status"></p>
+          <div id="embeddingModelsList" class="source-grid"></div>
+          <div id="rag-embedding-updates" class="actions"><button id="rag-embedding-check" type="button">Проверить обновления модели</button><button id="rag-embedding-update" type="button" disabled>Скачать и установить модель</button></div>
+          <p id="rag-embedding-update-info"></p>
+          <p id="rag-embedding-error" role="alert"></p>
+        </section>
       </article>
       <section id="llmRouting" aria-label="Модели и виды анализа">
         <div class="section-heading"><h3>Модели анализа</h3><button id="llmConnectionAdd" type="button">Подключить модель</button></div>

@@ -2,5 +2,5 @@ EmbeddingGemma 2 (text backbone)
 Original model: Google, https://huggingface.co/google/embeddinggemma-2
 GGUF conversion: ggml-org, https://huggingface.co/ggml-org/embeddinggemma-2-GGUF
 License: Apache License, Version 2.0 (MODEL-LICENSE).
-The pinned revision, file digest and embedding engine are recorded in model.json.
-The original model is converted to BF16 GGUF for local text embedding inference.
+Pinned BF16 and Q8_0 revisions and file digests are recorded in embedding-models.json.
+Model weights are downloaded by the user and are not included in application packages.

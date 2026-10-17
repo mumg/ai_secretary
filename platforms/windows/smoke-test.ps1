@@ -39,11 +39,14 @@ function Run-Installer([switch]$ExpectRemoval) {
     if (-not (Test-Path "$InstallRoot\postgres\lib\vector.dll")) { throw 'Bundled pgvector DLL is missing' }
     if (-not (Invoke-RestMethod 'http://127.0.0.1:18000/api/v1/rag/status' -TimeoutSec 15).vector_available) { throw 'pgvector was not activated in the application database' }
     $Embedding = Invoke-RestMethod 'http://127.0.0.1:18000/api/v1/rag/embedding' -TimeoutSec 15
-    if (-not $Embedding.managed -or (-not $Embedding.ready -and $Embedding.state -ne 'idle')) { throw 'Bundled embedding model is not available' }
-    $EmbeddingHeaders = @{ Authorization = 'Bearer ' + (Get-Content "$DataRoot\secrets\embedding-key" -Raw).Trim() }
-    $EmbeddingBody = @{ model = 'google/embeddinggemma-2'; input = @('task: search result | query: Synthetic test'); dimensions = 768 } | ConvertTo-Json -Compress
-    $Encoded = Invoke-RestMethod 'http://127.0.0.1:18090/v1/embeddings' -Method Post -Headers $EmbeddingHeaders -ContentType 'application/json' -Body $EmbeddingBody -TimeoutSec 90
-    if ($Encoded.data.Count -ne 1 -or $Encoded.data[0].embedding.Count -ne 768 -or $Encoded.profile -ne $Embedding.profile) { throw 'Bundled model embedding contract failed' }
+    if (-not $Embedding.managed -or $Embedding.local.models.Count -lt 2) { throw 'Embedding model catalog is unavailable' }
+    if (Test-Path "$InstallRoot\embedding\model.gguf") { throw 'Installer unexpectedly contains embedding weights' }
+    if ($Embedding.ready -or $Embedding.state -eq 'idle') {
+        $EmbeddingHeaders = @{ Authorization = 'Bearer ' + (Get-Content "$DataRoot\secrets\embedding-key" -Raw).Trim() }
+        $EmbeddingBody = @{ model = 'google/embeddinggemma-2'; input = @('task: search result | query: Synthetic test'); dimensions = 768 } | ConvertTo-Json -Compress
+        $Encoded = Invoke-RestMethod 'http://127.0.0.1:18090/v1/embeddings' -Method Post -Headers $EmbeddingHeaders -ContentType 'application/json' -Body $EmbeddingBody -TimeoutSec 90
+        if ($Encoded.data.Count -ne 1 -or $Encoded.data[0].embedding.Count -ne 768 -or $Encoded.profile -ne $Embedding.profile) { throw 'Downloaded model embedding contract failed' }
+    }
     if (Test-Path "$InstallRoot\python") { throw 'Installer still contains a Python runtime' }
     if (Get-ChildItem $InstallRoot -Recurse -Filter '*.py') { throw 'Installer still contains Python source' }
     if ((& "$InstallRoot\setup\secretary-setup.exe" version) -ne (Get-Content "$InstallRoot\version" -Raw).Trim()) { throw 'Setup helper version mismatch' }
