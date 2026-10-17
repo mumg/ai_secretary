@@ -31,6 +31,16 @@ func localLLMConfig(cfg M) M {
 	return cfg
 }
 
+func supportedLocalModel(id string) bool {
+	switch id {
+	case "qwen3-4b-q4-k-m", "qwen3-8b-q4-k-m", "qwen3-14b-q4-k-m", "qwen3-32b-q4-k-m",
+		"qwen3.5-4b-q4-k-m", "qwen3.5-9b-q4-k-m", "qwen3.5-27b-q4-k-m",
+		"qwen3.6-27b-q4-k-m", "qwen3.6-35b-a3b-ud-q4-k-m", "qwen3.8-27b-ud-q4-k-m":
+		return true
+	}
+	return false
+}
+
 func (s *Server) localModelRoutes() {
 	s.route("GET /api/v1/admin/llm/local-models", false, func(q *request) any {
 		base, err := localLLMURL()
@@ -50,7 +60,7 @@ func (s *Server) localModelRoutes() {
 				fail(503, err.Error())
 			}
 			id := q.r.PathValue("model")
-			if id != "qwen3-4b-q4-k-m" && id != "qwen3-8b-q4-k-m" && id != "qwen3-14b-q4-k-m" && id != "qwen3-32b-q4-k-m" {
+			if !supportedLocalModel(id) {
 				fail(422, "Unknown local model")
 			}
 			state, err := managedModelRequest(q.Context, base, "POST", "/llm/"+action+"/"+id)
