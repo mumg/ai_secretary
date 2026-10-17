@@ -185,6 +185,9 @@ def build(payload_only=False):
         raise ValueError('platforms/macos/package.json must match root version')
     if f'version = "{version}"' not in (ROOT / 'backend/pyproject.toml').read_text() or f'AppVersion "{version}"' not in (ROOT / 'platforms/windows/installer.iss').read_text():
         raise ValueError('Backend/Windows versions must match root version')
+    manifest = json.loads((ROOT / 'backend/internal/server/llm_fix_manifest.json').read_text())
+    if manifest.get('release_version') != version:
+        raise ValueError('Backend LLM fix manifest version must match root version')
     OUT.mkdir(parents=True, exist_ok=True)
     payload = OUT / 'payload'
     shutil.rmtree(payload, ignore_errors=True)
