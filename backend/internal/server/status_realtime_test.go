@@ -104,3 +104,22 @@ func TestQueueStatusRateAndWebSocketSnapshots(t *testing.T) {
 		t.Fatal("reconnect did not receive current snapshot")
 	}
 }
+
+func TestStatusSnapshotServesRecentCacheDuringSlowRefresh(t *testing.T) {
+	s := &Server{}
+	cached := M{"overall_status": "OK", "components": []M{}}
+	s.live.statusSnapshot = cached
+	s.live.statusAt = time.Now().Add(-3 * time.Second)
+	s.live.statusRefreshing = true
+	s.live.statusRefreshDone = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, err := s.statusSnapshot(ctx)
+	if err != nil || got["overall_status"] != cached["overall_status"] {
+		t.Fatalf("recent cached status should not wait for a slow refresh: %v, %v", got, err)
+	}
+	s.live.statusAt = time.Now().Add(-31 * time.Second)
+	if _, err := s.statusSnapshot(ctx); err != context.Canceled {
+		t.Fatalf("expired status should wait for refresh or cancellation, got %v", err)
+	}
+}
