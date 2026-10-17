@@ -2635,9 +2635,9 @@
     "en": "The model is running; the last operation failed",
     "zh": "模型正在运行；上次操作失败"
   },
-  "Встроенная llama.cpp": {
-    "en": "Bundled llama.cpp",
-    "zh": "内置 llama.cpp"
+  "Встроенная LLM": {
+    "en": "Built-in LLM",
+    "zh": "内置大语言模型"
   },
   "Локальные модели Qwen": {
     "en": "Local Qwen models",
@@ -2731,10 +2731,6 @@
     "en": "Built-in search index model. Configure the embedding source below, next to the analysis cascades.",
     "zh": "内置搜索索引模型。可在下方的分析级联旁配置嵌入模型来源。"
   },
-  "Модели анализа и эмбеддингов работают во встроенной llama.cpp. Скачивание начинается по кнопке; выбранная модель загружается в память при активации или первом запросе.": {
-    "en": "Analysis and embedding models run in the built-in llama.cpp engine. Downloads start only when requested; the selected model loads into memory when activated or first used.",
-    "zh": "分析模型和嵌入模型由内置 llama.cpp 引擎运行。仅在点击下载时开始下载；所选模型在激活或首次使用时加载到内存。"
-  },
   "Модели эмбеддингов": {
     "en": "Embedding models",
     "zh": "嵌入模型"
@@ -2778,10 +2774,6 @@
   "Входит в приложение": {
     "en": "Included with the app",
     "zh": "应用内置"
-  },
-  "BF16 и Q8_0 скачиваются по отдельности. При смене модели поисковый индекс перестраивается.": {
-    "en": "BF16 and Q8_0 are downloaded separately. Switching models rebuilds the search index.",
-    "zh": "BF16 和 Q8_0 需分别下载。切换模型时会重建搜索索引。"
   },
   "Модель эмбеддингов не скачана": {
     "en": "Embedding model not downloaded",

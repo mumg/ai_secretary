@@ -58,7 +58,8 @@
     const progress=local.total?` · ${Math.round((local.downloaded||0)/1048576)} / ${Math.round(local.total/1048576)} MB`:'';
     const acceleration=local.acceleration;
     const placement=acceleration ? ` · ${acceleration.backend.toUpperCase()}${acceleration.gpu_layers != null ? ` · ${acceleration.gpu_layers}/${acceleration.total_layers || '?'} GPU` : ''}` : '';
-    $('rag-embedding-status').textContent=[labels[local.state]||local.state,local.model,local.revision?.slice(0,12)].filter(Boolean).join(' · ')+(local.state==='downloading'?progress:'')+placement;
+    $('rag-embedding-status').hidden=local.state==='ready';
+    $('rag-embedding-status').textContent=local.state==='ready'?'':[labels[local.state]||local.state,local.model,local.revision?.slice(0,12)].filter(Boolean).join(' · ')+(local.state==='downloading'?progress:'')+placement;
     const selected=state.settings?.source!=='external' ? local.selected_model : null;
     const cards=local.models.map(model=>{
       const card=document.createElement('article');card.className='source-card local-model-card';
