@@ -29,6 +29,7 @@ def validate_version():
     light_package = json.loads((ROOT / "platforms/light-desktop/package.json").read_text(encoding="utf-8"))
     light_lock = json.loads((ROOT / "platforms/light-desktop/package-lock.json").read_text(encoding="utf-8"))
     backend = tomllib.loads((ROOT / "backend/pyproject.toml").read_text(encoding="utf-8"))
+    fix_manifest = json.loads((ROOT / "backend/internal/server/llm_fix_manifest.json").read_text(encoding="utf-8"))
     installer = re.search(r'^\s*#define\s+AppVersion\s+"([^"]+)"',
                           (ROOT / "platforms/windows/installer.iss").read_text(encoding="utf-8"), re.MULTILINE)
     versions = {
@@ -39,6 +40,7 @@ def validate_version():
         "platforms/light-desktop/package-lock.json (version)": light_lock.get("version"),
         'platforms/light-desktop/package-lock.json (packages[""].version)': light_lock.get("packages", {}).get("", {}).get("version"),
         "backend/pyproject.toml": backend.get("project", {}).get("version"),
+        "backend/internal/server/llm_fix_manifest.json": fix_manifest.get("release_version"),
         "platforms/windows/installer.iss (AppVersion)": installer.group(1) if installer else None,
     }
     mismatches = [f"{name}={value!r}" for name, value in versions.items() if value != version]
