@@ -1,6 +1,7 @@
 'use strict';
 // Explicit installation of checksum-pinned models; inference never downloads.
 const fs = require('node:fs/promises');
+const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { once } = require('node:events');
@@ -42,7 +43,13 @@ class LocalModels {
       this.disabled = new Set(runtime.disabled);
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
     for (const model of this.catalog.models) {
-      await fs.rm(this.file(model) + '.partial', { force: true });
+      const partial = this.file(model) + '.partial', marker = partial + '.json';
+      try {
+        const [saved, stat] = await Promise.all([fs.readFile(marker, 'utf8').then(JSON.parse), fs.stat(partial)]);
+        if (saved.sha256 !== model.sha256 || saved.bytes !== model.bytes || stat.size > model.bytes) throw Error('Stale partial model');
+      } catch {
+        await Promise.all([fs.rm(partial, { force: true }), fs.rm(marker, { force: true })]);
+      }
       try { if ((await fs.stat(this.file(model))).size === model.bytes) this.installed.add(model.id); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
@@ -88,32 +95,52 @@ class LocalModels {
     if (this.installed.has(id)) return this.status();
     this.downloading = new AbortController();
     this.downloadState = { id, state: 'downloading', downloaded: 0, total: model.bytes, error: '' };
-    const signal = AbortSignal.any([this.downloading.signal, this.shutdown.signal, AbortSignal.timeout(2 * 60 * 60 * 1000)]);
+    const userCancel = this.downloading;
+    const signal = AbortSignal.any([userCancel.signal, this.shutdown.signal, AbortSignal.timeout(24 * 60 * 60 * 1000)]);
     this.pending = (async () => {
-      const file = this.file(model), temporary = file + '.partial';
-      let response, output;
+      const file = this.file(model), temporary = file + '.partial', marker = temporary + '.json';
+      let response, output, discard = false;
       try {
+        let count = 0;
+        try { count = (await fs.stat(temporary)).size; }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
         const disk = await fs.statfs(this.data);
-        if (disk.bavail * disk.bsize < model.bytes + 64 * 1024 ** 2) throw Error('Insufficient disk space');
+        if (disk.bavail * disk.bsize < model.bytes - count + 64 * 1024 ** 2) throw Error('Insufficient disk space');
+        await fs.writeFile(marker, JSON.stringify({ sha256: model.sha256, bytes: model.bytes }), { mode: 0o600 });
         signal.throwIfAborted();
-        response = await this.fetchModel(`https://huggingface.co/${model.repo}/resolve/${model.revision}/${model.filename}`, { signal });
-        output = await fs.open(temporary, 'w', 0o600);
-        const digest = crypto.createHash('sha256'); let count = 0;
-        for await (const chunk of response.body) {
+        const url = `https://huggingface.co/${model.repo}/resolve/${model.revision}/${model.filename}`;
+        if (count < model.bytes) {
+          response = await this.fetchModel(url, { signal, ...(count ? { headers: { Range: `bytes=${count}-` } } : {}) });
+          if (count && response.status === 200) {
+            await response.body?.cancel(); response = null;
+            await fs.rm(temporary, { force: true }); count = 0;
+            response = await this.fetchModel(url, { signal });
+          } else if (count && (response.status !== 206 || response.headers.get('content-range') !== `bytes ${count}-${model.bytes - 1}/${model.bytes}`)) {
+            discard = true; throw Error('Invalid model download range');
+          }
+        }
+        const digest = crypto.createHash('sha256');
+        if (count) for await (const chunk of createReadStream(temporary)) digest.update(chunk);
+        this.downloadState.downloaded = count;
+        output = await fs.open(temporary, count ? 'a' : 'w', 0o600);
+        for await (const chunk of response?.body || []) {
           signal.throwIfAborted(); count += chunk.length;
-          if (count > model.bytes) throw Error('Model size mismatch');
+          if (count > model.bytes) { discard = true; throw Error('Model size mismatch'); }
           digest.update(chunk); await output.writeFile(chunk); this.downloadState.downloaded = count;
         }
-        if (count !== model.bytes || digest.digest('hex') !== model.sha256) throw Error('Model checksum mismatch');
+        if (count !== model.bytes || digest.digest('hex') !== model.sha256) { discard = true; throw Error('Model checksum mismatch'); }
         await output.sync(); await output.close(); output = null;
         await fs.rename(temporary, file); this.installed.add(id); this.verified.add(id);
+        await fs.rm(marker, { force: true });
         this.downloadState.state = 'installed';
       } catch (error) {
-        this.downloadState.state = signal.aborted ? 'cancelled' : 'failed';
-        this.downloadState.error = error.message === 'Insufficient disk space' ? error.message : signal.aborted ? '' : 'Model download failed; retry installation';
+        discard ||= userCancel.signal.aborted;
+        this.downloadState.state = userCancel.signal.aborted ? 'cancelled' : 'failed';
+        this.downloadState.error = error.message === 'Insufficient disk space' ? error.message : userCancel.signal.aborted ? '' : 'Model download failed; retry installation';
       } finally {
         await response?.body?.cancel().catch(() => {}); await output?.close();
-        await fs.rm(temporary, { force: true }); this.downloading = null;
+        if (discard) await Promise.all([fs.rm(temporary, { force: true }), fs.rm(marker, { force: true })]);
+        this.downloading = null;
       }
     })();
     return this.status();
