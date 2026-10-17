@@ -16,12 +16,15 @@ import (
 )
 
 type liveState struct {
-	mu             sync.Mutex
-	ready          bool
-	subscribers    map[chan string]bool
-	statusMu       sync.Mutex
-	statusSnapshot M
-	statusAt       time.Time
+	mu                sync.Mutex
+	ready             bool
+	subscribers       map[chan string]bool
+	statusMu          sync.Mutex
+	statusSnapshot    M
+	statusAt          time.Time
+	statusRefreshing  bool
+	statusRefreshDone chan struct{}
+	statusRefreshErr  error
 }
 
 func (s *Server) Start(ctx context.Context) {
@@ -158,7 +161,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("status") != "1" || time.Since(lastStatus) < time.Second {
 			return nil
 		}
-		snapshotCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+		snapshotCtx, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
 		snapshot, err := s.statusSnapshot(snapshotCtx)
 		if err != nil {
@@ -558,20 +561,60 @@ func componentSeverity(component M) int {
 		"DEGRADED": 3, "STALE": 3, "ERROR": 4}[status]
 }
 
-// Reuse snapshots across sockets; probing model health must not multiply by
-// the number of open browser tabs. Every reconnect receives a full snapshot.
+// Reuse snapshots across sockets. A slow refresh must not disconnect every
+// browser tab while the previous snapshot is still recent enough to display.
 func (s *Server) statusSnapshot(ctx context.Context) (M, error) {
 	s.live.statusMu.Lock()
-	defer s.live.statusMu.Unlock()
-	if s.live.statusSnapshot != nil && time.Since(s.live.statusAt) < 2*time.Second {
-		return s.live.statusSnapshot, nil
+	snapshot := s.live.statusSnapshot
+	age := time.Since(s.live.statusAt)
+	if snapshot != nil && age < 2*time.Second {
+		s.live.statusMu.Unlock()
+		return snapshot, nil
 	}
+	if s.live.statusRefreshing {
+		done := s.live.statusRefreshDone
+		s.live.statusMu.Unlock()
+		if snapshot != nil && age < 30*time.Second {
+			return snapshot, nil
+		}
+		select {
+		case <-done:
+			s.live.statusMu.Lock()
+			updated, refreshErr := s.live.statusSnapshot, s.live.statusRefreshErr
+			s.live.statusMu.Unlock()
+			return updated, refreshErr
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	s.live.statusRefreshing = true
+	s.live.statusRefreshDone = make(chan struct{})
+	if snapshot != nil && age < 30*time.Second {
+		s.live.statusMu.Unlock()
+		go func() {
+			refreshCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_, _ = s.refreshStatusSnapshot(refreshCtx)
+		}()
+		return snapshot, nil
+	}
+	s.live.statusMu.Unlock()
+	return s.refreshStatusSnapshot(ctx)
+}
+
+func (s *Server) refreshStatusSnapshot(ctx context.Context) (M, error) {
 	var snapshot M
 	_, err := s.job(ctx, func(q *request) bool { snapshot = q.systemStatus(); return false })
+	s.live.statusMu.Lock()
 	if err == nil {
 		s.live.statusSnapshot = snapshot
 		s.live.statusAt = time.Now()
 	}
+	s.live.statusRefreshErr = err
+	s.live.statusRefreshing = false
+	close(s.live.statusRefreshDone)
+	s.live.statusRefreshDone = nil
+	s.live.statusMu.Unlock()
 	return snapshot, err
 }
 
