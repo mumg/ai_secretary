@@ -366,12 +366,17 @@ async function main() {
   // The HTTP control endpoint remains available during model loading.
   manager.token = (await fs.readFile(manager.keyFile, 'utf8')).trim();
   const { LocalModels } = require('./local-models.cjs');
-  const local = new LocalModels({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: manager.keyFile, token: manager.token });
+  const local = new LocalModels({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: manager.keyFile, token: manager.token, logger: console });
   await local.init();
   const server = serve(manager, Number(process.env.EMBEDDING_PORT), local);
-  const stop = async () => { server.close(); await Promise.all([manager.close(), local.close()]); process.exit(0); };
-  process.once('SIGTERM', stop); process.once('SIGINT', stop);
+  const stop = async signal => {
+    console.log(JSON.stringify({ event: 'local model service stopping', signal, model: local.downloadState.id,
+      download_state: local.downloadState.state, downloaded_bytes: local.downloadState.downloaded }));
+    server.close(); await Promise.all([manager.close(), local.close()]); process.exit(0);
+  };
+  process.once('SIGTERM', () => void stop('SIGTERM')); process.once('SIGINT', () => void stop('SIGINT'));
   await manager.init({ lazy: true });
+  local.resumePending();
   setInterval(() => {
     const child = manager.engine?.child;
     if (child && (child.exitCode !== null || child.signalCode !== null)) {

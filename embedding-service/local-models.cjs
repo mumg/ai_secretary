@@ -9,8 +9,8 @@ const { Engine } = require('./llama-runtime.cjs');
 const { hash, secureFetch } = require('./desktop.cjs');
 
 class LocalModels {
-  constructor({ bundle, data, keyFile, token, catalog, engineFactory, fetchModel = secureFetch }) {
-    Object.assign(this, { bundle, data: path.join(data, 'llm'), keyFile, token, catalog, engineFactory, fetchModel });
+  constructor({ bundle, data, keyFile, token, catalog, engineFactory, fetchModel = secureFetch, logger = null }) {
+    Object.assign(this, { bundle, data: path.join(data, 'llm'), keyFile, token, catalog, engineFactory, fetchModel, logger });
     this.installed = new Set(); this.verified = new Set(); this.queue = []; this.active = 0;
     this.disabled = new Set();
     this.downloadState = {}; this.shutdown = new AbortController();
@@ -47,6 +47,7 @@ class LocalModels {
       try {
         const [saved, stat] = await Promise.all([fs.readFile(marker, 'utf8').then(JSON.parse), fs.stat(partial)]);
         if (saved.sha256 !== model.sha256 || saved.bytes !== model.bytes || stat.size > model.bytes) throw Error('Stale partial model');
+        if (!this.resume || stat.mtimeMs > this.resume.mtimeMs) this.resume = { id: model.id, bytes: stat.size, mtimeMs: stat.mtimeMs };
       } catch {
         await Promise.all([fs.rm(partial, { force: true }), fs.rm(marker, { force: true })]);
       }
@@ -88,6 +89,12 @@ class LocalModels {
     if (this.loaded?.model === id) { await this.engine?.stop(); this.engine = null; this.loaded = null; }
     return this.status();
   }
+  resumePending() {
+    if (!this.resume || this.closed || this.downloading) return this.status();
+    const { id } = this.resume;
+    this.resume = null;
+    return this.download(id);
+  }
   download(id) {
     const model = this.model(id);
     if (this.closed) throw Error('Service stopped');
@@ -104,6 +111,8 @@ class LocalModels {
         let count = 0;
         try { count = (await fs.stat(temporary)).size; }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
+        this.downloadState.downloaded = count;
+        this.logger?.log(JSON.stringify({ event: 'local model download started', model: id, resumed_bytes: count, total_bytes: model.bytes }));
         const disk = await fs.statfs(this.data);
         if (disk.bavail * disk.bsize < model.bytes - count + 64 * 1024 ** 2) throw Error('Insufficient disk space');
         await fs.writeFile(marker, JSON.stringify({ sha256: model.sha256, bytes: model.bytes }), { mode: 0o600 });
@@ -133,10 +142,14 @@ class LocalModels {
         await fs.rename(temporary, file); this.installed.add(id); this.verified.add(id);
         await fs.rm(marker, { force: true });
         this.downloadState.state = 'installed';
+        this.logger?.log(JSON.stringify({ event: 'local model download completed', model: id, bytes: count }));
       } catch (error) {
         discard ||= userCancel.signal.aborted;
         this.downloadState.state = userCancel.signal.aborted ? 'cancelled' : 'failed';
         this.downloadState.error = error.message === 'Insufficient disk space' ? error.message : userCancel.signal.aborted ? '' : 'Model download failed; retry installation';
+        this.logger?.warn(JSON.stringify({ event: 'local model download stopped', model: id,
+          downloaded_bytes: this.downloadState.downloaded, error: String(error),
+          reason: userCancel.signal.aborted ? 'cancelled' : this.shutdown.signal.aborted ? 'service_stopped' : signal.aborted ? 'timeout' : 'failed' }));
       } finally {
         await response?.body?.cancel().catch(() => {}); await output?.close();
         if (discard) await Promise.all([fs.rm(temporary, { force: true }), fs.rm(marker, { force: true })]);
