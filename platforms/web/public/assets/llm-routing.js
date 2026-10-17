@@ -39,7 +39,8 @@
       const title=local?t('Локальная модель')+' — '+c.model:c.label;
       const details=local?'':`<p>${escape(c.provider)} · ${escape(c.model)}</p><p>${escape(c.base_url)}</p>`;
       const key=local?'':` · ${escape(t(c.api_key_configured ? 'Ключ сохранён' : 'Ключ не настроен'))}`;
-      return `<article class="llm-connection-card"><div><strong>${escape(title)}</strong>${details}<small>${escape(t(c.enabled ? 'Подключение включено' : 'Подключение выключено'))}${key}</small></div><div class="actions"><button type="button" data-connection-edit="${escape(c.id)}">${escape(t('Изменить'))}</button><button type="button" data-connection-test="${escape(c.id)}">${escape(t('Проверить'))}</button>${c.is_default ? '' : `<button type="button" data-connection-delete="${escape(c.id)}">${escape(t('Удалить'))}</button>`}</div></article>`;
+      const status=local&&c.enabled?'':`<small>${escape(t(c.enabled ? 'Подключение включено' : 'Подключение выключено'))}${key}</small>`;
+      return `<article class="llm-connection-card"><div><strong>${escape(title)}</strong>${details}${status}</div><div class="actions"><button type="button" data-connection-edit="${escape(c.id)}">${escape(t('Изменить'))}</button><button type="button" data-connection-test="${escape(c.id)}">${escape(t('Проверить'))}</button>${c.is_default ? '' : `<button type="button" data-connection-delete="${escape(c.id)}">${escape(t('Удалить'))}</button>`}</div></article>`;
     }).join('');
     $('llmAnalysisTypeList').innerHTML = types.map(type => {
       const names = (type.steps || []).map(step => connections.find(c => c.id === step.connection_id)?.label || t('Недоступная модель'));
