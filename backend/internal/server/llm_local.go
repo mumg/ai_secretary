@@ -43,7 +43,7 @@ func (s *Server) localModelRoutes() {
 		}
 		return state
 	})
-	for _, action := range []string{"download", "cancel", "delete"} {
+	for _, action := range []string{"download", "cancel", "delete", "activate", "deactivate"} {
 		s.route("POST /api/v1/admin/llm/local-models/{model}/"+action, false, func(q *request) any {
 			base, err := localLLMURL()
 			if err != nil {
@@ -56,6 +56,24 @@ func (s *Server) localModelRoutes() {
 			state, err := managedModelRequest(q.Context, base, "POST", "/llm/"+action+"/"+id)
 			if err != nil {
 				fail(503, "Операция с локальной моделью не выполнена")
+			}
+			if action == "activate" {
+				row := q.rows("SELECT * FROM llm_connections WHERE provider='llama_cpp' AND model=$1 ORDER BY created_at LIMIT 1", id)
+				if len(row) == 0 {
+					label := id
+					if models, ok := state["models"].([]any); ok {
+						for _, item := range models {
+							model := obj(M{"model": item}, "model")
+							if str(model, "id") == id {
+								label = str(model, "label")
+								break
+							}
+						}
+					}
+					q.exec(`INSERT INTO llm_connections(id,label,provider,base_url,model,api_key_encrypted,settings,enabled) VALUES($1,$2,'llama_cpp',$3,$4,'','{}',true)`, newID(), label, base, id)
+				} else if !boolean(row[0], "enabled") {
+					q.exec("UPDATE llm_connections SET enabled=true,updated_at=now() WHERE id=$1", row[0]["id"])
+				}
 			}
 			if action == "download" {
 				q.status = 202

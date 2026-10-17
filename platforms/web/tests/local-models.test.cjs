@@ -6,13 +6,19 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '../public');
 const settle = () => new Promise(r => setTimeout(r, 20));
-test('local Qwen downloads only after a button click and connects as a model source', async t => {
+test('local Qwen downloads explicitly, activates into connections and can become default', async t => {
   const dom = new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});
   t.after(()=>dom.window.close());const w=dom.window;
-  let state={managed:true,models:[{id:'qwen3-4b-q4-k-m',label:'Qwen3 4B',bytes:2497280256,license:'Apache 2.0',installed:false}]};
-  const requests=[];
+  let state={managed:true,loaded_model:null,models:[{id:'qwen3-4b-q4-k-m',label:'Qwen3 4B',bytes:2497280256,license:'Apache 2.0',installed:false}]};
+  const requests=[],connections=[];
   w.SecretaryLLMRouting={reload:async()=>{}};
-  w.fetch=async(url,opts={})=>{requests.push({url,...opts});if(url.endsWith('/download'))state={...state,models:state.models.map(m=>({...m,installed:true}))};return {ok:true,json:async()=>state};};
+  w.fetch=async(url,opts={})=>{
+    requests.push({url,...opts});
+    if(url.endsWith('/download'))state={...state,models:state.models.map(m=>({...m,installed:true}))};
+    if(url.endsWith('/activate')){state={...state,loaded_model:state.models[0].id};connections.push({id:'synthetic',provider:'llama_cpp',model:state.models[0].id});}
+    if(url.endsWith('/deactivate'))state={...state,loaded_model:null};
+    return {ok:true,json:async()=>url.endsWith('/connections')?{items:[{is_default:true,provider:'ollama',model:'other'},...connections]}:state};
+  };
   w.eval(fs.readFileSync(path.join(root,'assets/local-models.js'),'utf8'));await settle();
   const $=s=>w.document.querySelector(s);
   assert.equal($('#localModels').hidden,false);
@@ -20,11 +26,19 @@ test('local Qwen downloads only after a button click and connects as a model sou
   assert.equal(requests.filter(r=>r.method==='POST').length,0);
   assert.equal($('#localOllama'),null);
   assert.equal(w.document.querySelector('option[value="local"]'),null);
+  assert.equal($('#localModelsList article').dataset.state,'missing');
   $('[data-action="download"]').click();await settle();
   assert.equal(requests.filter(r=>r.url.endsWith('/download')).length,1);
-  $('[data-action="connect"]').click();await settle();
-  const source=JSON.parse(requests.find(r=>r.url.endsWith('/llm/connections')).body);
-  assert.equal(source.provider,'llama_cpp');assert.equal(source.model,'qwen3-4b-q4-k-m');assert.deepEqual(source.settings,{});
+  assert.equal($('#localModelsList article').dataset.state,'installed');
+  $('[data-action="activate"]').click();await settle();
+  assert.equal($('#localModelsList article').dataset.state,'active');
+  assert.match($('#localModelsList').textContent,/Подключена/);
+  $('[data-action="default"]').click();await settle();
+  const selected=JSON.parse(requests.find(r=>r.url.endsWith('/settings')&&r.method==='PUT').body);
+  assert.equal(selected.settings.llm.model,'qwen3-4b-q4-k-m');
+  $('[data-action="deactivate"]').click();await settle();
+  assert.equal($('#localModelsList article').dataset.state,'installed');
+  assert.ok($('[data-action="delete"]'));
 });
 test('download progress and GPU placement display safely', async t => {
   const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});t.after(()=>dom.window.close());const w=dom.window;
@@ -43,5 +57,5 @@ test('first-run model setup refreshes installation progress outside an active se
   w.fetch=async()=>{requests++;return {ok:true,json:async()=>({managed:true,models:[]})};};
   w.eval(fs.readFileSync(path.join(root,'assets/local-models.js'),'utf8'));await settle();
   assert.equal(w.document.getElementById('analysisConfig').classList.contains('active'),false);
-  poll();await settle();assert.equal(requests,2);
+  poll();await settle();assert.equal(requests,4);
 });

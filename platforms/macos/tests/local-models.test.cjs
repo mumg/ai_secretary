@@ -29,6 +29,9 @@ test('inference never downloads; explicit installation verifies weights and pers
   assert.equal(engines[0].settings.context,8192);assert.equal(engines[0].settings.parallel,2);
   const next=new LocalModels({bundle:data,data,keyFile:'unused',token:'unused',catalog:manager.catalog});await next.init();t.after(()=>next.close());
   assert.equal(next.status().models[0].installed,true);
+  await assert.rejects(manager.remove(id),/busy/);
+  await manager.deactivate(id);
+  await assert.rejects(manager.run({model:id},()=>{}),/deactivated/);
   await manager.remove(id);assert.equal(engines[0].stopped,true);assert.equal(manager.status().models[0].installed,false);
 });
 test('corrupt or cancelled downloads never become installed and remove partial files',async t=>{

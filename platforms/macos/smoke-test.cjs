@@ -64,19 +64,10 @@ async function main() {
     const rag = await fetch(`${origin}/api/v1/rag/status`).then(r => r.json());
     assert.equal(rag.vector_available, true);
     assert.equal(rag.embedding_configured, true);
-    let embedding;
-    for (let attempt = 0; attempt < 120; attempt++) {
-      embedding = await fetch(`${origin}/api/v1/rag/embedding`).then(r => r.json());
-      if (embedding.ready || embedding.state === 'idle') break;
-      await new Promise(resolve => setTimeout(resolve, 1000));
-    }
-    assert.ok(embedding.ready || embedding.state === 'idle', JSON.stringify(embedding));
-    const embeddingKey = (await fs.readFile(path.join(data, 'secrets/embedding-key'), 'utf8')).trim();
-    const vectors = await fetch(`http://127.0.0.1:${c.embeddingPort}/v1/embeddings`, { method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + embeddingKey },
-      body: JSON.stringify({ model: 'google/embeddinggemma-2', input: ['task: search result | query: Sample instruction'], dimensions: 768 }) }).then(r => r.json());
-    assert.equal(vectors.data[0].embedding.length, 768);
-    assert.equal(vectors.profile, embedding.profile);
+    const embedding = await fetch(`${origin}/api/v1/rag/embedding`).then(r => r.json());
+    assert.equal(embedding.state, 'missing');
+    assert.equal(embedding.local.models.length, 2);
+    assert.ok(embedding.local.models.every(model => !model.installed));
     for (const route of ['/app/', '/admin', '/app/assets/app.js', '/api/v1/admin/settings', '/api/v1/admin/gateway']) {
       const r = await fetch(origin + route);
       assert.equal(r.status, 200, route);

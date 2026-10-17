@@ -11,6 +11,7 @@ class LocalModels {
   constructor({ bundle, data, keyFile, token, catalog, engineFactory, fetchModel = secureFetch }) {
     Object.assign(this, { bundle, data: path.join(data, 'llm'), keyFile, token, catalog, engineFactory, fetchModel });
     this.installed = new Set(); this.verified = new Set(); this.queue = []; this.active = 0;
+    this.disabled = new Set();
     this.downloadState = {}; this.shutdown = new AbortController();
   }
   async init() {
@@ -24,6 +25,11 @@ class LocalModels {
       ids.add(model.id);
     }
     await fs.mkdir(this.data, { recursive: true, mode: 0o700 });
+    try {
+      const runtime = JSON.parse(await fs.readFile(path.join(this.data, 'runtime.json')));
+      if (!Array.isArray(runtime.disabled) || runtime.disabled.some(id => !ids.has(id))) throw Error('Invalid local model settings');
+      this.disabled = new Set(runtime.disabled);
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
     for (const model of this.catalog.models) {
       await fs.rm(this.file(model) + '.partial', { force: true });
       try { if ((await fs.stat(this.file(model))).size === model.bytes) this.installed.add(model.id); }
@@ -39,7 +45,30 @@ class LocalModels {
     return { managed: true, default_model: this.catalog.default_model, active_requests: this.active,
       loaded_model: live ? this.loaded.model : null, acceleration: live ? this.engine.acceleration?.() || null : null,
       models: this.catalog.models.map(model => ({ id: model.id, label: model.label, bytes: model.bytes, license: model.license, license_url: model.license_url,
-        installed: this.installed.has(model.id), ...(this.downloadState.id === model.id ? this.downloadState : {}) })) };
+        installed: this.installed.has(model.id), disabled: this.disabled.has(model.id), ...(this.downloadState.id === model.id ? this.downloadState : {}) })) };
+  }
+  async saveRuntime() {
+    const destination = path.join(this.data, 'runtime.json'), temp = destination + '.' + crypto.randomUUID() + '.tmp';
+    try { await fs.writeFile(temp, JSON.stringify({ disabled: [...this.disabled] }), { mode: 0o600 }); await fs.rename(temp, destination); }
+    finally { await fs.rm(temp, { force: true }); }
+  }
+  async activate(id) {
+    this.model(id);
+    if (this.closed || this.active || this.loading || this.draining || this.queue.length || this.downloading || this.removing) throw Error('Model is busy');
+    if (!this.installed.has(id)) throw Error('Model not installed; use Download in settings');
+    const wasDisabled = this.disabled.delete(id);
+    try {
+      await this.prepare({ model: id, context: 16384, parallel: 1 });
+      if (wasDisabled) await this.saveRuntime();
+      return this.status();
+    } catch (error) { if (wasDisabled) this.disabled.add(id); throw error; }
+  }
+  async deactivate(id) {
+    this.model(id);
+    if (this.closed || this.active || this.loading || this.draining || this.queue.length || this.downloading || this.removing) throw Error('Model is busy');
+    this.disabled.add(id); await this.saveRuntime();
+    if (this.loaded?.model === id) { await this.engine?.stop(); this.engine = null; this.loaded = null; }
+    return this.status();
   }
   download(id) {
     const model = this.model(id);
@@ -81,11 +110,11 @@ class LocalModels {
   cancel(id) { this.model(id); if (this.downloadState.id === id) this.downloading?.abort(); return this.status(); }
   async remove(id) {
     const model = this.model(id);
-    if (this.removing || this.active || this.loading || this.queue.length || (this.downloading && this.downloadState.id === id)) throw Error('Model is busy');
+    if (this.removing || this.active || this.loading || this.queue.length || this.loaded?.model === id || (this.downloading && this.downloadState.id === id)) throw Error('Model is busy');
     this.removing = true;
     try {
-      if (this.loaded?.model === id) { await this.engine?.stop(); this.engine = null; this.loaded = null; }
       await fs.rm(this.file(model), { force: true }); this.installed.delete(id); this.verified.delete(id);
+      if (this.disabled.delete(id)) await this.saveRuntime();
       if (this.downloadState.id === id) this.downloadState = {};
       return this.status();
     } finally { this.removing = false; }
@@ -113,6 +142,7 @@ class LocalModels {
     // Fail before queueing: a missing model is unavailable, never an invitation
     // to download or to advance the analysis cascade.
     if (!this.installed.has(body.model)) return Promise.reject(Error('Model not installed; use Download in settings'));
+    if (this.disabled.has(body.model)) return Promise.reject(Error('Local model is deactivated'));
     const settings = { model: body.model, context: body.local_context_length ?? 16384, parallel: body.local_parallel ?? 1 };
     if (!Number.isInteger(settings.context) || settings.context < 4096 || settings.context > 131072 || !Number.isInteger(settings.parallel) || settings.parallel < 1 || settings.parallel > 16) throw Error('Invalid local model settings');
     if (this.queue.length >= 64) return Promise.reject(Error('Local model queue is full'));

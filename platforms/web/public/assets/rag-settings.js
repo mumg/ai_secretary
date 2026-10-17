@@ -48,21 +48,59 @@
     finally{embeddingBusy=false;$('rag-embedding-test').disabled=false;}
   };
   function renderEmbedding(state) {
-    $('rag-embedding').hidden=!state.managed;
-    $('localModels').dataset.embeddingManaged=String(!!state.managed);
-    $('localModels').hidden=!state.managed&&$('localModels').dataset.generationManaged!=='true';
-    if(!state.managed)return;
-    const labels={idle:t('Модель будет загружена в память при первом запросе'),disabled:t('Встроенные эмбеддинги отключены'),starting:t('Загрузка модели'),ready:t('Модель готова'),downloading:t('Загрузка обновления'),validating:t('Проверка новой модели'),unavailable:t('Сервис эмбеддингов недоступен'),failed:t('Сервис эмбеддингов недоступен')};
-    const progress=state.total?` · ${Math.round((state.downloaded||0)/1048576)} / ${Math.round(state.total/1048576)} MB`:'';
-    const acceleration=state.acceleration;
+    const local=state.local||(state.managed?state:null);
+    const availableModels=Array.isArray(local?.models);
+    $('rag-embedding').hidden=!availableModels;
+    $('localModels').dataset.embeddingManaged=String(availableModels);
+    $('localModels').hidden=!availableModels&&$('localModels').dataset.generationManaged!=='true';
+    if(!availableModels)return;
+    const labels={missing:t('Модель эмбеддингов не скачана'),idle:t('Модель будет загружена в память при первом запросе'),disabled:t('Встроенные эмбеддинги отключены'),starting:t('Загрузка модели'),ready:t('Модель готова'),downloading:t('Загрузка обновления'),validating:t('Проверка новой модели'),unavailable:t('Сервис эмбеддингов недоступен'),failed:t('Сервис эмбеддингов недоступен')};
+    const progress=local.total?` · ${Math.round((local.downloaded||0)/1048576)} / ${Math.round(local.total/1048576)} MB`:'';
+    const acceleration=local.acceleration;
     const placement=acceleration ? ` · ${acceleration.backend.toUpperCase()}${acceleration.gpu_layers != null ? ` · ${acceleration.gpu_layers}/${acceleration.total_layers || '?'} GPU` : ''}` : '';
-    $('rag-embedding-status').textContent=[labels[state.state]||state.state,state.model,state.revision?.slice(0,12)].filter(Boolean).join(' · ')+(state.state==='downloading'?progress:'')+placement;
-    $('rag-embedding-update-info').textContent=state.candidate?t('Доступно обновление модели. После установки поисковый индекс будет перестроен.') : state.checked?t('Установлена актуальная модель'):'';
-    const available=state.ready||state.state==='idle';
-    $('rag-embedding-check').disabled=embeddingBusy||state.busy||!available;
-    $('rag-embedding-update').disabled=embeddingBusy||state.busy||!state.candidate||!available;
-    $('rag-embedding-error').textContent=state.error?t('Операция с моделью не выполнена. Сохранена предыдущая рабочая модель. Проверьте подключение и повторите попытку.'):'';
+    $('rag-embedding-status').textContent=[labels[local.state]||local.state,local.model,local.revision?.slice(0,12)].filter(Boolean).join(' · ')+(local.state==='downloading'?progress:'')+placement;
+    const selected=state.settings?.source!=='external' ? local.selected_model : null;
+    const cards=local.models.map(model=>{
+      const card=document.createElement('article');card.className='source-card local-model-card';
+      const downloading=model.state==='downloading', active=local.loaded_model===model.id&&!!selected;
+      card.dataset.state=downloading?'downloading':active?'active':model.installed?'installed':'missing';
+      const heading=document.createElement('h4');heading.textContent=model.label;card.append(heading);
+      const size=document.createElement('p');size.textContent=Math.round(model.bytes/1048576)+' MB';card.append(size);
+      const status=document.createElement('p');status.textContent=downloading?t('Загрузка')+': '+Math.round(100*(model.downloaded||0)/model.bytes)+'%':active?t('Загружена в память'):model.installed?t('Скачана · не загружена'):t('Не скачана');card.append(status);
+      if(selected===model.id){const tags=document.createElement('div');tags.className='source-tags';const badge=document.createElement('span');badge.textContent=t('По умолчанию');tags.append(badge);card.append(tags);}
+      if(model.error){const error=document.createElement('p');error.textContent=t(model.error);card.append(error);}
+      const actions=document.createElement('div');actions.className='card-actions';
+      const add=(action,label)=>{const button=document.createElement('button');button.type='button';button.dataset.embeddingModel=model.id;button.dataset.embeddingAction=action;button.textContent=t(label);button.disabled=embeddingBusy||local.busy;actions.append(button);};
+      if(!downloading){
+        if(!model.installed)add('download','Скачать');
+        else {
+          add(active?'deactivate':'activate',active?'Деактивировать':'Активировать');
+          if(selected!==model.id)add('activate','Назначить по умолчанию');
+          if(!active)add('delete','Удалить');
+        }
+      }
+      card.append(actions);return card;
+    });
+    $('embeddingModelsList').replaceChildren(...cards);
+    const updateAvailable=state.settings?.source!=='external'&&local.selected_model==='embeddinggemma-2-bf16';
+    $('rag-embedding-updates').hidden=!updateAvailable;
+    $('rag-embedding-update-info').textContent=updateAvailable?(local.candidate?t('Доступно обновление модели. После установки поисковый индекс будет перестроен.') : local.checked?t('Установлена актуальная модель'):''):'';
+    const available=local.ready||local.state==='idle';
+    $('rag-embedding-check').disabled=embeddingBusy||local.busy||!available;
+    $('rag-embedding-update').disabled=embeddingBusy||local.busy||!local.candidate||!available;
+    $('rag-embedding-error').textContent=local.error?t('Операция с моделью не выполнена. Сохранена предыдущая рабочая модель. Проверьте подключение и повторите попытку.'):'';
   }
+  $('embeddingModelsList').onclick=async event=>{
+    const button=event.target.closest('button[data-embedding-model]');if(!button||embeddingBusy)return;
+    embeddingBusy=true;button.disabled=true;
+    try {
+      const action=button.dataset.embeddingAction, id=button.dataset.embeddingModel;
+      await api('/rag/embedding/models/'+encodeURIComponent(id)+'/'+action,{method:'POST'});
+      if(action==='activate'){sourceDirty=false;sourceLoaded=false;}
+      $('rag-embedding-error').textContent='';
+    }catch(error){$('rag-embedding-error').textContent=error.message;}
+    finally{embeddingBusy=false;await load();}
+  };
   async function loadEmbedding(){try{const state=await api('/rag/embedding');renderSource(state);renderEmbedding(state);}catch{$('rag-embedding-error').textContent=t('Сервис эмбеддингов недоступен');}}
   for(const action of ['check','update'])$('rag-embedding-'+action).onclick=async()=>{
     if(embeddingBusy)return;embeddingBusy=true;

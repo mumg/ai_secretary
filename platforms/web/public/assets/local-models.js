@@ -8,41 +8,58 @@
     const data = await r.json(); if(!r.ok)throw Error(data.detail || t('Операция с локальной моделью не выполнена'));return data;
   }
   const text = (tag, value) => { const node=document.createElement(tag);node.textContent=value;return node; };
-  function render(state) {
+  function button(action, label, model) {
+    const node=text('button',t(label));node.type='button';node.dataset.model=model;node.dataset.action=action;node.disabled=busy;return node;
+  }
+  function render(state, registry) {
     $('localModels').dataset.generationManaged=String(!!state.managed);
     $('localModels').hidden=!state.managed&&$('localModels').dataset.embeddingManaged!=='true';
     $('localModelsStatus').hidden=!state.managed;
     $('localModelsList').hidden=!state.managed;
     if(!state.managed)return;
     const a=state.acceleration;
-    $('localModelsStatus').textContent=a ? `${t('Ускорение')}: ${a.backend.toUpperCase()}${a.gpu_layers != null ? ` · ${a.gpu_layers}/${a.total_layers || '?'} ${t('слоёв на GPU')}` : ''}${a.fallback_reason ? ' · '+t('Используется CPU после проверки GPU') : ''}` : t('Модель загружается в память при первом запросе');
+    $('localModelsStatus').textContent=a ? t('Ускорение')+': '+a.backend.toUpperCase()+(a.gpu_layers != null ? ' · '+a.gpu_layers+'/'+(a.total_layers || '?')+' '+t('слоёв на GPU') : '')+(a.fallback_reason ? ' · '+t('Используется CPU после проверки GPU') : '') : '';
+    const connections=registry.items||[];
+    const defaultConnection=connections.find(c=>c.is_default);
     const nodes=(state.models||[]).map(model=>{
-      const card=document.createElement('article');card.className='source-card';
-      card.append(text('h4',model.label),text('p',`${(model.bytes/1073741824).toFixed(1)} GB · ${model.license}`));
       const downloading=model.state==='downloading';
-      card.append(text('p',downloading ? `${t('Загрузка')}: ${Math.round(100*(model.downloaded||0)/model.bytes)}%` : model.installed?t('Модель установлена'):t('Модель не установлена')));
+      const active=state.loaded_model===model.id;
+      const connected=connections.some(c=>!c.is_default&&c.provider==='llama_cpp'&&c.model===model.id);
+      const selected=defaultConnection?.provider==='llama_cpp'&&defaultConnection.model===model.id;
+      const card=document.createElement('article');card.className='source-card local-model-card';
+      card.dataset.state=downloading?'downloading':active?'active':model.installed?'installed':'missing';
+      card.append(text('h4',model.label),text('p',(model.bytes/1073741824).toFixed(1)+' GB · '+model.license));
+      card.append(text('p',downloading ? t('Загрузка')+': '+Math.round(100*(model.downloaded||0)/model.bytes)+'%' : active?t('Загружена в память'):model.installed?t('Скачана · не загружена'):t('Не скачана')));
+      if(connected||selected){const tags=document.createElement('div');tags.className='source-tags';if(connected)tags.append(text('span',t('Подключена')));if(selected)tags.append(text('span',t('По умолчанию')));card.append(tags);}
       if(model.error)card.append(text('p',t(model.error)));
-      const buttons=downloading ? [['cancel','Отменить загрузку']] : model.installed ? [['connect','Подключить модель'],['default','Использовать по умолчанию'],['delete','Удалить модель']] : [['download','Загрузить']];
-      for(const [action,label] of buttons){const button=text('button',t(label));button.type='button';button.dataset.model=model.id;button.dataset.action=action;button.disabled=busy;card.append(button);}
-      return card;
+      const actions=document.createElement('div');actions.className='card-actions';
+      if(downloading)actions.append(button('cancel','Отменить загрузку',model.id));
+      else if(!model.installed)actions.append(button('download','Скачать',model.id));
+      else {
+        actions.append(button(active?'deactivate':'activate',active?'Деактивировать':'Активировать',model.id));
+        if(!selected)actions.append(button('default','Назначить по умолчанию',model.id));
+        if(!active)actions.append(button('delete','Удалить',model.id));
+      }
+      card.append(actions);return card;
     });
     $('localModelsList').replaceChildren(...nodes);
   }
-  async function load(){try{render(await api('/llm/local-models'));}catch(error){$('localModelsStatus').textContent=error.message;}}
+  async function load(){
+    try {const state=await api('/llm/local-models');const registry=state.managed?await api('/llm/connections'):{};render(state,registry);}
+    catch(error){$('localModelsStatus').textContent=error.message;}
+  }
   $('localModelsList').onclick=async event=>{
-    const button=event.target.closest('button[data-model]');if(!button||busy)return;busy=true;button.disabled=true;
-    const {model,action}=button.dataset;
-    let failure='';
-    try{
-      if(action==='connect'){
-        await api('/llm/connections','POST',{label:model,provider:'llama_cpp',base_url:'http://127.0.0.1',model,settings:{},enabled:true});
+    const target=event.target.closest('button[data-model]');if(!target||busy)return;
+    busy=true;target.disabled=true;const {model,action}=target.dataset;let failure='';
+    try {
+      if(action==='activate'||action==='default'){
+        await api('/llm/local-models/'+encodeURIComponent(model)+'/activate','POST',{});
+        if(action==='default'){
+          const result=await api('/settings','PUT',{settings:{llm:{provider:'llama_cpp',base_url:'http://127.0.0.1',model}}});
+          window.dispatchEvent(new CustomEvent('local-llm-selected',{detail:result}));
+        }
         await globalThis.SecretaryLLMRouting?.reload();
-        $('llmRouting').scrollIntoView?.({block:'start'});
-      }else if(action==='default'){
-        const result=await api('/settings','PUT',{settings:{llm:{provider:'llama_cpp',base_url:'http://127.0.0.1',model}}});
-        window.dispatchEvent(new CustomEvent('local-llm-selected',{detail:result}));
-        await globalThis.SecretaryLLMRouting?.reload();
-      }else render(await api('/llm/local-models/'+encodeURIComponent(model)+'/'+action,'POST',{}));
+      }else await api('/llm/local-models/'+encodeURIComponent(model)+'/'+action,'POST',{});
     }catch(error){failure=error.message;}
     finally{busy=false;await load();if(failure)$('localModelsStatus').textContent=failure;}
   };
