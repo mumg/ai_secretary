@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"strings"
 )
 
 func (q *request) chatSession(id string) M {
@@ -18,7 +17,7 @@ func (q *request) chatSessionHistory(request M) []any {
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := rows[i]
 		history = append(history, map[string]any{"role": "user", "content": bounded(str(row, "query"), 8000)})
-		if answer := strings.TrimSpace(str(row, "answer")); answer != "" {
+		if answer := stripSemanticSearchWarning(str(row, "answer")); answer != "" {
 			history = append(history, map[string]any{"role": "assistant", "content": bounded(answer, 8000)})
 		}
 	}
