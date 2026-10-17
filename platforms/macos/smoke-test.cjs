@@ -64,7 +64,13 @@ async function main() {
     const rag = await fetch(`${origin}/api/v1/rag/status`).then(r => r.json());
     assert.equal(rag.vector_available, true);
     assert.equal(rag.embedding_configured, true);
-    const embedding = await fetch(`${origin}/api/v1/rag/embedding`).then(r => r.json());
+    // API readiness precedes the independently started embedding service.
+    let embedding;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      embedding = await fetch(`${origin}/api/v1/rag/embedding`).then(r => r.json());
+      if (embedding.state !== 'unavailable') break;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
     assert.equal(embedding.state, 'missing');
     assert.equal(embedding.local.models.length, 2);
     assert.ok(embedding.local.models.every(model => !model.installed));
