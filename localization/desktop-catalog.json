@@ -2718,5 +2718,17 @@
   "Model download failed; retry installation": {
     "en": "Model download failed; retry installation",
     "zh": "模型下载失败；请重试安装"
+  },
+  "Модель для смыслового поиска": {
+    "en": "Semantic search model",
+    "zh": "语义搜索模型"
+  },
+  "Для эмбеддингов можно использовать встроенную EmbeddingGemma 2 или внешнюю модель с API /v1/embeddings и векторами размерности 768. Модели, отвечающие в каскадах анализа, не создают поисковые векторы.": {
+    "en": "Use the built-in EmbeddingGemma 2 or an external model with a /v1/embeddings API that returns 768-dimensional vectors. Models in the analysis cascades do not generate search vectors.",
+    "zh": "可使用内置的 EmbeddingGemma 2，或提供 /v1/embeddings API 且返回 768 维向量的外部模型。分析级联中的模型不会生成搜索向量。"
+  },
+  "Встроенная модель поискового индекса. Источник эмбеддингов настраивается ниже, рядом с каскадами анализа.": {
+    "en": "Built-in search index model. Configure the embedding source below, next to the analysis cascades.",
+    "zh": "内置搜索索引模型。可在下方的分析级联旁配置嵌入模型来源。"
   }
 }

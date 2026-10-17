@@ -343,6 +343,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .llm-cascade-step { margin-block: 12px; }
 #llmConnectionForm, #llmCascadeForm { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-m); margin-block: 20px; }
 #llmRoutingStatus:empty { display: none; }
+#ragEmbeddingSettings { margin-block: 20px; }
 body.setup-mode #llmRouting { display: none; }
 
 .llm-parameter-grid > label { display: flex; flex-direction: column; gap: 6px; margin: 0; min-width: 0; }

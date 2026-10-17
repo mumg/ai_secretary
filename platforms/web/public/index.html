@@ -48,7 +48,6 @@
       <button class="tab active" data-panel="sources">Источники</button>
       <button class="tab" data-panel="plugins">Плагины</button>
       <button class="tab" data-panel="tags">Проекты</button>
-      <button class="tab" data-panel="knowledge">База знаний</button>
       <button class="tab" data-panel="analysis">Пользователь и календарь</button>
       <button class="tab" data-panel="analysisConfig">Конфигурация анализа</button>
       <button class="tab" data-panel="notifications">Уведомления</button>
@@ -166,26 +165,6 @@
       <div id="pluginList" class="source-grid" aria-live="polite"></div>
     </section>
 
-    <section id="knowledge" class="panel">
-      <h2>База знаний</h2><p>Настройка поискового индекса и эмбеддингов. Папки подключаются во вкладке «Источники».</p>
-      <p id="rag-status" role="status"></p>
-      <form id="rag-embedding-source" class="settings-grid">
-        <h3 class="wide">Источник эмбеддингов</h3>
-        <label>Источник<select id="rag-embedding-source-type"><option value="builtin">Встроенная EmbeddingGemma 2</option><option value="external">Внешний API эмбеддингов</option></select></label>
-        <div id="rag-embedding-external" class="wide settings-grid" hidden>
-          <label>URL эмбеддингов<input id="rag-embedding-url" type="url" placeholder="https://example.test/v1/embeddings"></label>
-          <label>Название модели<input id="rag-embedding-model" spellcheck="false" placeholder="google/embeddinggemma-2"></label>
-          <label>Ревизия модели<input id="rag-embedding-revision" spellcheck="false"></label>
-          <label>API-ключ<input id="rag-embedding-key" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
-          <label class="toggle"><input id="rag-embedding-clear-key" type="checkbox">Удалить сохранённый ключ</label>
-          <p id="rag-embedding-key-status"></p>
-          <p class="wide hint">Совместимый API /v1/embeddings, размерность 768. Документы и поисковые запросы передаются выбранному сервису. При изменении модели обновите ревизию, чтобы перестроить индекс.</p>
-        </div>
-        <p class="wide hint">При выборе внешнего API встроенная модель выгружается из памяти. После смены источника индекс перестраивается автоматически.</p>
-        <div class="wide actions"><button id="rag-embedding-save" type="submit" class="primary">Сохранить источник эмбеддингов</button><button id="rag-embedding-test" type="button">Проверить подключение</button></div>
-        <p id="rag-embedding-source-status" class="wide" role="status"></p>
-      </form>
-    </section>
     <section id="tags" class="panel" data-configuration-widget="tags">
       <div class="section-heading">
         <div><p class="eyebrow">СПРАВОЧНИК</p><h2>Проекты</h2><p>Создавайте проекты и подпроекты любой глубины. Поиск и память выбранного проекта включают все его подпроекты. Источники без проекта относятся к общему пространству.</p></div>
@@ -245,7 +224,7 @@
         <div class="source-grid">
           <article id="rag-embedding" class="source-card" hidden>
             <h4>EmbeddingGemma 2 · эмбеддинги</h4>
-            <p>Встроенная модель поискового индекса. Настройка источника эмбеддингов находится в «Базе знаний».</p>
+            <p>Встроенная модель поискового индекса. Источник эмбеддингов настраивается ниже, рядом с каскадами анализа.</p>
             <p id="rag-embedding-status" role="status"></p>
             <p id="rag-embedding-update-info"></p>
             <button id="rag-embedding-check" type="button">Проверить обновления модели</button>
@@ -283,6 +262,26 @@
           <div class="actions"><button id="llmCascadeAdd" type="button">Добавить попытку</button><button id="llmCascadeReset" type="button">Использовать модель по умолчанию</button></div>
           <div class="actions"><button type="submit" class="primary">Сохранить каскад</button><button id="llmCascadeCancel" type="button">Отмена</button></div>
         </form>
+        <section id="ragEmbeddingSettings" class="source-card" aria-labelledby="ragEmbeddingTitle">
+          <h3 id="ragEmbeddingTitle">Модель для смыслового поиска</h3>
+          <p class="hint">Для эмбеддингов можно использовать встроенную EmbeddingGemma 2 или внешнюю модель с API /v1/embeddings и векторами размерности 768. Модели, отвечающие в каскадах анализа, не создают поисковые векторы.</p>
+          <p id="rag-status" role="status"></p>
+          <form id="rag-embedding-source" class="settings-grid">
+            <label>Источник<select id="rag-embedding-source-type"><option value="builtin">Встроенная EmbeddingGemma 2</option><option value="external">Внешний API эмбеддингов</option></select></label>
+            <div id="rag-embedding-external" class="wide settings-grid" hidden>
+              <label>URL эмбеддингов<input id="rag-embedding-url" type="url" placeholder="https://example.test/v1/embeddings"></label>
+              <label>Название модели<input id="rag-embedding-model" spellcheck="false" placeholder="google/embeddinggemma-2"></label>
+              <label>Ревизия модели<input id="rag-embedding-revision" spellcheck="false"></label>
+              <label>API-ключ<input id="rag-embedding-key" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
+              <label class="toggle"><input id="rag-embedding-clear-key" type="checkbox">Удалить сохранённый ключ</label>
+              <p id="rag-embedding-key-status"></p>
+              <p class="wide hint">Совместимый API /v1/embeddings, размерность 768. Документы и поисковые запросы передаются выбранному сервису. При изменении модели обновите ревизию, чтобы перестроить индекс.</p>
+            </div>
+            <p class="wide hint">При выборе внешнего API встроенная модель выгружается из памяти. После смены источника индекс перестраивается автоматически.</p>
+            <div class="wide actions"><button id="rag-embedding-save" type="submit" class="primary">Сохранить источник эмбеддингов</button><button id="rag-embedding-test" type="button">Проверить подключение</button></div>
+            <p id="rag-embedding-source-status" class="wide" role="status"></p>
+          </form>
+        </section>
       </section>
       <form id="analysisConfigForm" class="settings-grid">
         <fieldset id="llmSettings" class="wide" data-configuration-widget="llm"><legend>Модель и настройки по умолчанию</legend>

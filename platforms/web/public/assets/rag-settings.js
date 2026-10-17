@@ -1,4 +1,4 @@
-/* Personal knowledge-source settings; existing /tags identifiers remain compatible. */
+/* Embedding source settings live alongside analysis model routing. */
 (() => {
   'use strict';
   const $=id=>document.getElementById(id), t=globalThis.SecretaryI18n?.t || (s=>s);
@@ -71,7 +71,7 @@
     catch{$('rag-embedding-error').textContent=t('Не удалось выполнить операцию. Проверьте подключение и повторите попытку.');}
     finally{embeddingBusy=false;await loadEmbedding();}
   };
-  const modelPanelActive=()=>['knowledge','analysisConfig'].some(id=>$(id)?.classList.contains('active'));
+  const modelPanelActive=()=>$('analysisConfig')?.classList.contains('active');
   setInterval(()=>{if(modelPanelActive())void loadEmbedding();},5000);
   async function load() {
     void loadEmbedding();
@@ -80,7 +80,6 @@
       $('rag-status').textContent=[status.vector_available?t('Векторный поиск доступен'):t('pgvector не установлен: доступен поиск по словам'),status.embedding_configured?t('Сервис эмбеддингов настроен'):t('Сервис эмбеддингов не настроен'),...(status.documents||[]).map(s=>`${s.state}: ${s.count}`)].join(' · ');
     }catch(err){$('rag-status').textContent=err.message;}
   }
-  document.querySelector('[data-panel="knowledge"]')?.addEventListener('click',load);
-  document.querySelector('[data-panel="analysisConfig"]')?.addEventListener('click',loadEmbedding);
+  document.querySelector('[data-panel="analysisConfig"]')?.addEventListener('click',load);
   void loadEmbedding();
 })();
