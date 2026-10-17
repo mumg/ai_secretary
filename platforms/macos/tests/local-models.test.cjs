@@ -34,6 +34,24 @@ test('inference never downloads; explicit installation verifies weights and pers
   await assert.rejects(manager.run({model:id},()=>{}),/deactivated/);
   await manager.remove(id);assert.equal(engines[0].stopped,true);assert.equal(manager.status().models[0].installed,false);
 });
+test('new Qwen variants are offered and download only their pinned GGUFs after explicit requests',async t=>{
+  const models=base.models.filter(entry=>/^qwen3\.(5|6|8)-/.test(entry.id));
+  assert.deepEqual(models.map(model=>model.id),[
+    'qwen3.5-4b-q4-k-m','qwen3.5-9b-q4-k-m','qwen3.5-27b-q4-k-m',
+    'qwen3.6-27b-q4-k-m','qwen3.6-35b-a3b-ud-q4-k-m','qwen3.8-27b-ud-q4-k-m']);
+  const data=await fs.mkdtemp(path.join(os.tmpdir(),'qwen-variants-'));
+  t.after(()=>fs.rm(data,{recursive:true,force:true}));
+  const urls=[];
+  const manager=new LocalModels({bundle:data,data,keyFile:'unused',token:'unused',
+    catalog:{...base,models:models.map(model=>({...model,bytes:3,sha256:digest('new')}))},
+    fetchModel:async url=>{urls.push(url);return new Response('new');}});
+  await manager.init();t.after(()=>manager.close());
+  assert.ok(manager.status().models.every(model=>!model.installed));
+  assert.deepEqual(urls,[]);
+  for(const model of models){manager.download(model.id);await manager.pending;}
+  assert.ok(manager.status().models.every(model=>model.installed));
+  assert.deepEqual(urls,models.map(model=>`https://huggingface.co/${model.repo}/resolve/${model.revision}/${model.filename}`));
+});
 test('corrupt or cancelled downloads never become installed and remove partial files',async t=>{
   const {manager,data}=await fixture(t,{fetchModel:async()=>new Response('bad')});
   manager.download(id);await manager.pending;

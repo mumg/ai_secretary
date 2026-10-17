@@ -19,8 +19,19 @@ class LocalModels {
     if (this.catalog.schema !== 1 || !Array.isArray(this.catalog.models)) throw Error('Invalid local model catalog');
     const ids = new Set();
     for (const model of this.catalog.models) {
-      if (!/^qwen3-(4|8|14|32)b-q4-k-m$/.test(model.id) || ids.has(model.id) ||
-          !/^Qwen\/Qwen3-(4|8|14|32)B-GGUF$/.test(model.repo) || !/^Qwen3-(4|8|14|32)B-Q4_K_M\.gguf$/.test(model.filename) ||
+      const legacy = /^qwen3-(4|8|14|32)b-q4-k-m$/.exec(model.id);
+      const qwen3 = legacy && model.repo === `Qwen/Qwen3-${legacy[1]}B-GGUF` &&
+        model.filename === `Qwen3-${legacy[1]}B-Q4_K_M.gguf`;
+      const small = /^qwen3\.5-(4|9|27)b-q4-k-m$/.exec(model.id);
+      const qwen35 = small && model.repo === `unsloth/Qwen3.5-${small[1]}B-GGUF` &&
+        model.filename === `Qwen3.5-${small[1]}B-Q4_K_M.gguf`;
+      const qwen36 = (model.id === 'qwen3.6-27b-q4-k-m' && model.repo === 'unsloth/Qwen3.6-27B-GGUF' &&
+        model.filename === 'Qwen3.6-27B-Q4_K_M.gguf') ||
+        (model.id === 'qwen3.6-35b-a3b-ud-q4-k-m' && model.repo === 'unsloth/Qwen3.6-35B-A3B-GGUF' &&
+        model.filename === 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf');
+      const qwen38 = model.id === 'qwen3.8-27b-ud-q4-k-m' && model.repo === 'unsloth/Qwen3.8-27B-GGUF' &&
+        model.filename === 'Qwen3.8-27B-UD-Q4_K_M.gguf';
+      if (!(qwen3 || qwen35 || qwen36 || qwen38) || ids.has(model.id) ||
           !/^[a-f0-9]{40}$/.test(model.revision) || !/^[a-f0-9]{64}$/.test(model.sha256) || !Number.isSafeInteger(model.bytes) || model.bytes <= 0 || model.bytes > 50 * 1024 ** 3) throw Error('Invalid local model catalog');
       ids.add(model.id);
     }

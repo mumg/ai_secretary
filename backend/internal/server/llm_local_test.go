@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +9,29 @@ import (
 	"sync/atomic"
 	"testing"
 )
+
+func TestSupportedLocalModelsMatchCatalog(t *testing.T) {
+	data, err := os.ReadFile("../../../embedding-service/llm-models.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog struct {
+		Models []struct {
+			ID string `json:"id"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for _, model := range catalog.Models {
+		if !supportedLocalModel(model.ID) {
+			t.Fatalf("catalog model %q is not accepted by the server", model.ID)
+		}
+	}
+	if supportedLocalModel("unknown") {
+		t.Fatal("unknown model accepted")
+	}
+}
 
 func TestBuiltinLLMUsesPrivateEndpointAndManualInstallation(t *testing.T) {
 	s := testServer(t)
@@ -22,6 +46,10 @@ func TestBuiltinLLMUsesPrivateEndpointAndManualInstallation(t *testing.T) {
 		case "/llm/status":
 			writeJSON(w, 200, M{"managed": true, "models": []M{{"id": "qwen3-4b-q4-k-m", "installed": false}}})
 		case "/llm/download/qwen3-4b-q4-k-m":
+			downloads.Add(1)
+			writeJSON(w, 202, M{"managed": true})
+		case "/llm/download/qwen3.5-4b-q4-k-m", "/llm/download/qwen3.5-9b-q4-k-m", "/llm/download/qwen3.5-27b-q4-k-m",
+			"/llm/download/qwen3.6-27b-q4-k-m", "/llm/download/qwen3.6-35b-a3b-ud-q4-k-m", "/llm/download/qwen3.8-27b-ud-q4-k-m":
 			downloads.Add(1)
 			writeJSON(w, 202, M{"managed": true})
 		case "/llm/activate/qwen3-4b-q4-k-m":
@@ -50,6 +78,13 @@ func TestBuiltinLLMUsesPrivateEndpointAndManualInstallation(t *testing.T) {
 	call(t, s, "POST", "/api/v1/admin/llm/local-models/qwen3-4b-q4-k-m/download", M{}, 202)
 	if downloads.Load() != 1 {
 		t.Fatal("manual download did not start")
+	}
+	for _, id := range []string{"qwen3.5-4b-q4-k-m", "qwen3.5-9b-q4-k-m", "qwen3.5-27b-q4-k-m",
+		"qwen3.6-27b-q4-k-m", "qwen3.6-35b-a3b-ud-q4-k-m", "qwen3.8-27b-ud-q4-k-m"} {
+		call(t, s, "POST", "/api/v1/admin/llm/local-models/"+id+"/download", M{}, 202)
+	}
+	if downloads.Load() != 7 {
+		t.Fatal("new Qwen downloads did not reach the managed runtime")
 	}
 	call(t, s, "POST", "/api/v1/admin/llm/local-models/unknown/download", M{}, 422)
 	call(t, s, "POST", "/api/v1/admin/llm/local-models/qwen3-4b-q4-k-m/activate", M{}, 200)
