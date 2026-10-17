@@ -769,10 +769,19 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 	}
 	result["references"] = cited
 	result["retrieval_mode"] = rag["mode"]
+	answer := stripSemanticSearchWarning(str(result, "answer"))
 	if str(rag, "degraded_reason") != "" {
-		result["answer"] = str(result, "answer") + "\n\nПоиск выполнен по словам: смысловой поиск временно недоступен."
+		answer += "\n\n" + semanticSearchWarning
 	}
+	result["answer"] = answer
 	return result
+}
+
+const semanticSearchWarning = "Поиск выполнен по словам: смысловой поиск временно недоступен."
+
+func stripSemanticSearchWarning(answer string) string {
+	answer = strings.TrimSpace(answer)
+	return strings.TrimSpace(strings.TrimSuffix(answer, semanticSearchWarning))
 }
 func (s *Server) llmRoutes() {
 	s.chatSessionRoutes()
@@ -920,6 +929,9 @@ func fitHistory(value any, budget int) []M {
 	for i := len(history) - 1; i >= max(0, len(history)-12); i-- {
 		item := copyMap(history[i])
 		item["content"] = regexp.MustCompile(`\[[TE]\d+\]`).ReplaceAllString(str(item, "content"), "")
+		if str(item, "role") == "assistant" {
+			item["content"] = stripSemanticSearchWarning(str(item, "content"))
+		}
 		candidate := append([]M{item}, out...)
 		if jsonSize(candidate) <= budget {
 			out = candidate
