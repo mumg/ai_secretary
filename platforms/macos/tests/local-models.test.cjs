@@ -88,10 +88,12 @@ test('interrupted local model downloads resume from a verified partial file afte
   const next=new LocalModels({bundle:data,data,keyFile:'unused',token:'unused',catalog:manager.catalog,
     fetchModel:async(_,options)=>{
       assert.equal(options.headers.Range,'bytes=2-');
+      assert.equal(next.status().models.find(model=>model.id===id).downloaded,2);
       return new Response('w',{status:206,headers:{'Content-Range':'bytes 2-2/3'}});
     }});
   await next.init();t.after(()=>next.close());
-  next.download(id);await next.pending;
+  assert.equal(next.resume.id,id);
+  next.resumePending();await next.pending;
   assert.equal(next.status().models.find(model=>model.id===id).installed,true);
   assert.equal(await fs.readFile(next.file(next.model(id)),'utf8'),'new');
   await assert.rejects(fs.stat(partial),{code:'ENOENT'});
