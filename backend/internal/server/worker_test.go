@@ -189,7 +189,7 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 	defer llm.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": llm.URL, "model": "test"}}}, 200)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false, "settings": M{"username": "me@example.test"}}, 201)
-	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "message-1", "event_type": "email", "body": "Подготовь отчёт", "subject": "Отчёт", "author": "sender@example.test", "participants": []M{{"address": "me@example.test", "role": "to"}}, "occurred_at": "2026-09-17T10:00:00Z"}, 202).(map[string]any)
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "message-1", "event_type": "email", "body": "Подготовь отчёт", "subject": "Отчёт", "author": "sender@example.test", "participants": []M{{"address": "me@example.test", "role": "to"}}, "occurred_at": time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
 	if !s.processEvent(context.Background()) {
 		var errorText *string
 		s.Pool.QueryRow(context.Background(), "SELECT analysis_error FROM communication_events WHERE id=$1", event["id"]).Scan(&errorText)
@@ -238,7 +238,7 @@ func TestFocusedTaskTimeoutRetriesWithoutRepeatingPrimaryAnalysis(t *testing.T) 
 	defer model.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": model.URL, "model": "test"}}}, 200)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false, "settings": M{"username": "me@example.test"}}, 201)
-	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "message-1", "event_type": "email", "body": "Пожалуйста, проверь новый документ.", "subject": "Рабочий вопрос", "author": "colleague@example.test", "participants": []M{{"address": "me@example.test", "role": "to"}}, "occurred_at": "2026-09-17T10:00:00Z"}, 202).(map[string]any)
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "message-1", "event_type": "email", "body": "Пожалуйста, проверь новый документ.", "subject": "Рабочий вопрос", "author": "colleague@example.test", "participants": []M{{"address": "me@example.test", "role": "to"}}, "occurred_at": time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
 	if !s.processEvent(context.Background()) {
 		t.Fatal("primary analysis was not processed")
 	}

@@ -16,9 +16,10 @@ import (
 
 func TestDelegationLifecycleSearchAndReplay(t *testing.T) {
 	s := testServer(t)
+	base := time.Now().UTC().Add(-4 * time.Hour).Truncate(time.Second)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false, "settings": M{"username": "me@example.test"}}, 201)
 	body := "Иван, подготовь отчёт о поставках."
-	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "out", "event_type": "email", "direction": "OUTGOING", "thread_external_id": "thread", "author": "me@example.test", "body": body, "occurred_at": "2026-09-17T10:00:00Z"}, 202).(map[string]any)
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "out", "event_type": "email", "direction": "OUTGOING", "thread_external_id": "thread", "author": "me@example.test", "body": body, "occurred_at": base.Format(time.RFC3339)}, 202).(map[string]any)
 	candidate := M{"delegation_id": "", "is_new": true, "title": "Подготовить отчёт", "description": "Поставки оборудования", "expected_result": "Таблица задержек", "assignee_name": "Иван Петров", "assignee_email": "ivan@example.test", "due_at": nil, "evidence": body, "confidence": 0.99, "status": "ASSIGNED"}
 	run := func(event M, c M) {
 		t.Helper()
@@ -48,7 +49,7 @@ func TestDelegationLifecycleSearchAndReplay(t *testing.T) {
 	if rows := call(t, s, "GET", "/api/v1/delegations?assignee=other%40example.test", nil, 200).(map[string]any)["items"].([]any); len(rows) != 0 {
 		t.Fatal("assignee filter")
 	}
-	incoming := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "in", "event_type": "email", "direction": "INCOMING", "thread_external_id": "thread", "author": "ivan@example.test", "body": "Отчёт готов, направляю результат.", "occurred_at": "2026-09-18T10:00:00Z"}, 202).(map[string]any)
+	incoming := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "in", "event_type": "email", "direction": "INCOMING", "thread_external_id": "thread", "author": "ivan@example.test", "body": "Отчёт готов, направляю результат.", "occurred_at": base.Add(time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
 	c := M{"delegation_id": id, "is_new": false, "confidence": 0.99, "evidence": incoming["body"], "status": "IN_REVIEW"}
 	run(incoming, c)
 	detail := call(t, s, "GET", "/api/v1/delegations/"+id, nil, 200).(map[string]any)
@@ -149,8 +150,9 @@ func TestRelationshipsValidationAndPersistence(t *testing.T) {
 
 func TestDelegationModelContract(t *testing.T) {
 	s := testServer(t)
+	base := time.Now().UTC().Add(-4 * time.Hour).Truncate(time.Second)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
-	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "out-model", "event_type": "email", "direction": "OUTGOING", "thread_external_id": "thread", "author": "me@example.test", "body": "Иван, подготовь отчёт.", "occurred_at": "2026-09-17T10:00:00Z"}, 202).(map[string]any)
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "out-model", "event_type": "email", "direction": "OUTGOING", "thread_external_id": "thread", "author": "me@example.test", "body": "Иван, подготовь отчёт.", "occurred_at": base.Format(time.RFC3339)}, 202).(map[string]any)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload M
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -191,7 +193,7 @@ func TestDelegationModelContract(t *testing.T) {
 	if items := call(t, s, "GET", "/api/v1/delegations", nil, 200).(map[string]any)["items"].([]any); len(items) != 1 {
 		t.Fatal(items)
 	}
-	reply := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "reply-model", "event_type": "email", "direction": "INCOMING", "thread_external_id": "thread", "author": "ivan@example.test", "body": "Георгий выполнит работу.\nFrom: me@example.test\nquoted old request", "occurred_at": "2026-09-18T10:00:00Z"}, 202).(map[string]any)
+	reply := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "reply-model", "event_type": "email", "direction": "INCOMING", "thread_external_id": "thread", "author": "ivan@example.test", "body": "Георгий выполнит работу.\nFrom: me@example.test\nquoted old request", "occurred_at": base.Add(time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
 	_, err = s.job(context.Background(), func(q *request) bool {
 		q.analyzeDelegations(reply, M{"direction": "INCOMING", "body": reply["body"], "previous_events_in_thread": []M{{"body": strings.Repeat("quoted old request", 1000)}}, "relationships": M{}})
 		return true
