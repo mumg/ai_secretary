@@ -78,6 +78,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMStatusIncludesEveryConnection(t)
 				return
 			}
+			if tc.Kind == "chat_selected_evidence" {
+				TestReportedChatUsesFullSelectedMeetingDecision(t)
+				return
+			}
 			if tc.Kind == "async_filter_settings" {
 				TestAsyncFiltersPersistWithoutArchiveLocks(t)
 				TestFilterReconciliationResumesBatchesAndNewestSettings(t)

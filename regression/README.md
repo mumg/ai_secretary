@@ -17,6 +17,9 @@ LLM остаётся отдельной проверкой качества мо
 
 Проверка статуса источника-папки и счётчиков индексации: `cases/folder-source-monitoring.json` (`TestFolderSourceMonitoringUsesScanAndIndex`).
 
+Сохранение полного содержания выбранного материала для ответа чата:
+`cases/chat-selected-meeting-decisions.json` (`TestReportedChatUsesFullSelectedMeetingDecision`).
+
 Единый контекст первоначального и отложенного анализа письма:
 `cases/shared-mail-analysis-context.json` (`TestMessageAndFocusedAnalysisShareContext`).
 
