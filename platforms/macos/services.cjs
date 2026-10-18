@@ -288,21 +288,10 @@ class Services {
         throw Error(tr("Не удалось установить плагин {0}: HTTP {1}", item.id, uploaded.status));
     }
   }
-  async backup() {
-    // Called with ALL services stopped: PostgreSQL and attachments form one snapshot.
-    const backup = path.join(this.data, 'backups', new Date().toISOString().replace(/[:.]/g, '-'));
-    await fs.mkdir(backup, { recursive: true, mode: 0o700 });
-    for (const name of ['postgres', 'data', 'secrets', 'certificates', 'caddy', 'connection.json', 'installed.json', 'Caddyfile']) {
-      const source = path.join(this.data, name);
-      if (await exists(source)) await fs.cp(source, path.join(backup, name), { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
-    }
-    await json(path.join(backup, 'backup.json'), { format: 'cold-cluster', created: new Date().toISOString() });
-    return backup;
-  }
   async ensure() { return this.lock(() => this.configure()); }
   async configure() {
     this.progress(tr("Подготовка серверных компонентов…"));
-    for (const name of ['runtime', 'data', 'secrets', 'certificates', 'caddy', 'logs', 'backups'])
+    for (const name of ['runtime', 'data', 'secrets', 'certificates', 'caddy', 'logs'])
       await fs.mkdir(path.join(this.data, name), { recursive: true, mode: 0o700 });
     await fs.mkdir(this.agents, { recursive: true });
     const manifest = await readJSON(path.join(this.payload, 'release.json'));
@@ -339,18 +328,8 @@ class Services {
       await fs.rename(temporary, this.runtime);
     }
     if (upgrading) {
-      this.progress(tr("Резервная копия перед обновлением…"));
-      const previousJobs = [];
-      for (const name of this.serviceNames) if (await this.loaded(name)) previousJobs.push(name);
       await this.stopAll();
-      let backup;
-      try { backup = await this.backup(); }
-      catch (error) {
-        // No schema/file changes have happened; restore the prior running installation.
-        for (const name of previousJobs) await this.restoreService(name).catch(() => {});
-        throw error;
-      }
-      await json(path.join(this.data, 'upgrade.json'), { phase: 'prepared', backup, target: manifest.version });
+      await json(path.join(this.data, 'upgrade.json'), { phase: 'prepared', target: manifest.version });
       // A failed migration must not let old API/worker jobs restart on the next login.
       for (const name of this.serviceNames) await fs.rm(this.agentFile(name), { force: true });
     }

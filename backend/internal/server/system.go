@@ -29,12 +29,13 @@ type liveState struct {
 }
 
 func (s *Server) Start(ctx context.Context) {
+	go s.maintainLLMRecent(ctx)
 	s.startGateway(ctx)
 	go s.listenChanges(ctx)
 }
 func (s *Server) publish(topic string) {
 	switch topic {
-	case "all", "delegations", "tasks", "meetings", "contexts", "results", "threads", "events", "chat", "status":
+	case "review", "all", "delegations", "tasks", "meetings", "contexts", "results", "threads", "events", "chat", "status":
 	default:
 		return
 	}

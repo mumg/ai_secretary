@@ -1178,3 +1178,27 @@ test('failed source event can be retried once from its detail', async t => {
  assert.equal(retries,1);
  assert.equal(d.querySelector('[data-action="reanalyze-event"]'),null);
 });
+
+test("Review groups objects, escapes mail and submits an explicit decision", async (t) => {
+  const api = createAPI(), base = api.handle;
+  const item = {id:"review-1",kind:"review",category:"mail",title:"Synthetic mail",status:"PENDING",created_at:"2026-01-01T10:00:00Z",payload:{subject:"Synthetic subject",recipients:["recipient@example.test"],body:"<script>danger()</script>"}};
+  const decisions=[];
+  api.handle=async (url,options={})=>{
+    const u=new URL(url,"http://localhost");
+    let body;
+    if(u.pathname==="/api/v1/review") body={items:item.status==="PENDING"?[item]:[],has_more:false};
+    else if(u.pathname==="/api/v1/review/review-1/decision") { decisions.push(JSON.parse(options.body));item.status=decisions.at(-1).status;body=item; }
+    else if(u.pathname==="/api/v1/review/review-1") body=item;
+    else return base(url,options);
+    return {ok:true,status:200,json:async()=>structuredClone(body)};
+  };
+  const {d}=setup(t,api,"#tab=review");await settle();
+  assert.match(d.querySelector("#list").textContent,/Исходящие письма/);
+  click(d,'[data-open-id="review-1"]');await settle();
+  assert.match(d.querySelector("#detail").textContent,/recipient@example.test/);
+  assert.equal(d.querySelector("#detail script"),null);
+  assert.equal(decisions.length,0);
+  click(d,'[data-review-decision="APPROVED"]');await settle();
+  assert.deepEqual(decisions,[{status:"APPROVED"}]);
+  assert.equal(d.querySelector('[data-review-decision]'),null);
+});

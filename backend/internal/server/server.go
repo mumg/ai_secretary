@@ -37,6 +37,7 @@ type Server struct {
 	gateway        gatewayState
 	push           notificationTransport
 	processingWake processingWake
+	recentActive   sync.Map // request IDs owned by this server process
 	// Alternate long meeting transcripts with other events so a slow model
 	// cannot keep mail waiting behind an entire transcript import.
 	eventPreferTranscript atomic.Bool

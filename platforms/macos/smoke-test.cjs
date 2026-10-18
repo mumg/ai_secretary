@@ -120,13 +120,15 @@ async function main() {
     await services.ensure();
     assert.equal(await services.sql(c, 'SELECT id FROM secretary_smoke_marker;'), '42');
     assert.deepEqual(await fs.readFile(path.join(data, 'secrets/master-key')), key);
-    // Simulate a previous release to exercise the real cold-backup/migration path.
+    // Simulate a previous release to exercise the real migration path without creating a backup.
     const current = JSON.parse(await fs.readFile(path.join(data, 'installed.json')));
     await fs.writeFile(path.join(data, 'installed.json'), JSON.stringify({ ...current, version: '0.0.1', digest: '0'.repeat(64) }));
     await services.ensure();
-    const backups = await fs.readdir(path.join(data, 'backups'));
-    assert.equal(backups.length, 1);
-    assert.deepEqual(await fs.readFile(path.join(data, 'backups', backups[0], 'secrets/master-key')), key);
+    await assert.rejects(fs.stat(path.join(data, 'backups')), { code: 'ENOENT' });
+    assert.deepEqual(await fs.readFile(path.join(data, 'secrets/master-key')), key);
+    const upgrade = JSON.parse(await fs.readFile(path.join(data, 'upgrade.json')));
+    assert.equal(upgrade.phase, 'complete');
+    assert.equal(upgrade.backup, undefined);
     assert.equal(await services.sql(c, 'SELECT id FROM secretary_smoke_marker;'), '42');
     // Uninstall preserves data, reinstall attaches the same cluster and secrets.
     await services.uninstall();

@@ -2980,8 +2980,8 @@
     "zh": "确认"
   },
   "Подтверждено": {
-    "en": "Confirmed",
-    "zh": "已确认"
+    "en": "Approved",
+    "zh": "已批准"
   },
   "Позже": {
     "en": "Later",
@@ -4914,5 +4914,29 @@
   "Событие возвращено в очередь": {
     "en": "Event returned to the queue",
     "zh": "事件已重新排队"
+  },
+  "Исходящие письма": {
+    "en": "Outgoing mail",
+    "zh": "待发送邮件"
+  },
+  "Задачи и поручения": {
+    "en": "Tasks and delegations",
+    "zh": "任务和委派"
+  },
+  "Другие объекты": {
+    "en": "Other objects",
+    "zh": "其他对象"
+  },
+  "Получатели": {
+    "en": "Recipients",
+    "zh": "收件人"
+  },
+  "Подтверждение разрешает продолжение обработки. Статус отправки или выполнения определяется отдельно.": {
+    "en": "Approval allows processing to continue. Delivery or execution status is tracked separately.",
+    "zh": "批准后允许继续处理。发送或执行状态单独跟踪。"
+  },
+  "Рецензия": {
+    "en": "Review",
+    "zh": "审核"
   }
 }

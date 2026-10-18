@@ -80,7 +80,7 @@ func (s *Server) pluginWorkflowRoutes() {
 		// Only a source that owns the task may request analysis of it.
 		q.one(`SELECT id FROM communication_events WHERE source_id=$1 AND external_id=$2 AND event_type='external_task'`, plugin["source_id"], b["external_id"])
 		q.exec(`UPDATE workflow_runs SET state='STALE',lease_token=NULL,updated_at=now()
-   WHERE source_plugin_id=$1 AND external_id=$2 AND workflow_plugin_id=$3 AND revision<>$4 AND state IN ('PENDING','RUNNING')`, plugin["id"], b["external_id"], w["id"], b["revision"])
+   WHERE source_plugin_id=$1 AND external_id=$2 AND workflow_plugin_id=$3 AND revision<>$4 AND state IN ('PENDING','RUNNING','WAITING_REVIEW')`, plugin["id"], b["external_id"], w["id"], b["revision"])
 		q.exec(`INSERT INTO workflow_runs(id,source_plugin_id,workflow_plugin_id,workflow_digest,external_id,revision,input)
    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(source_plugin_id,workflow_plugin_id,external_id,revision) DO NOTHING`, newID(), plugin["id"], w["id"], w["package_sha256"], b["external_id"], b["revision"], must(json.Marshal(input)))
 		return q.one(`SELECT id,state,error,result FROM workflow_runs WHERE source_plugin_id=$1 AND workflow_plugin_id=$2 AND external_id=$3 AND revision=$4`, plugin["id"], w["id"], b["external_id"], b["revision"])
@@ -122,7 +122,7 @@ func (s *Server) pluginWorkflowRoutes() {
 	})
 	s.route("POST /api/v1/plugins/{plugin}/workflow:claim", true, func(q *request) any {
 		p, _ := q.workflowBody(pluginWorkflowExecute)
-		q.exec(`UPDATE workflow_runs SET state='FAILED',error='Workflow package changed; start a new revision of the review',updated_at=now() WHERE workflow_plugin_id=$1 AND workflow_digest<>$2 AND state IN ('PENDING','RUNNING') AND (lease_until IS NULL OR lease_until<now())`, p["id"], p["package_sha256"])
+		q.exec(`UPDATE workflow_runs SET state='FAILED',error='Workflow package changed; start a new revision of the review',updated_at=now() WHERE workflow_plugin_id=$1 AND workflow_digest<>$2 AND state IN ('PENDING','RUNNING','WAITING_REVIEW') AND (lease_until IS NULL OR lease_until<now())`, p["id"], p["package_sha256"])
 		q.exec(`UPDATE workflow_runs SET state='FAILED',error='Workflow retry limit reached',lease_token=NULL,lease_until=NULL,updated_at=now()
  WHERE workflow_plugin_id=$1 AND state='RUNNING' AND lease_until<now() AND attempts>=3`, p["id"])
 		rows := q.rows(`SELECT r.* FROM workflow_runs r JOIN plugin_installations p ON p.id=r.source_plugin_id JOIN communication_sources s ON s.id=p.source_id
@@ -136,6 +136,7 @@ func (s *Server) pluginWorkflowRoutes() {
 		token := newID()
 		q.exec(`UPDATE workflow_runs SET state='RUNNING',lease_token=$2,lease_until=now()+interval '10 minutes',attempts=attempts+1,updated_at=now() WHERE id=$1`, r["id"], token)
 		r["lease_token"] = token
+		r["reviews"] = q.rows(`SELECT * FROM review_items WHERE run_id=$1 ORDER BY created_at,id`, r["id"])
 		return M{"run": r}
 	})
 	s.route("POST /api/v1/plugins/{plugin}/workflow:save", true, func(q *request) any {
