@@ -21,6 +21,10 @@ function fixture(t) {
       if(mode==='slow')return new Promise(resolve=>{slow=resolve;});
       return {ok:true,json:async()=>({models:['large','other']})};
     }
+    if(url.endsWith('/external/default')){
+      writes.push({url,body});connections[0].model='large';connections[0].provider='openai_compatible';connections[0].base_url='https://llm.example.test/v1';connections[1].is_selected_default=true;
+      return {ok:true,json:async()=>({settings:{llm:{provider:'openai_compatible',base_url:'https://llm.example.test/v1',model:'large'}}})};
+    }
     if(options.method==='DELETE')return {ok:false,status:409,json:async()=>({detail:'Модель используется в каскаде анализа'})};
     if(url.includes('/analysis-types/')){writes.push({url,body});const item=types.find(t=>url.endsWith(encodeURIComponent(t.id)));Object.assign(item,body);return{ok:true,json:async()=>body};}
     if(url.endsWith('/test'))return{ok:true,json:async()=>({status:'ok'})};
@@ -44,6 +48,17 @@ test('model connections are independent sources; new connection can select an Ol
   await wait(()=>writes.length===1);
   assert.equal(writes[0].body.model,'other');assert.equal(writes[0].body.provider,'ollama');
   assert.deepEqual(writes[0].body.settings,{});await wait(()=>el('llmConnectionList').children.length===3);
+});
+
+test('connected model can be selected as default from its card',async t=>{
+  const {w,el,writes}=fixture(t);await wait(()=>el('llmConnectionList').children.length===2);
+  const button=w.document.querySelector('[data-connection-default="external"]');
+  assert.ok(button);
+  button.click();
+  await wait(()=>writes.some(item=>item.url.endsWith('/external/default')));
+  await wait(()=>el('llmConnectionList').children[1].textContent.includes('По умолчанию'));
+  assert.equal(w.document.querySelector('[data-connection-default="external"]'),null);
+  assert.equal(el('llmRoutingStatus').textContent,'Модель назначена по умолчанию');
 });
 
 test('cascade supports ordered attempts on the same model with inherited and explicit settings',async t=>{

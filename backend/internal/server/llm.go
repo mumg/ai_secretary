@@ -130,6 +130,35 @@ func init() {
 func (q *request) llmConfig() M {
 	settings := q.settings()
 	cfg := obj(settings, "llm")
+	cfg["api_key"] = q.fileLLMKey()
+	rows := q.rows("SELECT payload FROM system_settings WHERE id=1")
+	if len(rows) > 0 {
+		payload := obj(rows[0], "payload")
+		if boolean(payload, "llm_api_key_cleared") {
+			delete(cfg, "api_key")
+		}
+		if key := str(payload, "llm_api_key_encrypted"); key != "" {
+			cfg["api_key"] = must(q.server.Config.Decrypt(key))
+		}
+		if id := str(payload, "llm_default_connection_id"); id != "" {
+			connections := q.rows("SELECT * FROM llm_connections WHERE id=$1", id)
+			if len(connections) == 0 || !boolean(connections[0], "enabled") {
+				cfg["connection_error"] = "Подключение модели по умолчанию недоступно"
+			} else {
+				row := connections[0]
+				for key, value := range obj(row, "settings") {
+					cfg[key] = value
+				}
+				for _, key := range []string{"provider", "base_url", "model"} {
+					cfg[key] = row[key]
+				}
+				cfg["api_key"] = ""
+				if key := str(row, "api_key_encrypted"); key != "" {
+					cfg["api_key"] = must(q.server.Config.Decrypt(key))
+				}
+			}
+		}
+	}
 	corrections := obj(settings, "llm_prompt_corrections")
 	for purpose, text := range q.activeTemporaryCorrections(str(cfg, "model"), corrections) {
 		permanent := strings.TrimSpace(str(corrections, purpose))
@@ -140,16 +169,6 @@ func (q *request) llmConfig() M {
 		}
 	}
 	cfg["prompt_corrections"] = corrections
-	cfg["api_key"] = q.fileLLMKey()
-	rows := q.rows("SELECT payload FROM system_settings WHERE id=1")
-	if len(rows) > 0 {
-		if boolean(obj(rows[0], "payload"), "llm_api_key_cleared") {
-			delete(cfg, "api_key")
-		}
-		if key := str(obj(rows[0], "payload"), "llm_api_key_encrypted"); key != "" {
-			cfg["api_key"] = must(q.server.Config.Decrypt(key))
-		}
-	}
 	return localLLMConfig(cfg)
 }
 

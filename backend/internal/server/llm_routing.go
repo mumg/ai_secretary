@@ -58,6 +58,34 @@ func llmPublicConnection(row M) M {
 		"enabled": row["enabled"], "api_key_configured": str(row, "api_key_encrypted") != ""}
 }
 
+func (q *request) llmDefaultConnectionID() string {
+	rows := q.rows("SELECT payload FROM system_settings WHERE id=1")
+	if len(rows) == 0 {
+		return ""
+	}
+	return str(obj(rows[0], "payload"), "llm_default_connection_id")
+}
+
+func (q *request) setDefaultLLMConnection(id string) {
+	row := q.one("SELECT * FROM llm_connections WHERE id=$1 FOR SHARE", id)
+	if !boolean(row, "enabled") {
+		fail(409, "Сначала включите подключение модели")
+	}
+	rows := q.rows("SELECT payload FROM system_settings WHERE id=1 FOR UPDATE")
+	payload := M{}
+	if len(rows) > 0 {
+		payload = copyMap(obj(rows[0], "payload"))
+	}
+	llm := copyMap(obj(payload, "llm"))
+	for _, key := range []string{"provider", "base_url", "model"} {
+		llm[key] = row[key]
+	}
+	payload["llm"] = llm
+	payload["llm_default_connection_id"] = id
+	q.exec(`INSERT INTO system_settings(id,payload) VALUES(1,$1) ON CONFLICT(id)
+		DO UPDATE SET payload=EXCLUDED.payload`, must(json.Marshal(payload)))
+}
+
 func (q *request) llmConnection(id string) (M, error) {
 	if id == "default" || id == "" {
 		cfg := q.llmConfig()
@@ -187,6 +215,7 @@ func (q *request) llmCascade(purpose string) ([]M, bool) {
 func (s *Server) llmRoutingRoutes() {
 	s.route("GET /api/v1/admin/llm/connections", false, func(q *request) any {
 		cfg := q.llmConfig()
+		selectedID := q.llmDefaultConnectionID()
 		defaults := M{}
 		for k := range llmSettingLimits {
 			if v, ok := cfg[k]; ok {
@@ -196,7 +225,9 @@ func (s *Server) llmRoutingRoutes() {
 		defaults["max_output_tokens"] = 0
 		items := []M{{"id": "default", "label": "Модель по умолчанию", "provider": cfg["provider"], "base_url": cfg["base_url"], "model": cfg["model"], "settings": defaults, "enabled": true, "api_key_configured": str(cfg, "api_key") != "", "is_default": true}}
 		for _, row := range q.rows("SELECT * FROM llm_connections ORDER BY created_at,id") {
-			items = append(items, llmPublicConnection(row))
+			item := llmPublicConnection(row)
+			item["is_selected_default"] = str(row, "id") == selectedID
+			items = append(items, item)
 		}
 		return M{"items": items, "default_settings": defaults}
 	})
@@ -245,6 +276,9 @@ func (s *Server) llmRoutingRoutes() {
 				fail(422, "Invalid enabled")
 			}
 		}
+		if !enabled && id == q.llmDefaultConnectionID() {
+			fail(409, "Сначала выберите другую модель по умолчанию")
+		}
 		key := strings.TrimSpace(str(body, "api_key"))
 		if key != "" && boolean(body, "clear_api_key") {
 			fail(422, "Нельзя одновременно заменить и удалить ключ")
@@ -270,6 +304,9 @@ func (s *Server) llmRoutingRoutes() {
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO UPDATE SET label=EXCLUDED.label,provider=EXCLUDED.provider,
 			base_url=EXCLUDED.base_url,model=EXCLUDED.model,api_key_encrypted=EXCLUDED.api_key_encrypted,
 			settings=EXCLUDED.settings,enabled=EXCLUDED.enabled,updated_at=now()`, id, body["label"], body["provider"], strings.TrimRight(str(body, "base_url"), "/"), body["model"], encrypted, must(json.Marshal(settings)), enabled)
+		if id == q.llmDefaultConnectionID() {
+			q.setDefaultLLMConnection(id)
+		}
 		if old == nil {
 			q.status = 201
 		}
@@ -277,6 +314,14 @@ func (s *Server) llmRoutingRoutes() {
 	}
 	s.route("POST /api/v1/admin/llm/connections", true, writeConnection)
 	s.route("PUT /api/v1/admin/llm/connections/{connection}", true, writeConnection)
+	s.route("POST /api/v1/admin/llm/connections/{connection}/default", true, func(q *request) any {
+		id := q.r.PathValue("connection")
+		if id == "default" {
+			fail(422, "Выберите подключённую модель")
+		}
+		q.setDefaultLLMConnection(id)
+		return q.settingsRead()
+	})
 	s.route("POST /api/v1/admin/llm/connections/{connection}/test", true, func(q *request) any {
 		cfg, err := q.llmConnection(q.r.PathValue("connection"))
 		if err != nil {
@@ -292,6 +337,9 @@ func (s *Server) llmRoutingRoutes() {
 		id := q.r.PathValue("connection")
 		if id == "default" {
 			fail(409, "Подключение по умолчанию нельзя удалить")
+		}
+		if id == q.llmDefaultConnectionID() {
+			fail(409, "Сначала выберите другую модель по умолчанию")
 		}
 		q.one("SELECT id FROM llm_connections WHERE id=$1 FOR UPDATE", id)
 		if len(q.rows(`SELECT id FROM llm_analysis_routes WHERE EXISTS(SELECT 1 FROM jsonb_array_elements(steps) step WHERE step->>'connection_id'=$1)`, id)) > 0 {
