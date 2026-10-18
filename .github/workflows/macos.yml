@@ -65,6 +65,17 @@ jobs:
           /opt/homebrew/opt/python@3.13/bin/python3 --version
           echo /opt/homebrew/bin >> "$GITHUB_PATH"
           echo /opt/homebrew/opt/python@3.13/bin >> "$GITHUB_PATH"
+      - name: Prepare Rosetta for Intel runtime verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe="$RUNNER_TEMP/secretary-rosetta-probe"
+          printf 'int main(void) { return 0; }\n' | /usr/bin/clang -arch x86_64 -x c - -o "$probe"
+          if ! /usr/bin/arch -x86_64 "$probe"; then
+            /usr/sbin/softwareupdate --install-rosetta --agree-to-license
+          fi
+          /usr/bin/arch -x86_64 "$probe"
+          rm -f "$probe"
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.0'
