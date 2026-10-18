@@ -29,6 +29,10 @@ func TestQueuedChatStreamsProgressAndModelAnswer(t *testing.T) {
 			t.Error(err)
 			return
 		}
+		if obj(body, "response_format")["type"] == "json_schema" {
+			writeJSON(w, 200, M{"choices": []M{{"message": M{"content": `{"reference_ids":[],"search_queries":[]}`}, "finish_reason": "stop"}}})
+			return
+		}
 		requests <- boolean(body, "stream")
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Первый \"}}]}\n\n")
