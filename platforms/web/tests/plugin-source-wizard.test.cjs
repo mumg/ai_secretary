@@ -90,7 +90,7 @@ async function harness(t) {
 test('adapters are created and configured from Sources, without adapter controls in Plugins', async t => {
   const {w,items,calls,submit} = await harness(t);
   const el = id => w.document.getElementById(id);
-  assert.match(el('adapterList').textContent,/Адаптеров пока нет/);
+  assert.match(el('adapterList').textContent,/Подключений пока нет/);
   el('addAdapter').click();
   assert.equal(el('adapterDialog').open,true);
   assert.equal(el('adapterType').options.length,1);
@@ -114,7 +114,7 @@ test('adapters are created and configured from Sources, without adapter controls
   w.document.querySelector('[data-panel="plugins"]').click();
   await settle();
   assert.equal(w.document.querySelector('#pluginList [data-plugin-action="adapter-create"], #pluginList [data-plugin-action="configure"]'),null);
-  assert.doesNotMatch(el('pluginList').textContent,/Synthetic adapter|Добавить адаптер/);
+  assert.doesNotMatch(el('pluginList').textContent,/Synthetic adapter|Добавить подключение/);
   assert.ok(w.document.querySelector('#pluginList [data-plugin-action="delete"]'));
   w.document.querySelector('#adapterList [data-plugin-action="configure"]').click();
   await settle();

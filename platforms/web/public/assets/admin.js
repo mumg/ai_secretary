@@ -697,7 +697,7 @@ function renderSources() {
       ${source.source_type === "mts_link" ? `<p class="credential-state">${source.refresh_token_configured ? tr("SSO подключён · токены обновляются автоматически") : tr("Автоматическое обновление токенов не настроено")}</p>` : ""}
       ${source.source_type === "folder" ? `<p>${tr("Документов:")} ${Number(source.folder?.document_count || 0)}</p>` : !plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
       ${plugin?.documents ? `<p>${tr("Документов:")} ${Number(plugin.documents.total)} · ${tr("Проиндексировано")}: ${Number(plugin.documents.indexed)} · ${tr("Ожидают индексации")}: ${Number(plugin.documents.pending)} · ${tr("Ошибок индексации")}: ${Number(plugin.documents.failed)}</p>` : ""}
-      ${plugin?.adapter_id ? `<p>${tr("Адаптер")}: ${escapeText(pluginsState.find(p=>p.id===plugin.adapter_id)?.label || plugin.adapter_id)}</p><button type="button" data-plugin-action="projects" data-id="${escapeAttr(plugin.id)}">${tr("Проекты")}</button>` : ""}
+      ${plugin?.adapter_id ? `<p>${tr("Подключение")}: ${escapeText(pluginsState.find(p=>p.id===plugin.adapter_id)?.label || plugin.adapter_id)}</p><button type="button" data-plugin-action="projects" data-id="${escapeAttr(plugin.id)}">${tr("Проекты")}</button>` : ""}
       ${plugin?.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       ${source.last_error ? `<div class="source-error">${tr("Последняя ошибка:")} ${escapeText(source.last_error)}</div>` : ""}
       <div class="card-actions">${plugin ? `<button type="button" data-plugin-action="configure" data-id="${escapeAttr(plugin.id)}">${tr("Настроить")}</button><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `<button data-action="${source.source_type === "folder" ? "scan" : "test"}" data-id="${source.id}">${tr(source.source_type === "folder" ? "Обновить индекс" : "Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
@@ -881,7 +881,7 @@ function setDataSourceMode() {
   $("dataPluginFields").querySelectorAll("input,select,button").forEach(input => { input.disabled = !selected; });
   $("dataFolderHint").hidden = Boolean(selected);
   const select = $("dataSourceAdapter");
-  select.replaceChildren(new Option(tr("Выберите адаптер"), ""));
+  select.replaceChildren(new Option(tr("Выберите подключение"), ""));
   if (selected) {
     for (const adapter of pluginsState.filter(p => compatibleSourceAdapter(p, selected.plugin, selected.capability))) select.add(new Option(adapter.label, adapter.id));
     if (select.options.length === 2) select.selectedIndex = 1;
@@ -950,7 +950,7 @@ function renderAdapters() {
       <p class="credential-state">${adapter.configuration_complete ? tr("Подключение настроено") : tr("Требуется настройка подключения")}</p>
       <div class="card-actions"><button type="button" data-plugin-action="configure" data-id="${escapeAttr(adapter.id)}">${tr("Настроить")}</button><button type="button" data-plugin-action="${adapter.enabled ? "disable" : "enable"}" data-id="${escapeAttr(adapter.id)}">${adapter.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(adapter.id)}">${tr("Удалить")}</button></div>
     </article>`;
-  }).join("") : `<div class="empty">${tr("Адаптеров пока нет. Добавьте подключение к внешней системе.")}</div>`;
+  }).join("") : `<div class="empty">${tr("Подключений пока нет. Добавьте подключение к внешней системе.")}</div>`;
 }
 
 function openAdapterDialog() {
@@ -1019,7 +1019,7 @@ function renderPlugins() {
   }
   list.innerHTML = packages.map(plugin => `
     <article class="source-card plugin-card" data-plugin-id="${escapeAttr(plugin.id)}">
-      <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.is_adapter ? ` · ${tr("Адаптер")}` : plugin.kind === "workflow" ? " · Workflow" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
+      <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.is_adapter ? ` · ${tr("Подключение")}` : plugin.kind === "workflow" ? " · Workflow" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
         </div>
       ${plugin.kind === "workflow" ? `<div class="card-actions"><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button></div>` : ""}</div>
       <div class="card-actions plugin-card-delete"><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
@@ -1103,7 +1103,7 @@ async function pluginAction(event) {
   if (action === "delete") {
     const plugin = pluginsState.find(item => item.id === id);
     const message = plugin?.is_adapter ?
-      tr("Удалить адаптер «{0}»? Его настройки подключения будут удалены.", plugin.label || id) : plugin?.is_template || !plugin?.package_id || plugin.package_id === id ?
+      tr("Удалить подключение «{0}»? Его настройки подключения будут удалены.", plugin.label || id) : plugin?.is_template || !plugin?.package_id || plugin.package_id === id ?
       tr("Удалить плагин «{0}» и все его источники? Их настройки будут удалены.", plugin?.label || id) :
       tr("Удалить источник «{0}»? Его настройки будут удалены.", plugin?.label || id);
     if (!confirm(message)) return;
@@ -1163,7 +1163,7 @@ function setSourceDialogMode() {
  adapterSelect.closest("label").hidden=!needsAdapter;
  if(isPlugin) {
   const current=adapterSelect.value;
-  adapterSelect.replaceChildren(new Option(tr("Выберите адаптер"),""));
+  adapterSelect.replaceChildren(new Option(tr("Выберите подключение"),""));
   for(const adapter of pluginsState.filter(p=>compatibleSourceAdapter(p, selected.plugin, selected.capability))) adapterSelect.add(new Option(adapter.label,adapter.id));
   if([...adapterSelect.options].some(o=>o.value===current)) adapterSelect.value=current;
  }
@@ -1525,7 +1525,7 @@ function registerModelContextTools() {
   register({
     name: "read_communication_sources",
     title: tr("Прочитать источники Improver"),
-    description: tr("Возвращает настроенные IMAP, Exchange и МТС Линк адаптеры без секретов."),
+    description: tr("Возвращает настроенные IMAP, Exchange и МТС Линк подключения без секретов."),
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, untrustedContentHint: true },
     async execute() {
@@ -1539,7 +1539,7 @@ function registerModelContextTools() {
   register({
     name: "save_communication_source",
     title: tr("Сохранить источник Improver"),
-    description: tr("Создаёт или обновляет один адаптер переписки и обновляет видимый список."),
+    description: tr("Создаёт или обновляет одно подключение переписки и обновляет видимый список."),
     inputSchema: {
       type: "object",
       properties: {

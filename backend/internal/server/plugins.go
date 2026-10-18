@@ -494,7 +494,7 @@ func (s *Server) pluginRoutes() {
 				fail(422, "Adapter does not support this source type")
 			}
 			if !boolean(adapter, "enabled") || adapter["configuration_completed_at"] == nil {
-				fail(409, "Настройте и включите адаптер")
+				fail(409, "Настройте и включите подключение")
 			}
 		}
 
@@ -598,7 +598,7 @@ func (s *Server) pluginRoutes() {
 				}
 			}
 			if boolean(row, "is_adapter") && adapterAddressField(obj(row, "package_manifest"), key) && current[key] != "" && setting != "" && setting != current[key] && len(q.rows("SELECT id FROM plugin_installations WHERE adapter_id=$1", id)) > 0 {
-				fail(409, "Создайте новый адаптер для другого адреса")
+				fail(409, "Создайте новое подключение для другого адреса")
 			}
 			if setting != "" {
 				if boolean(row, "enabled") && current[key] != setting {
@@ -913,7 +913,7 @@ func (s *Server) pluginRoutes() {
 		}
 		row := q.one("SELECT id,is_template,is_adapter FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
 		if boolean(row, "is_adapter") && len(q.rows("SELECT id FROM plugin_installations WHERE adapter_id=$1", id)) > 0 {
-			fail(409, "Сначала удалите источники адаптера")
+			fail(409, "Сначала удалите источники подключения")
 		}
 		instances := []M{row}
 		if boolean(row, "is_template") {

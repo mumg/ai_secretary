@@ -149,11 +149,11 @@
     <section id="sources" class="panel active" data-configuration-widget="sources">
       <section class="adapters-section" aria-labelledby="adaptersTitle">
         <div class="section-heading">
-          <div><h2 id="adaptersTitle">Адаптеры</h2><p>Подключения к внешним системам и общая авторизация для источников.</p></div>
-          <button id="addAdapter" class="primary" type="button">Добавить адаптер</button>
+          <div><h2 id="adaptersTitle">Подключения</h2><p>Подключения к внешним системам и общая авторизация для источников.</p></div>
+          <button id="addAdapter" class="primary" type="button">Добавить подключение</button>
         </div>
         <p id="adapterError" class="form-error" role="alert" hidden></p>
-        <div id="adapterList" class="source-grid" aria-live="polite"><div class="empty">Загрузка адаптеров…</div></div>
+        <div id="adapterList" class="source-grid" aria-live="polite"><div class="empty">Загрузка подключений…</div></div>
       </section>
       <div class="section-heading">
         <div><h2>Источники</h2><p>Почта, встречи, локальные папки и данные подключённых плагинов.</p></div>
@@ -398,9 +398,9 @@
       <label>Источник данных<select id="dataSourceType"><option value="folder">Локальные папки</option></select></label>
       <p id="dataFolderHint" class="hint">Выберите папки на сервере. Их содержимое будет индексироваться с отслеживанием изменений.</p>
       <div id="dataPluginFields" hidden>
-        <label>Адаптер<select id="dataSourceAdapter" required></select></label>
-        <p id="dataAdapterHint" class="hint" hidden>Сначала добавьте и настройте адаптер этого типа подключения.</p>
-        <button type="button" id="dataAddAdapter" class="primary">Добавить адаптер</button>
+        <label>Подключение<select id="dataSourceAdapter" required></select></label>
+        <p id="dataAdapterHint" class="hint" hidden>Сначала добавьте и настройте подключение выбранного типа.</p>
+        <button type="button" id="dataAddAdapter" class="primary">Добавить подключение</button>
         <label>Название источника<input id="dataSourceLabel" required maxlength="255"></label>
         <label>Проект<select id="dataSourceProject"><option value="">Общее пространство</option></select></label>
         <p class="hint">Выберите область данных в следующем шаге. Плагин будет загружать документы и отслеживать изменения.</p>
@@ -412,10 +412,10 @@
 
   <dialog id="adapterDialog" aria-labelledby="adapterDialogTitle">
     <form id="adapterForm">
-      <div class="dialog-heading"><h2 id="adapterDialogTitle">Добавить адаптер</h2><button type="button" class="icon-button" id="closeAdapterDialog" aria-label="Закрыть">×</button></div>
+      <div class="dialog-heading"><h2 id="adapterDialogTitle">Добавить подключение</h2><button type="button" class="icon-button" id="closeAdapterDialog" aria-label="Закрыть">×</button></div>
       <label>Тип подключения<select id="adapterType" required></select></label>
-      <label>Название адаптера<input id="adapterLabel" required maxlength="255" autocomplete="off"></label>
-      <p id="adapterEmpty" class="hint" hidden>Для добавления адаптера загрузите интеграционный пакет в разделе «Плагины».</p>
+      <label>Название подключения<input id="adapterLabel" required maxlength="255" autocomplete="off"></label>
+      <p id="adapterEmpty" class="hint" hidden>Для добавления подключения загрузите интеграционный пакет в разделе «Плагины».</p>
       <p id="adapterFormError" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions"><button type="button" id="cancelAdapterDialog">Отмена</button><button type="submit" id="adapterSubmit" class="primary">Продолжить</button></div>
     </form>
@@ -423,7 +423,7 @@
 
   <dialog id="sourceDialog">
     <form id="sourceForm" method="dialog">
-      <div class="dialog-heading"><div><p class="eyebrow">НОВЫЙ АДАПТЕР</p><h2 id="sourceDialogTitle">Подключить источник</h2></div><button type="button" class="icon-button" id="closeDialog" aria-label="Закрыть">×</button></div>
+      <div class="dialog-heading"><div><p class="eyebrow">НОВОЕ ПОДКЛЮЧЕНИЕ</p><h2 id="sourceDialogTitle">Подключить источник</h2></div><button type="button" class="icon-button" id="closeDialog" aria-label="Закрыть">×</button></div>
       <div id="sourceWizardContext" class="source-wizard-context" hidden>
         <p id="sourceWizardProgress" class="eyebrow"></p>
         <strong id="sourceWizardTitle"></strong>
@@ -434,7 +434,7 @@
         <label>Тип<select id="sourceType"><option value="imap">IMAP</option><option value="exchange">Microsoft Exchange (EWS)</option><option value="mts_link" disabled>МТС Линк (старый источник)</option><option value="external_tasks">Внешний API задач</option></select></label>
         <div id="nativeSourceFields">
         <div class="inline"><label>Идентификатор<input id="sourceId" pattern="[a-zA-Z0-9_-]+" required placeholder="work_mail"></label><label>Название<input id="sourceLabel" required placeholder="Рабочая почта"></label></div>
-        <label class="toggle"><input id="sourceEnabled" type="checkbox" checked><span>Адаптер включён</span></label>
+        <label class="toggle"><input id="sourceEnabled" type="checkbox" checked><span>Подключение включено</span></label>
         <fieldset class="source-tag-fieldset"><legend>Проекты</legend><div id="sourceTagPicker" class="tag-picker"></div></fieldset>
         <div id="sourceFields"></div>
         <label>Глубина создания задач и поручений, дней<input id="sourceAssignmentDays" type="number" min="0" max="365" step="1" required></label>
@@ -453,7 +453,7 @@
         <label><span id="credentialLabel">Пароль или токен</span> <small id="credentialHint">обязателен при первом подключении</small><input id="sourceCredential" type="password" autocomplete="new-password"></label>
         </div>
         <div id="pluginSourceFields" hidden>
-          <label>Адаптер<select id="pluginSourceAdapter"></select></label>
+          <label>Подключение<select id="pluginSourceAdapter"></select></label>
           <label>Название источника<input id="pluginSourceLabel" maxlength="255"></label>
           <p class="hint">Выберите настроенное подключение. Группы, проекты и область данных задаются в источнике.</p>
         </div>
