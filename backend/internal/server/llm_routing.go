@@ -223,7 +223,7 @@ func (s *Server) llmRoutingRoutes() {
 			}
 		}
 		defaults["max_output_tokens"] = 0
-		items := []M{{"id": "default", "label": "Модель по умолчанию", "provider": cfg["provider"], "base_url": cfg["base_url"], "model": cfg["model"], "settings": defaults, "enabled": true, "api_key_configured": str(cfg, "api_key") != "", "is_default": true}}
+		items := []M{}
 		for _, row := range q.rows("SELECT * FROM llm_connections ORDER BY created_at,id") {
 			item := llmPublicConnection(row)
 			item["is_selected_default"] = str(row, "id") == selectedID

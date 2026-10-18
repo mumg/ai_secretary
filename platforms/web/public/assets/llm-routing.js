@@ -41,11 +41,12 @@
       const key=local?'':` · ${escape(t(c.api_key_configured ? 'Ключ сохранён' : 'Ключ не настроен'))}`;
       const status=local&&c.enabled?'':`<small>${escape(t(c.enabled ? 'Подключение включено' : 'Подключение выключено'))}${key}</small>`;
       const selected=c.is_selected_default?`<small>${escape(t('По умолчанию'))}</small>`:'';
-      const makeDefault=!c.is_default&&c.enabled&&!c.is_selected_default?`<button type="button" data-connection-default="${escape(c.id)}">${escape(t('Назначить по умолчанию'))}</button>`:'';
-      return `<article class="llm-connection-card"><div><strong>${escape(title)}</strong>${details}${status}${selected}</div><div class="actions"><button type="button" data-connection-edit="${escape(c.id)}">${escape(t('Изменить'))}</button><button type="button" data-connection-test="${escape(c.id)}">${escape(t('Проверить'))}</button>${makeDefault}${c.is_default ? '' : `<button type="button" data-connection-delete="${escape(c.id)}">${escape(t('Удалить'))}</button>`}</div></article>`;
+      const makeDefault=c.enabled&&!c.is_selected_default?`<button type="button" data-connection-default="${escape(c.id)}">${escape(t('Назначить по умолчанию'))}</button>`:'';
+      return `<article class="llm-connection-card${c.is_selected_default?' is-default':''}"><div><strong>${escape(title)}</strong>${details}${status}${selected}</div><div class="actions"><button type="button" data-connection-edit="${escape(c.id)}">${escape(t('Изменить'))}</button><button type="button" data-connection-test="${escape(c.id)}">${escape(t('Проверить'))}</button>${makeDefault}<button type="button" data-connection-delete="${escape(c.id)}">${escape(t('Удалить'))}</button></div></article>`;
     }).join('');
+    $('llmDefaultHint').hidden=connections.some(c=>c.is_selected_default);
     $('llmAnalysisTypeList').innerHTML = types.map(type => {
-      const names = (type.steps || []).map(step => connections.find(c => c.id === step.connection_id)?.label || t('Недоступная модель'));
+      const names = (type.steps || []).map(step => step.connection_id==='default'?t('Модель по умолчанию'):connections.find(c => c.id === step.connection_id)?.label || t('Недоступная модель'));
       return `<article class="llm-analysis-row"><div><strong>${escape(t(type.label))}</strong><p>${escape(names.length ? names.join(' → ') : t('Модель по умолчанию'))}</p>${type.description ? `<small>${escape(type.description)}</small>` : ''}</div><button type="button" data-cascade-edit="${escape(type.id)}">${escape(t('Настроить каскад'))}</button></article>`;
     }).join('');
   }
@@ -56,7 +57,6 @@
     if ($('metricModels')) $('metricModels').textContent = connections.length;
   }
   function editConnection(id) {
-    if (id === 'default') { $('llmSettings').scrollIntoView?.({block:'center'}); $('llmProvider').focus(); return; }
     editingConnection = connections.find(c => c.id === id) || null;
     revision++;
     const c = editingConnection || {provider:'ollama',base_url:'http://127.0.0.1:11434',enabled:true};
@@ -82,9 +82,11 @@
     }));
   }
   function renderSteps() {
-    $('llmCascadeSteps').innerHTML = steps.map((step,index) => `<section class="llm-cascade-step" data-cascade-step="${index}"><div class="section-heading"><h4>${escape(t('Попытка'))} ${index+1}</h4><div class="actions"><button type="button" data-step-up="${index}" ${index ? '' : 'disabled'} aria-label="${escape(t('Переместить выше'))}">↑</button><button type="button" data-step-down="${index}" ${index<steps.length-1 ? '' : 'disabled'} aria-label="${escape(t('Переместить ниже'))}">↓</button><button type="button" data-step-remove="${index}">${escape(t('Удалить'))}</button></div></div><label>${escape(t('Модель'))}<select data-step-model>${connections.some(c => c.id === step.connection_id) ? '' : `<option selected value="${escape(step.connection_id)}">${escape(t('Недоступная модель'))}</option>`}${connections.map(c => `<option value="${escape(c.id)}" ${c.id===step.connection_id?'selected':''}>${escape(c.label)} · ${escape(c.model)}${c.enabled?'':' · '+escape(t('Выключено'))}</option>`).join('')}</select></label><div class="llm-parameter-grid" data-step-settings></div></section>`).join('');
+    const selected=connections.find(c=>c.is_selected_default);
+    const defaultLabel=t('Модель по умолчанию')+' · '+(selected?selected.label+' · '+selected.model:t('Выберите модель'));
+    $('llmCascadeSteps').innerHTML = steps.map((step,index) => `<section class="llm-cascade-step" data-cascade-step="${index}"><div class="section-heading"><h4>${escape(t('Попытка'))} ${index+1}</h4><div class="actions"><button type="button" data-step-up="${index}" ${index ? '' : 'disabled'} aria-label="${escape(t('Переместить выше'))}">↑</button><button type="button" data-step-down="${index}" ${index<steps.length-1 ? '' : 'disabled'} aria-label="${escape(t('Переместить ниже'))}">↓</button><button type="button" data-step-remove="${index}">${escape(t('Удалить'))}</button></div></div><label>${escape(t('Модель'))}<select data-step-model>${step.connection_id==='default'||connections.some(c => c.id === step.connection_id) ? '' : `<option selected value="${escape(step.connection_id)}">${escape(t('Недоступная модель'))}</option>`}<option value="default" ${step.connection_id==='default'?'selected':''}>${escape(defaultLabel)}</option>${connections.map(c => `<option value="${escape(c.id)}" ${c.id===step.connection_id?'selected':''}>${escape(c.label)} · ${escape(c.model)}${c.enabled?'':' · '+escape(t('Выключено'))}</option>`).join('')}</select></label><div class="llm-parameter-grid" data-step-settings></div></section>`).join('');
     for (const [index,row] of [...$('llmCascadeSteps').children].entries()) {
-      const connection = connections.find(c => c.id === steps[index].connection_id);
+      const connection = connections.find(c => c.id === steps[index].connection_id) || (steps[index].connection_id==='default'?selected:null);
       fields(row.querySelector('[data-step-settings]'),steps[index].settings,{...defaults,...connection?.settings,...editingType?.default_settings,...readFields($('llmTypeDefaults'))});
     }
     $('llmCascadeAdd').disabled = steps.length >= 8;

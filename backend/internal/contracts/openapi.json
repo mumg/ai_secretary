@@ -10,7 +10,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "List independent model connections and inherited application defaults",
+        "summary": "List saved model connections; the selected default is marked on its connection",
         "responses": {
           "200": {
             "description": "Success",
@@ -24,6 +24,9 @@
                       "items": {
                         "$ref": "#/components/schemas/LLMConnectionRead"
                       }
+                    },
+                    "default_settings": {
+                      "$ref": "#/components/schemas/LLMAnalysisSettings"
                     }
                   }
                 }
@@ -139,6 +142,17 @@
             }
           }
         ]
+      }
+    },
+    "/api/v1/admin/llm/connections/{connection}/default": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Select an enabled saved connection as the default model",
+        "parameters": [{"name": "connection", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Updated settings", "content": {"application/json": {"schema": {"type": "object"}}}},
+          "409": {"description": "Connection is disabled"}
+        }
       }
     },
     "/api/v1/admin/llm/connections/{connection}/test": {
@@ -4377,7 +4391,7 @@
           "api_key_configured": {
             "type": "boolean"
           },
-          "is_default": {
+          "is_selected_default": {
             "type": "boolean"
           }
         }

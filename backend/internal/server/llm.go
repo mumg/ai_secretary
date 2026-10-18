@@ -127,13 +127,33 @@ func init() {
 		llmSchemas[name] = must(compiler.Compile("https://improver.invalid/" + name))
 	}
 }
+
+const missingDefaultLLM = "Выберите модель по умолчанию"
+
 func (q *request) llmConfig() M {
 	settings := q.settings()
 	cfg := obj(settings, "llm")
 	cfg["api_key"] = q.fileLLMKey()
+	chosen := false
+	for _, key := range []string{"provider", "base_url", "model"} {
+		if str(obj(M(q.server.Config.Preconfiguration.Settings), "llm"), key) != "" {
+			chosen = true
+		}
+	}
+	if q.server.Config.Preconfiguration.LLMAPIKey != "" {
+		chosen = true
+	}
 	rows := q.rows("SELECT payload FROM system_settings WHERE id=1")
 	if len(rows) > 0 {
 		payload := obj(rows[0], "payload")
+		for _, key := range []string{"provider", "base_url", "model"} {
+			if str(obj(payload, "llm"), key) != "" {
+				chosen = true
+			}
+		}
+		if str(payload, "llm_api_key_encrypted") != "" || boolean(payload, "legacy_local_llm_defaults") {
+			chosen = true
+		}
 		if boolean(payload, "llm_api_key_cleared") {
 			delete(cfg, "api_key")
 		}
@@ -141,6 +161,7 @@ func (q *request) llmConfig() M {
 			cfg["api_key"] = must(q.server.Config.Decrypt(key))
 		}
 		if id := str(payload, "llm_default_connection_id"); id != "" {
+			chosen = true
 			connections := q.rows("SELECT * FROM llm_connections WHERE id=$1", id)
 			if len(connections) == 0 || !boolean(connections[0], "enabled") {
 				cfg["connection_error"] = "Подключение модели по умолчанию недоступно"
@@ -158,6 +179,9 @@ func (q *request) llmConfig() M {
 				}
 			}
 		}
+	}
+	if !chosen {
+		cfg["connection_error"] = missingDefaultLLM
 	}
 	corrections := obj(settings, "llm_prompt_corrections")
 	for purpose, text := range q.activeTemporaryCorrections(str(cfg, "model"), corrections) {

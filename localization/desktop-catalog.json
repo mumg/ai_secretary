@@ -2782,5 +2782,13 @@
   "Модель эмбеддингов не скачана": {
     "en": "Embedding model not downloaded",
     "zh": "尚未下载嵌入模型"
+  },
+  "Подключите модель и назначьте её по умолчанию.": {
+    "en": "Connect a model and set it as default.",
+    "zh": "连接模型并将其设为默认模型。"
+  },
+  "Подключение модели недоступно": {
+    "en": "Model connection is unavailable",
+    "zh": "模型连接不可用"
   }
 }

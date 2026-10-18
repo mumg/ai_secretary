@@ -5,24 +5,24 @@ const path = require('node:path');
 const {JSDOM} = require('jsdom');
 const root = path.resolve(__dirname,'../public');
 const wait = async predicate => {for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw Error('Routing UI timed out');};
-function fixture(t) {
+function fixture(t,{selected=false}={}) {
   const dom = new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});
   t.after(()=>dom.window.close());const w=dom.window;w.structuredClone=structuredClone;
-  let connections=[{id:'default',label:'Default',provider:'ollama',base_url:'http://localhost:11434',model:'small',settings:{context_length:16384,temperature:.1,request_timeout_seconds:300,max_parallel_requests:1,max_output_tokens:0},enabled:true,is_default:true},
-    {id:'external',label:'External',provider:'openai_compatible',base_url:'https://llm.example.test/v1',model:'large',enabled:true,api_key_configured:true,settings:{temperature:.5}}];
+  const defaultSettings={context_length:16384,temperature:.1,request_timeout_seconds:300,max_parallel_requests:1,max_output_tokens:0};
+  let connections=[{id:'external',label:'External',provider:'openai_compatible',base_url:'https://llm.example.test/v1',model:'large',enabled:true,api_key_configured:true,is_selected_default:selected,settings:{temperature:.5}}];
   const types=[{id:'message_analysis',label:'Анализ сообщения',owner:'system',default_settings:{},settings:{},steps:[]},
     {id:'plugin:synthetic:review',label:'Synthetic review',owner:'synthetic',default_settings:{max_output_tokens:512},settings:{},steps:[]}];
   const writes=[];let slow, mode='normal';
   w.fetch=async(url,options={})=>{
     const body=options.body?JSON.parse(options.body):null;
-    if(url.endsWith('/connections')&&(!options.method||options.method==='GET')) return {ok:true,json:async()=>({items:connections,default_settings:connections[0].settings})};
+    if(url.endsWith('/connections')&&(!options.method||options.method==='GET')) return {ok:true,json:async()=>({items:connections,default_settings:defaultSettings})};
     if(url.endsWith('/analysis-types'))return {ok:true,json:async()=>({items:types})};
     if(url.endsWith('/models')){
       if(mode==='slow')return new Promise(resolve=>{slow=resolve;});
       return {ok:true,json:async()=>({models:['large','other']})};
     }
     if(url.endsWith('/external/default')){
-      writes.push({url,body});connections[0].model='large';connections[0].provider='openai_compatible';connections[0].base_url='https://llm.example.test/v1';connections[1].is_selected_default=true;
+      writes.push({url,body});connections[0].is_selected_default=true;
       return {ok:true,json:async()=>({settings:{llm:{provider:'openai_compatible',base_url:'https://llm.example.test/v1',model:'large'}}})};
     }
     if(options.method==='DELETE')return {ok:false,status:409,json:async()=>({detail:'Модель используется в каскаде анализа'})};
@@ -36,9 +36,10 @@ function fixture(t) {
 
 test('model connections are independent sources; new connection can select an Ollama model',async t=>{
   const f=fixture(t),{w,el,writes}=f;
-  await wait(()=>el('llmConnectionList').children.length===2);
-  assert.match(el('llmConnectionList').textContent,/Локальная модель.*small/s);
-  assert.doesNotMatch(el('llmConnectionList').children[0].textContent,/localhost|ollama/i);
+  await wait(()=>el('llmConnectionList').children.length===1);
+  assert.doesNotMatch(el('llmConnectionList').textContent,/Локальная модель/);
+  assert.equal(el('llmDefaultHint').hidden,false);
+  assert.equal(el('metricModels').textContent,'1');
   el('llmConnectionAdd').click();assert.equal(el('llmConnectionForm').hidden,false);
   el('llmConnectionLabel').value='Synthetic second model';
   el('llmConnectionDiscover').click();await wait(()=>el('llmConnectionModels').options.length===3);
@@ -47,16 +48,18 @@ test('model connections are independent sources; new connection can select an Ol
   el('llmConnectionForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
   await wait(()=>writes.length===1);
   assert.equal(writes[0].body.model,'other');assert.equal(writes[0].body.provider,'ollama');
-  assert.deepEqual(writes[0].body.settings,{});await wait(()=>el('llmConnectionList').children.length===3);
+  assert.deepEqual(writes[0].body.settings,{});await wait(()=>el('llmConnectionList').children.length===2);
 });
 
 test('connected model can be selected as default from its card',async t=>{
-  const {w,el,writes}=fixture(t);await wait(()=>el('llmConnectionList').children.length===2);
+  const {w,el,writes}=fixture(t);await wait(()=>el('llmConnectionList').children.length===1);
   const button=w.document.querySelector('[data-connection-default="external"]');
   assert.ok(button);
   button.click();
   await wait(()=>writes.some(item=>item.url.endsWith('/external/default')));
-  await wait(()=>el('llmConnectionList').children[1].textContent.includes('По умолчанию'));
+  await wait(()=>el('llmConnectionList').children[0].classList.contains('is-default'));
+  assert.equal(el('llmConnectionList').children.length,1);
+  assert.equal(el('llmDefaultHint').hidden,true);
   assert.equal(w.document.querySelector('[data-connection-default="external"]'),null);
   assert.equal(el('llmRoutingStatus').textContent,'Модель назначена по умолчанию');
 });
@@ -82,14 +85,14 @@ test('cascade supports ordered attempts on the same model with inherited and exp
 });
 
 test('failed source deletion preserves connection and shows reason',async t=>{
-  const {w,el}=fixture(t);await wait(()=>el('llmConnectionList').children.length===2);
+  const {w,el}=fixture(t);await wait(()=>el('llmConnectionList').children.length===1);
   w.document.querySelector('[data-connection-delete="external"]').click();
   await wait(()=>el('llmRoutingStatus').textContent.includes('используется'));
-  assert.equal(el('llmConnectionList').children.length,2);
+  assert.equal(el('llmConnectionList').children.length,1);
 });
 
 test('edited endpoint discards stale model discovery and reset restores inherited routing',async t=>{
-  const f=fixture(t),{w,el,writes}=f;await wait(()=>el('llmConnectionList').children.length===2);
+  const f=fixture(t),{w,el,writes}=f;await wait(()=>el('llmConnectionList').children.length===1);
   w.document.querySelector('[data-connection-edit="external"]').click();
   f.setMode('slow');el('llmConnectionDiscover').click();await wait(()=>f.getSlow());
   el('llmConnectionUrl').value='https://other.example.test/v1';el('llmConnectionUrl').dispatchEvent(new w.Event('input'));
@@ -102,12 +105,12 @@ test('edited endpoint discards stale model discovery and reset restores inherite
 });
 
 test('inherited cascade displays its selected default model and preserves inheritance on save',async t=>{
-  const {w,el,writes}=fixture(t);await wait(()=>el('llmAnalysisTypeList').children.length===2);
+  const {w,el,writes}=fixture(t,{selected:true});await wait(()=>el('llmAnalysisTypeList').children.length===2);
   w.document.querySelector('[data-cascade-edit="message_analysis"]').click();
   const row=el('llmCascadeSteps').firstElementChild;
   assert.equal(el('llmCascadeSteps').children.length,1);
   assert.equal(row.querySelector('[data-step-model]').value,'default');
-  assert.match(row.querySelector('[data-step-model]').selectedOptions[0].textContent,/Default.*small/);
+  assert.match(row.querySelector('[data-step-model]').selectedOptions[0].textContent,/External.*large/);
   assert.equal(row.querySelector('[data-llm-parameter="context_length"]').placeholder,'16384');
   el('llmCascadeForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
   await wait(()=>writes.length===1);assert.deepEqual(writes[0].body.steps,[]);

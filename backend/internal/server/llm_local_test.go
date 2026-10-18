@@ -89,8 +89,9 @@ func TestBuiltinLLMUsesPrivateEndpointAndManualInstallation(t *testing.T) {
 	call(t, s, "POST", "/api/v1/admin/llm/local-models/unknown/download", M{}, 422)
 	call(t, s, "POST", "/api/v1/admin/llm/local-models/qwen3-4b-q4-k-m/activate", M{}, 200)
 	connected := call(t, s, "GET", "/api/v1/admin/llm/connections", nil, 200).(map[string]any)
-	if len(connected["items"].([]any)) != 2 {
-		t.Fatal("activation did not add a model connection")
+	items := connected["items"].([]any)
+	if len(items) != 1 || boolean(M(items[0].(map[string]any)), "is_selected_default") {
+		t.Fatal("activation created a duplicate or selected a default model")
 	}
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "llama_cpp", "base_url": "https://untrusted.example.test", "model": "qwen3-4b-q4-k-m"}}}, 200)
 }

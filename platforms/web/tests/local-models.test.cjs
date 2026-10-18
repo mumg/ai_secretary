@@ -15,9 +15,10 @@ test('local Qwen downloads explicitly, activates into connections and can become
   w.fetch=async(url,opts={})=>{
     requests.push({url,...opts});
     if(url.endsWith('/download'))state={...state,models:state.models.map(m=>({...m,installed:true}))};
-    if(url.endsWith('/activate')){state={...state,loaded_model:state.models[0].id};connections.push({id:'synthetic',provider:'llama_cpp',model:state.models[0].id});}
+    if(url.endsWith('/activate')){state={...state,loaded_model:state.models[0].id};if(!connections.length)connections.push({id:'synthetic',provider:'llama_cpp',model:state.models[0].id,enabled:true});}
+    if(url.endsWith('/synthetic/default')){connections[0].is_selected_default=true;return {ok:true,json:async()=>({settings:{llm:{provider:'llama_cpp',base_url:'http://127.0.0.1',model:state.models[0].id}}})};}
     if(url.endsWith('/deactivate'))state={...state,loaded_model:null};
-    return {ok:true,json:async()=>url.endsWith('/connections')?{items:[{is_default:true,provider:'ollama',model:'other'},...connections]}:state};
+    return {ok:true,json:async()=>url.endsWith('/connections')?{items:connections}:state};
   };
   w.eval(fs.readFileSync(path.join(root,'assets/local-models.js'),'utf8'));await settle();
   const $=s=>w.document.querySelector(s);
@@ -34,8 +35,8 @@ test('local Qwen downloads explicitly, activates into connections and can become
   assert.equal($('#localModelsList article').dataset.state,'active');
   assert.match($('#localModelsList').textContent,/Подключена/);
   $('[data-action="default"]').click();await settle();
-  const selected=JSON.parse(requests.find(r=>r.url.endsWith('/settings')&&r.method==='PUT').body);
-  assert.equal(selected.settings.llm.model,'qwen3-4b-q4-k-m');
+  assert.equal(requests.filter(r=>r.url.endsWith('/synthetic/default')&&r.method==='POST').length,1);
+  assert.match($('#localModelsList').textContent,/По умолчанию/);
   $('[data-action="deactivate"]').click();await settle();
   assert.equal($('#localModelsList article').dataset.state,'installed');
   assert.ok($('[data-action="delete"]'));
