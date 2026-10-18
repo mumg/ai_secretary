@@ -36,6 +36,22 @@ func runRoutedLLM(t *testing.T, s *Server, purpose string) (M, error) {
 
 func TestConnectedModelCanBecomeDefaultWithoutCopyingCredentials(t *testing.T) {
 	s := testServer(t)
+	empty := M(call(t, s, "GET", "/api/v1/admin/llm/connections", nil, 200).(map[string]any))
+	if len(empty["items"].([]any)) != 0 {
+		t.Fatal("unselected local model appeared as a connection")
+	}
+	if num(M(call(t, s, "GET", "/api/v1/admin/status", nil, 200).(map[string]any)), "llm_connections") != 0 {
+		t.Fatal("unselected local model was counted as a connection")
+	}
+	_, err := s.job(context.Background(), func(q *request) bool {
+		if _, failure := q.llmConnection("default"); failure == nil {
+			t.Error("unselected application default was usable")
+		}
+		return false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer synthetic-connection-key" {
 			t.Error("default route did not reuse connection credentials")
@@ -45,14 +61,31 @@ func TestConnectedModelCanBecomeDefaultWithoutCopyingCredentials(t *testing.T) {
 	defer endpoint.Close()
 	connection := routingConnection(t, s, "Synthetic model", "openai_compatible", endpoint.URL, "synthetic-v1", "synthetic-connection-key", M{"temperature": 0.3})
 	id := str(connection, "id")
+	unselected := M(call(t, s, "GET", "/api/v1/admin/llm/connections", nil, 200).(map[string]any))
+	if len(unselected["items"].([]any)) != 1 || boolean(M(unselected["items"].([]any)[0].(map[string]any)), "is_selected_default") {
+		t.Fatal("saving a connection selected it automatically")
+	}
 	selected := M(call(t, s, "POST", "/api/v1/admin/llm/connections/"+id+"/default", M{}, 200).(map[string]any))
 	if str(obj(obj(selected, "settings"), "llm"), "model") != "synthetic-v1" || !boolean(selected, "llm_api_key_configured") {
 		t.Fatal("selected connection was not reflected in default settings")
 	}
 	read := M(call(t, s, "GET", "/api/v1/admin/llm/connections", nil, 200).(map[string]any))
 	items := read["items"].([]any)
-	if !boolean(M(items[1].(map[string]any)), "is_selected_default") || str(M(items[0].(map[string]any)), "model") != "synthetic-v1" {
+	if len(items) != 1 || !boolean(M(items[0].(map[string]any)), "is_selected_default") || str(M(items[0].(map[string]any)), "model") != "synthetic-v1" {
 		t.Fatal("default connection was not identified in the list")
+	}
+	if num(M(call(t, s, "GET", "/api/v1/admin/status", nil, 200).(map[string]any)), "llm_connections") != 1 {
+		t.Fatal("selected model was counted twice")
+	}
+	components := M(call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any))["components"].([]any)
+	llmCount := 0
+	for _, raw := range components {
+		if str(M(raw.(map[string]any)), "component_type") == "llm" {
+			llmCount++
+		}
+	}
+	if llmCount != 1 {
+		t.Fatalf("selected model has %d status components", llmCount)
 	}
 	if strings.Contains(string(must(json.Marshal(read))), "synthetic-connection-key") {
 		t.Fatal("default connection exposed its credential")
@@ -80,7 +113,7 @@ func TestConnectedModelCanBecomeDefaultWithoutCopyingCredentials(t *testing.T) {
 	call(t, s, "DELETE", "/api/v1/admin/llm/connections/"+id, nil, 409)
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai_compatible", "base_url": endpoint.URL, "model": "manual-model"}}, "llm_api_key": "manual-key"}, 200)
 	read = M(call(t, s, "GET", "/api/v1/admin/llm/connections", nil, 200).(map[string]any))
-	if boolean(M(read["items"].([]any)[1].(map[string]any)), "is_selected_default") {
+	if boolean(M(read["items"].([]any)[0].(map[string]any)), "is_selected_default") {
 		t.Fatal("manual default settings did not clear the selected connection")
 	}
 }

@@ -345,9 +345,17 @@ func (s *Server) systemRoutes() {
 	s.route("GET /api/v1/admin/status", false, func(q *request) any {
 		ollama := "unavailable"
 		cfg := q.llmConfig()
+		legacyDefault := q.llmDefaultConnectionID() == "" && str(cfg, "connection_error") != missingDefaultLLM
+		legacyCount := 0.0
+		if legacyDefault {
+			legacyCount = 1
+		}
 		ctx, cancel := context.WithTimeout(q.Context, 3*time.Second)
 		defer cancel()
 		base := strings.TrimRight(str(cfg, "base_url"), "/")
+		if str(cfg, "connection_error") == missingDefaultLLM {
+			base = ""
+		}
 		path := "/api/version"
 		if openAICompatible(str(cfg, "provider")) {
 			if !strings.HasSuffix(base, "/v1") {
@@ -355,8 +363,12 @@ func (s *Server) systemRoutes() {
 			}
 			path = "/models"
 		}
-		req, err := http.NewRequestWithContext(ctx, "GET", base+path, nil)
-		if err == nil {
+		var req *http.Request
+		var err error
+		if base != "" {
+			req, err = http.NewRequestWithContext(ctx, "GET", base+path, nil)
+		}
+		if req != nil && err == nil {
 			if key := str(cfg, "api_key"); key != "" {
 				req.Header.Set("Authorization", "Bearer "+key)
 			}
@@ -374,7 +386,7 @@ func (s *Server) systemRoutes() {
 		}
 		return M{"status": "ready", "time": time.Now().UTC(), "tasks": q.one("SELECT count(*) AS n FROM tasks")["n"], "devices": q.one("SELECT count(*) AS n FROM devices WHERE active")["n"], "sources": q.one(`SELECT count(*) AS n FROM communication_sources s
 			WHERE NOT s.configuration_deleted
-			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)`)["n"], "ollama": ollama, "llm_connections": 1 + num(q.one("SELECT count(*) AS n FROM llm_connections"), "n"), "llm_connections_enabled": 1 + num(q.one("SELECT count(*) AS n FROM llm_connections WHERE enabled"), "n")}
+			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)`)["n"], "ollama": ollama, "llm_connections": legacyCount + num(q.one("SELECT count(*) AS n FROM llm_connections"), "n"), "llm_connections_enabled": legacyCount + num(q.one("SELECT count(*) AS n FROM llm_connections WHERE enabled"), "n")}
 	})
 }
 
@@ -726,8 +738,13 @@ func (q *request) modelStatuses() []M {
 		label   string
 		enabled bool
 	}
-	cfg, _ := q.llmConnection("default")
-	probes := []probe{{cfg: cfg, label: "LLM", enabled: true}}
+	probes := []probe{}
+	if q.llmDefaultConnectionID() == "" {
+		cfg, _ := q.llmConnection("default")
+		if str(cfg, "connection_error") != missingDefaultLLM {
+			probes = append(probes, probe{cfg: cfg, label: "LLM", enabled: true})
+		}
+	}
 	for _, row := range q.rows("SELECT id,label,provider,base_url,model,enabled FROM llm_connections ORDER BY label,id") {
 		config := copyMap(row)
 		config["connection_id"] = row["id"]

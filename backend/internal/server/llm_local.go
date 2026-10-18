@@ -18,6 +18,9 @@ func localLLMURL() (string, error) {
 }
 
 func localLLMConfig(cfg M) M {
+	if str(cfg, "connection_error") != "" {
+		return cfg
+	}
 	if str(cfg, "provider") != "llama_cpp" {
 		return cfg
 	}

@@ -20,11 +20,11 @@
     const a=state.acceleration;
     $('localModelsStatus').textContent=a ? t('Ускорение')+': '+a.backend.toUpperCase()+(a.gpu_layers != null ? ' · '+a.gpu_layers+'/'+(a.total_layers || '?')+' '+t('слоёв на GPU') : '')+(a.fallback_reason ? ' · '+t('Используется CPU после проверки GPU') : '') : '';
     const connections=registry.items||[];
-    const defaultConnection=connections.find(c=>c.is_default);
+    const defaultConnection=connections.find(c=>c.is_selected_default);
     const nodes=(state.models||[]).map(model=>{
       const downloading=model.state==='downloading';
       const active=state.loaded_model===model.id;
-      const connected=connections.some(c=>!c.is_default&&c.provider==='llama_cpp'&&c.model===model.id);
+      const connected=connections.some(c=>c.provider==='llama_cpp'&&c.model===model.id);
       const selected=defaultConnection?.provider==='llama_cpp'&&defaultConnection.model===model.id;
       const card=document.createElement('article');card.className='source-card local-model-card';
       card.dataset.state=downloading?'downloading':active?'active':model.installed?'installed':'missing';
@@ -55,7 +55,10 @@
       if(action==='activate'||action==='default'){
         await api('/llm/local-models/'+encodeURIComponent(model)+'/activate','POST',{});
         if(action==='default'){
-          const result=await api('/settings','PUT',{settings:{llm:{provider:'llama_cpp',base_url:'http://127.0.0.1',model}}});
+          const registry=await api('/llm/connections');
+          const connection=(registry.items||[]).find(c=>c.enabled&&c.provider==='llama_cpp'&&c.model===model);
+          if(!connection)throw Error(t('Подключение модели недоступно'));
+          const result=await api('/llm/connections/'+encodeURIComponent(connection.id)+'/default','POST',{});
           window.dispatchEvent(new CustomEvent('local-llm-selected',{detail:result}));
         }
         await globalThis.SecretaryLLMRouting?.reload();
