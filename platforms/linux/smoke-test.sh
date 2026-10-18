@@ -3,7 +3,7 @@ set -euo pipefail
 
 appimage="${1:?Pass the Linux AppImage path}"
 appimage="$(realpath "$appimage")"
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 label="net.muratov.secretary.smoke.$$"
 data="$(mktemp -d '/tmp/AI Secretary smoke XXXXXX')"
 work="$(mktemp -d /tmp/ai-secretary-appimage.XXXXXX)"
@@ -37,7 +37,7 @@ from urllib.request import urlopen
 data = Path(sys.argv[1])
 version = Path(sys.argv[2]).read_text(encoding='utf8').strip()
 state = json.loads((data / 'electron-smoke.json').read_text(encoding='utf8'))
-assert state['tabs'] == 7 and state['settings'] > 0 and state['pluginAuth']
+assert state['tabs'] == 8 and state['settings'] > 0 and state['pluginAuth']
 assert state['node'] == 'undefined' and state['require'] == 'undefined'
 assert (data / 'electron-app.png').stat().st_size > 1000
 port = json.loads((data / 'connection.json').read_text(encoding='utf8'))['apiPort']
