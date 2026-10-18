@@ -70,3 +70,20 @@ func TestAnalysisCascadeCancellationDoesNotStartAnAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExplicitChatCascadePublishesDraftBeforeAttemptFinishes(t *testing.T) {
+	var draft string
+	_, err := executeAnalysisCascade(context.Background(), AnalysisRequest{
+		Purpose: "chat_conversation", Stream: AnalysisStream{Progress: func(value string) { draft = value }, Live: true},
+	}, analysisCascade{Steps: []M{{"cascade_step": 1}}, Start: 1, Explicit: true, Clear: func() {},
+		Attempt: func(call AnalysisRequest, _ M, _ bool) (M, error) {
+			call.Stream.Progress("Черновик")
+			if draft != "Черновик" {
+				t.Fatal("chat progress stayed buffered")
+			}
+			return M{"answer": "Готовый ответ"}, nil
+		}})
+	if err != nil || draft != "Черновик" {
+		t.Fatalf("chat progress %q: %v", draft, err)
+	}
+}

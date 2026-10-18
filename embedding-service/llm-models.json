@@ -45,6 +45,72 @@
       "filename": "Qwen3-32B-Q4_K_M.gguf",
       "bytes": 19762149024,
       "sha256": "efd971561896866f0e910cce52761ca77b1b138090c7f15fe284676d57d1f689"
+    },
+    {
+      "id": "qwen3.5-4b-q4-k-m",
+      "label": "Qwen3.5 4B \u00b7 Q4_K_M",
+      "repo": "unsloth/Qwen3.5-4B-GGUF",
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/e87f176479d0855a907a41277aca2f8ee7a09523/README.md",
+      "filename": "Qwen3.5-4B-Q4_K_M.gguf",
+      "bytes": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+    },
+    {
+      "id": "qwen3.5-9b-q4-k-m",
+      "label": "Qwen3.5 9B \u00b7 Q4_K_M",
+      "repo": "unsloth/Qwen3.5-9B-GGUF",
+      "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/blob/3885219b6810b007914f3a7950a8d1b469d598a5/README.md",
+      "filename": "Qwen3.5-9B-Q4_K_M.gguf",
+      "bytes": 5680522464,
+      "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+    },
+    {
+      "id": "qwen3.5-27b-q4-k-m",
+      "label": "Qwen3.5 27B \u00b7 Q4_K_M",
+      "repo": "unsloth/Qwen3.5-27B-GGUF",
+      "revision": "3221f178a6b842d04f1fb42f1c413534adcc0a6a",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/blob/3221f178a6b842d04f1fb42f1c413534adcc0a6a/README.md",
+      "filename": "Qwen3.5-27B-Q4_K_M.gguf",
+      "bytes": 16740812704,
+      "sha256": "84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806"
+    },
+    {
+      "id": "qwen3.6-27b-q4-k-m",
+      "label": "Qwen3.6 27B \u00b7 Q4_K_M",
+      "repo": "unsloth/Qwen3.6-27B-GGUF",
+      "revision": "82d411acf4a06cfb8d9b073a5211bf410bfc29bf",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/unsloth/Qwen3.6-27B-GGUF/blob/82d411acf4a06cfb8d9b073a5211bf410bfc29bf/README.md",
+      "filename": "Qwen3.6-27B-Q4_K_M.gguf",
+      "bytes": 16817244384,
+      "sha256": "5ed60d0af4650a854b1755bd392f9aef4872643dc25a254bc68043fa638392a0"
+    },
+    {
+      "id": "qwen3.6-35b-a3b-ud-q4-k-m",
+      "label": "Qwen3.6 35B-A3B \u00b7 UD-Q4_K_M",
+      "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
+      "revision": "a483e9e6cbd595906af30beda3187c2663a1118c",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/blob/a483e9e6cbd595906af30beda3187c2663a1118c/README.md",
+      "filename": "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+      "bytes": 22134528992,
+      "sha256": "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61"
+    },
+    {
+      "id": "qwen3.8-27b-ud-q4-k-m",
+      "label": "Qwen3.8 27B \u00b7 UD-Q4_K_M",
+      "repo": "unsloth/Qwen3.8-27B-GGUF",
+      "revision": "4ca720788d1e01f1bff70c033e0d0028fd02e502",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/blob/4ca720788d1e01f1bff70c033e0d0028fd02e502/README.md",
+      "filename": "Qwen3.8-27B-UD-Q4_K_M.gguf",
+      "bytes": 16464440224,
+      "sha256": "322e194ff79741c7baa497c240f677f54b201b0efab44ca8e50f122b39123482"
     }
   ]
 }

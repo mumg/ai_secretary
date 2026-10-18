@@ -1,0 +1,12 @@
+{
+  "id": "mts-link-direct-connection",
+  "kind": "direct_source_connection",
+  "condition": "A meeting plugin supports SSO and polling in one source wizard. A prior update split its connection into an adapter.",
+  "reported_behavior": "Adding the connection shows an unsupported authorization check popup and requires an unwanted separate adapter.",
+  "expected_behavior": "MTS Link connects directly. The adapter selector excludes it, source creation does not require an adapter, and the full SSO/polling/chat wizard remains available. Existing connection credentials and source identities survive migration.",
+  "automated_check": [
+    "TestDirectConnectionRestoresSourceAndCredentials",
+    "TestDirectConnectionRejectsAdapterCreation",
+    "platforms/web/tests/plugin-source-wizard.test.cjs"
+  ]
+}

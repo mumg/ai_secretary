@@ -866,10 +866,30 @@ func TestConfluencePluginPackageMatchesServerContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Confluence package is invalid: %v", err)
 	}
-	if len(manifest.SourceCapabilities) != 1 || manifest.SourceCapabilities[0].ID != "pages" ||
+	if len(manifest.SourceCapabilities) != 2 || manifest.SourceCapabilities[1].ID != "knowledge" || manifest.SourceCapabilities[0].ID != "pages" ||
 		len(manifest.SourceCapabilities[0].AuthFlows) != 0 {
 		t.Fatal("Confluence package must use manual credentials")
 	}
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	uploadSourcePluginPackage(t, s, data, 201)
+	adapter := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/adapters", M{"capability_id": "pages", "label": "Synthetic wiki connection"}, 201).(map[string]any)
+	endpoint := "/api/v1/admin/plugins/" + str(adapter, "id")
+	call(t, s, "PUT", endpoint+"/settings", M{"values": M{"base_url": "https://wiki.example.test", "auth_type": "pat", "personal_token": "synthetic-token"}}, 200)
+	call(t, s, "PUT", endpoint+"/settings", M{"values": M{"root_page_id": "42"}}, 422)
+	call(t, s, "POST", endpoint+"/configure:complete", M{}, 200)
+	for _, scope := range []M{{"scope_type": "space", "space_keys": "[\"TEAM\"]"}, {"scope_type": "page", "root_page_id": "42"}} {
+		source := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/sources", M{"capability_id": "knowledge", "adapter_id": adapter["id"], "label": "Synthetic wiki data"}, 201).(map[string]any)
+		sourceEndpoint := "/api/v1/admin/plugins/" + str(source, "id")
+		call(t, s, "POST", sourceEndpoint+"/configure:complete", M{}, 422)
+		call(t, s, "PUT", sourceEndpoint+"/settings", M{"values": scope}, 200)
+		call(t, s, "POST", sourceEndpoint+"/configure:complete", M{}, 200)
+		own, err := readPluginConfig(s.pluginSettingsPath(str(source, "id")))
+		if err != nil || own["personal_token"] != "" {
+			t.Fatal("credentials copied to source", err)
+		}
+	}
+
 }
 
 func TestJiraPluginPackageMatchesServerContract(t *testing.T) {

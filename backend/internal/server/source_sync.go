@@ -74,7 +74,14 @@ func (s *Server) syncSources(ctx context.Context) bool {
 				}
 				health := sourceSyncHealthAfter(source, "ERROR", message)
 				failures, status, visibleMessage := health.Failures, health.Status, health.Message
-				q.update("communication_sources", id, M{"last_error": visibleMessage, "sync_failure_count": failures})
+				// The import flag is committed by an early checkpoint; clearing it
+				// here keeps a failed sync from blocking mail analysis of the whole
+				// source until the next fully successful sync.
+				update := M{"last_error": visibleMessage, "sync_failure_count": failures}
+				if adapter.BlockAnalysis {
+					update["sync_in_progress"] = false
+				}
+				q.update("communication_sources", id, update)
 				q.component("source-"+id, M{"label": source["label"], "component_type": "event_loader", "status": status, "message": visibleMessage, "metrics": M{}, "ttl_seconds": max(900, interval*3)})
 				slog.Warn("source sync failed", "_log_component", sourceType, "source_id", id, "reason", message, "error", syncErr, "consecutive_failures", failures, "duration_ms", time.Since(started).Milliseconds())
 			} else {

@@ -203,6 +203,10 @@ func (q *request) settingsRead() M {
 	if len(rows) > 0 {
 		firebase = str(rows[0], "firebase_credentials_encrypted") != ""
 		key = str(obj(rows[0], "payload"), "llm_api_key_encrypted") != "" || (key && !boolean(obj(rows[0], "payload"), "llm_api_key_cleared"))
+		if id := str(obj(rows[0], "payload"), "llm_default_connection_id"); id != "" {
+			selected := q.rows("SELECT api_key_encrypted FROM llm_connections WHERE id=$1", id)
+			key = len(selected) > 0 && str(selected[0], "api_key_encrypted") != ""
+		}
 	}
 	return M{"settings": settings, "local_web_only": q.server.Config.LocalOnly, "firebase_configured": firebase, "llm_api_key_configured": key, "filter_reconciliation": nil, "identity_requeued": nil}
 }
@@ -296,6 +300,12 @@ func (s *Server) adminRoutes() {
 			delete(delta, "llm_api_key_encrypted")
 			delta["llm_api_key_cleared"] = true
 		}
+		if len(rows) > 0 && key == "" && !boolean(m, "clear_llm_api_key") &&
+			previousLLM["provider"] == nextLLM["provider"] && oldEndpoint == newEndpoint && previousLLM["model"] == nextLLM["model"] {
+			if id := str(obj(rows[0], "payload"), "llm_default_connection_id"); id != "" {
+				delta["llm_default_connection_id"] = id
+			}
+		}
 		if firebase := str(m, "firebase_credentials_json"); firebase != "" {
 			var account M
 			if json.Unmarshal([]byte(firebase), &account) != nil || str(account, "project_id") == "" {
@@ -325,7 +335,9 @@ func (s *Server) adminRoutes() {
 			}
 		}
 		if hash(previous["analysis_filters"]) != hash(p["analysis_filters"]) {
-			result["filter_reconciliation"] = q.reconcileFilters()
+			q.exec("INSERT INTO analysis_filter_jobs DEFAULT VALUES")
+			q.exec("SELECT pg_notify('improver_processing_wake','')")
+			result["filter_reconciliation"] = M{"state": "queued"}
 		}
 		if hash(previous["identity"]) != hash(p["identity"]) {
 			result["identity_requeued"] = q.requeueIdentity()
@@ -334,10 +346,7 @@ func (s *Server) adminRoutes() {
 	})
 	s.route("GET /api/v1/admin/sources", false, func(q *request) any {
 		out := []M{}
-		for _, r := range q.rows(`SELECT * FROM communication_sources s
-			WHERE NOT s.configuration_deleted
-			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)
-			ORDER BY s.label`) {
+		for _, r := range q.rows("SELECT * FROM communication_sources s WHERE " + dataSourceFilter + " ORDER BY s.label") {
 			out = append(out, q.sourceRead(r, false))
 		}
 		return out

@@ -179,6 +179,10 @@ func TestLLMStatusShowsRequestsWaitingForSlot(t *testing.T) {
 				for _, raw := range status["llm_recent"].([]any) {
 					entry := raw.(map[string]any)
 					if entry["subject"] == "Project Vega" && entry["phase"] == "waiting" {
+						if entry["duration_ms"] != float64(0) {
+							t.Fatal("slot wait counted as model execution", entry)
+						}
+						time.Sleep(200 * time.Millisecond)
 						close(release)
 						if err := <-first; err != nil {
 							t.Fatal(err)
@@ -186,7 +190,17 @@ func TestLLMStatusShowsRequestsWaitingForSlot(t *testing.T) {
 						if err := <-second; err != nil {
 							t.Fatal(err)
 						}
-						return
+						completed := call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+						for _, raw := range completed["llm_recent"].([]any) {
+							row := raw.(map[string]any)
+							if row["subject"] == "Project Vega" {
+								if row["wait_ms"].(float64) < 150 || row["duration_ms"].(float64) >= row["wait_ms"].(float64) {
+									t.Fatal("slot wait and execution were not separated", row)
+								}
+								return
+							}
+						}
+						t.Fatal("completed request missing from LLM history")
 					}
 				}
 			}

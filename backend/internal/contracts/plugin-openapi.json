@@ -132,6 +132,14 @@
                                 },
                                 "when": {
                                   "$ref": "#/components/schemas/PluginSettingCondition"
+                                },
+                                "scope": {
+                                  "type": "string",
+                                  "enum": [
+                                    "adapter",
+                                    "source"
+                                  ],
+                                  "description": "Connection fields belong to the adapter; selection fields belong to the source. Secret fields cannot use source scope."
                                 }
                               }
                             }
@@ -214,6 +222,26 @@
                           "configuration_complete": {
                             "type": "boolean",
                             "description": "Source configuration wizard has been completed"
+                          },
+                          "is_adapter": {
+                            "type": "boolean"
+                          },
+                          "adapter_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "kind": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "integration",
+                              "workflow",
+                              null
+                            ]
                           }
                         }
                       }
@@ -265,7 +293,10 @@
                         "tasks.write",
                         "resources.read",
                         "llm.analyze",
-                        "documents.extract"
+                        "documents.extract",
+                        "workflow.submit",
+                        "workflow.execute",
+                        "documents.write"
                       ]
                     }
                   }
@@ -1412,6 +1443,16 @@
                   "label": {
                     "type": "string",
                     "maxLength": 255
+                  },
+                  "adapter_id": {
+                    "type": "string",
+                    "description": "Configured adapter of the same package and capability. Omitted only by legacy clients."
+                  },
+                  "tag_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -1522,7 +1563,7 @@
         ],
         "summary": "Analyze plugin-provided text with the configured LLM",
         "operationId": "analyze_plugin_text",
-        "description": "Requires the llm.analyze permission. Plugin owns prompts and workflow; host records the call in LLM history. This synchronous call is not automatically retried by the SDK.",
+        "description": "Requires the llm.analyze permission. Plugin owns prompts and workflow; host records the call in LLM history. This synchronous call is not automatically retried by the SDK. Workflow packages must provide run_id, lease_token and step; completed model steps are cached for recovery.",
         "parameters": [
           {
             "name": "plugin",
@@ -1583,6 +1624,18 @@
                     "maxLength": 500
                   },
                   "request_type": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                  },
+                  "run_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "step": {
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9_]{0,63}$"
                   }
@@ -2385,6 +2438,1058 @@
           }
         }
       }
+    },
+    "/api/v1/admin/plugins/{plugin}/adapters": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "create_plugin_adapter",
+        "operationId": "create_plugin_adapter",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "capability_id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "capability_id",
+                  "label"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "is_adapter"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "is_adapter": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugins/{plugin}/projects": {
+      "put": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "set_plugin_source_projects",
+        "operationId": "set_plugin_source_projects",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "tag_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "tag_ids"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/workflow:submit": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "workflow_submit",
+        "operationId": "workflow_submit",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "workflow_id": {
+                    "type": "string"
+                  },
+                  "external_id": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "workflow_id",
+                  "external_id",
+                  "revision",
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/workflow:poll": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "workflow_poll",
+        "operationId": "workflow_poll",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "run_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "run_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/workflow:claim": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "workflow_claim",
+        "operationId": "workflow_claim",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {},
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/workflow:save": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "workflow_save",
+        "operationId": "workflow_save",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "run_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "checkpoint": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "run_id",
+                  "lease_token",
+                  "checkpoint"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/workflow:data": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "workflow_data",
+        "operationId": "workflow_data",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "run_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "step": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string",
+                    "enum": [
+                      "read_file",
+                      "list_tree",
+                      "search_text"
+                    ]
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "run_id",
+                  "lease_token",
+                  "step",
+                  "operation",
+                  "arguments"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/workflow:data-complete": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "workflow_data_complete",
+        "operationId": "workflow_data_complete",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "result": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "id",
+                  "result"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/workflow:complete": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "workflow_complete",
+        "operationId": "workflow_complete",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "run_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "result": {
+                    "type": "object"
+                  },
+                  "error": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "run_id",
+                  "lease_token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflow-runs": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "List recent workflow runs",
+        "operationId": "list_workflow_runs",
+        "responses": {
+          "200": {
+            "description": "Recent runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/documents:sync": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Synchronize a source-owned knowledge snapshot; prune only after a successful full scan",
+        "operationId": "sync_plugin_documents",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action",
+                  "scan_id"
+                ],
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "begin",
+                      "touch",
+                      "put",
+                      "remove",
+                      "finish"
+                    ]
+                  },
+                  "scan_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "document": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 512
+                      },
+                      "version": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "content": {
+                        "type": "string",
+                        "maxLength": 2097152
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 4096
+                      },
+                      "updated_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Claim stale or conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/workflow:review": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "workflow_review",
+        "operationId": "workflow_review",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Nonce",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Plugin-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "mail",
+                      "task",
+                      "other"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "payload": {
+                    "type": "object"
+                  },
+                  "run_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "step": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "category",
+                  "title",
+                  "run_id",
+                  "lease_token",
+                  "step"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Run, object or lease unavailable"
+          },
+          "409": {
+            "description": "Configuration or revision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2620,7 +3725,10 @@
                 "resources.read",
                 "llm.analyze",
                 "auth.interactive",
-                "documents.extract"
+                "documents.extract",
+                "workflow.submit",
+                "workflow.execute",
+                "documents.write"
               ]
             }
           },
@@ -2683,6 +3791,14 @@
                 },
                 "when": {
                   "$ref": "#/components/schemas/PluginSettingCondition"
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "adapter",
+                    "source"
+                  ],
+                  "description": "Connection fields belong to the adapter; selection fields belong to the source. Secret fields cannot use source scope."
                 }
               }
             }
@@ -2709,6 +3825,28 @@
             "items": {
               "$ref": "#/components/schemas/PluginConfigurationStep"
             }
+          },
+          "adapter_type": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 64,
+            "description": "Shared connection type within this package; source scope is configured separately."
+          },
+          "connection_check": {
+            "type": "string",
+            "description": "Optional packaged .mjs authorization probe. Receives action=check_connection and adapter settings on stdin; returns status authorized, auth_required or unavailable. Does not ingest data or call analysis."
+          },
+          "source_mode": {
+            "enum": [
+              "poll",
+              "on_demand"
+            ],
+            "description": "Scheduling mode. Request-driven sources do not expire due to inactivity; polling sources require synchronization heartbeats."
+          },
+          "direct_connection": {
+            "type": "boolean",
+            "default": false,
+            "description": "Configure connection, authentication and source scope together, without a separate adapter."
           }
         }
       },

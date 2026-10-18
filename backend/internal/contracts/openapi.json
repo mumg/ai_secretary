@@ -10,7 +10,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "List independent model connections and inherited application defaults",
+        "summary": "List saved model connections; the selected default is marked on its connection",
         "responses": {
           "200": {
             "description": "Success",
@@ -24,6 +24,9 @@
                       "items": {
                         "$ref": "#/components/schemas/LLMConnectionRead"
                       }
+                    },
+                    "default_settings": {
+                      "$ref": "#/components/schemas/LLMAnalysisSettings"
                     }
                   }
                 }
@@ -139,6 +142,39 @@
             }
           }
         ]
+      }
+    },
+    "/api/v1/admin/llm/connections/{connection}/default": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Select an enabled saved connection as the default model",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Connection is disabled"
+          }
+        }
       }
     },
     "/api/v1/admin/llm/connections/{connection}/test": {
@@ -571,6 +607,10 @@
                       "maxLength": 200
                     },
                     "maxItems": 100
+                  },
+                  "include_code": {
+                    "type": "boolean",
+                    "description": "Include source code; new folders default to documents only."
                   }
                 },
                 "required": [
@@ -622,6 +662,10 @@
                   },
                   "enabled": {
                     "type": "boolean"
+                  },
+                  "include_code": {
+                    "type": "boolean",
+                    "description": "Include source code; new folders default to documents only."
                   }
                 },
                 "required": [],
@@ -2434,6 +2478,44 @@
         }
       }
     },
+    "/api/v1/chat/requests/{request_id}/live": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Stream queued chat progress and partial answer",
+        "operationId": "stream_chat_request_live",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE chat_update snapshots until completion",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Chat request not found"
+          },
+          "422": {
+            "description": "Invalid request ID"
+          }
+        }
+      }
+    },
     "/api/v1/chat/query": {
       "post": {
         "tags": [
@@ -4225,6 +4307,225 @@
           }
         }
       }
+    },
+    "/api/v1/events/{id}/analyze": {
+      "post": {
+        "summary": "Retry a failed event analysis",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event returned to the processing queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Event is not failed or has already been queued"
+          }
+        }
+      }
+    },
+    "/api/v1/review": {
+      "get": {
+        "tags": [
+          "review"
+        ],
+        "summary": "review_list",
+        "operationId": "review_list",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Decision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "review"
+        ],
+        "summary": "review_create",
+        "operationId": "review_create",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Decision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "mail",
+                      "task",
+                      "other"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "payload": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "category",
+                  "title"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/review/{id}": {
+      "get": {
+        "tags": [
+          "review"
+        ],
+        "summary": "review_get",
+        "operationId": "review_get",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Decision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/review/{id}/decision": {
+      "post": {
+        "tags": [
+          "review"
+        ],
+        "summary": "review_decision",
+        "operationId": "review_decision",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Decision conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "REJECTED"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4364,7 +4665,7 @@
           "api_key_configured": {
             "type": "boolean"
           },
-          "is_default": {
+          "is_selected_default": {
             "type": "boolean"
           }
         }
@@ -4476,7 +4777,10 @@
             "anyOf": [
               {
                 "additionalProperties": {
-                  "type": "integer"
+                  "type": [
+                    "integer",
+                    "string"
+                  ]
                 },
                 "type": "object"
               },

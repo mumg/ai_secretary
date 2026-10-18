@@ -1,0 +1,11 @@
+{
+  "theme": "neutral",
+  "htmlLabels": false,
+  "fontFamily": "Arial, sans-serif",
+  "flowchart": {
+    "htmlLabels": false,
+    "nodeSpacing": 40,
+    "rankSpacing": 65,
+    "curve": "linear"
+  }
+}

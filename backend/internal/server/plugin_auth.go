@@ -25,9 +25,9 @@ func (q *request) pluginAuthSource(id, flowID string) (M, M, map[string]string) 
 	if !sourceID.MatchString(id) || !sourceID.MatchString(flowID) {
 		fail(404, "Plugin auth flow not found")
 	}
-	row := q.one(`SELECT p.source_id,p.package_id,p.package_sha256,p.package_manifest,p.is_template,
+	row := q.one(`SELECT p.source_id,p.package_id,p.package_sha256,p.package_manifest,p.is_template,p.adapter_id,
 		s.enabled FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1`, id)
-	if boolean(row, "is_template") || str(row, "source_id") == "" {
+	if boolean(row, "is_template") || str(row, "adapter_id") != "" || str(row, "source_id") == "" {
 		fail(404, "Plugin source not found")
 	}
 	var flow M

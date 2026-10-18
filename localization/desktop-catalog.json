@@ -1531,6 +1531,18 @@
     "en": "Slot wait",
     "zh": "等待可用请求槽"
   },
+  "Индексация базы знаний": {
+    "en": "Knowledge base indexing",
+    "zh": "知识库索引"
+  },
+  "Поиск по базе знаний": {
+    "en": "Knowledge base search",
+    "zh": "知识库搜索"
+  },
+  "Проверка модели эмбеддингов": {
+    "en": "Embedding model check",
+    "zh": "嵌入模型检查"
+  },
   "HTTP-запросов": {
     "en": "HTTP requests",
     "zh": "HTTP 请求"
@@ -2083,10 +2095,6 @@
     "en": "Indexing scheduled",
     "zh": "已计划索引"
   },
-  "Корневой проект": {
-    "en": "Root project",
-    "zh": "根项目"
-  },
   "Родительский проект": {
     "en": "Parent project",
     "zh": "父项目"
@@ -2465,15 +2473,15 @@
   },
   "Документов": {
     "en": "Documents",
-    "zh": "文档数"
+    "zh": "文档"
   },
   "Проиндексировано": {
     "en": "Indexed",
-    "zh": "已索引"
+    "zh": "已建立索引"
   },
   "Ожидают индексации": {
     "en": "Awaiting indexing",
-    "zh": "待索引"
+    "zh": "等待建立索引"
   },
   "Ошибок индексации": {
     "en": "Indexing failures",
@@ -2631,6 +2639,22 @@
     "en": "Local Qwen models",
     "zh": "本地 Qwen 模型"
   },
+  "Локальные модели": {
+    "en": "Local models",
+    "zh": "本地模型"
+  },
+  "EmbeddingGemma 2 · эмбеддинги": {
+    "en": "EmbeddingGemma 2 · embeddings",
+    "zh": "EmbeddingGemma 2 · 嵌入模型"
+  },
+  "Встроенная модель поискового индекса. Настройка источника эмбеддингов находится в «Базе знаний».": {
+    "en": "Built-in model for the search index. Configure the embedding source in Knowledge Base.",
+    "zh": "用于搜索索引的内置模型。嵌入模型来源可在“知识库”中配置。"
+  },
+  "Модели анализа и EmbeddingGemma 2 работают во встроенной llama.cpp. Модели анализа загружаются по кнопке «Загрузить»; EmbeddingGemma 2 включена в приложение. Движок использует доступный GPU и переключается на CPU при ошибке ускорения.": {
+    "en": "Analysis models and EmbeddingGemma 2 run in bundled llama.cpp. Download analysis models with the Download button; EmbeddingGemma 2 is included with the app. The engine uses an available GPU and falls back to CPU if acceleration fails.",
+    "zh": "分析模型和 EmbeddingGemma 2 均由内置 llama.cpp 运行。分析模型可通过“下载”按钮获取；EmbeddingGemma 2 已包含在应用中。引擎会使用可用的 GPU，加速失败时回退到 CPU。"
+  },
   "Модели работают во встроенной llama.cpp. Загрузка начинается только по кнопке «Загрузить». Движок использует доступный GPU и переключается на CPU при ошибке ускорения.": {
     "en": "Models run in bundled llama.cpp. Downloads start only when you select Download. The engine uses an available GPU and falls back to CPU if acceleration fails.",
     "zh": "模型在内置 llama.cpp 中运行。仅点击“下载”后才开始下载。引擎使用可用 GPU，加速失败时回退到 CPU。"
@@ -2690,5 +2714,381 @@
   "Model download failed; retry installation": {
     "en": "Model download failed; retry installation",
     "zh": "模型下载失败；请重试安装"
+  },
+  "Адаптеры": {
+    "en": "Adapters",
+    "zh": "适配器"
+  },
+  "Подключения к внешним системам и общая авторизация для источников.": {
+    "en": "Connections to external systems and shared authentication for sources.",
+    "zh": "连接外部系统，并为来源共享身份验证。"
+  },
+  "Загрузка адаптеров…": {
+    "en": "Loading adapters…",
+    "zh": "正在加载适配器…"
+  },
+  "Тип подключения": {
+    "en": "Connection type",
+    "zh": "连接类型"
+  },
+  "Для добавления адаптера загрузите интеграционный пакет в разделе «Плагины».": {
+    "en": "To add an adapter, upload an integration package in Plugins.",
+    "zh": "要添加适配器，请在“插件”中上传集成包。"
+  },
+  "Адаптеров пока нет. Добавьте подключение к внешней системе.": {
+    "en": "No adapters yet. Add a connection to an external system.",
+    "zh": "暂无适配器。请添加外部系统连接。"
+  },
+  "Подключение настроено": {
+    "en": "Connection configured",
+    "zh": "连接已配置"
+  },
+  "Требуется настройка подключения": {
+    "en": "Connection setup required",
+    "zh": "需要配置连接"
+  },
+  "Удалить адаптер «{0}»? Его настройки подключения будут удалены.": {
+    "en": "Delete adapter “{0}”? Its connection settings will be deleted.",
+    "zh": "删除适配器“{0}”？其连接设置将被删除。"
+  },
+  "Добавить адаптер": {
+    "en": "Add adapter",
+    "zh": "添加适配器"
+  },
+  "Название адаптера": {
+    "en": "Adapter name",
+    "zh": "适配器名称"
+  },
+  "Продолжить": {
+    "en": "Continue",
+    "zh": "继续"
+  },
+  "Подключить данные": {
+    "en": "Connect data",
+    "zh": "连接数据"
+  },
+  "+ Подключить данные": {
+    "en": "+ Connect data",
+    "zh": "+ 连接数据"
+  },
+  "Источник данных": {
+    "en": "Data source",
+    "zh": "数据来源"
+  },
+  "Локальные папки": {
+    "en": "Local folders",
+    "zh": "本地文件夹"
+  },
+  "Выберите папки на сервере. Их содержимое будет индексироваться с отслеживанием изменений.": {
+    "en": "Select folders on the server. Their contents will be indexed and changes tracked.",
+    "zh": "选择服务器上的文件夹。系统将为其内容建立索引并跟踪更改。"
+  },
+  "Сначала добавьте и настройте адаптер этого типа подключения.": {
+    "en": "First add and configure an adapter for this connection type.",
+    "zh": "请先添加并配置此连接类型的适配器。"
+  },
+  "Выберите область данных в следующем шаге. Плагин будет загружать документы и отслеживать изменения.": {
+    "en": "Select the data scope in the next step. The plugin will load documents and track changes.",
+    "zh": "在下一步选择数据范围。插件将加载文档并跟踪更改。"
+  },
+  "Разделы Confluence": {
+    "en": "Confluence spaces",
+    "zh": "Confluence 空间"
+  },
+  "ID корневой страницы (необязательно)": {
+    "en": "Root page ID (optional)",
+    "zh": "根页面 ID（可选）"
+  },
+  "Область индексации": {
+    "en": "Indexing scope",
+    "zh": "索引范围"
+  },
+  "Почта, встречи, локальные папки и данные подключённых плагинов.": {
+    "en": "Mail, meetings, local folders and data from connected plugins.",
+    "zh": "邮件、会议、本地文件夹和已连接插件的数据。"
+  },
+  "Неподдерживаемых вложений": {
+    "en": "Unsupported attachments",
+    "zh": "不支持的附件"
+  },
+  "Индексация разделов Confluence": {
+    "en": "Indexing Confluence spaces",
+    "zh": "正在为 Confluence 空间建立索引"
+  },
+  "Разделы Confluence загружены в индекс": {
+    "en": "Confluence spaces loaded into the index",
+    "zh": "Confluence 空间已加载到索引中"
+  },
+  "Страницы проиндексированы; часть форматов вложений не поддерживается": {
+    "en": "Pages indexed; some attachment formats are unsupported",
+    "zh": "页面已建立索引；部分附件格式不受支持"
+  },
+  "Данные Confluence": {
+    "en": "Confluence data",
+    "zh": "Confluence 数据"
+  },
+  "Область данных": {
+    "en": "Data scope",
+    "zh": "数据范围"
+  },
+  "Страница и вложенные страницы": {
+    "en": "Page and child pages",
+    "zh": "页面及子页面"
+  },
+  "ID корневой страницы": {
+    "en": "Root page ID",
+    "zh": "根页面 ID"
+  },
+  "Ресурсы Confluence по ссылкам": {
+    "en": "Linked Confluence resources",
+    "zh": "链接的 Confluence 资源"
+  },
+  "Встроенная LLM": {
+    "en": "Built-in LLM",
+    "zh": "内置大语言模型"
+  },
+  "Модель для смыслового поиска": {
+    "en": "Semantic search model",
+    "zh": "语义搜索模型"
+  },
+  "Для эмбеддингов можно использовать встроенную EmbeddingGemma 2 или внешнюю модель с API /v1/embeddings и векторами размерности 768. Модели, отвечающие в каскадах анализа, не создают поисковые векторы.": {
+    "en": "Use the built-in EmbeddingGemma 2 or an external model with a /v1/embeddings API that returns 768-dimensional vectors. Models in the analysis cascades do not generate search vectors.",
+    "zh": "可使用内置的 EmbeddingGemma 2，或提供 /v1/embeddings API 且返回 768 维向量的外部模型。分析级联中的模型不会生成搜索向量。"
+  },
+  "Встроенная модель поискового индекса. Источник эмбеддингов настраивается ниже, рядом с каскадами анализа.": {
+    "en": "Built-in search index model. Configure the embedding source below, next to the analysis cascades.",
+    "zh": "内置搜索索引模型。可在下方的分析级联旁配置嵌入模型来源。"
+  },
+  "Модели эмбеддингов": {
+    "en": "Embedding models",
+    "zh": "嵌入模型"
+  },
+  "BF16 входит в приложение; Q8_0 доступна для отдельной загрузки. При смене модели поисковый индекс перестраивается.": {
+    "en": "BF16 is included with the app; Q8_0 is available as a separate download. Switching models rebuilds the search index.",
+    "zh": "BF16 随应用提供；Q8_0 可单独下载。切换模型时会重建搜索索引。"
+  },
+  "Загружена в память": {
+    "en": "Loaded in memory",
+    "zh": "已加载到内存"
+  },
+  "Скачана · не загружена": {
+    "en": "Downloaded · not loaded",
+    "zh": "已下载 · 未加载"
+  },
+  "Не скачана": {
+    "en": "Not downloaded",
+    "zh": "未下载"
+  },
+  "Подключена": {
+    "en": "Connected",
+    "zh": "已连接"
+  },
+  "По умолчанию": {
+    "en": "Default",
+    "zh": "默认"
+  },
+  "Назначить по умолчанию": {
+    "en": "Set as default",
+    "zh": "设为默认"
+  },
+  "Модель назначена по умолчанию": {
+    "en": "Model set as default",
+    "zh": "模型已设为默认"
+  },
+  "Скачать": {
+    "en": "Download",
+    "zh": "下载"
+  },
+  "Локальная модель": {
+    "en": "Local model",
+    "zh": "本地模型"
+  },
+  "Входит в приложение": {
+    "en": "Included with the app",
+    "zh": "应用内置"
+  },
+  "Модель эмбеддингов не скачана": {
+    "en": "Embedding model not downloaded",
+    "zh": "尚未下载嵌入模型"
+  },
+  "Подключите модель и назначьте её по умолчанию.": {
+    "en": "Connect a model and set it as default.",
+    "zh": "连接模型并将其设为默认模型。"
+  },
+  "Подключение модели недоступно": {
+    "en": "Model connection is unavailable",
+    "zh": "模型连接不可用"
+  },
+  "Не удалось проверить авторизацию; проверка будет повторена": {
+    "en": "Could not check authorization; the check will be retried",
+    "zh": "无法检查授权；稍后将重试"
+  },
+  "Авторизация действительна": {
+    "en": "Authorization is valid",
+    "zh": "授权有效"
+  },
+  "Требуется повторная авторизация": {
+    "en": "Sign in again",
+    "zh": "需要重新授权"
+  },
+  "Пакет не поддерживает проверку авторизации": {
+    "en": "This package does not support authorization checks",
+    "zh": "此软件包不支持授权检查"
+  },
+  "Ожидает проверки авторизации": {
+    "en": "Awaiting authorization check",
+    "zh": "等待授权检查"
+  },
+  "У этого плагина нет подключения для проверки": {
+    "en": "This plugin has no connection to check",
+    "zh": "此插件没有可检查的连接"
+  },
+  "MR передано на анализ": {
+    "en": "MRs submitted for review",
+    "zh": "已提交分析的 MR"
+  },
+  "MR проанализировано": {
+    "en": "MRs reviewed",
+    "zh": "已分析的 MR"
+  },
+  "Анализируются": {
+    "en": "Being analyzed",
+    "zh": "正在分析"
+  },
+  "Устаревших ревизий": {
+    "en": "Outdated revisions",
+    "zh": "过时的修订"
+  },
+  "Ожидает MR для анализа": {
+    "en": "Waiting for merge requests to review",
+    "zh": "等待需要分析的 MR"
+  },
+  "Ревью изменений кода": {
+    "en": "Code change review",
+    "zh": "代码变更审查"
+  },
+  "Есть MR с ошибкой анализа": {
+    "en": "Some merge requests could not be reviewed",
+    "zh": "部分 MR 分析失败"
+  },
+  "Выполняется анализ MR": {
+    "en": "Reviewing merge requests",
+    "zh": "正在分析 MR"
+  },
+  "Плагин запускается": {
+    "en": "Plugin is starting",
+    "zh": "插件正在启动"
+  },
+  "Синхронизация GitLab": {
+    "en": "Syncing GitLab",
+    "zh": "正在同步 GitLab"
+  },
+  "Готов к запросам": {
+    "en": "Ready for requests",
+    "zh": "已准备好接收请求"
+  },
+  "Не отслеживать": {
+    "en": "Do not track",
+    "zh": "不跟踪"
+  },
+  "Для отслеживания чата выберите проект.": {
+    "en": "Select a project to track a chat.",
+    "zh": "选择项目以跟踪聊天。"
+  },
+  "Обновите список и выберите проекты не более чем для 50 чатов.": {
+    "en": "Refresh the list and select projects for up to 50 chats.",
+    "zh": "刷新列表并为最多50个聊天选择项目。"
+  },
+  "Чат": {
+    "en": "Chat",
+    "zh": "聊天"
+  },
+  "Отслеживать личные чаты": {
+    "en": "Track personal chats",
+    "zh": "跟踪私人聊天"
+  },
+  "Выбрано более 500 проектов GitLab": {
+    "en": "More than 500 GitLab projects selected",
+    "zh": "选择的 GitLab 项目超过 500 个"
+  },
+  "Название чата недоступно": {
+    "en": "Chat name unavailable",
+    "zh": "聊天名称不可用"
+  },
+  "Проект недоступен": {
+    "en": "Project unavailable",
+    "zh": "项目不可用"
+  },
+  "ПОДКЛЮЧЕНИЯ": {
+    "en": "CONNECTIONS",
+    "zh": "连接"
+  },
+  "Возвращает настроенные IMAP, Exchange и МТС Линк подключения без секретов.": {
+    "en": "Returns configured IMAP, Exchange and MTS Link connections without secrets.",
+    "zh": "返回已配置的 IMAP、Exchange 和 MTS Link 连接，不含秘密信息。"
+  },
+  "НОВОЕ ПОДКЛЮЧЕНИЕ": {
+    "en": "NEW CONNECTION",
+    "zh": "新建连接"
+  },
+  "Создаёт или обновляет одно подключение переписки и обновляет видимый список.": {
+    "en": "Creates or updates a conversation connection and refreshes the displayed list.",
+    "zh": "创建或更新对话连接，并刷新显示的列表。"
+  },
+  "Подключения": {
+    "en": "Connections",
+    "zh": "连接"
+  },
+  "Загрузка подключений…": {
+    "en": "Loading connections…",
+    "zh": "正在加载连接…"
+  },
+  "Для добавления подключения загрузите интеграционный пакет в разделе «Плагины».": {
+    "en": "To add a connection, upload an integration package in Plugins.",
+    "zh": "要添加连接，请在“插件”中上传集成包。"
+  },
+  "Подключений пока нет. Добавьте подключение к внешней системе.": {
+    "en": "No connections yet. Add a connection to an external system.",
+    "zh": "暂无连接。请添加外部系统连接。"
+  },
+  "Удалить подключение «{0}»? Его настройки подключения будут удалены.": {
+    "en": "Delete connection “{0}”? Its connection settings will be deleted.",
+    "zh": "删除连接“{0}”？其连接设置将被删除。"
+  },
+  "Добавить подключение": {
+    "en": "Add connection",
+    "zh": "添加连接"
+  },
+  "Название подключения": {
+    "en": "Connection name",
+    "zh": "连接名称"
+  },
+  "Подключение": {
+    "en": "Connection",
+    "zh": "连接"
+  },
+  "Выберите подключение": {
+    "en": "Select a connection",
+    "zh": "选择连接"
+  },
+  "Настройте и включите подключение источника": {
+    "en": "Configure and enable the source connection",
+    "zh": "请配置并启用来源连接"
+  },
+  "Настройте и включите подключение": {
+    "en": "Configure and enable the connection",
+    "zh": "请配置并启用连接"
+  },
+  "Создайте новое подключение для другого адреса": {
+    "en": "Create a new connection for another address",
+    "zh": "请为其他地址创建新连接"
+  },
+  "Сначала удалите источники подключения": {
+    "en": "Remove the connection’s sources first",
+    "zh": "请先删除此连接的来源"
+  },
+  "Сначала добавьте и настройте подключение выбранного типа.": {
+    "en": "First add and configure a connection of the selected type.",
+    "zh": "请先添加并配置所选类型的连接。"
   }
 }

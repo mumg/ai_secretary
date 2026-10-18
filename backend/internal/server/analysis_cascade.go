@@ -39,7 +39,8 @@ func executeAnalysisCascade(ctx context.Context, call AnalysisRequest, ports ana
 		}
 		stepProgress := progress
 		completeProgress := ""
-		if ports.Explicit && progress != nil {
+		liveChat := call.Stream.Live
+		if ports.Explicit && progress != nil && !liveChat {
 			stepProgress = func(value string) { completeProgress = value }
 		}
 		attemptCall := call
@@ -50,7 +51,7 @@ func executeAnalysisCascade(ctx context.Context, call AnalysisRequest, ports ana
 		}
 		if err == nil {
 			ports.Clear()
-			if ports.Explicit && progress != nil {
+			if ports.Explicit && progress != nil && !liveChat {
 				progress(completeProgress)
 			}
 			if emit != nil {

@@ -38,6 +38,10 @@ func TestCompatibleModelProviders(t *testing.T) {
 				}
 				if boolean(body, "stream") {
 					w.Header().Set("Content-Type", "text/event-stream")
+					if obj(body, "response_format")["type"] == "json_schema" {
+						fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"reference_ids\\\":[\\\"E1\\\"]}\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+						return
+					}
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Sample answer\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 					return
 				}

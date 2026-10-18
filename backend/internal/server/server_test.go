@@ -59,7 +59,7 @@ func testServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(pool, config.Config{MasterKeyFile: secret, PublicURL: "https://localhost", LLMURL: "http://127.0.0.1:11434", WebDir: "../../web"}, strings.TrimSpace(string(version)))
+	return New(pool, config.Config{MasterKeyFile: secret, PublicURL: "https://localhost", LLMURL: "http://127.0.0.1:11434", WebDir: "../../../platforms/web/public"}, strings.TrimSpace(string(version)))
 }
 func call(t *testing.T, s *Server, method, path string, body any, status int) any {
 	t.Helper()

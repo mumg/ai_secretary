@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <script src="/admin/assets/translations.js?v=0.7.130-source-wizard" defer></script>
+    <script src="/admin/assets/i18n.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <script src="/admin/assets/theme.js?v=1"></script>
+    <link rel="stylesheet" href="/admin/assets/mts.css?v=1">
+    <meta name="description" content="Настройки AI Секретаря">
+  <title>AI Секретарь — Настройки</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/assets/secretary-robot.svg">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=mts-1">
+  <script src="/admin/assets/version.js?v=2" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/app/" aria-label="AI Секретарь — главная"><span aria-hidden="true">←</span><img class="brand-icon" src="/admin/assets/secretary-robot.svg" alt="" width="32" height="32"><span>AI Секретарь</span></a>
+    <div class="topbar-actions"><a href="/admin/help">Руководство</a><div class="server-state"><span id="healthDot" class="state-dot"></span><span id="healthText">Проверяем сервер…</span></div><div class="appearance-settings"><div data-language-settings></div><div data-theme-settings></div></div></div>
+  </header>
+
+  <main class="shell">
+    <section id="setupWizard" class="setup-wizard" aria-labelledby="setupWizardTitle" hidden>
+      <p id="setupWizardProgress" class="eyebrow"></p>
+      <h2 id="setupWizardTitle"></h2>
+      <p id="setupWizardInstructions"></p>
+      <a id="setupWizardHelp" target="_blank" rel="noopener noreferrer" hidden>Открыть инструкцию</a>
+      <div id="setupWizardModel" hidden></div>
+      <p id="setupWizardStatus" role="status" aria-live="polite"></p>
+      <div class="setup-wizard-actions">
+      </div>
+    </section>
+    <section class="intro">
+      <div>
+        <h1>Настройки</h1>
+        <p id="deploymentHint">Подключайте источники переписки и управляйте анализом прямо здесь. Доступ к панели защищён тем же клиентским сертификатом, что и мобильное приложение.</p>
+      </div>
+      <div id="statusMetrics" class="metrics" aria-label="Состояние системы">
+        <article><strong id="metricSources">—</strong><span>источников</span></article>
+        <article><strong id="metricTasks">—</strong><span>задач</span></article>
+        <article id="devicesMetric"><strong id="metricDevices">—</strong><span>устройств</span></article>
+        <article><strong id="metricModels">—</strong><span>Подключений моделей</span></article>
+      </div>
+    </section>
+
+    <nav class="tabs" aria-label="Разделы настройки">
+      <button class="tab active" data-panel="sources">Источники</button>
+      <button class="tab" data-panel="plugins">Плагины</button>
+      <button class="tab" data-panel="tags">Проекты</button>
+      <button class="tab" data-panel="analysis">Пользователь и календарь</button>
+      <button class="tab" data-panel="analysisConfig">Конфигурация анализа</button>
+      <button class="tab" data-panel="notifications">Уведомления</button>
+      <button id="mobileTab" class="tab" data-panel="mobile">Удалённое подключение</button>
+      <button id="proxyTab" class="tab" data-panel="proxy">Прокси</button>
+      <button class="tab" data-panel="logs">Логи</button>
+    </nav>
+
+    <section id="mobile" class="panel" data-configuration-widget="connection">
+      <div class="section-heading"><div><h2>Удалённое подключение</h2><p>Подключите телефон или установите мобильное приложение.</p></div></div>
+      <div class="connection-tabs" role="tablist" aria-label="Разделы удалённого подключения">
+        <button id="directConnectionTab" class="tab" type="button" role="tab" aria-selected="true" aria-controls="directConnection" data-connection="direct">Прямое подключение</button>
+        <button id="gatewayConnectionTab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="gatewayConnection" tabindex="-1" data-connection="gateway">Подключение через шлюз</button>
+        <button id="mobileAppTab" class="tab" type="button" role="tab" aria-selected="false" aria-controls="mobileApp" tabindex="-1" data-connection="app">Мобильное приложение</button>
+      </div>
+      <div id="directConnection" role="tabpanel" aria-labelledby="directConnectionTab">
+        <p>Телефон подключается к публичному HTTPS-адресу вашего сервера.</p>
+        <p id="directUnavailable" class="hint" hidden>Прямое подключение недоступно в локальном режиме. Используйте шлюз или настройте публичный HTTPS при установке сервера.</p>
+        <form id="directSettingsForm" class="settings-grid">
+          <fieldset><legend>Адрес сервера</legend>
+            <label>Доменное имя / HTTPS-адрес<input id="publicUrl" type="url" required placeholder="https://assistant.example.org"></label>
+            <p class="hint">Укажите HTTPS-адрес без пути и параметров. Домен и TLS-сертификат настраиваются при установке сервера.</p>
+          </fieldset>
+        <fieldset id="firebaseSettings"><legend>Firebase service account</legend>
+          <div id="firebaseState" class="credential-state">Не настроен</div>
+          <label>Новый JSON-ключ <small>сохраняется зашифрованно</small><textarea id="firebaseJson" rows="8" spellcheck="false" placeholder="Вставьте содержимое service-account.json"></textarea></label>
+        </fieldset>
+          <div class="bottom-actions"><button id="saveDirectSettings" class="primary" type="submit">Сохранить настройки подключения</button></div>
+        </form>
+      <form id="mobileIdentityForm" class="connection-qr-actions">
+        <button id="createMobileIdentity" class="primary connection-qr-button" type="submit">Показать QR-код</button>
+      </form>
+      <p id="mobileIdentityError" role="alert"></p>
+      <div id="mobileIdentityResult" hidden>
+        <p><strong>QR-код содержит секретный ключ доступа. Не отправляйте его другим людям и не сохраняйте снимок экрана.</strong></p>
+        <img id="mobileIdentityQR" class="mobile-identity-qr" alt="QR-код подключения к AI Секретарю" width="768" height="768">
+        <p id="mobileIdentityInfo"></p>
+        <p>В приложении откройте настройки подключения → «Сканировать QR-код». Код автоматически скроется через 2 минуты. Это не отзывает выданный ключ.</p>
+        <button id="hideMobileIdentity" type="button" class="secondary">Скрыть QR-код</button>
+      </div>
+      </div>
+      <div id="gatewayConnection" role="tabpanel" aria-labelledby="gatewayConnectionTab" hidden>
+        <p>Сервер сам подключается к шлюзу. Собственный домен и открытые входящие порты не требуются.</p>
+        <p id="gatewayStatus" role="status" aria-live="polite">Состояние не загружено</p>
+        <form id="gatewayForm" class="settings-grid">
+          <fieldset><legend>Регистрация сервера</legend>
+            <label>Адрес шлюза<input id="gatewayAddress" type="url" required value="https://connect.ai-secretary.co" autocomplete="url"></label>
+            <label>UID сервера<input id="gatewayUID" readonly placeholder="Создаётся автоматически"></label>
+            <p class="hint">UID создаётся автоматически. Для регистрации достаточно адреса шлюза.</p>
+            <button id="gatewayEnroll" type="submit" class="primary">Подключить сервер</button>
+          </fieldset>
+          <fieldset><legend>Надёжность и защита подключения</legend>
+            <p>Сервер автоматически восстанавливает соединение со шлюзом после обрыва связи. Для подключения не нужны публичный IP-адрес и открытые входящие порты.</p>
+            <p>Трафик между устройством и вашим сервером защищён сквозным шифрованием. Шлюз передаёт зашифрованные данные и не имеет доступа к содержимому запросов и ответов. Ключи шифрования остаются на устройстве и вашем сервере.</p>
+          </fieldset>
+        </form>
+        <p id="gatewayError" role="alert"></p>
+        <button id="gatewayToggle" class="secondary" type="button" hidden>Приостановить доступ</button>
+        <button id="gatewayReregister" class="secondary" type="button" hidden>Перерегистрировать сервер</button>
+        <p id="gatewayRecovery" class="hint" hidden>Перерегистрация создаст новый UID и новые сертификаты. После неё подключите мобильные устройства заново по новому QR-коду.</p>
+        <div class="connection-qr-actions"><button id="gatewayShowQR" type="button" class="primary connection-qr-button" disabled>Показать QR-код</button></div>
+        <fieldset><legend>Лёгкий клиент для компьютера</legend>
+          <p>Скачайте файл подключения и откройте его в лёгком приложении для Windows или macOS. Файл содержит секретный ключ: храните его как пароль.</p>
+          <button id="gatewayDesktopCreate" type="button" class="secondary" disabled>Скачать файл подключения</button>
+          <div id="gatewayDesktopClients" aria-live="polite"></div>
+        </fieldset>
+        <div id="gatewayQRResult" hidden>
+          <p><strong>QR-код содержит ключи доступа. Показывайте его только своим устройствам.</strong></p>
+          <img id="gatewayQR" class="mobile-identity-qr" alt="QR-код подключения через шлюз" width="1024" height="1024">
+          <p>В Android выберите «Сканировать QR-код». Код скроется через 2 минуты; это не отзывает доступ.</p>
+          <button id="gatewayHideQR" class="secondary" type="button">Скрыть QR-код</button>
+        </div>
+      </div>
+      <div id="mobileApp" role="tabpanel" aria-labelledby="mobileAppTab" hidden>
+        <section class="mobile-install" aria-labelledby="androidInstallTitle" data-platform="android">
+          <div><h3 id="androidInstallTitle">Установить приложение для Android</h3><p>Наведите камеру телефона на QR-код, чтобы открыть AI Секретарь в RuStore.</p><a href="https://www.rustore.ru/catalog/app/net.muratov.assistant" target="_blank" rel="noopener noreferrer">Открыть в RuStore</a></div>
+          <a href="https://www.rustore.ru/catalog/app/net.muratov.assistant" target="_blank" rel="noopener noreferrer" aria-label="Открыть AI Секретарь в RuStore"><img src="/admin/assets/rustore-install-qr.png" alt="QR-код для установки приложения AI Секретарь из RuStore" width="246" height="246"></a>
+        </section>
+      </div>
+    </section>
+
+    <section id="proxy" class="panel">
+      <div class="section-heading"><div><h2>Прокси</h2><p>Настройте доступ к шлюзу через прокси.</p></div></div>
+      <form id="gatewayProxyForm" class="settings-grid">
+          <fieldset><legend>Прокси для подключения к шлюзу</legend>
+            <p class="hint">Если прямой доступ недоступен, сервер автоматически попробует прокси. После смены сети маршрут проверяется снова. Настройка действует также для обращений и push-уведомлений.</p>
+            <label>Адрес прокси<input id="gatewayProxyURL" type="url" placeholder="http://proxy.example:8080" autocomplete="url"></label>
+            <label>Авторизация прокси<select id="gatewayProxyAuthMode"><option value="none">Без авторизации</option><option value="basic">Логин и пароль (Basic)</option><option value="ntlm">Корпоративная (NTLM)</option></select></label>
+            <label>Логин прокси<input id="gatewayProxyUsername" autocomplete="username"></label>
+            <label>Пароль прокси<input id="gatewayProxyPassword" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить прежний"></label>
+            <p id="gatewayProxyPasswordState" class="hint"></p>
+            <label class="proxy-clear-password"><input id="gatewayProxyClearPassword" type="checkbox"><span>Удалить сохранённый пароль</span></label>
+          </fieldset>
+      </form>
+      <div class="bottom-actions"><button id="gatewayProxySave" type="submit" form="gatewayProxyForm" class="primary">Сохранить настройки</button></div>
+      <p id="gatewayProxyError" role="alert"></p>
+    </section>
+
+    <section id="sources" class="panel active" data-configuration-widget="sources">
+      <section class="adapters-section" aria-labelledby="adaptersTitle">
+        <div class="section-heading">
+          <div><h2 id="adaptersTitle">Подключения</h2><p>Подключения к внешним системам и общая авторизация для источников.</p></div>
+          <button id="addAdapter" class="primary" type="button">Добавить подключение</button>
+        </div>
+        <p id="adapterError" class="form-error" role="alert" hidden></p>
+        <div id="adapterList" class="source-grid" aria-live="polite"><div class="empty">Загрузка подключений…</div></div>
+      </section>
+      <div class="section-heading">
+        <div><h2>Источники</h2><p>Почта, встречи, локальные папки и данные подключённых плагинов.</p></div>
+        <div class="card-actions"><button id="addFolderSources" class="primary">+ Подключить данные</button><button id="addSource" class="primary">+ Подключить источник</button></div>
+      </div>
+      <div id="sourceList" class="source-grid"><div class="empty">Загрузка источников…</div></div>
+    </section>
+
+    <section id="plugins" class="panel" aria-labelledby="pluginsTitle">
+      <div class="section-heading"><div><h2 id="pluginsTitle">Плагины</h2><p>Загружайте и удаляйте пакеты. Подключение и настройка выполняются в «Источниках».</p></div></div>
+      <form id="pluginUploadForm" class="plugin-upload-form">
+        <label for="pluginPackage">Пакет .secretary-plugin</label>
+        <input id="pluginPackage" type="file" accept=".secretary-plugin" required>
+        <button id="pluginUploadButton" class="primary" type="submit">Загрузить плагин</button>
+      </form>
+      <p id="pluginError" class="form-error" role="alert" hidden></p>
+      <div id="pluginList" class="source-grid" aria-live="polite"></div>
+    </section>
+
+    <section id="tags" class="panel" data-configuration-widget="tags">
+      <div class="section-heading">
+        <div><p class="eyebrow">СПРАВОЧНИК</p><h2>Проекты</h2><p>Создавайте проекты и подпроекты любой глубины. Поиск и память выбранного проекта включают все его подпроекты. Источники без проекта относятся к общему пространству.</p></div>
+      </div>
+      <form id="tagCreateForm" class="tag-create-form">
+        <label>Новый проект<input id="newTagName" maxlength="100" required placeholder="Например, Работа"></label>
+        <label>Родительский проект<select id="newTagParent"><option value="">Общее пространство</option></select></label><button class="primary" type="submit">Добавить проект</button>
+      </form>
+      <div id="tagList" class="tag-list"><div class="empty">Загрузка проектов…</div></div>
+    </section>
+
+    <section id="analysis" class="panel" data-configuration-widget="analysis">
+      <div class="section-heading"><div><p class="eyebrow">СЕРВЕР</p><h2>Пользователь и рабочий день</h2></div></div>
+      <form id="settingsForm" class="settings-grid">
+        <fieldset id="identitySettings" data-configuration-widget="identity"><legend>Пользователь</legend>
+          <section class="relationship-section" aria-labelledby="relationshipManagersTitle">
+            <h3 id="relationshipManagersTitle">Мои руководители</h3>
+            <div class="relationship-scroll"><table class="relationship-table"><thead><tr><th scope="col">Имя</th><th scope="col">Email</th><th scope="col">Действия</th></tr></thead><tbody id="relationshipManagers"></tbody></table></div>
+            <button type="button" data-add-employee="relationshipManagers">Добавить сотрудника</button>
+          </section>
+<section class="relationship-section" aria-labelledby="relationshipReportsTitle">
+            <h3 id="relationshipReportsTitle">Мои подчинённые</h3>
+            <div class="relationship-scroll"><table class="relationship-table"><thead><tr><th scope="col">Имя</th><th scope="col">Email</th><th scope="col">Действия</th></tr></thead><tbody id="relationshipReports"></tbody></table></div>
+            <button type="button" data-add-employee="relationshipReports">Добавить сотрудника</button>
+          </section>
+<label>Имя и фамилия пользователя <small>варианты через запятую; почтовые адреса определяются из подключённых источников</small><input id="identityNames" autocomplete="off"></label>
+          <label>Часовой пояс<select id="timezone"><option value="Europe/Moscow">Europe/Moscow</option></select></label>
+
+        </fieldset>
+        <fieldset><legend>Рабочий календарь</legend>
+          <div class="inline"><label>Начало<input id="workStart" type="time"></label><label>Конец<input id="workEnd" type="time"></label></div>
+          <label>Формировать план в<input id="planTime" type="time"></label>
+          <label>История при первом подключении, дней<input id="initialDays" type="number" min="1" max="365"></label>
+          <label>Дополнительные нерабочие даты <small>YYYY-MM-DD, через запятую</small><input id="nonWorkingDates"></label>
+          <label>Дополнительные рабочие даты <small>YYYY-MM-DD, через запятую</small><input id="workingDates"></label>
+        </fieldset>
+        <fieldset><legend>Итоги встреч</legend>
+          <label>Автоматизация резюме организованных мной встреч
+            <select id="meetingAutomation"><option value="none">Нет</option><option value="send">Рассылать</option><option value="draft">Поместить в черновики</option></select>
+          </label>
+        </fieldset>
+        <fieldset><legend>Почта</legend>
+          <h3>Подпись исходящих писем</h3>
+          <div class="signature-field"><div id="meetingSignature" class="signature-editor" contenteditable="true" role="textbox" aria-label="Подпись исходящих писем" aria-multiline="true" spellcheck="false"></div><small>Вставьте изображение из буфера обмена прямо в подпись (PNG, JPEG или GIF, до 256 КБ).</small></div>
+          <div id="signatureCandidates" class="signature-candidates" hidden></div>
+        </fieldset>
+      </form>
+      <div class="bottom-actions"><button class="primary save-settings">Сохранить настройки</button></div>
+    </section>
+
+    <section id="analysisConfig" class="panel" data-configuration-widget="analysisConfig">
+      <div class="section-heading"><div><p class="eyebrow">СЕРВЕР</p><h2>Конфигурация анализа</h2></div></div>
+      <article id="localModels" class="source-card" hidden>
+        <h3>Локальные модели</h3>
+        <section class="local-model-group" aria-labelledby="localAnalysisModelsTitle">
+          <h4 id="localAnalysisModelsTitle">Модели анализа</h4>
+          <p id="localModelsStatus" role="status"></p>
+          <div id="localModelsList" class="source-grid"></div>
+        </section>
+        <section id="rag-embedding" class="local-model-group" aria-labelledby="localEmbeddingModelsTitle" hidden>
+          <h4 id="localEmbeddingModelsTitle">Модели эмбеддингов</h4>
+          <p id="rag-embedding-status" role="status"></p>
+          <div id="embeddingModelsList" class="source-grid"></div>
+          <div id="rag-embedding-updates" class="actions"><button id="rag-embedding-check" type="button">Проверить обновления модели</button><button id="rag-embedding-update" type="button" disabled>Скачать и установить модель</button></div>
+          <p id="rag-embedding-update-info"></p>
+          <p id="rag-embedding-error" role="alert"></p>
+        </section>
+      </article>
+      <section id="llmRouting" aria-label="Модели и виды анализа">
+        <div class="section-heading"><h3>Модели анализа</h3><button id="llmConnectionAdd" type="button">Подключить модель</button></div>
+        <p class="hint">Подключите несколько моделей Ollama или внешних API. Каждому виду анализа назначьте свой каскад. Следующая попытка выполняется при обрезанном или некорректном ответе. Если модель временно недоступна, повтор ждёт её на том же шаге.</p>
+        <p id="llmRoutingStatus" role="status" aria-live="polite"></p>
+        <p id="llmDefaultHint" class="hint">Подключите модель и назначьте её по умолчанию.</p>
+        <div id="llmConnectionList" class="llm-connection-list"></div>
+        <form id="llmConnectionForm" class="settings-grid" hidden>
+          <h3 class="wide">Подключение модели</h3>
+          <label>Название<input id="llmConnectionLabel" required maxlength="255"></label>
+          <label>Тип API<select id="llmConnectionProvider"><option value="llama_cpp">Встроенная LLM</option><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
+          <label>URL API<input id="llmConnectionUrl" type="url" required></label>
+          <label>API-ключ<input id="llmConnectionKey" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
+          <label>Доступные модели<select id="llmConnectionModels"><option value="">Загрузите список или введите модель вручную</option></select></label>
+          <label>Название модели<input id="llmConnectionModel" required spellcheck="false"></label>
+          <div class="wide actions"><button id="llmConnectionDiscover" type="button">Загрузить модели</button><label class="toggle"><input id="llmConnectionClearKey" type="checkbox">Удалить сохранённый ключ</label><label class="toggle"><input id="llmConnectionEnabled" type="checkbox" checked>Подключение включено</label></div>
+          <div id="llmConnectionDefaults" class="wide llm-parameter-grid"></div>
+          <div class="wide actions"><button type="submit" class="primary">Сохранить подключение</button><button id="llmConnectionCancel" type="button">Отмена</button></div>
+        </form>
+        <h3>Виды анализа и каскады</h3>
+        <p class="hint">Без отдельного назначения используется модель по умолчанию. Пустые настройки наследуются; значение 0 для лимита ответа означает автоматический выбор. При успехе каскад останавливается.</p>
+        <div id="llmAnalysisTypeList" class="llm-analysis-list"></div>
+        <form id="llmCascadeForm" hidden>
+          <h3 id="llmCascadeTitle"></h3>
+          <p class="hint">Попытки выполняются сверху вниз. Можно несколько раз выбрать одно подключение с разными настройками.</p>
+          <details><summary>Настройки по умолчанию для этого вида анализа</summary><div id="llmTypeDefaults" class="llm-parameter-grid"></div></details>
+          <div id="llmCascadeSteps"></div>
+          <div class="actions"><button id="llmCascadeAdd" type="button">Добавить попытку</button><button id="llmCascadeReset" type="button">Использовать модель по умолчанию</button></div>
+          <div class="actions"><button type="submit" class="primary">Сохранить каскад</button><button id="llmCascadeCancel" type="button">Отмена</button></div>
+        </form>
+        <section id="ragEmbeddingSettings" class="source-card" aria-labelledby="ragEmbeddingTitle">
+          <h3 id="ragEmbeddingTitle">Модель для смыслового поиска</h3>
+          <p class="hint">Для эмбеддингов можно использовать встроенную EmbeddingGemma 2 или внешнюю модель с API /v1/embeddings и векторами размерности 768. Модели, отвечающие в каскадах анализа, не создают поисковые векторы.</p>
+          <p id="rag-status" role="status"></p>
+          <form id="rag-embedding-source" class="settings-grid">
+            <label>Источник<select id="rag-embedding-source-type"><option value="builtin">Встроенная EmbeddingGemma 2</option><option value="external">Внешний API эмбеддингов</option></select></label>
+            <div id="rag-embedding-external" class="wide settings-grid" hidden>
+              <label>URL эмбеддингов<input id="rag-embedding-url" type="url" placeholder="https://example.test/v1/embeddings"></label>
+              <label>Название модели<input id="rag-embedding-model" spellcheck="false" placeholder="google/embeddinggemma-2"></label>
+              <label>Ревизия модели<input id="rag-embedding-revision" spellcheck="false"></label>
+              <label>API-ключ<input id="rag-embedding-key" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
+              <label class="toggle"><input id="rag-embedding-clear-key" type="checkbox">Удалить сохранённый ключ</label>
+              <p id="rag-embedding-key-status"></p>
+              <p class="wide hint">Совместимый API /v1/embeddings, размерность 768. Документы и поисковые запросы передаются выбранному сервису. При изменении модели обновите ревизию, чтобы перестроить индекс.</p>
+            </div>
+            <p class="wide hint">При выборе внешнего API встроенная модель выгружается из памяти. После смены источника индекс перестраивается автоматически.</p>
+            <div class="wide actions"><button id="rag-embedding-save" type="submit" class="primary">Сохранить источник эмбеддингов</button><button id="rag-embedding-test" type="button">Проверить подключение</button></div>
+            <p id="rag-embedding-source-status" class="wide" role="status"></p>
+          </form>
+        </section>
+      </section>
+      <form id="analysisConfigForm" class="settings-grid">
+        <fieldset id="llmSettings" class="wide" data-configuration-widget="llm"><legend>Модель и настройки по умолчанию</legend>
+          <label>Подключение модели<select id="llmProvider"><option value="llama_cpp">Встроенная LLM</option><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option><option value="openai_compatible">Совместимый API</option></select></label>
+          <div id="remoteModelSettings">
+          <div class="two-columns"><label>URL API<input id="llmUrl" type="url"><small id="ollamaUrlHint">Адрес сервера Ollama, например http://localhost:11434</small><small id="lmstudioUrlHint" hidden>Запустите сервер в LM Studio. Адрес, доступный серверу AI Секретаря: например http://localhost:1234/v1. Ключ нужен, только если включена авторизация.</small><small id="compatibleUrlHint" hidden>Укажите базовый URL совместимого API и любую доступную текстовую модель. Для анализа нужна поддержка JSON Schema.</small><small id="openaiUrlHint" hidden>Для OpenAI укажите https://api.openai.com/v1 или URL совместимого API.</small></label><label>Модель<select id="llmModel" aria-describedby="llmModelsStatus"></select><small id="llmModelsStatus" role="status" aria-live="polite"></small></label></div>
+          <div class="actions"><button id="refreshLlmModels" type="button">Обновить список моделей</button><label class="toggle"><input id="llmManualModel" type="checkbox">Указать модель вручную</label></div>
+          <label id="llmCustomModelField" hidden>Название модели<input id="llmCustomModel" spellcheck="false"></label>
+          <div id="openaiKeySettings" hidden><label>API_KEY <small id="llmKeyState">Ключ не настроен</small><input id="llmApiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
+          <label class="toggle"><input id="clearLlmApiKey" type="checkbox">Удалить сохранённый API_KEY при сохранении</label></div>
+          <label>Контекст<input id="contextLength" type="number" min="4096" max="131072" step="1024"></label>
+          </div>
+          <div class="three-columns"><label>Температура<input id="temperature" type="number" min="0" max="2" step="0.05"></label><label>Автосоздание от<input id="autoConfidence" type="number" min="0" max="1" step="0.01"></label><label>Выполнение от<input id="completionConfidence" type="number" min="0" max="1" step="0.01"></label></div>
+          <div class="two-columns"><label>Таймаут запроса, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label><label>Параллельных запросов к LLM<input id="llmParallel" type="number" min="1" max="16" step="1"></label></div>
+          <details class="llm-corrections">
+            <summary>Персональные коррекции запросов к модели</summary>
+            <p class="hint">Добавьте дополнительные требования из разобранного обращения в нужное поле. Основные инструкции и формат ответа останутся неизменными. Пустое поле отключает коррекцию.</p>
+            <label>Анализ сообщения<textarea data-llm-correction="message_analysis" rows="3" maxlength="4000"></textarea></label>
+            <label>Темы и состояние переписки<textarea data-llm-correction="thread_topics" rows="3" maxlength="4000"></textarea></label>
+            <label>Выделение задач<textarea data-llm-correction="task_extraction" rows="3" maxlength="4000"></textarea></label>
+            <label>Поручения из переписки<textarea data-llm-correction="delegation_analysis" rows="3" maxlength="4000"></textarea></label>
+            <label>Поручения из результатов встреч<textarea data-llm-correction="meeting_delegations" rows="3" maxlength="4000"></textarea></label>
+            <label>Извлечение фактов встречи<textarea data-llm-correction="meeting_summary_facts" rows="3" maxlength="4000"></textarea></label>
+            <label>Резюме встречи<textarea data-llm-correction="meeting_summary" rows="3" maxlength="4000"></textarea></label>
+            <label>Сопоставление писем в цепочке<textarea data-llm-correction="email_thread_match" rows="3" maxlength="4000"></textarea></label>
+            <label>Сопоставление результатов встречи<textarea data-llm-correction="meeting_topic_match" rows="3" maxlength="4000"></textarea></label>
+            <label>Выбор источников для ответа по архиву<textarea data-llm-correction="archive_reference_selection" rows="3" maxlength="4000"></textarea></label>
+            <label>Ответ по архиву<textarea data-llm-correction="archive_answer" rows="3" maxlength="4000"></textarea></label>
+            <label>Создание задачи из заметки<textarea data-llm-correction="task_formalization" rows="3" maxlength="4000"></textarea></label>
+            <label>Определение срока задачи<textarea data-llm-correction="due_date_resolution" rows="3" maxlength="4000"></textarea></label>
+            <label>Обезличивание обращения<textarea data-llm-correction="diagnostic_redaction" rows="3" maxlength="4000"></textarea></label>
+          </details>
+          <section id="temporaryCorrections" class="llm-corrections" hidden>
+            <h3>Временные коррекции поддержки</h3>
+            <p class="hint">Коррекция отключается, когда манифест установленного серверного релиза подтверждает исправление для этой модели и шаблона запроса.</p>
+            <div id="temporaryCorrectionsList"></div>
+          </section>
+        </fieldset>
+        <fieldset class="wide"><legend>Обработка и вложения</legend>
+          <div class="four-columns"><label>Событий в пакете<input id="batchSize" type="number" min="1" max="100"></label><label>Макс. вложение, МБ<input id="attachmentMb" type="number" min="1" max="25"></label><label>Макс. текст, символов<input id="attachmentCharacters" type="number" min="1000" max="100000"></label><label>Таймаут парсера, секунд<input id="parserTimeout" type="number" min="5" max="300"></label></div>
+        </fieldset>
+        <fieldset class="wide"><legend>Рабочая роль для анализа связанных задач и документов</legend>
+          <label>Должность или роль<input id="workRoleTitle" maxlength="200" placeholder="Например, архитектор решений"></label>
+          <label>Критерии проверки <small>по одному в строке; применяются при анализе внешних материалов</small><textarea id="workRoleCriteria" rows="5" maxlength="10000"></textarea></label>
+        </fieldset>
+        <fieldset class="wide"><legend>Исключения из автоматического анализа</legend>
+          <div class="two-columns">
+            <label>Стоп-слова и фразы <small>по одному в строке или через запятую; ищутся в теме и тексте без учёта регистра</small><textarea id="analysisStopWords" rows="6" spellcheck="false" placeholder="Например, автоматическое уведомление"></textarea></label>
+            <label>Исключённые e-mail адреса <small>по одному в строке или через запятую; проверяются отправитель и все участники</small><textarea id="analysisExcludedAddresses" rows="6" spellcheck="false" placeholder="Например, noreply@example.com"></textarea></label>
+          </div>
+          <p class="hint">Сообщения сохраняются в архиве и остаются доступны поиску, но не передаются AI и не создают задачи. Ответы о принятии/отклонении встреч и автоответы об отсутствии исключаются автоматически.</p>
+        </fieldset>
+      </form>
+      <div class="bottom-actions"><button class="primary save-settings">Сохранить настройки</button></div>
+    </section>
+
+    <section id="notifications" class="panel" data-configuration-widget="notifications">
+      <div class="section-heading"><div><p id="notificationsEyebrow" class="eyebrow">FCM</p><h2>Уведомления и расписание</h2></div></div>
+      <p id="localWebNotice" class="hint" hidden>В локальной установке мобильные push-уведомления доступны через шлюз. Настройте его в разделе «Удалённое подключение».</p>
+      <div class="settings-grid">
+        <fieldset><legend>Политика уведомлений</legend>
+          <label>Режим уведомлений<select id="notificationMode"><option value="immediate">Сразу</option><option value="digest">Сводками каждые 15 минут</option><option value="important">Только важное</option></select></label>
+          <p class="hint">События объединяются за 2 минуты. Между обычными уведомлениями — минимум 5 минут. История до добавления источника не вызывает уведомлений.</p>
+          <label><input id="notificationQuiet" type="checkbox">Тихие часы</label>
+          <label>Начало тихих часов<input id="notificationQuietStart" type="time" required></label>
+          <label>Конец тихих часов<input id="notificationQuietEnd" type="time" required></label>
+          <p class="hint">Используется часовой пояс сервера, указанный в настройках.</p>
+          <label><input id="notificationDaily" type="checkbox">Ежедневная сводка и повторное напоминание о просрочках</label>
+        </fieldset>
+        <fieldset><legend id="scheduleLegend">Сроки</legend>
+          <label id="dueSoonSetting">Предупреждать за, минут<input id="dueSoonMinutes" type="number" min="1" max="10080"></label>
+          <label id="overdueSetting">Ежедневная сводка просрочек после часа<input id="overdueHour" type="number" min="0" max="23"></label>
+          <label>Повторное ранжирование, секунд<input id="rankingInterval" type="number" min="60"></label>
+          <label>Проверка источников, секунд<input id="pollInterval" type="number" min="10"></label>
+        </fieldset>
+
+      </div>
+      <div class="bottom-actions"><button class="primary save-settings">Сохранить настройки</button></div>
+    </section>
+
+    <section id="logs" class="panel" aria-labelledby="logsTitle">
+      <div class="section-heading"><div><h2 id="logsTitle">Логи</h2><p>События сервера, обработчика, Exchange, МТС Линк и плагинов. Новые записи появляются сверху.</p></div></div>
+      <label class="logs-filter">Компонент
+        <select id="logsComponentFilter">
+          <option value="all">Все компоненты</option>
+          <option value="server">Сервер</option>
+          <option value="worker">Обработчик</option>
+          <option value="exchange">Exchange</option>
+          <option value="mts_link">МТС Линк</option>
+          <option value="imap">IMAP</option>
+          <optgroup id="logsPluginOptions" label="Плагины"></optgroup>
+          <option value="application">Приложение</option>
+          <option value="migrate">Миграции</option>
+        </select>
+      </label>
+      <p id="logsState" class="hint" role="status">Откройте вкладку для загрузки журнала.</p>
+      <p id="logsError" class="form-error" role="alert" hidden></p>
+      <ol id="logsList" class="logs-list" aria-label="Последние события"></ol>
+    </section>
+  </main>
+  <footer class="copyright"><span>Максим Муратов (С) 2026</span><span id="app-version"></span></footer>
+
+  <dialog id="dataSourceDialog" aria-labelledby="dataSourceTitle">
+    <form id="dataSourceForm">
+      <div class="dialog-heading"><h2 id="dataSourceTitle">Подключить данные</h2><button type="button" class="icon-button" id="closeDataSourceDialog" aria-label="Закрыть">×</button></div>
+      <label>Источник данных<select id="dataSourceType"><option value="folder">Локальные папки</option></select></label>
+      <p id="dataFolderHint" class="hint">Выберите папки на сервере. Их содержимое будет индексироваться с отслеживанием изменений.</p>
+      <div id="dataPluginFields" hidden>
+        <label>Подключение<select id="dataSourceAdapter" required></select></label>
+        <p id="dataAdapterHint" class="hint" hidden>Сначала добавьте и настройте подключение выбранного типа.</p>
+        <button type="button" id="dataAddAdapter" class="primary">Добавить подключение</button>
+        <label>Название источника<input id="dataSourceLabel" required maxlength="255"></label>
+        <label>Проект<select id="dataSourceProject"><option value="">Общее пространство</option></select></label>
+        <p class="hint">Выберите область данных в следующем шаге. Плагин будет загружать документы и отслеживать изменения.</p>
+      </div>
+      <p id="dataSourceError" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" id="cancelDataSourceDialog">Отмена</button><button type="submit" id="dataSourceSubmit" class="primary">Продолжить</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="adapterDialog" aria-labelledby="adapterDialogTitle">
+    <form id="adapterForm">
+      <div class="dialog-heading"><h2 id="adapterDialogTitle">Добавить подключение</h2><button type="button" class="icon-button" id="closeAdapterDialog" aria-label="Закрыть">×</button></div>
+      <label>Тип подключения<select id="adapterType" required></select></label>
+      <label>Название подключения<input id="adapterLabel" required maxlength="255" autocomplete="off"></label>
+      <p id="adapterEmpty" class="hint" hidden>Для добавления подключения загрузите интеграционный пакет в разделе «Плагины».</p>
+      <p id="adapterFormError" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" id="cancelAdapterDialog">Отмена</button><button type="submit" id="adapterSubmit" class="primary">Продолжить</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="sourceDialog">
+    <form id="sourceForm" method="dialog">
+      <div class="dialog-heading"><div><p class="eyebrow">НОВОЕ ПОДКЛЮЧЕНИЕ</p><h2 id="sourceDialogTitle">Подключить источник</h2></div><button type="button" class="icon-button" id="closeDialog" aria-label="Закрыть">×</button></div>
+      <div id="sourceWizardContext" class="source-wizard-context" hidden>
+        <p id="sourceWizardProgress" class="eyebrow"></p>
+        <strong id="sourceWizardTitle"></strong>
+        <p id="sourceWizardInstructions"></p>
+        <a id="sourceWizardHelp" target="_blank" rel="noopener noreferrer" hidden>Открыть инструкцию</a>
+      </div>
+      <div class="form-stack">
+        <label>Тип<select id="sourceType"><option value="imap">IMAP</option><option value="exchange">Microsoft Exchange (EWS)</option><option value="mts_link" disabled>МТС Линк (старый источник)</option><option value="external_tasks">Внешний API задач</option></select></label>
+        <div id="nativeSourceFields">
+        <div class="inline"><label>Идентификатор<input id="sourceId" pattern="[a-zA-Z0-9_-]+" required placeholder="work_mail"></label><label>Название<input id="sourceLabel" required placeholder="Рабочая почта"></label></div>
+        <label class="toggle"><input id="sourceEnabled" type="checkbox" checked><span>Подключение включено</span></label>
+        <fieldset class="source-tag-fieldset"><legend>Проекты</legend><div id="sourceTagPicker" class="tag-picker"></div></fieldset>
+        <div id="sourceFields"></div>
+        <label>Глубина создания задач и поручений, дней<input id="sourceAssignmentDays" type="number" min="0" max="365" step="1" required></label>
+        <p class="hint">Период до добавления источника, из которого можно создавать задачи и поручения. 0 — только новые события. Более старая переписка остаётся в архиве. Глубина загрузки истории задаётся отдельно.</p>
+        <p id="sourceAssignmentLegacyHint" class="hint" hidden>У этого источника ограничение не задано. Оставьте поле пустым, чтобы сохранить прежнее поведение. Уже созданные задачи и поручения сохранятся.</p>
+        <details id="sourceLinkRules">
+          <summary>Правила разбора ссылок на источник</summary>
+          <p class="hint">По одному регулярному выражению на строку. Идентификатор встречи извлекается из группы <code>(?P&lt;meeting_id&gt;...)</code>. Тип и идентификатор источника берутся из этой формы. Применяется первое совпавшее правило.</p>
+          <label>Регулярные выражения<textarea id="sourceLinkPatterns" rows="4" spellcheck="false"></textarea></label>
+          <button id="sourceLinkExample" type="button">Пример МТС Линк</button>
+          <label>Ссылка для проверки<input id="sourceLinkTestUrl" type="text" inputmode="url" placeholder="https://mts.mts-link.ru/j/MTC/86000000008/sesssion/XXX"></label>
+          <button id="sourceLinkTest" type="button">Проверить разбор ссылки</button>
+          <p id="sourceLinkTestResult" class="hint" role="status" aria-live="polite"></p>
+          <p class="hint">Проверка использует введённые правила без сохранения. Чтобы применить их, сохраните источник.</p>
+        </details>
+        <label><span id="credentialLabel">Пароль или токен</span> <small id="credentialHint">обязателен при первом подключении</small><input id="sourceCredential" type="password" autocomplete="new-password"></label>
+        </div>
+        <div id="pluginSourceFields" hidden>
+          <label>Подключение<select id="pluginSourceAdapter"></select></label>
+          <label>Название источника<input id="pluginSourceLabel" maxlength="255"></label>
+          <p class="hint">Выберите настроенное подключение. Группы, проекты и область данных задаются в источнике.</p>
+        </div>
+      </div>
+      <div id="sourceFormError" class="form-error" role="alert" aria-live="assertive" tabindex="-1" hidden></div>
+      <div class="dialog-actions"><button type="button" class="secondary" id="cancelDialog">Отмена</button><button type="submit" class="primary" id="sourceSubmit">Сохранить источник</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="pluginSourceWizardDialog">
+    <form id="pluginSourceWizardForm" class="form-stack">
+      <h2 id="pluginSourceWizardTitle">Настройка источника</h2>
+      <p id="pluginSourceWizardProgress" role="status"></p>
+      <div id="pluginSourceWizardFields" class="form-stack"></div>
+      <p id="pluginSourceWizardError" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="pluginSourceWizardClose">Закрыть</button>
+        <button type="button" id="pluginSourceWizardBack">Назад</button>
+        <button type="submit" id="pluginSourceWizardNext" class="primary">Далее</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="folderSourceDialog">
+    <form id="folderSourceForm" class="form-stack">
+      <h2 id="folderSourceTitle">Подключить папки</h2>
+      <p>Папки выбираются на машине, где работает сервер. Файлы в подпапках также попадут в индекс этого источника.</p>
+      <section id="folderBrowser">
+        <label>Путь на сервере<input id="folderBrowsePath" maxlength="4096" placeholder="/data/documents"></label>
+        <div class="card-actions"><button type="button" id="folderBrowseGo">Открыть</button><button type="button" id="folderBrowseUp">На уровень выше</button><button type="button" id="folderSelectCurrent">Выбрать эту папку</button></div>
+        <div id="folderBrowseList" class="folder-browser" aria-label="Папки на сервере"></div>
+        <h3>Выбранные папки</h3><div id="folderSelectedList"></div>
+      </section>
+      <section id="folderEditFields" hidden><label>Название<input id="folderSourceLabel" maxlength="200"></label><p id="folderSourceRoot"></p><label class="toggle"><input id="folderSourceEnabled" type="checkbox"><span>Источник включён</span></label></section>
+      <label>Проект<select id="folderSourceProject"><option value="">Общее пространство</option></select></label>
+      <label>Исключения (по одному шаблону на строку)<textarea id="folderSourceExcludes" rows="3"></textarea></label>
+      <label class="toggle"><input id="folderSourceIncludeCode" type="checkbox"><span>Индексировать исходный код</span></label>
+      <p id="folderSourceError" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" id="folderSourceCancel">Отмена</button><button type="submit" id="folderSourceSave" class="primary">Подключить выбранные папки</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/admin/assets/admin.js?v=0.7.168" defer></script>
+  <script src="/admin/assets/llm-routing.js?v=2" defer></script>
+  <script src="/admin/assets/plugin-source-wizard.js?v=0.7.168" defer></script>
+  <script src="/admin/assets/configuration-widgets.js?v=0.7.168" defer></script>
+  <script src="/admin/assets/setup-wizard.js?v=0.7.168" defer></script>
+  <script src="/admin/assets/folder-sources.js" defer></script>
+  <script src="/admin/assets/rag-settings.js" defer></script>
+  <script src="/admin/assets/local-models.js?v=1" defer></script>
+</body>
+</html>

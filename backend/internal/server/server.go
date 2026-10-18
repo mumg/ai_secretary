@@ -37,6 +37,7 @@ type Server struct {
 	gateway        gatewayState
 	push           notificationTransport
 	processingWake processingWake
+	recentActive   sync.Map // request IDs owned by this server process
 	// Alternate long meeting transcripts with other events so a slow model
 	// cannot keep mail waiting behind an entire transcript import.
 	eventPreferTranscript atomic.Bool
@@ -208,6 +209,11 @@ func dateField(m M, k string, required bool) {
 		return
 	}
 	if timestamp(v) == nil {
+		// Значение в сообщении делает отказ самодиагностируемым: например,
+		// плагин МТС Линк присылал "+05775…" при микросекундах в createdAtMs.
+		if s, ok := v.(string); ok && s != "" && len(s) <= 60 && strings.Trim(s, "0123456789-+:TZ. ") == "" {
+			fail(422, k+" must be an RFC3339 timestamp, got "+s)
+		}
 		fail(422, k+" must be an RFC3339 timestamp")
 	}
 }
@@ -227,6 +233,7 @@ func (q *request) settings() M {
 	rows := q.rows("SELECT payload FROM system_settings WHERE id=1")
 	if len(rows) > 0 {
 		payload := config.Object(obj(rows[0], "payload"))
+		delete(payload, "llm_default_connection_id")
 		if payload["legacy_local_llm_defaults"] == true {
 			llm := config.Section(p, "llm")
 			llm["provider"], llm["base_url"], llm["model"] = "ollama", q.server.Config.LLMURL, "qwen3.8:27b-q4_K_M"

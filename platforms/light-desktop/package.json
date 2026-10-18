@@ -1,0 +1,16 @@
+{
+  "name": "ai-secretary-remote",
+  "version": "0.8.48",
+  "private": true,
+  "description": "AI Secretary Remote — лёгкий настольный клиент",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --check main.cjs && node --check preload.cjs && node --check connect.cjs",
+    "build": "python3 build.py"
+  },
+  "devDependencies": {
+    "electron": "44.4.3",
+    "electron-builder": "26.15.3"
+  }
+}

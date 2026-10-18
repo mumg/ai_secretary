@@ -19,16 +19,30 @@ export function normalizeBaseURL(raw) {
   return url;
 }
 
-function selectionIDs(config, key, label) {
-  let ids;
-  try { ids = JSON.parse(config[key] || '[]'); } catch { throw new Error(`Некорректный список ${label}`); }
-  if (!Array.isArray(ids) || ids.length > 500 || ids.some(id => !/^\d+$/.test(String(id))))
-    throw new Error(`Некорректный список ${label}`);
-  return [...new Set(ids.map(String))];
+export function selectionScopes(config, key) {
+ let value;
+ try {value=JSON.parse(config[key] || '[]');} catch {throw new Error('Некорректный выбор GitLab');}
+ const mapping=Array.isArray(value) ? Object.fromEntries(value.map(id=>[String(id),'root'])) : value;
+ if(!mapping || typeof mapping!=='object' || Object.keys(mapping).length>500 ||
+  Object.entries(mapping).some(([id,scope])=>!/^\d+$/.test(id) || typeof scope!=='string' || scope!=='root' && !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(scope))) throw new Error('Некорректный выбор GitLab');
+ return mapping;
 }
+export const projectIDs = config => Object.keys(selectionScopes(config,'project_ids'));
+export const groupIDs = config => Object.keys(selectionScopes(config,'group_ids'));
 
-export const projectIDs = config => selectionIDs(config, 'project_ids', 'проектов');
-export const groupIDs = config => selectionIDs(config, 'group_ids', 'групп');
+export async function resolveProjectScopes(config, api) {
+ const direct=selectionScopes(config,'project_ids'), groups=selectionScopes(config,'group_ids');
+ const resolved={...direct};
+ for(const [group,scope] of Object.entries(groups)) {
+  for(const project of await api.groupProjects(group)) {
+   const id=String(project.id);if(!/^\d+$/.test(id)||Object.hasOwn(direct,id))continue;
+   if(Object.hasOwn(resolved,id)&&resolved[id]!==scope)throw new Error('Группы GitLab задают разные проекты приложения для одного репозитория. Выберите проект для репозитория явно.');
+   resolved[id]=scope;
+  }
+ }
+ if(Object.keys(resolved).length>500)throw new Error('Выбрано более 500 проектов GitLab');
+ return resolved;
+}
 
 export class GitLabAPI {
   constructor(config, fetchImpl = globalThis.fetch) {
@@ -214,7 +228,7 @@ export class GitLabAPI {
     url.searchParams.set('ref', ref);
     const response = await this.fetch(url, {headers: {'PRIVATE-TOKEN': this.token},
       redirect: 'manual', signal: signal || AbortSignal.timeout(20000)});
-    if (!response.ok) throw new Error(`GitLab HTTP ${response.status} raw file ${path}`);
+    if (!response.ok) throw Object.assign(new Error(`GitLab HTTP ${response.status} raw file ${path}`), {status: response.status});
     if (Number(response.headers.get('content-length') || 0) > MAX_UPLOAD) return null;
     const chunks = [];
     let length = 0;

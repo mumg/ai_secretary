@@ -33,7 +33,7 @@ func (q *request) projectRows() []M {
  UNION ALL SELECT t.*,p.path||' / '||t.name,p.depth+1,p.ordering||ARRAY[t.normalized_name::text,t.id::text]
  FROM tags t JOIN tree p ON t.parent_id=p.id)
  SELECT id,name,parent_id,path,depth,created_at,updated_at,
- (SELECT count(*) FROM communication_source_tags st WHERE st.tag_id=tree.id) AS source_count FROM tree ORDER BY ordering`)
+ (SELECT count(DISTINCT source_id) FROM (SELECT source_id,tag_id AS project_id FROM communication_source_tags UNION ALL SELECT source_id,project_id FROM communication_thread_projects WHERE tracked) linked WHERE linked.project_id=tree.id) AS source_count FROM tree ORDER BY ordering`)
 }
 func (q *request) projectPaths() map[string]string {
 	result := map[string]string{}
@@ -97,7 +97,7 @@ func (s *Server) projectRoutes() {
 		if len(q.rows("SELECT id FROM tags WHERE parent_id=$1", id)) > 0 {
 			fail(409, "Сначала перенесите или удалите подпроекты")
 		}
-		if len(q.rows("SELECT id FROM memory_entries WHERE project_id=$1 UNION ALL SELECT id FROM rag_folders WHERE project_id=$1", id)) > 0 {
+		if len(q.rows("SELECT id FROM memory_entries WHERE project_id=$1 UNION ALL SELECT id FROM rag_folders WHERE project_id=$1 UNION ALL SELECT project_id AS id FROM communication_thread_projects WHERE project_id=$1", id)) > 0 {
 			fail(409, "Сначала перенесите источники-папки и удалите память проекта")
 		}
 		q.exec("DELETE FROM tags WHERE id=$1", id)

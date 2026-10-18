@@ -1,5 +1,5 @@
 'use strict';
-// Local supervisor: packaged engine + offline model, transactional model updates.
+// Local supervisor: packaged engine, explicit model downloads, transactional updates.
 const fs = require('node:fs/promises');
 const { createReadStream } = require('node:fs');
 const path = require('node:path');
@@ -8,7 +8,9 @@ const http = require('node:http');
 const { Engine, vectors } = require('./llama-runtime.cjs');
 const REPO = 'ggml-org/embeddinggemma-2-GGUF';
 const FILE = 'embeddinggemma-2-BF16.gguf';
+const Q8_FILE = 'embeddinggemma-2-Q8_0.gguf';
 const MODEL = 'google/embeddinggemma-2';
+const variantCatalog = require('./embedding-models.json');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function hash(file) { const h = crypto.createHash('sha256'); for await (const part of createReadStream(file)) h.update(part); return h.digest('hex'); }
 async function atomic(file, value) {
@@ -17,7 +19,7 @@ async function atomic(file, value) {
   finally { await fs.rm(temp, { force: true }); }
 }
 function validate(meta) {
-  if (meta.model !== MODEL || meta.repo !== REPO || meta.filename !== FILE ||
+  if (meta.model !== MODEL || meta.repo !== REPO || ![FILE, Q8_FILE].includes(meta.filename) ||
       !/^[a-f0-9]{40}$/.test(meta.revision) || !/^[a-f0-9]{64}$/.test(meta.sha256) ||
       !Number.isSafeInteger(meta.bytes) || meta.bytes < 1 || meta.bytes > 2 * 1024 ** 3)
     throw Error('Invalid model manifest');
@@ -46,7 +48,7 @@ async function latest() {
 async function download(meta, destination, progress) {
   validate(meta);
   const temp = destination + '.partial';
-  const response = await secureFetch(`https://huggingface.co/${REPO}/resolve/${meta.revision}/${FILE}`, { signal: AbortSignal.timeout(30 * 60 * 1000) });
+  const response = await secureFetch(`https://huggingface.co/${REPO}/resolve/${meta.revision}/${meta.filename}`, { signal: AbortSignal.timeout(30 * 60 * 1000) });
   const output = await fs.open(temp, 'w', 0o600);
   let bytes = 0; const digest = crypto.createHash('sha256');
   try {
@@ -95,13 +97,15 @@ class InferenceQueue {
   }
 }
 class Manager {
-  constructor({ bundle, data, keyFile, engineFactory, discover = latest, fetchModel = download }) {
+  constructor({ bundle, data, keyFile, engineFactory, discover = latest, fetchModel = download, catalog = variantCatalog.models }) {
     Object.assign(this, { bundle, data, keyFile, engineFactory, discover, fetchModel });
     this.state = { state: 'starting', ready: false, candidate: null, error: '', downloaded: 0, total: 0 };
     this.requests = 0; this.busy = false;
     this.inference = new InferenceQueue(); this.shutdown = new AbortController();
     this.engines = new Set();
     this.enabled = true; this.work = new AbortController();
+    this.variants = catalog.map(model => ({ ...validate(model) }));
+    this.installedVariants = new Set(); this.variantProgress = null;
   }
   // Retain the original encoder profile across CPU/GPU placement: weights and
   // vector semantics are the same. Runtime placement is reported separately.
@@ -111,22 +115,36 @@ class Manager {
     this.token = (await fs.readFile(this.keyFile, 'utf8')).trim(); if (this.token.length < 32) throw Error('Missing local service key');
     this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), this.keyFile, this.token);
     await fs.mkdir(this.data, { recursive: true, mode: 0o700 });
-    let meta = this.manifest, file = path.join(this.bundle, 'model.gguf');
+    for (const model of this.variants) {
+      try { if ((await fs.stat(this.variantFile(model))).size === model.bytes) this.installedVariants.add(model.id); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    let meta = this.manifest, file = this.variantFile(this.manifest);
     try {
       const saved = validate(JSON.parse(await fs.readFile(path.join(this.data, 'active.json'))));
+      if (saved.filename !== FILE && !this.variants.some(model => model.filename === saved.filename && model.sha256 === saved.sha256 && model.revision === saved.revision)) throw Error('Unknown embedding variant');
       const cached = path.join(this.data, saved.sha256 + '.gguf');
       meta = saved; file = cached;
-    } catch (error) { if (error.code !== 'ENOENT') this.state.error = 'Saved model unavailable; using bundled model'; }
+    } catch (error) { if (error.code !== 'ENOENT') this.state.error = 'Saved model unavailable; select a downloaded model'; }
     this.active = meta; this.file = file; this.describe(meta);
+    try { if ((await fs.stat(file)).size === meta.bytes) this.installedVariants.add(this.variantID(meta)); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
     try { this.enabled = JSON.parse(await fs.readFile(path.join(this.data, 'runtime.json'))).enabled !== false; }
     catch (error) { if (error.code !== 'ENOENT') throw Error('Invalid embedding runtime settings'); }
     this.initialized = true;
-    this.state.state = this.enabled ? 'idle' : 'disabled';
-    if (!lazy && this.enabled) await this.ensureReady();
+    this.state.state = !this.enabled ? 'disabled' : this.installedVariants.has(this.variantID(meta)) ? 'idle' : 'missing';
+    if (!lazy && this.enabled && this.state.state === 'idle') await this.ensureReady();
   }
   describe(meta) {
     Object.assign(this.state, { model: MODEL, revision: meta.revision, profile: this.profile(meta), engine: this.manifest.engine.replace(/-cpu$/, ''), bytes: meta.bytes });
   }
+  variantID(meta) { return meta.filename === Q8_FILE ? 'embeddinggemma-2-q8-0' : 'embeddinggemma-2-bf16'; }
+  variant(id) {
+    const model = this.variants.find(item => item.id === id);
+    if (!model) throw Error('Unknown embedding model');
+    return this.active && this.variantID(this.active) === id && this.active.sha256 !== model.sha256 ? this.active : model;
+  }
+  variantFile(model) { return path.join(this.data, model.sha256 + '.gguf'); }
   async load() {
     const meta = this.active, file = this.file;
     this.state.state = 'starting';
@@ -134,16 +152,16 @@ class Manager {
       if (await hash(file) !== meta.sha256) throw Error('Model checksum mismatch');
       await this.activate(meta, file);
     }
-    catch {
-      if (file === path.join(this.bundle, 'model.gguf')) { this.state.state = 'failed'; throw Error('Bundled model startup failed'); }
-      this.state.error = 'Updated model incompatible; using bundled model';
-      if (await hash(path.join(this.bundle, 'model.gguf')) !== this.manifest.sha256) throw Error('Bundled model checksum mismatch');
-      await this.activate(this.manifest, path.join(this.bundle, 'model.gguf'));
-      await fs.rm(path.join(this.data, 'active.json'), { force: true });
+    catch (error) {
+      this.state.ready = false; this.state.state = error.code === 'ENOENT' ? 'missing' : 'failed';
+      this.state.error = ['Local model startup timed out', 'Embedding engine exited', 'Model checksum mismatch'].includes(error.message)
+        ? error.message : 'Embedding model startup failed';
+      throw Error(this.state.error);
     }
   }
   async ensureReady() {
     if (!this.enabled || this.closed) throw Error('Built-in embeddings disabled');
+    if (!this.installedVariants.has(this.variantID(this.active))) throw Error('Embedding model not downloaded');
     if (this.engine && this.state.ready) return;
     if (!this.starting) this.starting = this.load().finally(() => { this.starting = null; });
     await this.starting;
@@ -165,7 +183,7 @@ class Manager {
       this.state.ready = false; this.state.state = 'disabled';
     } else {
       if (!wasEnabled) this.work = new AbortController();
-      if (!this.engine) { this.state.ready = false; this.state.state = 'idle'; }
+      if (!this.engine) { this.state.ready = false; this.state.state = this.installedVariants.has(this.variantID(this.active)) ? 'idle' : 'missing'; }
     }
     return this.status();
   }
@@ -179,14 +197,73 @@ class Manager {
       while (this.requests) await delay(20);
       if (persist) await atomic(path.join(this.data, 'active.json'), meta);
       const old = this.engine; this.engine = next; this.active = meta; this.file = file;
-      this.describe(meta); Object.assign(this.state, { ready: true, state: 'ready' });
+      this.describe(meta); Object.assign(this.state, { ready: true, state: 'ready', error: '' });
       await old?.stop();
       this.engines.delete(old);
     } catch (error) { await next.stop(); this.engines.delete(next); throw error; }
   }
-  status() { return { managed: true, busy: this.busy, active_requests: this.requests, ...this.state, acceleration: this.engine?.acceleration?.() || null }; }
+  status() {
+    const selected = this.variantID(this.active || this.manifest);
+    const loaded = this.enabled && this.state.ready && this.engine ? selected : null;
+    const models = this.variants.map(model => ({ id: model.id, label: model.label,
+      bytes: model.bytes, installed: this.installedVariants.has(model.id), bundled: false,
+      ...(this.variantProgress?.id === model.id ? this.variantProgress : {}) }));
+    return { managed: true, busy: this.busy, enabled: this.enabled, selected_model: selected, loaded_model: loaded,
+      models, active_requests: this.requests, ...this.state, acceleration: this.engine?.acceleration?.() || null };
+  }
+  downloadVariant(id) {
+    const model = this.variant(id);
+    if (this.closed || this.busy) throw Error('Model operation already running');
+    if (this.installedVariants.has(id)) return this.status();
+    this.busy = true;
+    this.variantProgress = { id, state: 'downloading', downloaded: 0, total: model.bytes, error: '' };
+    this.variantPending = (async () => {
+      try {
+        await this.fetchModel(model, this.variantFile(model), (downloaded, total) => Object.assign(this.variantProgress, { downloaded, total }));
+        this.installedVariants.add(id); this.variantProgress.state = 'installed';
+        if (this.enabled && this.variantID(this.active) === id && !this.state.ready) this.state.state = 'idle';
+      } catch {
+        this.variantProgress.state = 'failed'; this.variantProgress.error = 'Model download failed; retry installation';
+      } finally { this.busy = false; }
+    })();
+    return this.status();
+  }
+  async activateVariant(id) {
+    if (this.closed || this.busy) throw Error('Model operation already running');
+    const meta = this.variant(id);
+    if (!this.installedVariants.has(id)) throw Error('Model not installed');
+    const file = this.variantFile(meta);
+    if (this.enabled && this.state.ready && this.variantID(this.active) === id) return this.status();
+    this.busy = true;
+    const wasEnabled = this.enabled;
+    try {
+      if (!wasEnabled) await this.setEnabled(true);
+      if (await hash(file) !== meta.sha256) throw Error('Model checksum mismatch');
+      await this.activate(meta, file, true);
+      return this.status();
+    } catch (error) {
+      if (!wasEnabled) await this.setEnabled(false);
+      throw error;
+    } finally { this.busy = false; }
+  }
+  async deactivateVariant(id) {
+    if (this.closed || this.busy) throw Error('Model operation already running');
+    if (this.variantID(this.active) !== id) throw Error('Model is not selected');
+    await this.setEnabled(false);
+    return this.status();
+  }
+  async removeVariant(id) {
+    const model = this.variant(id);
+    if (this.closed || this.busy || (this.variantID(this.active) === id && this.state.ready)) throw Error('Model is active or busy');
+    await fs.rm(this.variantFile(model), { force: true });
+    this.installedVariants.delete(id);
+    if (this.variantID(this.active) === id) this.state.state = this.enabled ? 'missing' : 'disabled';
+    if (this.variantProgress?.id === id) this.variantProgress = null;
+    return this.status();
+  }
   async check() {
     if (this.busy) throw Error('Model operation already running');
+    if (this.variantID(this.active) !== 'embeddinggemma-2-bf16') throw Error('Select BF16 to check its updates');
     this.busy = true; this.state.error = '';
     try { const meta = await this.discover(); validate(meta); this.state.checked = true; this.state.candidate = meta.sha256 === this.active.sha256 ? null : meta; return this.status(); }
     catch { this.state.error = 'Update check failed; current model retained'; throw Error(this.state.error); }
@@ -202,11 +279,13 @@ class Manager {
       const file = path.join(this.data, meta.sha256 + '.gguf');
       try {
         await this.fetchModel(meta, file, (downloaded, total) => Object.assign(this.state, { downloaded, total }));
+        this.installedVariants.add('embeddinggemma-2-bf16');
         if (this.enabled) { this.state.state = 'validating'; await this.activate(meta, file, true); }
         else { await atomic(path.join(this.data, 'active.json'), meta); this.active = meta; this.file = file; this.describe(meta); this.state.state = 'disabled'; }
         this.state.candidate = null;
         // Retain only the active download; the offline bundle is always the fallback.
-        for (const name of await fs.readdir(this.data)) if (/^[a-f0-9]{64}\.gguf$/.test(name) && name !== path.basename(file)) await fs.rm(path.join(this.data, name), { force: true });
+        const retained = new Set([path.basename(file), ...this.variants.filter(model => this.installedVariants.has(model.id)).map(model => path.basename(this.variantFile(this.variant(model))))]);
+        for (const name of await fs.readdir(this.data)) if (/^[a-f0-9]{64}\.gguf$/.test(name) && !retained.has(name)) await fs.rm(path.join(this.data, name), { force: true });
       } catch { this.state.state = !this.enabled ? 'disabled' : this.engine ? 'ready' : 'failed'; this.state.error = 'Model update failed; current model retained'; }
       finally { this.busy = false; }
     })();
@@ -235,7 +314,7 @@ class Manager {
       return { object: 'list', model: MODEL, profile, data };
     } finally { this.requests--; }
   }
-  async close() { this.closed = true; this.shutdown.abort(Error('Service stopped')); await Promise.all([...this.engines].map(e => e.stop())); }
+  async close() { this.closed = true; this.shutdown.abort(Error('Service stopped')); await this.variantPending; await Promise.all([...this.engines].map(e => e.stop())); }
 }
 function serve(manager, listen, local = null) {
   const server = http.createServer(async (req, res) => {
@@ -247,16 +326,24 @@ function serve(manager, listen, local = null) {
     try {
       if (local && req.method === 'GET' && req.url === '/llm/status') return reply(200, local.status());
       if (local && req.method === 'GET' && req.url === '/v1/models') return reply(200, { object: 'list', data: local.status().models.filter(model => model.installed).map(model => ({ id: model.id, object: 'model', owned_by: 'Qwen' })) });
-      const operation = /^\/llm\/(download|cancel|delete)\/([a-z0-9-]+)$/.exec(req.url);
+      const operation = /^\/llm\/(download|cancel|delete|activate|deactivate)\/([a-z0-9.-]+)$/.exec(req.url);
       if (local && req.method === 'POST' && operation) {
         const [, action, id] = operation;
-        return reply(action === 'download' ? 202 : 200, await (action === 'download' ? local.download(id) : action === 'cancel' ? local.cancel(id) : local.remove(id)));
+        return reply(action === 'download' ? 202 : 200, await (action === 'download' ? local.download(id) : action === 'cancel' ? local.cancel(id) :
+          action === 'delete' ? local.remove(id) : action === 'activate' ? local.activate(id) : local.deactivate(id)));
       }
       if (req.method === 'GET' && ['/health', '/status'].includes(req.url)) return reply(req.url === '/health' && !manager.state.ready ? 503 : 200, manager.status());
       if (req.method === 'POST' && req.url === '/check') return reply(200, await manager.check());
       if (req.method === 'POST' && req.url === '/update') return reply(202, manager.update());
       if (req.method === 'POST' && req.url === '/disable') return reply(200, await manager.setEnabled(false));
       if (req.method === 'POST' && req.url === '/enable') return reply(200, await manager.setEnabled(true));
+      const embeddingOperation = /^\/models\/(embeddinggemma-2-(?:bf16|q8-0))\/(download|activate|deactivate|delete)$/.exec(req.url);
+      if (req.method === 'POST' && embeddingOperation) {
+        const [, id, action] = embeddingOperation;
+        const result = await (action === 'download' ? manager.downloadVariant(id) : action === 'activate' ? manager.activateVariant(id) :
+          action === 'deactivate' ? manager.deactivateVariant(id) : manager.removeVariant(id));
+        return reply(action === 'download' ? 202 : 200, result);
+      }
       if (req.method === 'POST' && (req.url === '/v1/embeddings' || (local && req.url === '/v1/chat/completions'))) {
         const controller = new AbortController();
         const cancel = () => { if (!res.writableFinished) controller.abort(); };
@@ -279,12 +366,17 @@ async function main() {
   // The HTTP control endpoint remains available during model loading.
   manager.token = (await fs.readFile(manager.keyFile, 'utf8')).trim();
   const { LocalModels } = require('./local-models.cjs');
-  const local = new LocalModels({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: manager.keyFile, token: manager.token });
+  const local = new LocalModels({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: manager.keyFile, token: manager.token, logger: console });
   await local.init();
   const server = serve(manager, Number(process.env.EMBEDDING_PORT), local);
-  const stop = async () => { server.close(); await Promise.all([manager.close(), local.close()]); process.exit(0); };
-  process.once('SIGTERM', stop); process.once('SIGINT', stop);
+  const stop = async signal => {
+    console.log(JSON.stringify({ event: 'local model service stopping', signal, model: local.downloadState.id,
+      download_state: local.downloadState.state, downloaded_bytes: local.downloadState.downloaded }));
+    server.close(); await Promise.all([manager.close(), local.close()]); process.exit(0);
+  };
+  process.once('SIGTERM', () => void stop('SIGTERM')); process.once('SIGINT', () => void stop('SIGINT'));
   await manager.init({ lazy: true });
+  local.resumePending();
   setInterval(() => {
     const child = manager.engine?.child;
     if (child && (child.exitCode !== null || child.signalCode !== null)) {

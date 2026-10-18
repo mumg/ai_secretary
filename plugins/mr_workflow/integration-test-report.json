@@ -1,0 +1,149 @@
+{
+  "date": "2026-10-18",
+  "overall_result": "completed_after_operator_retry_with_open_findings",
+  "privacy": "Synthetic fixtures only. Credentials, account names, server addresses and private object identifiers are omitted.",
+  "environment": {
+    "platform": "local macOS",
+    "application_version": "0.8.36",
+    "gitlab_plugin_version": "1.1.3",
+    "workflow_plugin_version": "1.0.1",
+    "llm_provider": "lmstudio",
+    "llm_model": "qwen/qwen3.8-27b",
+    "model_request_timeout_seconds": 300,
+    "source_poll_interval_seconds": 60,
+    "existing_application_configuration_preserved": true,
+    "source_branch": "devel",
+    "source_version": "0.8.14",
+    "source_version_metadata_consistent": true
+  },
+  "fixture": {
+    "description": "One synthetic MR with an unchanged helper on its target branch and one added caller file on its source branch.",
+    "defect": "can_allocate(used, limit, requested) calls remaining_capacity(limit, used) with reversed arguments.",
+    "example": "can_allocate(2, 10, 3) returns false, but should return true.",
+    "complete_diff_files": 1,
+    "assignment_roles": [
+      "assignee",
+      "reviewer"
+    ]
+  },
+  "automated_checks": {
+    "command": "node --test plugins/gitlab/*.test.mjs plugins/mr_workflow/*.test.mjs",
+    "passed": 42,
+    "failed": 0,
+    "coverage_limit": "Deterministic checks do not establish successful completion with the configured live model."
+  },
+  "live_checks_passed": [
+    "Configured adapter authenticates and source discovers the test project through its selected parent group.",
+    "A dual-role MR creates exactly one application task card.",
+    "GitLab supplies the complete diff.",
+    "The real model requests read_file for the unchanged helper absent from the diff.",
+    "The source returns available, complete context at the exact immutable review revision.",
+    "Saved tool decision and context survive subsequent workflow attempts without another data request.",
+    "Automatic retries are bounded at three workflow attempts.",
+    "Manual retry preserves card identity and creates no duplicate card.",
+    "Closing the synthetic MR completes the same card without additional LLM requests.",
+    "The source completes a successful synchronization and clears its error after fixture closure."
+  ],
+  "workflow_observations": {
+    "final_state": "FAILED",
+    "attempts": 3,
+    "data_requests": 1,
+    "summary": null,
+    "llm_requests_in_order": [
+      {
+        "outcome": "invalid_response",
+        "duration_ms": 7899,
+        "error": "Model stream ended before completion"
+      },
+      {
+        "outcome": "success",
+        "duration_ms": 31680,
+        "result": "read_file decision"
+      },
+      {
+        "outcome": "timeout",
+        "duration_ms": 300004
+      },
+      {
+        "outcome": "timeout",
+        "duration_ms": 300004
+      },
+      {
+        "outcome": "cancelled",
+        "duration_ms": 1343
+      }
+    ],
+    "final_error": "fetch failed",
+    "card_analysis_after_failure": "Анализ ожидается.",
+    "manual_retry": {
+      "accepted": true,
+      "result": "failed",
+      "new_workflow_runs": 0,
+      "new_llm_requests": 0
+    }
+  },
+  "open_findings": [
+    {
+      "id": "gitlab-workflow-failed-manual-retry",
+      "status": "pending",
+      "case": "../../regression/cases/pending/gitlab-workflow-failed-manual-retry.json",
+      "observed": "Terminal workflow failure leaves waiting text in the card; explicit manual retry reuses the terminal FAILED run without retrying analysis.",
+      "acceptance": "Not fixed and not counted as a passed regression."
+    }
+  ],
+  "cleanup": {
+    "synthetic_mr_closed": false,
+    "synthetic_mr_merged": false,
+    "fixture_branches_retained_for_inspection": true,
+    "task_close_sync": "passed_same_card_completed",
+    "source_error_cleared": true,
+    "initial_fixture_closed_without_merge": true,
+    "fixture_reopened_for_requested_retry": true
+  },
+  "delivery": {
+    "application_code_changed_during_test": false,
+    "application_rebuilt_during_test": false,
+    "application_reinstalled_during_test": false,
+    "published": false,
+    "production_updated": false
+  },
+  "initial_run_result": "failed_end_to_end_review",
+  "retry": {
+    "date": "2026-10-18",
+    "application_version": "0.8.37",
+    "result": "completed",
+    "method": "Explicitly requested operator requeue of the single failed run; saved context preserved. The existing manual-retry API limitation remains open.",
+    "llm_provider": "ollama",
+    "llm_model": "qwen3.8:27b-q4_K_M",
+    "configured_model_unchanged_by_operator": true,
+    "llm_requests": [
+      {
+        "model": "qwen3.8:27b-q4_K_M",
+        "outcome": "success",
+        "duration_ms": 69843
+      },
+      {
+        "model": "qwen3.8:27b-q4_K_M",
+        "outcome": "success",
+        "duration_ms": 29705
+      },
+      {
+        "model": "qwen3.8:27b-q4_K_M",
+        "outcome": "success",
+        "duration_ms": 16408
+      }
+    ],
+    "workflow_attempts": 1,
+    "verified_finding": "Reversed remaining_capacity arguments in allocation.py; the synthetic example returns false instead of true.",
+    "review_published_in_original_card": true,
+    "duplicate_cards": false,
+    "subsequent_manual_request_result": "no_changes",
+    "fixture_mr_state": "opened"
+  },
+  "initial_run_not_verified": [
+    "Correct final finding for the reversed helper arguments.",
+    "Independent verification and publication of the final review in the card.",
+    "Successful no-change repeat after a completed review.",
+    "New-commit reanalysis after a completed review."
+  ]
+}

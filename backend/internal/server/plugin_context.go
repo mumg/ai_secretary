@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 const pluginContextMaxKeys = 128
@@ -67,8 +68,9 @@ func (s *Server) pluginContextRoutes() {
 				fail(502, "Invalid MTS Link channel catalog")
 			}
 			seen[str(item, "id")] = true
-			catalog = append(catalog, M{"id": item["id"], "name": clean(str(item, "name"))})
+			catalog = append(catalog, M{"id": item["id"], "name": clean(str(item, "name")), "kind": str(item, "kind")})
 		}
+		q.mtsPersonalChatScopes(str(row, "source_id"), catalog)
 		tokens := obj(result, "tokens")
 		for _, key := range []string{"signature", "access", "refresh"} {
 			if len(str(tokens, key)) < 8 || len(str(tokens, key)) > 32768 {
@@ -150,6 +152,15 @@ func (s *Server) pluginContextRoutes() {
 			if num(count, "total") >= pluginContextMaxKeys {
 				fail(422, "Plugin context has reached its 128-key limit")
 			}
+		}
+		if str(plugin, "package_id") == "mts_link_meetings" && strings.HasPrefix(key, "mts_channel_catalog_") && key != "mts_channel_catalog_count" {
+			var catalog []M
+			if json.Unmarshal(value, &catalog) == nil {
+				q.mtsPersonalChatScopes(str(plugin, "source_id"), catalog)
+			}
+		}
+		if str(plugin, "package_id") == "gitlab_resources" && key == "gitlab_project_scopes" {
+			q.gitlabProjectScopes(plugin, value)
 		}
 		cipher := must(s.Config.Encrypt(string(value)))
 		q.exec(`INSERT INTO plugin_context_entries(plugin_id,key,value_cipher) VALUES($1,$2,$3)

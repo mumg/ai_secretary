@@ -1,0 +1,545 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+const root = path.resolve(__dirname, '../public');
+const settle = () => new Promise(resolve => setTimeout(resolve, 30));
+
+async function harness(t) {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), { url: 'http://localhost/admin', runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new w.Event('close')); };
+  w.checkMtsExtension = () => {};
+  w.confirm = () => true;
+  const fields = [
+    { id: 'base_url', label: 'Address', required: true },
+    { id: 'auth_type', label: 'Тип авторизации', required: true, options: [{value:'token',label:'API token'},{value:'sso',label:'SSO'}] },
+    { id: 'token', label: 'Token', secret: true, required: true, when: {field:'auth_type',equals:'token'} },
+    { id: 'cookie', label: 'Session', secret: true, hidden: true, required: true, when: {field:'auth_type',equals:'sso'} },
+  ];
+  const steps = [
+    {id:'connection',label:'Connection',fields:['base_url','auth_type']},
+    {id:'token',label:'Token',fields:['token'],when:{field:'auth_type',equals:'token'}},
+    {id:'sso',label:'SSO',auth_flow:'sso',when:{field:'auth_type',equals:'sso'}},
+  ];
+  const items = [{ id:'example_wiki', package_id:'example_wiki', label:'Example Wiki', is_template:true,
+    icon_url:'/api/v1/admin/plugin-icons/example_wiki', source_capabilities:[{id:'wiki',label:'Wiki'}] }];
+  const sources = [], calls = [], saved = {}, uploadResult = {};
+  w.fetch = async (url, options = {}) => {
+    calls.push([url, options]);
+    let result = {};
+    if (url.endsWith('/tags')) result = [];
+    else if (url.endsWith('/plugins')) result = {items};
+    else if (url.endsWith('/plugins/packages')) result = uploadResult;
+    else if (url.endsWith('/plugins/example_wiki/adapters')) {
+      const {label,capability_id} = JSON.parse(options.body);
+      saved.src_adapter = {};
+      items.push({id:'src_adapter',source_id:'plugin_adapter',package_id:'example_wiki',capability_id,label,
+        is_adapter:true,enabled:false,settings_fields:fields,configuration_steps:steps,settings_values:{},configured_fields:[],auth_flows:[]});
+      sources.push({id:'plugin_adapter',label,source_type:'plugin',enabled:false,tags:[],settings:{}});
+      result = {id:'src_adapter'};
+    }
+    else if (url.endsWith('/plugins/example_wiki/sources')) {
+      const n = sources.length + 1, id = `src_${n}`;
+      const label = JSON.parse(options.body).label;
+      saved[id] = {};
+      items.push({id,source_id:`plugin_${id}`,package_id:'example_wiki',label,enabled:false,
+        settings_fields:fields,configuration_steps:steps,settings_values:{},configured_fields:[],auth_flows:[]});
+      sources.push({id:`plugin_${id}`,label,source_type:'plugin',enabled:false,tags:[],settings:{}});
+      result = {id};
+    } else if (url.endsWith('/sources')) result = sources;
+    else if (url.includes('/plugins/src_')) {
+      const id = url.split('/plugins/')[1].split('/')[0];
+      const plugin = items.find(item => item.id === id);
+      if (url.endsWith('/configure:start')) { plugin.enabled = false; plugin.configuration_complete = false; }
+      if (url.endsWith('/settings')) {
+        const values = JSON.parse(options.body).values;
+        if (values.auth_type && values.auth_type !== saved[id].auth_type || values.base_url && values.base_url !== saved[id].base_url) {
+          delete saved[id].token; delete saved[id].cookie;
+        }
+        Object.assign(saved[id], values);
+        plugin.settings_values = Object.fromEntries(Object.entries(saved[id]).filter(([key]) => !['token','cookie'].includes(key)));
+        plugin.configured_fields = ['token','cookie'].filter(key => saved[id][key]);
+        plugin.auth_flows = saved[id].auth_type === 'sso' ? [{id:'sso',label:'Войти через SSO'}] : [];
+      }
+      if (url.endsWith('/configure:complete')) { plugin.configuration_complete = true; plugin.enabled = true; }
+    }
+    return {ok:true,status:200,json:async()=>result};
+  };
+  w.eval(fs.readFileSync(path.join(root,'assets/admin.js'),'utf8') + '\n' +
+    fs.readFileSync(path.join(root,'assets/plugin-source-wizard.js'),'utf8') + '\nwindow.testFlowId = () => pluginAuthRequestId;');
+  await settle();
+  const add = async label => {
+    w.document.getElementById('addSource').click();
+    w.document.getElementById('sourceType').value = 'plugin:example_wiki:wiki';
+    w.document.getElementById('sourceType').dispatchEvent(new w.Event('change',{bubbles:true}));
+    w.document.getElementById('pluginSourceLabel').value = label;
+    w.document.getElementById('sourceForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+    await settle();
+  };
+  const submit = async () => {
+    w.document.getElementById('pluginSourceWizardForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+    await settle();
+  };
+  return {w,items,calls,saved,uploadResult,add,submit};
+}
+
+test('adapters are created and configured from Sources, without adapter controls in Plugins', async t => {
+  const {w,items,calls,submit} = await harness(t);
+  const el = id => w.document.getElementById(id);
+  assert.match(el('adapterList').textContent,/Подключений пока нет/);
+  el('addAdapter').click();
+  assert.equal(el('adapterDialog').open,true);
+  assert.equal(el('adapterType').options.length,1);
+  el('adapterLabel').value = 'Synthetic adapter';
+  el('adapterForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.equal(el('adapterDialog').open,false);
+  assert.equal(el('pluginSourceWizardDialog').open,true);
+  const create = calls.find(([url])=>url.endsWith('/plugins/example_wiki/adapters'));
+  assert.deepEqual(JSON.parse(create[1].body),{label:'Synthetic adapter',capability_id:'wiki'});
+  assert.match(el('adapterList').textContent,/Synthetic adapter/);
+  assert.doesNotMatch(el('sourceList').textContent,/Synthetic adapter/);
+  w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value='https://wiki.example.test';
+  w.document.querySelector('#pluginSourceWizardFields [name="auth_type"]').value='token';
+  await submit();
+  w.document.querySelector('#pluginSourceWizardFields [name="token"]').value='synthetic-secret';
+  await submit();
+  assert.equal(items[1].configuration_complete,true);
+  assert.match(el('adapterList').textContent,/Подключение настроено/);
+  assert.doesNotMatch(el('adapterList').textContent,/synthetic-secret/);
+  w.document.querySelector('[data-panel="plugins"]').click();
+  await settle();
+  assert.equal(w.document.querySelector('#pluginList [data-plugin-action="adapter-create"], #pluginList [data-plugin-action="configure"]'),null);
+  assert.doesNotMatch(el('pluginList').textContent,/Synthetic adapter|Добавить подключение/);
+  assert.ok(w.document.querySelector('#pluginList [data-plugin-action="delete"]'));
+  w.document.querySelector('#adapterList [data-plugin-action="configure"]').click();
+  await settle();
+  assert.equal(el('pluginSourceWizardDialog').open,true);
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value,'https://wiki.example.test');
+});
+
+test('adapter creation errors stay in the form and empty package list cannot submit', async t => {
+  const {w,items,calls} = await harness(t);
+  const el = id => w.document.getElementById(id);
+  const fetch = w.fetch;
+  w.fetch = async (url,options) => url.endsWith('/adapters') ?
+    {ok:false,status:422,json:async()=>({detail:'Synthetic creation error'})} : fetch(url,options);
+  el('addAdapter').click();
+  el('adapterLabel').value='Synthetic adapter';
+  el('adapterForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.equal(el('adapterDialog').open,true);
+  assert.equal(el('adapterSubmit').disabled,false);
+  assert.equal(el('adapterLabel').value,'Synthetic adapter');
+  assert.match(el('adapterFormError').textContent,/Synthetic creation error/);
+  assert.equal(el('pluginError').hidden,true);
+  el('cancelAdapterDialog').click();
+  items.splice(0);
+  await w.loadSources();
+  el('addAdapter').click();
+  assert.equal(el('adapterEmpty').hidden,false);
+  assert.equal(el('adapterSubmit').disabled,true);
+  assert.equal(calls.filter(([url])=>url.endsWith('/adapters')).length,0);
+});
+
+test('package upgrade warns and opens updated setup steps', async t => {
+  const {w,items,uploadResult,add,submit} = await harness(t);
+  await add('Fictional wiki');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'token';
+  await submit();
+  w.document.querySelector('[name="token"]').value = 'example-token';
+  await submit();
+  items[1].settings_fields = [...items[1].settings_fields, {id:'space',label:'Space',required:true}];
+  items[1].configuration_steps = [{id:'connection',label:'Connection',fields:['base_url','auth_type','space']}, ...items[1].configuration_steps.slice(1)];
+  items[1].enabled = false;
+  items[1].configuration_complete = false;
+  uploadResult.reconfigure_ids = ['src_1'];
+  const input = w.document.getElementById('pluginPackage');
+  Object.defineProperty(input, 'files', {configurable:true,value:[{name:'sample.secretary-plugin'}]});
+  w.document.getElementById('pluginUploadForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.match(w.document.getElementById('toast').textContent,/Настройки плагина изменились/);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,true);
+  assert.ok(w.document.querySelector('#pluginSourceWizardFields [name="space"]'));
+});
+
+test('Jira status list is edited as table rows and stored as a list', async t => {
+  const {w,items,saved,add,submit} = await harness(t);
+  await add('Fictional Jira');
+  items[1].settings_fields = [{id:'allowed_statuses',label:'Статусы задач для назначения',table:true}];
+  items[1].configuration_steps = [{id:'assignments',label:'Назначенные задачи',fields:['allowed_statuses']}];
+  await w.eval('openPluginSourceWizard("src_1")');
+  const addRow = () => w.document.querySelector('[data-plugin-status-add]').click();
+  addRow();
+  w.document.querySelector('[data-plugin-status-row]').value = 'In Progress';
+  addRow();
+  w.document.querySelectorAll('[data-plugin-status-row]')[1].value = 'Review';
+  await submit();
+  assert.deepEqual(JSON.parse(saved.src_1.allowed_statuses), ['In Progress','Review']);
+  await w.eval('openPluginSourceWizard("src_1")');
+  assert.equal(w.document.querySelectorAll('[data-plugin-status-row]').length, 2);
+  w.document.querySelectorAll('[data-plugin-status-remove]')[0].click();
+  await submit();
+  assert.deepEqual(JSON.parse(saved.src_1.allowed_statuses), ['Review']);
+});
+
+test('source addition opens wizard; package management has no configuration; completed source is read-only', async t => {
+  const {w,items,calls,saved,add,submit} = await harness(t);
+  w.document.querySelector('[data-panel="plugins"]').click();
+  await settle();
+  assert.equal(w.document.querySelector('#pluginList input, #pluginList select, #pluginList [data-plugin-action="configure"]'),null);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,false);
+  await add('Wiki A');
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,true);
+  const url = w.document.querySelector('#pluginSourceWizardFields [name="base_url"]');
+  url.value = 'https://wiki-a.example.test';
+  url.focus(); url.setSelectionRange(5,5);
+  await w.eval('loadSources()');
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]'),url);
+  assert.equal(url.selectionStart,5);
+  w.document.querySelector('[name="auth_type"]').value = 'token';
+  await submit();
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]'),null);
+  w.document.querySelector('#pluginSourceWizardFields [name="token"]').value = 'example-token';
+  await submit();
+  assert.equal(items[1].configuration_complete,true);
+  assert.equal(saved.src_1.token,'example-token');
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,false);
+  assert.equal(w.document.querySelector('#sourceList input'),null);
+  assert.doesNotMatch(w.document.getElementById('sourceList').textContent,/example-token/);
+  assert.match(w.document.getElementById('sourceList').textContent,/https:\/\/wiki-a.example.test/);
+  w.document.querySelector('[data-plugin-action="configure"]').click();
+  await settle();
+  assert.equal(items[1].enabled,false);
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value,'https://wiki-a.example.test');
+  assert.equal(calls.filter(([url])=>url.endsWith('/configure:start')).length,2);
+  w.document.getElementById('pluginSourceWizardClose').click();
+  await add('Wiki B');
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value,'');
+  assert.equal(saved.src_1.token,'example-token');
+});
+
+test('SSO wizard requires desktop bridge and captured authorization before completing', async t => {
+  const {w,items,add,submit} = await harness(t);
+  await add('Wiki SSO');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'sso';
+  await submit();
+  assert.equal(w.document.querySelector('[name="token"]'),null);
+  assert.equal(w.document.querySelector('[name="cookie"]'),null);
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,true);
+  assert.match(w.document.getElementById('pluginSourceWizardFields').textContent,/настольном приложении/);
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'ready'}}));
+  w.eval('renderPluginSourceWizard()');
+  const sso = w.document.querySelector('[data-plugin-action="plugin-auth"]');
+  assert.ok(sso);
+  sso.click();
+  const flowId = w.testFlowId();
+  assert.ok(flowId);
+  items[1].auth_configured = true;
+  items[1].configured_fields = ['cookie'];
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId}}));
+  await settle();
+  assert.equal(items[1].configuration_complete,true);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,false);
+});
+
+test('MTS SSO is configured in each source wizard through package discovery and the shared desktop bridge', async t => {
+  const {w,items,saved,add,submit} = await harness(t);
+  await add('Fictional meetings');
+  const plugin = items[1];
+  plugin.package_id = 'mts_link_meetings';
+  plugin.settings_fields = [
+    {id:'base_url',label:'Gateway',required:true},
+    {id:'access_token',label:'Access token',required:true,secret:true,hidden:true},
+    {id:'refresh_token',label:'Refresh token',required:true,secret:true,hidden:true},
+  ];
+  plugin.configuration_steps = [
+    {id:'connection',label:'Connection',fields:['base_url']},
+    {id:'corporate_sso',label:'Corporate SSO',auth_flow:'corporate_sso'},
+  ];
+  plugin.auth_flows = [{id:'corporate_sso',label:'Войти через SSO',handler:'auth.mjs',identity_label:'Рабочий email'}];
+  await w.eval('openPluginSourceWizard("src_1")');
+  assert.equal(w.document.querySelector('[name="base_url"]').value, 'https://gw.mts-link.ru');
+  await submit();
+  plugin.auth_flows = [{id:'corporate_sso',label:'Войти через SSO',handler:'auth.mjs',identity_label:'Рабочий email'}];
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'ready'}}));
+  const originalFetch = w.fetch;
+  w.fetch = async (url, options) => {
+    if (url.endsWith('/discover')) return {ok:true,json:async()=>({choices:[{id:'org:0',label:'Example Organization (SAML)'}]})};
+    if (url.endsWith('/prepare')) return {ok:true,json:async()=>({ticket:'fictional-ticket-value',
+      authorization_url:'https://gw.mts-link.ru/sso/saml/login?returnUrl=mtslink%3A%2F%2Fmobile%2Flogin'})};
+    if (url.endsWith('/channel-catalog:refresh')) return {ok:true,json:async()=>({items:[
+      {id:'11111111-1111-4111-8111-111111111111',name:'Sample channel'},
+    ]})};
+    return originalFetch(url,options);
+  };
+  const posted = [];
+  w.postMessage = message => posted.push(message);
+  w.document.querySelector('[data-plugin-auth-identity]').value = 'user@example.test';
+  w.document.querySelector('[data-plugin-auth-discover]').click();
+  await settle();
+  assert.equal(w.document.querySelectorAll('[data-plugin-auth-choice] option').length,1);
+  w.document.querySelector('[data-plugin-auth-prepare]').click();
+  await settle();
+  const start = posted.find(message => message.action === 'start');
+  assert.equal(start.pluginId, 'src_1');
+  assert.equal(start.authFlowId, 'corporate_sso');
+  assert.equal(start.ticket, 'fictional-ticket-value');
+  assert.equal(w.document.getElementById('pluginSourceWizardClose').disabled,true);
+  assert.equal(w.document.getElementById('pluginSourceWizardBack').disabled,true);
+  plugin.settings_fields.push(
+    {id:'monitor_personal_chats',label:'Отслеживать личные переписки',options:[
+      {value:'yes',label:'Да'},{value:'no',label:'Нет'}]},
+    {id:'channel_ids',label:'Отслеживаемые каналы',table:true});
+  plugin.configuration_steps.push({id:'chats',label:'Чаты и каналы',fields:['monitor_personal_chats','channel_ids']});
+  plugin.auth_configured = true;
+  plugin.configured_fields = ['access_token','refresh_token'];
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId:start.flowId}}));
+  await settle();
+  assert.match(w.document.getElementById('pluginSourceWizardProgress').textContent,/Чаты и каналы/);
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,false);
+  const personal = w.document.querySelector('[name="monitor_personal_chats"]');
+  assert.equal(personal.type,'checkbox');
+  assert.equal(personal.checked,true);
+  assert.equal(personal.parentElement.className,'plugin-checkbox-label');
+  assert.equal(personal.parentElement.firstElementChild,personal);
+  assert.equal(personal.nextElementSibling.textContent,'Отслеживать личные переписки');
+  assert.equal(w.document.querySelector('[data-plugin-status-add]'),null);
+  assert.match(w.document.getElementById('pluginSourceWizardFields').textContent,/Sample channel/);
+  personal.checked = false;
+  w.document.querySelector('[data-plugin-channel-catalog] input[type="checkbox"]').checked = true;
+  await submit();
+  assert.equal(saved.src_1.monitor_personal_chats,'no');
+  assert.deepEqual(JSON.parse(saved.src_1.channel_ids),['11111111-1111-4111-8111-111111111111']);
+});
+
+test('MTS source saves an empty channel selection when channel catalog cannot load', async t => {
+  const {w,items,saved,add,submit} = await harness(t);
+  await add('Fictional meetings');
+  const plugin = items[1];
+  plugin.package_id = 'mts_link_meetings';
+  plugin.settings_fields = [
+    {id:'monitor_personal_chats',label:'Отслеживать личные переписки'},
+    {id:'channel_ids',label:'Отслеживаемые каналы',table:true},
+  ];
+  plugin.configuration_steps = [{id:'chats',label:'Чаты и каналы',fields:['monitor_personal_chats','channel_ids']}];
+  const originalFetch = w.fetch;
+  w.fetch = async (url, options) => url.endsWith('/channel-catalog:refresh') ?
+    {ok:false,status:502,json:async()=>({detail:'Channel catalog unavailable'})} : originalFetch(url,options);
+  await w.eval('openPluginSourceWizard("src_1")');
+  await settle();
+  assert.equal(w.document.querySelectorAll('[data-plugin-channel-catalog] input[type="checkbox"]:checked').length,0);
+  await submit();
+  assert.equal(saved.src_1.channel_ids,'[]');
+  assert.equal(plugin.configuration_complete,true);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,false);
+});
+
+test('SSO wizard rejects an address without HTTPS before saving settings', async t => {
+  const {w,add,submit,calls} = await harness(t);
+  await add('Wiki SSO');
+  w.document.querySelector('[name="base_url"]').value = 'wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'sso';
+  await submit();
+  assert.equal(w.document.querySelector('[name="base_url"]').value,'wiki.example.test');
+  assert.match(w.document.getElementById('pluginSourceWizardError').textContent,/HTTPS-адрес/);
+  assert.equal(calls.some(([url]) => url.endsWith('/plugins/src_1/settings')),false);
+});
+
+test('wizard blocks every button while saving and restores them after a failed check', async t => {
+  const {w,add} = await harness(t);
+  await add('Fictional wiki');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'token';
+  const originalFetch = w.fetch;
+  let failSave;
+  w.fetch = (url, options) => url.endsWith('/plugins/src_1/settings')
+    ? new Promise(resolve => { failSave = () => resolve({ok:false,status:502,
+      json:async()=>({detail:'Temporary failure'})}); })
+    : originalFetch(url, options);
+  w.document.getElementById('pluginSourceWizardForm').dispatchEvent(
+    new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,true);
+  assert.equal(w.document.getElementById('pluginSourceWizardClose').disabled,true);
+  failSave();
+  await settle();
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled,false);
+  assert.equal(w.document.getElementById('pluginSourceWizardClose').disabled,false);
+  assert.equal(w.document.getElementById('pluginSourceWizardDialog').open,true);
+  assert.match(w.document.getElementById('pluginSourceWizardError').textContent,/Temporary failure/);
+});
+
+test('SSO PAT failure stays visible in the wizard and allows another attempt', async t => {
+  const {w,add,submit} = await harness(t);
+  await add('Fictional wiki SSO');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'sso';
+  await submit();
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'ready'}}));
+  w.eval('renderPluginSourceWizard()');
+  w.document.querySelector('[data-plugin-action="plugin-auth"]').click();
+  const flowId = w.testFlowId();
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'error',flowId,
+      message:'PAT API: HTTP 403'}}));
+  const error = w.document.getElementById('pluginSourceWizardError');
+  assert.equal(error.hidden, false);
+  assert.match(error.textContent, /PAT API: HTTP 403/);
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled, true);
+  assert.equal(w.document.querySelector('[data-plugin-action="plugin-auth"]').disabled, false);
+});
+
+test('SSO completion without saved authorization shows an error instead of silently blocking the wizard', async t => {
+  const {w,add,submit} = await harness(t);
+  await add('Fictional wiki SSO');
+  w.document.querySelector('[name="base_url"]').value = 'https://wiki.example.test';
+  w.document.querySelector('[name="auth_type"]').value = 'sso';
+  await submit();
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'ready'}}));
+  w.eval('renderPluginSourceWizard()');
+  w.document.querySelector('[data-plugin-action="plugin-auth"]').click();
+  const flowId = w.testFlowId();
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'complete',flowId}}));
+  await settle();
+  assert.equal(w.document.getElementById('pluginSourceWizardNext').disabled, true);
+  const error = w.document.getElementById('pluginSourceWizardError');
+  assert.equal(error.hidden, false);
+  assert.match(error.textContent, /данные авторизации не сохранились/);
+});
+
+
+test('direct connections skip adapter selection and remain full source wizards', async t => {
+ const {w,items,calls,add} = await harness(t);
+ items[0].source_capabilities[0].direct_connection = true;
+ const el = id => w.document.getElementById(id);
+ el('addAdapter').click();
+ assert.equal(el('adapterType').options.length,0);
+ el('adapterDialog').close();
+ await add('Synthetic direct source');
+ assert.equal(el('pluginSourceAdapter').disabled,true);
+ assert.equal(el('pluginSourceAdapter').required,false);
+ assert.equal(el('pluginSourceAdapter').closest('label').hidden,true);
+ const created=calls.find(([url])=>url.endsWith('/plugins/example_wiki/sources'));
+ assert.equal(JSON.parse(created[1].body).adapter_id,'');
+ assert.equal(el('pluginSourceWizardDialog').open,true);
+ assert.ok(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]'));
+});
+
+test('MTS chats are tracked by project selection and can be disabled', async t => {
+ const {w,items,saved,add,submit} = await harness(t);
+ await add('Synthetic chats');
+ const plugin=items.find(p=>p.id==='src_1');
+ plugin.package_id='mts_link_meetings';
+ plugin.settings_fields=[{id:'monitor_personal_chats',label:'Отслеживать личные чаты',options:[{value:'yes',label:'Да'},{value:'no',label:'Нет'}]},{id:'chat_projects',label:'Чаты и проекты',multiline:true}];
+ plugin.configuration_steps=[{id:'chats',label:'Чаты и каналы',fields:['monitor_personal_chats','chat_projects']}];
+ const original=w.fetch;
+ const chat='11111111-1111-4111-8111-111111111111', project='22222222-2222-4222-8222-222222222222';
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/tags')) return {ok:true,json:async()=>[{id:project,name:'Sample project',path:'Parent / Sample project'}]};
+  if(url.includes('/channel-catalog')) return {ok:true,json:async()=>({items:[{id:chat,name:'Sample chat',kind:'channel'},{id:'33333333-3333-4333-8333-333333333333',name:'Personal dialog',kind:'personal'}]})};
+  return original(url,options);
+ };
+ await w.openPluginSourceWizard('src_1'); await settle();
+ assert.equal(w.document.querySelector('[data-plugin-chat-projects] input[type="checkbox"]'),null);
+ assert.equal(w.document.querySelectorAll('select[data-chat-id]').length,1);
+ const personal=w.document.querySelector('[name=monitor_personal_chats]');
+ assert.equal(personal.type,'checkbox'); assert.equal(personal.checked,true); personal.checked=false;
+ let select=w.document.querySelector('select[data-chat-id]');
+ assert.equal(select.options[0].textContent,'Не отслеживать');
+ assert.equal(select.value,'');
+ select.value=project;
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.chat_projects),{[chat]:project});
+ assert.equal(saved.src_1.monitor_personal_chats,'no');
+ await w.openPluginSourceWizard('src_1'); await settle();
+ select=w.document.querySelector('select[data-chat-id]');
+ assert.equal(select.value,project);
+ select.value='root';
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.chat_projects),{[chat]:'root'});
+ await w.openPluginSourceWizard('src_1'); await settle();
+ select=w.document.querySelector('select[data-chat-id]');
+ assert.equal(select.value,'root');
+ assert.equal(select.selectedOptions[0].textContent,'Общее пространство');
+ select.value='';
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.chat_projects),{});
+});
+
+test('GitLab groups and repositories save project dropdowns and common space', async t => {
+ const {w,items,saved,add,submit}=await harness(t);
+ await add('Synthetic GitLab');
+ const plugin=items.find(p=>p.id==='src_1');
+ plugin.package_id='gitlab_resources';
+ plugin.settings_fields=['group_ids','project_ids'].map(id=>({id,label:id,table:true,catalog_handler:'catalog.mjs',project_mapping:true}));
+ plugin.configuration_steps=[{id:'selection',label:'Selection',fields:['group_ids','project_ids']}];
+ plugin.settings_values={group_ids:'["17"]'};
+ const project='22222222-2222-4222-8222-222222222222',original=w.fetch;
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/tags'))return {ok:true,json:async()=>[{id:project,name:'Sample project'}]};
+  if(url.endsWith('/catalog'))return {ok:true,json:async()=>({items:[{id:url.includes('group_ids')?'17':'42',name:'Sample GitLab entry'}]})};
+  return original(url,options);
+ };
+ await w.openPluginSourceWizard('src_1');await settle();await settle();
+ assert.equal(w.document.querySelector('[data-plugin-setting-catalog] input[type=checkbox]'),null);
+ let group=w.document.querySelector('select[data-external-id="17"]');
+ assert.equal(group.value,'root');assert.equal(group.selectedOptions[0].textContent,'Общее пространство');
+ group.value=project;
+ w.document.querySelector('select[data-external-id="42"]').value='root';
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.group_ids),{'17':project});
+ assert.deepEqual(JSON.parse(saved.src_1.project_ids),{'42':'root'});
+ await w.openPluginSourceWizard('src_1');await settle();await settle();
+ assert.equal(w.document.querySelector('select[data-external-id="17"]').value,project);
+ w.document.querySelector('select[data-external-id="17"]').value='';
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.group_ids),{});
+});
+
+test('MTS source summary resolves chat and project names without exposing mapping JSON', async t => {
+ const {w,items,add}=await harness(t);
+ await add('Synthetic chats');
+ const chat='11111111-1111-4111-8111-111111111111',other='33333333-3333-4333-8333-333333333333',project='22222222-2222-4222-8222-222222222222';
+ Object.assign(items[1],{package_id:'mts_link_meetings',settings_fields:[{id:'chat_projects',label:'Чаты и проекты',multiline:true}],settings_values:{chat_projects:JSON.stringify({[chat]:'root',[other]:project})}});
+ const original=w.fetch;
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/channel-catalog'))return {ok:true,json:async()=>({items:[{id:chat,name:'Sample <chat>'},{id:other,name:'Sample group'}]})};
+  if(url.endsWith('/tags'))return {ok:true,json:async()=>[{id:project,name:'Sample project',path:'Parent / Sample project'}]};
+  return original(url,options);
+ };
+ await w.eval('loadSources()');await settle();
+ await w.eval('loadTags()');
+ const table=w.document.querySelector('#sourceList .plugin-status-summary table');
+ assert.deepEqual([...table.querySelectorAll('th')].map(e=>e.textContent),['Чат','Проект']);
+ assert.deepEqual([...table.querySelectorAll('tbody tr')].map(row=>[...row.cells].map(e=>e.textContent)),[['Sample <chat>','Общее пространство'],['Sample group','Parent / Sample project']]);
+ assert.equal(table.querySelector('chat'),null);
+ const text=w.document.getElementById('sourceList').textContent;
+ for(const raw of [chat,other,project,'"root"'])assert.equal(text.includes(raw),false);
+ assert.equal(w.document.querySelectorAll('#sourceList [data-plugin-action="configure"]').length,1);
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/channel-catalog'))return {ok:false,status:503,json:async()=>({detail:'Catalog unavailable'})};
+  if(url.endsWith('/tags'))return {ok:true,json:async()=>[]};
+  return original(url,options);
+ };
+ items[1].settings_values.chat_projects=JSON.stringify({'44444444-4444-4444-8444-444444444444':project});
+ await w.eval('loadTags()');
+ await w.eval('loadSources()');await settle();
+ const fallback=w.document.querySelector('#sourceList .plugin-status-summary').textContent;
+ assert.match(fallback,/Название чата недоступно/);
+ assert.match(fallback,/Проект недоступен/);
+ for(const raw of [chat,other,project,'"root"'])assert.equal(fallback.includes(raw),false);
+});

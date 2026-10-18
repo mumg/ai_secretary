@@ -1,7 +1,8 @@
 import {readFile} from 'node:fs/promises';
 import tls from 'node:tls';
+import {requestReview} from './workflow.mjs';
 import {PluginClient, createLLMTransport, createSignedTransport} from './sdk/index.mjs';
-import {GitLabAPI, assignmentDate, digest, externalID, groupIDs, issueActive, mrActive, projectIDs} from './gitlab.mjs';
+import {GitLabAPI, assignmentDate, digest, externalID, groupIDs, resolveProjectScopes, issueActive, mrActive, projectIDs} from './gitlab.mjs';
 
 if (['darwin', 'win32'].includes(process.platform) &&
     typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
@@ -27,11 +28,9 @@ export async function analyzeWithCheckpoint(client, externalId, kind, title, con
     {fingerprint, index: 0, summary: clip(prior, 8000)};
   for (let index = progress.index; index < chunks.length; index++) {
     const answer = await client.analyze({
-      system: kind === 'issue'
-        ? 'Проанализируй назначенную задачу GitLab. Верни краткое резюме, план действий, недостающие требования и вопросы. Сохраняй только существенные выводы из предыдущих частей. Ответ — только итоговый Markdown на русском языке, до 3000 знаков. Не описывай ход рассуждений, не пересказывай инструкцию и переданный контекст.'
-        : 'Проведи ревью merge request GitLab. Оцени корректность изменений, кратко объясни изменения и перечисли конкретные замечания с файлами. Сохраняй только существенные выводы из предыдущих частей. Ответ — только итоговый Markdown на русском языке, до 4000 знаков. Не описывай ход рассуждений, не пересказывай инструкцию и переданный контекст.',
+      system: 'Проанализируй назначенную задачу GitLab. Верни краткое резюме, план действий, недостающие требования и вопросы. Сохраняй только существенные выводы из предыдущих частей. Ответ — только итоговый Markdown на русском языке, до 3000 знаков. Не описывай ход рассуждений, не пересказывай инструкцию и переданный контекст.',
       input: `Часть ${index + 1} из ${chunks.length}. Предыдущие выводы:\n${progress.summary || 'нет'}\n\nНовый материал:\n${chunks[index]}\n\n/no_think`,
-      subject: clip(title, 500), request_type: kind === 'issue' ? 'gitlab_issue_review' : 'gitlab_mr_review',
+      subject: clip(title, 500), request_type: 'gitlab_issue_review',
     });
     progress = {fingerprint, index: index + 1, summary: clip(answer, 8000)};
     state.progress = progress;
@@ -274,8 +273,7 @@ async function processMR(api, client, project, mr, user, existing, manual, depth
   }
   let summary;
   try {
-    summary = await analyzeWithCheckpoint(client, id, 'mr', mr.title, material.content,
-      state.analysis || '', state);
+    summary = await requestReview(client, api, {externalId:id,project,mr,material,previous:state.analysis || ''});
   } catch (error) {
     log('GitLab MR analysis failed', 'WARN', {external_id: id, error: String(error?.stack || error)});
     if (manual) await client.taskAnalysisResult({external_id: id, requested_at: manual, result: 'failed'}).catch(() => {});
@@ -398,17 +396,11 @@ export async function syncGitLab(config, client, api = new GitLabAPI(config), on
   const groups = groupIDs(config);
   const selectedProjects = projectIDs(config);
   if (!groups.length && !selectedProjects.length) throw new Error('Выберите проекты или группы GitLab');
-  const projects = [...selectedProjects];
-  const knownProjects = new Set(projects);
-  for (const group of groups) {
-    for (const project of await api.groupProjects(group)) {
-      const id = String(project.id);
-      if (!/^\d+$/.test(id) || knownProjects.has(id)) continue;
-      knownProjects.add(id);
-      projects.push(id);
-    }
-  }
-  if (projects.length > 500) throw new Error('Выбрано более 500 проектов GitLab');
+  const projectScopes=await resolveProjectScopes(config,api);
+  const projects=Object.keys(projectScopes);
+  // Legacy arrays keep their source-level scope until the user saves mappings.
+  if ([config.project_ids,config.group_ids].some(value=>value?.trim().startsWith('{')))
+    await client.setContext('gitlab_project_scopes',projectScopes);
   const depthDays = Number(config.initial_sync_days || 30);
   if (!Number.isInteger(depthDays) || depthDays < 1 || depthDays > 3650) throw new Error('Глубина загрузки: от 1 до 3650 дней');
   const depthStart = Date.now() - depthDays * 86400000;
@@ -565,9 +557,36 @@ export function createGitLabClient(common, signedTransport = createSignedTranspo
     },
   });
   for (const [name, resource] of Object.entries({taskBatch: 'tasks', taskList: 'taskList', taskState: 'taskState',
-    taskDelete: 'taskDelete', taskAnalysisResult: 'taskAnalysisResult', documentExtract: 'documentExtract'}))
+    taskDelete: 'taskDelete', taskAnalysisResult: 'taskAnalysisResult', documentExtract: 'documentExtract',
+    workflowSubmit:'workflowSubmit',workflowPoll:'workflowPoll',workflowDataComplete:'workflowDataComplete'}))
     client[name] = signedTransport({...common, resource});
   return client;
+}
+
+// Keep synchronization liveness distinct from successful completion. Stop and
+// drain the heartbeat before the caller publishes the final OK/DEGRADED status.
+export async function withSyncHeartbeat(client, run, intervalMs = 30000) {
+  let progress = {message:'Синхронизация GitLab', metrics:{}};
+  let pending = Promise.resolve();
+  const pulse = () => {
+    pending = pending.then(() => client.reportStatus('BUSY', progress.message, {metrics:progress.metrics})).catch(() => {});
+    return pending;
+  };
+  await pulse();
+  const timer = setInterval(pulse, intervalMs);
+  try {
+    return await run(async value => {
+      progress = {message:`GitLab: проект ${value.index} из ${value.total}`, metrics:{projects_done:value.done,
+        projects_total:value.total,assigned_issues:value.issues,assigned_merge_requests:value.mergeRequests}};
+      await pulse();
+    });
+  } finally { clearInterval(timer); await pending; }
+}
+
+// A failed review is a result of processing an MR, not a failed GitLab connection.
+export function reportSyncResult(client, result) {
+  return client.reportStatus('OK', 'Назначения GitLab синхронизированы',
+    {metrics:{assigned_issues:result.issues,assigned_merge_requests:result.mergeRequests}});
 }
 
 async function main() {
@@ -582,14 +601,9 @@ async function main() {
       const config = await loadConfig(configFile);
       interval = Number(config.poll_interval_seconds || 300);
       log('GitLab sync started');
-      const result = await syncGitLab(config, client, new GitLabAPI(config),
-        async progress => client.reportStatus('BUSY',
-          `GitLab: проект ${progress.index} из ${progress.total}`,
-          {metrics: {projects_done: progress.done, projects_total: progress.total,
-            assigned_issues: progress.issues, assigned_merge_requests: progress.mergeRequests}}));
-      await client.reportStatus(result.analysisFailures ? 'DEGRADED' : 'OK',
-        result.analysisFailures ? `${result.analysisFailures} анализов GitLab требуют повтора` : 'Назначения GitLab синхронизированы',
-        {metrics: {assigned_issues: result.issues, assigned_merge_requests: result.mergeRequests}});
+      const result = await withSyncHeartbeat(client, report =>
+        syncGitLab(config, client, new GitLabAPI(config), report));
+      await reportSyncResult(client, result);
       log('GitLab sync completed', 'INFO', result);
     } catch (error) {
       log('GitLab sync failed', 'WARN', {error: String(error?.stack || error)});

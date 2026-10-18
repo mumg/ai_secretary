@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"strings"
 )
 
 func (q *request) chatSession(id string) M {
@@ -18,7 +17,7 @@ func (q *request) chatSessionHistory(request M) []any {
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := rows[i]
 		history = append(history, map[string]any{"role": "user", "content": bounded(str(row, "query"), 8000)})
-		if answer := strings.TrimSpace(str(row, "answer")); answer != "" {
+		if answer := stripSemanticSearchWarning(str(row, "answer")); answer != "" {
 			history = append(history, map[string]any{"role": "assistant", "content": bounded(answer, 8000)})
 		}
 	}
@@ -83,9 +82,9 @@ func (s *Server) chatSessionRoutes() {
 	})
 }
 
-func (q *request) conversationalAnswer(m M, emit func(string)) M {
+func (q *request) conversationalAnswer(m M, emit func(string), progress func(string)) M {
 	prompt := "Ты — AI секретарь. Ответь на вопрос пользователя с учётом истории текущего разговора. Помогай уточнять и развивать предыдущие ответы. История содержит слова пользователя и прежние ответы, а не подтверждённые факты архива. Если для ответа нужны сведения из архива, прямо сообщи, что подходящих источников сейчас не найдено. Не выдумывай данные, ссылки, выполненные действия или доступ к внешним системам."
-	result := must(q.analysisValue(AnalysisRequest{Prompt: prompt, Input: M{"query": m["query"], "history": fitHistory(m["history"], 8000), "current_datetime": q.now()}, Schema: "", Stream: AnalysisStream{Emit: emit}, Purpose: AnalysisPurpose("chat_conversation")}))
+	result := must(q.analysisValue(AnalysisRequest{Prompt: prompt, Input: M{"query": m["query"], "history": fitHistory(m["history"], 8000), "current_datetime": q.now()}, Schema: "", Stream: AnalysisStream{Emit: emit, Progress: progress, Live: progress != nil}, Purpose: AnalysisPurpose("chat_conversation")}))
 	result["references"] = []M{}
 	return result
 }

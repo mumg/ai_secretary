@@ -76,7 +76,7 @@ func TestDiagnosticProcessingResponseDoesNotRevealInput(t *testing.T) {
 }
 
 func TestDiagnosticSendQueuesAndLeavesDraftWhenClarificationNeeded(t *testing.T) {
-	s := New(nil, config.Config{WebDir: "../../web"}, "0.7.48")
+	s := New(nil, config.Config{WebDir: "../../../platforms/web/public"}, "0.7.48")
 	id := "7f8d2c31-0e54-4b09-a206-8317ec5c949a"
 	payload := M{
 		"report_id": "8a164ef4-467c-4cb2-a663-4250713a137b",
@@ -108,7 +108,7 @@ func TestDiagnosticSendQueuesAndLeavesDraftWhenClarificationNeeded(t *testing.T)
 }
 
 func TestReportsHaveDedicatedWebPage(t *testing.T) {
-	s := New(nil, config.Config{WebDir: "../../web"}, "0.7.39")
+	s := New(nil, config.Config{WebDir: "../../../platforms/web/public"}, "0.7.39")
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest("GET", "/app/reports", nil))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "reports.js") {
@@ -133,7 +133,7 @@ func TestTechnicalSupportPayloadAndConsent(t *testing.T) {
 	if str(obj(payload, "issue"), "user_comment") != "Не открываются настройки" || str(obj(payload, "issue"), "expected") != "Настройки должны открываться" || len(obj(payload, "context")) != 0 {
 		t.Fatalf("support fields were changed or context was added: %+v", payload)
 	}
-	s := New(nil, config.Config{WebDir: "../../web"}, "0.7.50")
+	s := New(nil, config.Config{WebDir: "../../../platforms/web/public"}, "0.7.50")
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/diagnostic-reports/support", bytes.NewBufferString(`{"problem":"Не открываются настройки","expected":"Настройки должны открываться"}`)))
 	if w.Code != 422 || !strings.Contains(w.Body.String(), "Подтвердите отправку") {
@@ -142,7 +142,7 @@ func TestTechnicalSupportPayloadAndConsent(t *testing.T) {
 }
 
 func TestDraftStatusEndpointHighlightsReadyWithoutSourceText(t *testing.T) {
-	s := New(nil, config.Config{WebDir: "../../web"}, "0.7.39")
+	s := New(nil, config.Config{WebDir: "../../../platforms/web/public"}, "0.7.39")
 	s.reports.drafts = map[string]diagnosticDraft{
 		"draft-id": {State: "ready", Created: time.Now(), Expires: time.Now().Add(time.Hour), Input: M{"user_comment": "Секретный текст"}},
 	}

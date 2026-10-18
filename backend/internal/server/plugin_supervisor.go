@@ -175,7 +175,16 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		_ = os.RemoveAll(directory)
 		return nil, err
 	}
-	configFile := filepath.Join(configRoot, id+".json")
+	settings, err := s.runtimePluginConfig(ctx, s.Pool, id)
+	if err != nil {
+		_ = os.RemoveAll(directory)
+		return nil, err
+	}
+	configFile := filepath.Join(directory, "runtime-config.json")
+	if err = os.WriteFile(configFile, settings, 0600); err != nil {
+		_ = os.RemoveAll(directory)
+		return nil, err
+	}
 	childCtx, cancel := context.WithCancel(ctx)
 	command := exec.CommandContext(childCtx, node, pluginNodeArgs(node, directory, manifest.Entrypoint, configFile)...)
 	command.Dir = directory
@@ -205,7 +214,7 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		"node_version", nodeVersion, "host_os", runtime.GOOS, "host_arch", runtime.GOARCH,
 		"host_memory", pluginHostMemory())
 	process := &pluginProcess{cancel: cancel, done: make(chan error, 1), directory: directory,
-		fingerprint: digest + ":" + encrypted, kind: safelog.PluginKind(packageID), startedAt: time.Now()}
+		fingerprint: digest + ":" + encrypted + ":" + hash(settings), kind: safelog.PluginKind(packageID), startedAt: time.Now()}
 	go func() {
 		waitErr := command.Wait()
 		stdout.Flush()
@@ -229,16 +238,38 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
+		tx, migrationErr := s.Pool.Begin(ctx)
+		if migrationErr == nil {
+			migrationErr = s.migrateAdapterSettings(ctx, tx)
+			if migrationErr == nil {
+				migrationErr = tx.Commit(ctx)
+			} else {
+				_ = tx.Rollback(ctx)
+			}
+		}
+		if err := migrationErr; err != nil {
+			slog.Warn("adapter migration failed", "error_type", fmt.Sprintf("%T", err))
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			continue
+		}
 		rows, err := store.Rows(ctx, s.Pool, `SELECT p.id,p.package_sha256,p.secret_encrypted FROM plugin_installations p
 			JOIN communication_sources s ON s.id=p.source_id WHERE p.enabled AND s.enabled
-			AND NOT p.is_template AND p.package_bytes IS NOT NULL ORDER BY p.id`)
+			AND NOT p.is_template AND NOT p.is_adapter AND (p.adapter_id IS NULL OR EXISTS (SELECT 1 FROM plugin_installations a WHERE a.id=p.adapter_id AND a.enabled AND a.configuration_completed_at IS NOT NULL)) AND p.package_bytes IS NOT NULL ORDER BY p.id`)
 		if err != nil {
 			slog.Warn("plugin supervisor query failed", "error_type", fmt.Sprintf("%T", err))
 		} else {
 			wanted := map[string]string{}
 			for _, row := range rows {
 				id, digest, encrypted := str(row, "id"), str(row, "package_sha256"), str(row, "secret_encrypted")
-				wanted[id] = digest + ":" + encrypted
+				settings, settingsErr := s.runtimePluginConfig(ctx, s.Pool, id)
+				if settingsErr != nil {
+					continue
+				}
+				wanted[id] = digest + ":" + encrypted + ":" + hash(settings)
 				if process := running[id]; process != nil {
 					select {
 					case waitErr := <-process.done:

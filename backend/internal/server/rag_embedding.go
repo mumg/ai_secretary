@@ -74,7 +74,7 @@ func ragCurrentProfile(ctx context.Context) (string, error) {
 
 func (s *Server) ragEmbeddingRoutes() {
 	s.route("POST /api/v1/rag/embedding/test", false, func(q *request) any {
-		if _, err := ragEmbed(q.ragContext(), []string{"Test document"}, true); err != nil {
+		if _, err := ragEmbed(withEmbeddingTrace(q.ragContext(), "embedding_check", ""), []string{"Test document"}, true); err != nil {
 			fail(503, err.Error())
 		}
 		return M{"ready": true}
@@ -83,13 +83,43 @@ func (s *Server) ragEmbeddingRoutes() {
 		return q.embeddingState()
 	})
 	s.route("PUT /api/v1/rag/embedding", true, func(q *request) any { return q.embeddingWrite() })
+	for _, action := range []string{"download", "activate", "deactivate", "delete"} {
+		s.route("POST /api/v1/rag/embedding/models/{model}/"+action, true, func(q *request) any {
+			id := q.r.PathValue("model")
+			if id != "embeddinggemma-2-bf16" && id != "embeddinggemma-2-q8-0" {
+				fail(422, "Unknown embedding model")
+			}
+			if action == "deactivate" && str(obj(q.settings(), "embedding"), "source") == "external" {
+				fail(422, "Bundled embedding model is not selected")
+			}
+			state, err := ragManaged(q.Context, "POST", "/models/"+id+"/"+action)
+			if err != nil {
+				fail(503, err.Error())
+			}
+			if action == "activate" && str(obj(q.settings(), "embedding"), "source") == "external" {
+				rows := q.rows("SELECT payload FROM system_settings WHERE id=1 FOR UPDATE")
+				payload := M{}
+				if len(rows) > 0 {
+					payload = copyMap(obj(rows[0], "payload"))
+				}
+				embedding := copyMap(obj(q.settings(), "embedding"))
+				embedding["source"] = "builtin"
+				payload["embedding"] = embedding
+				q.exec(`INSERT INTO system_settings(id,payload) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`, payload)
+			}
+			if action == "download" {
+				q.status = 202
+			}
+			return state
+		})
+	}
 	for _, action := range []string{"check", "update"} {
 		s.route("POST /api/v1/rag/embedding/"+action, false, func(q *request) any {
 			if str(obj(q.settings(), "embedding"), "source") == "external" {
 				if action == "update" {
 					fail(422, "External models are managed by their provider")
 				}
-				if _, err := ragEmbed(q.ragContext(), []string{"Test document"}, true); err != nil {
+				if _, err := ragEmbed(withEmbeddingTrace(q.ragContext(), "embedding_check", ""), []string{"Test document"}, true); err != nil {
 					fail(503, err.Error())
 				}
 				state := q.embeddingState()
@@ -141,6 +171,8 @@ func embeddingComponent(ctx context.Context) M {
 			metrics["gpu_layers"] = acceleration["gpu_layers"]
 		}
 		switch {
+		case str(state, "state") == "missing":
+			status, message = "DISABLED", "Модель эмбеддингов не скачана"
 		case str(state, "state") == "idle":
 			status, message = "OK", "Модель будет загружена в память при первом запросе"
 		case str(state, "state") == "disabled":

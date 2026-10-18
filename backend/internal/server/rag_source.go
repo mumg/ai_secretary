@@ -15,6 +15,21 @@ type embeddingSpec struct {
 	err                            error
 }
 type embeddingContextKey struct{}
+type embeddingTraceKey struct{}
+type embeddingTrace struct {
+	server      *Server
+	requestType string
+	subject     string
+}
+
+func withEmbeddingTrace(ctx context.Context, requestType, subject string) context.Context {
+	trace, ok := ctx.Value(embeddingTraceKey{}).(embeddingTrace)
+	if !ok {
+		return ctx
+	}
+	trace.requestType, trace.subject = requestType, subject
+	return context.WithValue(ctx, embeddingTraceKey{}, trace)
+}
 
 func (q *request) embeddingSecrets() M {
 	rows := q.rows("SELECT payload FROM system_settings WHERE id=1")
@@ -57,7 +72,8 @@ func (q *request) ragContext() context.Context {
 	if spec.err != nil {
 		spec.err = fmt.Errorf("embedding credential unavailable")
 	}
-	return context.WithValue(q.Context, embeddingContextKey{}, spec)
+	ctx := context.WithValue(q.Context, embeddingContextKey{}, spec)
+	return context.WithValue(ctx, embeddingTraceKey{}, embeddingTrace{server: q.server})
 }
 
 func (q *request) embeddingKey(delta config.Object, previous, next M, body M) {
@@ -139,6 +155,9 @@ func (q *request) embeddingState() M {
 	state := M{"managed": false, "source": str(cfg, "source"), "settings": cfg, "api_key_configured": str(q.embeddingSecrets(), "embedding_api_key_encrypted") != ""}
 	if str(cfg, "source") == "external" {
 		state["state"], state["model"] = "external", cfg["model"]
+		if local, err := ragManaged(q.Context, "GET", "/status"); err == nil {
+			state["local"] = local
+		}
 		return state
 	}
 	managed, err := ragManaged(q.Context, "GET", "/status")
@@ -148,6 +167,7 @@ func (q *request) embeddingState() M {
 		for key, value := range managed {
 			state[key] = value
 		}
+		state["local"] = managed
 	}
 	return state
 }

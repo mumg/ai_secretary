@@ -5,6 +5,11 @@ import (
 	"sort"
 )
 
+// Use the same definition for the source list and its overview count.
+const dataSourceFilter = `NOT s.configuration_deleted
+ AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id
+ AND (p.is_template OR p.is_adapter OR p.package_manifest->>'kind'='workflow'))`
+
 // The provider owns both metric values and their presentation contract. The UI
 // knows no source types or metric keys. Plugin manifests implement the same contract.
 type sourceMetricDefinition struct {
@@ -39,6 +44,9 @@ func (q *request) sourceMeasurements(sources []M) map[string]sourceMeasurement {
 	}
 	result := map[string]sourceMeasurement{}
 	for _, source := range sources {
+		if boolean(source, "is_adapter") || str(obj(source, "package_manifest"), "kind") == "workflow" {
+			continue
+		}
 		provider := providers[str(source, "source_type")]
 		if provider == nil {
 			continue

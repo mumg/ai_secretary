@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <script src="/app/assets/translations.js?v=list-failure-1" defer></script>
+    <script src="/app/assets/i18n.js" defer></script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+  <script src="/app/assets/theme.js?v=1"></script>
+    <link rel="stylesheet" href="/app/assets/mts.css?v=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>AI Секретарь</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="/app/assets/secretary-robot.svg"
+    />
+    <link rel="stylesheet" href="/app/assets/app.css?v=mts-composer-2" />
+    <script src="/app/assets/version.js?v=2" defer></script>
+    <script src="/app/assets/markdown-it.min.js" defer></script>
+    <script src="/app/assets/app-core.js?v=details-links-1" defer></script>
+    <script src="/app/assets/realtime.js" defer></script>
+    <script src="/app/assets/setup-wizard-redirect.js?v=1" defer></script>
+    <script src="/app/assets/app.js?v=list-failure-1" defer></script>
+  </head>
+  <body>
+    <header class="app-header">
+      <a class="brand" href="/app/" aria-label="AI Секретарь — главная"
+        ><img
+          class="brand-icon"
+          src="/app/assets/secretary-robot.svg"
+          alt=""
+          width="32"
+          height="32"
+        />
+        AI Секретарь</a
+      >
+      <div class="header-actions">
+        <button
+          id="health"
+          class="health unknown"
+          title="Состояние компонентов"
+        >
+          <span class="dot"></span
+          ><span id="health-label">Проверка состояния</span>
+        </button>
+        <button id="chat-toggle" aria-pressed="false">Чат с AI</button>
+        <a id="diagnostic-reports-open" class="icon-button" href="/app/reports">Обращения <span id="diagnostic-reports-badge" class="diagnostic-badge" hidden></span></a>
+        <a class="icon-button" href="/app/help" title="Руководство">Руководство</a>
+        <div class="app-theme-settings" data-theme-settings></div>
+        <a class="icon-button" href="/admin" title="Настройки"
+          ><span aria-hidden="true">⚙</span> Настройки</a
+        >
+      </div>
+    </header>
+    <div id="connection" class="connection" role="status" hidden></div>
+    <main class="workspace">
+      <div class="layout">
+        <aside class="list-pane" aria-label="Список записей">
+          <nav id="tabs" aria-label="Разделы">
+            <button data-tab="review"><span aria-hidden="true">✓</span><span class="tab-label">Рецензия</span></button>
+            <button data-tab="tasks" aria-current="page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.5 5.6l1.8 1.8 3.1-3.3M12 6.1h7.6M4.5 12.6l1.8 1.8 3.1-3.3M12 13.1h7.6M12 20.1h7.6"/></svg>
+              <span class="tab-label">Задачи</span>
+            </button><button data-tab="delegations">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9.1" cy="7.7" r="3.1"/><path d="M3.7 19.2c.8-3 2.9-4.6 5.4-4.6 1 0 2 .2 2.8.7M15 12.3h5m0 0-2.1-2.1m2.1 2.1-2.1 2.1"/></svg>
+              <span class="tab-label">Поручения</span>
+            </button><button data-tab="meetings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.8" y="5.4" width="16.4" height="14.4" rx="3"/><path d="M3.8 10.2h16.4M8.4 3.4v3.4M15.6 3.4v3.4"/></svg>
+              <span class="tab-label">Встречи</span>
+            </button><button data-tab="results">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 3.6h6.6l4.4 4.4v12.4H7z"/><path d="M13.6 3.6V8h4.4M9.9 12.4h5.8M9.9 15.8h5.8"/></svg>
+              <span class="tab-label">Итоги</span>
+            </button><button data-tab="threads">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.8 5.2h14.4a1.4 1.4 0 0 1 1.4 1.4v7.4a1.4 1.4 0 0 1-1.4 1.4h-8.7l-4.6 3.3c-.5.4-1.2 0-1.2-.6V6.6a1.4 1.4 0 0 1 1.3-1.4z"/><path d="M8.6 10.9h.01M12.2 10.9h.01M15.8 10.9h.01"/></svg>
+              <span class="tab-label">Переписки</span>
+            </button><button data-tab="memory">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.4l8.2 4.3L12 12 3.8 7.7z"/><path d="M5.7 12.1l6.3 3.3 6.3-3.3M5.7 16.4l6.3 3.3 6.3-3.3"/></svg>
+              <span class="tab-label">Память</span>
+            </button><button data-tab="status">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 17.6a8 8 0 1 1 16 0"/><path d="M12 17.6l4.1-4.7"/></svg>
+              <span class="tab-label">Статус</span>
+            </button>
+          </nav>
+          <div class="list-body">
+          <div class="page-heading">
+            <h1 id="page-title">План на сегодня</h1>
+            <div id="archive-tabs" class="archive-tabs" aria-label="Раздел списка" hidden>
+              <button id="active-toggle" type="button" aria-pressed="true">План на сегодня</button>
+              <button id="archive-toggle" type="button" aria-pressed="false">Архив</button>
+            </div>
+            <p id="page-sub" class="muted"></p>
+          </div>
+          <div class="toolbar">
+            <div class="search-row">
+              <div class="search" id="search-wrap">
+                <span aria-hidden="true">⌕</span
+                ><input
+                  id="search"
+                  type="search"
+                  maxlength="200"
+                  autocomplete="off"
+                  placeholder="Поиск по задачам"
+                  aria-label="Поиск по задачам"
+                /><button id="clear-search" aria-label="Очистить поиск" hidden>
+                  ×
+                </button>
+              </div>
+              <button id="create-task" class="primary">＋ Новая задача</button>
+            </div>
+            <div id="delegation-filters" hidden>
+              <label
+                >Исполнитель
+                <select id="delegation-assignee">
+                  <option value="">Все исполнители</option>
+                </select></label
+              >
+              <label
+                >Статус
+                <select id="delegation-status">
+                  <option value="">Все статусы</option>
+                  <option value="ASSIGNED">Назначено</option>
+                  <option value="IN_PROGRESS">В работе</option>
+                  <option value="IN_REVIEW">На проверке</option>
+                  <option value="COMPLETED">Выполнено</option>
+                  <option value="CANCELLED">Отменено</option>
+                </select></label
+              >
+              <label
+                >Срок
+                <select id="delegation-due">
+                  <option value="">Все сроки</option>
+                  <option value="overdue">Просрочено</option>
+                  <option value="none">Без срока</option>
+                </select></label
+              >
+            </div>
+            <div id="memory-filters" hidden>
+              <label>Область памяти<select id="memory-project"><option value="">Общая память</option></select></label>
+              <label>Статус<select id="memory-status"><option value="ACTIVE">Действующие</option><option value="REVIEW">Требует проверки</option><option value="PROPOSED">Предложения</option><option value="CANCELLED">Отменённые</option><option value="SUPERSEDED">Заменённые</option><option value="ALL">Все статусы</option></select></label>
+              <label>Тип<select id="memory-kind"><option value="">Все типы</option><option value="preference">Предпочтение</option><option value="decision">Решение</option><option value="constraint">Ограничение</option><option value="question">Открытый вопрос</option><option value="summary">Сводка</option></select></label>
+              <p id="memory-counts" class="muted"></p>
+              <button id="create-memory" type="button">Добавить запись</button>
+            </div>
+            <div class="list-meta">
+              <span id="count" aria-live="polite"></span
+              ><select id="sort" aria-label="Сортировка задач">
+                <option value="rank">По рейтингу</option>
+                <option value="due">Приоритет и срок</option>
+              </select>
+            </div>
+          </div>
+          <div id="list-error" class="inline-error" role="status" hidden></div>
+          <div
+            id="list-scroll"
+            class="scroll-list"
+            tabindex="0"
+            aria-label="Записи раздела"
+          >
+            <div id="list"><p class="empty">Загрузка…</p></div>
+            <button id="load-more" class="load-more" hidden>
+              Загрузить ещё
+            </button>
+          </div>
+          </div>
+        </aside>
+        <section
+          id="reading-pane"
+          class="reading-pane"
+          aria-label="Область чтения"
+        >
+          <div
+            id="detail-error"
+            class="inline-error"
+            role="status"
+            hidden
+          ></div>
+          <div id="detail" class="detail" tabindex="-1">
+            <div class="empty">
+              <h2>Выберите запись слева</h2>
+              <p>Здесь появятся детали, контекст и первоисточники.</p>
+            </div>
+          </div>
+          <div id="chat-pane" class="chat-pane" hidden>
+            <div class="chat-header">
+              <div>
+                <div class="eyebrow">Архив переписок</div>
+                <h2>Чат с AI</h2>
+              </div>
+              <button id="chat-close" aria-label="Закрыть чат">×</button>
+            </div>
+            <div class="chat-session-controls">
+              <label>Разговор<select id="chat-session" aria-label="Выбрать разговор"></select></label>
+              <button type="button" id="chat-new">Новый чат</button>
+              <button type="button" id="chat-delete" disabled>Удалить чат</button>
+            </div>
+            <div
+              id="chat-error"
+              class="inline-error"
+              role="status"
+              hidden
+            ></div>
+            <div
+              id="chat-scroll"
+              class="chat-scroll"
+              tabindex="0"
+              aria-label="История чата"
+            >
+              <button id="older-chat" class="load-more" hidden>
+                Загрузить предыдущие вопросы
+              </button>
+              <div id="chat-messages"></div>
+            </div>
+            <button id="new-messages" hidden>К новым сообщениям ↓</button>
+            <form id="chat-form" class="composer">
+              <label>Проект<select id="chat-project"><option value="">Общее пространство</option><option value="*">Все проекты</option></select></label>
+              <button type="button" id="suggest-project">Предложить проект по вопросу</button>
+              <div id="project-suggestions" aria-live="polite"></div>
+              <label class="sr-only" for="message">Вопрос AI</label
+              ><textarea
+                id="message"
+                maxlength="8000"
+                rows="3"
+                placeholder="Найти ответ, договорённость или задачу…"
+                required
+              ></textarea
+              ><button class="primary" id="send" type="submit">
+                Отправить
+              </button>
+              <p class="muted">
+                Enter — отправить · Shift+Enter — новая строка. Ответ готовится
+                на сервере.
+              </p>
+            </form>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <span id="timezone">Часовой пояс сервера</span
+        ><span id="updated">Ожидание данных</span>
+        <span class="copyright">Максим Муратов (С) 2026</span>
+        <span id="app-version"></span>
+      </footer>
+    </main>
+    <dialog id="task-dialog" aria-labelledby="form-title">
+      <form id="task-form">
+        <div class="dialog-heading">
+          <h2 id="form-title">Новая задача</h2>
+          <button type="button" data-close aria-label="Закрыть форму">×</button>
+        </div>
+        <label
+          >Название<input id="task-title" maxlength="500" required
+        /></label>
+        <label
+          >Описание<textarea id="task-description" rows="4"></textarea>
+        </label>
+        <label
+          >Приоритет<select id="task-priority">
+            <option value="LOW">Низкий</option>
+            <option value="NORMAL" selected>Обычный</option>
+            <option value="HIGH">Высокий</option>
+            <option value="CRITICAL">Критический</option>
+          </select></label
+        >
+        <label
+          >Срок (необязательно)<input id="task-due" type="datetime-local"
+        /></label>
+        <p class="muted form-zone"></p>
+        <p id="task-form-error" class="inline-error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit" class="primary">Создать задачу</button
+          ><button type="button" data-close>Закрыть, сохранив черновик</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="reminder-dialog" aria-labelledby="reminder-title">
+      <form id="reminder-form">
+        <div class="dialog-heading">
+          <h2 id="reminder-title">Напомнить о задаче</h2>
+          <button type="button" data-close aria-label="Закрыть форму">×</button>
+        </div>
+        <p id="reminder-task"></p>
+        <label
+          >Дата и время<input id="reminder-time" type="datetime-local" required
+        /></label>
+        <p class="muted form-zone"></p>
+        <p id="reminder-error" class="inline-error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit" class="primary">Добавить напоминание</button
+          ><button type="button" data-close>Закрыть</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </body>
+</html>

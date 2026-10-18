@@ -45,7 +45,7 @@ jobs:
           command -v rpmbuild
           command -v xvfb-run
           python3 scripts/check_changelog.py
-          python3 windows/build.py --check-version
+          python3 platforms/windows/build.py --check-version
           version="$(tr -d '\r\n' < version)"
           case "$GITHUB_REF" in
             refs/tags/linux-desktop-v*|refs/tags/remote-linux-v*)
@@ -58,24 +58,24 @@ jobs:
           if [[ "$PUBLISH" == true && "$GITHUB_REF" != refs/heads/main && "$GITHUB_REF" != refs/tags/* ]]; then
             echo 'Publishing is allowed only from main or a matching release tag' >&2; exit 1
           fi
-      - run: npm ci --prefix light-desktop --no-audit --no-fund
+      - run: npm ci --prefix platforms/light-desktop --no-audit --no-fund
       - name: Test Remote client and bridge
         run: |
-          npm test --prefix light-desktop
-          python3 -m unittest discover -s light-desktop/tests -p 'test_*.py' -v
+          npm test --prefix platforms/light-desktop
+          python3 -m unittest discover -s platforms/light-desktop/tests -p 'test_*.py' -v
           go -C backend test ./internal/gatewaylink ./cmd/secretary-light-bridge
       - name: Build Remote AppImage, DEB and RPM
-        run: python3 light-desktop/build.py --platform linux
+        run: python3 platforms/light-desktop/build.py --platform linux
       - name: Open connection window in isolated desktop
-        run: bash light-desktop/linux-smoke-test.sh dist/light-desktop/*.AppImage
+        run: bash platforms/light-desktop/linux-smoke-test.sh dist/light-desktop/*.AppImage
       - name: Verify packages and provenance
         run: |
           set -euo pipefail
           version="$(tr -d '\r\n' < version)"
           dpkg-deb --info "dist/light-desktop/AI-Secretary-Remote-$version-linux-amd64.deb" >/dev/null
           rpm -qpi "dist/light-desktop/AI-Secretary-Remote-$version-linux-x86_64.rpm" >/dev/null
-          python3 light-desktop/artifact.py create --platform linux --sha "$GITHUB_SHA"
-          python3 light-desktop/artifact.py verify --platform linux --sha "$GITHUB_SHA"
+          python3 platforms/light-desktop/artifact.py create --platform linux --sha "$GITHUB_SHA"
+          python3 platforms/light-desktop/artifact.py verify --platform linux --sha "$GITHUB_SHA"
           (cd dist/light-desktop && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
@@ -94,7 +94,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(tr -d '\r\n' < version)"
-          python3 light-desktop/artifact.py verify --platform linux --sha "$GITHUB_SHA"
+          python3 platforms/light-desktop/artifact.py verify --platform linux --sha "$GITHUB_SHA"
           bash scripts/publish_github_release.sh "remote-linux-v$version" "AI Secretary Remote Linux $version" \
             'AI Secretary Remote for Linux x86_64: AppImage, DEB and RPM.' \
             dist/light-desktop/*.AppImage dist/light-desktop/*.deb dist/light-desktop/*.rpm dist/light-desktop/SHA256SUMS
