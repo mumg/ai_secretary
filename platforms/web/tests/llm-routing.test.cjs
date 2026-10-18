@@ -58,6 +58,7 @@ test('connected model can be selected as default from its card',async t=>{
   button.click();
   await wait(()=>writes.some(item=>item.url.endsWith('/external/default')));
   await wait(()=>el('llmConnectionList').children[0].classList.contains('is-default'));
+  assert.doesNotMatch(el('llmConnectionList').children[0].textContent,/По умолчанию/);
   assert.equal(el('llmConnectionList').children.length,1);
   assert.equal(el('llmDefaultHint').hidden,true);
   assert.equal(w.document.querySelector('[data-connection-default="external"]'),null);
