@@ -1,0 +1,1204 @@
+const { test } = require("node:test"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("node:path");
+const { JSDOM } = require("jsdom"),
+  { createAPI } = require("./fixtures.cjs");
+const root = path.resolve(__dirname, "../public");
+const wait = () => new Promise((resolve) => setTimeout(resolve, 15));
+async function settle() {
+  for (let i = 0; i < 4; i++) await wait();
+}
+function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, "app.html"), "utf8"), {
+    url: `http://localhost/app/${hash}`,
+    runScripts: "outside-only",
+    pretendToBeVisual: true,
+  });
+  const w = dom.window;
+  w.localStorage.setItem("secretary.language", language);
+  w.fetch = api.handle;
+  w.AbortController = AbortController;
+  w.structuredClone = structuredClone;
+  w.setInterval = () => 0;
+  const statusTimers = new Map();
+  const setTimeout = w.setTimeout.bind(w), clearTimeout = w.clearTimeout.bind(w);
+  w.setTimeout = (callback, delay, ...args) => {
+    if (delay !== 15000) return setTimeout(callback, delay, ...args);
+    const id = Symbol("status timeout");
+    statusTimers.set(id, () => { statusTimers.delete(id); callback(...args); });
+    return id;
+  };
+  w.clearTimeout = (id) => { if (!statusTimers.delete(id)) clearTimeout(id); };
+  const sockets = [];
+  const chatStreams = [];
+  if (options.chatStreams) w.EventSource = class {
+    constructor(url) { this.url = String(url); this.closed = false; chatStreams.push(this); }
+    message(value) { this.onmessage?.({ data: JSON.stringify(value) }); }
+    close() { this.closed = true; }
+  };
+  w.WebSocket = class {
+    constructor(url) {
+      this.url = String(url);
+      this.readyState = 0;
+      sockets.push(this);
+      queueMicrotask(() => {
+        this.open();
+        if (options.autoStatus !== false) this.message({ type: "status", data: api.data.system });
+      });
+    }
+    open() {
+      this.readyState = 1;
+      this.onopen?.();
+    }
+    message(data) {
+      this.onmessage?.({ data: JSON.stringify(data) });
+    }
+    send(value) {
+      this.sent = value;
+    }
+    close() {
+      this.readyState = 3;
+      this.onclose?.();
+    }
+  };
+  w.HTMLElement.prototype.scrollIntoView = () => {};
+  w.HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  w.HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  for (const file of [
+    "translations.js",
+    "i18n.js",
+    "markdown-it.min.js",
+    "app-core.js",
+    "realtime.js",
+    "app.js",
+  ])
+    w.eval(fs.readFileSync(path.join(root, "assets", file), "utf8"));
+  t.after(() => dom.window.close());
+  return { w, d: w.document, api, sockets, chatStreams, statusTimers };
+}
+function click(d, selector) {
+  assert.ok(d.querySelector(selector), selector);
+  d.querySelector(selector).click();
+}
+test("initial plan, task action, same reading pane and API-confirmed completion", async (t) => {
+  const { d, api } = setup(t);
+  await settle();
+  assert.equal(d.querySelector(".view-menu, #refresh"), null);
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  assert.match(d.querySelector("#detail").textContent, /Основание назначения/);
+  assert.match(d.querySelector("#detail").textContent, /orlov@example.test/);
+  assert.equal(d.querySelector(".list-pane").hidden, false);
+  click(d, '[data-action="complete"]');
+  await settle();
+  assert.equal(api.data.tasks[0].status, "COMPLETED");
+  assert.match(d.querySelector("#detail").textContent, /Завершена/);
+  assert.ok(!d.querySelector('#list [data-open-id="task1"]'));
+});
+test("task source renders linked document conclusions as safe Markdown", async (t) => {
+  const api = createAPI();
+  api.data.source.context_summary = "**Каталог проверен**";
+  api.data.source.external_context = [{
+    title: "Вымышленный каталог", relation: "references", state: "READY",
+    content: "Описание каталога", url: "https://wiki.example.test/pages/42", version: "2",
+    analysis: "**Первичный вывод**\n\n- Сверить поля каталога\n- Уточнить формат ответа\n\n<script>alert(1)</script>\n\n![tracker](https://example.test/pixel)",
+  }];
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  const detail = d.querySelector("#detail");
+  assert.equal(detail.querySelectorAll(".source .markdown strong").length, 2);
+  assert.match(detail.querySelector(".source .markdown li").textContent, /Сверить поля каталога/);
+  assert.equal(detail.querySelector(".source script, .source img"), null);
+  assert.doesNotMatch(detail.textContent, /\*\*Первичный вывод\*\*/);
+});
+
+test("plugin task card offers repeat analysis and shows no new changes", async (t) => {
+  const api = createAPI();
+  api.data.source.analysis_action_available = true;
+  api.data.source.manual_analysis_result = "no_changes";
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  assert.ok(d.querySelector('#detail [data-action="repeat-source-analysis"]'));
+  assert.match(d.querySelector('#detail').textContent, /Новых изменений нет/);
+});
+test("new task is highlighted; double click acknowledges without opening details", async (t) => {
+  const api = createAPI();
+  api.data.tasks[0].viewed_at = null;
+  const { d, w } = setup(t, api);
+  await settle();
+  const item = d.querySelector('#list [data-open-id="task1"]');
+  assert.ok(item.classList.contains("is-new"));
+  item.dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 1 }));
+  item.dispatchEvent(new w.MouseEvent("click", { bubbles: true, detail: 2 }));
+  item.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true, detail: 2 }));
+  await settle();
+  assert.ok(api.calls.some((call) => call.path === "/tasks/task1/viewed" && call.method === "PUT"));
+  assert.equal(d.querySelector("#detail [data-action=complete]"), null);
+  assert.equal(d.querySelector('#list [data-open-id="task1"]').classList.contains("is-new"), false);
+});
+test("opening a new task also synchronizes its viewed state", async (t) => {
+  const api = createAPI();
+  api.data.tasks[0].viewed_at = null;
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '#list [data-open-id="task1"]');
+  await settle();
+  assert.ok(d.querySelector("#detail [data-action=complete]"));
+  assert.ok(api.calls.some((call) => call.path === "/tasks/task1/viewed" && call.method === "PUT"));
+  assert.equal(d.querySelector('#list [data-open-id="task1"]').classList.contains("is-new"), false);
+});
+test("completed task moves from active list into archive", async (t) => {
+  const { d, api } = setup(t);
+  await settle();
+  assert.equal(d.querySelector('#archive-tabs').hidden, false);
+  assert.equal(d.querySelector('#active-toggle').textContent, 'План на сегодня');
+  assert.equal(d.querySelector('#active-toggle').getAttribute('aria-pressed'), 'true');
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  click(d, '[data-action="complete"]');
+  await settle();
+  assert.ok(!d.querySelector('#list [data-open-id="task1"]'));
+  click(d, '#archive-toggle');
+  await settle();
+  assert.ok(d.querySelector('#list [data-open-id="task1"]'));
+  assert.ok(api.calls.some((call) => call.path === "/tasks" && call.query.includes("archive=true")));
+  assert.equal(d.querySelector('#archive-toggle').getAttribute('aria-pressed'), 'true');
+  click(d, '#active-toggle');
+  await settle();
+  assert.equal(d.querySelector('#active-toggle').getAttribute('aria-pressed'), 'true');
+  assert.ok(!d.querySelector('#list [data-open-id="task1"]'));
+});
+test("confirmed task can be rejected and disappears from active plan", async (t) => {
+  const { d, api } = setup(t);
+  await settle();
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  assert.equal(d.querySelector('[data-action="reject"]').getAttribute("aria-label"), "Отказаться от задачи");
+  click(d, '[data-action="reject"]');
+  await settle();
+  assert.equal(api.data.tasks[0].status, "CANCELLED");
+  assert.ok(api.calls.some((c) => c.method === "POST" && c.path === "/tasks/task1/reject"));
+  assert.ok(!d.querySelector('#list [data-open-id="task1"]'));
+  assert.ok(!d.querySelector('[data-action="reject"]'));
+});
+test("failed rejection leaves task active and shows an error", async (t) => {
+  const api = createAPI(), original = api.handle;
+  api.handle = async (url, options) => url.endsWith("/reject")
+    ? { ok: false, status: 503, json: async () => ({ detail: "Попробуйте позже" }) }
+    : original(url, options);
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  click(d, '[data-action="reject"]');
+  await settle();
+  assert.equal(api.data.tasks[0].status, "NEW");
+  assert.ok(d.querySelector('#list [data-open-id="task1"]'));
+  assert.match(d.querySelector("#toast").textContent, /Попробуйте позже/);
+});
+test("future meeting GET never requests generation; explicit button queues it", async (t) => {
+  const { d, api } = setup(t);
+  await settle();
+  click(d, '[data-tab="meetings"]');
+  await settle();
+  click(d, '[data-open-id="future"]');
+  await settle();
+  assert.equal(api.calls.filter((x) => x.method === "POST").length, 0);
+  assert.match(d.querySelector("#detail").textContent, /Создать контекст/);
+  click(d, '[data-action="context"]');
+  await settle();
+  assert.equal(
+    api.calls.filter((x) => x.path === "/meetings/future/context/refresh")
+      .length,
+    1,
+  );
+  assert.equal(d.querySelector(".list-pane").hidden, false);
+});
+test("calendar meeting opens its linked result", async (t) => {
+  const api = createAPI();
+  const legacyAddress = "/O=EXAMPLE/OU=EXCHANGE ADMINISTRATIVE GROUP (FYDIBOHF23SPDLT)/CN=RECIPIENTS/CN=SAMPLE12345";
+  api.data.meetings[0].attendees.push({name: "Тестовый участник", address: legacyAddress});
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '[data-tab="meetings"]');
+  await settle();
+  click(d, '[data-open-id="meeting1"]');
+  await settle();
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /SAMPLE12345|Тестовый участник/);
+  assert.ok(d.querySelector('#detail [data-open-kind="result"][data-open-id="result1"]'));
+});
+test("participant can send a linked meeting summary without an unsent warning", async (t) => {
+  const api = createAPI();
+  Object.assign(api.data.contexts.meeting1, {
+    meeting_result_has_summary: true,
+    meeting_result_send_status: "NOT_SENT",
+    needs_summary_send: false,
+  });
+  const {d} = setup(t, api);
+  await settle();
+  click(d, '[data-tab="meetings"]');
+  await settle();
+  click(d, '[data-open-id="meeting1"]');
+  await settle();
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /Резюме не отправлено/);
+  click(d, '[data-action="send-meeting-result"]');
+  await settle();
+  assert.equal(api.data.results[0].send_status, "PENDING");
+  assert.ok(api.calls.some((c) => c.path === "/meeting-results/result1/send" && c.method === "POST"));
+});
+test("meeting result can be edited and queued for sending", async (t) => {
+  const api = createAPI();
+  Object.assign(api.data.results[0], { is_organizer: true, needs_summary_send: true, send_status: "NOT_SENT", last_edited_at: null, sent_at: null });
+  const { d, w, sockets } = setup(t, api);
+  await settle();
+  click(d, '[data-tab="results"]');
+  await settle();
+  assert.ok(d.querySelector('#list .needs-summary-send[data-open-id="result1"]'));
+  click(d, '[data-open-id="result1"]');
+  await settle();
+  const resultTitle = d.querySelector("#detail h2");
+  const topActions = resultTitle.nextElementSibling;
+  assert.equal(topActions.className, "actions");
+  assert.ok(topActions.querySelector('[data-action="edit-result"]'));
+  assert.ok(topActions.querySelector('[data-action="send-result"]'));
+  assert.equal(topActions.querySelector('[data-open-kind="event"]'), null);
+  assert.ok(d.querySelector('#detail [data-open-kind="event"][data-open-id="event1"]'));
+  click(d, '[data-action="edit-result"]');
+  assert.equal(d.querySelector("#result-edit-dialog"), null);
+  assert.ok(d.querySelector("#detail.result-editing #result-edit-form"));
+  assert.equal(d.querySelector("#result-edit-form").dataset.resultId, "result1");
+  assert.equal(d.querySelector("#result-edit-summary").value, api.data.results[0].summary);
+  d.querySelector("#result-edit-summary").value = "Corrected meeting summary";
+  sockets[0].message({type: "changed", topics: ["results"]});
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await settle();
+  assert.equal(d.querySelector("#result-edit-summary").value, "Corrected meeting summary");
+  d.querySelector("#result-edit-form").dispatchEvent(new w.Event("submit", {bubbles: true, cancelable: true}));
+  await settle();
+  assert.equal(api.data.results[0].summary, "Corrected meeting summary");
+  assert.match(d.querySelector("#detail").textContent, /Последнее редактирование/);
+  click(d, '[data-action="send-result"]');
+  await settle();
+  assert.equal(api.data.results[0].send_status, "PENDING");
+  assert.ok(api.calls.some((c) => c.path === "/meeting-results/result1/send" && c.method === "POST"));
+  click(d, '[data-action="edit-result"]');
+  d.querySelector("#result-edit-summary").value = "Discard this draft";
+  click(d, '[data-action="cancel-result-edit"]');
+  assert.equal(d.querySelector("#result-edit-form"), null);
+  assert.match(d.querySelector("#detail").textContent, /Corrected meeting summary/);
+});
+test("meeting result editor saves and queues sending with one action", async (t) => {
+  const api = createAPI();
+  Object.assign(api.data.results[0], {is_organizer: false, needs_summary_send: false, send_status: "NOT_SENT"});
+  const {d, w} = setup(t, api);
+  await settle();
+  click(d, '[data-tab="results"]');
+  await settle();
+  assert.equal(d.querySelector('#list .needs-summary-send[data-open-id="result1"]'), null);
+  click(d, '[data-open-id="result1"]');
+  await settle();
+  assert.equal(d.querySelector('[data-action="send-result"]').disabled, false);
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /Резюме не отправлено/);
+  click(d, '[data-action="edit-result"]');
+  d.querySelector("#result-edit-summary").value = "Updated summary";
+  const submitter = d.querySelector("#result-edit-form [data-save-send]");
+  assert.equal(submitter.disabled, false);
+  assert.ok(submitter.closest(".result-editor-actions").compareDocumentPosition(d.querySelector("#result-edit-summary")) & w.Node.DOCUMENT_POSITION_FOLLOWING);
+  d.querySelector("#result-edit-form").dispatchEvent(new w.SubmitEvent("submit", {bubbles: true, cancelable: true, submitter}));
+  await settle();
+  assert.equal(api.data.results[0].summary, "Updated summary");
+  assert.equal(api.data.results[0].send_status, "PENDING");
+  const writes = api.calls.filter((call) => call.path.startsWith("/meeting-results/result1") && ["PATCH", "POST"].includes(call.method));
+  assert.deepEqual(writes.map((call) => [call.method, call.path]), [["PATCH", "/meeting-results/result1"], ["POST", "/meeting-results/result1/send"]]);
+  assert.equal(d.querySelector("#result-edit-form"), null);
+});
+test("unlinked meeting result keeps send visible and offers calendar linking", async (t) => {
+  const api = createAPI();
+  api.data.results[0].calendar_meeting_id = null;
+  api.data.results[0].send_status = "NOT_SENT";
+  const {d} = setup(t, api);
+  await settle();
+  click(d, '[data-tab="results"]');
+  await settle();
+  click(d, '[data-open-id="result1"]');
+  await settle();
+  assert.equal(d.querySelector('[data-action="send-result"]').disabled, true);
+  assert.ok(d.querySelector('[data-action="link-meeting"]'));
+  click(d, '[data-action="edit-result"]');
+  assert.equal(d.querySelector("#result-edit-form [data-save-send]").disabled, true);
+  click(d, '[data-action="cancel-result-edit"]');
+  assert.equal(d.querySelector("#result-edit-form"), null);
+});
+test("email result can be linked to a historical calendar meeting and unlinked", async (t) => {
+  const api = createAPI();
+  api.data.results.push({
+    ...api.data.results[0], id: "result2", origin_type: "email_followup",
+    title: "Синхронизация по проекту «Орион»", calendar_meeting_id: null,
+    participant_summaries: [],
+  });
+  const { d, w } = setup(t, api);
+  await settle();
+  click(d, '[data-tab="results"]');
+  await settle();
+  click(d, '[data-open-id="result2"]');
+  await settle();
+  click(d, '[data-action="link-meeting"]');
+  await settle();
+  assert.equal(d.querySelector("#meeting-link-dialog").open, true);
+  assert.equal(d.querySelector("#meeting-link-search").value, "");
+  assert.ok(api.calls.some((call) => call.path === "/meetings" && call.query.includes("scope=all") && call.query.includes("q=")));
+  d.querySelector("#meeting-link-search").value = "интеграц архитект";
+  d.querySelector("#meeting-link-search").dispatchEvent(new w.Event("input"));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await settle();
+  assert.ok([...d.querySelectorAll("#meeting-link-select option")].some((option) => option.value === "meeting2"));
+  d.querySelector("#meeting-link-search").value = "";
+  d.querySelector("#meeting-link-search").dispatchEvent(new w.Event("input"));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await settle();
+  d.querySelector("#meeting-link-select").value = "meeting1";
+  d.querySelector("#meeting-link-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await settle();
+  assert.equal(api.data.results[1].calendar_meeting_id, "meeting1");
+  click(d, '[data-action="link-meeting"]');
+  await settle();
+  click(d, "#meeting-link-remove");
+  await settle();
+  assert.equal(api.data.results[1].calendar_meeting_id, null);
+});
+test("stale detail response cannot replace the selected record", async (t) => {
+  const api = createAPI(),
+    original = api.handle;
+  let resolve;
+  api.handle = async (url, opts) => {
+    if (url === "/api/v1/tasks/task1") return new Promise((r) => (resolve = r));
+    return original(url, opts);
+  };
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '[data-open-id="task1"]');
+  await wait();
+  click(d, '[data-open-id="task2"]');
+  await settle();
+  resolve(await original("/api/v1/tasks/task1"));
+  await settle();
+  assert.match(d.querySelector("#detail h2").textContent, /оценку сроков/);
+});
+test("search suppresses old response and searches server archive", async (t) => {
+  const api = createAPI(),
+    original = api.handle;
+  let resolve;
+  api.handle = async (url, opts) =>
+    url.includes("q=old")
+      ? new Promise((r) => (resolve = r))
+      : original(url, opts);
+  const { w, d } = setup(t, api);
+  await settle();
+  const input = d.querySelector("#search");
+  input.value = "old";
+  input.dispatchEvent(new w.Event("input"));
+  await new Promise((r) => setTimeout(r, 330));
+  input.value = "состав";
+  input.dispatchEvent(new w.Event("input"));
+  await new Promise((r) => setTimeout(r, 350));
+  resolve({ ok: true, status: 200, json: async () => [] });
+  await settle();
+  assert.match(d.querySelector("#list").textContent, /Согласовать состав/);
+  assert.match(w.location.hash, /q=/);
+});
+test("failed refresh retains current list and provides a retry", async (t) => {
+  const api = createAPI(),
+    original = api.handle;
+  let fail = false;
+  api.handle = async (url, opts) => {
+    if (fail && url.startsWith("/api/v1/tasks?"))
+      throw new TypeError("network");
+    return original(url, opts);
+  };
+  const { d } = setup(t, api);
+  await settle();
+  fail = true;
+  d.defaultView.dispatchEvent(new d.defaultView.Event("online"));
+  await settle();
+  assert.match(d.querySelector("#list").textContent, /Согласовать состав/);
+  assert.equal(d.querySelector("#list-error").hidden, false);
+  fail = false;
+  click(d, '[data-retry="list"]');
+  await settle();
+  assert.equal(d.querySelector("#list-error").hidden, true);
+});
+test("chat Markdown, references and queue survive switching sections", async (t) => {
+  const { w, d, api } = setup(t);
+  await settle();
+  click(d, "#chat-toggle");
+  await settle();
+  assert.ok(d.querySelector("#chat-messages strong"));
+  assert.ok(d.querySelector("#chat-messages table"));
+  d.querySelector("#message").value = "Какие сроки?";
+  d.querySelector("#chat-form").dispatchEvent(
+    new w.Event("submit", { cancelable: true }),
+  );
+  await settle();
+  assert.equal(api.data.chat.at(-1).query, "Какие сроки?");
+  assert.match(d.querySelector("#chat-messages").textContent, /В очереди/);
+  click(d, '[data-tab="threads"]');
+  await settle();
+  click(d, "#chat-toggle");
+  await settle();
+  assert.match(d.querySelector("#chat-messages").textContent, /Какие сроки/);
+  click(d, '#chat-messages [data-open-id="event1"]');
+  await settle();
+  assert.equal(d.querySelector("#chat-pane").hidden, true);
+  assert.match(d.querySelector("#detail").textContent, /maxim@example.test/);
+});
+test("chat shows live search sources and streamed draft, then replaces it on retry", async (t) => {
+  const { w, d, api, chatStreams } = setup(t, createAPI(), "", "ru", { chatStreams: true });
+  await settle();
+  click(d, "#chat-toggle");
+  await settle();
+  d.querySelector("#message").value = "Нейтральный вопрос";
+  d.querySelector("#chat-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await settle();
+  const row = api.data.chat.at(-1), stream = chatStreams.at(-1);
+  assert.ok(stream.url.endsWith(`/chat/requests/${row.id}/live`));
+  stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "selected",
+    message: "Отобрано материалов: 1", steps: [{stage:"archive",message:"Проверяю архив"},{stage:"selected",message:"Отобрано материалов: 1"}],
+    sources: [{ key: "E1", source_label: "База знаний", title: "Пример документа" }], partial_answer: "" });
+  assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Пример документа/);
+  assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Проверяю архив/);
+  stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "answer",
+    message: "Модель формирует ответ", sources: [], partial_answer: "**Часть ответа**" });
+  assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer strong`).textContent, /Часть ответа/);
+  stream.message({ type: "chat_update", id: row.id, status: "PENDING", stage: "retrying",
+    message: "Повторю запрос после ошибки модели", sources: [], partial_answer: "" });
+  assert.doesNotMatch(d.querySelector(`[data-request-id="${row.id}"] .answer`).textContent, /Часть ответа/);
+  stream.message({ type: "chat_update", id: row.id, status: "COMPLETED", stage: "complete",
+    message: "Ответ готов", sources: [], partial_answer: "", answer: "Готовый ответ", references: [] });
+  assert.ok(stream.closed);
+  assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer`).textContent, /Готовый ответ/);
+  await settle();
+});
+test("manual creation submits priority and due time in the server zone", async (t) => {
+  const { w, d, api } = setup(t);
+  await settle();
+  click(d, "#create-task");
+  d.querySelector("#task-title").value = "Новая задача";
+  d.querySelector("#task-priority").value = "HIGH";
+  d.querySelector("#task-due").value = "2030-09-15T13:00";
+  d.querySelector("#task-form").dispatchEvent(
+    new w.Event("submit", { cancelable: true }),
+  );
+  await settle();
+  const create = api.calls.find(
+    (x) => x.path === "/tasks" && x.method === "POST",
+  );
+  assert.equal(create.body.due_at, "2030-09-15T10:00:00.000Z");
+  assert.equal(create.body.priority, "HIGH");
+  assert.equal(d.querySelector("#task-dialog").open, false);
+  assert.match(d.querySelector("#detail h2").textContent, /Новая задача/);
+});
+test("task details are edited in the reading pane and survive refresh", async (t) => {
+  const { w, d, api, sockets } = setup(t);
+  await settle();
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  click(d, '[data-action="edit-task"]');
+  assert.equal(d.querySelector("#edit-task-dialog"), null);
+  assert.ok(d.querySelector("#detail.task-editing #task-edit-form"));
+  assert.equal(d.querySelector("#task-edit-title").value, api.data.tasks[0].title);
+  assert.equal(d.querySelector("#task-edit-description").value, api.data.tasks[0].description);
+  d.querySelector("#task-edit-title").value = "Уточнить состав сервисов";
+  d.querySelector("#task-edit-description").value = "Новый план\n\n- Шаг один";
+  d.querySelector("#task-edit-priority").value = "CRITICAL";
+  d.querySelector("#task-edit-due").value = "2030-09-15T13:00";
+  sockets[0].message({type: "changed", topics: ["tasks"]});
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await settle();
+  assert.equal(d.querySelector("#task-edit-title").value, "Уточнить состав сервисов");
+  d.querySelector("#task-edit-form").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  let update = api.calls.filter((call) => call.path === "/tasks/task1" && call.method === "PATCH").at(-1);
+  assert.deepEqual(update.body, {title: "Уточнить состав сервисов", description: "Новый план\n\n- Шаг один", priority: "CRITICAL", due_at: "2030-09-15T10:00:00.000Z"});
+  assert.equal(api.data.tasks[0].priority, "CRITICAL");
+  assert.match(d.querySelector("#detail").textContent, /Последнее редактирование/);
+  assert.match(d.querySelector("#detail h2").textContent, /Уточнить состав сервисов/);
+  click(d, '[data-action="edit-task"]');
+  assert.equal(d.querySelector("#task-edit-due").value, "2030-09-15T13:00");
+  d.querySelector("#task-edit-due").value = "";
+  d.querySelector("#task-edit-form").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  update = api.calls.filter((call) => call.path === "/tasks/task1" && call.method === "PATCH").at(-1);
+  assert.equal(update.body.due_at, null);
+  assert.equal(api.data.tasks[0].due_at, null);
+  click(d, '[data-action="edit-task"]');
+  d.querySelector("#task-edit-title").value = "Не сохранять";
+  click(d, '[data-action="cancel-task-edit"]');
+  assert.equal(d.querySelector("#task-edit-form"), null);
+  assert.match(d.querySelector("#detail h2").textContent, /Уточнить состав сервисов/);
+});
+test("busy global indicator stays green; missing connection is a problem", async (t) => {
+  const { w, d } = setup(t);
+  await settle();
+  assert.match(d.querySelector("#health").className, /ok/);
+  w.dispatchEvent(new w.Event("offline"));
+  assert.match(d.querySelector("#health").className, /warning/);
+  assert.equal(d.querySelector("#connection").hidden, false);
+});
+test("initial page checks status; missing snapshots time out and a new snapshot restores health", async (t) => {
+  const { d, api, sockets, statusTimers } = setup(t, createAPI(), "", "ru", { autoStatus: false });
+  await settle();
+  assert.equal(d.querySelector("#health-label").textContent, "Проверка состояния");
+  assert.match(d.querySelector("#health").className, /unknown/);
+  assert.equal(statusTimers.size, 1);
+  [...statusTimers.values()][0]();
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  click(d, '[data-tab="status"]');
+  await settle();
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  sockets[0].message({ type: "status", data: api.data.system });
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  assert.equal(statusTimers.size, 0);
+});
+test("brief reconnects preserve confirmed health across tabs without extending the failure deadline", async (t) => {
+  const { w, d, api, sockets, statusTimers } = setup(t, createAPI(), "", "ru", { autoStatus: false });
+  await settle();
+  sockets[0].message({ type: "status", data: api.data.system });
+  sockets[0].close();
+  const deadline = [...statusTimers.keys()][0];
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  click(d, '[data-tab="status"]');
+  await settle();
+  w.dispatchEvent(new w.Event("online"));
+  assert.equal(statusTimers.size, 1);
+  assert.equal([...statusTimers.keys()][0], deadline);
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  sockets.at(-1).message({ type: "status", data: api.data.system });
+  assert.equal(statusTimers.size, 0);
+  await settle();
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  sockets.at(-1).close();
+  [...statusTimers.values()][0]();
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  click(d, '[data-tab="tasks"]');
+  await settle();
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+});
+test("suspending a hidden page does not signal failure; return waits for fresh status with a deadline", async (t) => {
+  const { w, d, api, sockets, statusTimers } = setup(t, createAPI(), "", "ru", { autoStatus: false });
+  await settle();
+  sockets[0].message({ type: "status", data: api.data.system });
+  Object.defineProperty(d, "hidden", { value: true, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  assert.equal(sockets[0].readyState, 3);
+  assert.equal(statusTimers.size, 0);
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  Object.defineProperty(d, "hidden", { value: false, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  assert.equal(statusTimers.size, 1);
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  sockets.at(-1).message({ type: "status", data: api.data.system });
+  assert.equal(statusTimers.size, 0);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await settle();
+});
+test("Markdown and source URLs cannot execute HTML or load tracking images", async (t) => {
+  const { w } = setup(t);
+  await settle();
+  const C = w.SecretaryCore;
+  const html = C.markdown(
+    "<script>alert(1)</script>\n\n![tracker](https://evil.example/pixel)\n\n[x](javascript:alert(1))\n\n**bold**\n\n```js\nalert(1)\n```",
+  );
+  const div = w.document.createElement("div");
+  div.innerHTML = html;
+  assert.equal(div.querySelector("script,img"), null);
+  assert.ok(div.querySelector("strong"));
+  assert.ok(div.querySelector("pre code"));
+  assert.equal(C.safeURL("javascript:alert(1)"), "");
+  assert.equal(C.safeURL("data:text/html,x"), "");
+  assert.equal(C.safeURL("file:///tmp/test"), "");
+  assert.equal(C.healthClass("BUSY", true), "ok");
+  assert.throws(() => C.zonedISO("2030-03-31T02:30", "Europe/Berlin"));
+});
+test("direct record URL restores list and selected task", async (t) => {
+  const { d } = setup(t, createAPI(), "#tab=tasks&kind=task&id=task2");
+  await settle();
+  assert.match(d.querySelector("#detail h2").textContent, /оценку сроков/);
+  assert.equal(
+    d
+      .querySelector('#list [data-open-id="task2"]')
+      .getAttribute("aria-pressed"),
+    "true",
+  );
+});
+
+test("websocket invalidation updates list and reading pane, preserving draft and scroll", async (t) => {
+  const { w, d, api, sockets } = setup(t);
+  await settle();
+  assert.match(sockets[0].url, /^ws:\/\/localhost\/api\/v1\/realtime\?status=1$/);
+  const socket = sockets[0];
+  socket.open();
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  d.querySelector("#list-scroll").scrollTop = 140;
+  api.data.tasks[0].title = "Название обновлено другим клиентом";
+  socket.message({ type: "changed", topics: ["tasks"] });
+  socket.message({ type: "ping" });
+  assert.equal(socket.sent, "pong");
+  await new Promise((r) => setTimeout(r, 350));
+  await settle();
+  assert.match(
+    d.querySelector("#detail").textContent,
+    /Название обновлено другим клиентом/,
+  );
+  assert.match(
+    d.querySelector("#list").textContent,
+    /Название обновлено другим клиентом/,
+  );
+  assert.equal(d.querySelector("#list-scroll").scrollTop, 140);
+  click(d, "#chat-toggle");
+  await settle();
+  const input = d.querySelector("#message");
+  input.value = "Неотправленный вопрос";
+  api.data.chat[0].answer = "**Новый ответ**";
+  socket.message({ type: "changed", topics: ["chat"] });
+  await new Promise((r) => setTimeout(r, 350));
+  await settle();
+  assert.equal(input.value, "Неотправленный вопрос");
+  assert.match(d.querySelector("#chat-pane").textContent, /Новый ответ/);
+});
+
+test("websocket closes in hidden tab; return reconnects and resyncs missed data", async (t) => {
+  const { w, d, api, sockets } = setup(t);
+  await settle();
+  sockets[0].open();
+  Object.defineProperty(d, "hidden", { value: true, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  assert.equal(sockets[0].readyState, 3);
+  api.data.tasks[0].title = "Изменено пока вкладка скрыта";
+  Object.defineProperty(d, "hidden", { value: false, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  assert.equal(sockets.length, 2);
+  sockets[1].open();
+  sockets[1].message({ type: "changed", topics: ["all"] });
+  await new Promise((r) => setTimeout(r, 350));
+  await settle();
+  assert.match(
+    d.querySelector("#list").textContent,
+    /Изменено пока вкладка скрыта/,
+  );
+  // A late message from the obsolete connection has no effect.
+  api.data.tasks[0].title = "Не должно появиться";
+  sockets[0].message({ type: "changed", topics: ["all"] });
+  await new Promise((r) => setTimeout(r, 350));
+  assert.doesNotMatch(
+    d.querySelector("#list").textContent,
+    /Не должно появиться/,
+  );
+});
+
+ test("queue snapshots render rate and progress over WebSocket without status HTTP requests", async (t) => {
+  const {d, api, sockets} = setup(t);
+  await settle();
+  click(d, '[data-tab="status"]');
+  await settle();
+  const socket=sockets[0];
+  const snapshot=structuredClone(api.data.system);
+  const processing=snapshot.components.find(c=>c.id==="processing");
+  processing.metrics={events_total:100,events_pending:78,events_processing:1,events_completed:20,events_excluded:1,events_failed:0,events_retry_waiting:2,events_completed_last_15m:15,events_rate_per_minute:1};
+  socket.message({type:"status",data:snapshot});
+  assert.equal(d.querySelector(".queue-waiting strong").textContent,"78");
+  assert.equal(d.querySelector(".queue-rate strong").textContent,"1");
+  assert.equal(d.querySelector(".queue-progress").value,21);
+  assert.match(d.querySelector(".queue-panel").textContent,/В реальном времени/);
+  d.querySelector("#detail").scrollTop=90;
+  processing.metrics.events_pending=77;
+  processing.metrics.events_completed=21;
+  socket.message({type:"status",data:snapshot});
+  assert.equal(d.querySelector(".queue-waiting strong").textContent,"77");
+  assert.equal(d.querySelector("#detail").scrollTop,90);
+  socket.close();
+  assert.match(d.querySelector(".queue-panel").textContent,/данные устарели/);
+  assert.equal(d.querySelector(".queue-waiting strong").textContent,"77");
+  assert.ok(!api.calls.some(c=>c.path==="/system/status"));
+ });
+ test("empty queue and zero rate never show invalid progress", async(t)=>{
+  const {d, api, sockets}=setup(t);
+  await settle(); click(d,'[data-tab="status"]'); await settle();
+  const snapshot=structuredClone(api.data.system);
+  snapshot.components.find(c=>c.id==="processing").metrics={events_total:0,events_rate_per_minute:0,topics_pending:4,topics_processing:1,llm_waiting:2,llm_running:1,llm_active:3};
+  sockets[0].message({type:"status",data:snapshot});
+  assert.match(d.querySelector(".queue-panel").textContent,/Очередь писем пуста/);
+  assert.match(d.querySelector(".queue-panel").textContent,/Темы переписок · ожидают4/);
+  assert.match(d.querySelector(".queue-panel").textContent,/Ожидают слота LLM2/);
+  assert.match(d.querySelector(".queue-panel").textContent,/Выполняются в LLM1/);
+  assert.match(d.querySelector(".queue-panel").textContent,/завершений не было/);
+  assert.equal(d.querySelector(".queue-progress").value,0);
+  assert.doesNotMatch(d.querySelector(".queue-panel").textContent,/NaN|Infinity/);
+ });
+
+test("a source with no data is neutral in monitoring", async (t) => {
+  const api = createAPI();
+  api.data.system.overall_status = "OK";
+  api.data.system.components.push({
+    id: "source-empty-source", label: "Empty source", component_type: "event_loader",
+    metric_definitions: [{key:"source_events",label:"Записей",format:"integer",summary:true}],
+    status: "UNKNOWN", message: null, metrics: { source_events: 0, source_tasks: 0 }, observed_at: null, expires_at: null,
+  });
+  const { d } = setup(t, api);
+  await settle();
+  click(d, '[data-tab="status"]');
+  await settle();
+  assert.match(d.querySelector("#detail h2").textContent, /Система работает штатно/);
+  const row = [...d.querySelectorAll("#detail tbody tr")]
+    .find((item) => item.textContent.includes("Empty source"));
+  assert.ok(row);
+  assert.match(row.textContent, /Нет данных/);
+  assert.ok(row.querySelector(".no-data"));
+  assert.equal(row.querySelector(".warning"), null);
+  assert.match(row.textContent, /Записей: 0/);
+});
+
+test("failed event displays analysis failure reason as text", async (t) => {
+  const api = createAPI();
+  api.data.source.analysis_state = "FAILED";
+  api.data.source.analysis_error = "Анализ не будет выполнен: лимит токенов <script>unsafe()</script>";
+  const { d } = setup(t, api, "#tab=threads&kind=event&id=event1");
+  await settle();
+  const error = d.querySelector("#detail .inline-error");
+  assert.ok(error);
+  assert.equal(error.textContent, api.data.source.analysis_error);
+  assert.equal(error.querySelector("script"), null);
+});
+
+test("failed analysis is shown on its thread message, not system monitoring", async (t) => {
+  const api = createAPI();
+  const reason = "Анализ не будет выполнен: лимит токенов <script>unsafe()</script>";
+  api.data.threads[0].events[0].analysis_error = reason;
+  const processing = api.data.system.components.find(c => c.id === "processing");
+  processing.status = "OK";
+  processing.message = null;
+  processing.metrics = { events_total: 10, events_completed: 9, events_failed: 1, chat_failed: 2, contexts_failed: 3 };
+  const { d } = setup(t, api, "#tab=threads&kind=thread&id=thread1");
+  await settle();
+  const error = d.querySelector("#detail .inline-error");
+  assert.equal(error?.textContent, reason);
+  assert.equal(error.querySelector("script"), null);
+  assert.equal(d.querySelectorAll("#detail .inline-error").length, 1);
+  click(d, '[data-tab="status"]');
+  await settle();
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /events_failed|chat_failed|contexts_failed|Ошибки:|Анализ не будет выполнен/);
+  click(d, '#detail [data-open-id="processing"]');
+  await settle();
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /events_failed|chat_failed|contexts_failed|Ошибки:/);
+});
+
+test("thread topics keep independent states and open their source messages", async (t) => {
+  const api = createAPI();
+  const thread = api.data.threads[0];
+  thread.summary = "Обсуждаются формат и срок интеграции.";
+  thread.topic_summary_status = "READY";
+  thread.topic_summary_version = "0.7.101";
+  thread.topics = [
+    { title: "Формат", current_state: "Формат согласован", decisions: [{ text: "Использовать JSON", event_id: "event1" }], open_questions: [], next_steps: [] },
+    { title: "Срок", current_state: "Дата ещё не согласована", decisions: [], open_questions: [{ text: "Когда будет готово?", event_id: "event1" }], next_steps: [] },
+  ];
+  thread.topic_changes = [{ topic: "Формат", text: "Формат согласован", event_id: "event1", occurred_at: new Date().toISOString() }];
+  const { d } = setup(t, api, "#tab=threads&kind=thread&id=thread1");
+  await settle();
+  assert.equal(d.querySelectorAll(".thread-topic").length, 2);
+  assert.match(d.querySelectorAll(".thread-topic")[0].textContent, /Формат согласован|Использовать JSON/);
+  assert.match(d.querySelectorAll(".thread-topic")[1].textContent, /Дата ещё не согласована/);
+  click(d, '.thread-topic [data-open-id="event1"]');
+  await settle();
+  assert.match(d.querySelector("#detail").textContent, /Согласование сервисов для пилота/);
+});
+
+test("delegations filter, search, manual acceptance, history and source links", async (t) => {
+  const api = createAPI(), original = api.handle;
+  const record = {id:"delegation1",title:"Подготовить отчёт",description:"Поставки",expected_result:"Таблица",assignee_name:"Иван",assignee_email:"ivan@example.test",status:"IN_REVIEW",due_at:null,source_event_id:"event1",evidence:"Иван, подготовь отчёт",history:[{id:"h1",new_status:"IN_REVIEW",actor:"AI",explanation:"Отчёт готов",source_event_id:"event1",created_at:new Date().toISOString()}]};
+  const calls=[];
+  api.handle=async (url,options={})=>{
+    const u=new URL(url,"http://localhost"), p=u.pathname;
+    if(!p.includes('/delegations')) return original(url,options);
+    calls.push({url:u,options});
+    if(options.method==='PATCH') { record.status=JSON.parse(options.body).status;record.history.push({id:"h2",new_status:record.status,actor:"USER",explanation:"Статус изменён пользователем",created_at:new Date().toISOString()}); }
+    const archived = ["COMPLETED", "CANCELLED"].includes(record.status);
+    const visible = u.searchParams.get("archive") === "true" ? archived : !archived;
+    return {ok:true,status:200,json:async()=>structuredClone(p.endsWith('/delegations') ? {items:visible ? [record] : [],has_more:false,recipients:[{assignee_name:"Иван",assignee_email:"ivan@example.test"}]} : record)};
+  };
+  const {d,w}=setup(t,api);
+  await settle();click(d,'[data-tab="delegations"]');await settle();
+  assert.equal(d.querySelector('#active-toggle').textContent, 'Поручения');
+  assert.match(d.querySelector('#detail').textContent,/Ожидаемый результат/);
+  const assignee=d.querySelector('#delegation-assignee'); assignee.value='ivan@example.test';assignee.dispatchEvent(new w.Event('change'));await settle();
+  assert.equal(calls.at(-2).url.searchParams.get('assignee'),'ivan@example.test');
+  const search=d.querySelector('#search');search.value='поставки';search.dispatchEvent(new w.Event('input'));await new Promise(r=>setTimeout(r,500));await settle();
+  assert.ok(calls.some(c=>c.url.searchParams.get('q')==='поставки' && c.url.searchParams.get('assignee')==='ivan@example.test'));
+  click(d,'[data-delegation-status="COMPLETED"]');await settle();
+  assert.equal(record.status,'COMPLETED');assert.match(d.querySelector('#detail').textContent,/Пользователь/);
+  assert.ok(!d.querySelector('#list [data-open-id="delegation1"]'));
+  click(d, '#archive-toggle'); await settle();
+  assert.ok(d.querySelector('#list [data-open-id="delegation1"]'));
+  assert.ok(calls.some(c => c.url.searchParams.get('archive') === 'true'));
+  click(d,'#detail [data-open-kind="event"]');await settle();
+  assert.ok(api.calls.some(c=>c.path==='/events/event1'));
+});
+
+for (const [language, tasks, delegations] of [['en', 'Tasks', 'Delegations'], ['zh', '任务', '委派任务']]) {
+  test(`localized application renders ${language} without translating archive text`, async t => {
+    const api = createAPI();
+    api.data.tasks[0].title = 'Настройки';
+    const { w } = setup(t, api, '', language);
+    await settle();
+    assert.equal(w.document.documentElement.lang, language === 'zh' ? 'zh-CN' : 'en');
+    assert.ok(w.document.getElementById('tabs').textContent.includes(delegations));
+    assert.ok(w.document.getElementById('list').textContent.includes('Настройки'));
+    assert.ok(!w.document.getElementById('tabs').textContent.includes('Поручения'));
+    assert.equal(w.document.querySelector('[data-language-settings] select'), null, 'language settings are managed in the admin panel');
+  });
+}
+
+test("status shows aggregated LLM success, latency and errors", async (t) => {
+  const api = createAPI();
+  const since = new Date(); since.setUTCMinutes(0, 0, 0); since.setUTCHours(since.getUTCHours() - 23);
+  api.data.system.llm_metrics = {since: since.toISOString(), hours: 24, rows: [
+    {hour: new Date(since.getTime()+23*3600000).toISOString(), provider:"ollama", model:"test-model", request_type:"AnalysisResult", outcome:"success", attempts:3, duration_ms:4500, wait_ms:300, input_bytes:3072, output_bytes:1024, http_requests:3},
+    {hour: new Date(since.getTime()+23*3600000).toISOString(), provider:"ollama", model:"test-model", request_type:"AnalysisResult", outcome:"timeout", attempts:1, duration_ms:3000, wait_ms:100, input_bytes:1024, output_bytes:0, http_requests:1},
+  ]};
+  api.data.system.llm_recent = [
+    {started_at: new Date().toISOString(), request_type: "message_analysis", subject: "Project Orion <draft>", outcome: "pending", duration_ms: 2150, wait_ms: 4200, input_bytes: 2048, output_bytes: 0},
+    {started_at: new Date().toISOString(), request_type: "embedding_index", model: "google/embeddinggemma-2", subject: "Synthetic manual", outcome: "success", duration_ms: 150, wait_ms: 0, input_bytes: 120, output_bytes: 240},
+  ];
+  const { d } = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  const chart=d.querySelectorAll("#detail .llm-metrics")[1];
+  assert.ok(chart);
+  assert.match(chart.textContent, /75\.0%/);
+  assert.match(chart.textContent, /Таймауты: 1/);
+  assert.ok(chart.querySelector(".llm-chart .llm-success"));
+  assert.ok(chart.querySelector(".llm-chart .llm-error"));
+  assert.match(chart.textContent, /test-model/);
+  const recent = d.querySelectorAll("#detail .llm-metrics")[0];
+  assert.match(recent.textContent, /Выполняется/);
+  assert.match(recent.textContent, /Project Orion <draft>/);
+  assert.equal(recent.querySelector("td:last-child script"), null);
+  assert.match(recent.textContent, /2\.1 с/);
+  assert.match(recent.querySelector('tbody tr').children[3].textContent, /4\.2 с/);
+  assert.match(recent.textContent, /google\/embeddinggemma-2 · Индексация базы знаний/);
+});
+
+test("status keeps queues and LLM retry without analysis diagrams", async (t) => {
+  const api = createAPI();
+  api.data.system.components.find(component => component.id === "processing").metrics.events_total = 1;
+  api.data.system.document_analyses = Array.from({ length: 5 }, (_, index) => ({
+    title: `Sample document ${index + 1}`, status: "completed", current_stage: "result",
+    total_notes: 1, notes_completed: 1, merges_completed: 0, result_completed: 1,
+  }));
+  api.data.system.analysis_runs = Array.from({ length: 5 }, (_, index) => ({
+    purpose: "message_analysis", subject: `Sample message ${index + 1}`,
+    current_stage: "result", status: "completed", completed_steps: 2,
+  }));
+  api.data.system.llm_recent = [{ id: 42, started_at: new Date().toISOString(),
+    request_type: "message_analysis", subject: "Sample message", outcome: "timeout",
+    retryable: true, duration_ms: 60000, input_bytes: 100, output_bytes: 0 }];
+  const { d } = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  assert.equal(d.querySelector("#detail .document-funnels"), null);
+  assert.ok(d.querySelector("#detail .queue-panel"));
+  assert.doesNotMatch(d.querySelector("#detail").textContent, /Этапы анализа документов|Другие виды анализа/);
+  click(d, '[data-llm-retry="42"]'); await settle();
+  assert.ok(api.calls.some(call => call.path === "/system/llm-requests/42/retry" && call.method === "POST"));
+  click(d, '[data-open-id="processing"]'); await settle();
+  assert.equal(d.querySelector("#detail .document-funnels"), null);
+  assert.ok(d.querySelector("#detail .queue-panel"));
+});
+
+test("status force button prevents duplicate requests across live refresh and recovers after errors", async t => {
+  const api = createAPI();
+  const original = api.handle;
+  let release, calls = 0;
+  api.handle = async (url, options) => {
+    if (String(url).endsWith('/system/processing/force')) {
+      calls++;
+      return new Promise(resolve => { release = resolve; });
+    }
+    return original(url, options);
+  };
+  const {d, sockets} = setup(t, api);
+  await settle(); click(d, '[data-tab="status"]'); await settle();
+  click(d, '[data-force-llm]'); await settle();
+  assert.equal(calls, 1);
+  assert.equal(d.querySelector('[data-force-llm]').disabled, true);
+  sockets[0].message({type:'status', data:api.data.system});
+  click(d, '[data-force-llm]');
+  assert.equal(calls, 1);
+  release({ok:false,status:503,json:async()=>({detail:'Sample temporary failure'})});
+  await settle();
+  assert.equal(d.querySelector('[data-force-llm]').disabled, false);
+  click(d, '[data-open-id="processing"]'); await settle();
+  click(d, '[data-force-llm]'); await settle();
+  assert.equal(calls, 2);
+  release({ok:true,json:async()=>({released:3})});
+  await settle();
+  assert.equal(d.querySelector('[data-force-llm]').disabled, false);
+  assert.match(d.getElementById('toast').textContent, /Снято задержек: 3/);
+});
+
+test('memory tab scopes project records and drops previous detail on switch', async t => {
+  const base=createAPI(), original=base.handle;
+  const entries={common:{id:'mem-common',title:'Common preference',content:'Concise answers',kind:'preference',status:'ACTIVE',updated_at:new Date().toISOString(),revision:1},project:{id:'mem-project',title:'Project decision',content:'Use sample component',kind:'decision',status:'ACTIVE',project_id:'project-sample',project_name:'Sample project',updated_at:new Date().toISOString(),revision:1}};
+  const requests=[];
+  base.handle=async (url, options={})=>{
+    const u=new URL(url,'http://localhost');
+    const reply=body=>Promise.resolve({ok:true,status:200,json:async()=>body});
+    if(u.pathname==='/api/v1/admin/tags')return reply([{id:'project-sample',name:'Sample project'}]);
+    if(u.pathname==='/api/v1/memory'){requests.push(u.search);return reply({items:[u.searchParams.get('project_id')?entries.project:entries.common],has_more:false,counts:[{status:'ACTIVE',count:1}]});}
+    if(u.pathname.startsWith('/api/v1/memory/'))return reply({...Object.values(entries).find(x=>u.pathname.endsWith(x.id)),history:[]});
+    return original(url, options);
+  };
+  const {d,w}=setup(t,base);await settle();
+  const tabs=[...d.querySelectorAll('#tabs button')].map(x=>x.dataset.tab);assert.equal(tabs[tabs.indexOf('threads')+1],'memory');
+  d.querySelector('[data-tab="memory"]').click();await settle();
+  assert.match(d.getElementById('detail').textContent,/Common preference/);
+  const select=d.getElementById('memory-project');select.value='project-sample';select.dispatchEvent(new w.Event('change'));await settle();
+  assert.match(d.getElementById('detail').textContent,/Project decision/);
+  assert.doesNotMatch(d.getElementById('detail').textContent,/Common preference/);
+  assert.ok(requests.some(x=>x.includes('project_id=project-sample')));
+});
+
+test('project suggestions require selection and chat omits invalidated context', async t => {
+  const base=createAPI(), original=base.handle;let submitted;
+  base.handle=async (url,options={})=>{
+    const u=new URL(url,'http://localhost');const reply=body=>({ok:true,status:200,json:async()=>body});
+    if(u.pathname==='/api/v1/admin/tags') return reply([{id:'sample-project',name:'Sample project'}]);
+    if(u.pathname==='/api/v1/rag/projects/suggest')return reply({items:[{project_id:'sample-project',name:'Sample project',evidence:[{title:'Example guide',content:'Example protocol'}]}]});
+    if(u.pathname==='/api/v1/chat/requests' && options.method==='POST') {submitted=JSON.parse(options.body);return reply({id:'new',...submitted,status:'PENDING',created_at:new Date().toISOString()});}
+    if(u.pathname==='/api/v1/chat/requests')return reply(u.searchParams.get('scope')==='sample-project'?[{id:'old',query:'Old project question',answer:'Obsolete decision',tag_ids:['sample-project'],context_valid:false,status:'COMPLETED',created_at:'2025-01-01T00:00:00Z'}]:[]);
+    return original(url,options);
+  };
+  const {d,w}=setup(t,base);await settle();click(d,'#chat-toggle');await settle();
+  d.getElementById('message').value='How does the sample protocol work?';click(d,'#suggest-project');await settle();
+  assert.equal(d.getElementById('chat-project').value,'');assert.match(d.getElementById('project-suggestions').textContent,/Example guide/);
+  click(d,'[data-choose-project]');await settle();assert.equal(d.getElementById('chat-project').value,'sample-project');
+  d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+  assert.deepEqual(submitted.tag_ids,['sample-project']);assert.deepEqual(submitted.history,[]);
+});
+
+test('read-only URL linking preserves punctuation, existing links and editing controls',async t=>{
+  const {w,d}=setup(t);await settle();
+  const root=d.createElement('section');
+  root.innerHTML='<h2></h2><p></p><a href="https://example.test/existing">https://example.test/existing</a><pre><code>https://example.test/code</code></pre><form><textarea>https://example.test/draft</textarea></form><button>https://example.test/action</button>';
+  root.querySelector('h2').textContent='Синтетический текст '.repeat(1000)+'https://example.test/title';
+  root.querySelector('p').textContent='(https://example.test/a_(b)). www.example.org/path и synthetic@example.org; javascript:alert(1), file:///tmp/example, <img onerror="alert(1)">';
+  const before=root.textContent;w.SecretaryCore.linkifyText(root);w.SecretaryCore.linkifyText(root);
+  assert.equal(root.textContent,before);
+  assert.ok(root.querySelector('h2 a'));
+  assert.equal(root.querySelector('p a').href,'https://example.test/a_(b)');
+  assert.ok(root.querySelector('a[href="http://www.example.org/path"]'));
+  assert.ok(root.querySelector('a[href="mailto:synthetic@example.org"]'));
+  assert.equal(root.querySelectorAll('a[href="https://example.test/existing"]').length,1);
+  assert.ok(root.querySelector('code a'));
+  assert.equal(root.querySelector('textarea a,button a,form a,img,script,a a'),null);
+  for(const a of root.querySelectorAll('a'))assert.ok(['http:','https:','mailto:'].includes(new URL(a.href).protocol));
+  for(const a of root.querySelectorAll('h2 a,p a,code a')){assert.equal(a.target,'_blank');assert.equal(a.rel,'noopener noreferrer');}
+});
+
+test('all textual task detail fields expose their URLs as links',async t=>{
+  const api=createAPI(),task=api.data.tasks[0];
+  task.title='Синтетическая задача https://example.test/title';
+  task.description='Описание https://example.test/description\n\n[Готовая ссылка](https://example.test/markdown)';
+  task.evidence='Основание https://example.test/evidence?q=one&next=two.';
+  task.ranking_reasons=['План https://example.test/reason'];
+  Object.assign(api.data.source,{subject:'Синтетический источник https://example.test/subject',author:'Синтетический автор',participants:[],body:'Документ https://example.test/body'});
+  const {d}=setup(t,api);await settle();click(d,'[data-open-id="task1"]');await settle();
+  const detail=d.querySelector('#detail');
+  for(const suffix of ['title','description','markdown','reason','subject','body'])assert.ok(detail.querySelector(`a[href="https://example.test/${suffix}"]`),suffix);
+  assert.ok(detail.querySelector('a[href="https://example.test/evidence?q=one&next=two"]'));
+  assert.equal(detail.querySelectorAll('a[href="https://example.test/markdown"]').length,1);
+  assert.equal(detail.querySelector('a a'),null);
+  click(d,'[data-action="edit-task"]');await settle();
+  assert.equal(d.querySelector('#task-edit-form textarea').value,task.description);
+  assert.equal(d.querySelector('#task-edit-form a'),null);
+});
+
+test('delegation title, recipient, expected result, evidence and history URLs are clickable',async t=>{
+  const api=createAPI(),original=api.handle;
+  const record={id:'synthetic-delegation',title:'Поручение https://example.test/delegation',description:'Описание https://example.test/delegation-description',expected_result:'Результат https://example.test/result',assignee_name:'Синтетический исполнитель https://example.test/recipient',assignee_email:'synthetic@example.org',status:'ASSIGNED',due_at:null,source_event_id:'event1',evidence:'Основание https://example.test/delegation-evidence',history:[{id:'synthetic-history',new_status:'ASSIGNED',actor:'AI',explanation:'История https://example.test/history',created_at:new Date().toISOString()}]};
+  api.handle=async(url,options={})=>{
+    const pathname=new URL(url,'http://localhost').pathname;
+    if(!pathname.includes('/delegations'))return original(url,options);
+    return {ok:true,status:200,json:async()=>structuredClone(pathname.endsWith('/delegations')?{items:[record],has_more:false,recipients:[]}:record)};
+  };
+  const {d}=setup(t,api);await settle();click(d,'[data-tab="delegations"]');await settle();
+  const detail=d.querySelector('#detail');
+  for(const suffix of ['delegation','delegation-description','result','recipient','delegation-evidence','history'])assert.ok(detail.querySelector(`a[href="https://example.test/${suffix}"]`),suffix);
+  assert.ok(detail.querySelector('a[href="mailto:synthetic@example.org"]'));
+});
+
+
+test("folder monitoring shows document counters instead of empty mail counters", async (t) => {
+  const api = createAPI();
+  api.data.system.components.push({
+    id: "source-folder-sample", label: "Sample folder", component_type: "event_loader",
+    status: "BUSY", message: "Документы ожидают индексации", observed_at: "2026-01-01T10:00:00Z", expires_at: null,
+    metric_definitions: [{"key": "source_documents", "label": "Документов", "format": "integer", "summary": true}, {"key": "source_documents_indexed", "label": "Проиндексировано", "format": "integer", "summary": true}, {"key": "source_documents_pending", "label": "Ожидают индексации", "format": "integer", "summary": true}, {"key": "source_documents_failed", "label": "Ошибок индексации", "format": "integer", "summary": true}],
+    metrics: { source_documents: 12, source_documents_indexed: 8, source_documents_pending: 3, source_documents_failed: 1, source_events: 0 },
+  });
+  const { d } = setup(t, api);
+  await settle();click(d,'[data-tab="status"]');await settle();
+  const row = [...d.querySelectorAll("#detail tbody tr")].find(item => item.textContent.includes("Sample folder"));
+  assert.ok(row);
+  for(const text of ["Документов: 12", "Проиндексировано: 8", "Ожидают индексации: 3", "Ошибок индексации: 1"]) assert.ok(row.textContent.includes(text));
+  assert.doesNotMatch(row.textContent, /Нет данных|Записей: 0/);
+});
+
+
+test("source declarations control arbitrary metric labels, order, summary and format safely", async (t) => {
+ const api=createAPI();api.data.system.components.push({id:"source-custom",label:"Custom source",component_type:"external_loader",status:"OK",metrics:{custom_rate:75.25,custom_count:8.6,detail_only:42,hidden_value:900},metric_definitions:[
+  {key:"custom_count",label:"Custom <b>count</b>",format:"integer",unit:"items",summary:true},
+  {key:"custom_rate",label:"Custom rate",format:"percent",summary:true},
+  {key:"detail_only",label:"Details only",summary:false},
+ ],observed_at:null,expires_at:null});
+ const {d}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const row=[...d.querySelectorAll("#detail tbody tr")].find(x=>x.textContent.includes("Custom source"));
+ assert.ok(row.textContent.includes("Custom <b>count</b>: 9 items"));assert.ok(row.textContent.includes("Custom rate: 75,25%"));
+ assert.ok(row.textContent.indexOf("Custom <b>count</b>")<row.textContent.indexOf("Custom rate"));
+ assert.doesNotMatch(row.textContent,/Details only|hidden_value/);assert.equal(row.querySelector('b'),null);
+ row.querySelector('button').click();await settle();
+ assert.ok(d.querySelector('#detail').textContent.includes('Details only'));assert.doesNotMatch(d.querySelector('#detail').textContent,/hidden_value/);
+});
+
+test('chat conversations can be created, switched and deleted without mixing messages', async t => {
+ const api=createAPI();api.data.chat=[{id:"initial-turn",query:"Initial synthetic question",answer:"Initial synthetic answer",status:"COMPLETED",created_at:"2026-01-01T00:00:00Z",references:[],tag_ids:[],context_valid:true}];const {d,w}=setup(t,api);w.confirm=()=>true;
+ await settle();click(d,'#chat-toggle');await settle();
+ assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);
+ click(d,'#chat-new');await settle();const created=d.getElementById('chat-session').value;
+ assert.notEqual(created,'session1');assert.equal(d.querySelectorAll('.chat-turn').length,0);
+ d.getElementById('message').value='New conversation question';d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+ assert.match(d.getElementById('chat-messages').textContent,/New conversation question/);assert.doesNotMatch(d.getElementById('chat-messages').textContent,/Initial synthetic question/);
+ assert.equal(api.data.chat.at(-1).session_id,created);
+ d.getElementById('chat-session').value='session1';d.getElementById('chat-session').dispatchEvent(new w.Event('change'));await settle();
+ assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);assert.doesNotMatch(d.getElementById('chat-messages').textContent,/New conversation question/);
+ d.getElementById('chat-session').value=created;d.getElementById('chat-session').dispatchEvent(new w.Event('change'));await settle();
+ click(d,'#chat-delete');await settle();assert.ok(!api.data.chatSessions.some(s=>s.id===created));assert.ok(!api.data.chat.some(row=>row.session_id===created));
+ assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);
+});
+
+test('failed chat deletion preserves conversation and history',async t=>{
+ const api=createAPI();api.data.chat=[{id:"initial-turn",query:"Initial synthetic question",answer:"Initial synthetic answer",status:"COMPLETED",created_at:"2026-01-01T00:00:00Z",references:[],tag_ids:[],context_valid:true}];const original=api.handle;
+ api.handle=async(url,options={})=>options.method==='DELETE'&&String(url).includes('/chat/sessions/')?{ok:false,status:503,json:async()=>({detail:'Temporary failure'})}:original(url,options);
+ const {d,w}=setup(t,api);w.confirm=()=>true;await settle();click(d,'#chat-toggle');await settle();
+ const id=d.getElementById('chat-session').value;click(d,'#chat-delete');await settle();
+ assert.equal(d.getElementById('chat-session').value,id);assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);assert.match(d.getElementById('chat-error').textContent,/Temporary failure/);
+});
+
+test('status renders each configured model as its own selectable component',async t=>{
+ const api=createAPI();api.data.system.components.push(...[
+  {id:'llm-sample-one',label:'LLM · Local · sample-one',model:'sample-one',connection_id:'sample-one',component_type:'llm',status:'OK',metrics:{latency_ms:5},metric_definitions:[{key:'latency_ms',label:'Задержка API',format:'integer',unit:'мс',summary:true}]},
+  {id:'llm-sample-two',label:'LLM · Remote · sample-two',model:'sample-two',connection_id:'sample-two',component_type:'llm',status:'ERROR',message:'LLM недоступен',metrics:{consecutive_failures:3},metric_definitions:[{key:'consecutive_failures',label:'Ошибок подряд',format:'integer',summary:true}]},
+ ]);
+ const {d}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const rows=[...d.querySelectorAll('#detail tbody tr')];assert.ok(rows.some(r=>r.textContent.includes('sample-one')&&r.textContent.includes('5 мс')));assert.ok(rows.some(r=>r.textContent.includes('sample-two')&&r.textContent.includes('Ошибок подряд: 3')));
+ const second=rows.find(r=>r.textContent.includes('sample-two'));second.querySelector('button').click();await settle();assert.match(d.querySelector('#detail h2').textContent,/sample-two/);assert.match(d.querySelector('#detail').textContent,/LLM недоступен/);
+});
+
+test('chat URL restores selected conversation and conversation drafts stay separate',async t=>{
+ const api=createAPI();api.data.chatSessions=[{id:'session1',title:'First synthetic chat',tag_ids:[]},{id:'session2',title:'Second synthetic chat',tag_ids:[]}];
+ api.data.chat=[{id:'first',session_id:'session1',query:'First conversation question',answer:'First answer',status:'COMPLETED',created_at:'2026-01-01T00:00:00Z',references:[],tag_ids:[]},{id:'second',session_id:'session2',query:'Second conversation question',answer:'Second answer',status:'COMPLETED',created_at:'2026-01-02T00:00:00Z',references:[],tag_ids:[]}];
+ const {d,w}=setup(t,api,'#chat=1&chat_id=session2');await settle();
+ assert.equal(d.getElementById('chat-session').value,'session2');assert.match(d.getElementById('chat-messages').textContent,/Second conversation question/);assert.doesNotMatch(d.getElementById('chat-messages').textContent,/First conversation question/);
+ const input=d.getElementById('message');input.value='Draft for second chat';input.dispatchEvent(new w.Event('input'));
+ const select=d.getElementById('chat-session');select.value='session1';select.dispatchEvent(new w.Event('change'));await settle();assert.equal(input.value,'');input.value='Draft for first chat';input.dispatchEvent(new w.Event('input'));
+ select.value='session2';select.dispatchEvent(new w.Event('change'));await settle();assert.equal(input.value,'Draft for second chat');
+});
+
+test('composer keeps the question box in the wide grid column',()=>{
+ const css=fs.readFileSync(path.join(root,'assets','app.css'),'utf8');
+ const blocks=css.match(/#project-suggestions[^{]*\{[^}]*\}/g)||[];
+ assert.ok(blocks.some(b=>b.startsWith('#project-suggestions {')&&/grid-column:\s*1\s*\/\s*-1/.test(b)),
+   'project suggestions must span the full composer row; otherwise grid auto-placement pushes #message into the narrow column next to #suggest-project');
+ assert.ok(blocks.some(b=>/#project-suggestions:empty/.test(b)&&/display:\s*none/.test(b)),
+   'the empty suggestions block must not reserve a grid row');
+ assert.ok(/#send\s*\{[^}]*justify-self:\s*end/.test(css),'send button stays compact at the right edge instead of stretching to the suggest-button column width');
+});
+
+test('failed first list load shows a failure placeholder, not an eternal loading state',async t=>{
+ const api=createAPI();const original=api.handle;let fail=true;
+ api.handle=async(url,options={})=>fail&&String(url).includes('/tasks?')?{ok:false,status:500,json:async()=>({detail:'db unavailable'})}:original(url,options);
+ const {d}=setup(t,api);await settle();
+ assert.match(d.getElementById('list').textContent,/Не удалось загрузить\./);
+ assert.match(d.getElementById('list-error').textContent,/db unavailable/);
+ assert.doesNotMatch(d.getElementById('list-error').textContent,/Ранее загруженные данные сохранены/);
+ fail=false;d.querySelector('#list-error [data-retry="list"]').click();await settle();
+ assert.doesNotMatch(d.getElementById('list').textContent,/Не удалось загрузить\./);
+ assert.doesNotMatch(d.getElementById('list').textContent,/Загрузка…/);
+ assert.ok(d.getElementById('list').textContent.trim().length>0);
+});
+
+test('adapter monitoring has authorization only and workflow has MR counters', async t => {
+  const api=createAPI();
+  api.data.system.components.push({id:'plugin-adapter',label:'Synthetic adapter',component_type:'adapter',status:'OK',message:'Авторизация действительна',metrics:{},metric_definitions:[],observed_at:null,expires_at:null},
+    {id:'plugin-review',label:'Synthetic review',component_type:'workflow',status:'OK',message:'Ревью изменений кода',metrics:{workflow_changes:1,workflow_completed:0,workflow_failed:1},metric_definitions:[{key:'workflow_changes',label:'MR передано на анализ',format:'integer',summary:true},{key:'workflow_completed',label:'MR проанализировано',format:'integer',summary:true},{key:'workflow_failed',label:'Ошибок анализа',format:'integer',summary:true}],observed_at:null,expires_at:null});
+  const {d}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+  assert.match(d.querySelector('#detail h2').textContent,/Система работает штатно/);
+  const rows=[...d.querySelectorAll('#detail tbody tr')];
+  const adapter=rows.find(r=>r.textContent.includes('Synthetic adapter'));
+  assert.match(adapter.textContent,/Авторизация действительна/);
+  assert.doesNotMatch(adapter.textContent,/Записей|Задач|Нет данных/);
+  const review=rows.find(r=>r.textContent.includes('Synthetic review'));
+  assert.match(review.textContent,/MR передано на анализ: 1/);
+  assert.match(review.textContent,/MR проанализировано: 0/);
+  assert.match(review.textContent,/Ошибок анализа: 1/);
+  assert.doesNotMatch(review.textContent,/Записей|Задач|Нет данных/);
+  adapter.querySelector('button').click();await settle();
+  assert.match(d.querySelector('#detail').textContent,/Авторизация действительна/);
+  assert.doesNotMatch(d.querySelector('#detail').textContent,/Показатели/);
+});
+
+test('failed source event can be retried once from its detail', async t => {
+ const api=createAPI();api.data.source.analysis_state='FAILED';let retries=0;
+ const original=api.handle;
+ api.handle=async (url,options={})=>{
+  if(String(url).endsWith('/events/event1/analyze') && options.method==='POST') {
+   retries++;api.data.source.analysis_state='PENDING';return {ok:true,json:async()=>api.data.source};
+  }
+  return original(url,options);
+ };
+ const {d}=setup(t,api,'#tab=threads&kind=event&id=event1');await settle();
+ click(d,'[data-action="reanalyze-event"]');await settle();
+ assert.equal(retries,1);
+ assert.equal(d.querySelector('[data-action="reanalyze-event"]'),null);
+});
+
+test("Review groups objects, escapes mail and submits an explicit decision", async (t) => {
+  const api = createAPI(), base = api.handle;
+  const item = {id:"review-1",kind:"review",category:"mail",title:"Synthetic mail",status:"PENDING",created_at:"2026-01-01T10:00:00Z",payload:{subject:"Synthetic subject",recipients:["recipient@example.test"],body:"<script>danger()</script>"}};
+  const decisions=[];
+  api.handle=async (url,options={})=>{
+    const u=new URL(url,"http://localhost");
+    let body;
+    if(u.pathname==="/api/v1/review") body={items:item.status==="PENDING"?[item]:[],has_more:false};
+    else if(u.pathname==="/api/v1/review/review-1/decision") { decisions.push(JSON.parse(options.body));item.status=decisions.at(-1).status;body=item; }
+    else if(u.pathname==="/api/v1/review/review-1") body=item;
+    else return base(url,options);
+    return {ok:true,status:200,json:async()=>structuredClone(body)};
+  };
+  const {d}=setup(t,api,"#tab=review");await settle();
+  assert.match(d.querySelector("#list").textContent,/Исходящие письма/);
+  click(d,'[data-open-id="review-1"]');await settle();
+  assert.match(d.querySelector("#detail").textContent,/recipient@example.test/);
+  assert.equal(d.querySelector("#detail script"),null);
+  assert.equal(decisions.length,0);
+  click(d,'[data-review-decision="APPROVED"]');await settle();
+  assert.deepEqual(decisions,[{status:"APPROVED"}]);
+  assert.equal(d.querySelector('[data-review-decision]'),null);
+});

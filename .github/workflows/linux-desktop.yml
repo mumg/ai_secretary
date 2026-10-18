@@ -53,13 +53,13 @@ jobs:
           fi
         env:
           PUBLISH: ${{ inputs.publish == true || startsWith(github.ref, 'refs/tags/linux-desktop-v') }}
-      - run: npm ci --prefix macos --no-audit --no-fund
+      - run: npm ci --prefix platforms/macos --no-audit --no-fund
       - name: Test desktop service management
-        run: npm test --prefix macos
+        run: npm test --prefix platforms/macos
       - name: Build Linux AppImage, DEB and RPM
-        run: python3 linux/build.py
+        run: python3 platforms/linux/build.py
       - name: Start isolated Linux desktop and services
-        run: bash linux/smoke-test.sh dist/linux/*.AppImage
+        run: bash platforms/linux/smoke-test.sh dist/linux/*.AppImage
       - name: Verify packages and checksums
         run: |
           set -euo pipefail

@@ -48,7 +48,7 @@ def promote(root: Path, date: dt.date, finalize_existing: bool = False) -> str |
                 raise ValueError(f"CHANGELOG.md has no section for existing version {old}")
             final_changelog = changelog[:start-len(UNRELEASED)] + changelog[next_heading.start():]
             changelog_path.write_text(final_changelog, encoding="utf-8")
-            (root / "backend/web/assets/changelog.md").write_text(final_changelog, encoding="utf-8")
+            (root / "platforms/web/public/assets/changelog.md").write_text(final_changelog, encoding="utf-8")
             return old
         return None
     if not re.search(r"(?m)^- \S", backlog):
@@ -79,14 +79,14 @@ def promote(root: Path, date: dt.date, finalize_existing: bool = False) -> str |
                      backlog + "\n\n" + changelog[next_heading.start():])
 
     updates: dict[Path, str] = {root / "version": new + "\n", changelog_path: new_changelog,
-                                root / "backend/web/assets/changelog.md": new_changelog}
+                                root / "platforms/web/public/assets/changelog.md": new_changelog}
     metadata = {
         "backend/pyproject.toml": (f'version = "{old}"', f'version = "{new}"', 1),
-        "windows/installer.iss": (f'#define AppVersion "{old}"', f'#define AppVersion "{new}"', 1),
-        "macos/package.json": (f'"version": "{old}"', f'"version": "{new}"', 1),
-        "macos/package-lock.json": (f'"version": "{old}"', f'"version": "{new}"', 2),
-        "light-desktop/package.json": (f'"version": "{old}"', f'"version": "{new}"', 1),
-        "light-desktop/package-lock.json": (f'"version": "{old}"', f'"version": "{new}"', 2),
+        "platforms/windows/installer.iss": (f'#define AppVersion "{old}"', f'#define AppVersion "{new}"', 1),
+        "platforms/macos/package.json": (f'"version": "{old}"', f'"version": "{new}"', 1),
+        "platforms/macos/package-lock.json": (f'"version": "{old}"', f'"version": "{new}"', 2),
+        "platforms/light-desktop/package.json": (f'"version": "{old}"', f'"version": "{new}"', 1),
+        "platforms/light-desktop/package-lock.json": (f'"version": "{old}"', f'"version": "{new}"', 2),
         "backend/internal/server/llm_fix_manifest.json":
             (f'"release_version": "{old}"', f'"release_version": "{new}"', 1),
     }

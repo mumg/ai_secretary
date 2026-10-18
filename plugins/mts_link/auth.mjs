@@ -1,6 +1,6 @@
 import { preciseJSON, errorDetail } from './plugin.mjs';
 import { createHash } from 'node:crypto';
-import { MTSChatSocket, listChannels } from './chat.mjs';
+import { MTSChatSocket, listChats } from './chat.mjs';
 
 const gateway = 'https://gw.mts-link.ru';
 const callback = 'mtslink://mobile/login';
@@ -43,7 +43,7 @@ async function channels(input) {
   if (!tokens.access) throw new Error('Сначала выполните вход в МТС Линк');
   const fetchChannels = async () => {
     const socket = new MTSChatSocket('wss://prod-ws-chat.mts-link.ru/v1', tokens.access);
-    try { await socket.connect(); return await listChannels(socket); }
+    try { await socket.connect(); return await listChats(socket); }
     finally { socket.close(); }
   };
   let items;

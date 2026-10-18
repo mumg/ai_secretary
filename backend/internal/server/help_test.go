@@ -9,7 +9,7 @@ import (
 )
 
 func TestBuiltInHelpIsServedFromAppAndAdmin(t *testing.T) {
-	s := New(nil, config.Config{WebDir: "../../web"}, "test")
+	s := New(nil, config.Config{WebDir: "../../../platforms/web/public"}, "test")
 	for _, path := range []string{"/app/help", "/admin/help"} {
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, httptest.NewRequest("GET", path, nil))

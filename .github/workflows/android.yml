@@ -27,10 +27,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Tests and clean debug build
-        working-directory: android
+        working-directory: platforms/android
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
       - name: Release metadata tests
-        run: python3 -m unittest discover -s android/scripts -p 'test_*.py' -v
+        run: python3 -m unittest discover -s platforms/android/scripts -p 'test_*.py' -v
   release:
     needs: test
     if: startsWith(github.ref, 'refs/tags/android-v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
@@ -60,10 +60,10 @@ jobs:
           path.write_bytes(base64.b64decode(os.environ['KEYSTORE'], validate=True))
           path.chmod(0o600)
           if os.environ.get('GOOGLE_SERVICES'):
-              pathlib.Path('android/app/google-services.json').write_bytes(base64.b64decode(os.environ['GOOGLE_SERVICES'], validate=True))
+              pathlib.Path('platforms/android/app/google-services.json').write_bytes(base64.b64decode(os.environ['GOOGLE_SERVICES'], validate=True))
           PY
       - name: Build signed release
-        working-directory: android
+        working-directory: platforms/android
         env:
           SECRETARY_SIGNING_STORE_FILE: ${{ runner.temp }}/android-release.jks
           SECRETARY_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -73,17 +73,17 @@ jobs:
       - name: Verify APK signature and public contents
         run: |
           tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$tools/apksigner" verify --verbose android/app/build/outputs/apk/release/app-release.apk
-          python3 android/scripts/verify_public_apk.py android/app/build/outputs/apk/release/app-release.apk
+          "$tools/apksigner" verify --verbose platforms/android/app/build/outputs/apk/release/app-release.apk
+          python3 platforms/android/scripts/verify_public_apk.py platforms/android/app/build/outputs/apk/release/app-release.apk
           python3 - <<'PY'
           import pathlib
-          config = pathlib.Path('android/app/build/generated/source/buildConfig/release/net/muratov/assistant/BuildConfig.java').read_text()
+          config = pathlib.Path('platforms/android/app/build/generated/source/buildConfig/release/net/muratov/assistant/BuildConfig.java').read_text()
           assert 'DEFAULT_SERVER_URL = "";' in config, 'Release has a default server'
           assert 'CLIENT_CERT_RESOURCE = "";' in config and 'CLIENT_CERT_PASSWORD = "";' in config
           PY
       - name: Prepare public files
         id: metadata
-        run: python3 android/scripts/release_metadata.py
+        run: python3 platforms/android/scripts/release_metadata.py
       - name: Publish versioned release
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
@@ -97,4 +97,4 @@ jobs:
             dist/android/*
       - name: Remove signing material
         if: always()
-        run: rm -f "$RUNNER_TEMP/android-release.jks" android/app/google-services.json
+        run: rm -f "$RUNNER_TEMP/android-release.jks" platforms/android/app/google-services.json

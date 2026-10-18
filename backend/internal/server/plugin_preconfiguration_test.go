@@ -142,3 +142,46 @@ func TestPreconfiguredMTSLinkReusesUnconfiguredLegacySource(t *testing.T) {
 		t.Fatalf("legacy source not converted: %s: %v", sourceType, err)
 	}
 }
+
+func TestMTSLinkChatSelectionPreservesAuthorization(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	packagePath := filepath.Join(t.TempDir(), "mts_link.secretary-plugin")
+	if output, err := exec.Command("python3", "../../../plugins/mts_link/build_plugin.py", "--output", packagePath).CombinedOutput(); err != nil {
+		t.Fatalf("build plugin: %v: %s", err, output)
+	}
+	packageBytes, err := os.ReadFile(packagePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadSourcePluginPackage(t, s, packageBytes, 201)
+	created := call(t, s, "POST", "/api/v1/admin/plugins/mts_link_meetings/sources", M{"capability_id": "transcripts", "label": "Synthetic meetings"}, 201).(map[string]any)
+	id := str(created, "id")
+	endpoint := "/api/v1/admin/plugins/" + id
+	call(t, s, "PUT", endpoint+"/settings", M{"values": M{"base_url": "https://gw.mts-link.ru"}}, 200)
+	// Reproduce the credentials persisted by a successful SSO exchange.
+	values, err := readPluginConfig(s.pluginSettingsPath(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	values["access_token"] = "synthetic-access-token"
+	values["refresh_token"] = "synthetic-refresh-token"
+	if err := writePluginConfig(s.pluginSettingsPath(id), values); err != nil {
+		t.Fatal(err)
+	}
+	for _, personal := range []string{"yes", "no", "yes"} {
+		call(t, s, "PUT", endpoint+"/settings", M{"values": M{"monitor_personal_chats": personal, "channel_ids": `["sample-channel-one","sample-channel-two"]`}}, 200)
+		saved, err := readPluginConfig(s.pluginSettingsPath(id))
+		if err != nil || saved["access_token"] != values["access_token"] || saved["refresh_token"] != values["refresh_token"] {
+			t.Fatal("chat selection erased SSO credentials", err)
+		}
+		call(t, s, "POST", endpoint+"/configure:complete", M{}, 200)
+		call(t, s, "POST", endpoint+"/configure:start", M{}, 200)
+	}
+	call(t, s, "PUT", endpoint+"/settings", M{"values": M{"base_url": "https://gateway.example.test"}}, 200)
+	saved, err := readPluginConfig(s.pluginSettingsPath(id))
+	if err != nil || saved["access_token"] != "" || saved["refresh_token"] != "" {
+		t.Fatal("changing gateway retained credentials", err)
+	}
+	call(t, s, "POST", endpoint+"/configure:complete", M{}, 422)
+}

@@ -16,12 +16,27 @@
 
 ---
 
+## Структура репозитория
+
+- [`requirements/`](requirements/README.md) — требования, сценарии и спецификации интеграций.
+- [`platforms/`](platforms/README.md) — Android, iOS, macOS, Windows, Linux, удалённый клиент, веб, расширение браузера и Docker-развёртывание.
+- `backend/`, `document-parser/`, `embedding-service/` — общие серверные компоненты.
+- `plugins/` и `plugin-sdk/` — плагины и их SDK; `docs/` — руководства и архитектурные решения.
+- [Архитектура приложения](docs/architecture.md) — компоненты, связи и поток фонового анализа.
+- `assets/`, `localization/`, `scripts/`, `tests/`, `regression/` — общие ресурсы и инструменты.
+- `dist/` — локальные результаты сборок; `data/`, `secrets/`, `.env` — локальные данные и настройки, исключённые из Git.
+
+Команды разработки выполняются из корня репозитория. Docker запускается через
+`platforms/docker/compose.sh`, который сохраняет корень проекта для `.env`,
+секретов и томов. Инструкции сборки теперь используют пути `platforms/<клиент>/`.
+
+
 ## iOS и iPadOS
 
 Нативный клиент для iPhone и iPad: задачи, встречи, переписки и чат AI,
 QR-подключение с mTLS, защищённый шлюз и офлайн-кэш. Интерфейс адаптируется
 к портретному/ландшафтному режиму и изменению ширины окна; состояние списка,
-деталей и черновика сохраняется. [Сборка и проверки на симуляторах](ios/README.md).
+деталей и черновика сохраняется. [Сборка и проверки на симуляторах](platforms/ios/README.md).
 
 ## Переписка заканчивается. Обязательства остаются
 
@@ -129,7 +144,7 @@ WEB открывается по `/app/` на том же HTTPS-сервере, �
 Браузерные push при закрытой странице и полноценный офлайн-режим в этот выпуск
 не входят; действующая доставка уведомлений на Android сохраняется.
 
-Для разработки и проверок WEB см. [web/README.md](web/README.md).
+Для разработки и проверок WEB см. [platforms/web/README.md](platforms/web/README.md).
 
 ## Мобильный интерфейс
 
@@ -148,7 +163,7 @@ Ollama в нём не запускалась, внешние источники 
 
 В новой версии Android соединение WebSocket существует только пока приложение
 видимо. В фоне уведомления доставляет Firebase; при возвращении все экраны
-получают актуальные данные. Подробнее: [каналы обновления](REALTIME.md).
+получают актуальные данные. Подробнее: [каналы обновления](requirements/REALTIME.md).
 
 ## Один поток — от сообщения до результата
 
@@ -277,16 +292,16 @@ push-уведомления — уже объединены в сквозной 
 серверные компоненты приложения запускаются Docker Compose.
 
 Полный контекст продукта и зафиксированные ограничения находятся в
-[REQUIREMENTS.md](REQUIREMENTS.md).
+[requirements/REQUIREMENTS.md](requirements/REQUIREMENTS.md).
 
 Для собственных парсеров и интеграций доступен идемпотентный
-[API внешних источников задач](EXTERNAL_TASK_API.md).
+[API внешних источников задач](requirements/EXTERNAL_TASK_API.md).
 
-Развёртывание в корпоративном контуре МТС с AI через LLMOps описано в
-[README_MTS.md](README_MTS.md).
+Предварительная конфигурация корпоративной установки описана в
+[requirements/PRECONFIGURATION.md](requirements/PRECONFIGURATION.md).
 
 Внешние загрузчики могут публиковать heartbeat, ошибки и числовые метрики через
-[API состояния компонентов](COMPONENT_STATUS_API.md).
+[API состояния компонентов](requirements/COMPONENT_STATUS_API.md).
 
 ## Быстрый запуск серверного контура
 
@@ -303,9 +318,9 @@ CPU задайте `LLAMA_ACCELERATION=cpu` в окружении службы �
 Docker на Linux требует явного доступа к GPU. Для AMD/Intel с Vulkan задайте
 `GPU_RENDER_GID` и `GPU_VIDEO_GID` по группам устройств хоста
 (`stat -c '%g' /dev/dri/renderD128` и `stat -c '%g' /dev/dri/card0`), затем
-добавьте `-f compose.gpu-vulkan.yaml` к вашей команде Compose. На NVIDIA с
-установленным NVIDIA Container Toolkit используйте `-f compose.gpu-nvidia.yaml`
-и выполните `docker compose -f compose.yaml -f compose.gpu-nvidia.yaml build embedding`:
+добавьте `-f platforms/docker/compose.gpu-vulkan.yaml` к вашей команде Compose. На NVIDIA с
+установленным NVIDIA Container Toolkit используйте `-f platforms/docker/compose.gpu-nvidia.yaml`
+и выполните `platforms/docker/compose.sh -f platforms/docker/compose.gpu-nvidia.yaml build embedding`:
 этот overlay собирает отдельный CUDA-образ. GPU-архивы Docker рассчитаны на
 Linux x86_64; на остальных архитектурах доступен встроенный CPU-движок.
 В Docker Desktop на macOS Metal в контейнер не пробрасывается; используйте
@@ -411,7 +426,7 @@ DynDNS сам по себе не обеспечивает входящий до�
 3. Для локальной проверки с тестовыми сертификатами запустите:
 
    ```bash
-   docker compose up -d --build
+   platforms/docker/compose.sh up -d --build
    ```
 
 4. Импортируйте сгенерированный клиентский сертификат и откройте
@@ -430,8 +445,8 @@ DynDNS сам по себе не обеспечивает входящий до�
 5. Проверьте состояние:
 
    ```bash
-   docker compose ps
-   docker compose logs api worker
+   platforms/docker/compose.sh ps
+   platforms/docker/compose.sh logs api worker
    ```
 
 6. Запустите backend-тесты:
@@ -476,14 +491,14 @@ fi
 запуском остановите его сетевые сервисы, сохранив базу и volumes:
 
 ```bash
-docker compose -f compose.yaml -f compose.local-web.yaml \
+platforms/docker/compose.sh -f platforms/docker/compose.local-web.yaml \
   --profile network-services stop proxy cert-init
 ```
 
 Запуск:
 
 ```bash
-docker compose -f compose.yaml -f compose.local-web.yaml up -d --build
+platforms/docker/compose.sh -f platforms/docker/compose.local-web.yaml up -d --build
 ```
 
 - Приложение: <http://127.0.0.1:8000/app/>.
@@ -496,7 +511,7 @@ Compose запускает PostgreSQL, миграции, API, worker и парс
 Firebase, включая ранее настроенные push-уведомления. В панели остаются настройки
 модели, источников и рабочего расписания. Режим запуска нельзя переключить через API настроек.
 
-Не объединяйте `compose.local-web.yaml` с корпоративным или Let's Encrypt override.
+Не объединяйте `platforms/docker/compose.local-web.yaml` с корпоративным или Let's Encrypt override.
 Для локального режима не включайте профиль `network-services`. HTTP-доступ
 предназначен для браузера на том же компьютере; доступ с других компьютеров
 настраивается через серверный вариант с HTTPS/mTLS.
@@ -504,7 +519,7 @@ Firebase, включая ранее настроенные push-уведомле
 Для остановки локального экземпляра:
 
 ```bash
-docker compose -f compose.yaml -f compose.local-web.yaml stop
+platforms/docker/compose.sh -f platforms/docker/compose.local-web.yaml stop
 ```
 
 ### Локальный debug-режим без TLS
@@ -512,8 +527,8 @@ docker compose -f compose.yaml -f compose.local-web.yaml stop
 Для временной отладки API и веб-панель можно опубликовать только на loopback Mac:
 
 ```bash
-docker compose -f compose.yaml -f compose.debug.yaml up -d
-docker compose stop proxy
+platforms/docker/compose.sh -f platforms/docker/compose.debug.yaml up -d
+platforms/docker/compose.sh stop proxy
 ```
 
 Панель будет доступна на `http://localhost:8000/admin`. Этот режим предназначен
@@ -524,11 +539,11 @@ docker compose stop proxy
 ### Публичный сертификат
 
 Сертификат Let's Encrypt, выпущенный через DNS-01 challenge, хранится локально в
-`secrets/letsencrypt`. Рабочий `compose.letsencrypt.yaml` также является локальным
+`secrets/letsencrypt`. Рабочий `platforms/docker/compose.letsencrypt.yaml` также является локальным
 файлом и не попадает в Git. Для подключения сертификата к Caddy на целевом сервере:
 
 ```bash
-docker compose -f compose.yaml -f compose.letsencrypt.yaml up -d
+platforms/docker/compose.sh -f platforms/docker/compose.letsencrypt.yaml up -d
 ```
 
 Вместе с проектом на сервер необходимо безопасно перенести весь каталог
@@ -538,7 +553,7 @@ docker compose -f compose.yaml -f compose.letsencrypt.yaml up -d
 
 Этот пример с ручным DNS-01 не настраивает описанный выше вариант с DynDNS.
 Для него отдельно настройте ACME-клиент с HTTP-01, автоматическое продление
-и загрузку обновлённого сертификата в Caddy. Базовый `compose.yaml` публикует
+и загрузку обновлённого сертификата в Caddy. Базовый `platforms/docker/compose.yaml` публикует
 только порт 443; доступ к обработчику HTTP-01 на порту 80 также нужно настроить.
 
 ### Рабочий deployment
@@ -548,7 +563,7 @@ docker compose -f compose.yaml -f compose.letsencrypt.yaml up -d
 исходники и публичная Compose-конфигурация, затем нужные образы пересобираются.
 
 ```bash
-docker compose -f compose.yaml -f compose.letsencrypt.yaml up -d --build
+platforms/docker/compose.sh -f platforms/docker/compose.letsencrypt.yaml up -d --build
 ```
 
 Persistent volumes PostgreSQL и приложения, `/opt/secretary/secrets` и отдельно
@@ -582,7 +597,7 @@ Persistent volumes PostgreSQL и приложения, `/opt/secretary/secrets` 
 Сначала скрипт проверяет Git-копию и выполняет **`git pull --ff-only`** из upstream
 текущей ветки. Незакоммиченные изменения отслеживаемых файлов или расхождение
 истории останавливают обновление. Локальные `.env`, `secrets/` и рабочий
-`compose.letsencrypt.yaml` остаются на месте. Скрипт определяет имя Compose-проекта,
+`platforms/docker/compose.letsencrypt.yaml` остаются на месте. Скрипт определяет имя Compose-проекта,
 список Compose-файлов и активные сервисы по запущенному API, сохраняя режим установки.
 
 Затем он собирает образы до остановки приложения, останавливает API, worker
@@ -655,12 +670,12 @@ git status --short
 
 ```bash
 export SECRETARY_IMAGE_TAG=0.1.0
-docker compose -f compose.yaml -f compose.dockerhub.yaml up -d
+platforms/docker/compose.sh -f platforms/docker/compose.dockerhub.yaml up -d
 ```
 
-Для локального WEB-режима добавьте `-f compose.local-web.yaml` **перед**
-`-f compose.dockerhub.yaml`; для существующего HTTPS-контура аналогично добавьте
-рабочий файл `compose.letsencrypt.yaml`. Нужен Docker Compose 2.24.4+.
+Для локального WEB-режима добавьте `-f platforms/docker/compose.local-web.yaml` **перед**
+`-f platforms/docker/compose.dockerhub.yaml`; для существующего HTTPS-контура аналогично добавьте
+рабочий файл `platforms/docker/compose.letsencrypt.yaml`. Нужен Docker Compose 2.24.4+.
 Overlay убирает локальную сборку трёх опубликованных компонентов. Частные
 интеграции собираются как пакеты плагинов и устанавливаются через вкладку
 «Плагины» в настройках; их исходники не входят в Docker Hub.
@@ -681,7 +696,7 @@ Workflow `Linux Go and Docker Hub images` проверяет Go-компонен
 
 Первая ручная публикация `0.1.0` рассчитана на `linux/amd64` и содержит снимок
 рабочих исходников с меткой ревизии `working-tree-…`. Для обновления через
-`version_upgrade.sh --dockerhub` нужен образ с Git SHA, опубликованный отдельно
+`platforms/docker/version_upgrade.sh --dockerhub` нужен образ с Git SHA, опубликованный отдельно
 после отправки этих исходников в GitHub.
 
 Частная интеграция Tabs собирается локально как `.secretary-plugin`:
@@ -697,8 +712,8 @@ bash infra/deploy-extensions.sh
 
 ## Компоненты
 
-Браузерное расширение **AI Секретарь** находится в [browser-extension/](browser-extension/README.md).
-Сборка: `python3 browser-extension/build.py`; ZIP: `dist/ai-secretary-extension.zip`.
+Браузерное расширение **AI Секретарь** находится в [platforms/browser-extension/](platforms/browser-extension/README.md).
+Сборка: `python3 platforms/browser-extension/build.py`; ZIP: `dist/ai-secretary-extension.zip`.
 Перед локальным запуском или упаковкой backend выполните сборку расширения.
 В Docker Compose она выполняется автоматически.
 
@@ -790,7 +805,7 @@ refresh token и автоматически обновляет access token. И�
 ### Установка расширения
 
 1. Скачайте ZIP по ссылке в настройках МТС Линка или соберите его из корня проекта:
-   `python3 browser-extension/build.py`. Архив появится в `dist/ai-secretary-extension.zip`.
+   `python3 platforms/browser-extension/build.py`. Архив появится в `dist/ai-secretary-extension.zip`.
 2. Распакуйте архив в постоянную папку.
 3. Откройте `chrome://extensions` или `edge://extensions`, включите режим разработчика,
    нажмите **«Загрузить распакованное расширение»** и выберите эту папку.
@@ -800,7 +815,7 @@ refresh token и автоматически обновляет access token. И�
 Для обновления замените файлы в той же папке, нажмите **↻** у расширения на странице
 управления расширениями, затем перезагрузите админку и снова нажмите его значок.
 Установленная вручную версия не обновляется автоматически.
-Исходники и описание сборки: [browser-extension/](browser-extension/README.md).
+Исходники и описание сборки: [platforms/browser-extension/](platforms/browser-extension/README.md).
 
 ### Вход из админки
 
@@ -853,17 +868,17 @@ email недоступно, нажмите его значок именно на
 В веб-карточке такой результат помечен «По временным отметкам расшифровки»:
 интервал охватывает первую и последнюю реплики и не считается точным временем
 начала и окончания самой встречи.
-Технические подробности: [MTS_LINK.md](MTS_LINK.md) и
-[mts-link.openapi.yaml](mts-link.openapi.yaml).
+Технические подробности: [requirements/MTS_LINK.md](requirements/MTS_LINK.md) и
+[requirements/mts-link.openapi.yaml](requirements/mts-link.openapi.yaml).
 
 ## Android
 
 ```bash
-cd android
+cd platforms/android
 ANDROID_HOME=/path/to/Android/sdk ./gradlew :app:assembleDebug
 ```
 
-Debug APK создаётся в `android/app/build/outputs/apk/debug/`. Инструкции по Firebase и импорту клиентского сертификата находятся в `android/README.md`.
+Debug APK создаётся в `platforms/android/app/build/outputs/apk/debug/`. Инструкции по Firebase и импорту клиентского сертификата находятся в `platforms/android/README.md`.
 
 ### Android: мастер подключения и публичные сборки
 
@@ -875,7 +890,7 @@ Debug APK создаётся в `android/app/build/outputs/apk/debug/`. Инст
 [Android Releases](https://github.com/mumg/ai_secretary_releases/releases).
 Приложение автоматически проверяет новые версии и скачивает их по Wi-Fi;
 установка завершается системным подтверждением Android. Подробности настройки
-подписи, выпуска и обновления — в [Android README](android/README.md#публичные-apk-и-обновления).
+подписи, выпуска и обновления — в [Android README](platforms/android/README.md#публичные-apk-и-обновления).
 
 ### Нативный установщик Windows
 
@@ -893,7 +908,7 @@ Windows и Remote Windows собираются на выделенном self-ho
 Обновление через новый EXE создаёт резервную копию; удаление сохраняет базу
 и ключи. Перед обновлением закройте окно приложения. Сборка и проверка установки
 предусмотрены в GitHub Actions; EXE также можно собрать на Mac через CrossOver.
-[Инструкция Windows](windows/README.md) описывает установку, публикацию,
+[Инструкция Windows](platforms/windows/README.md) описывает установку, публикацию,
 мобильный доступ и восстановление после ошибки обновления.
 
 ### Приложение macOS
@@ -903,7 +918,7 @@ PostgreSQL, API, worker, парсер документов и Caddy. Серве�
 как пользовательские службы `launchd`: запускаются после входа в macOS и продолжают
 работать при закрытом приложении. Docker и Homebrew для установки не нужны.
 Сборка и smoke-тест предусмотрены в GitHub Actions **AI Secretary MacOS**.
-[Инструкция macOS](macos/README.md) описывает сборку DMG, данные, обновления,
+[Инструкция macOS](platforms/macos/README.md) описывает сборку DMG, данные, обновления,
 удалённое подключение, подпись Developer ID и нотариализацию Apple в GitHub Actions.
 
 ### Приложение Linux
@@ -912,7 +927,7 @@ PostgreSQL, API, worker, парсер документов и Caddy. Серве�
 локальные API и worker, PostgreSQL 17, парсер документов и плагины Jira и
 Confluence. Компоненты запускаются как пользовательские службы systemd; Docker
 для установки приложения не нужен. Данные хранятся в каталоге XDG пользователя.
-[Инструкция Linux](linux/README.md) описывает поддерживаемые дистрибутивы,
+[Инструкция Linux](platforms/linux/README.md) описывает поддерживаемые дистрибутивы,
 сборку, установку и работу фоновых служб.
 
 В приложениях Electron для Windows, macOS и Linux вход МТС Линк доступен без расширения:
@@ -962,7 +977,7 @@ CA и выпущенные приватные ключи не возвращаю
 Для компьютеров с macOS, Windows и Linux доступен отдельный клиент **AI Secretary Remote** с интерфейсом внутри
 установочного пакета. В настройках шлюза скачайте файл подключения, затем
 импортируйте его в лёгком клиенте. Его доступ можно отозвать отдельно от
-мобильных устройств. Подробности и сборка — в `light-desktop/README.md`.
+мобильных устройств. Подробности и сборка — в `platforms/light-desktop/README.md`.
 
 В `/admin/` → «Удалённое подключение» доступны два таба:
 
@@ -1023,7 +1038,7 @@ ANDROID_GATEWAY_FIXTURE_DIR=/tmp/gateway-fixture go test ./internal/gatewaylink 
 
 ```sh
 adb reverse tcp:18443 tcp:18443
-cd android
+cd platforms/android
 ./gradlew :app:connectedDebugAndroidTest -PgatewayFixtureDir=/tmp/gateway-fixture \
   -Pandroid.testInstrumentationRunnerArguments.class=net.muratov.assistant.GatewayConnectionTest
 touch /tmp/gateway-fixture/done
@@ -1042,9 +1057,9 @@ WEB, Android, iOS, macOS, Windows, Linux и браузерное расшире�
 рядом с приложением (Linux: `/etc/ai-secretary/secretary-config.json`). Пользователь
 дополняет и переопределяет их в админке; в БД сохраняются только отличия.
 Поддерживаются Windows, macOS, Linux и Docker.
-[Формат JSON и установка через политики](PRECONFIGURATION.md).
+[Формат JSON и установка через политики](requirements/PRECONFIGURATION.md).
 
-Ollama можно [установить дополнительно из настроек](OLLAMA.md) на Windows и macOS:
+Ollama можно [установить дополнительно из настроек](requirements/OLLAMA.md) на Windows и macOS:
 с проверкой компьютера, загрузкой модели и явным переключением рабочего LLM.
 
 ### Политики мобильных уведомлений

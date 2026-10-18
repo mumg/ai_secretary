@@ -81,6 +81,16 @@ func TestAdminSourceCountMatchesVisibleSources(t *testing.T) {
 		VALUES ('template-plugin','template','template-package','test-secret',true)`); err != nil {
 		t.Fatal(err)
 	}
+	for _, id := range []string{"count_adapter", "count_workflow"} {
+		call(t, s, "POST", "/api/v1/admin/plugins", M{"id": id, "label": "Synthetic component", "permissions": []string{pluginTaskWrite}}, 201)
+	}
+	if _, err := s.Pool.Exec(ctx, "UPDATE plugin_installations SET is_adapter=true WHERE id='count_adapter'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pool.Exec(ctx, `UPDATE plugin_installations SET package_manifest='{"kind":"workflow"}' WHERE id='count_workflow'`); err != nil {
+		t.Fatal(err)
+	}
+
 	sources := call(t, s, "GET", "/api/v1/admin/sources", nil, 200).([]any)
 	status := call(t, s, "GET", "/api/v1/admin/status", nil, 200).(map[string]any)
 	if len(sources) != 1 || status["sources"] != float64(len(sources)) {

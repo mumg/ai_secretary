@@ -48,7 +48,7 @@ func (q *request) ragRememberAnalysis(doc M) {
 	if doc["kind"] != "thread" && doc["kind"] != "result" {
 		return
 	}
-	projects := q.rows("SELECT tag_id AS id FROM communication_source_tags WHERE source_id=$1", doc["source_id"])
+	projects := q.rows("SELECT unnest(rag_source_projects($1,$2,$3)) AS id", doc["kind"], doc["origin_id"], doc["source_id"])
 	if len(projects) == 0 {
 		projects = []M{{"id": nil}}
 	}
@@ -71,8 +71,8 @@ func (q *request) ragRememberAnalysis(doc M) {
 func (q *request) memoryReadable() string {
 	return `(m.origin_document_id IS NULL OR EXISTS(SELECT 1 FROM rag_documents d WHERE d.id=m.origin_document_id
       AND (d.source_id IS NULL OR (EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=d.source_id AND s.enabled)
-        AND ((m.project_id IS NULL AND NOT EXISTS(SELECT 1 FROM communication_source_tags st WHERE st.source_id=d.source_id))
-          OR EXISTS(SELECT 1 FROM communication_source_tags st WHERE st.source_id=d.source_id AND st.tag_id=m.project_id))))))`
+        AND ((m.project_id IS NULL AND cardinality(rag_source_projects(d.kind,d.origin_id,d.source_id))=0)
+          OR m.project_id::text=ANY(rag_source_projects(d.kind,d.origin_id,d.source_id)))))))`
 }
 
 func (q *request) memoryGet(id string) M {

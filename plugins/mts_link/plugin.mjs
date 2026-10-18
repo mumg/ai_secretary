@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import tls from 'node:tls';
 import { createSignedTransport } from './sdk/index.mjs';
-import { MTSChatSocket, selectedChannelIDs, syncChats } from './chat.mjs';
+import { MTSChatSocket, selectedChatProjects, syncChats } from './chat.mjs';
 
 if (['darwin', 'win32'].includes(process.platform) &&
     typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
@@ -15,7 +15,7 @@ const list = value => Array.isArray(value) ? value : Array.isArray(value?.data) 
   Array.isArray(value?.data?.items) ? value.data.items : Array.isArray(value?.items) ? value.items : [];
 const text = value => value == null ? '' : String(value);
 const date = value => { if (value == null || value === '') return null;
-  const result = new Date(value); return Number.isFinite(result.getTime()) ? result : null; };
+  const result = new Date(value); return Number.isFinite(result.getTime()) && result.getUTCFullYear() >= 0 && result.getUTCFullYear() <= 9999 ? result : null; };
 // Node fetch wraps transport failures as "fetch failed" and hides DNS, TLS and
 // connection reasons in error.cause; surface that cause everywhere it matters.
 export const errorDetail = error => {
@@ -60,10 +60,8 @@ export function loadConfig(raw) {
   const days = Number(config.initial_sync_days || 90);
   if (!Number.isInteger(poll) || poll < 10 || poll > 86400 ||
       !Number.isInteger(days) || days < 1 || days > 3650) throw new Error('Invalid synchronization settings');
-  if (config.monitor_personal_chats && !['yes', 'no'].includes(config.monitor_personal_chats))
-    throw new Error('Некорректная настройка личных переписок');
   return { ...config, base_url: url.href.replace(/\/$/, ''), poll, days,
-    channelIDs: selectedChannelIDs(config.channel_ids), monitorPersonal: config.monitor_personal_chats !== 'no' };
+    monitorPersonal: config.monitor_personal_chats !== 'no', chatProjects: selectedChatProjects(config.chat_projects) };
 }
 
 export class MTSLink {

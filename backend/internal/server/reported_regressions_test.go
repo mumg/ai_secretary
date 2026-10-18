@@ -74,8 +74,40 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "mts_chat_common_selection" {
+				TestMTSChatImportRequiresProject(t)
+				return
+			}
+			if tc.Kind == "embedding_request_stale_after_restart" {
+				TestLLMRecentLeaseSurvivesRestartAndSeparatesProcesses(t)
+				return
+			}
+			if tc.Kind == "mts_personal_chats" {
+				TestMTSPersonalChatsUseCommonSpaceAndRelationships(t)
+				return
+			}
+			if tc.Kind == "source_configuration" {
+				TestMTSLinkChatSelectionPreservesAuthorization(t)
+				return
+			}
 			if tc.Kind == "llm_multi_model_status" {
 				TestLLMStatusIncludesEveryConnection(t)
+				return
+			}
+			if tc.Kind == "chat_selected_evidence" {
+				TestReportedChatUsesFullSelectedMeetingDecision(t)
+				return
+			}
+			if tc.Kind == "async_filter_settings" {
+				TestAsyncFiltersPersistWithoutArchiveLocks(t)
+				TestFilterReconciliationResumesBatchesAndNewestSettings(t)
+				return
+			}
+			if tc.Kind == "excluded_mail_ingestion" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete excluded-mail regression case")
+				}
+				TestExcludedMailIsSkippedDuringImport(t)
 				return
 			}
 			if tc.Kind == "shared_mail_context" {
@@ -99,6 +131,32 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestRAGManagedLongDocumentAndPerInputDeadline(t)
 				return
 			}
+			if tc.ID == "mts-chat-microsecond-timestamp" {
+				TestDateFieldReportsOffendingValue(t)
+				TestDateFieldAcceptsValidTimestamps(t)
+				return
+			}
+			if tc.Kind == "pr_processing_recovery" {
+				t.Run("manual_retry", TestFailedEventReanalyze)
+				t.Run("sync_failure", TestFailedSourceSyncDoesNotBlockQueuedMailAnalysis)
+				t.Run("provider_privacy", TestLLMProviderErrorDoesNotExposeResponseData)
+				t.Run("provider_retries", TestProviderRejectionStopsEventRetries)
+				t.Run("folder_optin", TestFolderCodeOptInRoundTripAndRemoval)
+				return
+			}
+			if tc.Kind == "direct_source_connection" {
+				t.Run("migration", TestDirectConnectionRestoresSourceAndCredentials)
+				t.Run("creation", TestDirectConnectionRejectsAdapterCreation)
+				return
+			}
+			if tc.Kind == "plugin_role_monitoring" {
+				t.Run("roles", TestPluginMonitoringSeparatesAdapterWorkflowAndSource)
+				t.Run("source_count", TestAdminSourceCountMatchesVisibleSources)
+				t.Run("authorization", TestAdapterAuthorizationCheckDoesNotImportData)
+				t.Run("poll_interval", TestPluginStatusUsesConfiguredPollingInterval)
+				t.Run("on_demand", TestOnDemandSourceNeverExpiresFromInactivity)
+				return
+			}
 			if tc.Kind == "folder_source_monitoring" {
 				TestFolderSourceMonitoringUsesScanAndIndex(t)
 				return
@@ -119,6 +177,14 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					t.Fatal("incomplete message timeout regression case")
 				}
 				TestDirectMessageAnalysisPreservesInputAndResumesDraft(t)
+				return
+			}
+			if tc.Kind == "llm_unscoped_streaming" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete transport streaming regression case")
+				}
+				TestLLMStreamsWithoutProgressSubscriber(t)
+				TestThreadStreamDraftSurvivesGatewayTimeoutAndWorkerRestart(t)
 				return
 			}
 			if tc.Kind == "oldest_document_blocks_mail_queue" {

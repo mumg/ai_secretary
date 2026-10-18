@@ -44,13 +44,13 @@ def generate(ios_root: Path | None = None) -> None:
                '  <desc id="desc">Секретарь в гарнитуре, красные акценты на графитовом фоне.</desc>\n'
                f'  <image width="512" height="512" href="data:image/png;base64,{encoded}"/>\n'
                '</svg>\n')
-        for name in ['assets/secretary-robot.svg', 'backend/web/assets/secretary-robot.svg']:
+        for name in ['assets/secretary-robot.svg', 'platforms/web/public/assets/secretary-robot.svg']:
             (ROOT / name).write_text(svg, encoding='utf-8')
 
         for size in [16, 32, 48, 128]:
-            png(ROOT / f'browser-extension/src/icon{size}.png', size)
-        png(ROOT / 'linux/assets/512x512.png', 512)
-        png(ROOT / 'android/app/src/main/res/drawable-nodpi/secretary_icon.png', 512)
+            png(ROOT / f'platforms/browser-extension/src/icon{size}.png', size)
+        png(ROOT / 'platforms/linux/assets/512x512.png', 512)
+        png(ROOT / 'platforms/android/app/src/main/res/drawable-nodpi/secretary_icon.png', 512)
 
         # PNG entries retain a real 256px image for electron-builder.
         images = []
@@ -66,7 +66,7 @@ def generate(ios_root: Path | None = None) -> None:
             offset += len(data)
         ico = struct.pack('<HHH', 0, 1, len(images)) + b''.join(entries)
         ico += b''.join(data for _, data in images)
-        (ROOT / 'windows/assets/secretary.ico').write_bytes(ico)
+        (ROOT / 'platforms/windows/assets/secretary.ico').write_bytes(ico)
 
         if shutil.which('iconutil'):
             iconset = temporary / 'secretary.iconset'
@@ -76,7 +76,7 @@ def generate(ios_root: Path | None = None) -> None:
                     suffix = '@2x' if scale == 2 else ''
                     png(iconset / f'icon_{size}x{size}{suffix}.png', size * scale)
             subprocess.run(['iconutil', '-c', 'icns', str(iconset), '-o',
-                            str(ROOT / 'macos/assets/secretary.icns')], check=True)
+                            str(ROOT / 'platforms/macos/assets/secretary.icns')], check=True)
         else:
             print('ICNS export skipped: run this script on macOS to update it.')
 

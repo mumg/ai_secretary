@@ -26,7 +26,7 @@ STATUS_METRICS = [{'key': 'transcripts_created',
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.5"
+VERSION = "1.2.10"
 
 
 def build(output: Path) -> None:
@@ -40,6 +40,7 @@ def build(output: Path) -> None:
         "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "plugin.mjs",
         "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
         "source_capabilities": [{
+            "direct_connection": True,
             "status_metrics": STATUS_METRICS,
             "id": "transcripts", "label": "Встречи и чаты",
             "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
@@ -49,9 +50,9 @@ def build(output: Path) -> None:
                 {"id": "refresh_token", "label": "Refresh token", "secret": True, "hidden": True, "required": True},
                 {"id": "poll_interval_seconds", "label": "Интервал опроса, секунд"},
                 {"id": "initial_sync_days", "label": "Глубина начальной загрузки, дней"},
-                {"id": "monitor_personal_chats", "label": "Отслеживать личные переписки", "options": [
-                    {"value": "yes", "label": "Да"}, {"value": "no", "label": "Нет"}]},
-                {"id": "channel_ids", "label": "Отслеживаемые каналы", "table": True},
+                {"id": "monitor_personal_chats", "label": "Отслеживать личные чаты", "options": [{"value": "yes", "label": "Да"}, {"value": "no", "label": "Нет"}]},
+                {"id": "channel_ids", "label": "Legacy channels", "hidden": True},
+                {"id": "chat_projects", "label": "Чаты и проекты", "multiline": True},
             ],
             "auth_flows": [{
                 "id": "corporate_sso", "label": "Войти через SSO",
@@ -69,7 +70,7 @@ def build(output: Path) -> None:
                  "fields": ["base_url", "poll_interval_seconds", "initial_sync_days"]},
                 {"id": "corporate_sso", "label": "Корпоративный вход", "auth_flow": "corporate_sso"},
                 {"id": "chats", "label": "Чаты и каналы",
-                 "fields": ["monitor_personal_chats", "channel_ids"]},
+                 "fields": ["monitor_personal_chats", "chat_projects"]},
             ],
         }],
         "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},

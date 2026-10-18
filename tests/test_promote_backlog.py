@@ -19,13 +19,13 @@ def fixture(root: Path, backlog: str) -> None:
         "CHANGELOG.md": "# Changes\n\n## [Не выпущено]\n\n" + backlog +
                         "\n\n## [1.2.3] - 2026-10-01\n\n- Earlier neutral change.\n",
         "backend/pyproject.toml": 'version = "1.2.3"\n',
-        "windows/installer.iss": '#define AppVersion "1.2.3"\n',
-        "macos/package.json": '{"version": "1.2.3"}\n',
-        "macos/package-lock.json": '{"version": "1.2.3", "packages": {"": {"version": "1.2.3"}}}\n',
-        "light-desktop/package.json": '{"version": "1.2.3"}\n',
-        "light-desktop/package-lock.json": '{"version": "1.2.3", "packages": {"": {"version": "1.2.3"}}}\n',
+        "platforms/windows/installer.iss": '#define AppVersion "1.2.3"\n',
+        "platforms/macos/package.json": '{"version": "1.2.3"}\n',
+        "platforms/macos/package-lock.json": '{"version": "1.2.3", "packages": {"": {"version": "1.2.3"}}}\n',
+        "platforms/light-desktop/package.json": '{"version": "1.2.3"}\n',
+        "platforms/light-desktop/package-lock.json": '{"version": "1.2.3", "packages": {"": {"version": "1.2.3"}}}\n',
         "backend/internal/server/llm_fix_manifest.json": '{"release_version": "1.2.3", "fixes": []}\n',
-        "backend/web/assets/changelog.md": "Previous bundle\n",
+        "platforms/web/public/assets/changelog.md": "Previous bundle\n",
     }
     for name, content in files.items():
         path = root / name
@@ -46,9 +46,9 @@ class PromoteBacklogTests(unittest.TestCase):
             self.assertIn("- Neutral fix.", changelog)
             self.assertNotIn("## [Не выпущено]", changelog)
             self.assertIn("## [1.2.4] - 2026-10-06", changelog)
-            self.assertEqual((root / "backend/web/assets/changelog.md").read_text(), changelog)
+            self.assertEqual((root / "platforms/web/public/assets/changelog.md").read_text(), changelog)
             self.assertEqual((root / "version").read_text(), "1.2.4\n")
-            for name in ("macos/package-lock.json", "light-desktop/package-lock.json"):
+            for name in ("platforms/macos/package-lock.json", "platforms/light-desktop/package-lock.json"):
                 self.assertEqual((root / name).read_text().count('"version": "1.2.4"'), 2)
             self.assertIsNone(MODULE.promote(root, dt.date(2026, 10, 6)))
 
@@ -56,11 +56,11 @@ class PromoteBacklogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fixture(root, "<!-- release: minor -->\n\n- Neutral contract update.")
-            (root / "windows/installer.iss").write_text("invalid", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "windows/installer.iss"):
+            (root / "platforms/windows/installer.iss").write_text("invalid", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "platforms/windows/installer.iss"):
                 MODULE.promote(root, dt.date(2026, 10, 6))
             self.assertEqual((root / "version").read_text(), "1.2.3\n")
-            (root / "windows/installer.iss").write_text('#define AppVersion "1.2.3"\n', encoding="utf-8")
+            (root / "platforms/windows/installer.iss").write_text('#define AppVersion "1.2.3"\n', encoding="utf-8")
             self.assertEqual(MODULE.promote(root, dt.date(2026, 10, 6)), "1.3.0")
             self.assertNotIn("<!-- release:", (root / "CHANGELOG.md").read_text())
 
@@ -100,7 +100,7 @@ class PromoteBacklogTests(unittest.TestCase):
             self.assertEqual(MODULE.promote(root, dt.date(2026, 10, 11), finalize_existing=True), "1.2.3")
             changelog = (root / "CHANGELOG.md").read_text()
             self.assertNotIn("## [Не выпущено]", changelog)
-            self.assertEqual((root / "backend/web/assets/changelog.md").read_text(), changelog)
+            self.assertEqual((root / "platforms/web/public/assets/changelog.md").read_text(), changelog)
             self.assertEqual((root / "version").read_text(), "1.2.3\n")
             self.assertIsNone(MODULE.promote(root, dt.date(2026, 10, 11), finalize_existing=True))
 

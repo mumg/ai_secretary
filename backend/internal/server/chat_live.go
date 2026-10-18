@@ -1,0 +1,167 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/mumg/ai_secretary/backend/internal/store"
+)
+
+type chatUpdate struct {
+	Stage   string
+	Message string
+	Sources []M
+	Answer  string
+}
+
+type chatLiveWriter struct {
+	server *Server
+	ctx    context.Context
+	id     any
+	update chatUpdate
+	steps  []M
+	last   time.Time
+}
+
+func (w *chatLiveWriter) publish(update chatUpdate) {
+	stageChanged := update.Stage != "" && update.Stage != w.update.Stage
+	if update.Stage == "starting" && stageChanged {
+		w.steps = nil
+	}
+	if update.Stage != "" {
+		w.update.Stage, w.update.Message = update.Stage, update.Message
+	}
+	if stageChanged {
+		w.steps = append(w.steps, M{"stage": update.Stage, "message": update.Message})
+		if len(w.steps) > 16 {
+			w.steps = w.steps[len(w.steps)-16:]
+		}
+	}
+	if update.Sources != nil {
+		w.update.Sources = update.Sources
+	} else if update.Stage == "starting" || update.Stage == "retrying" || update.Stage == "failed" {
+		w.update.Sources = []M{}
+	}
+	if update.Answer != "" || update.Stage == "answer" || update.Stage == "generating" || update.Stage == "starting" || update.Stage == "retrying" || update.Stage == "failed" {
+		w.update.Answer = update.Answer
+	}
+	if !stageChanged && time.Since(w.last) < 150*time.Millisecond {
+		return
+	}
+	w.flush()
+}
+
+func (w *chatLiveWriter) flush() {
+	if w == nil {
+		return
+	}
+	sources := w.update.Sources
+	if sources == nil {
+		sources = []M{}
+	}
+	encoded, err := json.Marshal(sources)
+	if err != nil {
+		return
+	}
+	steps, err := json.Marshal(w.steps)
+	if err != nil {
+		return
+	}
+	_, err = w.server.Pool.Exec(w.ctx, `UPDATE chat_request_live SET revision=revision+1,
+	 stage=$2,message=$3,sources=$4,partial_answer=$5,steps=$6,updated_at=now() WHERE request_id=$1`,
+		w.id, w.update.Stage, w.update.Message, encoded, w.update.Answer, steps)
+	if err != nil {
+		slog.Warn("chat live update failed", "error", err)
+	}
+	w.last = time.Now()
+}
+
+func (s *Server) chatLiveRoute() {
+	s.mux.HandleFunc("GET /api/v1/chat/requests/{id}/live", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if len(id) != 36 {
+			writeJSON(w, 422, M{"detail": "Invalid UUID"})
+			return
+		}
+		for i, ch := range id {
+			if (i == 8 || i == 13 || i == 18 || i == 23) && ch != '-' ||
+				(i != 8 && i != 13 && i != 18 && i != 23 && !strings.ContainsRune("0123456789abcdefABCDEF", ch)) {
+				writeJSON(w, 422, M{"detail": "Invalid UUID"})
+				return
+			}
+		}
+		ctx := r.Context()
+		var started bool
+		var revision int64 = -1
+		lastStatus := ""
+		lastWrite := time.Now()
+		ticker := time.NewTicker(250 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			row, err := store.One(ctx, s.Pool, `SELECT r.status,r.answer,r.references,r.error,
+			 coalesce(l.revision,0) AS revision,coalesce(l.stage,'queued') AS stage,
+			 coalesce(l.message,'') AS message,coalesce(l.sources,'[]'::jsonb) AS sources,
+			 coalesce(l.steps,'[]'::jsonb) AS steps,
+			 coalesce(l.partial_answer,'') AS partial_answer
+			 FROM chat_requests r LEFT JOIN chat_request_live l ON l.request_id=r.id WHERE r.id=$1`, id)
+			if err != nil {
+				if !started {
+					status := 500
+					if errors.Is(err, pgx.ErrNoRows) {
+						status = 404
+					}
+					writeJSON(w, status, M{"detail": "Chat request unavailable"})
+				}
+				return
+			}
+			status := str(row, "status")
+			current := int64(num(row, "revision"))
+			if current != revision || status != lastStatus {
+				if !started {
+					w.Header().Set("Content-Type", "text/event-stream")
+					w.Header().Set("Cache-Control", "no-cache")
+					w.Header().Set("X-Accel-Buffering", "no")
+					started = true
+				}
+				data, e := json.Marshal(M{"type": "chat_update", "id": id, "status": status,
+					"stage": row["stage"], "message": row["message"], "sources": row["sources"], "steps": row["steps"],
+					"partial_answer": row["partial_answer"], "answer": row["answer"],
+					"references": row["references"], "error": row["error"]})
+				if e != nil {
+					return
+				}
+				if _, e = fmt.Fprintf(w, "data: %s\n\n", data); e != nil {
+					return
+				}
+				if e = http.NewResponseController(w).Flush(); e != nil {
+					return
+				}
+				revision, lastStatus = current, status
+				lastWrite = time.Now()
+			} else if started && time.Since(lastWrite) >= 15*time.Second {
+				if _, e := fmt.Fprint(w, ": ping\n\n"); e != nil {
+					return
+				}
+				if e := http.NewResponseController(w).Flush(); e != nil {
+					return
+				}
+				lastWrite = time.Now()
+			}
+			if status == "COMPLETED" || status == "FAILED" {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	})
+}

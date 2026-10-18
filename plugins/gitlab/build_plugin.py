@@ -25,26 +25,28 @@ STATUS_METRICS = [{'key': 'assigned_issues', 'label': 'Назначенных з
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.1.2"
+VERSION = "1.1.6"
 
 
 def build(output: Path) -> None:
     files = {name: ((ROOT / "plugin-sdk" / Path(name).name) if name.startswith("sdk/") else (HERE / name)).read_bytes() for name in (
-        "plugin.mjs", "gitlab.mjs", "catalog.mjs", "sdk/index.mjs", "sdk/LICENSE",
+        "plugin.mjs", "workflow.mjs", "gitlab.mjs", "catalog.mjs", "sdk/index.mjs", "sdk/LICENSE",
         "assets/icon.png", "assets/NOTICE.md",
     )}
     capability = {
         "status_metrics": STATUS_METRICS,
+        "connection_check": "catalog.mjs",
+        "source_mode": "poll",
         "id": "assignments", "label": "Назначения GitLab",
-        "permissions": ["tasks.write", "llm.analyze", "documents.extract"],
+        "permissions": ["tasks.write", "llm.analyze", "documents.extract", "workflow.submit"],
         "delete_imported_data_on_delete": True,
         "settings_fields": [
             {"id": "base_url", "label": "GitLab URL", "required": True},
             {"id": "api_token", "label": "Личный маркер доступа (PAT)", "secret": True, "required": True},
             {"id": "project_ids", "label": "Проекты", "table": True,
-             "catalog_handler": "catalog.mjs"},
+             "catalog_handler": "catalog.mjs", "project_mapping": True},
             {"id": "group_ids", "label": "Группы (включая подгруппы)", "table": True,
-             "catalog_handler": "catalog.mjs"},
+             "catalog_handler": "catalog.mjs", "project_mapping": True},
             {"id": "initial_sync_days", "label": "Глубина начальной загрузки, дней", "required": True,
              "integer_min": 1, "integer_max": 3650},
             {"id": "poll_interval_seconds", "label": "Интервал синхронизации, секунд", "required": True,
@@ -59,13 +61,11 @@ def build(output: Path) -> None:
     manifest = {
         "id": "gitlab_resources", "label": "GitLab", "version": VERSION,
         "icon": "assets/icon.png", "api_version": "0.1.0", "runtime": "nodejs",
-        "entrypoint": "plugin.mjs", "permissions": ["tasks.write", "llm.analyze", "documents.extract"],
+        "entrypoint": "plugin.mjs", "permissions": ["tasks.write", "llm.analyze", "documents.extract", "workflow.submit"],
         "source_capabilities": [capability],
         "analysis_types": [
             {"id": "gitlab_issue_review", "label": "GitLab: анализ задачи",
              "description": "Резюме, план действий, требования и вопросы по назначенной задаче."},
-            {"id": "gitlab_mr_review", "label": "GitLab: ревью merge request",
-             "description": "Проверка изменений, связанных файлов, CI и обсуждений merge request."},
         ],
         "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
     }

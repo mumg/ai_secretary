@@ -2,6 +2,10 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Прерванная индексация после перезапуска: `cases/embedding-request-stale-after-restart.json`
+(`TestLLMRecentLeaseSurvivesRestartAndSeparatesProcesses`). Проверяются раздельные
+исполнители API/worker, остановка таймера и успешная повторная обработка.
+
 Обезличенные случаи ошибок обработки находятся в `cases/*.json`: в каждом
 записаны условие, неверный результат модели и ожидаемый результат. При
 исправлении добавляйте туда сценарий с вымышленными именами и адресами
@@ -17,13 +21,20 @@ LLM остаётся отдельной проверкой качества мо
 
 Проверка статуса источника-папки и счётчиков индексации: `cases/folder-source-monitoring.json` (`TestFolderSourceMonitoringUsesScanAndIndex`).
 
+Сохранение полного содержания выбранного материала для ответа чата:
+`cases/chat-selected-meeting-decisions.json` (`TestReportedChatUsesFullSelectedMeetingDecision`).
+
 Единый контекст первоначального и отложенного анализа письма:
 `cases/shared-mail-analysis-context.json` (`TestMessageAndFocusedAnalysisShareContext`).
 
 Проверка индексации длинного документа встроенной EmbeddingGemma 2 с отдельными
 лимитами для последовательных фрагментов: `cases/embedding-sequential-batch-timeout.json`
 (`TestRAGManagedLongDocumentAndPerInputDeadline`). Отмена HTTP-запроса и порядок
-фоновой обработки и поиска дополнительно проверяются в `macos/tests/embedding.test.cjs`.
+фоновой обработки и поиска дополнительно проверяются в `platforms/macos/tests/embedding.test.cjs`.
+
+Проверка устойчивости синхронизации чатов МТС Линк к сообщению с микросекундным
+`createdAtMs`: `cases/mts-chat-microsecond-timestamp.json`
+(`plugins/mts_link/chat.test.mjs`, серверная сторона — `backend/internal/server/date_field_test.go`).
 
 Проверки памяти находятся в `backend/internal/server/memory_integration_test.go`:
 автоматическое предложение решения после анализа письма, сводки переписок и
@@ -35,8 +46,32 @@ LLM остаётся отдельной проверкой качества мо
 только искусственные записи в изолированной схеме; действующая память приложения
 не изменяется. Эти проверки не означают, что ожидающие решения случаи ниже исправлены.
 
+Сохранение исключений отдельно от фильтрации архива: `cases/exclusions-save-without-archive-scan.json`
+(`TestAsyncFiltersPersistWithoutArchiveLocks`, `TestFilterReconciliationResumesBatchesAndNewestSettings`).
+
+Исключение письма уже при загрузке, даже если очередь анализа занята:
+`cases/excluded-mail-pending-behind-analysis.json` (`TestExcludedMailIsSkippedDuringImport`).
+
+Мониторинг ролей плагинов: `cases/plugin-role-monitoring.json` — проверки
+`TestPluginMonitoringSeparatesAdapterWorkflowAndSource`,
+`TestAdapterAuthorizationCheckDoesNotImportData`,
+`TestPluginStatusUsesConfiguredPollingInterval`,
+`TestOnDemandSourceNeverExpiresFromInactivity` и `plugins/gitlab/monitoring.test.mjs`.
+
 Ожидают решения:
 
+- После исчерпания попыток workflow ревью GitLab карточка продолжает показывать
+  «Анализ ожидается», а ручной повтор той же ревизии возвращает прежний `FAILED`
+  без нового вызова модели. Обезличенный живой сценарий:
+  `cases/pending/gitlab-workflow-failed-manual-retry.json`. Итоговое ревью
+  и восстановление ручным повтором не прошли проверку.
+- Периодические HTTP 504 внешнего LLM-шлюза до получения первого фрагмента:
+  `cases/pending/external-llm-first-token-gateway-timeout.json`. Потоковый
+  анализ уже использует сохранение черновика; устранение 504 требует проверки
+  задержки первого токена и прокси провайдера. Непотоковые вызовы исправляются
+  отдельно сценарием `cases/llm-unscoped-streaming.json`
+  (`TestLLMStreamsWithoutProgressSubscriber`,
+  `TestThreadStreamDraftSurvivesGatewayTimeoutAndWorkerRestart`).
 - Принятые решения из памяти пока не передаются в вызовы LLM плагинами.
   Автоматический анализ писем исправлен и проверяется сценарием
   `cases/mail-memory-in-analysis.json` (`TestMailAnalysisUsesCurrentScopedMemoryAtEveryStage`).
@@ -110,3 +145,13 @@ python3 regression/run.py
 ```sh
 python3 -m unittest discover -s regression -p 'test_*.py'
 ```
+
+- `mts-link-direct-connection.json`: прямое подключение МТС Линк без адаптера, перенос настроек и сохранение SSO в мастере источника.
+
+Сохранение SSO при выборе чатов МТС Линк: `cases/mts-chat-selection-authorization.json`
+(`TestMTSLinkChatSelectionPreservesAuthorization`).
+
+Автоматический анализ личных чатов МТС Линк в общем пространстве:
+`cases/mts-personal-chats-common-space.json` (`TestMTSPersonalChatsUseCommonSpaceAndRelationships`).
+
+Выбор общего пространства для канала МТС Линк: `cases/mts-chat-common-selection.json` (`TestMTSChatImportRequiresProject`).

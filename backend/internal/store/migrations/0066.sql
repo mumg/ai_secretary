@@ -1,0 +1,3 @@
+ALTER TABLE llm_recent_requests
+    ADD COLUMN running_at TIMESTAMPTZ,
+    ADD COLUMN wait_ms DOUBLE PRECISION NOT NULL DEFAULT 0;

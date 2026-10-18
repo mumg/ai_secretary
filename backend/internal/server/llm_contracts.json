@@ -643,6 +643,12 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "search_queries": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"

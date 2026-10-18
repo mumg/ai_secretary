@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -16,21 +17,25 @@ import (
 )
 
 type liveState struct {
-	mu             sync.Mutex
-	ready          bool
-	subscribers    map[chan string]bool
-	statusMu       sync.Mutex
-	statusSnapshot M
-	statusAt       time.Time
+	mu                sync.Mutex
+	ready             bool
+	subscribers       map[chan string]bool
+	statusMu          sync.Mutex
+	statusSnapshot    M
+	statusAt          time.Time
+	statusRefreshing  bool
+	statusRefreshDone chan struct{}
+	statusRefreshErr  error
 }
 
 func (s *Server) Start(ctx context.Context) {
+	go s.maintainLLMRecent(ctx)
 	s.startGateway(ctx)
 	go s.listenChanges(ctx)
 }
 func (s *Server) publish(topic string) {
 	switch topic {
-	case "all", "delegations", "tasks", "meetings", "contexts", "results", "threads", "events", "chat", "status":
+	case "review", "all", "delegations", "tasks", "meetings", "contexts", "results", "threads", "events", "chat", "status":
 	default:
 		return
 	}
@@ -154,16 +159,24 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		return conn.Write(writeCtx, websocket.MessageText, data)
 	}
 	var lastStatus time.Time
+	snapshotUnavailable := false
 	sendStatus := func() error {
 		if r.URL.Query().Get("status") != "1" || time.Since(lastStatus) < time.Second {
 			return nil
 		}
-		snapshotCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+		snapshotCtx, stop := context.WithTimeout(ctx, 15*time.Second)
 		defer stop()
 		snapshot, err := s.statusSnapshot(snapshotCtx)
 		if err != nil {
-			return err
+			// A busy pool or a slow database must not look like a dead server
+			// to connected clients: skip the frame and retry on the next tick.
+			if !snapshotUnavailable {
+				snapshotUnavailable = true
+				slog.Warn("status snapshot unavailable; realtime socket stays open", "error", err)
+			}
+			return nil
 		}
+		snapshotUnavailable = false
 		lastStatus = time.Now()
 		return send(M{"type": "status", "data": snapshot})
 	}
@@ -342,9 +355,17 @@ func (s *Server) systemRoutes() {
 	s.route("GET /api/v1/admin/status", false, func(q *request) any {
 		ollama := "unavailable"
 		cfg := q.llmConfig()
+		legacyDefault := q.llmDefaultConnectionID() == "" && str(cfg, "connection_error") != missingDefaultLLM
+		legacyCount := 0.0
+		if legacyDefault {
+			legacyCount = 1
+		}
 		ctx, cancel := context.WithTimeout(q.Context, 3*time.Second)
 		defer cancel()
 		base := strings.TrimRight(str(cfg, "base_url"), "/")
+		if str(cfg, "connection_error") == missingDefaultLLM {
+			base = ""
+		}
 		path := "/api/version"
 		if openAICompatible(str(cfg, "provider")) {
 			if !strings.HasSuffix(base, "/v1") {
@@ -352,8 +373,12 @@ func (s *Server) systemRoutes() {
 			}
 			path = "/models"
 		}
-		req, err := http.NewRequestWithContext(ctx, "GET", base+path, nil)
-		if err == nil {
+		var req *http.Request
+		var err error
+		if base != "" {
+			req, err = http.NewRequestWithContext(ctx, "GET", base+path, nil)
+		}
+		if req != nil && err == nil {
 			if key := str(cfg, "api_key"); key != "" {
 				req.Header.Set("Authorization", "Bearer "+key)
 			}
@@ -369,15 +394,13 @@ func (s *Server) systemRoutes() {
 				}
 			}
 		}
-		return M{"status": "ready", "time": time.Now().UTC(), "tasks": q.one("SELECT count(*) AS n FROM tasks")["n"], "devices": q.one("SELECT count(*) AS n FROM devices WHERE active")["n"], "sources": q.one(`SELECT count(*) AS n FROM communication_sources s
-			WHERE NOT s.configuration_deleted
-			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)`)["n"], "ollama": ollama, "llm_connections": 1 + num(q.one("SELECT count(*) AS n FROM llm_connections"), "n"), "llm_connections_enabled": 1 + num(q.one("SELECT count(*) AS n FROM llm_connections WHERE enabled"), "n")}
+		return M{"status": "ready", "time": time.Now().UTC(), "tasks": q.one("SELECT count(*) AS n FROM tasks")["n"], "devices": q.one("SELECT count(*) AS n FROM devices WHERE active")["n"], "sources": q.one("SELECT count(*) AS n FROM communication_sources s WHERE " + dataSourceFilter)["n"], "ollama": ollama, "llm_connections": legacyCount + num(q.one("SELECT count(*) AS n FROM llm_connections"), "n"), "llm_connections_enabled": legacyCount + num(q.one("SELECT count(*) AS n FROM llm_connections WHERE enabled"), "n")}
 	})
 }
 
 func (q *request) systemStatus() M {
 	out := []M{}
-	sources := q.rows(`SELECT s.*,p.id AS plugin_id,p.enabled AS plugin_enabled,p.package_manifest FROM communication_sources s
+	sources := q.rows(`SELECT s.*,p.id AS plugin_id,p.enabled AS plugin_enabled,p.package_manifest,p.is_adapter,p.permissions,p.configuration_completed_at,p.runtime_state,p.runtime_error,p.runtime_updated_at FROM communication_sources s
 		LEFT JOIN plugin_installations p ON p.source_id=s.id
 		WHERE NOT s.configuration_deleted AND (p.id IS NULL OR NOT p.is_template) ORDER BY s.label`)
 	measurements := q.sourceMeasurements(sources)
@@ -394,9 +417,20 @@ func (q *request) systemStatus() M {
 		componentSources[id] = source
 	}
 	seen := map[string]bool{}
+	special := q.pluginMonitoringComponents(sources)
+	for _, source := range sources {
+		id := "plugin-" + str(source, "plugin_id")
+		if component := special[id]; component != nil {
+			out = append(out, component)
+			seen[id] = true
+		}
+	}
 	for _, row := range q.rows("SELECT * FROM component_statuses ORDER BY id") {
 		id := str(row, "id")
 		source, isSource := componentSources[id]
+		if special[id] != nil {
+			continue
+		}
 		if isSource && str(source, "source_type") == "folder" {
 			continue // Folder scans and indexing are authoritative, not mail-loader heartbeats.
 		}
@@ -408,6 +442,15 @@ func (q *request) systemStatus() M {
 			measurement := measurements[str(source, "id")]
 			row["metrics"] = mergeSourceMetrics(obj(row, "metrics"), measurement.Values)
 			row["metric_definitions"] = measurement.definitions(obj(row, "metrics"))
+			if pluginOnDemandSource(source) {
+				row["expires_at"] = nil
+				if str(row, "status") == "UNKNOWN" || str(row, "status") == "STALE" {
+					row["status"], row["message"] = "OK", "Готов к запросам"
+				}
+				if str(source, "runtime_state") == "ERROR" {
+					row["status"], row["message"] = "ERROR", source["runtime_error"]
+				}
+			}
 			if !boolean(source, "enabled") || (source["plugin_id"] != nil && !boolean(source, "plugin_enabled")) {
 				row["status"] = "DISABLED"
 				row["message"] = nil
@@ -436,7 +479,7 @@ func (q *request) systemStatus() M {
 			status = "DISABLED"
 		} else if r["last_error"] != nil {
 			status = "ERROR"
-		} else if r["last_sync_at"] != nil {
+		} else if r["last_sync_at"] != nil || pluginOnDemandSource(r) {
 			status = "OK"
 		}
 		componentType := "event_loader"
@@ -558,20 +601,60 @@ func componentSeverity(component M) int {
 		"DEGRADED": 3, "STALE": 3, "ERROR": 4}[status]
 }
 
-// Reuse snapshots across sockets; probing model health must not multiply by
-// the number of open browser tabs. Every reconnect receives a full snapshot.
+// Reuse snapshots across sockets. A slow refresh must not disconnect every
+// browser tab while the previous snapshot is still recent enough to display.
 func (s *Server) statusSnapshot(ctx context.Context) (M, error) {
 	s.live.statusMu.Lock()
-	defer s.live.statusMu.Unlock()
-	if s.live.statusSnapshot != nil && time.Since(s.live.statusAt) < 2*time.Second {
-		return s.live.statusSnapshot, nil
+	snapshot := s.live.statusSnapshot
+	age := time.Since(s.live.statusAt)
+	if snapshot != nil && age < 2*time.Second {
+		s.live.statusMu.Unlock()
+		return snapshot, nil
 	}
+	if s.live.statusRefreshing {
+		done := s.live.statusRefreshDone
+		s.live.statusMu.Unlock()
+		if snapshot != nil && age < 30*time.Second {
+			return snapshot, nil
+		}
+		select {
+		case <-done:
+			s.live.statusMu.Lock()
+			updated, refreshErr := s.live.statusSnapshot, s.live.statusRefreshErr
+			s.live.statusMu.Unlock()
+			return updated, refreshErr
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	s.live.statusRefreshing = true
+	s.live.statusRefreshDone = make(chan struct{})
+	if snapshot != nil && age < 30*time.Second {
+		s.live.statusMu.Unlock()
+		go func() {
+			refreshCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_, _ = s.refreshStatusSnapshot(refreshCtx)
+		}()
+		return snapshot, nil
+	}
+	s.live.statusMu.Unlock()
+	return s.refreshStatusSnapshot(ctx)
+}
+
+func (s *Server) refreshStatusSnapshot(ctx context.Context) (M, error) {
 	var snapshot M
 	_, err := s.job(ctx, func(q *request) bool { snapshot = q.systemStatus(); return false })
+	s.live.statusMu.Lock()
 	if err == nil {
 		s.live.statusSnapshot = snapshot
 		s.live.statusAt = time.Now()
 	}
+	s.live.statusRefreshErr = err
+	s.live.statusRefreshing = false
+	close(s.live.statusRefreshDone)
+	s.live.statusRefreshDone = nil
+	s.live.statusMu.Unlock()
 	return snapshot, err
 }
 
@@ -683,8 +766,13 @@ func (q *request) modelStatuses() []M {
 		label   string
 		enabled bool
 	}
-	cfg, _ := q.llmConnection("default")
-	probes := []probe{{cfg: cfg, label: "LLM", enabled: true}}
+	probes := []probe{}
+	if q.llmDefaultConnectionID() == "" {
+		cfg, _ := q.llmConnection("default")
+		if str(cfg, "connection_error") != missingDefaultLLM {
+			probes = append(probes, probe{cfg: cfg, label: "LLM", enabled: true})
+		}
+	}
 	for _, row := range q.rows("SELECT id,label,provider,base_url,model,enabled FROM llm_connections ORDER BY label,id") {
 		config := copyMap(row)
 		config["connection_id"] = row["id"]

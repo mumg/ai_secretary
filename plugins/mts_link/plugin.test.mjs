@@ -134,13 +134,13 @@ test('personal dialogs and selected channels sync oldest messages first and resu
     if (sent === 1) throw new Error('delivery interrupted');
     return { created: 2 };
   };
-  const config = { channelIDs: [channel], monitorPersonal: true, chatUserID: 'person-a', days: 90 };
+  const config = { monitorPersonal: true, chatProjects: {[channel]: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", [dialog]: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}, chatUserID: 'person-a', days: 90 };
   await assert.rejects(syncChats(socket, context, send, config, new Date('2026-01-03')), /delivery interrupted/);
   const result = await syncChats(socket, context, send, config, new Date('2026-01-03'));
   assert.equal(result.created, 2);
   assert.equal(result.chats, 2);
   assert.equal(context.values.get('mts_channel_catalog_count'), 1);
-  assert.equal(context.values.get('mts_channel_catalog_0').length, 2);
+  assert.equal(context.values.get('mts_channel_catalog_0').length, 3);
   assert.ok(calls.filter(([method]) => method === 'Chat.GetMyChannelsV3' || method === 'Chat.GetMyDialogsAndGroupChatsV3')
     .every(([, params]) => Object.keys(params).length === 0));
   assert.equal(calls.filter(([method, params]) => method === 'Chat.GetMessagesV2' && params.chatId === ignored).length, 0);

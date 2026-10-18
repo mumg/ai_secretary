@@ -57,20 +57,23 @@ func (s *Server) startLLMRecent(schema, purpose string, user any, retryKind stri
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	var id int64
-	if err := s.Pool.QueryRow(ctx, `INSERT INTO llm_recent_requests(request_type,subject,phase,retry_kind,retry_id)
- VALUES($1,$2,'waiting',$3,$4) RETURNING id`, requestType, llmSubject(user), retryKind, retryID).Scan(&id); err != nil {
+	if err := s.Pool.QueryRow(ctx, `INSERT INTO llm_recent_requests(request_type,subject,phase,retry_kind,retry_id,lease_until)
+ VALUES($1,$2,'waiting',$3,$4,now()+interval '45 seconds') RETURNING id`, requestType, llmSubject(user), retryKind, retryID).Scan(&id); err != nil {
 		slog.Warn("LLM recent request could not be started")
+	}
+	if id != 0 {
+		s.recentActive.Store(id, struct{}{})
 	}
 	return id
 }
 
-func (s *Server) setLLMRecentRunning(id int64) {
+func (s *Server) setLLMRecentRunning(id int64, wait time.Duration) {
 	if id == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if _, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET phase='running' WHERE id=$1`, id); err != nil {
+	if _, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET phase='running',running_at=now(),wait_ms=$2 WHERE id=$1`, id, float64(wait.Microseconds())/1000); err != nil {
 		slog.Warn("LLM recent request phase could not be saved")
 	}
 }
@@ -95,14 +98,15 @@ func (s *Server) annotateLLMRecent(id int64, cfg M) {
 }
 
 func (s *Server) finishLLMRecent(id int64, m llmMeasurement, outcome string) {
+	defer s.recentActive.Delete(id)
 	if id == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET finished_at=now(),outcome=$2,
- duration_ms=$3,input_bytes=$4,output_bytes=$5 WHERE id=$1`, id, outcome,
-		float64(time.Since(m.started).Microseconds())/1000, m.inputBytes, m.outputBytes)
+ duration_ms=$3,wait_ms=$4,input_bytes=$5,output_bytes=$6 WHERE id=$1`, id, outcome,
+		float64(m.duration().Microseconds())/1000, float64(m.wait.Microseconds())/1000, m.inputBytes, m.outputBytes)
 	if err != nil {
 		slog.Warn("LLM recent request could not be finished")
 	}
@@ -120,15 +124,53 @@ func (s *Server) setLLMRecentInputBytes(id int64, inputBytes int) {
 	}
 }
 
+// A process renews only requests still present in its own active set. API and
+// worker lifetimes are independent; a restarted process cannot revive old IDs.
+func (s *Server) refreshLLMRecentLease(expire bool) {
+	ids := []int64{}
+	s.recentActive.Range(func(key, value any) bool { ids = append(ids, key.(int64)); return true })
+	if len(ids) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET lease_until=now()+CASE WHEN $2 THEN interval '0 seconds' ELSE interval '45 seconds' END WHERE id=ANY($1) AND outcome='pending'`, ids, expire)
+	if err != nil {
+		slog.Warn("LLM request liveness could not be saved")
+	}
+}
+
+func (s *Server) maintainLLMRecent(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	defer s.refreshLLMRecentLease(true)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.refreshLLMRecentLease(false)
+		}
+	}
+}
+
 func (q *request) llmRecent() []M {
-	return q.rows(`SELECT id,started_at,finished_at,request_type,subject,phase,connection_id,model,cascade_step,
- CASE WHEN outcome='pending' AND started_at < now()-interval '1 hour' THEN 'interrupted' ELSE outcome END AS outcome,
- CASE WHEN outcome='pending' AND started_at >= now()-interval '1 hour'
- THEN EXTRACT(EPOCH FROM (now()-started_at))*1000 ELSE duration_ms END AS duration_ms,
- input_bytes,output_bytes,
- ` + analysisRetryEligibilitySQL() + ` AS retryable
+	return q.rows(`WITH recent AS (
+ SELECT *, outcome='pending' AND COALESCE(lease_until,started_at+interval '1 hour')<now() AS interrupted
  FROM llm_recent_requests
- ORDER BY CASE WHEN outcome='pending' AND started_at >= now()-interval '1 hour' THEN 0 ELSE 1 END,
+ ) SELECT id,started_at,
+ CASE WHEN interrupted THEN COALESCE(lease_until,started_at+interval '1 hour') ELSE finished_at END AS finished_at,
+ request_type,subject,phase,connection_id,model,cascade_step,
+ CASE WHEN interrupted THEN 'interrupted' ELSE outcome END AS outcome,
+ CASE WHEN outcome='pending' AND phase='running'
+ THEN GREATEST(0,EXTRACT(EPOCH FROM (
+ CASE WHEN interrupted THEN COALESCE(lease_until,started_at+interval '1 hour') ELSE now() END
+ -COALESCE(running_at,started_at)))*1000)
+ WHEN outcome='pending' AND phase='waiting' THEN 0 ELSE duration_ms END AS duration_ms,
+ wait_ms,input_bytes,output_bytes,
+ ` + analysisRetryEligibilitySQL() + ` AS retryable
+ FROM recent
+ ORDER BY CASE WHEN outcome='pending' AND NOT interrupted THEN 0 ELSE 1 END,
  started_at DESC,id DESC LIMIT 10`)
 }
 

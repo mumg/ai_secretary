@@ -30,6 +30,21 @@ func serverFolder(path string) string {
 	return root
 }
 
+// include_code opts a folder into indexing source code; documents are always
+// indexed. Absent or null keeps the default (documents only) so older clients
+// cannot silently re-enable code.
+func folderIncludeCode(settings M) bool {
+	value, ok := settings["include_code"]
+	if !ok || value == nil {
+		return false
+	}
+	includeCode, valid := value.(bool)
+	if !valid {
+		fail(422, "Invalid include_code")
+	}
+	return includeCode
+}
+
 func (q *request) saveFolderSource(m, existing M) M {
 	if str(m, "source_type") != "folder" || (existing != nil && str(existing, "source_type") != "folder") {
 		fail(422, "Тип источника нельзя изменить")
@@ -71,6 +86,7 @@ func (q *request) saveFolderSource(m, existing M) M {
 			fail(422, "Invalid exclusion pattern")
 		}
 	}
+	includeCode := folderIncludeCode(settings)
 	ids := []any{}
 	if value, ok := m["tag_ids"]; ok && value != nil {
 		var valid bool
@@ -90,15 +106,15 @@ func (q *request) saveFolderSource(m, existing M) M {
 	if len(ids) == 1 {
 		parent = q.memoryProject(ids[0])
 	}
-	values := M{"id": m["id"], "label": m["label"], "source_type": "folder", "enabled": m["enabled"], "settings": M{"root": root, "excludes": patterns}}
+	values := M{"id": m["id"], "label": m["label"], "source_type": "folder", "enabled": m["enabled"], "settings": M{"root": root, "excludes": patterns, "include_code": includeCode}}
 	var row M
 	if existing == nil {
 		row = q.insert("communication_sources", values)
-		q.exec("INSERT INTO rag_folders(label,root,project_id,excludes,source_id,enabled) VALUES($1,$2,$3,$4,$5,$6)", m["label"], root, parent, patterns, m["id"], m["enabled"])
+		q.exec("INSERT INTO rag_folders(label,root,project_id,excludes,include_code,source_id,enabled) VALUES($1,$2,$3,$4,$5,$6,$7)", m["label"], root, parent, patterns, includeCode, m["id"], m["enabled"])
 	} else {
 		delete(values, "id")
 		row = q.update("communication_sources", existing["id"], values)
-		q.exec("UPDATE rag_folders SET label=$2,project_id=$3,excludes=$4,enabled=$5,next_scan_at=now() WHERE id=$1", folder["id"], m["label"], parent, patterns, m["enabled"])
+		q.exec("UPDATE rag_folders SET label=$2,project_id=$3,excludes=$4,include_code=$5,enabled=$6,next_scan_at=now() WHERE id=$1", folder["id"], m["label"], parent, patterns, includeCode, m["enabled"])
 	}
 	q.tags(str(row, "id"), ids)
 	return q.sourceRead(row, false)

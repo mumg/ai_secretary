@@ -43,6 +43,20 @@ func (e *sourceFailure) Error() string { return e.message }
 func (s *Server) connectorRoutes() {
 	s.route("POST /api/v1/admin/sources/{source}/test", true, func(q *request) (result any) {
 		source := q.get("communication_sources", q.r.PathValue("source"))
+		if source["source_type"] == "plugin" {
+			plugin := q.one("SELECT * FROM plugin_installations WHERE source_id=$1 AND NOT is_template", source["id"])
+			if !boolean(plugin, "is_adapter") {
+				if str(plugin, "adapter_id") == "" {
+					fail(422, "У этого плагина нет подключения для проверки")
+				}
+				plugin = q.one("SELECT * FROM plugin_installations WHERE id=$1 AND is_adapter", plugin["adapter_id"])
+			}
+			result := q.checkPluginAdapter(plugin)
+			if result["status"] != "OK" {
+				q.status = 502
+			}
+			return result
+		}
 		defer func() {
 			if err := recover(); err != nil {
 				if safe, ok := err.(*sourceFailure); ok {

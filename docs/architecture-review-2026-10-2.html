@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Архитектурный обзор ai_secretary — 2026-10-16</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    </script>
+    <style>
+      .seam { stroke-dasharray: 4 4; }
+      .leak { stroke: #dc2626; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .modlabel { font-size: 0.65rem; letter-spacing: 0.08em; text-transform: uppercase; }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900 font-sans">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+
+      <!-- ============ HEADER ============ -->
+      <header class="space-y-3">
+        <h1 class="font-serif text-3xl font-bold">Архитектурный обзор <span class="text-indigo-700">ai_secretary</span></h1>
+        <p class="text-sm text-slate-500">16 октября 2026 · второй проход · фокус: веб-интерфейс, экосистема плагинов, оболочки доставки — то, что не охватывал обзор бэкенда от 14 октября.</p>
+        <div class="flex flex-wrap gap-4 text-xs text-slate-600 pt-1">
+          <span class="inline-flex items-center gap-1.5"><span class="w-4 h-3 border border-slate-500 bg-white inline-block"></span> модуль</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dashed border-slate-500 inline-block"></span> шов (seam)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-red-600 inline-block"></span> утечка через шов</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-4 h-3 deep inline-block rounded-sm"></span> глубокий модуль</span>
+        </div>
+        <p class="text-xs text-slate-400">Не пересматривается: ADR 0001 (inline SQL), <code>AnalysisRequest</code>/каскад, консолидация plugin-sdk — приняты и внедрены в fe3ef3f.</p>
+      </header>
+
+      <section id="candidates" class="space-y-10">
+
+      <!-- ============ CANDIDATE 1 ============ -->
+      <article id="cand-1" class="rounded-xl border border-slate-200 bg-white shadow-sm p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl font-semibold">1. Слой доступа к API и показа ошибок</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="text-xs font-semibold uppercase tracking-wider rounded-full bg-emerald-100 text-emerald-800 px-3 py-1">Strong</span>
+            <span class="text-xs uppercase tracking-wider rounded-full bg-slate-100 text-slate-600 px-3 py-1">local-substitutable</span>
+          </div>
+        </div>
+        <p class="font-mono text-xs text-slate-500 leading-5">backend/web/assets/{app,admin,folder-sources,rag-settings,llm-routing,local-models,reports,report-new,help,version}.js · app.css · admin.css</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">До — 12 «мелких» обёрточных модулей</p>
+            <div class="grid grid-cols-4 gap-1.5 text-center">
+              <div class="border border-slate-300 rounded p-1 text-[10px]">app.js<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">admin.js<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">admin.js<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">folder-src<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">rag-set<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">llm-route<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">local-mdl<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">reports<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">rep-new<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">help.js<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">version<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+              <div class="border border-slate-300 rounded p-1 text-[10px]">setup-wiz<div class="h-2 bg-red-200 rounded mt-1"></div></div>
+            </div>
+            <p class="text-[11px] text-red-700 mt-3 leading-4">Одна ошибка 401 от бэкенда → четыре разных сообщения пользователю: подсказка про сертификат на /app/, «Ошибка 401» на /admin/, «Ошибка загрузки» в диалоге папок, голое «502» в отчётах.</p>
+            <p class="text-[11px] text-slate-500 mt-2 leading-4">Плюс: <code>escape</code> ×6 копий, шим <code>tr</code> ×10 в двух вариантах, две диалекта тостов, ручные <code>?v=</code>.</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-4 flex flex-col">
+            <p class="modlabel text-slate-400 mb-3">После — один глубокий модуль</p>
+            <div class="deep text-white rounded-lg p-4 flex-1 flex flex-col justify-between">
+              <div>
+                <p class="modlabel text-slate-300">api-клиент + канал ошибок</p>
+                <p class="text-sm mt-2">префикс · credentials · 204→null · разбор detail[] · офлайн/401/404 · signal/timeout · тосты-каналы</p>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-3">Страница задаёт только префикс и переопределения сообщений. Лист (<code>escape</code>/<code>tr</code>/<code>$</code>) — рядом с i18n.js, загружается каждой страницей.</p>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-3 leading-4">Фикстуры <code>web/tests/fixtures.cjs</code> становятся вторым адаптером на том же шове — тесты гоняют один контракт ошибок.</p>
+          </div>
+        </div>
+
+        <dl class="grid md:grid-cols-3 gap-4 text-sm">
+          <div><dt class="modlabel text-slate-400">Проблема</dt><dd>Знание «что значит ошибка API» переопределено 12 раз; интерфейс каждой обёртки — вся её реализация.</dd></div>
+          <div><dt class="modlabel text-slate-400">Решение</dt><dd>Один модуль владеет режимами ошибок и показом; страницы дают префикс и тексты.</dd></div>
+          <div><dt class="modlabel text-slate-400">Выигрыш</dt><dd class="list-none"><ul class="space-y-1 text-sm">
+            <li>локальность: ошибки — в одном модуле</li>
+            <li>рычаг: один интерфейс, 12 мест вызова</li>
+            <li>XSS-экранирование чинится один раз</li>
+            <li>тесты бьют в один интерфейс</li>
+          </ul></dd></div>
+        </dl>
+      </article>
+
+      <!-- ============ CANDIDATE 2 ============ -->
+      <article id="cand-2" class="rounded-xl border-2 border-indigo-300 bg-white shadow-sm p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl font-semibold">2. SDK-клиент плагина — единственный путь к хосту</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="text-xs font-semibold uppercase tracking-wider rounded-full bg-emerald-100 text-emerald-800 px-3 py-1">Strong</span>
+            <span class="text-xs uppercase tracking-wider rounded-full bg-slate-100 text-slate-600 px-3 py-1">ports &amp; adapters</span>
+          </div>
+        </div>
+        <p class="font-mono text-xs text-slate-500 leading-5">plugin-sdk/index.mjs · plugins/mts_link/{plugin,chat}.mjs · plugins/gitlab/plugin.mjs · plugins/jira/plugin.mjs · scripts/precommit.sh</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-2">До — глубокий модуль обходят</p>
+            <pre class="mermaid">
+flowchart LR
+  M["mts_link"] -. "сырой транспорт, без валидации" .-> H
+  G["gitlab"] -. "monkey-patch ×6 методов" .-> H
+  J["jira"] -. "taskTransport напрямую" .-> H
+  T["tabs"] --> C
+  C["PluginClient<br/>~10 из 19 маршрутов,<br/>без batch-режимов задач"] --> H["Go-хост<br/>19 маршрутов"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class M,G,J leak
+            </pre>
+            <p class="text-[11px] text-red-700 mt-2 leading-4">Класс бага 422 живой: ветка kaa/bugifx-syncs чинит микросекундные таймстампы MTS, копируя проверку года в два файла — политика валидации оказалась не там, где шов.</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-2">После — шов один, адаптера два</p>
+            <pre class="mermaid">
+flowchart LR
+  M["mts_link"] --> C
+  G["gitlab"] --> C
+  J["jira"] --> C
+  T["tabs"] --> C
+  C["PluginClient: весь контракт<br/>валидация записей, batch-режимы,<br/>пропуск битой записи с предупреждением"] --> H["Go-хост"]
+  C -.-> F["фальшивый хост<br/>(общий тест-двойник)"]
+  classDef deepbox fill:#0f172a,color:#fff,stroke:#0f172a;
+  class C deepbox
+            </pre>
+            <p class="text-[11px] text-slate-500 mt-2 leading-4">Два адаптера на шве (боевой хост и фальшивый) делают шов настоящим; precommit гоняет все пять плагинов.</p>
+          </div>
+        </div>
+
+        <dl class="grid md:grid-cols-3 gap-4 text-sm">
+          <div><dt class="modlabel text-slate-400">Проблема</dt><dd>Интерфейс PluginClient уже всего маршрута; каждый серьёзный плагин расширяет или обходит его — валидация и политика теряют локальность.</dd></div>
+          <div><dt class="modlabel text-slate-400">Решение</dt><dd>Вобрать таблицу маршрутов, режимы задач (<code>assigned_snapshot/delta</code>, <code>close_missing</code>) и терпимость к записи; сырой подписанный транспорт недостижим из кода плагина; мёртвый <code>definePlugin</code> удалить.</dd></div>
+          <div><dt class="modlabel text-slate-400">Выигрыш</dt><dd><ul class="space-y-1 text-sm">
+            <li>класс 422 исчезает как таковой</li>
+            <li>локальность: политика записей — в SDK</li>
+            <li>рычаг: один интерфейс на 5 плагинов</li>
+            <li>тест-двойник хоста — второй адаптер</li>
+          </ul></dd></div>
+        </dl>
+        <p class="text-[11px] text-slate-400">Горизонт за этим же швом: общий модуль чекпойнтов/возобновления синхронизации (сейчас скопирован в три плагина, а chunked-ключи контекста реализованы на двух языках).</p>
+      </article>
+
+      <!-- ============ CANDIDATE 3 ============ -->
+      <article id="cand-3" class="rounded-xl border border-slate-200 bg-white shadow-sm p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl font-semibold">3. Согласованность репозитория — в CI, артефакты — без конфликтов</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="text-xs font-semibold uppercase tracking-wider rounded-full bg-emerald-100 text-emerald-800 px-3 py-1">Strong</span>
+            <span class="text-xs uppercase tracking-wider rounded-full bg-slate-100 text-slate-600 px-3 py-1">низкая цена</span>
+          </div>
+        </div>
+        <p class="font-mono text-xs text-slate-500 leading-5">localization/generate.py · scripts/precommit.sh · windows/build.py (validate_version) · .github/workflows/*</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">До — одна строка на файл, проверка по желанию</p>
+            <div class="space-y-2 font-mono text-[10px]">
+              <div class="bg-red-50 border border-red-200 rounded p-2">macos/translations.json <span class="text-red-700">←&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD … 249 КБ в одну строку … ======= … &gt;&gt;&gt;&gt;&gt;&gt;&gt; branch</span></div>
+              <div class="bg-red-50 border border-red-200 rounded p-2">windows/…/translations.json <span class="text-red-700">CONFLICT</span></div>
+              <div class="bg-red-50 border border-red-200 rounded p-2">android/…/translations.json <span class="text-red-700">CONFLICT</span></div>
+              <div class="bg-red-50 border border-red-200 rounded p-2">backend/web/assets/translations.js <span class="text-red-700">CONFLICT</span></div>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-3 leading-4">Все три висящие ветки (syncs, rag-folders, reanalyze) конфликтуют на этих четырёх строках, добавляя несвязанные ключи. <code>--check</code> и проверка версий есть только в опциональном precommit-хуке; в CI их нет. Проверщик версий живёт в <code>windows/</code> и не знает про android.</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-4 flex flex-col">
+            <p class="modlabel text-slate-400 mb-3">После — аддитивные файлы + ворота CI</p>
+            <div class="space-y-1.5 font-mono text-[10px]">
+              <div class="bg-emerald-50 border border-emerald-200 rounded p-2">"ключ.один": "…",<br/>+"ключ.новый": "…",<br/>"ключ.два": "…",</div>
+              <div class="border border-slate-200 rounded p-2 text-slate-600">сортировка, один ключ на строку — слияние аддитивное</div>
+            </div>
+            <div class="mt-3 deep text-white rounded-lg p-3">
+              <p class="modlabel text-slate-300">scripts/check_repo_consistency</p>
+              <p class="text-xs mt-1">манифест версий (8 файлов, включая android) + локализация <code>--check</code> — в одном CI-шаге рядом с check_changelog.py; light-desktop становится восьмым выходом генератора</p>
+            </div>
+          </div>
+        </div>
+
+        <dl class="grid md:grid-cols-3 gap-4 text-sm">
+          <div><dt class="modlabel text-slate-400">Проблема</dt><dd>Формат артефактов сериализует любые две ветки; проверки дрейфа не имеют рычага — их никто не обязан запускать.</dd></div>
+          <div><dt class="modlabel text-slate-400">Решение</dt><dd>Многострочные отсортированные артефакты; манифест версий в <code>scripts/</code>; обе проверки — в CI.</dd></div>
+          <div><dt class="modlabel text-slate-400">Выигрыш</dt><dd><ul class="space-y-1 text-sm">
+            <li>параллельные ветки перестают конфликтовать</li>
+            <li>дрейф ловит CI, а не ревью</li>
+            <li>локальность проверщика: scripts/, не windows/</li>
+          </ul></dd></div>
+        </dl>
+      </article>
+
+      <!-- ============ CANDIDATE 4 ============ -->
+      <article id="cand-4" class="rounded-xl border border-slate-200 bg-white shadow-sm p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl font-semibold">4. Явный интерфейс admin-страницы и общий испытательный стенд</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="text-xs font-semibold uppercase tracking-wider rounded-full bg-amber-100 text-amber-800 px-3 py-1">Worth exploring</span>
+            <span class="text-xs uppercase tracking-wider rounded-full bg-slate-100 text-slate-600 px-3 py-1">in-process</span>
+          </div>
+        </div>
+        <p class="font-mono text-xs text-slate-500 leading-5">backend/web/assets/admin.js · configuration-widgets.js · plugin-source-wizard.js · ollama-setup.js · folder-sources.js · web/tests/{admin.test.cjs,fixtures.cjs} · web/preview.cjs</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-2">До — область файла и есть интерфейс</p>
+            <pre class="mermaid">
+flowchart TD
+  A["admin.js<br/>var tr, $, settingsState,<br/>request, toast, loadSources, escape…"]
+  CW["configuration-widgets.js"] -->|"toast, tr, loadSources,<br/>читает settingsState"| A
+  PW["plugin-source-wizard.js"] -->|"request, escapeAttr, tr"| A
+  OS["ollama-setup.js"] -->|"пишет settingsState!"| A
+  FS["folder-sources.js"] -->|"loadSources, loadTags"| A
+  T["admin.test.cjs"] -->|"stubs w.openSourceDialog ×5"| A
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class OS,T leak
+            </pre>
+            <p class="text-[11px] text-slate-500 mt-2 leading-4">Порядок загрузки скриптов — это и есть схема сборки. Тесты закрепляют случайность, а не поведение. Фикстуры знают ~20 маршрутов /app/ и ни одного /admin/; preview.cjs отдаёт app.html на любой путь.</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-2">После — именованный экспорт + один стенд</p>
+            <pre class="mermaid">
+flowchart TD
+  E["SecretaryAdmin = { request, notify,<br/>reloadSources, escape }"]
+  CW["configuration-widgets.js"] --> E
+  PW["plugin-source-wizard.js"] --> E
+  OS["ollama-setup.js"] --> E
+  E --> API["фикстуры /admin/<br/>(второй адаптер шова API)"]
+  T["тесты: только DOM-события,<br/>один harness-модуль на оба набора"] --> CW
+            </pre>
+            <p class="text-[11px] text-slate-500 mt-2 leading-4">Образец уже есть и работает: <code>globalThis.SecretaryLLMRouting</code>. Паттерн переносится на request/toast/перезагрузчики.</p>
+          </div>
+        </div>
+
+        <dl class="grid md:grid-cols-3 gap-4 text-sm">
+          <div><dt class="modlabel text-slate-400">Проблема</dt><dd>Интерфейс admin.js невидим: сигнатуры, порядок и изменяемость состояний обнаруживаются только grep'ом; два несовместимых тест-идиома.</dd></div>
+          <div><dt class="modlabel text-slate-400">Решение</dt><dd>Явный экспорт-объект вместо неявных глобалов; фикстуры покрывают /admin/; JSDOM-шим поднят в один harness-модуль.</dd></div>
+          <div><dt class="modlabel text-slate-400">Выигрыш</dt><dd><ul class="space-y-1 text-sm">
+            <li>порядок скриптов перестаёт значить</li>
+            <li>тесты перестают закреплять случайность</li>
+            <li>фикстуры /admin/ не дрейфуют от API</li>
+          </ul></dd></div>
+        </dl>
+      </article>
+
+      <!-- ============ CANDIDATE 5 ============ -->
+      <article id="cand-5" class="rounded-xl border border-slate-200 bg-white shadow-sm p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl font-semibold">5. Планировщик опроса из дисциплины realtime.js</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="text-xs font-semibold uppercase tracking-wider rounded-full bg-amber-100 text-amber-800 px-3 py-1">Worth exploring</span>
+            <span class="text-xs uppercase tracking-wider rounded-full bg-slate-100 text-slate-600 px-3 py-1">in-process</span>
+          </div>
+        </div>
+        <p class="font-mono text-xs text-slate-500 leading-5">backend/web/assets/realtime.js · app.js · admin.js · local-models.js · ollama-setup.js</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">До — срез через восемь поллеров</p>
+            <div class="space-y-1">
+              <div class="h-8 border-l-4 border-red-400 bg-red-50 rounded-r px-3 flex items-center text-[11px]">чат 5 с — свой busy + dialog-guard</div>
+              <div class="h-8 border-l-4 border-red-400 bg-red-50 rounded-r px-3 flex items-center text-[11px]">диагностика 10 с — без guard</div>
+              <div class="h-8 border-l-4 border-red-400 bg-red-50 rounded-r px-3 flex items-center text-[11px]">шлюз 10 с — игнорирует диалоги</div>
+              <div class="h-8 border-l-4 border-red-400 bg-red-50 rounded-r px-3 flex items-center text-[11px]">плагины 5 с — свой флаг</div>
+              <div class="h-8 border-l-4 border-red-400 bg-red-50 rounded-r px-3 flex items-center text-[11px]">логи 1 с — своя цепочка поколений</div>
+              <div class="h-8 border-l-4 border-red-400 bg-red-50 rounded-r px-3 flex items-center text-[11px]">локальные модели 2 с · ollama 10 с · список 30 с</div>
+            </div>
+            <p class="text-[11px] text-red-700 mt-3">Один инвариант — «когда обновляться и что пропускать, пока вкладка скрыта/диалог открыт/запрос в полёте» — реализован восемью способами с видимым дрейфом.</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-4 flex flex-col justify-between">
+            <p class="modlabel text-slate-400 mb-3">После</p>
+            <div class="deep text-white rounded-lg p-4">
+              <p class="modlabel text-slate-300">poll-планировщик (обобщение realtime.js)</p>
+              <p class="text-sm mt-2">видимость · пауза при диалоге · serial/generation guard · интервал с дрожью</p>
+            </div>
+            <div class="mt-3 grid grid-cols-2 gap-2 text-[10px] text-slate-600">
+              <div class="border border-slate-200 rounded p-2">8 мест вызова задают только «что» и «как часто»</div>
+              <div class="border border-slate-200 rounded p-2">realtime.js остаётся быстрым push-путём того же дисциплинарного слоя</div>
+            </div>
+          </div>
+        </div>
+
+        <dl class="grid md:grid-cols-3 gap-4 text-sm">
+          <div><dt class="modlabel text-slate-400">Проблема</dt><dd>Дисциплина видимости/занятости уже есть в самом глубоком модуле фронта, но её интерфейс — только websocket-топики.</dd></div>
+          <div><dt class="modlabel text-slate-400">Решение</dt><dd>Вынести guard-дисциплину realtime.js в маленький планировщик опроса; восемь мест переходят на него.</dd></div>
+          <div><dt class="modlabel text-slate-400">Выигрыш</dt><dd><ul class="space-y-1 text-sm">
+            <li>инвариант в одном модуле</li>
+            <li>поллеры тестируемы через интерфейс</li>
+            <li>ui.test перестаёт гасить setInterval целиком</li>
+          </ul></dd></div>
+        </dl>
+      </article>
+
+      <!-- ============ CANDIDATE 6 ============ -->
+      <article id="cand-6" class="rounded-xl border border-slate-200 bg-white shadow-sm p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl font-semibold">6. Декларативная последовательность запуска серверных модулей</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="text-xs font-semibold uppercase tracking-wider rounded-full bg-amber-100 text-amber-800 px-3 py-1">Worth exploring</span>
+            <span class="text-xs uppercase tracking-wider rounded-full bg-slate-100 text-slate-600 px-3 py-1">ports &amp; adapters</span>
+          </div>
+        </div>
+        <p class="font-mono text-xs text-slate-500 leading-5">macos/services.cjs · windows/internal/setup/{engine.go,layout.go} · macos/linux-services.cjs</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">До — одна последовательность, два языка</p>
+            <div class="grid grid-cols-2 gap-3 text-[10px] font-mono">
+              <div class="border border-red-200 rounded p-2 space-y-1">
+                <p class="modlabel text-red-700 not-italic">macos/services.cjs (JS)</p>
+                <p>initdb → роль/БД/vector</p>
+                <p>→ migrate → parser:waitURL</p>
+                <p>→ api:live+ready → плагины</p>
+                <p>→ Caddyfile → worker</p>
+                <p class="text-red-700">+ свой шаблон Caddyfile, своя матрица env</p>
+              </div>
+              <div class="border border-red-200 rounded p-2 space-y-1">
+                <p class="modlabel text-red-700 not-italic">windows/…/engine.go (Go)</p>
+                <p>initdb → роль/БД/vector</p>
+                <p>→ migrate → parser:WaitURL</p>
+                <p>→ api:ready → плагины</p>
+                <p>→ Caddy+файрвол → worker</p>
+                <p class="text-red-700">+ свой шаблон Caddyfile, своя матрица env</p>
+              </div>
+            </div>
+            <p class="text-[11px] text-red-700 mt-3">Самая ответственная логика продукта (живая БД, бэкапы) правится дважды в двух языках с двумя параллельными наборами тестов. Linux-адаптор при этом образцовый — переопределяет только 8 методов супервизора.</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-4 flex flex-col">
+            <p class="modlabel text-slate-400 mb-3">После — последовательность как данные</p>
+            <div class="deep text-white rounded-lg p-4">
+              <p class="modlabel text-slate-300">декларативный артефакт запуска</p>
+              <p class="text-sm mt-2">шаги по порядку · health-ворота · SQL-bootstrap · env-матрица · Caddyfile</p>
+            </div>
+            <div class="mt-3 grid grid-cols-3 gap-2 text-[10px] text-center">
+              <div class="border border-slate-300 rounded p-2">адаптор Electron<br/><span class="text-slate-400">launchd/Supervisor</span></div>
+              <div class="border border-slate-300 rounded p-2">адаптор Go Engine<br/><span class="text-slate-400">WinSW/служба</span></div>
+              <div class="border border-slate-300 rounded p-2">адаптор теста<br/><span class="text-slate-400">in-memory</span></div>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-3">Три адаптера на одном шове; изменение последовательности — в одном файле.</p>
+          </div>
+        </div>
+
+        <dl class="grid md:grid-cols-3 gap-4 text-sm">
+          <div><dt class="modlabel text-slate-400">Проблема</dt><dd>Последовательность запуска не имеет одного представления; каждый новый модуль/переменная env удваивает правки и тесты.</dd></div>
+          <div><dt class="modlabel text-slate-400">Решение</dt><dd>Артефакт-декларация шагов с health-воротами, потребляемый JS-классом Services и Go-движком; механика сервис-менеджеров остаётся в адаптерах.</dd></div>
+          <div><dt class="modlabel text-slate-400">Выигрыш</dt><dd><ul class="space-y-1 text-sm">
+            <li>локальность: последовательность в одном месте</li>
+            <li>инвариант порядка тестируется один раз</li>
+            <li>третий адаптер (тест) почти бесплатен</li>
+          </ul></dd></div>
+        </dl>
+      </article>
+
+      <!-- ============ CANDIDATE 7 ============ -->
+      <article id="cand-7" class="rounded-xl border border-slate-200 bg-white shadow-sm p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl font-semibold">7. Строительные блоки сборки в один модуль</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="text-xs font-semibold uppercase tracking-wider rounded-full bg-amber-100 text-amber-800 px-3 py-1">Worth exploring</span>
+            <span class="text-xs uppercase tracking-wider rounded-full bg-slate-100 text-slate-600 px-3 py-1">in-process</span>
+          </div>
+        </div>
+        <p class="font-mono text-xs text-slate-500 leading-5">macos/{artifact.py,build.py,embedding.py} · windows/{artifact.py,build.py,embedding_payload.py} · linux/build.py · light-desktop/artifact.py</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-3">До — дубликаты проходят тест на удаление</p>
+            <div class="space-y-2 text-[11px]">
+              <div class="flex items-center gap-2"><span class="w-28 font-mono">artifact.py</span><div class="flex-1 h-5 bg-red-100 border border-red-200 rounded flex items-center justify-center text-[10px] text-red-700">macos ≈ windows, 95% совпадения · light-desktop уже обобщён</div></div>
+              <div class="flex items-center gap-2"><span class="w-28 font-mono">скачивание</span><div class="flex-1 h-5 bg-red-100 border border-red-200 rounded flex items-center justify-center text-[10px] text-red-700">curl ×1 · urllib ×2 — с проверкой sha256 каждая своя</div></div>
+              <div class="flex items-center gap-2"><span class="w-28 font-mono">go build</span><div class="flex-1 h-5 bg-red-100 border border-red-200 rounded flex items-center justify-center text-[10px] text-red-700">одни и те же ldflags ×5 мест</div></div>
+              <div class="flex items-center gap-2"><span class="w-28 font-mono">pin'ы</span><div class="flex-1 h-5 bg-red-100 border border-red-200 rounded flex items-center justify-center text-[10px] text-red-700">llama.cpp (url+sha) ×2 · node v24.14.0 ×4 · postgres/caddy ×3</div></div>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-3">Удаление близнецов ничего не вернёт — сложность просто переедет: это «мелкие» дубликаты, а не глубокие модули.</p>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-4 flex flex-col justify-center">
+            <p class="modlabel text-slate-400 mb-3">После</p>
+            <div class="deep text-white rounded-lg p-4">
+              <p class="modlabel text-slate-300">scripts/buildlib + общий манифест embedding-пейлоада</p>
+              <p class="text-sm mt-2">проверенное скачивание · go-build · files.json/release.json · provenance · pin'ы llama.cpp/model.json/список файлов</p>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-3">Четыре build-скрипта импортируют; <code>light-desktop/artifact.py</code> уже демонстрирует паттерн. Бамп llama.cpp = одна правка вместо двух.</p>
+          </div>
+        </div>
+
+        <dl class="grid md:grid-cols-3 gap-4 text-sm">
+          <div><dt class="modlabel text-slate-400">Проблема</dt><dd>Общие допущения сборки (digest-схема, ldflags, pin'ы) размазаны по восьми скриптам; каждый бамп — N правок.</dd></div>
+          <div><dt class="modlabel text-slate-400">Решение</dt><dd>Один модуль поддержки сборки в scripts/ + общий манифест пейлоада эмбеддинга.</dd></div>
+          <div><dt class="modlabel text-slate-400">Выигрыш</dt><dd><ul class="space-y-1 text-sm">
+            <li>локальность: pin'ы живут один раз</li>
+            <li>рычаг: 4 скрипта на одном интерфейсе</li>
+            <li>linux/build.py получает покрытие тестами</li>
+          </ul></dd></div>
+        </dl>
+      </article>
+
+      <!-- ============ CANDIDATE 8 ============ -->
+      <article id="cand-8" class="rounded-xl border border-slate-200 bg-white shadow-sm p-6 space-y-5">
+        <div class="flex items-start justify-between gap-4">
+          <h2 class="font-serif text-xl font-semibold">8. Выселить MTS-специфику из хоста; плагины — в одном месте</h2>
+          <div class="flex gap-2 shrink-0">
+            <span class="text-xs font-semibold uppercase tracking-wider rounded-full bg-slate-200 text-slate-700 px-3 py-1">Speculative</span>
+            <span class="text-xs uppercase tracking-wider rounded-full bg-slate-100 text-slate-600 px-3 py-1">in-process</span>
+          </div>
+        </div>
+        <p class="font-mono text-xs text-slate-500 leading-5">backend/internal/server/{mts_sync.go,plugin_meetings.go,plugin_context.go,connectors.go,source_credentials.go} · extensions/tasks_tabs_new_services · macos/build.py</p>
+
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="rounded-lg border border-slate-200 p-4">
+            <p class="modlabel text-slate-400 mb-2">До — вендор расползся по ≥6 файлам хоста</p>
+            <pre class="mermaid">
+flowchart LR
+  MTS["концепция «встречи»<br/>(вендор-нейтральная?)"]
+  PM["plugin_meetings.go"] -. "mts-link: префиксы,<br/>origin_type mts_transcript" .-> MTS
+  PC["plugin_context.go"] -. "MTS-only админ-маршруты" .-> MTS
+  R["results.go / worker.go"] -. "mts_link_keys" .-> MTS
+  SC["source_credentials.go"] -. "MTS token-prefix" .-> MTS
+  MS["mts_sync.go · 592 строки<br/>живёт ради legacy test-connection"] -.-> C["connectors.go"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class PM,PC,R,SC,MS leak
+            </pre>
+          </div>
+          <div class="rounded-lg border border-slate-200 p-4 flex flex-col justify-center gap-3">
+            <p class="modlabel text-slate-400">После</p>
+            <div class="border-l-4 border-slate-700 bg-slate-50 rounded-r p-3 text-sm">
+              <p class="font-medium">Встречи = вендор-нейтральные ключи связывания</p>
+              <p class="text-xs text-slate-500 mt-1">MTS-словарь уезжает в адаптер плагина mts_link</p>
+            </div>
+            <div class="border-l-4 border-emerald-600 bg-emerald-50 rounded-r p-3 text-sm">
+              <p class="font-medium">mts_sync.go — удалить (−592 строки)</p>
+              <p class="text-xs text-slate-500 mt-1">legacy test-connection идёт через обработчик авторизации плагина, как у остальных</p>
+            </div>
+            <div class="border-l-4 border-slate-400 bg-slate-50 rounded-r p-3 text-sm">
+              <p class="font-medium">tabs → plugins/; десктоп-сборка обнаруживает архивы, а не список ID</p>
+            </div>
+          </div>
+        </div>
+
+        <dl class="grid md:grid-cols-3 gap-4 text-sm">
+          <div><dt class="modlabel text-slate-400">Проблема</dt><dd>Второй вендор встреч унаследует словарь MTS; миграция MTS локализована хорошо, но следы расползлись; две директории одного контракта плагина.</dd></div>
+          <div><dt class="modlabel text-slate-400">Решение</dt><dd>Нейтральные ключи встреч; уход от mts_sync.go; tabs под plugins/; обнаружение пакетов вместо перечня ID.</dd></div>
+          <div><dt class="modlabel text-slate-400">Выигрыш</dt><dd><ul class="space-y-1 text-sm">
+            <li>локальность: один вендор — один адаптер</li>
+            <li>−592 строки мёртвого контура</li>
+            <li>инструменты плагинов перестают перечислять два корня</li>
+          </ul></dd></div>
+        </dl>
+      </article>
+
+      </section>
+
+      <!-- ============ TOP RECOMMENDATION ============ -->
+      <section id="top-recommendation" class="rounded-xl border-2 border-indigo-300 deep text-white p-8 space-y-3">
+        <p class="modlabel text-indigo-300">Главная рекомендация</p>
+        <h2 class="font-serif text-2xl font-semibold"><a href="#cand-2" class="underline decoration-indigo-400 underline-offset-4">Кандидат 2 — SDK-клиент плагина как единственный путь к хосту</a></h2>
+        <p class="text-sm text-slate-300 leading-6">Это не новый модуль, а расширение интерфейса уже глубокого: plugin-sdk доказал глубину (подпись, ретраи, батчинг, нормализация), но его интерфейс уже всего контракта хоста — поэтому mts_link обходит валидацию сырым транспортом, gitlab monkey-patch'ит шесть методов, а ветка kaa/bugifx-syncs прямо сейчас копирует проверку таймстампов в два файла, потому что политике негде жить. Закрыть обход, вобрать batch-режимы и терпимость к записи — и класс багов 422 исчезает как класс, а фальшивый хост в тестах делает шов настоящим (два адаптера). Бонус-кандидат «на сегодня»: №3 — самый дешёвый, он прямо сейчас разнимет конфликты трёх висящих веток.</p>
+      </section>
+
+      <!-- ============ HEALTHY ============ -->
+      <section class="rounded-xl border border-slate-200 bg-white p-6">
+        <p class="modlabel text-slate-400 mb-2">Уже глубокое — не поднимать снова</p>
+        <p class="text-xs text-slate-600 leading-5">realtime.js (backoff/visibility/watchdog за 3 колбэка) · localization/generate.py (генератор с плейсхолдер-проверками; болен только формат вывода — кандидат 3) · macos/services.cjs + linux-services.cjs (образцовый адаптор: 8 переопределений) · plugin-sdk: подпись и контракт подписи Go↔JS на общих векторах · manifest с одним списком capability · i18n-рантайм · configuration-widgets.js (единственный явный интерфейс admin-страницы) · дисциплина stale-запросов в app.js (serial + AbortController) · проверка целостности пейлоада files.json/release.json при каждом старте.</p>
+      </section>
+
+      <footer class="text-xs text-slate-400 pb-8">Обзор: ai_secretary@devel (89328ab), 2026-10-16 · словарь: /codebase-design · предметная лексика: GLOSSARY.md · предыдущий проход: docs/architecture-review-2026-10(-followup).md, ADR 0001</footer>
+    </main>
+  </body>
+</html>

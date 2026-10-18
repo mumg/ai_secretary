@@ -1,0 +1,15 @@
+{
+  "id": "plugin-role-monitoring",
+  "kind": "plugin_role_monitoring",
+  "condition": "Configured synthetic GitLab adapter, source and MR workflow are enabled. A long synchronization exceeds the ordinary heartbeat TTL; one MR has multiple revisions and another review fails.",
+  "reported_behavior": "The adapter shows a generic connection error and data counters, the active source becomes stale, and the workflow shows no data with task counters. A failed MR review also makes a healthy workflow and successfully synchronized GitLab source require attention indefinitely. The overview counts the adapter, source and workflow as three data sources instead of one.",
+  "expected_behavior": "Probe adapter authorization only and distinguish expired credentials from transport failures. Keep active synchronization alive while preserving stale detection for stopped sources. Show persistent MR counts by latest revision without task counters. Request-driven sources never expire merely because they have no requests; explicit request errors remain visible. Individual MR processing failures remain in outcome counters without degrading healthy workflow, source or overall system status; runtime and connection failures must still be visible. The source count uses the same filtering as the data-source list and excludes adapters, templates and workflows.",
+  "automated_check": [
+    "TestPluginMonitoringSeparatesAdapterWorkflowAndSource",
+    "TestAdapterAuthorizationCheckDoesNotImportData",
+    "TestPluginStatusUsesConfiguredPollingInterval",
+    "plugins/gitlab/monitoring.test.mjs",
+    "TestOnDemandSourceNeverExpiresFromInactivity",
+    "TestAdminSourceCountMatchesVisibleSources"
+  ]
+}

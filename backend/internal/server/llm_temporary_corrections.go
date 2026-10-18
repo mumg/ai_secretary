@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/mumg/ai_secretary/backend/internal/config"
@@ -22,6 +23,8 @@ const llmPromptTemplateRevision = "2026-09-26.1"
 
 //go:embed llm_fix_manifest.json
 var llmFixManifestJSON []byte
+
+var warnedLLMFixManifestVersions sync.Map
 
 type llmReleaseFix struct {
 	FixID            string `json:"fix_id"`
@@ -145,7 +148,10 @@ func (q *request) activeTemporaryCorrections(model string, permanent M) M {
 	manifest, err := parseLLMReleaseManifest(llmFixManifestJSON, q.server.Version)
 	if err != nil {
 		// An absent or mismatched manifest never confirms a release fix.
-		slog.Warn("LLM fix manifest unavailable", "error_type", "invalid_manifest")
+		if _, warned := warnedLLMFixManifestVersions.LoadOrStore(q.server.Version, struct{}{}); !warned {
+			slog.Warn("LLM fix manifest unavailable", "error_type", "invalid_manifest",
+				"installed_version", q.server.Version, "manifest_version", manifest.ReleaseVersion, "error", err)
+		}
 		manifest = llmReleaseManifest{}
 	}
 	rows := q.rows(`SELECT c.correction_id::text,c.scope,c.issue_id,c.request_type,c.rule_text,c.model,c.template_revision,
