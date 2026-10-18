@@ -15,7 +15,7 @@ const list = value => Array.isArray(value) ? value : Array.isArray(value?.data) 
   Array.isArray(value?.data?.items) ? value.data.items : Array.isArray(value?.items) ? value.items : [];
 const text = value => value == null ? '' : String(value);
 const date = value => { if (value == null || value === '') return null;
-  const result = new Date(value); return Number.isFinite(result.getTime()) ? result : null; };
+  const result = new Date(value); return Number.isFinite(result.getTime()) && result.getUTCFullYear() >= 0 && result.getUTCFullYear() <= 9999 ? result : null; };
 // Node fetch wraps transport failures as "fetch failed" and hides DNS, TLS and
 // connection reasons in error.cause; surface that cause everywhere it matters.
 export const errorDetail = error => {

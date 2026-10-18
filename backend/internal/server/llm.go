@@ -207,6 +207,37 @@ type llmFailure struct {
 
 func (e *llmFailure) Error() string { return e.message }
 
+// llmProviderError reads a bounded provider error body and classifies it into
+// a fixed Russian phrase. The raw body never enters llmFailure (see the type
+// comment): only fixed classification labels may enter logs.
+func llmProviderError(body io.Reader) (diagnostic string, message string) {
+	raw, _ := io.ReadAll(io.LimitReader(body, 2048))
+	text := strings.ToValidUTF8(string(raw), " ")
+	var parsed M
+	if json.Unmarshal(raw, &parsed) == nil {
+		if m := str(obj(parsed, "error"), "message"); m != "" {
+			text = m
+		} else if m := str(parsed, "error"); m != "" {
+			text = m
+		}
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", ""
+	}
+	lower := strings.ToLower(text)
+	switch {
+	case strings.Contains(lower, "context length") || strings.Contains(lower, "context window") ||
+		strings.Contains(lower, "maximum context") || strings.Contains(lower, "num_ctx") ||
+		strings.Contains(lower, "prompt is too long") || strings.Contains(lower, "too many tokens") ||
+		strings.Contains(lower, "input too large"):
+		return "context_limit", "запрос превышает ограничения модели"
+	case strings.Contains(lower, "response_format") || strings.Contains(lower, "json_schema") ||
+		strings.Contains(lower, "json schema"):
+		return "unsupported_response_schema", "модель не поддерживает схему структурированного ответа"
+	}
+	return "request_rejected", ""
+}
+
 func correctedLLMPrompt(system string, corrections M, purpose string) string {
 	correction := strings.TrimSpace(str(corrections, purpose))
 	if correction == "" {
@@ -338,6 +369,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	started := time.Now()
 	measurement := llmMeasurement{}
+	var providerDetail string
 	recentID := q.server.startLLMRecent(schema, purpose, user, string(call.Retry.Kind), call.Retry.ID)
 	q.server.annotateLLMRecent(recentID, cfg)
 	defer func() {
@@ -365,7 +397,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			} else {
 				err = &llmFailure{message: detail, unavailable: true}
 			}
-			slog.Warn("LLM request failed", "schema", schema, "elapsed_seconds", time.Since(started).Seconds(), "reason", detail)
+			fields := []any{"schema", schema, "elapsed_seconds", time.Since(started).Seconds(), "reason", detail}
+			if providerDetail != "" {
+				fields = append(fields, "provider_detail", providerDetail)
+			}
+			slog.Warn("LLM request failed", fields...)
 		} else {
 			slog.Info("LLM request completed", "schema", schema, "elapsed_seconds", time.Since(started).Seconds())
 		}
@@ -508,7 +544,18 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
-		return nil, &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode), unavailable: response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusUnprocessableEntity && response.StatusCode != http.StatusRequestEntityTooLarge}
+		// 4xx — детерминированный отказ: повтор того же запроса не изменит
+		// результат, поэтому событие не уходит в цикл из восьми повторов.
+		permanent := response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity || response.StatusCode == http.StatusRequestEntityTooLarge
+		message := fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)
+		if permanent {
+			providerDiagnostic, classified := llmProviderError(response.Body)
+			providerDetail = providerDiagnostic
+			if classified != "" {
+				message += ": " + classified
+			}
+		}
+		return nil, &llmFailure{message: message, unavailable: !permanent, terminal: permanent}
 	}
 	var content string
 	streamResponse := !strings.Contains(response.Header.Get("Content-Type"), "application/json")

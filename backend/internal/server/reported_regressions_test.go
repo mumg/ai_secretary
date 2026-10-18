@@ -115,6 +115,19 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestRAGManagedLongDocumentAndPerInputDeadline(t)
 				return
 			}
+			if tc.ID == "mts-chat-microsecond-timestamp" {
+				TestDateFieldReportsOffendingValue(t)
+				TestDateFieldAcceptsValidTimestamps(t)
+				return
+			}
+			if tc.Kind == "pr_processing_recovery" {
+				t.Run("manual_retry", TestFailedEventReanalyze)
+				t.Run("sync_failure", TestFailedSourceSyncDoesNotBlockQueuedMailAnalysis)
+				t.Run("provider_privacy", TestLLMProviderErrorDoesNotExposeResponseData)
+				t.Run("provider_retries", TestProviderRejectionStopsEventRetries)
+				t.Run("folder_optin", TestFolderCodeOptInRoundTripAndRemoval)
+				return
+			}
 			if tc.Kind == "direct_source_connection" {
 				t.Run("migration", TestDirectConnectionRestoresSourceAndCredentials)
 				t.Run("creation", TestDirectConnectionRejectsAdapterCreation)
