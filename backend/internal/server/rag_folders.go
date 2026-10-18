@@ -41,9 +41,28 @@ func ragExcluded(path string, patterns []string) bool {
 	}
 	return false
 }
-func ragTextFile(path string) bool {
+
+// Documents are indexed from every connected folder. Source code and
+// machine-generated text join the corpus only when the folder opts in.
+// Lockfiles and logs never join: they are build noise, not knowledge.
+func ragDocTextFile(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
-	return strings.Contains(" .md .txt .rst .go .py .js .mjs .cjs .ts .tsx .jsx .java .kt .kts .swift .c .h .cpp .rs .sql .yaml .yml .toml .json .xml .html .css .sh .ps1 .log ", " "+ext+" ") && ext != ""
+	return ext != "" && strings.Contains(" .md .txt .rst ", " "+ext+" ")
+}
+func ragCodeFile(path string) bool {
+	if strings.Contains(strings.ToLower(filepath.Base(path)), "-lock.") {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext != "" && strings.Contains(" .go .py .js .mjs .cjs .ts .tsx .jsx .java .kt .kts .swift .c .h .cpp .rs .sql .yaml .yml .toml .json .xml .html .css .sh .ps1 ", " "+ext+" ")
+}
+func ragTextFile(path string) bool { return ragDocTextFile(path) || ragCodeFile(path) }
+func ragDocumentFile(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ragDocTextFile(path) || (ext != "" && strings.Contains(" .pdf .docx .xlsx ", " "+ext+" "))
+}
+func ragIndexedFile(path string, includeCode bool) bool {
+	return ragDocumentFile(path) || (includeCode && ragCodeFile(path))
 }
 func (s *Server) ragExtract(ctx context.Context, path string, data []byte) (string, bool, error) {
 	if ragTextFile(path) {
@@ -105,6 +124,7 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 		seen := []string{}
 		failures := 0
 		count := 0
+		includeCode := boolean(folder, "include_code")
 		// Root confinement applies to both the walk and each actual read. Symlinks
 		// are ignored, including files replaced by symlinks during a scan.
 		err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, walkErr error) error {
@@ -126,13 +146,15 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 			if entry.IsDir() {
 				return nil
 			}
+			if !ragIndexedFile(path, includeCode) {
+				return nil
+			}
+			// The file budget counts only indexable files: a folder with many
+			// pictures or binaries must not fail the walk before reaching
+			// its documents.
 			count++
 			if count > 10000 {
 				return fmt.Errorf("file limit reached")
-			}
-			ext := strings.ToLower(filepath.Ext(path))
-			if !ragTextFile(path) && ext != ".pdf" && ext != ".docx" && ext != ".xlsx" {
-				return nil
 			}
 			origin := id + ":" + filepath.ToSlash(path)
 			seen = append(seen, origin)
@@ -234,15 +256,16 @@ func (s *Server) ragFolderRoutes() {
 				fail(422, "Invalid exclusion pattern")
 			}
 		}
-		source := q.insert("communication_sources", M{"id": "folder-" + newID(), "label": m["label"], "source_type": "folder", "enabled": true, "settings": M{"root": root, "excludes": patterns}})
+		includeCode := folderIncludeCode(m)
+		source := q.insert("communication_sources", M{"id": "folder-" + newID(), "label": m["label"], "source_type": "folder", "enabled": true, "settings": M{"root": root, "excludes": patterns, "include_code": includeCode}})
 		ids := []any{}
 		if project != nil {
 			ids = append(ids, project)
 		}
 		q.tags(str(source, "id"), ids)
 		q.status = 201
-		return q.ragReturning(`WITH changed AS (INSERT INTO rag_folders(label,root,project_id,excludes,source_id)
-          VALUES($1,$2,$3,$4,$5) RETURNING *) SELECT * FROM changed`, m["label"], root, project, patterns, source["id"])
+		return q.ragReturning(`WITH changed AS (INSERT INTO rag_folders(label,root,project_id,excludes,include_code,source_id)
+          VALUES($1,$2,$3,$4,$5,$6) RETURNING *) SELECT * FROM changed`, m["label"], root, project, patterns, includeCode, source["id"])
 	})
 	s.route("PATCH /api/v1/rag/folders/{id}", true, func(q *request) any {
 		id := q.id("id")
@@ -260,13 +283,19 @@ func (s *Server) ragFolderRoutes() {
 			}
 			enabled = b
 		}
+		includeCode := boolean(old, "include_code")
+		if _, ok := m["include_code"]; ok {
+			includeCode = folderIncludeCode(m)
+		}
 		ids := []any{}
 		if project != nil {
 			ids = append(ids, project)
 		}
 		q.tags(str(old, "source_id"), ids)
-		q.update("communication_sources", old["source_id"], M{"enabled": enabled})
-		return q.ragReturning(`WITH changed AS (UPDATE rag_folders SET project_id=$2,enabled=$3,next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed`, id, project, enabled)
+		sourceSettings := obj(q.get("communication_sources", old["source_id"]), "settings")
+		sourceSettings["include_code"] = includeCode
+		q.update("communication_sources", old["source_id"], M{"enabled": enabled, "settings": sourceSettings})
+		return q.ragReturning(`WITH changed AS (UPDATE rag_folders SET project_id=$2,enabled=$3,include_code=$4,next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed`, id, project, enabled, includeCode)
 	})
 	s.route("POST /api/v1/rag/folders/{id}/scan", true, func(q *request) any {
 		return q.ragReturning("WITH changed AS (UPDATE rag_folders SET next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed", q.id("id"))

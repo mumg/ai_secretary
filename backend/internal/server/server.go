@@ -208,6 +208,11 @@ func dateField(m M, k string, required bool) {
 		return
 	}
 	if timestamp(v) == nil {
+		// Значение в сообщении делает отказ самодиагностируемым: например,
+		// плагин МТС Линк присылал "+05775…" при микросекундах в createdAtMs.
+		if s, ok := v.(string); ok && s != "" && len(s) <= 60 && strings.Trim(s, "0123456789-+:TZ. ") == "" {
+			fail(422, k+" must be an RFC3339 timestamp, got "+s)
+		}
 		fail(422, k+" must be an RFC3339 timestamp")
 	}
 }

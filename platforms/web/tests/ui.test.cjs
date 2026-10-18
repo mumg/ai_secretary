@@ -1163,3 +1163,18 @@ test('adapter monitoring has authorization only and workflow has MR counters', a
   assert.match(d.querySelector('#detail').textContent,/Авторизация действительна/);
   assert.doesNotMatch(d.querySelector('#detail').textContent,/Показатели/);
 });
+
+test('failed source event can be retried once from its detail', async t => {
+ const api=createAPI();api.data.source.analysis_state='FAILED';let retries=0;
+ const original=api.handle;
+ api.handle=async (url,options={})=>{
+  if(String(url).endsWith('/events/event1/analyze') && options.method==='POST') {
+   retries++;api.data.source.analysis_state='PENDING';return {ok:true,json:async()=>api.data.source};
+  }
+  return original(url,options);
+ };
+ const {d}=setup(t,api,'#tab=threads&kind=event&id=event1');await settle();
+ click(d,'[data-action="reanalyze-event"]');await settle();
+ assert.equal(retries,1);
+ assert.equal(d.querySelector('[data-action="reanalyze-event"]'),null);
+});

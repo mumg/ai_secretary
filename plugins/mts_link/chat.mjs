@@ -7,7 +7,12 @@ const shortID = id => createHash('sha256').update(id).digest('hex').slice(0, 16)
 const cursorKey = id => `mts_chat_cursors_${shortID(id)[0]}`;
 const timestamp = value => {
   const ms = Number(value);
-  return Number.isFinite(ms) && ms > 0 ? new Date(ms) : null;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const when = new Date(ms);
+  // Сервер хранит occurred_at как RFC3339 с четырёхзначным годом. Значение в
+  // микросекундах (или другой испорченный порядок) даёт "+05775…" или Invalid
+  // Date, и одно такое сообщение роняло всю синхронизацию чата.
+  return Number.isFinite(when.getTime()) && when.getUTCFullYear() <= 9999 ? when : null;
 };
 
 export function selectedChannelIDs(value) {
@@ -145,13 +150,14 @@ async function syncChat(socket, context, send, chat, cutoff, selfID) {
     if (!chatID(next) || next === before || page === 999) throw new Error('Не удалось завершить пагинацию чата МТС Линк');
     before = next;
   }
-  let count = 0, newest = previous;
+  let count = 0, newest = previous, skipped = 0;
   for (const page of pages.reverse()) {
     const profiles = new Map(page.profiles.map(profile => [profile.userId, profile]));
     const ordered = [...page.fresh].reverse();
     for (let i = 0; i < ordered.length; i += 100) {
       const slice = ordered.slice(i, i + 100);
       const records = slice.map(message => chatMessageRecord(chat, message, profiles, selfID)).filter(Boolean);
+      skipped += slice.length - records.length;
       if (records.length) {
         const result = await send({ messages: records });
         count += Number(result.created || 0);
@@ -161,6 +167,8 @@ async function syncChat(socket, context, send, chat, cutoff, selfID) {
       await context.put(key, bucket);
     }
   }
+  if (skipped) console.log(JSON.stringify({ event: 'mts chat messages skipped', level: 'WARN',
+    chat_id: chat.chatId, count: skipped }));
   return count;
 }
 

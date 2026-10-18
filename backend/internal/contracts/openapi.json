@@ -146,12 +146,34 @@
     },
     "/api/v1/admin/llm/connections/{connection}/default": {
       "post": {
-        "tags": ["admin"],
+        "tags": [
+          "admin"
+        ],
         "summary": "Select an enabled saved connection as the default model",
-        "parameters": [{"name": "connection", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
-          "200": {"description": "Updated settings", "content": {"application/json": {"schema": {"type": "object"}}}},
-          "409": {"description": "Connection is disabled"}
+          "200": {
+            "description": "Updated settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Connection is disabled"
+          }
         }
       }
     },
@@ -585,6 +607,10 @@
                       "maxLength": 200
                     },
                     "maxItems": 100
+                  },
+                  "include_code": {
+                    "type": "boolean",
+                    "description": "Include source code; new folders default to documents only."
                   }
                 },
                 "required": [
@@ -636,6 +662,10 @@
                   },
                   "enabled": {
                     "type": "boolean"
+                  },
+                  "include_code": {
+                    "type": "boolean",
+                    "description": "Include source code; new folders default to documents only."
                   }
                 },
                 "required": [],
@@ -2450,14 +2480,39 @@
     },
     "/api/v1/chat/requests/{request_id}/live": {
       "get": {
-        "tags": ["chat"],
+        "tags": [
+          "chat"
+        ],
         "summary": "Stream queued chat progress and partial answer",
         "operationId": "stream_chat_request_live",
-        "parameters": [{"name":"request_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
-          "200": {"description":"SSE chat_update snapshots until completion","content":{"text/event-stream":{"schema":{"type":"string"}}}},
-          "404": {"description":"Chat request not found"},
-          "422": {"description":"Invalid request ID"}
+          "200": {
+            "description": "SSE chat_update snapshots until completion",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Chat request not found"
+          },
+          "422": {
+            "description": "Invalid request ID"
+          }
         }
       }
     },
@@ -4252,6 +4307,37 @@
           }
         }
       }
+    },
+    "/api/v1/events/{id}/analyze": {
+      "post": {
+        "summary": "Retry a failed event analysis",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event returned to the processing queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Event is not failed or has already been queued"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4503,7 +4589,10 @@
             "anyOf": [
               {
                 "additionalProperties": {
-                  "type": ["integer", "string"]
+                  "type": [
+                    "integer",
+                    "string"
+                  ]
                 },
                 "type": "object"
               },

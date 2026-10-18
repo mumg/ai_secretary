@@ -28,7 +28,7 @@ fun TaskActionIconButton(
             .size(48.dp)
             .border(
                 width = if (highlighted) 2.dp else 1.dp,
-                color = if (highlighted) Color(0xFFFFD166) else MaterialTheme.colorScheme.outline,
+                color = if (highlighted) Color(0xFFF95721) else MaterialTheme.colorScheme.outline,
                 shape = taskActionShape,
             ),
         content = content,
