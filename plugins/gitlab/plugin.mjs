@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import tls from 'node:tls';
 import {requestReview} from './workflow.mjs';
 import {PluginClient, createLLMTransport, createSignedTransport} from './sdk/index.mjs';
-import {GitLabAPI, assignmentDate, digest, externalID, groupIDs, issueActive, mrActive, projectIDs} from './gitlab.mjs';
+import {GitLabAPI, assignmentDate, digest, externalID, groupIDs, resolveProjectScopes, issueActive, mrActive, projectIDs} from './gitlab.mjs';
 
 if (['darwin', 'win32'].includes(process.platform) &&
     typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
@@ -396,17 +396,11 @@ export async function syncGitLab(config, client, api = new GitLabAPI(config), on
   const groups = groupIDs(config);
   const selectedProjects = projectIDs(config);
   if (!groups.length && !selectedProjects.length) throw new Error('Выберите проекты или группы GitLab');
-  const projects = [...selectedProjects];
-  const knownProjects = new Set(projects);
-  for (const group of groups) {
-    for (const project of await api.groupProjects(group)) {
-      const id = String(project.id);
-      if (!/^\d+$/.test(id) || knownProjects.has(id)) continue;
-      knownProjects.add(id);
-      projects.push(id);
-    }
-  }
-  if (projects.length > 500) throw new Error('Выбрано более 500 проектов GitLab');
+  const projectScopes=await resolveProjectScopes(config,api);
+  const projects=Object.keys(projectScopes);
+  // Legacy arrays keep their source-level scope until the user saves mappings.
+  if ([config.project_ids,config.group_ids].some(value=>value?.trim().startsWith('{')))
+    await client.setContext('gitlab_project_scopes',projectScopes);
   const depthDays = Number(config.initial_sync_days || 30);
   if (!Number.isInteger(depthDays) || depthDays < 1 || depthDays > 3650) throw new Error('Глубина загрузки: от 1 до 3650 дней');
   const depthStart = Date.now() - depthDays * 86400000;

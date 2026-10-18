@@ -149,3 +149,5 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 
 Автоматический анализ личных чатов МТС Линк в общем пространстве:
 `cases/mts-personal-chats-common-space.json` (`TestMTSPersonalChatsUseCommonSpaceAndRelationships`).
+
+Выбор общего пространства для канала МТС Линк: `cases/mts-chat-common-selection.json` (`TestMTSChatImportRequiresProject`).

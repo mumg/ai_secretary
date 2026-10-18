@@ -284,6 +284,7 @@ type pluginConfigurationStep struct {
 }
 
 type pluginSettingsField struct {
+	ProjectMapping bool                    `json:"project_mapping,omitempty"`
 	Scope          string                  `json:"scope,omitempty"`
 	Options        []pluginSettingOption   `json:"options,omitempty"`
 	When           *pluginSettingCondition `json:"when,omitempty"`

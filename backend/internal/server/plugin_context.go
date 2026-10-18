@@ -159,6 +159,9 @@ func (s *Server) pluginContextRoutes() {
 				q.mtsPersonalChatScopes(str(plugin, "source_id"), catalog)
 			}
 		}
+		if str(plugin, "package_id") == "gitlab_resources" && key == "gitlab_project_scopes" {
+			q.gitlabProjectScopes(plugin, value)
+		}
 		cipher := must(s.Config.Encrypt(string(value)))
 		q.exec(`INSERT INTO plugin_context_entries(plugin_id,key,value_cipher) VALUES($1,$2,$3)
 			ON CONFLICT(plugin_id,key) DO UPDATE SET value_cipher=excluded.value_cipher,updated_at=now()`,

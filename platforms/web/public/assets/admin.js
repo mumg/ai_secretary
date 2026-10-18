@@ -633,6 +633,7 @@ function refreshPluginSelectionCatalogs() {
       if (!field.table || !field.catalog_handler) continue;
       let selected;
       try { selected = JSON.parse(plugin.settings_values?.[field.id] || "[]"); } catch { continue; }
+      if (field.project_mapping && selected && !Array.isArray(selected)) selected = Object.keys(selected);
       if (!Array.isArray(selected) || !selected.length) continue;
       const key = `${plugin.id}:${field.id}`;
       const previous = pluginSelectionCatalogs.get(key);
@@ -658,13 +659,15 @@ function pluginSettingsMarkup(plugin) {
       if (field.table) {
         let rows = [];
         try { rows = JSON.parse(value || "[]"); } catch { /* invalid saved value is shown as empty */ }
+        const mapping = field.project_mapping && rows && !Array.isArray(rows) ? rows : {};
+        if (field.project_mapping && rows && !Array.isArray(rows)) rows = Object.keys(rows);
         if (field.catalog_handler && (!Array.isArray(rows) || !rows.length)) return "";
         const catalog = pluginSelectionCatalogs.get(`${plugin.id}:${field.id}`);
         const loading = field.catalog_handler && rows.some(row => !catalog?.labels?.has(row)) &&
           (!catalog || catalog.loading);
         return `<div class="plugin-status-summary"><strong>${escapeText(tr(field.label))}</strong>${Array.isArray(rows) && rows.length ?
           loading ? `<p>${tr("Загрузка списка…")}</p>` :
-          `<table><tbody>${rows.map(row => `<tr><td>${escapeText(catalog?.labels?.get(row) || row)}</td></tr>`).join("")}</tbody></table>` :
+          `<table><tbody>${rows.map(row => `<tr><td>${escapeText(catalog?.labels?.get(row) || row)}</td>${mapping[row] ? `<td>${escapeText(mapping[row] === "root" ? tr("Общее пространство") : (tagsState.find(project => project.id === mapping[row])?.path || tagsState.find(project => project.id === mapping[row])?.name || mapping[row]))}</td>` : ""}</tr>`).join("")}</tbody></table>` :
           `<p>${tr("Список пуст")}</p>`}</div>`;
       }
       return value ? `<p>${escapeText(field.label)}: <strong>${escapeText(field.options?.find(option => option.value === value)?.label || value)}</strong></p>` : "";
@@ -1177,7 +1180,7 @@ function projectDescendant(id, ancestor) {
   return false;
 }
 function projectParentOptions(current = "", excluded = "") {
-  return `<option value="">${tr("Корневой проект")}</option>` + tagsState.filter(p=>!excluded || !projectDescendant(p.id,excluded)).map(p=>`<option value="${escapeAttr(p.id)}" ${p.id===current?'selected':''}>${escapeText(p.path || p.name)}</option>`).join("");
+  return `<option value="">${tr("Общее пространство")}</option>` + tagsState.filter(p=>!excluded || !projectDescendant(p.id,excluded)).map(p=>`<option value="${escapeAttr(p.id)}" ${p.id===current?'selected':''}>${escapeText(p.path || p.name)}</option>`).join("");
 }
 function renderTags() {
   const list = $("tagList"), parent=$("newTagParent"), selected=parent.value;

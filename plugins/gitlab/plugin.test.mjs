@@ -538,3 +538,23 @@ test('reviewer approval changes are reconciled even without a new MR updated_at'
   assert.equal(f.events.get('gitlab:42:mr:3').assignment_active, true);
   assert.equal(f.llm.length, 2);
 });
+
+test('group mappings inherit, direct repositories override and conflicts require an explicit choice', async () => {
+ const {resolveProjectScopes, selectionScopes} = await import('./gitlab.mjs');
+ const project='11111111-1111-4111-8111-111111111111';
+ const api={groupProjects:async()=>[{id:42},{id:43}]};
+ assert.deepEqual(await resolveProjectScopes({group_ids:JSON.stringify({17:project}),project_ids:'{"42":"root"}'},api),{'42':'root','43':project});
+ await assert.rejects(resolveProjectScopes({group_ids:JSON.stringify({17:project,18:'root'})},api),/разные проекты/);
+ assert.deepEqual(selectionScopes({project_ids:'["42"]'},'project_ids'),{'42':'root'});
+ assert.throws(()=>selectionScopes({project_ids:'{"42":"invalid"}'},'project_ids'),/Некорректный/);
+});
+
+test('scope snapshot precedes import and legacy selections keep source scope', async () => {
+ const f=fixture(),g=apiFixture();
+ await syncGitLab(config,f.client,g.api);
+ assert.equal(f.context.has('gitlab_project_scopes'),false);
+ const original=f.client.taskBatch;
+ f.client.taskBatch=async body=>{assert.deepEqual(f.context.get('gitlab_project_scopes'),{'42':'root'});return original(body);};
+ await syncGitLab({...config,project_ids:'{"42":"root"}'},f.client,g.api);
+ assert.deepEqual(f.context.get('gitlab_project_scopes'),{'42':'root'});
+});

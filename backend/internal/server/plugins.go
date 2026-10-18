@@ -579,8 +579,22 @@ func (s *Server) pluginRoutes() {
 			for _, raw := range fields {
 				field := M(raw.(map[string]any))
 				if str(field, "id") == key && ((!validPluginInteger(field, setting)) ||
-					boolean(field, "table") && !validPluginSelectionTable(setting, pluginTableMax(field))) {
+					boolean(field, "table") && !validPluginSettingTable(field, setting)) {
 					fail(422, "Invalid plugin setting")
+				}
+			}
+			for _, raw := range fields {
+				field := M(raw.(map[string]any))
+				if str(field, "id") != key || !boolean(field, "project_mapping") {
+					continue
+				}
+				var mapping map[string]string
+				if json.Unmarshal([]byte(setting), &mapping) == nil {
+					for _, project := range mapping {
+						if project != "root" {
+							q.memoryProject(project)
+						}
+					}
 				}
 			}
 			if boolean(row, "is_adapter") && adapterAddressField(obj(row, "package_manifest"), key) && current[key] != "" && setting != "" && setting != current[key] && len(q.rows("SELECT id FROM plugin_installations WHERE adapter_id=$1", id)) > 0 {
@@ -1031,7 +1045,7 @@ func (s *Server) pluginRoutes() {
 					if !monitorPersonal {
 						fail(409, "Отслеживание личных чатов выключено")
 					}
-				} else if len(q.rows("SELECT 1 FROM communication_thread_projects WHERE source_id=$1 AND thread_external_id=$2 AND tracked AND project_id IS NOT NULL", source, m["thread_external_id"])) == 0 {
+				} else if len(q.rows("SELECT 1 FROM communication_thread_projects WHERE source_id=$1 AND thread_external_id=$2 AND tracked", source, m["thread_external_id"])) == 0 {
 					fail(409, "Чат не привязан к проекту для отслеживания")
 				}
 			}
