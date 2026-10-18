@@ -347,7 +347,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .llm-connection-list, .llm-analysis-list { display: grid; gap: 12px; margin-block: 16px; }
 .llm-connection-card, .llm-analysis-row, .llm-cascade-step { border: 1px solid var(--line); border-radius: var(--radius-m); padding: 16px; }
 .llm-connection-card, .llm-analysis-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
-.llm-connection-card.is-default { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.llm-connection-card.is-default { border-color: var(--positive); box-shadow: inset 3px 0 0 var(--positive); }
 .llm-connection-card p, .llm-analysis-row p { margin: 4px 0; overflow-wrap: anywhere; }
 .llm-parameter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px,1fr)); gap: 12px; margin-block: 16px; }
 .llm-parameter-grid .llm-prompt { grid-column: 1 / -1; }
