@@ -103,3 +103,65 @@ func TestWorkflowLeaseRecoveryIsolationAndRevision(t *testing.T) {
 		t.Fatal(exhausted)
 	}
 }
+
+func TestWorkflowReviewPausesAndResumes(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	w := uploadSourcePluginPackage(t, s, rewritePluginManifest(t, testPluginPackage(t, ""), func(m M) {
+		m["kind"] = "workflow"
+		m["permissions"] = []string{pluginWorkflowExecute, pluginLLMAnalyze}
+	}), 201)
+	call(t, s, "POST", "/api/v1/admin/plugins/sample_chat/enable", M{}, 200)
+	source := call(t, s, "POST", "/api/v1/admin/plugins", M{"id": "sample_source", "label": "Synthetic source",
+		"permissions": []string{pluginTaskWrite, pluginWorkflowSubmit}}, 201).(map[string]any)
+	other := call(t, s, "POST", "/api/v1/admin/plugins", M{"id": "other_source", "label": "Other synthetic source",
+		"permissions": []string{pluginWorkflowSubmit}}, 201).(map[string]any)
+	seq := 0
+	invoke := func(id string, credentials M, action string, body M, status int) M {
+		t.Helper()
+		seq++
+		return signedPluginPathCall(t, s, id, str(credentials, "secret"), fmt.Sprintf("workflow_nonce_%08d", seq), "workflow:"+action, body, status)
+	}
+	signedPluginPathCall(t, s, "sample_source", str(source, "secret"), "workflow_task_nonce_01", "tasks:batch",
+		M{"tasks": []M{{"external_id": "change-1", "title": "Synthetic change", "status": "NEW"}}}, 200)
+	submit := M{"workflow_id": "sample_chat", "external_id": "change-1", "revision": "sha-a", "input": M{"content": "synthetic diff", "complete": true}}
+	run := invoke("sample_source", source, "submit", submit, 200)
+	if duplicate := invoke("sample_source", source, "submit", submit, 200); duplicate["id"] != run["id"] {
+		t.Fatal("duplicate event created another run")
+	}
+	invoke("other_source", other, "poll", M{"run_id": run["id"]}, 404)
+	claimed := obj(invoke("sample_chat", w, "claim", M{}, 200), "run")
+	lease := M{"run_id": run["id"], "lease_token": claimed["lease_token"], "checkpoint": M{}}
+
+	review := M{"run_id": run["id"], "lease_token": lease["lease_token"], "step": "approve_output", "category": "other", "title": "Synthetic proposal", "payload": M{"text": "Original proposal"}}
+	item := invoke("sample_chat", w, "review", review, 200)
+	if claim := obj(invoke("sample_chat", w, "claim", M{}, 200), "run"); len(claim) != 0 {
+		t.Fatal("review did not pause workflow")
+	}
+	invoke("sample_chat", w, "complete", M{"run_id": run["id"], "lease_token": lease["lease_token"], "result": M{"done": true}}, 404)
+	call(t, s, "POST", "/api/v1/review/"+str(item, "id")+"/decision", M{"status": "APPROVED"}, 200)
+	resumed := obj(invoke("sample_chat", w, "claim", M{}, 200), "run")
+	if len(resumed["reviews"].([]any)) != 1 {
+		t.Fatal("decision not returned")
+	}
+	review["lease_token"] = resumed["lease_token"]
+	if decision := invoke("sample_chat", w, "review", review, 200); decision["status"] != "APPROVED" {
+		t.Fatal("approval lost")
+	}
+	review["payload"] = M{"text": "Changed proposal"}
+	invoke("sample_chat", w, "review", review, 409)
+	invoke("sample_chat", w, "complete", M{"run_id": run["id"], "lease_token": resumed["lease_token"], "result": M{"done": true}}, 200)
+	submit["revision"] = "sha-rejected"
+	rejectedRun := invoke("sample_source", source, "submit", submit, 200)
+	claimed = obj(invoke("sample_chat", w, "claim", M{}, 200), "run")
+	review["run_id"], review["lease_token"] = rejectedRun["id"], claimed["lease_token"]
+	rejectedItem := invoke("sample_chat", w, "review", review, 200)
+	call(t, s, "POST", "/api/v1/review/"+str(rejectedItem, "id")+"/decision", M{"status": "REJECTED"}, 200)
+	if polled := invoke("sample_source", source, "poll", M{"run_id": rejectedRun["id"]}, 200); polled["state"] != "FAILED" {
+		t.Fatal("rejected workflow resumed", polled)
+	}
+	if claim := obj(invoke("sample_chat", w, "claim", M{}, 200), "run"); len(claim) != 0 {
+		t.Fatal("rejected workflow was claimed")
+	}
+
+}

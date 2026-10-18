@@ -52,6 +52,7 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 	return worked, nil
 }
 func (s *Server) Worker(ctx context.Context) {
+	go s.maintainLLMRecent(ctx)
 	waiting := false
 	for ctx.Err() == nil {
 		ready, err := s.setupWizardReady(ctx)

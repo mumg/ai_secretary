@@ -5,6 +5,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const C = window.SecretaryCore,
     e = C.escape;
   const tabs = [
+    "review",
     "tasks",
     "delegations",
     "meetings",
@@ -14,6 +15,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     "status",
   ];
   const names = {
+    review: tr("Рецензия"),
     tasks: tr("План на сегодня"),
     delegations: tr("Поручения"),
     meetings: tr("Предстоящие встречи"),
@@ -23,6 +25,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     status: tr("Состояние компонентов"),
   };
   const searches = {
+    review: tr("записям"),
     tasks: tr("задачам"),
     delegations: tr("поручениям"),
     meetings: tr("встречам"),
@@ -268,7 +271,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         "result",
         "thread",
         "event",
-        "component", "memory", "knowledge",
+        "component", "memory", "knowledge", "review",
       ].includes(kind) && id
         ? { kind, id }
         : null;
@@ -398,10 +401,17 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         (overdue ? badge(tr("Просрочена"), "error") : ""),
     };
   }
+  const reviewCategory = category => ({mail:tr("Исходящие письма"),task:tr("Задачи и поручения"),other:tr("Другие объекты")}[category] || tr("Другие объекты"));
+  function reviewHTML(item) {
+    const p = item.payload || {};
+    const status = {PENDING:tr("Нужно подтвердить"),APPROVED:tr("Подтверждено"),REJECTED:tr("Отклонено")}[item.status] || item.status;
+    return head(reviewCategory(item.category)) + `<h2>${e(item.title)}</h2><div class="tags">${badge(status)}</div>${item.description ? `<p class="text-body">${e(item.description)}</p>` : ""}${item.category === "mail" ? `<div class="facts">${fact(tr("Получатели"),e((p.recipients || []).join(", ")))}${fact(tr("Тема"),e(p.subject))}</div><div class="text-body">${e(p.body)}</div>` : `<pre class="text-body">${e(JSON.stringify(p,null,2))}</pre>`}${item.status === "PENDING" ? `<p class="muted">${tr("Подтверждение разрешает продолжение обработки. Статус отправки или выполнения определяется отдельно.")}</p><div class="actions"><button class="primary" data-review-decision="APPROVED">${tr("Подтвердить")}</button><button data-review-decision="REJECTED">${tr("Отклонить")}</button></div>` : ""}`;
+  }
   function card(row) {
     const x = row.value;
     let c;
-    if (row.kind === "task") c = taskCard(x);
+    if (row.reviewCategory) c = {title:x.title, sub:date(x.created_at), preview:x.description, tags:badge(tr("Нужно подтвердить"))};
+    else if (row.kind === "task") c = taskCard(x);
     else if (row.kind === "delegation")
       c = {
         title: x.title,
@@ -511,6 +521,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           value,
           group: tr("Компоненты"),
         }));
+      } else if (tab === "review") {
+        const page = await api(`/review?${new URLSearchParams({q:state.q,offset:more?v.rows.length:0,limit:100})}`, {signal});
+        rows = page.items.map(value => ({kind:value.kind,value,reviewCategory:value.category,group:reviewCategory(value.category)}));
+        hasMore = page.has_more;
       } else if (tab === "memory") {
         await loadMemoryProjects();
         const page = await api(`/memory?${new URLSearchParams({project_id:$("memory-project").value, status:$("memory-status").value, kind:$("memory-kind").value, q:state.q, offset:more?v.rows.length:0, limit:30})}`, {signal});
@@ -957,6 +971,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         data = state.system;
       } else {
         const path = {
+          review: `/review/${selected.id}`,
           task: `/tasks/${selected.id}`,
           delegation: `/delegations/${selected.id}`,
           meeting: `/meetings/${selected.id}/context`,
@@ -999,7 +1014,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if (selected.kind === "task" && $("task-edit-form")?.dataset.taskId === selected.id) return;
       if (changed)
         setDetail(
-          (selected.kind === "memory" ? memoryHTML(data) : selected.kind === "knowledge" ? knowledgeHTML(data) : selected.kind === "delegation"
+          (selected.kind === "review" ? reviewHTML(data) : selected.kind === "memory" ? memoryHTML(data) : selected.kind === "knowledge" ? knowledgeHTML(data) : selected.kind === "delegation"
             ? delegationHTML(data)
             : selected.kind === "task"
               ? taskHTML(data)
@@ -1401,6 +1416,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   async function action(event) {
     const b = event.target.closest("button");
     if (!b) return;
+    if (b.dataset.reviewDecision && state.selected?.kind === "review") {
+      await mutate(b, `/review/${state.selected.id}/decision`, {body:JSON.stringify({status:b.dataset.reviewDecision})});
+      await loadDetail();
+      return;
+    }
     if (b.hasAttribute("data-force-llm")) {
       if (state.forceLLMBusy) return;
       state.forceLLMBusy = true;
@@ -1847,6 +1867,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if (!state.configured) await configure();
       if (topics.has("all")) await loadMemoryProjects(true);
       const listChanged = {
+        review: has("review", "tasks", "delegations"),
         tasks: has("tasks", "meetings"),
         delegations: has("delegations"),
         meetings: has("meetings"),
@@ -1856,6 +1877,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         status: has("status", "tasks", "events", "chat", "contexts"),
       }[state.tab];
       const detailChanged = {
+        review: has("review"),
         task: has("tasks", "events"),
         delegation: has("delegations", "events"),
         meeting: has("contexts", "meetings", "events"),

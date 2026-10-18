@@ -21,6 +21,7 @@
 | Переписки и объединение писем | [EMAIL_THREADS.md](EMAIL_THREADS.md) |
 | Коррекция терминов в ASR-транскриптах | [asr-term-correction.md](asr-term-correction.md) |
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
+| Локальные обновления macOS и Linux | [local-updates.md](local-updates.md) |
 | Предварительная конфигурация | [PRECONFIGURATION.md](PRECONFIGURATION.md) |
 | Совместимость мобильного API | [mobile-api-compatibility.md](mobile-api-compatibility.md) |
 | Отчёты об ошибках анализа | [diagnostic-reporting.md](diagnostic-reporting.md) |
@@ -28,6 +29,7 @@
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
 | Плагины, адаптеры и источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
+| Очередь подтверждений «Рецензия» | [review.md](review.md) |
 | Workflow-плагины и дозагрузка контекста | [workflow.md](workflow.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |

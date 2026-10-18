@@ -78,6 +78,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestMTSChatImportRequiresProject(t)
 				return
 			}
+			if tc.Kind == "embedding_request_stale_after_restart" {
+				TestLLMRecentLeaseSurvivesRestartAndSeparatesProcesses(t)
+				return
+			}
 			if tc.Kind == "mts_personal_chats" {
 				TestMTSPersonalChatsUseCommonSpaceAndRelationships(t)
 				return
