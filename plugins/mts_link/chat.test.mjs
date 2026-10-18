@@ -77,3 +77,18 @@ test('chats without project assignments never fetch or submit messages', async (
  assert.equal(result.chats,0);
  assert.equal(calls.includes('Chat.GetMessagesV2'),false);
 });
+
+test('personal dialogs use one switch independently of projects', async () => {
+ const personal='11111111-1111-4111-8111-111111111111', group='22222222-2222-4222-8222-222222222222';
+ const fetched=[];
+ const socket={call:async(method,args)=>{
+  if(method==='Chat.GetMyChannelsV3')return {value:{items:[]}};
+  if(method==='Chat.GetMyDialogsAndGroupChatsV3')return {value:{items:[{type:'DialogListItem',value:{chatId:personal}},{type:'GroupChatListItem',value:{chatId:group}}]}};
+  fetched.push(args.chatId);return {value:{messages:[]}};
+ }};
+ const context={put:async()=>{},get:async()=>({found:false})};
+ await syncChats(socket,context,async()=>({}),{monitorPersonal:true,chatProjects:{},days:7});
+ assert.deepEqual(fetched,[personal]);fetched.length=0;
+ await syncChats(socket,context,async()=>({}),{monitorPersonal:false,chatProjects:{[personal]:'old-project',[group]:'sample-project'},days:7});
+ assert.deepEqual(fetched,[group]);
+});

@@ -166,6 +166,7 @@ platforms/docker/compose.sh -f platforms/docker/compose.preconfigured.yaml up -d
     "capability_id": "transcripts",
     "settings": {
       "base_url": "https://gw.mts-link.ru",
+      "monitor_personal_chats": "yes",
       "chat_projects": "{}"
     }
   }

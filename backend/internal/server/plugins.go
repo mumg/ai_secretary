@@ -987,6 +987,14 @@ func (s *Server) pluginRoutes() {
 			fail(422, "Invalid messages batch")
 		}
 		source := str(plugin, "source_id")
+		personal := map[string]bool{}
+		monitorPersonal := false
+		if str(plugin, "package_id") == "mts_link_meetings" {
+			personal = q.mtsPersonalChats(str(plugin, "id"))
+			settings, err := s.effectivePluginSettings(q.Context, q.db, str(plugin, "id"))
+			check(err)
+			monitorPersonal = settings["monitor_personal_chats"] != "no"
+		}
 		seen := map[string]bool{}
 		result := M{"source_id": source, "created": 0, "updated": 0, "unchanged": 0}
 		for _, value := range items {
@@ -1018,9 +1026,16 @@ func (s *Server) pluginRoutes() {
 			if direction == "" {
 				direction = "INCOMING"
 			}
-			if str(plugin, "package_id") == "mts_link_meetings" && len(q.rows("SELECT 1 FROM communication_thread_projects WHERE source_id=$1 AND thread_external_id=$2 AND tracked", source, m["thread_external_id"])) == 0 {
-				fail(409, "Чат не привязан к проекту для отслеживания")
+			if str(plugin, "package_id") == "mts_link_meetings" {
+				if personal[str(m, "thread_external_id")] {
+					if !monitorPersonal {
+						fail(409, "Отслеживание личных чатов выключено")
+					}
+				} else if len(q.rows("SELECT 1 FROM communication_thread_projects WHERE source_id=$1 AND thread_external_id=$2 AND tracked AND project_id IS NOT NULL", source, m["thread_external_id"])) == 0 {
+					fail(409, "Чат не привязан к проекту для отслеживания")
+				}
 			}
+
 			event := M{"source_id": source, "source_type": "plugin", "external_id": m["external_id"],
 				"event_type": "message", "thread_external_id": m["thread_external_id"], "direction": direction,
 				"subject": m["subject"], "author": m["author"], "participants": participants,

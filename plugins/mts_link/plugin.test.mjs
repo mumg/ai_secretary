@@ -134,7 +134,7 @@ test('personal dialogs and selected channels sync oldest messages first and resu
     if (sent === 1) throw new Error('delivery interrupted');
     return { created: 2 };
   };
-  const config = { chatProjects: {[channel]: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", [dialog]: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}, chatUserID: 'person-a', days: 90 };
+  const config = { monitorPersonal: true, chatProjects: {[channel]: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", [dialog]: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}, chatUserID: 'person-a', days: 90 };
   await assert.rejects(syncChats(socket, context, send, config, new Date('2026-01-03')), /delivery interrupted/);
   const result = await syncChats(socket, context, send, config, new Date('2026-01-03'));
   assert.equal(result.created, 2);

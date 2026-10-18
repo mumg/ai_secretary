@@ -52,7 +52,7 @@ export async function listChats(socket) {
     if (!chatID(item.value?.chatId) || seen.has(item.value.chatId)) continue;
     const person = profiles.get(item.value.interlocutorId);
     const name = item.value.name || person?.displayName || [person?.firstName, person?.lastName].filter(Boolean).join(' ');
-    catalog.push({ id: item.value.chatId, name: String(name || 'Переписка МТС Линк').slice(0, 200), kind: 'dialog' });
+    catalog.push({ id: item.value.chatId, name: String(name || 'Переписка МТС Линк').slice(0, 200), kind: item.type === 'DialogListItem' ? 'personal' : 'group' });
     seen.add(item.value.chatId);
   }
   if (catalog.length > 5000) throw new Error('Каталог чатов МТС Линк превышает 5000 записей');
@@ -142,8 +142,8 @@ export function chatMessageRecord(chat, message, profiles, selfID = '') {
   const authorName = String(author?.displayName || [author?.firstName, author?.lastName].filter(Boolean).join(' ') || message.authorId || 'Участник');
   return {
     external_id: `mts-chat:${message.id}`, thread_external_id: `mts-chat:${chat.chatId}`,
-    subject: String(chat.name || (chat.kind === 'dialog' ? 'Личная переписка МТС Линк' : 'Канал МТС Линк')).slice(0, 2000),
-    author: authorName.slice(0, 512), body: body.slice(0, 8 << 20), occurred_at: when.toISOString(),
+    subject: String(chat.name || (['dialog', 'personal'].includes(chat.kind) ? 'Личная переписка МТС Линк' : 'Канал МТС Линк')).slice(0, 2000),
+    author: authorName.slice(0, 512), participants: [...profiles.values()].map(profile => ({name: String(profile.displayName || [profile.firstName, profile.lastName].filter(Boolean).join(' ') || profile.userId || 'Участник').slice(0, 512)})), body: body.slice(0, 8 << 20), occurred_at: when.toISOString(),
     direction: selfID ? (message.authorId === selfID ? 'OUTGOING' : 'INCOMING') : 'INTERNAL',
     source_url: `https://my.mts-link.ru/chats/${chat.kind === 'channel' ? 'channel' : 'dialog'}/${chat.chatId}`,
   };
@@ -205,7 +205,7 @@ export async function syncChats(socket, context, send, config, now = new Date())
     await context.put(`mts_channel_catalog_${i / 50}`, catalog.slice(i, i + 50));
   await context.put('mts_channel_catalog_count', Math.ceil(catalog.length / 50));
   const selected = config.chatProjects || {};
-  const chats = catalog.filter(item => selected[item.id]).map(item => ({ chatId: item.id, name: item.name, kind: item.kind }));
+  const chats = catalog.filter(item => item.kind === 'personal' ? config.monitorPersonal : selected[item.id]).map(item => ({ chatId: item.id, name: item.name, kind: item.kind }));
   let created = 0;
   const cutoff = new Date(now.getTime() - config.days * 86400000);
   for (const chat of chats) created += await syncChat(socket, context, send, chat, cutoff, config.chatUserID);

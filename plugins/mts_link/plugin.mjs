@@ -61,7 +61,7 @@ export function loadConfig(raw) {
   if (!Number.isInteger(poll) || poll < 10 || poll > 86400 ||
       !Number.isInteger(days) || days < 1 || days > 3650) throw new Error('Invalid synchronization settings');
   return { ...config, base_url: url.href.replace(/\/$/, ''), poll, days,
-    chatProjects: selectedChatProjects(config.chat_projects) };
+    monitorPersonal: config.monitor_personal_chats !== 'no', chatProjects: selectedChatProjects(config.chat_projects) };
 }
 
 export class MTSLink {

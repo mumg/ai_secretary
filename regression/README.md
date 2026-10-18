@@ -146,3 +146,6 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 
 Сохранение SSO при выборе чатов МТС Линк: `cases/mts-chat-selection-authorization.json`
 (`TestMTSLinkChatSelectionPreservesAuthorization`).
+
+Автоматический анализ личных чатов МТС Линк в общем пространстве:
+`cases/mts-personal-chats-common-space.json` (`TestMTSPersonalChatsUseCommonSpaceAndRelationships`).

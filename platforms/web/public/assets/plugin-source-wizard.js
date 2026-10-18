@@ -169,8 +169,9 @@ function renderPluginSourceWizard() {
     let input;
     if (plugin.package_id === "mts_link_meetings" && field.id === "chat_projects") {
       const selected = pluginWizardChatProjects(value);
+      const personal = new Set(state.channelCatalog.filter(chat => chat.kind === "personal").map(chat => chat.id));
       const known = new Set(state.channelCatalog.map(chat => chat.id));
-      const choices = [...state.channelCatalog, ...Object.keys(selected).filter(id => !known.has(id)).map(id => ({id, name:id}))];
+      const choices = [...state.channelCatalog.filter(chat => chat.kind !== "personal"), ...Object.keys(selected).filter(id => !known.has(id) && !personal.has(id)).map(id => ({id, name:id}))];
       input = `<div class="plugin-status-table" data-plugin-chat-projects>
         <button type="button" data-plugin-channel-refresh ${state.channelCatalogLoading ? "disabled" : ""}>${tr("Обновить список")}</button>
         ${state.channelCatalogLoading ? `<p class="hint">${tr("Загрузка списка…")}</p>` : ""}
