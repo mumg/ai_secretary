@@ -133,7 +133,7 @@ def main() -> None:
     if not args.payload_only:
         if not (ROOT / 'platforms/macos/node_modules').is_dir():
             run('npm', 'ci', '--prefix', ROOT / 'platforms/macos', '--no-audit', '--no-fund')
-        run('npm', 'exec', '--', 'electron-builder', '--config', 'electron-builder.cjs',
+        run('npm', 'exec', '--', 'electron-builder', '--config', HERE / 'electron-builder.cjs',
             '--linux', 'AppImage', 'deb', 'rpm', '--x64', '--publish', 'never', cwd=ROOT / 'platforms/macos')
 
 
