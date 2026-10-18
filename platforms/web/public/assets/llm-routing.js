@@ -40,7 +40,9 @@
       const details=local?'':`<p>${escape(c.provider)} · ${escape(c.model)}</p><p>${escape(c.base_url)}</p>`;
       const key=local?'':` · ${escape(t(c.api_key_configured ? 'Ключ сохранён' : 'Ключ не настроен'))}`;
       const status=local&&c.enabled?'':`<small>${escape(t(c.enabled ? 'Подключение включено' : 'Подключение выключено'))}${key}</small>`;
-      return `<article class="llm-connection-card"><div><strong>${escape(title)}</strong>${details}${status}</div><div class="actions"><button type="button" data-connection-edit="${escape(c.id)}">${escape(t('Изменить'))}</button><button type="button" data-connection-test="${escape(c.id)}">${escape(t('Проверить'))}</button>${c.is_default ? '' : `<button type="button" data-connection-delete="${escape(c.id)}">${escape(t('Удалить'))}</button>`}</div></article>`;
+      const selected=c.is_selected_default?`<small>${escape(t('По умолчанию'))}</small>`:'';
+      const makeDefault=!c.is_default&&c.enabled&&!c.is_selected_default?`<button type="button" data-connection-default="${escape(c.id)}">${escape(t('Назначить по умолчанию'))}</button>`:'';
+      return `<article class="llm-connection-card"><div><strong>${escape(title)}</strong>${details}${status}${selected}</div><div class="actions"><button type="button" data-connection-edit="${escape(c.id)}">${escape(t('Изменить'))}</button><button type="button" data-connection-test="${escape(c.id)}">${escape(t('Проверить'))}</button>${makeDefault}${c.is_default ? '' : `<button type="button" data-connection-delete="${escape(c.id)}">${escape(t('Удалить'))}</button>`}</div></article>`;
     }).join('');
     $('llmAnalysisTypeList').innerHTML = types.map(type => {
       const names = (type.steps || []).map(step => connections.find(c => c.id === step.connection_id)?.label || t('Недоступная модель'));
@@ -130,12 +132,13 @@
       if (target.dataset.connectionEdit) editConnection(target.dataset.connectionEdit);
       if (target.dataset.cascadeEdit) editCascade(target.dataset.cascadeEdit);
       if (target.dataset.connectionTest) {target.disabled=true;message(t('Проверка модели…'));await api('/connections/'+encodeURIComponent(target.dataset.connectionTest)+'/test','POST',{});message(t('Модель отвечает'));}
+      if (target.dataset.connectionDefault) {target.disabled=true;const result=await api('/connections/'+encodeURIComponent(target.dataset.connectionDefault)+'/default','POST',{});window.dispatchEvent(new CustomEvent('local-llm-selected',{detail:result}));await reload();message(t('Модель назначена по умолчанию'));}
       if (target.dataset.connectionDelete) {await api('/connections/'+encodeURIComponent(target.dataset.connectionDelete),'DELETE');await reload();message(t('Подключение модели удалено'));}
       if (target.dataset.stepRemove!==undefined) {steps=collectSteps();steps.splice(Number(target.dataset.stepRemove),1);renderSteps();}
       for (const [attr,delta] of [['stepUp',-1],['stepDown',1]]) if (target.dataset[attr]!==undefined) {
         steps=collectSteps();const i=Number(target.dataset[attr]);[steps[i],steps[i+delta]]=[steps[i+delta],steps[i]];renderSteps();
       }
-    } catch(error) {message(error.message);} finally {if(target.dataset.connectionTest) target.disabled=false;}
+    } catch(error) {message(error.message);} finally {if(target.dataset.connectionTest||target.dataset.connectionDefault) target.disabled=false;}
   });
   root.addEventListener('change',event => {if (event.target.matches('[data-step-model], #llmTypeDefaults input, #llmTypeDefaults textarea')) {try {steps=collectSteps();renderSteps();}catch(error){message(error.message);}}});
   $('llmCascadeAdd').addEventListener('click',() => {try {steps=collectSteps();if(steps.length<8)steps.push({connection_id:'default',settings:{}});renderSteps();}catch(error){message(error.message);}});

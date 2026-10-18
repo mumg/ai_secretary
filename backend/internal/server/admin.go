@@ -203,6 +203,10 @@ func (q *request) settingsRead() M {
 	if len(rows) > 0 {
 		firebase = str(rows[0], "firebase_credentials_encrypted") != ""
 		key = str(obj(rows[0], "payload"), "llm_api_key_encrypted") != "" || (key && !boolean(obj(rows[0], "payload"), "llm_api_key_cleared"))
+		if id := str(obj(rows[0], "payload"), "llm_default_connection_id"); id != "" {
+			selected := q.rows("SELECT api_key_encrypted FROM llm_connections WHERE id=$1", id)
+			key = len(selected) > 0 && str(selected[0], "api_key_encrypted") != ""
+		}
 	}
 	return M{"settings": settings, "local_web_only": q.server.Config.LocalOnly, "firebase_configured": firebase, "llm_api_key_configured": key, "filter_reconciliation": nil, "identity_requeued": nil}
 }
@@ -295,6 +299,12 @@ func (s *Server) adminRoutes() {
 		if boolean(m, "clear_llm_api_key") {
 			delete(delta, "llm_api_key_encrypted")
 			delta["llm_api_key_cleared"] = true
+		}
+		if len(rows) > 0 && key == "" && !boolean(m, "clear_llm_api_key") &&
+			previousLLM["provider"] == nextLLM["provider"] && oldEndpoint == newEndpoint && previousLLM["model"] == nextLLM["model"] {
+			if id := str(obj(rows[0], "payload"), "llm_default_connection_id"); id != "" {
+				delta["llm_default_connection_id"] = id
+			}
 		}
 		if firebase := str(m, "firebase_credentials_json"); firebase != "" {
 			var account M

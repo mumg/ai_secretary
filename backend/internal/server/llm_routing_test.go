@@ -34,6 +34,87 @@ func runRoutedLLM(t *testing.T, s *Server, purpose string) (M, error) {
 	return result, failure
 }
 
+func TestConnectedModelCanBecomeDefaultWithoutCopyingCredentials(t *testing.T) {
+	s := testServer(t)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer synthetic-connection-key" {
+			t.Error("default route did not reuse connection credentials")
+		}
+		writeJSON(w, 200, M{"choices": []M{{"message": M{"content": "Synthetic answer"}}}})
+	}))
+	defer endpoint.Close()
+	connection := routingConnection(t, s, "Synthetic model", "openai_compatible", endpoint.URL, "synthetic-v1", "synthetic-connection-key", M{"temperature": 0.3})
+	id := str(connection, "id")
+	selected := M(call(t, s, "POST", "/api/v1/admin/llm/connections/"+id+"/default", M{}, 200).(map[string]any))
+	if str(obj(obj(selected, "settings"), "llm"), "model") != "synthetic-v1" || !boolean(selected, "llm_api_key_configured") {
+		t.Fatal("selected connection was not reflected in default settings")
+	}
+	read := M(call(t, s, "GET", "/api/v1/admin/llm/connections", nil, 200).(map[string]any))
+	items := read["items"].([]any)
+	if !boolean(M(items[1].(map[string]any)), "is_selected_default") || str(M(items[0].(map[string]any)), "model") != "synthetic-v1" {
+		t.Fatal("default connection was not identified in the list")
+	}
+	if strings.Contains(string(must(json.Marshal(read))), "synthetic-connection-key") {
+		t.Fatal("default connection exposed its credential")
+	}
+	result, err := runRoutedLLM(t, s, "archive_answer")
+	if err != nil || str(result, "answer") != "Synthetic answer" {
+		t.Fatalf("default route did not use selected connection: %v %v", result, err)
+	}
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{}}, 200)
+	updated := M(call(t, s, "PUT", "/api/v1/admin/llm/connections/"+id, M{"label": "Synthetic model", "provider": "openai_compatible", "base_url": endpoint.URL, "model": "synthetic-v2", "settings": M{"temperature": 0.4}, "enabled": true}, 200).(map[string]any))
+	if str(updated, "model") != "synthetic-v2" {
+		t.Fatal("connection edit failed")
+	}
+	_, err = s.job(context.Background(), func(q *request) bool {
+		cfg, cfgErr := q.llmConnection("default")
+		if cfgErr != nil || str(cfg, "model") != "synthetic-v2" || str(cfg, "api_key") != "synthetic-connection-key" || num(cfg, "temperature") != 0.4 {
+			t.Fatalf("default stopped following selected connection: %v %v", cfg, cfgErr)
+		}
+		return false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, s, "PUT", "/api/v1/admin/llm/connections/"+id, M{"label": "Synthetic model", "provider": "openai_compatible", "base_url": endpoint.URL, "model": "synthetic-v2", "settings": M{}, "enabled": false}, 409)
+	call(t, s, "DELETE", "/api/v1/admin/llm/connections/"+id, nil, 409)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai_compatible", "base_url": endpoint.URL, "model": "manual-model"}}, "llm_api_key": "manual-key"}, 200)
+	read = M(call(t, s, "GET", "/api/v1/admin/llm/connections", nil, 200).(map[string]any))
+	if boolean(M(read["items"].([]any)[1].(map[string]any)), "is_selected_default") {
+		t.Fatal("manual default settings did not clear the selected connection")
+	}
+}
+
+func TestCascadeReusesConnectionsAndOnlyOverridesModelSettings(t *testing.T) {
+	s := testServer(t)
+	first := routingConnection(t, s, "Initial default", "openai_compatible", "https://first.example.test/v1", "first-model", "first-key", M{"context_length": 8192})
+	explicit := routingConnection(t, s, "Explicit model", "openai_compatible", "https://explicit.example.test/v1", "explicit-model", "explicit-key", M{"context_length": 16384, "temperature": 0.7})
+	replacement := routingConnection(t, s, "New default", "openai_compatible", "https://new.example.test/v1", "new-model", "new-key", M{"context_length": 32768})
+	call(t, s, "POST", "/api/v1/admin/llm/connections/"+str(first, "id")+"/default", M{}, 200)
+	routingSteps(t, s, "archive_answer", M{}, M{"connection_id": explicit["id"], "settings": M{"context_length": 4096, "temperature": 0.2}})
+	check := func(defaultModel, defaultKey string) {
+		t.Helper()
+		_, err := s.job(context.Background(), func(q *request) bool {
+			inherited, isExplicit := q.llmCascade("task_formalization")
+			if isExplicit || len(inherited) != 1 || str(inherited[0], "model") != defaultModel || str(inherited[0], "api_key") != defaultKey {
+				t.Errorf("inherited cascade did not follow default connection: %v", inherited)
+			}
+			selected, isExplicit := q.llmCascade("archive_answer")
+			if !isExplicit || len(selected) != 1 || str(selected[0], "model") != "explicit-model" || str(selected[0], "base_url") != "https://explicit.example.test/v1" || str(selected[0], "api_key") != "explicit-key" || num(selected[0], "context_length") != 4096 || num(selected[0], "temperature") != 0.2 {
+				t.Errorf("cascade changed connection or ignored model overrides: %v", selected)
+			}
+			return false
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("first-model", "first-key")
+	call(t, s, "POST", "/api/v1/admin/llm/connections/"+str(replacement, "id")+"/default", M{}, 200)
+	check("new-model", "new-key")
+	call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/archive_answer", M{"steps": []M{{"connection_id": explicit["id"], "settings": M{"base_url": "https://wrong.example.test/v1"}}}, "settings": M{}}, 422)
+}
+
 func TestLLMRoutingCascadeUsesIndependentCredentialsAndStopsOnSuccess(t *testing.T) {
 	s := testServer(t)
 	var calls []string
