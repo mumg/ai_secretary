@@ -214,7 +214,7 @@ export class GitLabAPI {
     url.searchParams.set('ref', ref);
     const response = await this.fetch(url, {headers: {'PRIVATE-TOKEN': this.token},
       redirect: 'manual', signal: signal || AbortSignal.timeout(20000)});
-    if (!response.ok) throw new Error(`GitLab HTTP ${response.status} raw file ${path}`);
+    if (!response.ok) throw Object.assign(new Error(`GitLab HTTP ${response.status} raw file ${path}`), {status: response.status});
     if (Number(response.headers.get('content-length') || 0) > MAX_UPLOAD) return null;
     const chunks = [];
     let length = 0;

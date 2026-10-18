@@ -23,7 +23,7 @@ func TestLatestRevisionMatchesEmbeddedMigrations(t *testing.T) {
 }
 
 func TestUpgradeExistingRevisionPreservesData(t *testing.T) {
-	for _, start := range []int{21, 58} {
+	for _, start := range []int{21, 58, 67} {
 		t.Run(fmt.Sprint(start), func(t *testing.T) { testUpgradeExistingRevision(t, start) })
 	}
 }
@@ -75,6 +75,21 @@ func testUpgradeExistingRevision(t *testing.T, start int) {
 			t.Fatal(err)
 		}
 	}
+	if start == 67 {
+		_, err = pool.Exec(ctx, `
+INSERT INTO communication_sources(id,label,source_type,enabled,settings)
+ VALUES('legacy_source','Synthetic source','plugin',true,'{"cursor":"saved-position"}');
+INSERT INTO plugin_installations(id,source_id,secret_encrypted,package_id,capability_id,enabled)
+ VALUES('legacy_plugin','legacy_source','synthetic-encrypted-secret','gitlab_resources','merge_requests',true);
+INSERT INTO llm_analysis_routes(id,steps,settings)
+ VALUES('plugin:gitlab_resources:gitlab_mr_review','[{"connection_id":"synthetic-model"}]','{"temperature":0.2}');
+INSERT INTO llm_recent_requests(request_type,running_at,wait_ms) VALUES('chat',now(),125);
+INSERT INTO chat_requests(id,query) VALUES('00000000-0000-4000-8000-000000000003','Synthetic question');
+INSERT INTO chat_request_live(request_id,partial_answer) VALUES('00000000-0000-4000-8000-000000000003','Saved draft');`)
+		if err != nil {
+			t.Fatal("prepare existing desktop schema", err)
+		}
+	}
 	if err = Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +111,25 @@ func testUpgradeExistingRevision(t *testing.T, start int) {
 		}
 	}
 	var revision string
+	if start == 67 {
+		var preserved bool
+		err = pool.QueryRow(ctx, `SELECT
+ (SELECT count(*)=1 FROM plugin_installations p JOIN plugin_installations a ON a.id=p.adapter_id
+  JOIN communication_sources s ON s.id=p.source_id
+  WHERE p.id='legacy_plugin' AND NOT p.is_adapter AND a.is_adapter AND p.enabled AND a.enabled
+   AND p.source_id='legacy_source' AND s.settings->>'cursor'='saved-position'
+   AND a.secret_encrypted=p.secret_encrypted AND NOT p.adapter_settings_migrated)
+ AND (SELECT count(*)=1 FROM llm_analysis_routes old JOIN llm_analysis_routes new
+  ON new.steps=old.steps AND new.settings=old.settings
+  WHERE old.id='plugin:gitlab_resources:gitlab_mr_review' AND new.id='plugin:mr_review_workflow:code_review')
+ AND (SELECT count(*)=1 FROM llm_recent_requests WHERE running_at IS NOT NULL AND wait_ms=125)
+ AND (SELECT count(*)=1 FROM chat_request_live WHERE partial_answer='Saved draft')
+ AND (SELECT count(*)=0 FROM workflow_runs)
+ AND (SELECT count(*)=0 FROM workflow_data_requests)`).Scan(&preserved)
+		if err != nil || !preserved {
+			t.Fatal("desktop upgrade lost data or skipped workflow/adapter migrations", preserved, err)
+		}
+	}
 	if err = pool.QueryRow(ctx, "SELECT version_num FROM alembic_version").Scan(&revision); err != nil || revision != fmt.Sprintf("%04d", LatestRevision) {
 		t.Fatal(revision, err)
 	}

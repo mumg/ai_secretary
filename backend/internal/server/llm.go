@@ -405,7 +405,10 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	// Budget tokens for the answer, not Ollama's optional thinking channel.
 	// Otherwise short selection/matching calls can exhaust all 512 tokens
 	// before producing content, causing the same work to retry indefinitely.
-	payload := M{"model": cfg["model"], "messages": messages, "stream": emit != nil, "think": false, "options": M{"temperature": cfg["temperature"], "num_ctx": cfg["context_length"], "num_predict": outputTokens, "num_gpu": -1}, "keep_alive": -1}
+	// Transport streaming must not depend on a UI/progress subscriber. Even a
+	// connection probe or a plugin awaiting one final value must let the upstream
+	// flush generated tokens instead of buffering behind a gateway deadline.
+	payload := M{"model": cfg["model"], "messages": messages, "stream": true, "think": false, "options": M{"temperature": cfg["temperature"], "num_ctx": cfg["context_length"], "num_predict": outputTokens, "num_gpu": -1}, "keep_alive": -1}
 	for _, key := range []string{"top_p", "top_k", "repeat_penalty", "seed"} {
 		if value, ok := cfg[key]; ok {
 			obj(payload, "options")[key] = value
@@ -422,7 +425,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			base += "/v1"
 		}
 		endpoint = base + "/chat/completions"
-		payload = M{"model": cfg["model"], "messages": messages, "stream": emit != nil, "temperature": cfg["temperature"], "max_tokens": outputTokens}
+		payload = M{"model": cfg["model"], "messages": messages, "stream": true, "temperature": cfg["temperature"], "max_tokens": outputTokens}
 		if str(cfg, "provider") == "llama_cpp" {
 			payload["local_context_length"], payload["local_parallel"] = cfg["context_length"], cfg["max_parallel_requests"]
 			payload["chat_template_kwargs"] = M{"enable_thinking": false}
@@ -447,7 +450,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	measurement.inputBytes = len(encoded)
 	q.server.setLLMRecentInputBytes(recentID, measurement.inputBytes)
-	slog.Info("LLM request started", "schema", schema, "input_bytes", len(encoded))
+	slog.Info("LLM request started", "schema", schema, "purpose", purpose, "provider", cfg["provider"], "model", cfg["model"], "stream", true, "request_timeout_seconds", cfg["request_timeout_seconds"], "input_bytes", len(encoded))
 	var response *http.Response
 	httpAttempts := 3
 	if boolean(cfg, "explicit_cascade") {
@@ -508,7 +511,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		return nil, &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode), unavailable: response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusUnprocessableEntity && response.StatusCode != http.StatusRequestEntityTooLarge}
 	}
 	var content string
-	streamResponse := emit != nil && !strings.Contains(response.Header.Get("Content-Type"), "application/json")
+	streamResponse := !strings.Contains(response.Header.Get("Content-Type"), "application/json")
 	if streamResponse {
 		scanner := bufio.NewScanner(io.LimitReader(response.Body, 16<<20))
 		scanner.Buffer(make([]byte, 64<<10), 2<<20)
@@ -547,7 +550,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			measurement.outputBytes += len(delta)
 			answer.WriteString(delta)
-			if delta != "" {
+			if delta != "" && emit != nil {
 				emit(delta)
 			}
 			if truncated {

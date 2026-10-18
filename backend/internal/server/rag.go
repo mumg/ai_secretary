@@ -323,7 +323,8 @@ func (s *Server) processRAG(ctx context.Context) bool {
 // projects are rejected; an empty selection is the common space, not all projects.
 func (q *request) ragScope(projects []string, all bool) (string, []any) {
 	projects = q.projectSubtree(projects)
-	predicate := `(d.source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=d.source_id AND s.enabled))
+	predicate := `NOT EXISTS(SELECT 1 FROM plugin_installations p JOIN plugin_installations a ON a.id=p.adapter_id WHERE p.source_id=d.source_id AND (NOT a.enabled OR a.configuration_completed_at IS NULL))
+      AND (d.source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=d.source_id AND s.enabled))
       AND (d.folder_id IS NULL OR EXISTS(SELECT 1 FROM rag_folders f WHERE f.id=d.folder_id AND f.enabled))
       AND (d.kind<>'memory' OR EXISTS(SELECT 1 FROM memory_entries m WHERE m.id::text=d.origin_id
         AND ` + q.memoryReadable() + ` AND m.status='ACTIVE' AND (m.expires_at IS NULL OR m.expires_at>now())

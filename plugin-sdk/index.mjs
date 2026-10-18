@@ -325,8 +325,10 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
   }
   const routes = {conversations: 'conversations:batch', tasks: 'tasks:batch', meetings: 'meetings:batch',
     taskList: 'tasks:list', taskState: 'tasks:state', taskDelete: 'tasks:delete',
-    taskAnalysisResult: 'tasks:analysis-result', documentExtract: 'documents:extract', status: 'status',
+    taskAnalysisResult: 'tasks:analysis-result', documentExtract: 'documents:extract', documentSync: 'documents:sync', status: 'status',
     resourceClaim: 'resource-jobs:claim', resourceComplete: 'resource-jobs:complete',
+    workflowSubmit: 'workflow:submit', workflowPoll: 'workflow:poll', workflowDataComplete: 'workflow:data-complete',
+    workflowClaim: 'workflow:claim', workflowSave: 'workflow:save', workflowComplete: 'workflow:complete', workflowData: 'workflow:data',
     resourceAvailability: 'resource-availability', contextGet: 'context:get',
     contextPut: 'context:put', contextDelete: 'context:delete', llm: 'llm:analyze'};
   if (!routes[resource]) throw new TypeError('invalid plugin resource');

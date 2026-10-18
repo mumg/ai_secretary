@@ -13,6 +13,10 @@ var pluginCapabilityFields = []struct {
 	Reconfigure bool
 	Inherit     bool
 }{
+	{"adapter_type", false, false},
+	{"direct_connection", false, false},
+	{"connection_check", false, true},
+	{"source_mode", false, true},
 	{"settings_fields", true, false},
 	{"configuration_steps", true, false},
 	{"auth_flows", true, false},

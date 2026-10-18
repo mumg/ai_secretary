@@ -269,8 +269,8 @@ class Services {
     const installed = (await response.json()).items;
     if (!Array.isArray(installed)) throw Error(tr("Некорректный список установленных плагинов"));
     for (const item of packages) {
-      if (!['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources'].includes(item.id) ||
-          !/^(jira|confluence|mts_link|gitlab)\.secretary-plugin$/.test(item.file) ||
+      if (!['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow'].includes(item.id) ||
+          !/^(jira|confluence|mts_link|gitlab|mr_workflow)\.secretary-plugin$/.test(item.file) ||
           !/^\d+\.\d+\.\d+$/.test(item.version) || !/^[a-f0-9]{64}$/.test(item.sha256))
         throw Error(tr("Повреждён список встроенных плагинов"));
       const current = installed.find(plugin => plugin.id === item.id);

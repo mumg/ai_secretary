@@ -33,6 +33,14 @@ async function harness(t) {
     let result = {};
     if (url.endsWith('/plugins')) result = {items};
     else if (url.endsWith('/plugins/packages')) result = uploadResult;
+    else if (url.endsWith('/plugins/example_wiki/adapters')) {
+      const {label,capability_id} = JSON.parse(options.body);
+      saved.src_adapter = {};
+      items.push({id:'src_adapter',source_id:'plugin_adapter',package_id:'example_wiki',capability_id,label,
+        is_adapter:true,enabled:false,settings_fields:fields,configuration_steps:steps,settings_values:{},configured_fields:[],auth_flows:[]});
+      sources.push({id:'plugin_adapter',label,source_type:'plugin',enabled:false,tags:[],settings:{}});
+      result = {id:'src_adapter'};
+    }
     else if (url.endsWith('/plugins/example_wiki/sources')) {
       const n = sources.length + 1, id = `src_${n}`;
       const label = JSON.parse(options.body).label;
@@ -77,6 +85,65 @@ async function harness(t) {
   };
   return {w,items,calls,saved,uploadResult,add,submit};
 }
+
+test('adapters are created and configured from Sources, without adapter controls in Plugins', async t => {
+  const {w,items,calls,submit} = await harness(t);
+  const el = id => w.document.getElementById(id);
+  assert.match(el('adapterList').textContent,/Адаптеров пока нет/);
+  el('addAdapter').click();
+  assert.equal(el('adapterDialog').open,true);
+  assert.equal(el('adapterType').options.length,1);
+  el('adapterLabel').value = 'Synthetic adapter';
+  el('adapterForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.equal(el('adapterDialog').open,false);
+  assert.equal(el('pluginSourceWizardDialog').open,true);
+  const create = calls.find(([url])=>url.endsWith('/plugins/example_wiki/adapters'));
+  assert.deepEqual(JSON.parse(create[1].body),{label:'Synthetic adapter',capability_id:'wiki'});
+  assert.match(el('adapterList').textContent,/Synthetic adapter/);
+  assert.doesNotMatch(el('sourceList').textContent,/Synthetic adapter/);
+  w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value='https://wiki.example.test';
+  w.document.querySelector('#pluginSourceWizardFields [name="auth_type"]').value='token';
+  await submit();
+  w.document.querySelector('#pluginSourceWizardFields [name="token"]').value='synthetic-secret';
+  await submit();
+  assert.equal(items[1].configuration_complete,true);
+  assert.match(el('adapterList').textContent,/Подключение настроено/);
+  assert.doesNotMatch(el('adapterList').textContent,/synthetic-secret/);
+  w.document.querySelector('[data-panel="plugins"]').click();
+  await settle();
+  assert.equal(w.document.querySelector('#pluginList [data-plugin-action="adapter-create"], #pluginList [data-plugin-action="configure"]'),null);
+  assert.doesNotMatch(el('pluginList').textContent,/Synthetic adapter|Добавить адаптер/);
+  assert.ok(w.document.querySelector('#pluginList [data-plugin-action="delete"]'));
+  w.document.querySelector('#adapterList [data-plugin-action="configure"]').click();
+  await settle();
+  assert.equal(el('pluginSourceWizardDialog').open,true);
+  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value,'https://wiki.example.test');
+});
+
+test('adapter creation errors stay in the form and empty package list cannot submit', async t => {
+  const {w,items,calls} = await harness(t);
+  const el = id => w.document.getElementById(id);
+  const fetch = w.fetch;
+  w.fetch = async (url,options) => url.endsWith('/adapters') ?
+    {ok:false,status:422,json:async()=>({detail:'Synthetic creation error'})} : fetch(url,options);
+  el('addAdapter').click();
+  el('adapterLabel').value='Synthetic adapter';
+  el('adapterForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();
+  assert.equal(el('adapterDialog').open,true);
+  assert.equal(el('adapterSubmit').disabled,false);
+  assert.equal(el('adapterLabel').value,'Synthetic adapter');
+  assert.match(el('adapterFormError').textContent,/Synthetic creation error/);
+  assert.equal(el('pluginError').hidden,true);
+  el('cancelAdapterDialog').click();
+  items.splice(0);
+  await w.loadSources();
+  el('addAdapter').click();
+  assert.equal(el('adapterEmpty').hidden,false);
+  assert.equal(el('adapterSubmit').disabled,true);
+  assert.equal(calls.filter(([url])=>url.endsWith('/adapters')).length,0);
+});
 
 test('package upgrade warns and opens updated setup steps', async t => {
   const {w,items,uploadResult,add,submit} = await harness(t);
@@ -351,4 +418,22 @@ test('SSO completion without saved authorization shows an error instead of silen
   const error = w.document.getElementById('pluginSourceWizardError');
   assert.equal(error.hidden, false);
   assert.match(error.textContent, /данные авторизации не сохранились/);
+});
+
+
+test('direct connections skip adapter selection and remain full source wizards', async t => {
+ const {w,items,calls,add} = await harness(t);
+ items[0].source_capabilities[0].direct_connection = true;
+ const el = id => w.document.getElementById(id);
+ el('addAdapter').click();
+ assert.equal(el('adapterType').options.length,0);
+ el('adapterDialog').close();
+ await add('Synthetic direct source');
+ assert.equal(el('pluginSourceAdapter').disabled,true);
+ assert.equal(el('pluginSourceAdapter').required,false);
+ assert.equal(el('pluginSourceAdapter').closest('label').hidden,true);
+ const created=calls.find(([url])=>url.endsWith('/plugins/example_wiki/sources'));
+ assert.equal(JSON.parse(created[1].body).adapter_id,'');
+ assert.equal(el('pluginSourceWizardDialog').open,true);
+ assert.ok(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]'));
 });

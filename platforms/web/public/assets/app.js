@@ -899,7 +899,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (comp)
       return (
         head(tr("Состояние компонента")) +
-		`<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? processingControlsHTML() + queueHTML(comp.metrics) : ""}<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics, comp.metric_definitions)}`
+		`<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? processingControlsHTML() + queueHTML(comp.metrics) : ""}${statusMetrics(comp.metrics, comp.metric_definitions).length ? `<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics, comp.metric_definitions)}` : ""}`
       );
     return (
       head(tr("Мониторинг")) +

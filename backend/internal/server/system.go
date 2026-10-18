@@ -384,15 +384,13 @@ func (s *Server) systemRoutes() {
 				}
 			}
 		}
-		return M{"status": "ready", "time": time.Now().UTC(), "tasks": q.one("SELECT count(*) AS n FROM tasks")["n"], "devices": q.one("SELECT count(*) AS n FROM devices WHERE active")["n"], "sources": q.one(`SELECT count(*) AS n FROM communication_sources s
-			WHERE NOT s.configuration_deleted
-			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)`)["n"], "ollama": ollama, "llm_connections": legacyCount + num(q.one("SELECT count(*) AS n FROM llm_connections"), "n"), "llm_connections_enabled": legacyCount + num(q.one("SELECT count(*) AS n FROM llm_connections WHERE enabled"), "n")}
+		return M{"status": "ready", "time": time.Now().UTC(), "tasks": q.one("SELECT count(*) AS n FROM tasks")["n"], "devices": q.one("SELECT count(*) AS n FROM devices WHERE active")["n"], "sources": q.one("SELECT count(*) AS n FROM communication_sources s WHERE " + dataSourceFilter)["n"], "ollama": ollama, "llm_connections": legacyCount + num(q.one("SELECT count(*) AS n FROM llm_connections"), "n"), "llm_connections_enabled": legacyCount + num(q.one("SELECT count(*) AS n FROM llm_connections WHERE enabled"), "n")}
 	})
 }
 
 func (q *request) systemStatus() M {
 	out := []M{}
-	sources := q.rows(`SELECT s.*,p.id AS plugin_id,p.enabled AS plugin_enabled,p.package_manifest FROM communication_sources s
+	sources := q.rows(`SELECT s.*,p.id AS plugin_id,p.enabled AS plugin_enabled,p.package_manifest,p.is_adapter,p.permissions,p.configuration_completed_at,p.runtime_state,p.runtime_error,p.runtime_updated_at FROM communication_sources s
 		LEFT JOIN plugin_installations p ON p.source_id=s.id
 		WHERE NOT s.configuration_deleted AND (p.id IS NULL OR NOT p.is_template) ORDER BY s.label`)
 	measurements := q.sourceMeasurements(sources)
@@ -409,9 +407,20 @@ func (q *request) systemStatus() M {
 		componentSources[id] = source
 	}
 	seen := map[string]bool{}
+	special := q.pluginMonitoringComponents(sources)
+	for _, source := range sources {
+		id := "plugin-" + str(source, "plugin_id")
+		if component := special[id]; component != nil {
+			out = append(out, component)
+			seen[id] = true
+		}
+	}
 	for _, row := range q.rows("SELECT * FROM component_statuses ORDER BY id") {
 		id := str(row, "id")
 		source, isSource := componentSources[id]
+		if special[id] != nil {
+			continue
+		}
 		if isSource && str(source, "source_type") == "folder" {
 			continue // Folder scans and indexing are authoritative, not mail-loader heartbeats.
 		}
@@ -423,6 +432,15 @@ func (q *request) systemStatus() M {
 			measurement := measurements[str(source, "id")]
 			row["metrics"] = mergeSourceMetrics(obj(row, "metrics"), measurement.Values)
 			row["metric_definitions"] = measurement.definitions(obj(row, "metrics"))
+			if pluginOnDemandSource(source) {
+				row["expires_at"] = nil
+				if str(row, "status") == "UNKNOWN" || str(row, "status") == "STALE" {
+					row["status"], row["message"] = "OK", "Готов к запросам"
+				}
+				if str(source, "runtime_state") == "ERROR" {
+					row["status"], row["message"] = "ERROR", source["runtime_error"]
+				}
+			}
 			if !boolean(source, "enabled") || (source["plugin_id"] != nil && !boolean(source, "plugin_enabled")) {
 				row["status"] = "DISABLED"
 				row["message"] = nil
@@ -451,7 +469,7 @@ func (q *request) systemStatus() M {
 			status = "DISABLED"
 		} else if r["last_error"] != nil {
 			status = "ERROR"
-		} else if r["last_sync_at"] != nil {
+		} else if r["last_sync_at"] != nil || pluginOnDemandSource(r) {
 			status = "OK"
 		}
 		componentType := "event_loader"

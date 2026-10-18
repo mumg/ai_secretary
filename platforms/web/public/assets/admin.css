@@ -70,6 +70,7 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .danger { color: var(--danger-text); }
 
 .source-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.adapters-section { margin-bottom: 32px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
 .source-grid[hidden], #rag-embedding-updates[hidden] { display: none; }
 .local-model-group { margin-top: 20px; }
 .local-model-group h4 { margin: 0 0 8px; font-size: 16px; }
@@ -83,6 +84,10 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .local-model-card button:disabled { opacity: .5; cursor: default; }
 #rag-embedding-updates { margin: 14px 0 8px; }
 .source-card { padding: 19px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--card); }
+.plugin-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+.plugin-card-main, .plugin-card .plugin-heading > div { min-width: 0; }
+.plugin-card-main > .card-actions { margin-top: 12px; }
+.plugin-card h3, .plugin-card p { overflow-wrap: anywhere; }
 .plugin-upload-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 18px; }
 .plugin-upload-form label { flex-basis: 100%; margin: 0; }
 .plugin-upload-form input { flex: 1 1 280px; margin: 0; }
@@ -185,7 +190,7 @@ dialog::backdrop { background: var(--backdrop); }
 #mtsSsoChoices button:hover { border-color: var(--accent); background: var(--hover); }
 #mtsSsoForm button:disabled { cursor: wait; opacity: .5; }
 #mtsSsoStatus { margin: 16px 0; }
-#sourceForm { padding: 28px; }
+#sourceForm, #adapterForm, #dataSourceForm { padding: 28px; }
 .dialog-heading { display: flex; justify-content: space-between; }
 .icon-button { padding: 0; flex-shrink: 0; line-height: 1; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: var(--radius-m); background: transparent; font-size: 24px; }
 .form-stack { margin-top: 20px; }
@@ -360,3 +365,8 @@ body.setup-mode #llmRouting { display: none; }
 .llm-parameter-grid > label { display: flex; flex-direction: column; gap: 6px; margin: 0; min-width: 0; }
 .llm-parameter-label { min-height: 3em; flex: 1; }
 .llm-parameter-grid input, .llm-parameter-grid textarea { margin-top: 0; }
+
+/* Primary source actions keep the shared accent inside action groups. */
+.card-actions button.primary { background: var(--accent); color: var(--accent-contrast); border-color: transparent; }
+.card-actions button.primary:hover { background: var(--accent-hover); }
+.card-actions button.primary:disabled:hover { background: var(--accent); }

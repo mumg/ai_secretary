@@ -1,0 +1,59 @@
+flowchart TB
+    subgraph Clients["Клиенты · platforms/"]
+        Desktop["Веб и Electron<br/>macOS · Windows · Linux"]
+        Mobile["Android · iOS"]
+        Extension["Расширение браузера"]
+    end
+
+    Access["Удалённый доступ<br/>HTTPS / mTLS · опциональный gateway"]
+
+    subgraph Backend["Общий Go backend · backend/"]
+        API["API · improver serve<br/>REST · WebSocket · MCP"]
+        Worker["Worker · improver worker<br/>синхронизация · очереди · уведомления"]
+        Analysis["Контекст и анализ<br/>виды запросов · настройки · каскады"]
+        RAG["RAG и память<br/>поиск · индексация · контекст"]
+    end
+
+    subgraph Storage["Хранилище"]
+        DB[("PostgreSQL + pgvector<br/>события · задачи · память<br/>очереди · черновики анализа")]
+        Files[("Файлы<br/>вложения · документы · журналы")]
+    end
+
+    subgraph Services["Отдельные процессы"]
+        Plugins["Плагины · Node.js<br/>единый SDK и манифест"]
+        Parser["Парсер документов · Go<br/>PDF · DOCX · XLSX"]
+        Local["Встроенный llama.cpp<br/>Qwen — генерация<br/>EmbeddingGemma — эмбеддинги"]
+    end
+
+    Sources["Exchange · IMAP<br/>папки с документами"]
+    Integrations["GitLab · Jira<br/>Confluence · МТС Линк"]
+    ExternalLLM["Внешние LLM<br/>OpenAI-совместимые API · Ollama"]
+    ExternalEmbedding["Внешний API эмбеддингов"]
+
+    Desktop <-->|локально| API
+    Desktop <--> Access
+    Mobile <--> Access
+    Access <--> API
+    Extension --> API
+
+    Sources --> Worker
+    Integrations <--> Plugins
+    Worker -. управление процессами .-> Plugins
+    Plugins <-->|подписанный API| API
+
+    API <--> DB
+    Worker <--> DB
+    Worker <--> Files
+    Worker <--> Parser
+
+    API --> Analysis
+    Worker --> Analysis
+    Analysis <--> RAG
+    RAG <--> DB
+    Analysis <--> Local
+    Analysis <--> ExternalLLM
+    RAG <--> Local
+    RAG <--> ExternalEmbedding
+
+    Worker -. изменения данных .-> API
+    API -. обновления WebSocket .-> Desktop

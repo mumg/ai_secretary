@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import * as tls from 'node:tls';
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
 import { PluginClient, createResourceTransport, createSignedTransport } from './sdk/index.mjs';
 
 const MAX_BODY = 64 * 1024;
@@ -15,7 +17,7 @@ export function limitUTF8(text, maxBytes = MAX_BODY) {
   return '';
 }
 
-const pluginLog = (event, level = 'INFO', details = {}) => console.log(JSON.stringify({ event, level, ...details }));
+const pluginLog = (event, level = 'INFO', details = {}) => console.error(JSON.stringify({ event, level, ...details }));
 
 export function baseURL(raw) {
   const url = new URL(raw);
@@ -74,13 +76,15 @@ export class ConfluenceProvider {
     this.fetch = fetchImpl;
   }
 
+  headers() { return {Accept: 'application/json', ...credentials(this.config)}; }
+
   async request(path, { signal } = {}) {
     const url = new URL(`${contextPath(this.base)}${path}`, this.base.origin);
     const started = Date.now();
     let response;
     try {
       response = await this.fetch(url, { headers: { Accept: 'application/json', ...credentials(this.config) },
-        redirect: 'manual', signal: signal || AbortSignal.timeout(20000) });
+        redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000) });
       pluginLog('Confluence HTTP response', 'INFO', { url: url.href, http_status: response.status, duration_ms: Date.now() - started });
     } catch (error) {
       pluginLog('Confluence HTTP failed', 'ERROR', { url: url.href, error: String(error?.stack || error) });
@@ -165,16 +169,20 @@ export async function loadConfig(path) {
   return config;
 }
 
-async function main() {
-  const { SECRETARY_PLUGIN_ID: pluginId, SECRETARY_PLUGIN_SECRET: secret,
-    SECRETARY_PLUGIN_BASE_URL: gateway, SECRETARY_PLUGIN_CONFIG_FILE: configFile } = process.env;
-  if (!pluginId || !secret || !gateway || !configFile) return;
+export function trustSystemCAs() {
   // Corporate Confluence can use a root trusted by the OS but absent from
   // Node's bundled CA list. Keep TLS verification enabled for both stores.
   if (typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
     const systemCAs = tls.getCACertificates('system');
     if (systemCAs.length) tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...systemCAs]);
   }
+}
+
+async function main() {
+  const { SECRETARY_PLUGIN_ID: pluginId, SECRETARY_PLUGIN_SECRET: secret,
+    SECRETARY_PLUGIN_BASE_URL: gateway, SECRETARY_PLUGIN_CONFIG_FILE: configFile } = process.env;
+  if (!pluginId || !secret || !gateway || !configFile) return;
+  trustSystemCAs();
   const common = { baseUrl: gateway, pluginId, secret };
   const client = new PluginClient({ resourceTransport: createResourceTransport(common),
     contextTransport: { get: createSignedTransport({ ...common, resource: 'contextGet' }),
@@ -186,6 +194,18 @@ async function main() {
     try {
       const loaded = await loadConfig(configFile);
       const config = loaded;
+      if (config.scope_type || config.space_keys) {
+        const {syncKnowledge} = await import('./knowledge.mjs');
+        await client.reportStatus('BUSY','Индексация разделов Confluence');
+        const metrics = await syncKnowledge(new ConfluenceProvider(config),
+          createSignedTransport({...common,resource:'documentSync'}),
+          createSignedTransport({...common,resource:'documentExtract'}),
+          {progress:metrics=>client.reportStatus('BUSY','Индексация разделов Confluence',{metrics})});
+        await client.reportStatus(metrics.skipped_attachments ? 'DEGRADED' : 'OK',
+          metrics.skipped_attachments ? 'Страницы проиндексированы; часть форматов вложений не поддерживается' : 'Разделы Confluence загружены в индекс', {metrics});
+        await new Promise(resolve=>setTimeout(resolve,300000));
+        continue;
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 30000);
       try {
@@ -213,4 +233,4 @@ async function main() {
   }
 }
 
-if (process.env.SECRETARY_PLUGIN_ID) main().catch(() => { process.exitCode = 1; });
+if (process.env.SECRETARY_PLUGIN_ID && process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) main().catch(() => { process.exitCode = 1; });

@@ -26,7 +26,7 @@ STATUS_METRICS = [{'key': 'transcripts_created',
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.5"
+VERSION = "1.2.6"
 
 
 def build(output: Path) -> None:
@@ -40,6 +40,7 @@ def build(output: Path) -> None:
         "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "plugin.mjs",
         "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
         "source_capabilities": [{
+            "direct_connection": True,
             "status_metrics": STATUS_METRICS,
             "id": "transcripts", "label": "Встречи и чаты",
             "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
