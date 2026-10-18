@@ -3010,5 +3010,13 @@
   "Выбрано более 500 проектов GitLab": {
     "en": "More than 500 GitLab projects selected",
     "zh": "选择的 GitLab 项目超过 500 个"
+  },
+  "Название чата недоступно": {
+    "en": "Chat name unavailable",
+    "zh": "聊天名称不可用"
+  },
+  "Проект недоступен": {
+    "en": "Project unavailable",
+    "zh": "项目不可用"
   }
 }

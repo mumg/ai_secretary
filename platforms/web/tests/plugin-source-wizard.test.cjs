@@ -31,7 +31,8 @@ async function harness(t) {
   w.fetch = async (url, options = {}) => {
     calls.push([url, options]);
     let result = {};
-    if (url.endsWith('/plugins')) result = {items};
+    if (url.endsWith('/tags')) result = [];
+    else if (url.endsWith('/plugins')) result = {items};
     else if (url.endsWith('/plugins/packages')) result = uploadResult;
     else if (url.endsWith('/plugins/example_wiki/adapters')) {
       const {label,capability_id} = JSON.parse(options.body);
@@ -507,4 +508,38 @@ test('GitLab groups and repositories save project dropdowns and common space', a
  w.document.querySelector('select[data-external-id="17"]').value='';
  await submit();
  assert.deepEqual(JSON.parse(saved.src_1.group_ids),{});
+});
+
+test('MTS source summary resolves chat and project names without exposing mapping JSON', async t => {
+ const {w,items,add}=await harness(t);
+ await add('Synthetic chats');
+ const chat='11111111-1111-4111-8111-111111111111',other='33333333-3333-4333-8333-333333333333',project='22222222-2222-4222-8222-222222222222';
+ Object.assign(items[1],{package_id:'mts_link_meetings',settings_fields:[{id:'chat_projects',label:'Чаты и проекты',multiline:true}],settings_values:{chat_projects:JSON.stringify({[chat]:'root',[other]:project})}});
+ const original=w.fetch;
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/channel-catalog'))return {ok:true,json:async()=>({items:[{id:chat,name:'Sample <chat>'},{id:other,name:'Sample group'}]})};
+  if(url.endsWith('/tags'))return {ok:true,json:async()=>[{id:project,name:'Sample project',path:'Parent / Sample project'}]};
+  return original(url,options);
+ };
+ await w.eval('loadSources()');await settle();
+ await w.eval('loadTags()');
+ const table=w.document.querySelector('#sourceList .plugin-status-summary table');
+ assert.deepEqual([...table.querySelectorAll('th')].map(e=>e.textContent),['Чат','Проект']);
+ assert.deepEqual([...table.querySelectorAll('tbody tr')].map(row=>[...row.cells].map(e=>e.textContent)),[['Sample <chat>','Общее пространство'],['Sample group','Parent / Sample project']]);
+ assert.equal(table.querySelector('chat'),null);
+ const text=w.document.getElementById('sourceList').textContent;
+ for(const raw of [chat,other,project,'"root"'])assert.equal(text.includes(raw),false);
+ assert.equal(w.document.querySelectorAll('#sourceList [data-plugin-action="configure"]').length,1);
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/channel-catalog'))return {ok:false,status:503,json:async()=>({detail:'Catalog unavailable'})};
+  if(url.endsWith('/tags'))return {ok:true,json:async()=>[]};
+  return original(url,options);
+ };
+ items[1].settings_values.chat_projects=JSON.stringify({'44444444-4444-4444-8444-444444444444':project});
+ await w.eval('loadTags()');
+ await w.eval('loadSources()');await settle();
+ const fallback=w.document.querySelector('#sourceList .plugin-status-summary').textContent;
+ assert.match(fallback,/Название чата недоступно/);
+ assert.match(fallback,/Проект недоступен/);
+ for(const raw of [chat,other,project,'"root"'])assert.equal(fallback.includes(raw),false);
 });

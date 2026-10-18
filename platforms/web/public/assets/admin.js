@@ -630,17 +630,19 @@ const pluginSelectionCatalogs = new Map();
 function refreshPluginSelectionCatalogs() {
   for (const plugin of pluginsState) {
     for (const field of plugin.settings_fields || []) {
-      if (!field.table || !field.catalog_handler) continue;
+      const chatMapping = plugin.package_id === "mts_link_meetings" && field.id === "chat_projects";
+      if (!chatMapping && (!field.table || !field.catalog_handler)) continue;
       let selected;
       try { selected = JSON.parse(plugin.settings_values?.[field.id] || "[]"); } catch { continue; }
-      if (field.project_mapping && selected && !Array.isArray(selected)) selected = Object.keys(selected);
+      if ((field.project_mapping || chatMapping) && selected && !Array.isArray(selected)) selected = Object.keys(selected);
       if (!Array.isArray(selected) || !selected.length) continue;
       const key = `${plugin.id}:${field.id}`;
       const previous = pluginSelectionCatalogs.get(key);
       if (previous?.loading || previous?.labels && selected.every(id => previous.labels.has(id))) continue;
       pluginSelectionCatalogs.set(key, {loading: true, labels: previous?.labels || new Map()});
-      void request(`/plugins/${encodeURIComponent(plugin.id)}/settings/${encodeURIComponent(field.id)}/catalog`,
-        {method: "POST", body: "{}"}).then(result => {
+      void request(chatMapping ? `/mts-link/plugins/${encodeURIComponent(plugin.id)}/channel-catalog` :
+        `/plugins/${encodeURIComponent(plugin.id)}/settings/${encodeURIComponent(field.id)}/catalog`,
+        chatMapping ? {} : {method: "POST", body: "{}"}).then(result => {
         const labels = new Map((result.items || []).map(item => [item.id, item.name]));
         pluginSelectionCatalogs.set(key, {loading: false, labels});
       }).catch(() => {
@@ -656,18 +658,19 @@ function pluginSettingsMarkup(plugin) {
   return `<div class="plugin-settings">
     <p>${configured ? tr("Настройки сохранены") : tr("Укажите настройки источника")}</p>
     ${fields.map(field => { const value = plugin.settings_values?.[field.id];
-      if (field.table) {
+      const chatMapping = plugin.package_id === "mts_link_meetings" && field.id === "chat_projects";
+      if (field.table || chatMapping) {
         let rows = [];
         try { rows = JSON.parse(value || "[]"); } catch { /* invalid saved value is shown as empty */ }
-        const mapping = field.project_mapping && rows && !Array.isArray(rows) ? rows : {};
-        if (field.project_mapping && rows && !Array.isArray(rows)) rows = Object.keys(rows);
+        const mapping = (field.project_mapping || chatMapping) && rows && !Array.isArray(rows) ? rows : {};
+        if ((field.project_mapping || chatMapping) && rows && !Array.isArray(rows)) rows = Object.keys(rows);
         if (field.catalog_handler && (!Array.isArray(rows) || !rows.length)) return "";
         const catalog = pluginSelectionCatalogs.get(`${plugin.id}:${field.id}`);
-        const loading = field.catalog_handler && rows.some(row => !catalog?.labels?.has(row)) &&
+        const loading = (field.catalog_handler || chatMapping) && rows.some(row => !catalog?.labels?.has(row)) &&
           (!catalog || catalog.loading);
         return `<div class="plugin-status-summary"><strong>${escapeText(tr(field.label))}</strong>${Array.isArray(rows) && rows.length ?
           loading ? `<p>${tr("Загрузка списка…")}</p>` :
-          `<table><tbody>${rows.map(row => `<tr><td>${escapeText(catalog?.labels?.get(row) || row)}</td>${mapping[row] ? `<td>${escapeText(mapping[row] === "root" ? tr("Общее пространство") : (tagsState.find(project => project.id === mapping[row])?.path || tagsState.find(project => project.id === mapping[row])?.name || mapping[row]))}</td>` : ""}</tr>`).join("")}</tbody></table>` :
+          `<table>${chatMapping ? `<thead><tr><th>${tr("Чат")}</th><th>${tr("Проект")}</th></tr></thead>` : ""}<tbody>${rows.map(row => `<tr><td>${escapeText(catalog?.labels?.get(row) || (chatMapping ? tr("Название чата недоступно") : row))}</td>${mapping[row] ? `<td>${escapeText(mapping[row] === "root" ? tr("Общее пространство") : (tagsState.find(project => project.id === mapping[row])?.path || tagsState.find(project => project.id === mapping[row])?.name || (chatMapping ? tr("Проект недоступен") : mapping[row])))}</td>` : ""}</tr>`).join("")}</tbody></table>` :
           `<p>${tr("Список пуст")}</p>`}</div>`;
       }
       return value ? `<p>${escapeText(field.label)}: <strong>${escapeText(field.options?.find(option => option.value === value)?.label || value)}</strong></p>` : "";
@@ -1198,7 +1201,7 @@ function renderTags() {
 }
 
 async function loadTags() {
-  try { tagsState = await request("/tags"); renderTags(); } catch (error) { toast(error.message, true); }
+  try { tagsState = await request("/tags"); renderTags(); renderSources(); } catch (error) { toast(error.message, true); }
 }
 
 async function createTag(event) {
