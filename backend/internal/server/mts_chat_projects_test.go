@@ -61,3 +61,52 @@ func TestMTSChatImportRequiresProject(t *testing.T) {
 	ragJob(t, s, func(q *request) { q.saveMTSChatProjects(source, "{}") })
 	signedPluginCall(t, s, "mts_chat_test", secret, "project_chat_nonce_0003", message, 409)
 }
+
+func TestMTSPersonalChatsUseCommonSpaceAndRelationships(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	created := call(t, s, "POST", "/api/v1/admin/plugins", M{"id": "mts_personal", "label": "Synthetic personal chats", "permissions": []string{"conversations.write"}}, 201).(map[string]any)
+	source := str(created, "source_id")
+	secret := str(created, "secret")
+	project := call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Sample project"}, 201).(map[string]any)
+	relationships := M{"managers": []M{{"name": "Вымышленный Руководитель", "emails": []string{"manager@example.test"}}}, "reports": []M{{"name": "Вымышленный Сотрудник", "emails": []string{"report@example.test"}}}}
+	call(t, s, "PUT", "/api/v1/relationships", relationships, 200)
+	const chat = "11111111-1111-4111-8111-111111111111"
+	ragJob(t, s, func(q *request) {
+		q.exec("UPDATE plugin_installations SET package_id='mts_link_meetings' WHERE id='mts_personal'")
+		q.tags(source, []any{project["id"]})
+		q.saveMTSChatProjects(source, string(must(json.Marshal(M{chat: project["id"]}))))
+		q.insert("conversation_threads", M{"source_id": source, "source_type": "plugin", "thread_external_id": "mts-chat:" + chat, "title": "Synthetic personal history", "summary": "Synthetic prior discussion", "first_event_at": time.Now(), "last_event_at": time.Now()})
+	})
+	signedPluginPathCall(t, s, "mts_personal", secret, "personal_catalog_0001", "context:put", M{"key": "mts_channel_catalog_0", "value": []M{{"id": chat, "name": "Synthetic dialog", "kind": "personal"}}}, 200)
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE source_id=$1 AND kind='thread'", source)
+		if len(q.ragDocumentProjects(doc)) != 0 {
+			t.Fatal("personal history retained old project")
+		}
+		if len(q.rows("SELECT id FROM memory_entries WHERE origin_document_id=$1 AND project_id IS NULL", doc["id"])) == 0 {
+			t.Fatal("personal memory was not recreated in common space")
+		}
+
+	})
+	message := M{"messages": []M{{"external_id": "personal-message", "thread_external_id": "mts-chat:" + chat, "author": "Вымышленный Руководитель", "body": "Подготовьте вымышленный отчёт.", "occurred_at": "2026-10-18T10:00:00Z"}}}
+	signedPluginCall(t, s, "mts_personal", secret, "personal_message_0001", message, 202)
+	ragJob(t, s, func(q *request) {
+		event := q.one("SELECT * FROM communication_events WHERE source_id=$1", source)
+		if str(event, "analysis_state") != "PENDING" {
+			t.Fatal("personal chat not queued for automatic analysis")
+		}
+		payload := q.messageAnalysisContext(event).Payload
+		if hash(payload["relationships"]) != hash(relationships) {
+			t.Fatal("relationship context missing")
+		}
+		row := q.one("SELECT cardinality(communication_projects($1,$2)) AS total", source, "mts-chat:"+chat)
+		if num(row, "total") != 0 {
+			t.Fatal("personal chat inherited a project")
+		}
+	})
+	if err := writePluginConfig(s.pluginSettingsPath("mts_personal"), map[string]string{"monitor_personal_chats": "no"}); err != nil {
+		t.Fatal(err)
+	}
+	signedPluginCall(t, s, "mts_personal", secret, "personal_message_0002", message, 409)
+}
