@@ -330,7 +330,7 @@ func (q *request) ragScope(projects []string, all bool) (string, []any) {
         AND ` + q.memoryReadable() + ` AND m.status='ACTIVE' AND (m.expires_at IS NULL OR m.expires_at>now())
         AND (m.origin_document_id IS NULL OR EXISTS(SELECT 1 FROM rag_documents od WHERE od.id=m.origin_document_id
           AND od.version=m.origin_version AND (od.source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources os WHERE os.id=od.source_id AND os.enabled))))))`
-	scope := `CASE WHEN d.source_id IS NOT NULL THEN ARRAY(SELECT st.tag_id::text FROM communication_source_tags st WHERE st.source_id=d.source_id)
+	scope := `CASE WHEN d.source_id IS NOT NULL THEN rag_source_projects(d.kind,d.origin_id,d.source_id)
       WHEN d.folder_id IS NOT NULL THEN ARRAY(SELECT f.project_id::text FROM rag_folders f WHERE f.id=d.folder_id AND f.project_id IS NOT NULL)
       WHEN d.kind='memory' THEN ARRAY(SELECT m.project_id::text FROM memory_entries m WHERE m.id::text=d.origin_id AND m.project_id IS NOT NULL)
       ELSE ARRAY[]::text[] END`
@@ -508,7 +508,7 @@ func (s *Server) ragRoutes() {
 func (q *request) ragDocumentProjects(doc M) []string {
 	rows := []M{}
 	if doc["source_id"] != nil {
-		rows = q.rows("SELECT tag_id::text AS id FROM communication_source_tags WHERE source_id=$1", doc["source_id"])
+		rows = q.rows("SELECT unnest(rag_source_projects($1,$2,$3)) AS id", doc["kind"], doc["origin_id"], doc["source_id"])
 	} else if doc["folder_id"] != nil {
 		rows = q.rows("SELECT project_id::text AS id FROM rag_folders WHERE id=$1 AND project_id IS NOT NULL", doc["folder_id"])
 	} else if doc["kind"] == "memory" {

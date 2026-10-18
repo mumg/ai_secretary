@@ -32,6 +32,33 @@ export async function listChannels(socket) {
   return catalog;
 }
 
+export function selectedChatProjects(value) {
+  let parsed;
+  try { parsed = JSON.parse(value || '{}'); } catch { throw new Error('Некорректные проекты чатов МТС Линк'); }
+  if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object' || Object.keys(parsed).length > 50 ||
+      Object.entries(parsed).some(([id, project]) => !chatID(id) || typeof project !== 'string' ||
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(project)))
+    throw new Error('Выберите проекты не более чем для 50 чатов МТС Линк');
+  return parsed;
+}
+
+export async function listChats(socket) {
+  const catalog = (await listChannels(socket)).map(item => ({ ...item, kind: 'channel' }));
+  const dialogs = await socket.call('Chat.GetMyDialogsAndGroupChatsV3', {});
+  if (!Array.isArray(dialogs?.value?.items)) throw new Error('МТС Линк не вернул список чатов');
+  const profiles = new Map((dialogs.value.memberProfiles || []).map(profile => [profile.userId, profile]));
+  const seen = new Set(catalog.map(item => item.id));
+  for (const item of items(dialogs)) {
+    if (!chatID(item.value?.chatId) || seen.has(item.value.chatId)) continue;
+    const person = profiles.get(item.value.interlocutorId);
+    const name = item.value.name || person?.displayName || [person?.firstName, person?.lastName].filter(Boolean).join(' ');
+    catalog.push({ id: item.value.chatId, name: String(name || 'Переписка МТС Линк').slice(0, 200), kind: 'dialog' });
+    seen.add(item.value.chatId);
+  }
+  if (catalog.length > 5000) throw new Error('Каталог чатов МТС Линк превышает 5000 записей');
+  return catalog;
+}
+
 // First-party MTS Link Chats protocol. The same SSO access token is attached
 // to the gateway WebSocket, so no organization UserAPI key is needed.
 export class MTSChatSocket {
@@ -173,22 +200,12 @@ async function syncChat(socket, context, send, chat, cutoff, selfID) {
 }
 
 export async function syncChats(socket, context, send, config, now = new Date()) {
-  const catalog = await listChannels(socket);
+  const catalog = await listChats(socket);
   for (let i = 0; i < catalog.length; i += 50)
     await context.put(`mts_channel_catalog_${i / 50}`, catalog.slice(i, i + 50));
   await context.put('mts_channel_catalog_count', Math.ceil(catalog.length / 50));
-  const selected = new Set(config.channelIDs);
-  const chats = catalog.filter(item => selected.has(item.id)).map(item => ({ chatId: item.id, name: item.name, kind: 'channel' }));
-  if (config.monitorPersonal) {
-    const dialogs = await socket.call('Chat.GetMyDialogsAndGroupChatsV3', {});
-    const profiles = new Map((dialogs.value.memberProfiles || []).map(profile => [profile.userId, profile]));
-    for (const item of items(dialogs)) {
-      if (item.type !== 'DialogListItem' || !chatID(item.value?.chatId)) continue;
-      const person = profiles.get(item.value.interlocutorId);
-      const name = person?.displayName || [person?.firstName, person?.lastName].filter(Boolean).join(' ');
-      chats.push({ chatId: item.value.chatId, name: name || 'Личная переписка МТС Линк', kind: 'dialog' });
-    }
-  }
+  const selected = config.chatProjects || {};
+  const chats = catalog.filter(item => selected[item.id]).map(item => ({ chatId: item.id, name: item.name, kind: item.kind }));
   let created = 0;
   const cutoff = new Date(now.getTime() - config.days * 86400000);
   for (const chat of chats) created += await syncChat(socket, context, send, chat, cutoff, config.chatUserID);

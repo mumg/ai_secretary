@@ -526,7 +526,7 @@ func (s *Server) pluginRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
-		row := q.one("SELECT package_manifest,enabled,is_adapter,adapter_id,configuration_completed_at FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		row := q.one("SELECT package_id,source_id,package_manifest,enabled,is_adapter,adapter_id,configuration_completed_at FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
 		if row["configuration_completed_at"] != nil {
 			fail(409, "Нажмите «Изменить», чтобы заново настроить источник")
 		}
@@ -558,22 +558,9 @@ func (s *Server) pluginRoutes() {
 			}
 		}
 		resetSecrets := false
-		for _, raw := range fields {
-			field := M(raw.(map[string]any))
-			key := str(field, "id")
-			if next, ok := values[key].(string); ok && next != "" && next != current[key] {
-				options, _ := field["options"].([]any)
-				resetSecrets = resetSecrets || len(options) > 0
-				if rules, ok := obj(row, "package_manifest")["resource_rules"].([]any); ok {
-					for _, rule := range rules {
-						resetSecrets = resetSecrets || str(M(rule.(map[string]any)), "url_setting") == key
-					}
-				}
-				if flows, ok := obj(row, "package_manifest")["auth_flows"].([]any); ok {
-					for _, flow := range flows {
-						resetSecrets = resetSecrets || str(M(flow.(map[string]any)), "start_url_setting") == key
-					}
-				}
+		for key, value := range values {
+			if next, ok := value.(string); ok && next != "" && next != current[key] {
+				resetSecrets = resetSecrets || pluginAuthenticationSetting(obj(row, "package_manifest"), key)
 			}
 		}
 		if resetSecrets {
@@ -627,6 +614,11 @@ func (s *Server) pluginRoutes() {
 				if !found {
 					fail(422, "Недопустимый вариант настройки")
 				}
+			}
+		}
+		if str(row, "package_id") == "mts_link_meetings" {
+			if _, changed := values["chat_projects"]; changed {
+				q.saveMTSChatProjects(str(row, "source_id"), current["chat_projects"])
 			}
 		}
 		if len(current) == 0 {
@@ -1025,6 +1017,9 @@ func (s *Server) pluginRoutes() {
 			direction := str(m, "direction")
 			if direction == "" {
 				direction = "INCOMING"
+			}
+			if str(plugin, "package_id") == "mts_link_meetings" && len(q.rows("SELECT 1 FROM communication_thread_projects WHERE source_id=$1 AND thread_external_id=$2 AND tracked", source, m["thread_external_id"])) == 0 {
+				fail(409, "Чат не привязан к проекту для отслеживания")
 			}
 			event := M{"source_id": source, "source_type": "plugin", "external_id": m["external_id"],
 				"event_type": "message", "thread_external_id": m["thread_external_id"], "direction": direction,

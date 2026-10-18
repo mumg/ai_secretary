@@ -98,7 +98,7 @@ test('channel choices load directly with the SSO token and refresh an expired to
   };
   const result = await authorize({ action: 'channels', settings: { base_url: 'https://gw.mts-link.ru',
     access_token: 'expired-token', refresh_token: 'sample-refresh' } });
-  assert.deepEqual(result.items, [{ id: channel, name: 'Sample channel' }]);
+  assert.deepEqual(result.items, [{ id: channel, name: 'Sample channel', kind: 'channel' }]);
   assert.deepEqual(attempts, ['expired-token', 'fresh-token']);
   assert.equal(result.tokens.access, 'fresh-token');
   assert.equal(result.tokens.refresh, 'fresh-refresh');

@@ -1,0 +1,9 @@
+{
+  "id": "mts-chat-selection-authorization",
+  "kind": "source_configuration",
+  "condition": "Прямой источник МТС Линк прошёл SSO; пользователь выбирает два вымышленных канала и сохраняет настройку личных чатов.",
+  "reported_behavior": "Сохранение последнего шага удаляет токены; завершение настройки возвращает ошибку обязательных полей и авторизации.",
+  "expected_behavior": "Выбор и переключение личных чатов сохраняют оба токена и позволяют завершить настройку. Смена адреса шлюза сбрасывает токены.",
+  "technical_cause": "Любое изменение поля с options считалось сменой способа авторизации.",
+  "automated_check": "backend/internal/server/plugin_preconfiguration_test.go:TestMTSLinkChatSelectionPreservesAuthorization"
+}

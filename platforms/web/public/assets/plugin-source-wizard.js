@@ -53,6 +53,7 @@ async function openPluginSourceWizard(id) {
     const plugin = pluginsState.find(item => item.id === id && !item.is_template);
     if (!plugin) throw new Error(tr("Источник не найден"));
     let channelCatalog = [];
+    if (plugin.package_id === "mts_link_meetings") await loadTags();
     if (plugin.package_id === "mts_link_meetings") {
       try { channelCatalog = (await request(`/mts-link/plugins/${encodeURIComponent(id)}/channel-catalog`)).items || []; }
       catch { /* The first connection has not discovered channels yet. */ }
@@ -71,6 +72,9 @@ function capturePluginWizardFields() {
   $("pluginSourceWizardFields").querySelectorAll("[name]").forEach(input => {
     pluginSourceWizard.values[input.name] = input.type === "checkbox" ? (input.checked ? "yes" : "no") : input.value;
   });
+  const chatProjects = $("pluginSourceWizardFields").querySelector("[data-plugin-chat-projects]");
+  if (chatProjects) pluginSourceWizard.values.chat_projects = JSON.stringify(Object.fromEntries(
+    [...chatProjects.querySelectorAll("select[data-chat-id]")].filter(input => input.value).map(input => [input.dataset.chatId, input.value])));
   $("pluginSourceWizardFields").querySelectorAll("[data-plugin-status-table]").forEach(table => {
     pluginSourceWizard.values[table.dataset.pluginStatusTable] = JSON.stringify(
       [...table.querySelectorAll("[data-plugin-status-row]")].map(input => input.value));
@@ -83,6 +87,11 @@ function capturePluginWizardFields() {
     pluginSourceWizard.values[table.dataset.pluginSettingCatalog] = JSON.stringify(
       [...table.querySelectorAll("input[type=checkbox]:checked")].map(input => input.value));
   });
+}
+
+function pluginWizardChatProjects(value) {
+  try { const parsed = JSON.parse(value || "{}"); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}; }
+  catch { return {}; }
 }
 
 function pluginWizardStatusRows(value) {
@@ -158,7 +167,21 @@ function renderPluginSourceWizard() {
     const saved = plugin.configured_fields?.includes(field.id);
     const required = field.required && !(field.secret && saved) ? "required" : "";
     let input;
-    if (field.table) {
+    if (plugin.package_id === "mts_link_meetings" && field.id === "chat_projects") {
+      const selected = pluginWizardChatProjects(value);
+      const known = new Set(state.channelCatalog.map(chat => chat.id));
+      const choices = [...state.channelCatalog, ...Object.keys(selected).filter(id => !known.has(id)).map(id => ({id, name:id}))];
+      input = `<div class="plugin-status-table" data-plugin-chat-projects>
+        <button type="button" data-plugin-channel-refresh ${state.channelCatalogLoading ? "disabled" : ""}>${tr("Обновить список")}</button>
+        ${state.channelCatalogLoading ? `<p class="hint">${tr("Загрузка списка…")}</p>` : ""}
+        ${state.channelCatalogError ? `<p class="error">${escapeText(state.channelCatalogError)}</p>` : ""}
+        ${choices.length ? `<input type="search" data-plugin-chat-search placeholder="${escapeAttr(tr("Поиск"))}">
+          <div class="plugin-channel-list"><table><thead><tr><th>${tr("Чат")}</th><th>${tr("Проект")}</th></tr></thead><tbody>${choices.map(chat => `<tr><td>${escapeText(chat.name)}</td><td><select data-chat-id="${escapeAttr(chat.id)}" aria-label="${escapeAttr(chat.name)}">
+          <option value="">${tr("Не отслеживать")}</option>${tagsState.map(project => `<option value="${escapeAttr(project.id)}" ${selected[chat.id] === project.id ? "selected" : ""}>${escapeText(project.path || project.name)}</option>`).join("")}
+          </select></td></tr>`).join("")}</tbody></table></div>` : ""}
+        <p class="hint">${tr("Для отслеживания чата выберите проект.")}</p></div>`;
+      if (!state.channelCatalogRequested) queueMicrotask(() => { if (pluginSourceWizard === state) void refreshPluginChannelCatalog(); });
+    } else if (field.table) {
       const rows = pluginWizardStatusRows(value);
       if (field.catalog_handler) {
         const catalog = state.catalogs[field.id] ||= { items: [], requested: false, loading: false, error: "" };
@@ -202,7 +225,7 @@ function renderPluginSourceWizard() {
         plugin.package_id === "confluence_resources" && field.id === "personal_token");
     const patURL = patField ? pluginPATURL(plugin, state.values.base_url) : "";
     const link = patURL ? `<p class="hint"><a href="${escapeAttr(patURL)}" target="_blank" rel="noopener noreferrer">${tr("Создать персональный токен")}</a></p>` : "";
-    if (field.table) return `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>`;
+    if (field.table || field.id === "chat_projects") return `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>`;
     if (field.options?.length === 2 && field.options[0].value === "yes" && field.options[1].value === "no")
       return `<div><label class="plugin-checkbox-label">${input}<span>${escapeText(tr(field.label))}</span></label></div>`;
     return `<div><label>${escapeText(tr(field.label))}${input}</label>${link}</div>`;
@@ -322,9 +345,9 @@ $("pluginSourceWizardFields").addEventListener("change", event => {
   renderPluginSourceWizard();
 });
 $("pluginSourceWizardFields").addEventListener("input", event => {
-  if (!event.target.matches("[data-plugin-channel-search], [data-plugin-catalog-search]")) return;
+  if (!event.target.matches("[data-plugin-channel-search], [data-plugin-catalog-search], [data-plugin-chat-search]")) return;
   const query = event.target.value.trim().toLocaleLowerCase();
-  event.target.closest("[data-plugin-channel-catalog], [data-plugin-setting-catalog]").querySelectorAll("tbody tr").forEach(row => {
+  event.target.closest("[data-plugin-channel-catalog], [data-plugin-setting-catalog], [data-plugin-chat-projects]").querySelectorAll("tbody tr").forEach(row => {
     row.hidden = !row.textContent.toLocaleLowerCase().includes(query);
   });
 });
@@ -357,6 +380,14 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
     $("pluginSourceWizardError").textContent = tr("Не удалось загрузить список каналов МТС Линк. Повторите запрос.");
     $("pluginSourceWizardError").hidden = false;
     return;
+  }
+  if (step.fields?.includes("chat_projects")) {
+    const selected = pluginWizardChatProjects(state.values.chat_projects);
+    if (Object.keys(selected).length > 50 || Object.keys(selected).length && !state.channelCatalogReady) {
+      $("pluginSourceWizardError").textContent = tr("Обновите список и выберите проекты не более чем для 50 чатов.");
+      $("pluginSourceWizardError").hidden = false;
+      return;
+    }
   }
   for (const field of plugin.settings_fields || []) {
     if (!field.table || !step.fields?.includes(field.id)) continue;

@@ -74,6 +74,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "source_configuration" {
+				TestMTSLinkChatSelectionPreservesAuthorization(t)
+				return
+			}
 			if tc.Kind == "llm_multi_model_status" {
 				TestLLMStatusIncludesEveryConnection(t)
 				return
