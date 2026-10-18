@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -39,7 +38,9 @@ func (q *request) activeResourceRules() []activeResourceRule {
 	rules := []activeResourceRule{}
 	for _, row := range q.rows(`SELECT r.plugin_id,r.prefix,r.pattern,r.resource_type FROM plugin_resource_rules r
 		JOIN plugin_installations p ON p.id=r.plugin_id JOIN communication_sources s ON s.id=p.source_id
-		WHERE r.active AND r.pattern<>'' AND p.enabled AND s.enabled ORDER BY length(r.prefix) DESC,r.plugin_id`) {
+		WHERE r.active AND r.pattern<>'' AND p.enabled AND s.enabled AND NOT p.is_adapter
+		AND (p.adapter_id IS NULL OR EXISTS (SELECT 1 FROM plugin_installations a WHERE a.id=p.adapter_id AND a.enabled AND a.configuration_completed_at IS NOT NULL))
+		ORDER BY length(r.prefix) DESC,r.plugin_id`) {
 		rules = append(rules, activeResourceRule{str(row, "plugin_id"), str(row, "prefix"), str(row, "pattern"), str(row, "resource_type")})
 	}
 	return rules
@@ -346,9 +347,8 @@ func (q *request) resolvedResourceRules(id string, manifest M) []M {
 	if len(raw) == 0 {
 		return nil
 	}
-	settings := map[string]string{}
-	content, err := os.ReadFile(q.server.pluginSettingsPath(id))
-	if err != nil || json.Unmarshal(content, &settings) != nil {
+	settings, err := q.server.effectivePluginSettings(q.Context, q.db, id)
+	if err != nil {
 		fail(409, "Настройте адрес источника перед включением")
 	}
 	rules := make([]M, 0, len(raw))
@@ -370,11 +370,15 @@ func (q *request) resolvedResourceRules(id string, manifest M) []M {
 }
 
 func (q *request) activateResourceRules(id string, manifest M, replace bool) []M {
+	role := q.one("SELECT is_adapter,adapter_id FROM plugin_installations WHERE id=$1", id)
+	if boolean(role, "is_adapter") {
+		return nil
+	}
 	raw := q.resolvedResourceRules(id, manifest)
 	conflicts := []M{}
 	for _, item := range raw {
 		rule := item
-		for _, existing := range q.rows(`SELECT plugin_id,prefix FROM plugin_resource_rules WHERE active AND plugin_id<>$1 FOR UPDATE`, id) {
+		for _, existing := range q.rows(`SELECT r.plugin_id,r.prefix FROM plugin_resource_rules r JOIN plugin_installations p ON p.id=r.plugin_id WHERE r.active AND r.plugin_id<>$1 AND (p.adapter_id IS NULL OR p.adapter_id IS DISTINCT FROM (SELECT adapter_id FROM plugin_installations WHERE id=$1)) FOR UPDATE OF r`, id) {
 			if resourceRuleConflict(str(rule, "prefix"), str(existing, "prefix")) {
 				conflicts = append(conflicts, M{"plugin_id": existing["plugin_id"], "prefix": existing["prefix"]})
 			}

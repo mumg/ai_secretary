@@ -325,6 +325,10 @@ func TestOpenAIStreamAndReferences(t *testing.T) {
 		json.NewDecoder(r.Body).Decode(&body)
 		if boolean(body, "stream") {
 			w.Header().Set("Content-Type", "text/event-stream")
+			if obj(body, "response_format")["type"] == "json_schema" {
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"reference_ids\\\":[\\\"E1\\\"]}\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+				return
+			}
 			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Отчёт готов [E1].\"}}]}\n\ndata: [DONE]\n\n")
 			return
 		}

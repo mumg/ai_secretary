@@ -19,12 +19,14 @@ STATUS_METRICS = [{'key': 'source_events', 'label': 'Записей', 'format': 
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.12"
+VERSION = "1.2.15"
 
 
 def build(output: Path) -> None:
     files = {
         "plugin.mjs": (HERE / "plugin.mjs").read_bytes(),
+        "knowledge.mjs": (HERE / "knowledge.mjs").read_bytes(),
+        "catalog.mjs": (HERE / "catalog.mjs").read_bytes(),
         "sdk/index.mjs": (ROOT / "plugin-sdk/index.mjs").read_bytes(),
         "sdk/LICENSE": (ROOT / "plugin-sdk/LICENSE").read_bytes(),
         "assets/icon.png": (HERE / "assets/icon.png").read_bytes(),
@@ -42,7 +44,9 @@ def build(output: Path) -> None:
         "source_capabilities": [{
             "status_metrics": STATUS_METRICS,
             "id": "pages",
-            "label": "Страницы Confluence",
+            "source_mode": "on_demand",
+            "adapter_type": "confluence",
+            "label": "Ресурсы Confluence по ссылкам",
             "permissions": ["resources.read"],
             "settings_fields": [
                 {"id": "base_url", "label": "Confluence URL", "required": True},
@@ -68,6 +72,21 @@ def build(output: Path) -> None:
         }],
         "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
     }
+    import copy
+    knowledge = copy.deepcopy(manifest["source_capabilities"][0])
+    knowledge.update(source_mode="poll", id="knowledge", label="Данные Confluence", permissions=["documents.write", "documents.extract"], resource_rules=[],
+                     status_metrics=[{"key":"documents", "label":"Документов", "format":"integer", "summary":True},
+                                     {"key":"skipped_attachments", "label":"Неподдерживаемых вложений", "format":"integer", "summary":True}])
+    for field in knowledge["settings_fields"]:
+        field["scope"] = "adapter"
+    knowledge["settings_fields"] += [
+        {"id":"scope_type", "label":"Область данных", "required":True, "scope":"source", "options":[{"value":"space", "label":"Разделы Confluence"},{"value":"page", "label":"Страница и вложенные страницы"}]},
+        {"id":"space_keys", "label":"Разделы Confluence", "table":True, "required":True, "scope":"source", "catalog_handler":"catalog.mjs", "when":{"field":"scope_type", "equals":"space"}},
+        {"id":"root_page_id", "label":"ID корневой страницы", "required":True, "scope":"source", "when":{"field":"scope_type", "equals":"page"}},
+    ]
+    knowledge["configuration_steps"] += [{"id":"scope", "label":"Область индексации", "fields":["scope_type","space_keys","root_page_id"]}]
+    manifest["permissions"] += ["documents.write", "documents.extract"]
+    manifest["source_capabilities"].append(knowledge)
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w") as archive:
         for name, data in {"manifest.json": (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode(), **files}.items():

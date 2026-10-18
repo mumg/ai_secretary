@@ -1,8 +1,8 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
-	"os"
 	"strconv"
 	"strings"
 )
@@ -11,6 +11,9 @@ func validPluginConfiguration(fields []pluginSettingsField, flows []pluginAuthFl
 	defs := map[string]pluginSettingsField{}
 	for _, field := range fields {
 		defs[field.ID] = field
+		if field.Scope != "" && field.Scope != "adapter" && field.Scope != "source" || field.Secret && field.Scope == "source" {
+			return false
+		}
 		if field.IntegerMin != 0 && field.IntegerMax == 0 ||
 			field.IntegerMax != 0 && (field.IntegerMin < 0 || field.IntegerMax < field.IntegerMin ||
 				field.Table || field.Secret || field.Multiline || len(field.Options) > 0) {
@@ -118,8 +121,9 @@ func (s *Server) pluginConfigurationReady(id string, manifest M) bool {
 		return true
 	}
 	settings := map[string]string{}
-	data, err := os.ReadFile(s.pluginSettingsPath(id))
-	if err != nil || json.Unmarshal(data, &settings) != nil {
+	values, err := s.effectivePluginSettings(context.Background(), s.Pool, id)
+	settings = values
+	if err != nil {
 		return false
 	}
 	for _, raw := range fields {
@@ -131,8 +135,16 @@ func (s *Server) pluginConfigurationReady(id string, manifest M) bool {
 		if boolean(field, "table") && value != "" && !validPluginSelectionTable(value, pluginTableMax(field)) {
 			return false
 		}
-		if boolean(field, "required") && value == "" {
-			return false
+		if boolean(field, "required") {
+			if value == "" {
+				return false
+			}
+			if boolean(field, "table") {
+				var selected []string
+				if json.Unmarshal([]byte(value), &selected) != nil || len(selected) == 0 {
+					return false
+				}
+			}
 		}
 		if !validPluginInteger(field, value) {
 			return false
@@ -196,14 +208,8 @@ func (s *Server) pluginConfigurationRoutes() {
 		if handler == "" {
 			fail(404, "Plugin catalog not found")
 		}
-		settings := map[string]string{}
-		if data, err := os.ReadFile(s.pluginSettingsPath(id)); err == nil {
-			if json.Unmarshal(data, &settings) != nil {
-				fail(409, "Stored plugin settings are invalid")
-			}
-		} else if !os.IsNotExist(err) {
-			fail(500, "Cannot read plugin settings")
-		}
+		settings, err := s.effectivePluginSettings(q.Context, q.db, id)
+		check(err)
 		result := q.runPluginAuth(id, row, M{"handler": handler}, settings, M{"action": "catalog", "field": fieldID})
 		items, ok := result["items"].([]any)
 		if !ok || len(items) > 5000 {
@@ -214,7 +220,7 @@ func (s *Server) pluginConfigurationRoutes() {
 		for _, raw := range items {
 			item, valid := raw.(map[string]any)
 			value, label := str(M(item), "id"), clean(str(M(item), "name"))
-			if !valid || !sourceID.MatchString(value) || len(value) > 100 || label == "" || len([]rune(label)) > 200 || seen[value] {
+			if !valid || !(sourceID.MatchString(value) || strings.HasPrefix(value, "~") && sourceID.MatchString(value[1:])) || len(value) > 100 || label == "" || len([]rune(label)) > 200 || seen[value] {
 				fail(502, "Invalid plugin catalog")
 			}
 			seen[value] = true
@@ -231,12 +237,14 @@ func (s *Server) pluginConfigurationRoutes() {
 		q.exec("UPDATE plugin_installations SET configuration_completed_at=NULL,enabled=false,runtime_state='STOPPED',updated_at=now() WHERE id=$1", id)
 		q.exec("UPDATE communication_sources SET enabled=false WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1)", id)
 		q.disableResourceRules(id)
+		q.exec("DELETE FROM plugin_document_scans WHERE plugin_id=$1", id)
 		return M{"id": id}
 	})
 	s.route("POST /api/v1/admin/plugins/{plugin}/configure:complete", true, func(q *request) any {
 		id := q.r.PathValue("plugin")
-		row := q.one("SELECT package_manifest,is_template FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
-		if boolean(row, "is_template") || !s.pluginConfigurationReady(id, obj(row, "package_manifest")) {
+		row := q.one("SELECT package_manifest,is_template,is_adapter,adapter_id FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		q.pluginAdapterReady(id)
+		if boolean(row, "is_template") || !s.pluginConfigurationReady(id, pluginEditableManifest(row)) {
 			fail(422, "Заполните обязательные поля и завершите выбранный способ авторизации")
 		}
 		q.resolvedResourceRules(id, obj(row, "package_manifest"))

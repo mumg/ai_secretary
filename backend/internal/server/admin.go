@@ -346,10 +346,7 @@ func (s *Server) adminRoutes() {
 	})
 	s.route("GET /api/v1/admin/sources", false, func(q *request) any {
 		out := []M{}
-		for _, r := range q.rows(`SELECT * FROM communication_sources s
-			WHERE NOT s.configuration_deleted
-			AND NOT EXISTS (SELECT 1 FROM plugin_installations p WHERE p.source_id=s.id AND p.is_template)
-			ORDER BY s.label`) {
+		for _, r := range q.rows("SELECT * FROM communication_sources s WHERE " + dataSourceFilter + " ORDER BY s.label") {
 			out = append(out, q.sourceRead(r, false))
 		}
 		return out

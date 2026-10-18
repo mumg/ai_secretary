@@ -111,6 +111,7 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("rag-index", 10*time.Second, s.processRAG)
 	loop("rag-folders", 15*time.Second, s.processRAGFolder)
 	loop("sources", 10*time.Second, s.syncSources)
+	loop("adapter-authorization", 30*time.Second, s.checkPluginAdapters)
 	loop("maintenance", 30*time.Second, s.maintenance)
 	loop("notifications", 10*time.Second, s.dispatchNotifications)
 	loop("meeting-mail", 5*time.Second, s.dispatchMeetingMail)

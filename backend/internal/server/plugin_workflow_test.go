@@ -1,0 +1,105 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"testing"
+)
+
+func TestWorkflowToolsRejectInvalidArguments(t *testing.T) {
+	for _, tc := range []struct {
+		op    string
+		args  M
+		valid bool
+	}{
+		{"read_file", M{"path": "src/sample.go"}, true},
+		{"list_tree", M{}, true},
+		{"search_text", M{"query": "sample", "page": float64(2)}, true},
+		{"read_file", M{"path": "../secret"}, false},
+		{"read_file", M{"path": "src/a", "revision": "other"}, false},
+		{"read_file", M{"path": "src/a", "repository": "other"}, false},
+		{"list_tree", M{"page": "2"}, false},
+		{"list_tree", M{"path": float64(1)}, false},
+		{"list_tree", M{"page": float64(0)}, false},
+		{"list_tree", M{"page": float64(1.5)}, false},
+		{"shell", M{}, false},
+	} {
+		if validWorkflowTool(tc.op, tc.args) != tc.valid {
+			t.Errorf("%s %v: want %v", tc.op, tc.args, tc.valid)
+		}
+	}
+}
+
+func TestWorkflowLeaseRecoveryIsolationAndRevision(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	w := uploadSourcePluginPackage(t, s, rewritePluginManifest(t, testPluginPackage(t, ""), func(m M) {
+		m["kind"] = "workflow"
+		m["permissions"] = []string{pluginWorkflowExecute, pluginLLMAnalyze}
+	}), 201)
+	call(t, s, "POST", "/api/v1/admin/plugins/sample_chat/enable", M{}, 200)
+	source := call(t, s, "POST", "/api/v1/admin/plugins", M{"id": "sample_source", "label": "Synthetic source",
+		"permissions": []string{pluginTaskWrite, pluginWorkflowSubmit}}, 201).(map[string]any)
+	other := call(t, s, "POST", "/api/v1/admin/plugins", M{"id": "other_source", "label": "Other synthetic source",
+		"permissions": []string{pluginWorkflowSubmit}}, 201).(map[string]any)
+	seq := 0
+	invoke := func(id string, credentials M, action string, body M, status int) M {
+		t.Helper()
+		seq++
+		return signedPluginPathCall(t, s, id, str(credentials, "secret"), fmt.Sprintf("workflow_nonce_%08d", seq), "workflow:"+action, body, status)
+	}
+	signedPluginPathCall(t, s, "sample_source", str(source, "secret"), "workflow_task_nonce_01", "tasks:batch",
+		M{"tasks": []M{{"external_id": "change-1", "title": "Synthetic change", "status": "NEW"}}}, 200)
+	submit := M{"workflow_id": "sample_chat", "external_id": "change-1", "revision": "sha-a", "input": M{"content": "synthetic diff", "complete": true}}
+	run := invoke("sample_source", source, "submit", submit, 200)
+	if duplicate := invoke("sample_source", source, "submit", submit, 200); duplicate["id"] != run["id"] {
+		t.Fatal("duplicate event created another run")
+	}
+	invoke("other_source", other, "poll", M{"run_id": run["id"]}, 404)
+	claimed := obj(invoke("sample_chat", w, "claim", M{}, 200), "run")
+	lease := M{"run_id": run["id"], "lease_token": claimed["lease_token"], "checkpoint": M{}}
+	invoke("sample_chat", w, "save", M{"run_id": run["id"], "lease_token": claimed["lease_token"], "checkpoint": M{"chunk": 1}}, 200)
+	dataBody := M{"run_id": run["id"], "lease_token": claimed["lease_token"], "step": "read_1", "operation": "read_file", "arguments": M{"path": "sample.go"}}
+	data := invoke("sample_chat", w, "data", dataBody, 200)
+	if duplicate := invoke("sample_chat", w, "data", dataBody, 200); duplicate["id"] != data["id"] {
+		t.Fatal("data request was duplicated")
+	}
+	invoke("other_source", other, "data-complete", M{"id": data["id"], "result": M{"revision": "sha-a", "status": "available", "complete": true}}, 404)
+	invoke("sample_source", source, "data-complete", M{"id": data["id"], "result": M{"revision": "sha-b", "status": "available", "complete": true}}, 409)
+	invoke("sample_source", source, "data-complete", M{"id": data["id"], "result": M{"revision": "sha-a", "status": "available", "complete": true, "content": "synthetic code", "source_id": "forged"}}, 200)
+	resolved := invoke("sample_chat", w, "data", dataBody, 200)
+	if obj(resolved, "result")["source_id"] != source["source_id"] {
+		t.Fatal("source provenance is not server-owned", resolved)
+	}
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE workflow_runs SET lease_until=now()-interval '1 second' WHERE id=$1", run["id"]); err != nil {
+		t.Fatal(err)
+	}
+	reclaimed := obj(invoke("sample_chat", w, "claim", M{}, 200), "run")
+	if reclaimed["id"] != run["id"] || reclaimed["lease_token"] == claimed["lease_token"] || num(obj(reclaimed, "checkpoint"), "chunk") != 1 {
+		t.Fatal("lease recovery lost state", reclaimed)
+	}
+	invoke("sample_chat", w, "save", lease, 404)
+	lease["lease_token"] = reclaimed["lease_token"]
+	call(t, s, "POST", "/api/v1/admin/plugins/sample_source/disable", M{}, 200)
+	invoke("sample_chat", w, "save", lease, 404)
+	call(t, s, "POST", "/api/v1/admin/plugins/sample_source/enable", M{}, 200)
+	submit["revision"] = "sha-b"
+	newRun := invoke("sample_source", source, "submit", submit, 200)
+	invoke("sample_chat", w, "save", lease, 404)
+	if old := invoke("sample_source", source, "poll", M{"run_id": run["id"]}, 200); old["state"] != "STALE" {
+		t.Fatal("old revision remained active", old)
+	}
+	claimed = obj(invoke("sample_chat", w, "claim", M{}, 200), "run")
+	if claimed["id"] != newRun["id"] {
+		t.Fatal("wrong revision claimed", claimed)
+	}
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE workflow_runs SET lease_until=now()-interval '1 second',attempts=3 WHERE id=$1", newRun["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if next := invoke("sample_chat", w, "claim", M{}, 200); next["run"] != nil {
+		t.Fatal("unbounded crash retry", next)
+	}
+	if exhausted := invoke("sample_source", source, "poll", M{"run_id": newRun["id"]}, 200); exhausted["state"] != "FAILED" {
+		t.Fatal(exhausted)
+	}
+}

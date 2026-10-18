@@ -49,7 +49,7 @@
       if(!source)await browse();
     }catch(error){$('folderSourceError').textContent=error.message;}
   }
-  $('addFolderSources').onclick=()=>open();
+  $('addFolderSources').onclick=()=>openDataSourceDialog();
   $('folderSourceCancel').onclick=()=>{serial++;$('folderSourceDialog').close();};
   $('folderBrowseGo').onclick=()=>browse($('folderBrowsePath').value.trim());
   $('folderBrowsePath').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();void browse(event.target.value.trim());}};

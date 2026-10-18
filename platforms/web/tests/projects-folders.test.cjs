@@ -25,7 +25,7 @@ test('folder selection creates separate sources and retries only unsaved folders
   return {ok:true,json:async()=>url.endsWith('/tags')?[{id:'child',name:'Child',path:'Root / Child'}]:{path:'/sample',parent:'/',items:[{name:'a',path:'/sample/a'},{name:'b',path:'/sample/b'}]}};
  };
  w.eval(fs.readFileSync(path.join(root,'assets/folder-sources.js'),'utf8'));
- $('addFolderSources').click();await settle();
+ await w.FolderSources.open();await settle();
  assert.equal($('folderSourceDialog').open,true);
  for(const input of w.document.querySelectorAll('[data-select-folder]')){input.checked=true;input.dispatchEvent(new w.Event('change',{bubbles:true}));}
  $('folderSourceProject').value='child';$('folderSourceExcludes').value='*.tmp';

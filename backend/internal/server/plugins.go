@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,9 @@ const pluginMeetingWrite = "meetings.write"
 const pluginResourceRead = "resources.read"
 const pluginLLMAnalyze = "llm.analyze"
 const pluginDocumentExtract = "documents.extract"
+const pluginDocumentWrite = "documents.write"
+const pluginWorkflowSubmit = "workflow.submit"
+const pluginWorkflowExecute = "workflow.execute"
 
 var pluginNonce = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 var pluginMetricName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -60,14 +64,14 @@ func newerPluginVersion(next, current string) bool {
 
 func pluginPermissions(value any) []string {
 	items, ok := value.([]any)
-	if !ok || len(items) == 0 || len(items) > 6 {
+	if !ok || len(items) == 0 || len(items) > 12 {
 		fail(422, "Invalid plugin permissions")
 	}
 	seen := map[string]bool{}
 	permissions := []string{}
 	for _, item := range items {
 		permission, ok := item.(string)
-		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract) || seen[permission] {
+		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
 			fail(422, "Invalid plugin permission")
 		}
 		seen[permission] = true
@@ -78,11 +82,14 @@ func pluginPermissions(value any) []string {
 
 func pluginPublic(row M) M {
 	public := M{"id": row["id"], "source_id": row["source_id"], "label": row["label"],
-		"permissions": row["permissions"], "enabled": row["enabled"], "created_at": row["created_at"],
+		"adapter_type": obj(row, "package_manifest")["adapter_type"],
+		"kind":         obj(row, "package_manifest")["kind"], "permissions": row["permissions"], "enabled": row["enabled"], "created_at": row["created_at"],
 		"package_version": row["package_version"], "package_sha256": row["package_sha256"],
 		"runtime_state": row["runtime_state"], "runtime_error": row["runtime_error"],
 		"configuration_complete": row["configuration_completed_at"] != nil,
-		"package_id":             row["package_id"], "capability_id": row["capability_id"], "is_template": row["is_template"]}
+		"is_adapter":             row["is_adapter"], "adapter_id": row["adapter_id"],
+		"package_id": row["package_id"], "capability_id": row["capability_id"], "is_template": row["is_template"]}
+	row = M{"package_manifest": pluginEditableManifest(row)}
 	steps, _ := obj(row, "package_manifest")["configuration_steps"].([]any)
 	if steps == nil {
 		steps = []any{}
@@ -93,12 +100,12 @@ func pluginPublic(row M) M {
 	public["resource_rules"] = obj(row, "package_manifest")["resource_rules"]
 	public["source_capabilities"] = obj(row, "package_manifest")["source_capabilities"]
 	if str(obj(row, "package_manifest"), "icon") != "" {
-		public["icon_url"] = "/api/v1/admin/plugin-icons/" + str(row, "id")
+		public["icon_url"] = "/api/v1/admin/plugin-icons/" + str(public, "id")
 	}
 	return public
 }
 
-const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.package_manifest,p.runtime_state,p.runtime_error,p.package_id,p.capability_id,p.is_template,p.configuration_completed_at,s.label"
+const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.package_manifest,p.runtime_state,p.runtime_error,p.package_id,p.capability_id,p.is_template,p.is_adapter,p.adapter_id,p.configuration_completed_at,s.label"
 
 func (s *Server) pluginSettingsPath(id string) string {
 	return filepath.Join(s.Config.DataDir, "plugin-configs", id+".json")
@@ -222,6 +229,10 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 	}
 	plugin := q.one(`SELECT `+pluginListColumns+` FROM plugin_installations p
 		JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1 FOR UPDATE OF p`, id)
+	if boolean(plugin, "is_adapter") {
+		fail(403, "Adapters do not submit source data")
+	}
+	q.pluginAdapterReady(id)
 	if !boolean(plugin, "enabled") {
 		fail(403, "Plugin is disabled")
 	}
@@ -272,8 +283,11 @@ func (s *Server) pluginRoutes() {
 	s.pluginMeetingRoutes()
 	s.pluginTaskStateRoutes()
 	s.pluginDocumentRoutes()
+	s.pluginKnowledgeRoutes()
 	s.pluginContextRoutes()
 	s.pluginLLMRoutes()
+	s.pluginWorkflowRoutes()
+	s.pluginAdapterRoutes()
 	s.pluginConfigurationRoutes()
 	s.route("POST /api/v1/plugins/{plugin}/status", true, func(q *request) any {
 		plugin, raw := q.signedPlugin("")
@@ -310,6 +324,11 @@ func (s *Server) pluginRoutes() {
 		body["label"] = plugin["label"]
 		body["component_type"] = "external_loader"
 		interval := int(num(obj(source, "settings"), "poll_interval_seconds"))
+		if settings, err := s.effectivePluginSettings(q.Context, q.db, str(plugin, "id")); err == nil {
+			if configured, err := strconv.Atoi(settings["poll_interval_seconds"]); err == nil {
+				interval = configured
+			}
+		}
 		body["ttl_seconds"] = min(86400, max(900, interval*3))
 		// A signed status report proves that the plugin process is running.
 		q.exec("UPDATE plugin_installations SET runtime_state='RUNNING',runtime_error='',runtime_updated_at=now() WHERE id=$1", plugin["id"])
@@ -354,10 +373,14 @@ func (s *Server) pluginRoutes() {
 		}
 		return M{"deleted": deleted}
 	})
-	s.route("GET /api/v1/admin/plugins", false, func(q *request) any {
+	s.route("GET /api/v1/admin/plugins", true, func(q *request) any {
+		check(s.migrateAdapterSettings(q.Context, q.db))
 		items := []M{}
 		for _, row := range q.rows(`SELECT ` + pluginListColumns + ` FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id ORDER BY p.id`) {
 			item := pluginPublic(row)
+			if !boolean(row, "is_template") && !boolean(row, "is_adapter") && slices.Contains(stringsArray(row["permissions"]), pluginDocumentWrite) {
+				item["documents"] = q.one(`SELECT count(*) AS total,count(*) FILTER (WHERE state='READY') AS indexed,count(*) FILTER (WHERE state='PENDING') AS pending,count(*) FILTER (WHERE state='FAILED') AS failed FROM rag_documents WHERE source_id=$1 AND kind='plugin'`, row["source_id"])
+			}
 			fields, _ := item["settings_fields"].([]any)
 			item["settings_configured"] = s.pluginSettingsConfigured(str(row, "id"), fields)
 			item["settings_values"], item["configured_fields"] = s.pluginSettingsView(str(row, "id"), fields)
@@ -459,6 +482,22 @@ func (s *Server) pluginRoutes() {
 		if capability == nil {
 			fail(422, "Unknown source capability")
 		}
+		adapterID := str(body, "adapter_id")
+		if adapterID != "" && boolean(capability, "direct_connection") {
+			fail(422, "This source connects directly without an adapter")
+		}
+		// Older clients can still create an unsplit source; the new UI always
+		// supplies an adapter. Existing persisted sources migrate with the schema.
+		if adapterID != "" {
+			adapter := q.one(`SELECT enabled,configuration_completed_at,capability_id,package_manifest FROM plugin_installations WHERE id=$1 AND package_id=$2 AND is_adapter`, adapterID, packageID)
+			if pluginAdapterType(obj(adapter, "package_manifest"), str(adapter, "capability_id")) != pluginAdapterType(capability, str(body, "capability_id")) {
+				fail(422, "Adapter does not support this source type")
+			}
+			if !boolean(adapter, "enabled") || adapter["configuration_completed_at"] == nil {
+				fail(409, "Настройте и включите адаптер")
+			}
+		}
+
 		clone := sourcePluginManifest(obj(root, "package_manifest"), capability)
 		if _, exists := body["resource_rules"]; exists {
 			fail(422, "Правила извлечения задаются плагином")
@@ -472,19 +511,26 @@ func (s *Server) pluginRoutes() {
 			SELECT $1,$2,$3,$4,false,package_version,package_sha256,$5,package_bytes,$6,$7
 			FROM plugin_installations WHERE id=$8`, id, source, secret,
 			must(json.Marshal(capability["permissions"])), must(json.Marshal(clone)), packageID, body["capability_id"], packageID)
+		if adapterID != "" {
+			q.exec("UPDATE plugin_installations SET adapter_id=$2,adapter_settings_migrated=true WHERE id=$1", id, adapterID)
+		}
+		if tags, ok := body["tag_ids"]; ok {
+			q.tags(source, tags)
+		}
 		q.status = http.StatusCreated
-		return M{"id": id, "source_id": source, "package_id": packageID, "capability_id": body["capability_id"], "enabled": false}
+		return M{"adapter_id": adapterID, "id": id, "source_id": source, "package_id": packageID, "capability_id": body["capability_id"], "enabled": false}
 	})
 	s.route("PUT /api/v1/admin/plugins/{plugin}/settings", true, func(q *request) any {
+		check(s.migrateAdapterSettings(q.Context, q.db))
 		id := q.r.PathValue("plugin")
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
-		row := q.one("SELECT package_manifest,enabled,configuration_completed_at FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		row := q.one("SELECT package_manifest,enabled,is_adapter,adapter_id,configuration_completed_at FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
 		if row["configuration_completed_at"] != nil {
 			fail(409, "Нажмите «Изменить», чтобы заново настроить источник")
 		}
-		fields, ok := obj(row, "package_manifest")["settings_fields"].([]any)
+		fields, ok := pluginEditableManifest(row)["settings_fields"].([]any)
 		if !ok || len(fields) == 0 {
 			fail(409, "Plugin has no settings")
 		}
@@ -549,6 +595,9 @@ func (s *Server) pluginRoutes() {
 					boolean(field, "table") && !validPluginSelectionTable(setting, pluginTableMax(field))) {
 					fail(422, "Invalid plugin setting")
 				}
+			}
+			if boolean(row, "is_adapter") && adapterAddressField(obj(row, "package_manifest"), key) && current[key] != "" && setting != "" && setting != current[key] && len(q.rows("SELECT id FROM plugin_installations WHERE adapter_id=$1", id)) > 0 {
+				fail(409, "Создайте новый адаптер для другого адреса")
 			}
 			if setting != "" {
 				if boolean(row, "enabled") && current[key] != setting {
@@ -645,7 +694,7 @@ func (s *Server) pluginRoutes() {
 			current := existing[0]
 			if boolean(current, "installed") && boolean(current, "is_template") &&
 				len(manifest.SourceCapabilities) > 0 && newerPluginVersion(manifest.Version, str(current, "package_version")) {
-				instances := q.rows("SELECT id,capability_id,package_manifest,permissions,enabled,configuration_completed_at FROM plugin_installations WHERE package_id=$1 AND id<>$1 FOR UPDATE", manifest.ID)
+				instances := q.rows("SELECT id,is_adapter,adapter_id,capability_id,package_manifest,permissions,enabled,configuration_completed_at FROM plugin_installations WHERE package_id=$1 AND id<>$1 FOR UPDATE", manifest.ID)
 				reconfigure := []string{}
 				for _, instance := range instances {
 					var capability *pluginSourceCapability
@@ -659,7 +708,12 @@ func (s *Server) pluginRoutes() {
 						fail(409, "The new package no longer supports an existing source type")
 					}
 					clone := sourcePluginManifest(manifest, capability)
-					compatible := pluginConfigurationUnchanged(obj(instance, "package_manifest"), clone,
+					currentConfiguration, nextConfiguration := obj(instance, "package_manifest"), clone
+					if boolean(instance, "is_adapter") {
+						currentConfiguration = pluginEditableManifest(instance)
+						nextConfiguration = pluginEditableManifest(M{"is_adapter": true, "package_manifest": clone})
+					}
+					compatible := pluginConfigurationUnchanged(currentConfiguration, nextConfiguration,
 						instance["permissions"], capability.Permissions)
 					if !compatible {
 						q.disableResourceRules(str(instance, "id"))
@@ -823,8 +877,9 @@ func (s *Server) pluginRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
-		plugin := q.one("SELECT package_manifest,configuration_completed_at FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
-		if steps, _ := obj(plugin, "package_manifest")["configuration_steps"].([]any); len(steps) > 0 && plugin["configuration_completed_at"] == nil {
+		plugin := q.one("SELECT package_manifest,configuration_completed_at,is_adapter,adapter_id FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		q.pluginAdapterReady(id)
+		if steps, _ := pluginEditableManifest(plugin)["configuration_steps"].([]any); len(steps) > 0 && plugin["configuration_completed_at"] == nil {
 			fail(409, "Завершите мастер настройки источника")
 		}
 		replace := false
@@ -850,10 +905,13 @@ func (s *Server) pluginRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
-		row := q.one("SELECT id,is_template FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		row := q.one("SELECT id,is_template,is_adapter FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		if boolean(row, "is_adapter") && len(q.rows("SELECT id FROM plugin_installations WHERE adapter_id=$1", id)) > 0 {
+			fail(409, "Сначала удалите источники адаптера")
+		}
 		instances := []M{row}
 		if boolean(row, "is_template") {
-			instances = q.rows("SELECT id FROM plugin_installations WHERE package_id=$1 ORDER BY is_template,id FOR UPDATE", id)
+			instances = q.rows("SELECT id FROM plugin_installations WHERE package_id=$1 ORDER BY is_template,is_adapter,id FOR UPDATE", id)
 		}
 		for _, instance := range instances {
 			instanceID := str(instance, "id")

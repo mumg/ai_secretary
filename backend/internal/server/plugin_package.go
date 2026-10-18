@@ -22,6 +22,9 @@ var pluginVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
+	SourceMode                 string                    `json:"source_mode,omitempty"`
+	ConnectionCheck            string                    `json:"connection_check,omitempty"`
+	Kind                       string                    `json:"kind,omitempty"`
 	StatusMetrics              []sourceMetricDefinition  `json:"status_metrics,omitzero"`
 	ID                         string                    `json:"id"`
 	Label                      string                    `json:"label"`
@@ -43,6 +46,10 @@ type pluginManifest struct {
 }
 
 type pluginSourceCapability struct {
+	DirectConnection           bool                      `json:"direct_connection,omitempty"`
+	SourceMode                 string                    `json:"source_mode,omitempty"`
+	ConnectionCheck            string                    `json:"connection_check,omitempty"`
+	AdapterType                string                    `json:"adapter_type,omitempty"`
 	StatusMetrics              []sourceMetricDefinition  `json:"status_metrics,omitzero"`
 	ID                         string                    `json:"id"`
 	Label                      string                    `json:"label"`
@@ -277,6 +284,7 @@ type pluginConfigurationStep struct {
 }
 
 type pluginSettingsField struct {
+	Scope          string                  `json:"scope,omitempty"`
 	Options        []pluginSettingOption   `json:"options,omitempty"`
 	When           *pluginSettingCondition `json:"when,omitempty"`
 	ID             string                  `json:"id"`
@@ -357,7 +365,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	if !sourceID.MatchString(manifest.ID) || len(manifest.ID) > 110 ||
 		clean(manifest.Label) == "" || len([]rune(manifest.Label)) > 255 ||
 		!pluginVersion.MatchString(manifest.Version) || manifest.APIVersion != "0.1.0" ||
-		manifest.Runtime != "nodejs" || len(manifest.SHA256) != len(files)-1 ||
+		(manifest.Kind != "" && manifest.Kind != "integration" && manifest.Kind != "workflow") || manifest.Runtime != "nodejs" || len(manifest.SHA256) != len(files)-1 ||
 		len(manifest.Entrypoint) == 0 || files[manifest.Entrypoint] == nil ||
 		!(strings.HasSuffix(manifest.Entrypoint, ".js") || strings.HasSuffix(manifest.Entrypoint, ".cjs") ||
 			strings.HasSuffix(manifest.Entrypoint, ".mjs")) {
@@ -369,12 +377,12 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	seen := map[string]bool{}
 	for _, permission := range manifest.Permissions {
-		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract) || seen[permission] {
+		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
 			return manifest, "", invalid
 		}
 		seen[permission] = true
 	}
-	if len(seen) == 0 {
+	if len(seen) == 0 || manifest.Kind == "workflow" && (!seen[pluginWorkflowExecute] || len(manifest.SourceCapabilities) > 0) {
 		return manifest, "", invalid
 	}
 	if len(manifest.AnalysisTypes) > 64 || len(manifest.AnalysisTypes) > 0 && !seen[pluginLLMAnalyze] {
@@ -401,6 +409,12 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	if manifest.AdoptSourceID != "" && (!sourceID.MatchString(manifest.AdoptSourceID) ||
 		len(manifest.AdoptSourceID) > 110 || !seen[pluginTaskWrite]) {
+		return manifest, "", invalid
+	}
+	if manifest.SourceMode != "" && manifest.SourceMode != "poll" && manifest.SourceMode != "on_demand" {
+		return manifest, "", invalid
+	}
+	if manifest.ConnectionCheck != "" && (files[manifest.ConnectionCheck] == nil || !strings.HasSuffix(manifest.ConnectionCheck, ".mjs")) {
 		return manifest, "", invalid
 	}
 	if len(manifest.SettingsFields) > 16 {
@@ -445,6 +459,9 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	capabilityIDs := map[string]bool{}
 	for _, capability := range manifest.SourceCapabilities {
+		if capability.AdapterType != "" && (!sourceID.MatchString(capability.AdapterType) || len(capability.AdapterType) > 64) {
+			return manifest, "", invalid
+		}
 		if !validMetricDefinitions(capability.StatusMetrics) || !sourceID.MatchString(capability.ID) || len(capability.ID) > 64 || capabilityIDs[capability.ID] ||
 			clean(capability.Label) == "" || len([]rune(capability.Label)) > 100 ||
 			len(capability.Permissions) == 0 || len(capability.Permissions) > len(manifest.Permissions) ||
@@ -460,9 +477,15 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 			}
 			capPermissions[permission] = true
 		}
-		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginMeetingWrite] && !capPermissions[pluginResourceRead] && !capPermissions[pluginLLMAnalyze] ||
+		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginMeetingWrite] && !capPermissions[pluginResourceRead] && !capPermissions[pluginLLMAnalyze] && !capPermissions[pluginDocumentWrite] ||
 			len(capability.AuthFlows) > 0 && !capPermissions["auth.interactive"] ||
 			len(capability.ResourceRules) > 0 && !capPermissions[pluginResourceRead] {
+			return manifest, "", invalid
+		}
+		if capability.SourceMode != "" && capability.SourceMode != "poll" && capability.SourceMode != "on_demand" {
+			return manifest, "", invalid
+		}
+		if capability.ConnectionCheck != "" && (files[capability.ConnectionCheck] == nil || !strings.HasSuffix(capability.ConnectionCheck, ".mjs")) {
 			return manifest, "", invalid
 		}
 		capFields := map[string]pluginSettingsField{}

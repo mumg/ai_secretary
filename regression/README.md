@@ -44,8 +44,26 @@ LLM остаётся отдельной проверкой качества мо
 Исключение письма уже при загрузке, даже если очередь анализа занята:
 `cases/excluded-mail-pending-behind-analysis.json` (`TestExcludedMailIsSkippedDuringImport`).
 
+Мониторинг ролей плагинов: `cases/plugin-role-monitoring.json` — проверки
+`TestPluginMonitoringSeparatesAdapterWorkflowAndSource`,
+`TestAdapterAuthorizationCheckDoesNotImportData`,
+`TestPluginStatusUsesConfiguredPollingInterval`,
+`TestOnDemandSourceNeverExpiresFromInactivity` и `plugins/gitlab/monitoring.test.mjs`.
+
 Ожидают решения:
 
+- После исчерпания попыток workflow ревью GitLab карточка продолжает показывать
+  «Анализ ожидается», а ручной повтор той же ревизии возвращает прежний `FAILED`
+  без нового вызова модели. Обезличенный живой сценарий:
+  `cases/pending/gitlab-workflow-failed-manual-retry.json`. Итоговое ревью
+  и восстановление ручным повтором не прошли проверку.
+- Периодические HTTP 504 внешнего LLM-шлюза до получения первого фрагмента:
+  `cases/pending/external-llm-first-token-gateway-timeout.json`. Потоковый
+  анализ уже использует сохранение черновика; устранение 504 требует проверки
+  задержки первого токена и прокси провайдера. Непотоковые вызовы исправляются
+  отдельно сценарием `cases/llm-unscoped-streaming.json`
+  (`TestLLMStreamsWithoutProgressSubscriber`,
+  `TestThreadStreamDraftSurvivesGatewayTimeoutAndWorkerRestart`).
 - Принятые решения из памяти пока не передаются в вызовы LLM плагинами.
   Автоматический анализ писем исправлен и проверяется сценарием
   `cases/mail-memory-in-analysis.json` (`TestMailAnalysisUsesCurrentScopedMemoryAtEveryStage`).
@@ -119,3 +137,5 @@ python3 regression/run.py
 ```sh
 python3 -m unittest discover -s regression -p 'test_*.py'
 ```
+
+- `mts-link-direct-connection.json`: прямое подключение МТС Линк без адаптера, перенос настроек и сохранение SSO в мастере источника.

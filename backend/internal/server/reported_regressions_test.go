@@ -115,6 +115,19 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestRAGManagedLongDocumentAndPerInputDeadline(t)
 				return
 			}
+			if tc.Kind == "direct_source_connection" {
+				t.Run("migration", TestDirectConnectionRestoresSourceAndCredentials)
+				t.Run("creation", TestDirectConnectionRejectsAdapterCreation)
+				return
+			}
+			if tc.Kind == "plugin_role_monitoring" {
+				t.Run("roles", TestPluginMonitoringSeparatesAdapterWorkflowAndSource)
+				t.Run("source_count", TestAdminSourceCountMatchesVisibleSources)
+				t.Run("authorization", TestAdapterAuthorizationCheckDoesNotImportData)
+				t.Run("poll_interval", TestPluginStatusUsesConfiguredPollingInterval)
+				t.Run("on_demand", TestOnDemandSourceNeverExpiresFromInactivity)
+				return
+			}
 			if tc.Kind == "folder_source_monitoring" {
 				TestFolderSourceMonitoringUsesScanAndIndex(t)
 				return
@@ -135,6 +148,14 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					t.Fatal("incomplete message timeout regression case")
 				}
 				TestDirectMessageAnalysisPreservesInputAndResumesDraft(t)
+				return
+			}
+			if tc.Kind == "llm_unscoped_streaming" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete transport streaming regression case")
+				}
+				TestLLMStreamsWithoutProgressSubscriber(t)
+				TestThreadStreamDraftSurvivesGatewayTimeoutAndWorkerRestart(t)
 				return
 			}
 			if tc.Kind == "oldest_document_blocks_mail_queue" {

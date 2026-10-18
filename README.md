@@ -22,6 +22,7 @@
 - [`platforms/`](platforms/README.md) — Android, iOS, macOS, Windows, Linux, удалённый клиент, веб, расширение браузера и Docker-развёртывание.
 - `backend/`, `document-parser/`, `embedding-service/` — общие серверные компоненты.
 - `plugins/` и `plugin-sdk/` — плагины и их SDK; `docs/` — руководства и архитектурные решения.
+- [Архитектура приложения](docs/architecture.md) — компоненты, связи и поток фонового анализа.
 - `assets/`, `localization/`, `scripts/`, `tests/`, `regression/` — общие ресурсы и инструменты.
 - `dist/` — локальные результаты сборок; `data/`, `secrets/`, `.env` — локальные данные и настройки, исключённые из Git.
 

@@ -1143,3 +1143,23 @@ test('failed first list load shows a failure placeholder, not an eternal loading
  assert.doesNotMatch(d.getElementById('list').textContent,/Загрузка…/);
  assert.ok(d.getElementById('list').textContent.trim().length>0);
 });
+
+test('adapter monitoring has authorization only and workflow has MR counters', async t => {
+  const api=createAPI();
+  api.data.system.components.push({id:'plugin-adapter',label:'Synthetic adapter',component_type:'adapter',status:'OK',message:'Авторизация действительна',metrics:{},metric_definitions:[],observed_at:null,expires_at:null},
+    {id:'plugin-review',label:'Synthetic review',component_type:'workflow',status:'OK',message:'Ревью изменений кода',metrics:{workflow_changes:1,workflow_completed:0,workflow_failed:1},metric_definitions:[{key:'workflow_changes',label:'MR передано на анализ',format:'integer',summary:true},{key:'workflow_completed',label:'MR проанализировано',format:'integer',summary:true},{key:'workflow_failed',label:'Ошибок анализа',format:'integer',summary:true}],observed_at:null,expires_at:null});
+  const {d}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+  assert.match(d.querySelector('#detail h2').textContent,/Система работает штатно/);
+  const rows=[...d.querySelectorAll('#detail tbody tr')];
+  const adapter=rows.find(r=>r.textContent.includes('Synthetic adapter'));
+  assert.match(adapter.textContent,/Авторизация действительна/);
+  assert.doesNotMatch(adapter.textContent,/Записей|Задач|Нет данных/);
+  const review=rows.find(r=>r.textContent.includes('Synthetic review'));
+  assert.match(review.textContent,/MR передано на анализ: 1/);
+  assert.match(review.textContent,/MR проанализировано: 0/);
+  assert.match(review.textContent,/Ошибок анализа: 1/);
+  assert.doesNotMatch(review.textContent,/Записей|Задач|Нет данных/);
+  adapter.querySelector('button').click();await settle();
+  assert.match(d.querySelector('#detail').textContent,/Авторизация действительна/);
+  assert.doesNotMatch(d.querySelector('#detail').textContent,/Показатели/);
+});

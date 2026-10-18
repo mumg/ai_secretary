@@ -11,7 +11,7 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGINS = ("jira", "confluence", "mts_link", "gitlab")
+PLUGINS = ("jira", "confluence", "mts_link", "mr_workflow", "gitlab")
 
 
 def build(destination: Path) -> None:
@@ -26,7 +26,7 @@ def build(destination: Path) -> None:
             raise ValueError(f"Invalid bundled plugin size: {name}")
         with zipfile.ZipFile(package) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            expected_id = "mts_link_meetings" if name == "mts_link" else f"{name}_resources"
+            expected_id = {"mts_link": "mts_link_meetings", "mr_workflow": "mr_review_workflow"}.get(name, f"{name}_resources")
             if manifest["id"] != expected_id:
                 raise ValueError(f"Unexpected bundled plugin ID: {name}")
             for file, expected in manifest["sha256"].items():

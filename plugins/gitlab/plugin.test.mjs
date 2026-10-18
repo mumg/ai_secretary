@@ -8,7 +8,7 @@ const daysAgo = count => new Date(Date.now() - count * 86400000).toISOString();
 
 function fixture() {
   const events = new Map(), states = new Map(), context = new Map();
-  const batches = [], deletions = [], results = [], llm = [];
+  const batches = [], deletions = [], results = [], llm = [], workflows = [];
   const client = {
     taskList: async ({after = '', limit = 500, pending_only = false}) => ({items: [...events.keys()]
       .filter(id => id > after && (!pending_only || events.get(id).manual_requested_at))
@@ -37,9 +37,12 @@ function fixture() {
     getContext: async key => ({found: context.has(key), value: context.get(key)}),
     setContext: async (key, value) => {context.set(key, value);},
     analyze: async request => {llm.push(request); return `Вывод ${llm.length}`;},
+    workflowSubmit: async request => {workflows.push(request);llm.push({input:request.input.content,workflow:true});return {id:String(workflows.length)};},
+    workflowPoll: async () => ({state:'COMPLETED',result:{summary:'Проверено workflow'}}),
+    workflowDataComplete: async () => ({accepted:true}),
     documentExtract: async () => ({text: 'Fictional PDF details', truncated: false}),
   };
-  return {client, events, states, context, batches, deletions, results, llm};
+  return {client, events, states, context, batches, deletions, results, llm, workflows};
 }
 
 function apiFixture() {
@@ -50,6 +53,7 @@ function apiFixture() {
     state: 'opened', assignees: [{id: 11}], reviewers: [{id: 11}], sha: 'a'.repeat(40),
     description: 'Обновлён алгоритм', created_at: now, updated_at: now};
   const api = {
+    get: async () => ({data:mr}),
     user: async () => ({id: 11, username: 'fictional'}),
     assignedIssues: async () => [issue],
     assignedMRs: async (_project, _user, role) => role === 'assignee' ? [mr] : [mr],
@@ -111,6 +115,8 @@ test('direct issue and dual-role MR create one card each, without repeat LLM cal
   await syncGitLab(config, f.client, g.api);
   assert.deepEqual([...f.events.keys()].sort(), ['gitlab:42:issue:7', 'gitlab:42:mr:3']);
   assert.equal(f.llm.length, 2);
+  assert.equal(f.workflows.length,1);
+  assert.equal(f.llm.filter(item=>!item.workflow).length,1,'Only issue analysis calls LM inside GitLab');
   assert.equal(f.batches.at(-1).mode, 'assigned_snapshot');
   await syncGitLab(config, f.client, g.api);
   assert.equal(f.llm.length, 2);

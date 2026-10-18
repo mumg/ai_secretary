@@ -2477,15 +2477,15 @@
   },
   "Документов": {
     "en": "Documents",
-    "zh": "文档数"
+    "zh": "文档"
   },
   "Проиндексировано": {
     "en": "Indexed",
-    "zh": "已索引"
+    "zh": "已建立索引"
   },
   "Ожидают индексации": {
     "en": "Awaiting indexing",
-    "zh": "待索引"
+    "zh": "等待建立索引"
   },
   "Ошибок индексации": {
     "en": "Indexing failures",
@@ -2635,9 +2635,9 @@
     "en": "The model is running; the last operation failed",
     "zh": "模型正在运行；上次操作失败"
   },
-  "Встроенная LLM": {
-    "en": "Built-in LLM",
-    "zh": "内置大语言模型"
+  "Встроенная llama.cpp": {
+    "en": "Bundled llama.cpp",
+    "zh": "内置 llama.cpp"
   },
   "Локальные модели Qwen": {
     "en": "Local Qwen models",
@@ -2719,6 +2719,138 @@
     "en": "Model download failed; retry installation",
     "zh": "模型下载失败；请重试安装"
   },
+  "Адаптеры": {
+    "en": "Adapters",
+    "zh": "适配器"
+  },
+  "Подключения к внешним системам и общая авторизация для источников.": {
+    "en": "Connections to external systems and shared authentication for sources.",
+    "zh": "连接外部系统，并为来源共享身份验证。"
+  },
+  "Загрузка адаптеров…": {
+    "en": "Loading adapters…",
+    "zh": "正在加载适配器…"
+  },
+  "Тип подключения": {
+    "en": "Connection type",
+    "zh": "连接类型"
+  },
+  "Для добавления адаптера загрузите интеграционный пакет в разделе «Плагины».": {
+    "en": "To add an adapter, upload an integration package in Plugins.",
+    "zh": "要添加适配器，请在“插件”中上传集成包。"
+  },
+  "Адаптеров пока нет. Добавьте подключение к внешней системе.": {
+    "en": "No adapters yet. Add a connection to an external system.",
+    "zh": "暂无适配器。请添加外部系统连接。"
+  },
+  "Подключение настроено": {
+    "en": "Connection configured",
+    "zh": "连接已配置"
+  },
+  "Требуется настройка подключения": {
+    "en": "Connection setup required",
+    "zh": "需要配置连接"
+  },
+  "Удалить адаптер «{0}»? Его настройки подключения будут удалены.": {
+    "en": "Delete adapter “{0}”? Its connection settings will be deleted.",
+    "zh": "删除适配器“{0}”？其连接设置将被删除。"
+  },
+  "Добавить адаптер": {
+    "en": "Add adapter",
+    "zh": "添加适配器"
+  },
+  "Название адаптера": {
+    "en": "Adapter name",
+    "zh": "适配器名称"
+  },
+  "Продолжить": {
+    "en": "Continue",
+    "zh": "继续"
+  },
+  "Подключить данные": {
+    "en": "Connect data",
+    "zh": "连接数据"
+  },
+  "+ Подключить данные": {
+    "en": "+ Connect data",
+    "zh": "+ 连接数据"
+  },
+  "Источник данных": {
+    "en": "Data source",
+    "zh": "数据来源"
+  },
+  "Локальные папки": {
+    "en": "Local folders",
+    "zh": "本地文件夹"
+  },
+  "Выберите папки на сервере. Их содержимое будет индексироваться с отслеживанием изменений.": {
+    "en": "Select folders on the server. Their contents will be indexed and changes tracked.",
+    "zh": "选择服务器上的文件夹。系统将为其内容建立索引并跟踪更改。"
+  },
+  "Сначала добавьте и настройте адаптер этого типа подключения.": {
+    "en": "First add and configure an adapter for this connection type.",
+    "zh": "请先添加并配置此连接类型的适配器。"
+  },
+  "Выберите область данных в следующем шаге. Плагин будет загружать документы и отслеживать изменения.": {
+    "en": "Select the data scope in the next step. The plugin will load documents and track changes.",
+    "zh": "在下一步选择数据范围。插件将加载文档并跟踪更改。"
+  },
+  "Разделы Confluence": {
+    "en": "Confluence spaces",
+    "zh": "Confluence 空间"
+  },
+  "ID корневой страницы (необязательно)": {
+    "en": "Root page ID (optional)",
+    "zh": "根页面 ID（可选）"
+  },
+  "Область индексации": {
+    "en": "Indexing scope",
+    "zh": "索引范围"
+  },
+  "Почта, встречи, локальные папки и данные подключённых плагинов.": {
+    "en": "Mail, meetings, local folders and data from connected plugins.",
+    "zh": "邮件、会议、本地文件夹和已连接插件的数据。"
+  },
+  "Неподдерживаемых вложений": {
+    "en": "Unsupported attachments",
+    "zh": "不支持的附件"
+  },
+  "Индексация разделов Confluence": {
+    "en": "Indexing Confluence spaces",
+    "zh": "正在为 Confluence 空间建立索引"
+  },
+  "Разделы Confluence загружены в индекс": {
+    "en": "Confluence spaces loaded into the index",
+    "zh": "Confluence 空间已加载到索引中"
+  },
+  "Страницы проиндексированы; часть форматов вложений не поддерживается": {
+    "en": "Pages indexed; some attachment formats are unsupported",
+    "zh": "页面已建立索引；部分附件格式不受支持"
+  },
+  "Данные Confluence": {
+    "en": "Confluence data",
+    "zh": "Confluence 数据"
+  },
+  "Область данных": {
+    "en": "Data scope",
+    "zh": "数据范围"
+  },
+  "Страница и вложенные страницы": {
+    "en": "Page and child pages",
+    "zh": "页面及子页面"
+  },
+  "ID корневой страницы": {
+    "en": "Root page ID",
+    "zh": "根页面 ID"
+  },
+  "Ресурсы Confluence по ссылкам": {
+    "en": "Linked Confluence resources",
+    "zh": "链接的 Confluence 资源"
+  },
+  "Встроенная LLM": {
+    "en": "Built-in LLM",
+    "zh": "内置大语言模型"
+  },
   "Модель для смыслового поиска": {
     "en": "Semantic search model",
     "zh": "语义搜索模型"
@@ -2790,5 +2922,73 @@
   "Подключение модели недоступно": {
     "en": "Model connection is unavailable",
     "zh": "模型连接不可用"
+  },
+  "Не удалось проверить авторизацию; проверка будет повторена": {
+    "en": "Could not check authorization; the check will be retried",
+    "zh": "无法检查授权；稍后将重试"
+  },
+  "Авторизация действительна": {
+    "en": "Authorization is valid",
+    "zh": "授权有效"
+  },
+  "Требуется повторная авторизация": {
+    "en": "Sign in again",
+    "zh": "需要重新授权"
+  },
+  "Пакет не поддерживает проверку авторизации": {
+    "en": "This package does not support authorization checks",
+    "zh": "此软件包不支持授权检查"
+  },
+  "Ожидает проверки авторизации": {
+    "en": "Awaiting authorization check",
+    "zh": "等待授权检查"
+  },
+  "У этого плагина нет подключения для проверки": {
+    "en": "This plugin has no connection to check",
+    "zh": "此插件没有可检查的连接"
+  },
+  "MR передано на анализ": {
+    "en": "MRs submitted for review",
+    "zh": "已提交分析的 MR"
+  },
+  "MR проанализировано": {
+    "en": "MRs reviewed",
+    "zh": "已分析的 MR"
+  },
+  "Анализируются": {
+    "en": "Being analyzed",
+    "zh": "正在分析"
+  },
+  "Устаревших ревизий": {
+    "en": "Outdated revisions",
+    "zh": "过时的修订"
+  },
+  "Ожидает MR для анализа": {
+    "en": "Waiting for merge requests to review",
+    "zh": "等待需要分析的 MR"
+  },
+  "Ревью изменений кода": {
+    "en": "Code change review",
+    "zh": "代码变更审查"
+  },
+  "Есть MR с ошибкой анализа": {
+    "en": "Some merge requests could not be reviewed",
+    "zh": "部分 MR 分析失败"
+  },
+  "Выполняется анализ MR": {
+    "en": "Reviewing merge requests",
+    "zh": "正在分析 MR"
+  },
+  "Плагин запускается": {
+    "en": "Plugin is starting",
+    "zh": "插件正在启动"
+  },
+  "Синхронизация GitLab": {
+    "en": "Syncing GitLab",
+    "zh": "正在同步 GitLab"
+  },
+  "Готов к запросам": {
+    "en": "Ready for requests",
+    "zh": "已准备好接收请求"
   }
 }

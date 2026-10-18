@@ -675,12 +675,13 @@ function pluginSettingsMarkup(plugin) {
 
 function renderSources() {
   const list = $("sourceList");
-  if (!sourcesState.length) {
+  const sources = sourcesState.filter(source => !pluginsState.some(plugin => plugin.is_adapter && plugin.source_id === source.id));
+  if (!sources.length) {
     list.innerHTML = `<div class="empty">${tr("Источников пока нет. Подключите почту или коммуникационную платформу.")}</div>`;
     return;
   }
   const rendered = document.createElement("div");
-  rendered.innerHTML = sourcesState.map((source) => {
+  rendered.innerHTML = sources.map((source) => {
     const plugin = pluginsState.find(item => !item.is_template && item.source_id === source.id);
     const enabled = plugin ? plugin.enabled : source.enabled;
     return `
@@ -690,6 +691,8 @@ function renderSources() {
       <div class="source-details"><div>${tr("Подключение")}<strong>${escapeText(sourceEndpoint(source))}</strong></div><div>${tr("Последняя синхронизация")}<strong>${source.last_sync_at ? new Date(source.last_sync_at).toLocaleString() : tr("ещё не запускалась")}</strong></div></div>
       ${source.source_type === "mts_link" ? `<p class="credential-state">${source.refresh_token_configured ? tr("SSO подключён · токены обновляются автоматически") : tr("Автоматическое обновление токенов не настроено")}</p>` : ""}
       ${source.source_type === "folder" ? `<p>${tr("Документов:")} ${Number(source.folder?.document_count || 0)}</p>` : !plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
+      ${plugin?.documents ? `<p>${tr("Документов:")} ${Number(plugin.documents.total)} · ${tr("Проиндексировано")}: ${Number(plugin.documents.indexed)} · ${tr("Ожидают индексации")}: ${Number(plugin.documents.pending)} · ${tr("Ошибок индексации")}: ${Number(plugin.documents.failed)}</p>` : ""}
+      ${plugin?.adapter_id ? `<p>${tr("Адаптер")}: ${escapeText(pluginsState.find(p=>p.id===plugin.adapter_id)?.label || plugin.adapter_id)}</p><button type="button" data-plugin-action="projects" data-id="${escapeAttr(plugin.id)}">${tr("Проекты")}</button>` : ""}
       ${plugin?.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       ${source.last_error ? `<div class="source-error">${tr("Последняя ошибка:")} ${escapeText(source.last_error)}</div>` : ""}
       <div class="card-actions">${plugin ? `<button type="button" data-plugin-action="configure" data-id="${escapeAttr(plugin.id)}">${tr("Настроить")}</button><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `<button data-action="${source.source_type === "folder" ? "scan" : "test"}" data-id="${source.id}">${tr(source.source_type === "folder" ? "Обновить индекс" : "Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
@@ -709,8 +712,10 @@ async function loadSources() {
     sourcesState = sources.map(source => ({ ...source,
       configuration_verified: Boolean(status.widgets?.[`source:${source.id}`]?.verified) }));
     renderSources();
+    renderAdapters();
+    showAdapterError();
     refreshPluginSelectionCatalogs();
-  } catch (error) { toast(error.message, true); }
+  } catch (error) { showAdapterError(error.message); toast(error.message, true); }
 }
 
 let logsCursor = null;
@@ -848,18 +853,171 @@ function showPluginError(message = "") {
   node.hidden = !message;
 }
 
+function compatibleSourceAdapter(adapter, plugin, capability) {
+  if (capability.direct_connection) return false;
+  const type = capability.adapter_type ? `type:${capability.adapter_type}` : `capability:${capability.id}`;
+  const adapterType = adapter.adapter_type ? `type:${adapter.adapter_type}` : `capability:${adapter.capability_id}`;
+  return adapter.is_adapter && adapter.package_id === plugin.id && adapterType === type && adapter.enabled && adapter.configuration_complete;
+}
+
+function dataSourceCapabilities() {
+  return pluginsState.filter(plugin => plugin.is_template).flatMap(plugin =>
+    (plugin.source_capabilities || []).filter(capability => capability.permissions?.includes("documents.write"))
+      .map(capability => ({plugin, capability})));
+}
+
+function selectedDataSource() {
+  return dataSourceCapabilities().find(({plugin, capability}) => $("dataSourceType").value === `${plugin.id}:${capability.id}`);
+}
+
+function setDataSourceMode() {
+  const selected = selectedDataSource();
+  $("dataPluginFields").hidden = !selected;
+  $("dataPluginFields").querySelectorAll("input,select,button").forEach(input => { input.disabled = !selected; });
+  $("dataFolderHint").hidden = Boolean(selected);
+  const select = $("dataSourceAdapter");
+  select.replaceChildren(new Option(tr("Выберите адаптер"), ""));
+  if (selected) {
+    for (const adapter of pluginsState.filter(p => compatibleSourceAdapter(p, selected.plugin, selected.capability))) select.add(new Option(adapter.label, adapter.id));
+    if (select.options.length === 2) select.selectedIndex = 1;
+  }
+  $("dataAdapterHint").hidden = !selected || select.options.length > 1;
+  $("dataAddAdapter").hidden = !selected || select.options.length > 1;
+  $("dataSourceSubmit").disabled = Boolean(selected && select.options.length === 1);
+}
+
+function openDataSourceDialog() {
+  $("dataSourceForm").reset();
+  $("dataSourceError").hidden = true;
+  $("dataSourceType").replaceChildren(new Option(tr("Локальные папки"), "folder"));
+  for (const {plugin, capability} of dataSourceCapabilities()) {
+    $("dataSourceType").add(new Option(`${plugin.label} — ${tr(capability.label)}`, `${plugin.id}:${capability.id}`));
+  }
+  $("dataSourceProject").replaceChildren(new Option(tr("Общее пространство"), ""));
+  for (const project of tagsState) $("dataSourceProject").add(new Option(project.path || project.name, project.id));
+  setDataSourceMode();
+  $("dataSourceDialog").showModal();
+}
+
+async function connectDataSource(event) {
+  event.preventDefault();
+  const button = $("dataSourceSubmit");
+  $("dataSourceLabel").value = $("dataSourceLabel").value.trim();
+  if (button.disabled || !$("dataSourceForm").reportValidity()) return;
+  const selected = selectedDataSource();
+  if (!selected) {
+    $("dataSourceDialog").close();
+    await window.FolderSources.open();
+    return;
+  }
+  const project = $("dataSourceProject").value;
+  const payload = {capability_id:selected.capability.id, adapter_id:$("dataSourceAdapter").value,
+    label:$("dataSourceLabel").value, tag_ids:project ? [project] : []};
+  const controls = [...$("dataSourceForm").querySelectorAll("input,select,button")];
+  controls.forEach(control => { control.disabled = true; });
+  $("dataSourceForm").dataset.saving = "true";
+  $("dataSourceError").hidden = true;
+  try {
+    const created = await request(`/plugins/${encodeURIComponent(selected.plugin.id)}/sources`, {method:"POST", body:JSON.stringify(payload)});
+    $("dataSourceDialog").close();
+    await loadSources();
+    await openPluginSourceWizard(created.id);
+  } catch (error) {
+    $("dataSourceError").textContent = error.message;
+    $("dataSourceError").hidden = false;
+  } finally {
+    delete $("dataSourceForm").dataset.saving;
+    controls.forEach(control => { control.disabled = false; });
+  }
+}
+
+function showAdapterError(message = "") {
+  $("adapterError").textContent = message;
+  $("adapterError").hidden = !message;
+}
+
+function renderAdapters() {
+  const adapters = pluginsState.filter(plugin => plugin.is_adapter);
+  $("adapterList").innerHTML = adapters.length ? adapters.map(adapter => {
+    const packageLabel = pluginsState.find(plugin => plugin.id === adapter.package_id)?.label || adapter.package_id;
+    return `<article class="source-card" data-adapter-id="${escapeAttr(adapter.id)}">
+      <div class="source-card-header"><div class="plugin-heading">${adapter.icon_url ? `<img class="plugin-icon" src="${escapeAttr(adapter.icon_url)}" alt="">` : ""}<div><h3>${escapeText(adapter.label)}</h3><p>${escapeText(packageLabel)}</p></div></div><span class="badge ${adapter.enabled ? "" : "off"}">${adapter.enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</span></div>
+      <p class="credential-state">${adapter.configuration_complete ? tr("Подключение настроено") : tr("Требуется настройка подключения")}</p>
+      <div class="card-actions"><button type="button" data-plugin-action="configure" data-id="${escapeAttr(adapter.id)}">${tr("Настроить")}</button><button type="button" data-plugin-action="${adapter.enabled ? "disable" : "enable"}" data-id="${escapeAttr(adapter.id)}">${adapter.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(adapter.id)}">${tr("Удалить")}</button></div>
+    </article>`;
+  }).join("") : `<div class="empty">${tr("Адаптеров пока нет. Добавьте подключение к внешней системе.")}</div>`;
+}
+
+function openAdapterDialog() {
+  $("adapterForm").reset();
+  $("adapterFormError").hidden = true;
+  const select = $("adapterType");
+  select.replaceChildren();
+  for (const plugin of pluginsState.filter(item => item.is_template && !item.is_adapter)) {
+    const types = new Set();
+    for (const capability of plugin.source_capabilities || []) {
+      if (capability.direct_connection) continue;
+      const type = capability.adapter_type ? `type:${capability.adapter_type}` : `capability:${capability.id}`;
+      if (types.has(type)) continue;
+      types.add(type);
+      const option = new Option(capability.adapter_type ? (plugin.label || plugin.id) : `${plugin.label || plugin.id} — ${capability.label}`, `${plugin.id}:${capability.id}`);
+      option.dataset.adapterType = type;
+      option.dataset.packageId = plugin.id;
+      option.dataset.capabilityId = capability.id;
+      select.add(option);
+    }
+  }
+  const empty = !select.options.length;
+  $("adapterEmpty").hidden = !empty;
+  $("adapterSubmit").disabled = empty;
+  select.disabled = empty;
+  $("adapterLabel").disabled = empty;
+  $("adapterDialog").showModal();
+}
+
+async function createAdapter(event) {
+  event.preventDefault();
+  const button = $("adapterSubmit");
+  $("adapterLabel").value = $("adapterLabel").value.trim();
+  if (button.disabled || !$("adapterForm").reportValidity()) return;
+  const option = $("adapterType").selectedOptions[0];
+  const label = $("adapterLabel").value.trim();
+  if (!option || !label) return;
+  button.disabled = true;
+  $("adapterForm").dataset.saving = "true";
+  const controls = ["adapterType", "adapterLabel", "closeAdapterDialog", "cancelAdapterDialog"].map($);
+  controls.forEach(control => { control.disabled = true; });
+  $("adapterFormError").hidden = true;
+  try {
+    const created = await request(`/plugins/${encodeURIComponent(option.dataset.packageId)}/adapters`, {
+      method: "POST", body: JSON.stringify({label, capability_id: option.dataset.capabilityId}),
+    });
+    $("adapterDialog").close();
+    await loadSources();
+    await openPluginSourceWizard(created.id);
+  } catch (error) {
+    $("adapterFormError").textContent = error.message;
+    $("adapterFormError").hidden = false;
+  } finally {
+    button.disabled = false;
+    delete $("adapterForm").dataset.saving;
+    controls.forEach(control => { control.disabled = false; });
+  }
+}
+
 function renderPlugins() {
   const list = $("pluginList");
-  const packages = pluginsState.filter(plugin => plugin.is_template || !plugin.package_id || plugin.id === plugin.package_id);
+  const packages = pluginsState.filter(plugin => !plugin.is_adapter && (plugin.is_template || !plugin.package_id || plugin.id === plugin.package_id));
   if (!packages.length) {
     list.innerHTML = `<div class="empty">${tr("Плагины ещё не загружены")}</div>`;
     return;
   }
   list.innerHTML = packages.map(plugin => `
-    <article class="source-card" data-plugin-id="${escapeAttr(plugin.id)}">
-      <div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
+    <article class="source-card plugin-card" data-plugin-id="${escapeAttr(plugin.id)}">
+      <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.is_adapter ? ` · ${tr("Адаптер")}` : plugin.kind === "workflow" ? " · Workflow" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
         </div>
-      <div class="card-actions"><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
+      ${plugin.kind === "workflow" ? `<div class="card-actions"><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button></div>` : ""}</div>
+      <div class="card-actions plugin-card-delete"><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
     </article>`).join("");
 }
 
@@ -869,6 +1027,7 @@ async function loadPlugins(force = false) {
     pluginsState = result.items || [];
     renderLogComponentOptions();
     renderPlugins();
+    renderAdapters();
     refreshSourceTypeOptions();
     showPluginError();
   } catch (error) { showPluginError(error.message); }
@@ -905,6 +1064,22 @@ async function pluginAction(event) {
   if (!button) return;
   const id = button.dataset.id;
   const action = button.dataset.pluginAction;
+ if(action === "projects") {
+  const plugin=pluginsState.find(p=>p.id===button.dataset.id);
+  const source=sourcesState.find(s=>s.id===plugin?.source_id);
+  if(!source) return;
+  const selected=new Set((source.tags||[]).map(t=>t.id));
+  const dialog=document.createElement("dialog");
+  dialog.innerHTML=`<form><h3>${tr("Проекты")}</h3>${tagsState.map(tag=>`<label class="tag-option"><input type="checkbox" value="${escapeAttr(tag.id)}" ${selected.has(tag.id)?"checked":""}><span>${escapeText(tag.path||tag.name)}</span></label>`).join("")}<p>${tr("Без проекта — общее пространство")}</p><p data-error role="alert"></p><button type="button" data-close>${tr("Отмена")}</button><button type="submit">${tr("Сохранить")}</button></form>`;
+  dialog.querySelector("[data-close]").onclick=()=>dialog.close();
+  dialog.addEventListener("close",()=>dialog.remove());
+  dialog.querySelector("form").onsubmit=async e=>{
+   e.preventDefault();const submit=dialog.querySelector('[type="submit"]');submit.disabled=true;
+   try {await request(`/plugins/${encodeURIComponent(plugin.id)}/projects`,{method:"PUT",body:JSON.stringify({tag_ids:[...dialog.querySelectorAll('input:checked')].map(i=>i.value)})});dialog.close();await loadSources();}
+   catch(error){dialog.querySelector('[data-error]').textContent=error.message;}finally{submit.disabled=false;}
+  };
+  document.body.append(dialog);dialog.showModal();return;
+ }
   if (action === "configure") {
     await openPluginSourceWizard(id);
     return;
@@ -922,13 +1097,15 @@ async function pluginAction(event) {
   }
   if (action === "delete") {
     const plugin = pluginsState.find(item => item.id === id);
-    const message = plugin?.is_template || !plugin?.package_id || plugin.package_id === id ?
+    const message = plugin?.is_adapter ?
+      tr("Удалить адаптер «{0}»? Его настройки подключения будут удалены.", plugin.label || id) : plugin?.is_template || !plugin?.package_id || plugin.package_id === id ?
       tr("Удалить плагин «{0}» и все его источники? Их настройки будут удалены.", plugin?.label || id) :
       tr("Удалить источник «{0}»? Его настройки будут удалены.", plugin?.label || id);
     if (!confirm(message)) return;
   }
   button.disabled = true;
   showPluginError();
+  showAdapterError();
   try {
     const path = `/plugins/${encodeURIComponent(id)}${action === "delete" ? "" : "/" + action}`;
     try {
@@ -939,7 +1116,7 @@ async function pluginAction(event) {
       await request(path, {method: "POST", body: JSON.stringify({replace_conflicting_rules: true})});
     }
     await Promise.all([loadPlugins(true), loadSources()]);
-  } catch (error) { if (button.closest("#sourceList")) toast(error.message, true); else showPluginError(error.message); }
+  } catch (error) { if (button.closest("#adapterList")) showAdapterError(error.message); else if (button.closest("#sourceList")) toast(error.message, true); else showPluginError(error.message); }
   finally { button.disabled = false; }
 }
 
@@ -975,6 +1152,16 @@ function setSourceDialogMode() {
   $("nativeSourceFields").querySelectorAll("input, select, textarea, button").forEach(input => { input.disabled = isPlugin; });
   $("pluginSourceLabel").disabled = !isPlugin;
   $("pluginSourceLabel").required = isPlugin;
+ const adapterSelect=$("pluginSourceAdapter");
+ const needsAdapter = isPlugin && !selected.capability.direct_connection;
+ adapterSelect.disabled=!needsAdapter;adapterSelect.required=needsAdapter;
+ adapterSelect.closest("label").hidden=!needsAdapter;
+ if(isPlugin) {
+  const current=adapterSelect.value;
+  adapterSelect.replaceChildren(new Option(tr("Выберите адаптер"),""));
+  for(const adapter of pluginsState.filter(p=>compatibleSourceAdapter(p, selected.plugin, selected.capability))) adapterSelect.add(new Option(adapter.label,adapter.id));
+  if([...adapterSelect.options].some(o=>o.value===current)) adapterSelect.value=current;
+ }
   $("credentialLabel").textContent = $("sourceType").value === "mts_link" ? "Access token" : tr("Пароль или токен");
   $("sourceSubmit").textContent = isPlugin ? tr("Добавить источник") : tr("Сохранить источник");
 }
@@ -1175,7 +1362,7 @@ async function saveSource(event) {
     submit.disabled = true;
     submit.textContent = tr("Сохраняем…");
     try {
-      const body = {capability_id: selected.capability.id, label: $("pluginSourceLabel").value.trim()};
+      const body = {capability_id: selected.capability.id, adapter_id:selected.capability.direct_connection ? "" : $("pluginSourceAdapter").value, label: $("pluginSourceLabel").value.trim()};
       const created = await request(`/plugins/${encodeURIComponent(selected.plugin.id)}/sources`, {
         method: "POST", body: JSON.stringify(body),
       });
@@ -1493,6 +1680,26 @@ window.addEventListener("message", event => {
 });
 window.postMessage({ channel: "improver-plugin-auth-v1", from: "admin", action: "ping" }, location.origin);
 document.querySelectorAll(".save-settings").forEach((button) => button.addEventListener("click", saveSettings));
+$("dataSourceType").addEventListener("change", setDataSourceMode);
+$("dataSourceForm").addEventListener("submit", connectDataSource);
+$("dataSourceDialog").addEventListener("cancel", event => { if ($("dataSourceForm").dataset.saving) event.preventDefault(); });
+for (const id of ["closeDataSourceDialog", "cancelDataSourceDialog"]) $(id).addEventListener("click", () => $("dataSourceDialog").close());
+$("dataAddAdapter").addEventListener("click", () => {
+  const selected = selectedDataSource();
+  $("dataSourceDialog").close();
+  openAdapterDialog();
+  if (selected) {
+    const type = selected.capability.adapter_type ? `type:${selected.capability.adapter_type}` : `capability:${selected.capability.id}`;
+    const option = [...$("adapterType").options].find(o => o.dataset.packageId === selected.plugin.id && o.dataset.adapterType === type);
+    if (option) $("adapterType").value = option.value;
+  }
+});
+$("addAdapter").addEventListener("click", openAdapterDialog);
+$("adapterDialog").addEventListener("cancel", event => { if ($("adapterForm").dataset.saving) event.preventDefault(); });
+$("closeAdapterDialog").addEventListener("click", () => $("adapterDialog").close());
+$("cancelAdapterDialog").addEventListener("click", () => $("adapterDialog").close());
+$("adapterForm").addEventListener("submit", createAdapter);
+$("adapterList").addEventListener("click", pluginAction);
 $("addSource").addEventListener("click", () => openSourceDialog());
 $("closeDialog").addEventListener("click", () => $("sourceDialog").close());
 $("cancelDialog").addEventListener("click", () => $("sourceDialog").close());
