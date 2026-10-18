@@ -83,6 +83,9 @@ class InstallerBuildTests(unittest.TestCase):
                 builder.desktop_copy(payload)
             run.assert_called_once()
             self.assertIn('electron-builder', run.call_args.args[0])
+            args = run.call_args.args[0]
+            self.assertEqual(Path(args[args.index('--config') + 1]),
+                             builder.ROOT / 'platforms/windows/electron-builder.cjs')
             self.assertEqual((payload / 'desktop/AI Secretary.exe').read_bytes(), b'electron-test-executable')
 
     def test_archive_traversal_is_rejected(self):
