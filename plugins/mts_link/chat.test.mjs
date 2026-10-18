@@ -54,7 +54,7 @@ test('syncChats не падает от сообщения с микросеку�
       return { created: (payload.messages || []).length };
     };
     const result = await syncChats(socket, context, send,
-      { channelIDs: [CHAT.chatId], monitorPersonal: false, days: 7, chatUserID: 'u1' }, now);
+      { chatProjects: {[CHAT.chatId]: "11111111-1111-4111-8111-111111111111"}, days: 7, chatUserID: 'u1' }, now);
     assert.equal(result.chats, 1);
     assert.deepEqual(sent.map(message => message.external_id), ['mts-chat:aaaa1b2c3d4e5f60718293a4b5c6d7e8']);
     assert.ok(warnings.some(entry => entry?.event === 'mts chat messages skipped' && entry.count === 1),
@@ -62,4 +62,18 @@ test('syncChats не падает от сообщения с микросеку�
   } finally {
     console.log = originalLog;
   }
+});
+
+test('chats without project assignments never fetch or submit messages', async () => {
+ const calls=[];
+ const socket={call:async method=>{
+  calls.push(method);
+  if(method==='Chat.GetMyChannelsV3') return {value:{items:[CHAT]}};
+  if(method==='Chat.GetMyDialogsAndGroupChatsV3') return {value:{items:[{type:'DialogListItem',value:{chatId:'11111111-1111-4111-8111-111111111111'}}]}};
+  throw Error('Unassigned chat was fetched');
+ }};
+ const context={put:async()=>{}};
+ const result=await syncChats(socket,context,async()=>{throw Error('Unassigned chat was imported');},{chatProjects:{},days:7});
+ assert.equal(result.chats,0);
+ assert.equal(calls.includes('Chat.GetMessagesV2'),false);
 });

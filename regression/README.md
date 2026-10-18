@@ -143,3 +143,6 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 ```
 
 - `mts-link-direct-connection.json`: прямое подключение МТС Линк без адаптера, перенос настроек и сохранение SSO в мастере источника.
+
+Сохранение SSO при выборе чатов МТС Линк: `cases/mts-chat-selection-authorization.json`
+(`TestMTSLinkChatSelectionPreservesAuthorization`).

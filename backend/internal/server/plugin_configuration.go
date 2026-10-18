@@ -90,6 +90,26 @@ func pluginSettingApplies(def M, settings map[string]string) bool {
 	return len(when) == 0 || settings[str(when, "field")] == str(when, "equals")
 }
 
+// Data-selection options must not invalidate an existing login. Only connection
+// addresses and selectors that control authentication can reset credentials.
+func pluginAuthenticationSetting(manifest M, key string) bool {
+	if key == "auth_type" || adapterAddressField(manifest, key) {
+		return true
+	}
+	for _, raw := range array(manifest["settings_fields"]) {
+		field := M(raw.(map[string]any))
+		if boolean(field, "secret") && str(obj(field, "when"), "field") == key {
+			return true
+		}
+	}
+	for _, raw := range array(manifest["auth_flows"]) {
+		if str(obj(M(raw.(map[string]any)), "when"), "field") == key {
+			return true
+		}
+	}
+	return false
+}
+
 func validPluginStatusTable(value string) bool { return validPluginSelectionTable(value, 50) }
 
 func validPluginSelectionTable(value string, max int) bool {

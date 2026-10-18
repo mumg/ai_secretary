@@ -437,3 +437,33 @@ test('direct connections skip adapter selection and remain full source wizards',
  assert.equal(el('pluginSourceWizardDialog').open,true);
  assert.ok(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]'));
 });
+
+test('MTS chats are tracked by project selection and can be disabled', async t => {
+ const {w,items,saved,add,submit} = await harness(t);
+ await add('Synthetic chats');
+ const plugin=items.find(p=>p.id==='src_1');
+ plugin.package_id='mts_link_meetings';
+ plugin.settings_fields=[{id:'chat_projects',label:'Чаты и проекты',multiline:true}];
+ plugin.configuration_steps=[{id:'chats',label:'Чаты и каналы',fields:['chat_projects']}];
+ const original=w.fetch;
+ const chat='11111111-1111-4111-8111-111111111111', project='22222222-2222-4222-8222-222222222222';
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/tags')) return {ok:true,json:async()=>[{id:project,name:'Sample project',path:'Parent / Sample project'}]};
+  if(url.includes('/channel-catalog')) return {ok:true,json:async()=>({items:[{id:chat,name:'Sample chat'}]})};
+  return original(url,options);
+ };
+ await w.openPluginSourceWizard('src_1'); await settle();
+ assert.equal(w.document.querySelector('[data-plugin-chat-projects] input[type="checkbox"]'),null);
+ let select=w.document.querySelector('select[data-chat-id]');
+ assert.equal(select.options[0].textContent,'Не отслеживать');
+ assert.equal(select.value,'');
+ select.value=project;
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.chat_projects),{[chat]:project});
+ await w.openPluginSourceWizard('src_1'); await settle();
+ select=w.document.querySelector('select[data-chat-id]');
+ assert.equal(select.value,project);
+ select.value='';
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.chat_projects),{});
+});

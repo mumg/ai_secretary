@@ -176,7 +176,7 @@ func (q *request) retrieveArchive(m M) ([]M, []M) {
 	retrieve := func(tasks, delegations bool) []M {
 		args := []any{projects}
 		add := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
-		where := []string{"(NOT EXISTS(SELECT 1 FROM communication_source_tags st WHERE st.source_id=e.source_id) OR EXISTS(SELECT 1 FROM communication_source_tags st WHERE st.source_id=e.source_id AND st.tag_id::text=ANY($1::text[])))"}
+		where := []string{"(cardinality(communication_projects(e.source_id,e.thread_external_id))=0 OR communication_projects(e.source_id,e.thread_external_id) && $1::text[])"}
 		if boolean(m, "all_projects") {
 			where = []string{"cardinality($1::text[])>=0"}
 		}

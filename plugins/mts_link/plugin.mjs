@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import tls from 'node:tls';
 import { createSignedTransport } from './sdk/index.mjs';
-import { MTSChatSocket, selectedChannelIDs, syncChats } from './chat.mjs';
+import { MTSChatSocket, selectedChatProjects, syncChats } from './chat.mjs';
 
 if (['darwin', 'win32'].includes(process.platform) &&
     typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
@@ -60,10 +60,8 @@ export function loadConfig(raw) {
   const days = Number(config.initial_sync_days || 90);
   if (!Number.isInteger(poll) || poll < 10 || poll > 86400 ||
       !Number.isInteger(days) || days < 1 || days > 3650) throw new Error('Invalid synchronization settings');
-  if (config.monitor_personal_chats && !['yes', 'no'].includes(config.monitor_personal_chats))
-    throw new Error('Некорректная настройка личных переписок');
   return { ...config, base_url: url.href.replace(/\/$/, ''), poll, days,
-    channelIDs: selectedChannelIDs(config.channel_ids), monitorPersonal: config.monitor_personal_chats !== 'no' };
+    chatProjects: selectedChatProjects(config.chat_projects) };
 }
 
 export class MTSLink {
