@@ -117,7 +117,7 @@ def desktop_copy(destination):
     npm = shutil.which('npm.cmd' if os.name == 'nt' else 'npm')
     if not npm:
         raise RuntimeError('Install Node.js 24 and run npm ci --prefix macos')
-    subprocess.run([npm, 'exec', '--', 'electron-builder', '--config', 'electron-builder.cjs',
+    subprocess.run([npm, 'exec', '--', 'electron-builder', '--config', str(ROOT / 'platforms/windows/electron-builder.cjs'),
                     '--win', '--x64', '--dir', '--publish', 'never'], cwd=ROOT / 'platforms/macos', check=True,
                    env={**os.environ, 'CSC_IDENTITY_AUTO_DISCOVERY': 'false'})
     shutil.copytree(OUT / 'electron/win-unpacked', destination / 'desktop')
