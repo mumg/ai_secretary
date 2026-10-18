@@ -3018,5 +3018,77 @@
   "Проект недоступен": {
     "en": "Project unavailable",
     "zh": "项目不可用"
+  },
+  "ПОДКЛЮЧЕНИЯ": {
+    "en": "CONNECTIONS",
+    "zh": "连接"
+  },
+  "Возвращает настроенные IMAP, Exchange и МТС Линк подключения без секретов.": {
+    "en": "Returns configured IMAP, Exchange and MTS Link connections without secrets.",
+    "zh": "返回已配置的 IMAP、Exchange 和 MTS Link 连接，不含秘密信息。"
+  },
+  "НОВОЕ ПОДКЛЮЧЕНИЕ": {
+    "en": "NEW CONNECTION",
+    "zh": "新建连接"
+  },
+  "Создаёт или обновляет одно подключение переписки и обновляет видимый список.": {
+    "en": "Creates or updates a conversation connection and refreshes the displayed list.",
+    "zh": "创建或更新对话连接，并刷新显示的列表。"
+  },
+  "Подключения": {
+    "en": "Connections",
+    "zh": "连接"
+  },
+  "Загрузка подключений…": {
+    "en": "Loading connections…",
+    "zh": "正在加载连接…"
+  },
+  "Для добавления подключения загрузите интеграционный пакет в разделе «Плагины».": {
+    "en": "To add a connection, upload an integration package in Plugins.",
+    "zh": "要添加连接，请在“插件”中上传集成包。"
+  },
+  "Подключений пока нет. Добавьте подключение к внешней системе.": {
+    "en": "No connections yet. Add a connection to an external system.",
+    "zh": "暂无连接。请添加外部系统连接。"
+  },
+  "Удалить подключение «{0}»? Его настройки подключения будут удалены.": {
+    "en": "Delete connection “{0}”? Its connection settings will be deleted.",
+    "zh": "删除连接“{0}”？其连接设置将被删除。"
+  },
+  "Добавить подключение": {
+    "en": "Add connection",
+    "zh": "添加连接"
+  },
+  "Название подключения": {
+    "en": "Connection name",
+    "zh": "连接名称"
+  },
+  "Подключение": {
+    "en": "Connection",
+    "zh": "连接"
+  },
+  "Выберите подключение": {
+    "en": "Select a connection",
+    "zh": "选择连接"
+  },
+  "Настройте и включите подключение источника": {
+    "en": "Configure and enable the source connection",
+    "zh": "请配置并启用来源连接"
+  },
+  "Настройте и включите подключение": {
+    "en": "Configure and enable the connection",
+    "zh": "请配置并启用连接"
+  },
+  "Создайте новое подключение для другого адреса": {
+    "en": "Create a new connection for another address",
+    "zh": "请为其他地址创建新连接"
+  },
+  "Сначала удалите источники подключения": {
+    "en": "Remove the connection’s sources first",
+    "zh": "请先删除此连接的来源"
+  },
+  "Сначала добавьте и настройте подключение выбранного типа.": {
+    "en": "First add and configure a connection of the selected type.",
+    "zh": "请先添加并配置所选类型的连接。"
   }
 }

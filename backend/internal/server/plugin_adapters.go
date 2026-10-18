@@ -194,7 +194,7 @@ func (s *Server) effectivePluginSettings(ctx context.Context, db store.DB, id st
 func (q *request) pluginAdapterReady(id string) {
 	rows := q.rows(`SELECT a.enabled,a.configuration_completed_at FROM plugin_installations p JOIN plugin_installations a ON a.id=p.adapter_id WHERE p.id=$1`, id)
 	if len(rows) > 0 && (!boolean(rows[0], "enabled") || rows[0]["configuration_completed_at"] == nil) {
-		fail(409, "Настройте и включите адаптер источника")
+		fail(409, "Настройте и включите подключение источника")
 	}
 }
 
