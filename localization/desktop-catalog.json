@@ -2095,10 +2095,6 @@
     "en": "Indexing scheduled",
     "zh": "已计划索引"
   },
-  "Корневой проект": {
-    "en": "Root project",
-    "zh": "根项目"
-  },
   "Родительский проект": {
     "en": "Parent project",
     "zh": "父项目"
@@ -3010,5 +3006,9 @@
   "Отслеживать личные чаты": {
     "en": "Track personal chats",
     "zh": "跟踪私人聊天"
+  },
+  "Выбрано более 500 проектов GitLab": {
+    "en": "More than 500 GitLab projects selected",
+    "zh": "选择的 GitLab 项目超过 500 个"
   }
 }

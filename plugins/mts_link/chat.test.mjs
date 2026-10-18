@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatMessageRecord, syncChats } from './chat.mjs';
+import { chatMessageRecord, selectedChatProjects, syncChats } from './chat.mjs';
 
 const SERVER_ACCEPTED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const CHAT = { chatId: '5f0a1b2c3d4e5f60718293a4b5c6d7e8', name: 'Канал тестовый', kind: 'channel' };
@@ -54,7 +54,7 @@ test('syncChats не падает от сообщения с микросеку�
       return { created: (payload.messages || []).length };
     };
     const result = await syncChats(socket, context, send,
-      { chatProjects: {[CHAT.chatId]: "11111111-1111-4111-8111-111111111111"}, days: 7, chatUserID: 'u1' }, now);
+      { chatProjects: {[CHAT.chatId]: "root"}, days: 7, chatUserID: 'u1' }, now);
     assert.equal(result.chats, 1);
     assert.deepEqual(sent.map(message => message.external_id), ['mts-chat:aaaa1b2c3d4e5f60718293a4b5c6d7e8']);
     assert.ok(warnings.some(entry => entry?.event === 'mts chat messages skipped' && entry.count === 1),
@@ -91,4 +91,10 @@ test('personal dialogs use one switch independently of projects', async () => {
  assert.deepEqual(fetched,[personal]);fetched.length=0;
  await syncChats(socket,context,async()=>({}),{monitorPersonal:false,chatProjects:{[personal]:'old-project',[group]:'sample-project'},days:7});
  assert.deepEqual(fetched,[group]);
+});
+
+test('common space is a tracked selection, distinct from an empty map', () => {
+ assert.deepEqual(selectedChatProjects(JSON.stringify({[CHAT.chatId]:'root'})),{[CHAT.chatId]:'root'});
+ assert.deepEqual(selectedChatProjects('{}'),{});
+ assert.throws(()=>selectedChatProjects(JSON.stringify({[CHAT.chatId]:'unknown'})));
 });

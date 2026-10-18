@@ -467,7 +467,44 @@ test('MTS chats are tracked by project selection and can be disabled', async t =
  await w.openPluginSourceWizard('src_1'); await settle();
  select=w.document.querySelector('select[data-chat-id]');
  assert.equal(select.value,project);
+ select.value='root';
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.chat_projects),{[chat]:'root'});
+ await w.openPluginSourceWizard('src_1'); await settle();
+ select=w.document.querySelector('select[data-chat-id]');
+ assert.equal(select.value,'root');
+ assert.equal(select.selectedOptions[0].textContent,'Общее пространство');
  select.value='';
  await submit();
  assert.deepEqual(JSON.parse(saved.src_1.chat_projects),{});
+});
+
+test('GitLab groups and repositories save project dropdowns and common space', async t => {
+ const {w,items,saved,add,submit}=await harness(t);
+ await add('Synthetic GitLab');
+ const plugin=items.find(p=>p.id==='src_1');
+ plugin.package_id='gitlab_resources';
+ plugin.settings_fields=['group_ids','project_ids'].map(id=>({id,label:id,table:true,catalog_handler:'catalog.mjs',project_mapping:true}));
+ plugin.configuration_steps=[{id:'selection',label:'Selection',fields:['group_ids','project_ids']}];
+ plugin.settings_values={group_ids:'["17"]'};
+ const project='22222222-2222-4222-8222-222222222222',original=w.fetch;
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/tags'))return {ok:true,json:async()=>[{id:project,name:'Sample project'}]};
+  if(url.endsWith('/catalog'))return {ok:true,json:async()=>({items:[{id:url.includes('group_ids')?'17':'42',name:'Sample GitLab entry'}]})};
+  return original(url,options);
+ };
+ await w.openPluginSourceWizard('src_1');await settle();await settle();
+ assert.equal(w.document.querySelector('[data-plugin-setting-catalog] input[type=checkbox]'),null);
+ let group=w.document.querySelector('select[data-external-id="17"]');
+ assert.equal(group.value,'root');assert.equal(group.selectedOptions[0].textContent,'Общее пространство');
+ group.value=project;
+ w.document.querySelector('select[data-external-id="42"]').value='root';
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.group_ids),{'17':project});
+ assert.deepEqual(JSON.parse(saved.src_1.project_ids),{'42':'root'});
+ await w.openPluginSourceWizard('src_1');await settle();await settle();
+ assert.equal(w.document.querySelector('select[data-external-id="17"]').value,project);
+ w.document.querySelector('select[data-external-id="17"]').value='';
+ await submit();
+ assert.deepEqual(JSON.parse(saved.src_1.group_ids),{});
 });

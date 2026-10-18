@@ -53,7 +53,7 @@ async function openPluginSourceWizard(id) {
     const plugin = pluginsState.find(item => item.id === id && !item.is_template);
     if (!plugin) throw new Error(tr("Источник не найден"));
     let channelCatalog = [];
-    if (plugin.package_id === "mts_link_meetings") await loadTags();
+    if (plugin.package_id === "mts_link_meetings" || plugin.settings_fields?.some(field => field.project_mapping)) await loadTags();
     if (plugin.package_id === "mts_link_meetings") {
       try { channelCatalog = (await request(`/mts-link/plugins/${encodeURIComponent(id)}/channel-catalog`)).items || []; }
       catch { /* The first connection has not discovered channels yet. */ }
@@ -84,7 +84,8 @@ function capturePluginWizardFields() {
       [...table.querySelectorAll("input[type=checkbox]:checked")].map(input => input.value));
   });
   $("pluginSourceWizardFields").querySelectorAll("[data-plugin-setting-catalog]").forEach(table => {
-    pluginSourceWizard.values[table.dataset.pluginSettingCatalog] = JSON.stringify(
+    pluginSourceWizard.values[table.dataset.pluginSettingCatalog] = JSON.stringify(table.dataset.projectMapping ?
+      Object.fromEntries([...table.querySelectorAll("select[data-external-id]")].filter(input=>input.value).map(input=>[input.dataset.externalId,input.value])) :
       [...table.querySelectorAll("input[type=checkbox]:checked")].map(input => input.value));
   });
 }
@@ -92,6 +93,11 @@ function capturePluginWizardFields() {
 function pluginWizardChatProjects(value) {
   try { const parsed = JSON.parse(value || "{}"); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}; }
   catch { return {}; }
+}
+
+function pluginWizardProjectMapping(value) {
+ try { const parsed=JSON.parse(value || "{}"); return Array.isArray(parsed) ? Object.fromEntries(parsed.map(id=>[id,"root"])) : parsed || {}; }
+ catch {return {};}
 }
 
 function pluginWizardStatusRows(value) {
@@ -178,22 +184,23 @@ function renderPluginSourceWizard() {
         ${state.channelCatalogError ? `<p class="error">${escapeText(state.channelCatalogError)}</p>` : ""}
         ${choices.length ? `<input type="search" data-plugin-chat-search placeholder="${escapeAttr(tr("Поиск"))}">
           <div class="plugin-channel-list"><table><thead><tr><th>${tr("Чат")}</th><th>${tr("Проект")}</th></tr></thead><tbody>${choices.map(chat => `<tr><td>${escapeText(chat.name)}</td><td><select data-chat-id="${escapeAttr(chat.id)}" aria-label="${escapeAttr(chat.name)}">
-          <option value="">${tr("Не отслеживать")}</option>${tagsState.map(project => `<option value="${escapeAttr(project.id)}" ${selected[chat.id] === project.id ? "selected" : ""}>${escapeText(project.path || project.name)}</option>`).join("")}
+          <option value="">${tr("Не отслеживать")}</option><option value="root" ${selected[chat.id] === "root" ? "selected" : ""}>${tr("Общее пространство")}</option>${tagsState.map(project => `<option value="${escapeAttr(project.id)}" ${selected[chat.id] === project.id ? "selected" : ""}>${escapeText(project.path || project.name)}</option>`).join("")}
           </select></td></tr>`).join("")}</tbody></table></div>` : ""}
         <p class="hint">${tr("Для отслеживания чата выберите проект.")}</p></div>`;
       if (!state.channelCatalogRequested) queueMicrotask(() => { if (pluginSourceWizard === state) void refreshPluginChannelCatalog(); });
     } else if (field.table) {
-      const rows = pluginWizardStatusRows(value);
+      const mapping = field.project_mapping ? pluginWizardProjectMapping(value) : {};
+      const rows = field.project_mapping ? Object.keys(mapping) : pluginWizardStatusRows(value);
       if (field.catalog_handler) {
         const catalog = state.catalogs[field.id] ||= { items: [], requested: false, loading: false, error: "" };
         const known = new Set(catalog.items.map(item => item.id));
         const choices = [...catalog.items, ...rows.filter(id => !known.has(id)).map(id => ({ id, name: id }))];
-        input = `<div class="plugin-status-table" data-plugin-setting-catalog="${escapeAttr(field.id)}">
+        input = `<div class="plugin-status-table" data-plugin-setting-catalog="${escapeAttr(field.id)}" ${field.project_mapping ? 'data-project-mapping="true"' : ""}>
           <button type="button" data-plugin-catalog-refresh="${escapeAttr(field.id)}" ${catalog.loading ? "disabled" : ""}>${tr("Обновить список")}</button>
           ${catalog.loading ? `<p class="hint">${tr("Загрузка списка…")}</p>` : ""}
           ${catalog.error ? `<p class="error">${escapeText(catalog.error)}</p>` : ""}
           ${choices.length ? `<input type="search" data-plugin-catalog-search placeholder="${escapeAttr(tr("Поиск"))}">
-            <div class="plugin-channel-list"><table><thead><tr><th>${tr("Выбрать")}</th><th>${escapeText(tr(field.label))}</th></tr></thead><tbody>${choices.map(item => `<tr><td><input type="checkbox" value="${escapeAttr(item.id)}" ${rows.includes(item.id) ? "checked" : ""} aria-label="${escapeAttr(item.name)}"></td><td>${escapeText(item.name)}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
+            <div class="plugin-channel-list"><table><thead><tr><th>${tr(field.project_mapping ? "Проект" : "Выбрать")}</th><th>${escapeText(tr(field.label))}</th></tr></thead><tbody>${choices.map(item => `<tr><td>${field.project_mapping ? `<select data-external-id="${escapeAttr(item.id)}" aria-label="${escapeAttr(item.name)}"><option value="">${tr("Не отслеживать")}</option><option value="root" ${mapping[item.id]==="root"?"selected":""}>${tr("Общее пространство")}</option>${tagsState.map(project=>`<option value="${escapeAttr(project.id)}" ${mapping[item.id]===project.id?"selected":""}>${escapeText(project.path||project.name)}</option>`).join("")}</select>` : `<input type="checkbox" value="${escapeAttr(item.id)}" ${rows.includes(item.id) ? "checked" : ""} aria-label="${escapeAttr(item.name)}">`}</td><td>${escapeText(item.name)}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
         if (!catalog.requested) queueMicrotask(() => { if (pluginSourceWizard === state) void refreshPluginSettingCatalog(field.id); });
       } else if (field.id === "channel_ids") {
         const known = new Set(state.channelCatalog.map(channel => channel.id));
@@ -392,6 +399,12 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
   }
   for (const field of plugin.settings_fields || []) {
     if (!field.table || !step.fields?.includes(field.id)) continue;
+    if (field.project_mapping) {
+      const mapping=pluginWizardProjectMapping(state.values[field.id]);
+      if(Object.keys(mapping).length>500) { $("pluginSourceWizardError").textContent=tr("Выбрано более 500 проектов GitLab"); $("pluginSourceWizardError").hidden=false; return; }
+      state.values[field.id]=JSON.stringify(mapping);
+      continue;
+    }
     const rows = pluginWizardStatusRows(state.values[field.id]).map(row => row.trim()).filter(Boolean);
     if (rows.length > (field.catalog_handler ? 500 : 50) || new Set(rows.map(row => row.toLocaleLowerCase())).size !== rows.length) {
       $("pluginSourceWizardError").textContent = field.id === "channel_ids" ?
@@ -407,8 +420,8 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
     }
   }
   if (plugin.package_id === "gitlab_resources" && step.id === "projects" &&
-      !pluginWizardStatusRows(state.values.project_ids).length &&
-      !pluginWizardStatusRows(state.values.group_ids).length) {
+      !Object.keys(pluginWizardProjectMapping(state.values.project_ids)).length &&
+      !Object.keys(pluginWizardProjectMapping(state.values.group_ids)).length) {
     $("pluginSourceWizardError").textContent = tr("Выберите хотя бы один проект или группу.");
     $("pluginSourceWizardError").hidden = false;
     return;

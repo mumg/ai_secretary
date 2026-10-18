@@ -7,19 +7,31 @@ func (q *request) saveMTSChatProjects(source, value string) {
 	if json.Unmarshal([]byte(value), &projects) != nil || projects == nil || len(projects) > 50 {
 		fail(422, "Выберите проекты не более чем для 50 чатов МТС Линк")
 	}
+	personal := map[string]bool{}
+	for _, plugin := range q.rows("SELECT id FROM plugin_installations WHERE source_id=$1 AND package_id='mts_link_meetings'", source) {
+		for thread := range q.mtsPersonalChats(str(plugin, "id")) {
+			personal[thread] = true
+		}
+	}
 	for chat, project := range projects {
 		if !mtsChannelID.MatchString(chat) || project == "" {
 			fail(422, "Некорректная привязка чата к проекту")
 		}
-		if len(q.rows("SELECT 1 FROM communication_thread_projects WHERE source_id=$1 AND thread_external_id=$2 AND project_id IS NULL", source, "mts-chat:"+chat)) > 0 {
+		if personal["mts-chat:"+chat] {
 			fail(422, "Личные чаты не привязываются к проектам")
 		}
-		q.memoryProject(project)
+		if project != "root" {
+			q.memoryProject(project)
+		}
 	}
 	q.exec("UPDATE communication_thread_projects SET tracked=false WHERE source_id=$1 AND tracked", source)
 	for chat, project := range projects {
+		var scope any = project
+		if project == "root" {
+			scope = nil
+		}
 		q.exec(`INSERT INTO communication_thread_projects(source_id,thread_external_id,project_id,tracked) VALUES($1,$2,$3,true)
-   ON CONFLICT(source_id,thread_external_id) DO UPDATE SET project_id=excluded.project_id,tracked=true`, source, "mts-chat:"+chat, project)
+   ON CONFLICT(source_id,thread_external_id) DO UPDATE SET project_id=excluded.project_id,tracked=true`, source, "mts-chat:"+chat, scope)
 	}
 	for _, doc := range q.rows("SELECT * FROM rag_documents WHERE source_id=$1 AND kind IN ('thread','result')", source) {
 		q.ragRememberAnalysis(doc)

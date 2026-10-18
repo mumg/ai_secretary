@@ -11,6 +11,9 @@ func validPluginConfiguration(fields []pluginSettingsField, flows []pluginAuthFl
 	defs := map[string]pluginSettingsField{}
 	for _, field := range fields {
 		defs[field.ID] = field
+		if field.ProjectMapping && (!field.Table || field.CatalogHandler == "" || field.Secret || field.Hidden) {
+			return false
+		}
 		if field.Scope != "" && field.Scope != "adapter" && field.Scope != "source" || field.Secret && field.Scope == "source" {
 			return false
 		}
@@ -128,6 +131,24 @@ func validPluginSelectionTable(value string, max int) bool {
 	return true
 }
 
+func validPluginSettingTable(field M, value string) bool {
+	if boolean(field, "project_mapping") {
+		var mapping map[string]string
+		if json.Unmarshal([]byte(value), &mapping) == nil && mapping != nil {
+			if len(mapping) > pluginTableMax(field) {
+				return false
+			}
+			for id, project := range mapping {
+				if !sourceID.MatchString(id) || len(id) > 100 || project != "root" && !validUUID(project) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return validPluginSelectionTable(value, pluginTableMax(field))
+}
+
 func pluginTableMax(field M) int {
 	if str(field, "catalog_handler") != "" {
 		return 500
@@ -152,7 +173,7 @@ func (s *Server) pluginConfigurationReady(id string, manifest M) bool {
 			continue
 		}
 		value := strings.TrimSpace(settings[str(field, "id")])
-		if boolean(field, "table") && value != "" && !validPluginSelectionTable(value, pluginTableMax(field)) {
+		if boolean(field, "table") && value != "" && !validPluginSettingTable(field, value) {
 			return false
 		}
 		if boolean(field, "required") {
@@ -161,7 +182,19 @@ func (s *Server) pluginConfigurationReady(id string, manifest M) bool {
 			}
 			if boolean(field, "table") {
 				var selected []string
-				if json.Unmarshal([]byte(value), &selected) != nil || len(selected) == 0 {
+				if boolean(field, "project_mapping") {
+					var mapping map[string]string
+					if json.Unmarshal([]byte(value), &mapping) == nil {
+						for id := range mapping {
+							selected = append(selected, id)
+						}
+					} else {
+						_ = json.Unmarshal([]byte(value), &selected)
+					}
+				} else {
+					_ = json.Unmarshal([]byte(value), &selected)
+				}
+				if len(selected) == 0 {
 					return false
 				}
 			}

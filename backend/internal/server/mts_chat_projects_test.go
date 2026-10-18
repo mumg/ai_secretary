@@ -60,6 +60,19 @@ func TestMTSChatImportRequiresProject(t *testing.T) {
 	signedPluginCall(t, s, "mts_chat_test", secret, "project_chat_nonce_0002", message, 202)
 	ragJob(t, s, func(q *request) { q.saveMTSChatProjects(source, "{}") })
 	signedPluginCall(t, s, "mts_chat_test", secret, "project_chat_nonce_0003", message, 409)
+	ragJob(t, s, func(q *request) { q.saveMTSChatProjects(source, string(must(json.Marshal(M{chat: "root"})))) })
+	signedPluginCall(t, s, "mts_chat_test", secret, "project_chat_nonce_0004", message, 202)
+	ragJob(t, s, func(q *request) {
+		row := q.one("SELECT cardinality(communication_projects($1,$2)) AS total", source, "mts-chat:"+chat)
+		if num(row, "total") != 0 {
+			t.Fatal("common space retained project scope")
+		}
+		q.saveMTSChatProjects(source, "{}")
+		q.saveMTSChatProjects(source, string(must(json.Marshal(M{chat: "root"}))))
+		q.saveMTSChatProjects(source, string(must(json.Marshal(M{chat: project["id"]}))))
+	})
+	signedPluginCall(t, s, "mts_chat_test", secret, "project_chat_nonce_0005", message, 202)
+
 }
 
 func TestMTSPersonalChatsUseCommonSpaceAndRelationships(t *testing.T) {

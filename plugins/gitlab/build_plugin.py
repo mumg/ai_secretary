@@ -25,7 +25,7 @@ STATUS_METRICS = [{'key': 'assigned_issues', 'label': 'Назначенных з
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.1.5"
+VERSION = "1.1.6"
 
 
 def build(output: Path) -> None:
@@ -44,9 +44,9 @@ def build(output: Path) -> None:
             {"id": "base_url", "label": "GitLab URL", "required": True},
             {"id": "api_token", "label": "Личный маркер доступа (PAT)", "secret": True, "required": True},
             {"id": "project_ids", "label": "Проекты", "table": True,
-             "catalog_handler": "catalog.mjs"},
+             "catalog_handler": "catalog.mjs", "project_mapping": True},
             {"id": "group_ids", "label": "Группы (включая подгруппы)", "table": True,
-             "catalog_handler": "catalog.mjs"},
+             "catalog_handler": "catalog.mjs", "project_mapping": True},
             {"id": "initial_sync_days", "label": "Глубина начальной загрузки, дней", "required": True,
              "integer_min": 1, "integer_max": 3650},
             {"id": "poll_interval_seconds", "label": "Интервал синхронизации, секунд", "required": True,
