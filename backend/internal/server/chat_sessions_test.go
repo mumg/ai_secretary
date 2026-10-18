@@ -21,6 +21,10 @@ func TestChatSessionsKeepContextAndIsolateConversations(t *testing.T) {
 		if json.Unmarshal([]byte(str(last, "content")), &envelope) != nil {
 			t.Error("missing conversation envelope")
 		}
+		if _, selecting := envelope["candidates"]; selecting {
+			writeJSON(w, 200, M{"message": M{"content": `{"reference_ids":[],"search_queries":[]}`}, "done": true, "done_reason": "stop"})
+			return
+		}
 		envelopes = append(envelopes, envelope)
 		writeJSON(w, 200, M{"message": M{"content": "Sample answer for " + str(envelope, "query")}, "done": true, "done_reason": "stop"})
 	}))
