@@ -60,7 +60,7 @@ class ReleaseTests(unittest.TestCase):
         results = [subprocess.CompletedProcess([], 0, 'ready', ''),
                    subprocess.CompletedProcess([], -5, '', 'V8 executable memory denied')]
         with patch.object(release.sys, 'platform', 'darwin'), patch.object(release.platform, 'machine', return_value='arm64'), patch.object(release.subprocess, 'run', side_effect=results) as run:
-            with self.assertRaisesRegex(RuntimeError, 'JavaScript \\(x86_64\\)'):
+            with self.assertRaisesRegex(RuntimeError, r'JavaScript \(x86_64\); exit=-5; stderr=.*V8 executable memory denied'):
                 release.verify_node_runtime(Path('node'))
             self.assertEqual(run.call_args_list[1].args[0][:3], ['arch', '-x86_64', 'node'])
 

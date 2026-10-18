@@ -51,7 +51,9 @@ def verify_node_runtime(node):
                                 capture_output=True, text=True, timeout=timeout)
         if result.returncode != 0 or result.stdout != 'ready':
             architecture = 'x86_64' if command[0] == 'arch' else 'native'
-            raise RuntimeError(f'Bundled Node.js cannot execute plugin JavaScript ({architecture})')
+            raise RuntimeError(f'Bundled Node.js cannot execute plugin JavaScript ({architecture}); '
+                               f'exit={result.returncode}; stderr={result.stderr.strip()[:2000]!r}; '
+                               f'stdout={result.stdout.strip()[:200]!r}')
 
 
 def verify_identity(file):
