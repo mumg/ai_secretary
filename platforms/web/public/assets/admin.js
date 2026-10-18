@@ -672,7 +672,6 @@ function pluginSettingsMarkup(plugin) {
       }
       return value ? `<p>${escapeText(field.label)}: <strong>${escapeText(field.options?.find(option => option.value === value)?.label || value)}</strong></p>` : "";
     }).join("")}
-    <button type="button" data-plugin-action="configure" data-id="${escapeAttr(plugin.id)}">${configured ? tr("Изменить") : tr("Настроить")}</button>
   </div>`;
 }
 
