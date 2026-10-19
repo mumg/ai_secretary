@@ -22,11 +22,18 @@ function plist(value) {
   return `<string>${xml(value)}</string>`;
 }
 function compareVersions(a, b) {
-  if (![a, b].every(v => /^\d+\.\d+\.\d+$/.test(v))) throw Error(tr("Некорректная версия выпуска"));
-  const aa = a.split('.').map(Number), bb = b.split('.').map(Number);
-  for (let i = 0; i < 3; i++) if (aa[i] !== bb[i]) return Math.sign(aa[i] - bb[i]);
-  return 0;
+  const parse = value => {
+    const match = /^(\d+\.\d+\.\d+)(?:\+dev\.(\d{14}))?$/.exec(value);
+    if (!match) throw Error(tr("Некорректная версия выпуска"));
+    return { parts: match[1].split('.').map(Number), development: match[2] || '' };
+  };
+  const aa = parse(a), bb = parse(b);
+  for (let i = 0; i < 3; i++) if (aa.parts[i] !== bb.parts[i]) return Math.sign(aa.parts[i] - bb.parts[i]);
+  // Local builds follow the stable base and each other by UTC build identity.
+  // A newer stable base always wins; the same old release cannot roll back dev.
+  return Math.sign(Number(aa.development || 0) - Number(bb.development || 0));
 }
+
 async function atomic(file, value) {
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
   await fs.writeFile(tmp, value, { mode: 0o600 });

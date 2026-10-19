@@ -9,6 +9,7 @@ import (
 )
 
 type llmMeasurement struct {
+	llmTokenCount
 	started                               time.Time
 	wait                                  time.Duration
 	inputBytes, outputBytes, httpRequests int

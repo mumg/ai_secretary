@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -20,7 +19,7 @@ func TestEventWorkersFollowLLMCapacity(t *testing.T) {
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	defer unblock()
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	model := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		entered <- struct{}{}
 		<-release
 		writeJSON(w, 200, M{"message": M{"content": string(must(json.Marshal(M{
@@ -81,7 +80,7 @@ func TestEventWorkersKeepMessagesInOneThreadOrdered(t *testing.T) {
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
 	defer unblock()
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	model := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		entered <- struct{}{}
 		<-release
 		writeJSON(w, 200, M{"message": M{"content": string(must(json.Marshal(M{
@@ -169,7 +168,7 @@ func TestIndependentMailThreadsWithSameSubjectDoNotBlock(t *testing.T) {
 
 func TestWorkerAnalysisAndChat(t *testing.T) {
 	s := testServer(t)
-	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	llm := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload M
 		if e := json.NewDecoder(r.Body).Decode(&payload); e != nil {
 			t.Error(e)
@@ -218,7 +217,7 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 func TestFocusedTaskTimeoutRetriesWithoutRepeatingPrimaryAnalysis(t *testing.T) {
 	s := testServer(t)
 	primaryCalls, focusedCalls := 0, 0
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	model := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request M
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
@@ -268,7 +267,7 @@ func TestFocusedTaskTimeoutRetriesWithoutRepeatingPrimaryAnalysis(t *testing.T) 
 func TestTimedOutEmailRetriesOriginalInput(t *testing.T) {
 	s := testServer(t)
 	inputs := []M{}
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	model := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request M
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
@@ -316,7 +315,7 @@ func TestTimedOutEmailRetriesOriginalInput(t *testing.T) {
 func TestThreadAnalysisCarriesEarlierSummary(t *testing.T) {
 	s := testServer(t)
 	var secondPayload M
-	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	llm := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request M
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
@@ -491,7 +490,7 @@ func testMTSImport(t *testing.T, shape string) {
 	}
 	transcriptPath := "/api/transcript/" + fmt.Sprint(transcriptID)
 	s := testServer(t)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer access" {
 			t.Error("missing access token")
 		}
@@ -554,7 +553,7 @@ func TestCalendarQuotedTimezone(t *testing.T) {
 }
 func TestLLMFailureIsRetriedWithoutLosingEvent(t *testing.T) {
 	s := testServer(t)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 503, M{"error": "secret-provider-error"}) }))
+	upstream := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 503, M{"error": "secret-provider-error"}) }))
 	defer upstream.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": upstream.URL}}}, 200)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
@@ -718,7 +717,7 @@ func TestExhaustedOldestMailReleasesChronologicalQueue(t *testing.T) {
 func TestTokenExhaustionStopsEventRetriesAndExposesReason(t *testing.T) {
 	s := testServer(t)
 	calls := 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		writeJSON(w, 200, M{"done_reason": "length", "message": M{"content": ""}})
 	}))
@@ -805,7 +804,7 @@ func TestProviderRejectionStopsEventRetries(t *testing.T) {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			s := testServer(t)
 			calls := 0
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upstream := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				writeJSON(w, status, M{"error": M{"message": "maximum context length exceeded: fictional-private-input"}})
 			}))

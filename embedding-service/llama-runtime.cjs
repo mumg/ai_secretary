@@ -9,6 +9,7 @@ const { once } = require('node:events');
 const execute = promisify(execFile);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const backends = new Set(['cpu', 'metal', 'cuda', 'vulkan']);
+const GPU_CHECK_INTERVAL = 30000;
 
 function devices(text) {
   const section = String(text).split('Available devices:')[1] || '';
@@ -63,14 +64,31 @@ class Engine {
   constructor(binary, keyFile, token, options = {}) {
     Object.assign(this, { binary, keyFile, token, options });
     this.activeBackend = 'cpu'; this.gpuLayers = 0; this.totalLayers = null; this.selectedDevices = [];
+    this.now = options.now || Date.now; this.gpuSeen = false; this.recoveryFailures = 0;
   }
   acceleration() {
     return { requested: this.options.acceleration || process.env.LLAMA_ACCELERATION || 'auto',
       backend: this.activeBackend, devices: this.selectedDevices, gpu_layers: this.gpuLayers,
-      total_layers: this.totalLayers, fallback_reason: this.fallbackReason || '' };
+      total_layers: this.totalLayers, fallback_reason: this.fallbackReason || '',
+      gpu_seen: this.gpuSeen, recovering: !!this.recovery,
+      last_gpu_check_at: this.lastGPUCheck === undefined ? null : new Date(this.lastGPUCheck).toISOString(),
+      next_gpu_check_at: this.recoveryDueTime === undefined || this.accelerationMode() === 'cpu' ? null : new Date(this.recoveryDueTime).toISOString(),
+      recovery_failures: this.recoveryFailures };
+  }
+  accelerationMode() { return this.options.acceleration || process.env.LLAMA_ACCELERATION || 'auto'; }
+  recoveryDue() {
+    return !this.closed && this.accelerationMode() === 'auto' && this.activeBackend === 'cpu' &&
+      this.candidates?.some(candidate => candidate.backend !== 'cpu') && this.now() >= this.recoveryDueTime;
+  }
+  logPlacement(event) {
+    // Only placement diagnostics: never model files, prompts or engine stderr.
+    (this.options.logger || console).info(JSON.stringify({ event, backend: this.activeBackend,
+      gpu_layers: this.gpuLayers, gpu_seen: this.gpuSeen, recovery_failures: this.recoveryFailures,
+      reason: this.fallbackReason || '', next_gpu_check_at: new Date(this.recoveryDueTime).toISOString() }));
   }
   async start(file, settings = {}) {
     this.closed = false; this.file = file; this.settings = settings; this.fallbackReason = '';
+    this.recoveryDueTime = this.now() + GPU_CHECK_INTERVAL;
     this.candidates = this.options.candidates || await variants(this.binary);
     const mode = this.acceleration().requested;
     if (!['auto', 'cpu'].includes(mode)) throw Error('Invalid acceleration mode');
@@ -82,12 +100,14 @@ class Engine {
       const found = await (this.options.probe || available)(candidate);
       if (this.closed) throw Error('Engine stopped');
       if (!found.length) continue;
+      this.gpuSeen = true;
       attemptedGPU = true;
       try { await this.launch(candidate, found); return; }
       catch { await this.stopChild(); if (this.closed) throw Error('Engine stopped'); }
     }
     this.fallbackReason = mode === 'cpu' ? '' : attemptedGPU ? 'GPU initialization failed; using CPU' : 'No compatible GPU available';
     await this.launch(this.candidates.find(candidate => candidate.backend === 'cpu'), []);
+    if (mode !== 'cpu') this.logPlacement('local model CPU fallback');
   }
   async launch(candidate, found) {
     if (!candidate) throw Error('CPU fallback engine missing');
@@ -113,6 +133,7 @@ class Engine {
       if (match) {
         this.gpuLayers = Number(match[1]); this.totalLayers = Number(match[2]);
         if (!this.gpuLayers) { this.activeBackend = 'cpu'; this.fallbackReason = 'GPU memory insufficient; using CPU'; }
+        else this.gpuSeen = true;
       }
       const last = partial.lastIndexOf('\n'); if (last !== -1) partial = partial.slice(last + 1);
     });
@@ -131,16 +152,66 @@ class Engine {
     if (this.closed) throw Error('Engine stopped');
     await this.stopChild(); this.fallbackReason = 'GPU inference failed; using CPU';
     await this.launch(this.candidates.find(candidate => candidate.backend === 'cpu'), []);
+    this.recoveryDueTime = this.now() + GPU_CHECK_INTERVAL;
+    this.logPlacement('local model CPU fallback');
+  }
+  // The owner must call this between inferences, under its queue/idle barrier.
+  // Probe before retiring CPU; a failed GPU attempt restores CPU automatically.
+  recoverGPU() {
+    if (this.recovery) return this.recovery;
+    if (!this.recoveryDue()) return Promise.resolve(false);
+    this.recovery = this.tryRecoverGPU().finally(() => { this.recovery = null; });
+    return this.recovery;
+  }
+  async tryRecoverGPU() {
+    this.lastGPUCheck = this.now();
+    this.recoveryDueTime = this.now() + GPU_CHECK_INTERVAL;
+    let retiredCPU = false;
+    try {
+      for (const candidate of this.candidates) {
+        if (candidate.backend === 'cpu') continue;
+        const found = await (this.options.probe || available)(candidate);
+        if (this.closed) return false;
+        if (!found.length) continue;
+        this.gpuSeen = true;
+        await this.stopChild(); retiredCPU = true;
+        if (this.closed) return false;
+        try {
+          await this.launch(candidate, found);
+          if (this.gpuLayers === null || this.gpuLayers <= 0) throw Error('GPU placement not confirmed');
+          if ((this.settings.task || 'embedding') === 'embedding') await this.embeddingRequest(['task: search result | query: Test document']);
+          if (this.closed) return false;
+          this.fallbackReason = ''; this.recoveryFailures = 0;
+          this.logPlacement('local model GPU restored');
+          return true;
+        } catch {
+          await this.stopChild();
+          if (this.closed) return false;
+        }
+      }
+    } catch {
+      // Probe failures are transient, not proof that the machine has no GPU.
+    }
+    if (this.closed) return false;
+    this.recoveryFailures++;
+    this.recoveryDueTime = this.now() + Math.min(300000, GPU_CHECK_INTERVAL * 2 ** Math.min(this.recoveryFailures, 4));
+    if (retiredCPU) {
+      this.fallbackReason = 'GPU recovery failed; using CPU';
+      await this.launch(this.candidates.find(candidate => candidate.backend === 'cpu'), []);
+    }
+    this.logPlacement('local model GPU recovery deferred');
+    return false;
+  }
+  async embeddingRequest(inputs, { signal } = {}) {
+    const response = await fetch(this.url + '/v1/embeddings', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token },
+      body: JSON.stringify({ input: inputs, encoding_format: 'float' }),
+      signal: AbortSignal.any([AbortSignal.timeout(60000), ...(signal ? [signal] : [])]) });
+    if (!response.ok) { const error = Error('Embedding inference unavailable'); error.status = response.status; throw error; }
+    return vectors(await response.json(), inputs.length);
   }
   async encode(inputs, { signal } = {}) {
-    const request = async () => {
-      const response = await fetch(this.url + '/v1/embeddings', { method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token },
-        body: JSON.stringify({ input: inputs, encoding_format: 'float' }),
-        signal: AbortSignal.any([AbortSignal.timeout(60000), ...(signal ? [signal] : [])]) });
-      if (!response.ok) { const error = Error('Embedding inference unavailable'); error.status = response.status; throw error; }
-      return vectors(await response.json(), inputs.length);
-    };
+    const request = () => this.embeddingRequest(inputs, { signal });
     try { return await request(); }
     catch (error) {
       if (signal?.aborted || this.closed || this.selectedBackend === 'cpu' || (error.status >= 400 && error.status < 500)) throw error;
@@ -154,6 +225,43 @@ class Engine {
     const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
     try { await ended; } finally { clearTimeout(timer); }
   }
-  async stop() { this.closed = true; await this.stopChild(); }
+  async stop() { this.closed = true; await this.stopChild(); await this.recovery; }
 }
-module.exports = { Engine, devices, variants, available, vectors };
+
+// One watchdog for the whole llama.cpp service, independent of model identity.
+// Owners supply safe queue boundaries; the watchdog never interrupts inference.
+class AccelerationMonitor {
+  constructor(owners, { now = Date.now } = {}) { this.owners = owners; this.now = now; this.gpuSeen = false; }
+  start() {
+    if (this.timer || this.closed) return;
+    this.timer = setInterval(() => { void this.check(); }, GPU_CHECK_INTERVAL); this.timer.unref();
+  }
+  check() {
+    if (this.closed) return Promise.resolve();
+    if (this.checking) return this.checking;
+    this.lastChecked = this.now();
+    this.checking = Promise.allSettled(this.owners.map(owner => {
+      try { return owner.checkAcceleration(); } catch (error) { return Promise.reject(error); }
+    }))
+      .finally(() => { this.checking = null; });
+    return this.checking;
+  }
+  status() {
+    const placements = this.owners.filter(owner => {
+      const engine = owner.engine, child = engine?.child;
+      return engine && !engine.closed && (!child || (child.exitCode === null && child.signalCode === null));
+    }).map(owner => owner.engine.acceleration());
+    this.gpuSeen ||= placements.some(p => p.gpu_seen || p.gpu_layers > 0);
+    const gpu = placements.filter(p => p.backend !== 'cpu' && p.gpu_layers > 0).length;
+    const fallback = placements.filter(p => p.backend === 'cpu' && p.requested !== 'cpu').length;
+    const unknown = placements.filter(p => p.backend !== 'cpu' && !(p.gpu_layers > 0)).length;
+    const recovering = placements.some(p => p.recovering) || this.owners.some(owner => !owner.closed && (owner.accelerationPending || owner.accelerationCheck || owner.recovering));
+    return { state: recovering ? 'recovering' : fallback ? 'cpu_fallback' : unknown ? 'gpu_unconfirmed' : gpu ? 'gpu' : placements.length ? 'cpu_requested' : 'idle',
+      check_interval_seconds: GPU_CHECK_INTERVAL / 1000,
+      last_checked_at: this.lastChecked === undefined ? null : new Date(this.lastChecked).toISOString(),
+      running_engines: placements.length, gpu_engines: gpu, cpu_fallback_engines: fallback, unconfirmed_engines: unknown,
+      gpu_seen: this.gpuSeen, backends: [...new Set(placements.map(p => p.backend))] };
+  }
+  async stop() { this.closed = true; clearInterval(this.timer); this.timer = null; await this.checking; }
+}
+module.exports = { Engine, AccelerationMonitor, devices, variants, available, vectors, GPU_CHECK_INTERVAL };

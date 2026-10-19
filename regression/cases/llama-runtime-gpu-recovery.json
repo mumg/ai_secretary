@@ -1,0 +1,12 @@
+{
+  "id": "llama-runtime-gpu-recovery",
+  "kind": "llama_runtime_gpu_recovery",
+  "condition": "A bundled llama.cpp service starts while GPU discovery temporarily returns no devices, or falls back to CPU after an inference error. A compatible GPU is subsequently available. Embedding indexing and local generation share the service and may have active requests.",
+  "reported_behavior": "The service remains on CPU indefinitely after one unsuccessful GPU discovery. A synthetic document chunk can exceed the 60-second embedding deadline despite a compatible GPU being available.",
+  "expected_behavior": "One service watchdog periodically checks every running engine and restores verified GPU placement at a safe queue boundary. Failed recovery preserves working CPU inference with bounded retry backoff. Explicit CPU mode, deactivation, shutdown, index profiles and active streams are respected; service status does not hide one CPU fallback behind another GPU engine.",
+  "automated_checks": [
+    "platforms/macos/tests/llama-runtime.test.cjs",
+    "platforms/macos/tests/embedding.test.cjs",
+    "platforms/macos/tests/local-models.test.cjs"
+  ]
+}

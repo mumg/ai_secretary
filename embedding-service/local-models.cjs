@@ -76,18 +76,23 @@ class LocalModels {
     if (this.closed || this.active || this.loading || this.draining || this.queue.length || this.downloading || this.removing) throw Error('Model is busy');
     if (!this.installed.has(id)) throw Error('Model not installed; use Download in settings');
     const wasDisabled = this.disabled.delete(id);
+    this.loading = true;
     try {
       await this.prepare({ model: id, context: 16384, parallel: 1 });
       if (wasDisabled) await this.saveRuntime();
       return this.status();
     } catch (error) { if (wasDisabled) this.disabled.add(id); throw error; }
+    finally { this.loading = false; void this.drain(); }
   }
   async deactivate(id) {
     this.model(id);
     if (this.closed || this.active || this.loading || this.draining || this.queue.length || this.downloading || this.removing) throw Error('Model is busy');
-    this.disabled.add(id); await this.saveRuntime();
-    if (this.loaded?.model === id) { await this.engine?.stop(); this.engine = null; this.loaded = null; }
-    return this.status();
+    this.loading = true;
+    try {
+      this.disabled.add(id); await this.saveRuntime();
+      if (this.loaded?.model === id) { await this.engine?.stop(); this.engine = null; this.loaded = null; }
+      return this.status();
+    } finally { this.loading = false; void this.drain(); }
   }
   resumePending() {
     if (!this.resume || this.closed || this.downloading) return this.status();
@@ -204,9 +209,17 @@ class LocalModels {
     });
   }
   async drain() {
-    if (this.draining || this.closed) return;
+    if (this.draining || this.loading || this.recovering || this.closed) return;
     this.draining = true;
     try {
+      if (this.accelerationPending) {
+        if (this.active) return;
+        this.accelerationPending = false;
+        this.loading = true;
+        try { await this.engine?.recoverGPU?.(); } catch { /* prepare will restart a failed child before the next request. */ }
+        finally { this.loading = false; }
+        if (this.closed) return;
+      }
       while (this.queue.length) {
         if (this.forceCPU && this.active) break;
         const job = this.queue[0];
@@ -244,6 +257,21 @@ class LocalModels {
       } finally { await response.body?.cancel().catch(() => {}); }
     }, signal);
   }
-  async close() { this.closed = true; this.shutdown.abort(); await this.pending; await this.engine?.stop(); }
+  checkAcceleration() {
+    if (this.recovering) return this.recovering;
+    if (this.closed || this.removing || this.disabled.has(this.loaded?.model) || !this.engine?.recoveryDue?.()) return Promise.resolve(false);
+    this.accelerationPending = true;
+    if (this.active || this.loading || this.draining || this.forceCPU) return Promise.resolve(false);
+    this.accelerationPending = false;
+    this.loading = true;
+    this.recovering = this.engine.recoverGPU().finally(() => {
+      this.loading = false; this.recovering = null; void this.drain();
+    });
+    return this.recovering;
+  }
+  async close() {
+    this.closed = true; this.shutdown.abort();
+    await this.pending; await this.engine?.stop(); await this.recovering?.catch(() => {});
+  }
 }
 module.exports = { LocalModels };

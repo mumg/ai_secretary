@@ -121,7 +121,7 @@ func TestEmbeddingCallsAppearInLLMHistory(t *testing.T) {
 		<-release
 		vector := make([]float32, ragDimensions)
 		vector[0] = 1
-		writeJSON(w, 200, M{"profile": "google/embeddinggemma-2:synthetic:768", "data": []M{{"index": 0, "embedding": vector}}})
+		writeJSON(w, 200, M{"profile": "google/embeddinggemma-2:synthetic:768", "data": []M{{"index": 0, "embedding": vector}}, "usage": M{"prompt_tokens": float64(123)}})
 	}))
 	defer remote.Close()
 	key := filepath.Join(t.TempDir(), "key")
@@ -162,6 +162,9 @@ func TestEmbeddingCallsAppearInLLMHistory(t *testing.T) {
 	}
 	status = call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
 	row = status["llm_recent"].([]any)[0].(map[string]any)
+	if row["input_tokens"] != float64(123) || row["output_tokens"] != float64(0) || row["input_tokens_estimated"] != false || row["output_tokens_estimated"] != false {
+		t.Fatal("embedding tokens missing", row)
+	}
 	if row["outcome"] != "success" || row["duration_ms"].(float64) <= 0 || row["output_bytes"].(float64) <= 0 {
 		t.Fatalf("completed embedding request metadata missing: %v", row)
 	}
@@ -177,6 +180,9 @@ func TestEmbeddingCallsAppearInLLMHistory(t *testing.T) {
 	}
 	status = call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
 	row = status["llm_recent"].([]any)[0].(map[string]any)
+	if row["input_tokens"] != nil || row["output_tokens"] != nil {
+		t.Fatal("HTTP failure was counted as known usage", row)
+	}
 	if row["outcome"] != "http_error" {
 		t.Fatalf("failed embedding request outcome missing: %v", row)
 	}

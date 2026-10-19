@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -14,7 +13,7 @@ func TestDirectMessageAnalysisPreservesInputAndResumesDraft(t *testing.T) {
 	s := testServer(t)
 	body := strings.Repeat("Вымышленный каталог согласован. ", 900) + "Первое поручение: проверить каталог. Второе поручение: сохранить журнал."
 	calls := 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, 200, M{"models": []any{}})
 			return
@@ -55,7 +54,7 @@ func TestDirectMessageAnalysisPreservesInputAndResumesDraft(t *testing.T) {
 		fmt.Fprintf(w, "data: %s\n\n", data)
 	}))
 	defer upstream.Close()
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL}}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL, "context_length": 32768}}}, 200)
 	scope := "11111111-1111-4111-8111-111111111111"
 	payload := M{"subject": "Вымышленный каталог", "body": body, "current_datetime": "2026-10-10T10:00:00Z"}
 	var firstErr error
@@ -88,7 +87,7 @@ func TestPairedAnalysisTimeoutDoesNotSummarizeMessages(t *testing.T) {
 	s := testServer(t)
 	body := strings.Repeat("Нейтральное описание проекта. ", 800)
 	calls := 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, 200, M{"models": []any{}})
 			return

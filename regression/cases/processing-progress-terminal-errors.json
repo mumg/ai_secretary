@@ -1,0 +1,9 @@
+{
+  "id": "processing-progress-terminal-errors",
+  "kind": "processing_progress",
+  "condition": "A synthetic source has 61 imported events: 56 COMPLETED, 3 SKIPPED and 2 FAILED after exhausting retries. No events remain PENDING or PROCESSING.",
+  "reported_behavior": "The empty queue shows 59 of 61 parsed and approximately 96.7%, while the two final errors are hidden from the queue panel.",
+  "expected_behavior": "Show 61 of 61 finished and 100% for terminal attempts, 56 successful, 3 excluded and 2 failed separately. Do not claim that failed events were successfully analyzed. A requeued failed event must reduce the finished count until its new attempt finishes.",
+  "automated_check": "TestProcessingProgressIncludesTerminalErrors",
+  "additional_automated_check": "platforms/web/tests/ui.test.cjs: terminal progress and explicit error count"
+}

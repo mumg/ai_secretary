@@ -5,7 +5,7 @@ const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const http = require('node:http');
-const { Engine, vectors } = require('./llama-runtime.cjs');
+const { Engine, vectors, AccelerationMonitor } = require('./llama-runtime.cjs');
 const REPO = 'ggml-org/embeddinggemma-2-GGUF';
 const FILE = 'embeddinggemma-2-BF16.gguf';
 const Q8_FILE = 'embeddinggemma-2-Q8_0.gguf';
@@ -314,9 +314,24 @@ class Manager {
       return { object: 'list', model: MODEL, profile, data };
     } finally { this.requests--; }
   }
-  async close() { this.closed = true; this.shutdown.abort(Error('Service stopped')); await this.variantPending; await Promise.all([...this.engines].map(e => e.stop())); }
+  checkAcceleration() {
+    if (this.accelerationCheck) return this.accelerationCheck;
+    if (this.closed || !this.enabled || this.busy || !this.state.ready || !this.engine?.recoveryDue?.()) return Promise.resolve(false);
+    const engine = this.engine;
+    const signal = AbortSignal.any([this.shutdown.signal, this.work.signal]);
+    // Count maintenance as an engine user so activation/deactivation cannot race it.
+    this.requests++;
+    this.accelerationCheck = this.inference.run(() => engine.recoverGPU(), { signal, priority: 'background' })
+      .finally(() => { this.requests--; this.accelerationCheck = null; });
+    return this.accelerationCheck;
+  }
+  async close() {
+    this.closed = true; this.shutdown.abort(Error('Service stopped'));
+    await this.variantPending; await Promise.all([...this.engines].map(e => e.stop()));
+    await this.accelerationCheck?.catch(() => {});
+  }
 }
-function serve(manager, listen, local = null) {
+function serve(manager, listen, local = null, accelerationMonitor = null) {
   const server = http.createServer(async (req, res) => {
     const reply = (code, value) => { if (res.destroyed || res.writableEnded) return; if (res.headersSent) { res.destroy(); return; } res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
     // No CORS; also require a private key, including all management operations.
@@ -324,7 +339,8 @@ function serve(manager, listen, local = null) {
     const actual = Buffer.from(req.headers.authorization || ''), expected = Buffer.from('Bearer ' + manager.token);
     if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return reply(401, { error: 'Unauthorized' });
     try {
-      if (local && req.method === 'GET' && req.url === '/llm/status') return reply(200, local.status());
+      const runtime = accelerationMonitor ? { runtime_acceleration: accelerationMonitor.status() } : {};
+      if (local && req.method === 'GET' && req.url === '/llm/status') return reply(200, { ...local.status(), ...runtime });
       if (local && req.method === 'GET' && req.url === '/v1/models') return reply(200, { object: 'list', data: local.status().models.filter(model => model.installed).map(model => ({ id: model.id, object: 'model', owned_by: 'Qwen' })) });
       const operation = /^\/llm\/(download|cancel|delete|activate|deactivate)\/([a-z0-9.-]+)$/.exec(req.url);
       if (local && req.method === 'POST' && operation) {
@@ -332,7 +348,7 @@ function serve(manager, listen, local = null) {
         return reply(action === 'download' ? 202 : 200, await (action === 'download' ? local.download(id) : action === 'cancel' ? local.cancel(id) :
           action === 'delete' ? local.remove(id) : action === 'activate' ? local.activate(id) : local.deactivate(id)));
       }
-      if (req.method === 'GET' && ['/health', '/status'].includes(req.url)) return reply(req.url === '/health' && !manager.state.ready ? 503 : 200, manager.status());
+      if (req.method === 'GET' && ['/health', '/status'].includes(req.url)) return reply(req.url === '/health' && !manager.state.ready ? 503 : 200, { ...manager.status(), ...runtime });
       if (req.method === 'POST' && req.url === '/check') return reply(200, await manager.check());
       if (req.method === 'POST' && req.url === '/update') return reply(202, manager.update());
       if (req.method === 'POST' && req.url === '/disable') return reply(200, await manager.setEnabled(false));
@@ -368,14 +384,16 @@ async function main() {
   const { LocalModels } = require('./local-models.cjs');
   const local = new LocalModels({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: manager.keyFile, token: manager.token, logger: console });
   await local.init();
-  const server = serve(manager, Number(process.env.EMBEDDING_PORT), local);
+  const accelerationMonitor = new AccelerationMonitor([manager, local]);
+  const server = serve(manager, Number(process.env.EMBEDDING_PORT), local, accelerationMonitor);
   const stop = async signal => {
     console.log(JSON.stringify({ event: 'local model service stopping', signal, model: local.downloadState.id,
       download_state: local.downloadState.state, downloaded_bytes: local.downloadState.downloaded }));
-    server.close(); await Promise.all([manager.close(), local.close()]); process.exit(0);
+    server.close(); await Promise.all([manager.close(), local.close()]); await accelerationMonitor.stop(); process.exit(0);
   };
   process.once('SIGTERM', () => void stop('SIGTERM')); process.once('SIGINT', () => void stop('SIGINT'));
   await manager.init({ lazy: true });
+  accelerationMonitor.start();
   local.resumePending();
   setInterval(() => {
     const child = manager.engine?.child;

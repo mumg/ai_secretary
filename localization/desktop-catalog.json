@@ -3090,5 +3090,113 @@
   "Сначала добавьте и настройте подключение выбранного типа.": {
     "en": "First add and configure a connection of the selected type.",
     "zh": "请先添加并配置所选类型的连接。"
+  },
+  "Репозиторий": {
+    "en": "Repository",
+    "zh": "代码仓库"
+  },
+  "Группа": {
+    "en": "Group",
+    "zh": "群组"
+  },
+  "Проект приложения": {
+    "en": "Application project",
+    "zh": "应用项目"
+  },
+  "Предел автоматического контекста (Ollama)": {
+    "en": "Automatic context limit (Ollama)",
+    "zh": "自动上下文上限（Ollama）"
+  },
+  "Потребление токенов": {
+    "en": "Token consumption",
+    "zh": "令牌使用量"
+  },
+  "Период статистики": {
+    "en": "Statistics period",
+    "zh": "统计周期"
+  },
+  "За 24 часа": {
+    "en": "Last 24 hours",
+    "zh": "最近24小时"
+  },
+  "За 7 дней": {
+    "en": "Last 7 days",
+    "zh": "最近7天"
+  },
+  "За 30 дней": {
+    "en": "Last 30 days",
+    "zh": "最近30天"
+  },
+  "Входные токены": {
+    "en": "Input tokens",
+    "zh": "输入令牌"
+  },
+  "Выходные токены": {
+    "en": "Output tokens",
+    "zh": "输出令牌"
+  },
+  "Всего токенов": {
+    "en": "Total tokens",
+    "zh": "令牌总数"
+  },
+  "Без счётчиков": {
+    "en": "Without counters",
+    "zh": "无计数数据"
+  },
+  "По виду запроса": {
+    "en": "By request type",
+    "zh": "按请求类型"
+  },
+  "По подключению": {
+    "en": "By connection",
+    "zh": "按连接"
+  },
+  "Вид запроса": {
+    "en": "Request type",
+    "zh": "请求类型"
+  },
+  "Запросов": {
+    "en": "Requests",
+    "zh": "请求数"
+  },
+  "За выбранный период запросов нет.": {
+    "en": "No requests in this period.",
+    "zh": "所选期间无请求。"
+  },
+  "Учтены завершённые попытки, включая ошибки и повторы. ≈ — приблизительный подсчёт. Старые запросы без счётчиков показаны отдельно.": {
+    "en": "Completed attempts include errors and retries. ≈ indicates an estimate. Older requests without counters are shown separately.",
+    "zh": "统计已结束的尝试，包括错误和重试。≈ 表示估算。无计数数据的旧请求单独显示。"
+  },
+  "Завершено {0} из {1}": {
+    "en": "Finished {0} of {1}",
+    "zh": "已结束 {0}/{1}"
+  },
+  "С ошибкой": {
+    "en": "Failed",
+    "zh": "失败"
+  },
+  "Работает на GPU": {
+    "en": "Running on GPU",
+    "zh": "正在 GPU 上运行"
+  },
+  "Возврат на GPU": {
+    "en": "Restoring GPU acceleration",
+    "zh": "正在恢复 GPU 加速"
+  },
+  "Модели не загружены": {
+    "en": "No models loaded",
+    "zh": "未加载模型"
+  },
+  "Выбран режим CPU": {
+    "en": "CPU mode selected",
+    "zh": "已选择 CPU 模式"
+  },
+  "GPU не подтверждён": {
+    "en": "GPU placement unconfirmed",
+    "zh": "GPU 分配尚未确认"
+  },
+  "Движков на GPU: {0} из {1}": {
+    "en": "Engines on GPU: {0} of {1}",
+    "zh": "GPU 上的引擎：{0}/{1}"
   }
 }

@@ -84,7 +84,7 @@ func (s *Server) annotateLLMRecent(id int64, cfg M) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	connection := str(cfg, "connection_id")
+	connection := telemetryConnectionID(cfg)
 	if connection == "" {
 		connection = "default"
 	}
@@ -92,7 +92,7 @@ func (s *Server) annotateLLMRecent(id int64, cfg M) {
 	if step < 1 {
 		step = 1
 	}
-	if _, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET connection_id=$2,model=$3,cascade_step=$4 WHERE id=$1`, id, connection, str(cfg, "model"), step); err != nil {
+	if _, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET connection_id=$2,model=$3,cascade_step=$4,provider=$5 WHERE id=$1`, id, connection, str(cfg, "model"), step, str(cfg, "provider")); err != nil {
 		slog.Warn("LLM attempt metadata could not be saved")
 	}
 }
@@ -105,12 +105,12 @@ func (s *Server) finishLLMRecent(id int64, m llmMeasurement, outcome string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET finished_at=now(),outcome=$2,
- duration_ms=$3,wait_ms=$4,input_bytes=$5,output_bytes=$6 WHERE id=$1`, id, outcome,
-		float64(m.duration().Microseconds())/1000, float64(m.wait.Microseconds())/1000, m.inputBytes, m.outputBytes)
+ duration_ms=$3,wait_ms=$4,input_bytes=$5,output_bytes=$6,input_tokens=$7,output_tokens=$8,input_tokens_estimated=$9,output_tokens_estimated=$10 WHERE id=$1`, id, outcome,
+		float64(m.duration().Microseconds())/1000, float64(m.wait.Microseconds())/1000, m.inputBytes, m.outputBytes, m.inputTokens, m.outputTokens, m.inputTokensEstimated, m.outputTokensEstimated)
 	if err != nil {
 		slog.Warn("LLM recent request could not be finished")
 	}
-	_, _ = s.Pool.Exec(ctx, `DELETE FROM llm_recent_requests WHERE started_at < now()-interval '30 days'`)
+	_, _ = s.Pool.Exec(ctx, `DELETE FROM llm_recent_requests WHERE started_at < now()-interval '90 days'`)
 }
 
 func (s *Server) setLLMRecentInputBytes(id int64, inputBytes int) {
@@ -160,7 +160,9 @@ func (q *request) llmRecent() []M {
  FROM llm_recent_requests
  ) SELECT id,started_at,
  CASE WHEN interrupted THEN COALESCE(lease_until,started_at+interval '1 hour') ELSE finished_at END AS finished_at,
- request_type,subject,phase,connection_id,model,cascade_step,
+ request_type,subject,phase,connection_id,provider,model,cascade_step,
+ input_tokens,output_tokens,input_tokens_estimated,output_tokens_estimated,
+ COALESCE((SELECT label FROM llm_connections c WHERE c.id=recent.connection_id),connection_id) AS connection_label,
  CASE WHEN interrupted THEN 'interrupted' ELSE outcome END AS outcome,
  CASE WHEN outcome='pending' AND phase='running'
  THEN GREATEST(0,EXTRACT(EPOCH FROM (

@@ -20,7 +20,7 @@ type pluginAnalysisType struct {
 }
 
 var llmSettingLimits = map[string][2]float64{
-	"context_length": {4096, 131072}, "temperature": {0, 2},
+	"context_length": {4096, 131072}, "max_context_length": {4096, 131072}, "temperature": {0, 2},
 	"request_timeout_seconds": {10, 1800}, "max_parallel_requests": {1, 16},
 	"max_output_tokens": {0, 131072}, "top_p": {0, 1}, "top_k": {0, 1000},
 	"repeat_penalty": {0, 2}, "seed": {-1, 2147483647},
@@ -223,6 +223,7 @@ func (s *Server) llmRoutingRoutes() {
 			}
 		}
 		defaults["max_output_tokens"] = 0
+		defaults["max_context_length"] = 65536
 		items := []M{}
 		for _, row := range q.rows("SELECT * FROM llm_connections ORDER BY created_at,id") {
 			item := llmPublicConnection(row)

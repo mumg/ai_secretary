@@ -85,6 +85,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     statusLive: false,
     statusUnavailable: false,
     forceLLMBusy: false,
+    tokenPeriod: "day",
   };
   let listController,
     detailController,
@@ -817,13 +818,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       );
     const total = n("events_total"),
       completed = n("events_completed"),
-      excluded = n("events_excluded");
-    const done = completed + excluded,
+      excluded = n("events_excluded"),
+      failed = n("events_failed");
+    const done = Math.min(total, metrics.events_finished == null ? completed + excluded + failed : n("events_finished")),
       percent = total ? Math.min(100, (done / total) * 100) : 0;
     const cards = [
       [tr("Ожидают"), fmt(n("events_pending")), "queue-waiting"],
       [tr("В обработке"), fmt(n("events_processing")), "queue-active"],
-      [tr("Завершено"), fmt(completed), "queue-done"],
+      [tr("Успешно"), fmt(completed), "queue-done"],
+      ...(failed ? [[tr("С ошибкой"), fmt(failed), "queue-errors"]] : []),
       [
         tr("Скорость · событий/мин"),
         fmt(n("events_rate_per_minute"), 2),
@@ -841,7 +844,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         [tr("Ожидают слота LLM"), n("llm_waiting")],
         [tr("Выполняются в LLM"), n("llm_running")],
       ].map(([title, value]) => `<div class="queue-card"><span>${title}</span><strong class="numbers">${fmt(value)}</strong></div>`).join("")}</div>
-      <div class="queue-progress-label"><span>${total ? tr("Разобрано {0} из {1}", fmt(done), fmt(total)) : tr("Очередь писем пуста")}</span><strong>${fmt(percent, 1)}%</strong></div>
+      <div class="queue-progress-label"><span>${total ? tr("Завершено {0} из {1}", fmt(done), fmt(total)) : tr("Очередь писем пуста")}</span><strong>${fmt(percent, 1)}%</strong></div>
       <progress class="queue-progress" max="${total || 1}" value="${Math.min(done, total)}" aria-label="${tr("Доля разобранных событий")}"></progress>
       <div class="queue-legend"><span>${tr("Исключено фильтрами:")} ${fmt(excluded)}</span><span>${tr("Ожидают повтора:")} ${fmt(n("events_retry_waiting"))}</span><span>${tr("Дополнительная проверка задач:")} ${fmt(n("task_checks_pending"))}</span><span>${tr("Повтор тем переписок:")} ${fmt(n("topics_retry_waiting"))}</span></div>
       <p class="queue-note muted">${tr("Скорость за последние 15 минут: завершено")} ${fmt(n("events_completed_last_15m"))} ${tr("событий.")} ${n("events_rate_per_minute") ? tr("Неудачные попытки и исключённые события в скорость не входят.") : tr("За это время завершений не было; текущий анализ ещё может выполняться.")}</p>
@@ -851,13 +854,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const title = tr("Эффективность LLM");
     const rows = metrics?.rows || [];
     if (!rows.length) return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Метрики появятся после первого запроса к LLM.")}</p></section>`;
-    const empty = () => ({count: 0, success: 0, duration: 0, wait: 0, input: 0, output: 0, http: 0});
+    const empty = () => ({count: 0, success: 0, duration: 0, wait: 0, http: 0});
     const total = empty(), groups = new Map(), outcomes = new Map();
     const hours = Array.from({length: 24}, (_, i) => ({...empty(), time: new Date(new Date(metrics.since).getTime() + i * 3600000)}));
     const add = (v, r) => {
       v.count += Number(r.attempts) || 0;
       if (r.outcome === "success") v.success += Number(r.attempts) || 0;
-      for (const [key, field] of [["duration", "duration_ms"], ["wait", "wait_ms"], ["input", "input_bytes"], ["output", "output_bytes"], ["http", "http_requests"]]) v[key] += Number(r[field]) || 0;
+      for (const [key, field] of [["duration", "duration_ms"], ["wait", "wait_ms"], ["http", "http_requests"]]) v[key] += Number(r[field]) || 0;
     };
     for (const r of rows) {
       add(total, r);
@@ -879,7 +882,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const points = hours.map((v,i) => v.count ? `<circle cx="${41+i*25}" cy="${150-130*avg(v)/maxTime}" r="4"><title>${e(date(v.time))}: ${avg(v).toFixed(1)} ${tr("с")}</title></circle>` : "").join("");
     const labels = {timeout: tr("Таймауты"), token_limit: tr("Лимит ответа"), invalid_response: tr("Ошибки формата"), http_error: tr("Ошибки HTTP"), connection_error: tr("Ошибки соединения"), cancelled: tr("Отменено")};
     return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Текущий час и предыдущие 23 часа. Повтор LLM считается отдельной попыткой; время ответа включает сетевые повторы, но не ожидание свободного слота. Успех означает получение ответа нужного формата, а не оценку правильности решения.")}</p>
-      <div class="facts">${fact(tr("Успешных ответов"), percent(total))}${fact(tr("Попыток"), total.count)}${fact(tr("Среднее время ответа"), `${avg(total).toFixed(1)} ${tr("с")}`)}${fact(tr("Ожидание слота"), `${(total.wait / total.count / 1000).toFixed(1)} ${tr("с")}`)}${fact(tr("HTTP-запросов"), total.http)}${fact(tr("Вход / выход, КиБ"), `${(total.input/1024).toFixed(1)} / ${(total.output/1024).toFixed(1)}`)}</div>
+      <div class="facts">${fact(tr("Успешных ответов"), percent(total))}${fact(tr("Попыток"), total.count)}${fact(tr("Среднее время ответа"), `${avg(total).toFixed(1)} ${tr("с")}`)}${fact(tr("Ожидание слота"), `${(total.wait / total.count / 1000).toFixed(1)} ${tr("с")}`)}${fact(tr("HTTP-запросов"), total.http)}</div>
       <h4>${tr("Ответы по часам")}</h4><p class="llm-legend"><span class="llm-good">${tr("Успешно")}: ${total.success}</span> · <span class="llm-bad">${tr("Ошибки и отмены")}: ${total.count-total.success}</span></p>
       <svg class="llm-chart" viewBox="0 0 650 185" role="img" aria-label="${title}"><text x="0" y="20">${max}</text><text x="0" y="150">0</text>${bars}</svg>
       <h4>${tr("Среднее время ответа по часам, с")}</h4><svg class="llm-chart llm-time" viewBox="0 0 650 175" role="img" aria-label="${tr("Среднее время ответа")}"><text x="0" y="20">${maxTime.toFixed(1)}</text><text x="0" y="150">0</text>${points}${hours.filter((_,i)=>i%4===0).map((v,i)=>`<text x="${32+i*100}" y="170">${e(v.time.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}))}</text>`).join("")}</svg>
@@ -887,13 +890,31 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       <div class="table-wrap"><table><thead><tr><th>${tr("Модель / тип запроса")}</th><th>${tr("Попыток")}</th><th>${tr("Успешных ответов")}</th><th>${tr("Среднее время ответа")}</th></tr></thead><tbody>${Array.from(groups.values()).map(v=>`<tr><td>${e(v.label)}</td><td>${v.count}</td><td>${percent(v)}</td><td>${avg(v).toFixed(1)} ${tr("с")}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
 
+  function tokenCount(value, estimated = false) {
+    return value == null ? "—" : `${estimated ? "≈ " : ""}${new Intl.NumberFormat().format(Number(value) || 0)}`;
+  }
+
+  function llmTokenUsageHTML(usage) {
+    if (!usage?.periods) return "";
+    const period = usage.periods[state.tokenPeriod] || usage.periods.day;
+    if (!period) return "";
+    const total = period.total || {};
+    const number = (row, field) => {
+      const unknown = Number(row.requests) > 0 && !Number(row.counted_requests);
+      return tokenCount(unknown ? null : Number(row[field]) || 0, Number(row[field === "input_tokens" ? "input_estimated_requests" : "output_estimated_requests"]) > 0);
+    };
+    const combined = row => tokenCount(Number(row.requests) > 0 && !Number(row.counted_requests) ? null : (Number(row.input_tokens) || 0) + (Number(row.output_tokens) || 0), Number(row.estimated_requests) > 0);
+    const connection = row => row.connection_id === "default" ? tr("Модель по умолчанию") : row.connection_id === "embedding" ? tr("Модель эмбеддингов") : row.connection_label || row.connection_id;
+    const table = (title, rows, dimension) => `<h4>${tr(title)}</h4><div class="table-wrap"><table><thead><tr><th>${tr(dimension === "connection" ? "Подключение" : "Вид запроса")}</th><th>${tr("Запросов")}</th><th>${tr("Входные токены")}</th><th>${tr("Выходные токены")}</th><th>${tr("Всего токенов")}</th><th>${tr("Без счётчиков")}</th></tr></thead><tbody>${rows.length ? rows.map(row => `<tr><td>${e(dimension === "connection" ? connection(row) : tr(usage.request_types?.[row.request_type] || row.request_type))}</td><td>${tokenCount(row.requests)}</td><td>${number(row,"input_tokens")}</td><td>${number(row,"output_tokens")}</td><td>${combined(row)}</td><td>${tokenCount(Math.max(0,Number(row.requests)-Number(row.counted_requests)))}</td></tr>`).join("") : `<tr><td colspan="6">${tr("За выбранный период запросов нет.")}</td></tr>`}</tbody></table></div>`;
+    return `<section class="llm-token-usage"><h3>${tr("Потребление токенов")}</h3><div class="actions" role="group" aria-label="${tr("Период статистики")}">${[["day","За 24 часа"],["week","За 7 дней"],["month","За 30 дней"]].map(([id,label]) => `<button type="button" data-token-period="${id}" aria-pressed="${state.tokenPeriod === id}" class="${state.tokenPeriod === id ? "primary" : ""}">${tr(label)}</button>`).join("")}</div><p class="muted">${tr("Учтены завершённые попытки, включая ошибки и повторы. ≈ — приблизительный подсчёт. Старые запросы без счётчиков показаны отдельно.")}</p><div class="facts">${fact(tr("Запросов"),tokenCount(total.requests || 0))}${fact(tr("Входные токены"),number(total,"input_tokens"))}${fact(tr("Выходные токены"),number(total,"output_tokens"))}${fact(tr("Всего токенов"),combined(total))}${fact(tr("Без счётчиков"),tokenCount(Math.max(0,(Number(total.requests)||0)-(Number(total.counted_requests)||0))))}</div>${table("По виду запроса",period.by_request_type || [],"request_type")}${table("По подключению",period.by_connection || [],"connection")}</section>`;
+  }
+
   function llmRecentHTML(rows) {
     const title = tr("Последние обращения к LLM");
     if (!rows?.length) return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Обращений к LLM пока нет.")}</p></section>`;
     const outcomes = {pending: tr("Выполняется"), success: tr("Успешно"), cancelled: tr("Отменено"), timeout: tr("Таймаут"), token_limit: tr("Лимит ответа"), http_error: tr("Ошибка HTTP"), connection_error: tr("Ошибка соединения"), invalid_response: tr("Ошибка формата"), interrupted: tr("Прервано")};
     const requestTypes = {embedding_index: tr("Индексация базы знаний"), embedding_search: tr("Поиск по базе знаний"), embedding_check: tr("Проверка модели эмбеддингов")};
-    const bytes = value => `${new Intl.NumberFormat().format(Number(value) || 0)} ${tr("Б")}`;
-    return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Модель / тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Ожидание слота")}</th><th>${tr("Вход")}</th><th>${tr("Выход")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.model || "—")} · ${e(requestTypes[row.request_type] || row.request_type)}${Number(row.cascade_step)>1 ? ` · ${tr("Попытка")} ${e(row.cascade_step)}` : ""}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${((Number(row.wait_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${bytes(row.input_bytes)}</td><td>${bytes(row.output_bytes)}</td><td>${e(row.subject || "—")}</td><td>${row.outcome === "timeout" && row.retryable ? `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${e(outcomes.timeout)}</button>` : `<span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span>`}</td></tr>`).join("")}</tbody></table></div></section>`;
+    return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Модель / тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Ожидание слота")}</th><th>${tr("Входные токены")}</th><th>${tr("Выходные токены")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.model || "—")} · ${e(requestTypes[row.request_type] || row.request_type)}${row.connection_label ? `<br><span class="muted">${e(row.connection_id === "default" ? tr("Модель по умолчанию") : row.connection_label)}</span>` : ""}${Number(row.cascade_step)>1 ? ` · ${tr("Попытка")} ${e(row.cascade_step)}` : ""}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${((Number(row.wait_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${tokenCount(row.input_tokens,row.input_tokens_estimated)}</td><td>${tokenCount(row.output_tokens,row.output_tokens_estimated)}</td><td>${e(row.subject || "—")}</td><td>${row.outcome === "timeout" && row.retryable ? `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${e(outcomes.timeout)}</button>` : `<span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span>`}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
 
   function processingControlsHTML() {
@@ -917,7 +938,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       );
     return (
       head(tr("Мониторинг")) +
-      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость AI не означает сбой.")}</p>${processingControlsHTML()}${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
+      `<h2>${["OK", "BUSY"].includes(system.overall_status) ? tr("Система работает штатно") : tr("Есть компоненты, требующие внимания")}</h2><p class="muted">${tr("Обновлено")} ${e(date(system.generated_at))}${tr(". Занятость AI не означает сбой.")}</p>${processingControlsHTML()}${queueHTML(system.components.find((c) => c.id === "processing")?.metrics)}${llmRecentHTML(system.llm_recent)}${llmMetricsHTML(system.llm_metrics)}${llmTokenUsageHTML(system.llm_token_usage)}<div class="table-wrap"><table><thead><tr><th>${tr("Компонент")}</th><th>${tr("Состояние")}</th><th>${tr("Обновлено")}</th><th>${tr("Показатели")}</th></tr></thead><tbody>${system.components
         .map(
           (c) =>
             `<tr><td>${openButton("component", c.id, componentName(c))}</td><td class="${componentHealthClass(c)}"><span class="dot"></span>${e(label(c.status))}<p class="muted">${e(tr(c.message || ""))}</p></td><td>${e(date(c.observed_at))}</td><td class="numbers">${statusMetrics(
@@ -1416,6 +1437,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   async function action(event) {
     const b = event.target.closest("button");
     if (!b) return;
+    if (b.dataset.tokenPeriod && ["day","week","month"].includes(b.dataset.tokenPeriod)) {
+      state.tokenPeriod = b.dataset.tokenPeriod;
+      renderStatusSnapshot();
+      return;
+    }
     if (b.dataset.reviewDecision && state.selected?.kind === "review") {
       await mutate(b, `/review/${state.selected.id}/decision`, {body:JSON.stringify({status:b.dataset.reviewDecision})});
       await loadDetail();
