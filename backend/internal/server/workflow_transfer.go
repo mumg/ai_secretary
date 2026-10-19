@@ -151,7 +151,7 @@ func (q *request) workflowExport(definition M) M {
 			}
 			var row M
 			if kind == "plugin_id" {
-				row = q.one(`SELECT 'plugin' AS kind,'' AS source_type,coalesce(package_id,'') AS package_id,coalesce(capability_id,'') AS capability_id FROM plugin_installations WHERE id=$1 AND NOT is_template AND NOT is_adapter`, id)
+				row = q.one(`SELECT 'plugin' AS kind,CASE WHEN is_adapter THEN 'adapter' ELSE '' END AS source_type,coalesce(package_id,'') AS package_id,coalesce(capability_id,'') AS capability_id FROM plugin_installations WHERE id=$1 AND NOT is_template`, id)
 			} else {
 				row = q.one(`SELECT 'source' AS kind,s.source_type,coalesce(p.package_id,'') AS package_id,coalesce(p.capability_id,'') AS capability_id FROM communication_sources s LEFT JOIN plugin_installations p ON p.source_id=s.id WHERE s.id=$1`, id)
 			}
@@ -243,7 +243,7 @@ func (q *request) workflowImportCheck(pack, mapping M) (M, workflowGraph) {
 		}
 		pluginReports = append(pluginReports, M{"dependency": dep, "candidates": candidates, "selected": selected})
 	}
-	sources := q.rows(`SELECT s.id,s.label,s.source_type,coalesce(p.package_id,'') AS package_id,coalesce(p.capability_id,'') AS capability_id,coalesce(p.id,'') AS plugin_id FROM communication_sources s LEFT JOIN plugin_installations p ON p.source_id=s.id WHERE s.enabled AND (p.id IS NULL OR (p.enabled AND NOT p.is_adapter AND NOT p.is_template))`)
+	sources := q.rows(`SELECT s.id,s.label,s.source_type,coalesce(p.package_id,'') AS package_id,coalesce(p.capability_id,'') AS capability_id,coalesce(p.id,'') AS plugin_id,coalesce(p.is_adapter,false) AS is_adapter FROM communication_sources s LEFT JOIN plugin_installations p ON p.source_id=s.id WHERE s.enabled AND (p.id IS NULL OR (p.enabled AND NOT p.is_template AND (NOT p.is_adapter OR p.configuration_completed_at IS NOT NULL)))`)
 	for _, binding := range workflowRecords(pack["bindings"]) {
 		alias := str(binding, "id")
 		if aliases[alias] {
@@ -258,11 +258,14 @@ func (q *request) workflowImportCheck(pack, mapping M) (M, workflowGraph) {
 			}
 			id := str(source, "id")
 			if binding["kind"] == "plugin" {
+				if boolean(source, "is_adapter") != (binding["source_type"] == "adapter") {
+					continue
+				}
 				id = str(source, "plugin_id")
 				if id == "" {
 					continue
 				}
-			} else if source["source_type"] != binding["source_type"] {
+			} else if boolean(source, "is_adapter") || source["source_type"] != binding["source_type"] {
 				continue
 			}
 			candidates = append(candidates, M{"id": id, "label": source["label"]})

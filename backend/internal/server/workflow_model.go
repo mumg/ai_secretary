@@ -86,6 +86,8 @@ func workflowComponent(id, label string, outputs ...string) M {
 		properties = M{"code": M{"type": "string", "title": "JavaScript: context и envelope; return context (необязательно)", "format": "textarea", "minLength": 1, "maxLength": 65536}, "timeout_ms": M{"type": "integer", "title": "Время выполнения, мс (по умолчанию 500)", "minimum": 10, "maximum": 2000}}
 	case "core.send_mail":
 		properties = M{"draft_only": M{"type": []string{"boolean", "string"}, "title": "Сохранить как черновик"}, "append_signature": M{"type": []string{"boolean", "string"}, "title": "Добавить общую подпись (по умолчанию да)"}, "inline_images": M{"type": []string{"array", "string"}, "title": "Встроенные изображения", "items": M{"type": "object"}}, "source_id": text("ID подключения Exchange (пусто — единственное подключение)"), "to": text("Кому (адреса или =context.to)"), "cc": text("Копия (адреса или =context.cc)"), "bcc": text("Скрытая копия (адреса или =context.bcc)"), "subject": text("Тема (по умолчанию title)"), "body": M{"type": "string", "title": "Текст Markdown (по умолчанию context.body)", "format": "textarea"}}
+	case "core.confluence.publish":
+		properties = M{"plugin_id": text("Подключение Confluence"), "parent_page_id": text("ID родительской страницы"), "operation": M{"type": "string", "title": "Операция", "enum": []string{"upsert", "create", "update"}}, "page_id": text("ID обновляемой страницы (необязательно)"), "expected_version": M{"type": "integer", "minimum": 1, "title": "Ожидаемая версия страницы"}, "allow_updates": M{"type": "boolean", "title": "Разрешить обновление существующих страниц"}}
 	case "core.review":
 		properties = M{"title": text("Заголовок запроса"), "description": text("Описание запроса")}
 	case "core.set":
@@ -111,6 +113,14 @@ func workflowComponent(id, label string, outputs ...string) M {
 	if id == "core.javascript" {
 		obj(component, "parameters_schema")["required"] = []string{"code"}
 	}
+	if id == "core.confluence.publish" {
+		component["side_effects"] = true
+		component["reads"] = []string{"title", "context.body"}
+		component["writes"] = []string{"context.confluence_publication"}
+		obj(component, "parameters_schema")["required"] = []string{"plugin_id", "parent_page_id"}
+		obj(properties, "plugin_id")["minLength"] = 1
+		obj(properties, "parent_page_id")["pattern"] = "^[1-9][0-9]{0,19}$"
+	}
 	if id == "core.send_mail" {
 		component["side_effects"] = true
 		component["reads"] = []string{"context.mail"}
@@ -119,7 +129,7 @@ func workflowComponent(id, label string, outputs ...string) M {
 	return component
 }
 func workflowBuiltinComponents() []M {
-	c := []M{workflowComponent("core.optional", "Опциональный вызов", "Далее", "Пропущено"), workflowComponent("core.javascript", "Выполнить JavaScript"), workflowComponent("core.send_mail", "Отправить письмо"), workflowComponent("core.trigger", "Стартовое событие"), workflowComponent("core.set", "Изменить контекст"), workflowComponent("core.condition", "Условие", "Да", "Нет"), workflowComponent("core.loop", "Цикл с ограничением"), workflowComponent("core.await_children", "Дождаться дочерних процессов"), workflowComponent("core.merge", "Объединение веток"), workflowComponent("core.review", "Подтверждение пользователем", "Согласен", "Отклонено"), workflowComponent("core.wait", "Ожидание"), workflowComponent("core.finish", "Завершение"), workflowComponent("core.create_task", "Создать задачу"), workflowComponent("core.create_assignment", "Создать поручение"), workflowComponent("core.task.confirm", "Подтвердить задачу"), workflowComponent("core.task.reject", "Отклонить задачу"), workflowComponent("core.assignment.confirm", "Подтвердить поручение"), workflowComponent("core.assignment.reject", "Отклонить поручение"), workflowComponent("core.plan", "Пересчитать план"), workflowComponent("core.llm", "Анализ LM"), workflowComponent("core.publish", "Внешнее действие")}
+	c := []M{workflowComponent("core.optional", "Опциональный вызов", "Далее", "Пропущено"), workflowComponent("core.javascript", "Выполнить JavaScript"), workflowComponent("core.send_mail", "Отправить письмо"), workflowComponent("core.trigger", "Стартовое событие"), workflowComponent("core.set", "Изменить контекст"), workflowComponent("core.condition", "Условие", "Да", "Нет"), workflowComponent("core.loop", "Цикл с ограничением"), workflowComponent("core.await_children", "Дождаться дочерних процессов"), workflowComponent("core.merge", "Объединение веток"), workflowComponent("core.review", "Подтверждение пользователем", "Согласен", "Отклонено"), workflowComponent("core.wait", "Ожидание"), workflowComponent("core.finish", "Завершение"), workflowComponent("core.create_task", "Создать задачу"), workflowComponent("core.create_assignment", "Создать поручение"), workflowComponent("core.task.confirm", "Подтвердить задачу"), workflowComponent("core.task.reject", "Отклонить задачу"), workflowComponent("core.assignment.confirm", "Подтвердить поручение"), workflowComponent("core.assignment.reject", "Отклонить поручение"), workflowComponent("core.plan", "Пересчитать план"), workflowComponent("core.llm", "Анализ LM"), workflowComponent("core.publish", "Внешнее действие"), workflowComponent("core.confluence.publish", "Сохранить в Confluence")}
 	for _, stage := range []struct{ id, name string }{{"prepare", "Подготовка события и источников"}, {"analyze", "Анализ сообщения"}, {"tasks", "Выделение задач"}, {"meeting_summary", "Итоги встречи"}, {"save", "Сохранение результата"}, {"delegations", "Выделение поручений"}, {"plan", "Обновление плана"}} {
 		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))
 	}
@@ -181,6 +191,7 @@ func (q *request) workflowSeed() {
 		q.workflowMigrateObjectTriggers()
 		q.workflowMigrateFallbackProcess()
 		q.workflowSyncBuiltinTemplates()
+		q.workflowRefreshUnmodifiedUpdates()
 	}
 	if !q.workflowSeeding && len(q.wfRows(`SELECT id FROM wf_definitions WHERE id='builtin.meeting_mail' AND EXISTS(SELECT 1 FROM wf_sessions WHERE id='migration-v1')`)) > 0 {
 		return
@@ -198,12 +209,14 @@ func (q *request) workflowSeed() {
 }
 func (q *request) workflowCatalog() []M {
 	items := workflowBuiltinComponents()
-	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND package_manifest->'workflow_components' IS NOT NULL AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT is_adapter`) {
+	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.is_adapter,s.label FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND package_manifest->'workflow_components' IS NOT NULL AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT s.configuration_deleted AND (NOT p.is_adapter OR p.configuration_completed_at IS NOT NULL)`) {
 		for _, raw := range workflowRecords(obj(p, "package_manifest")["workflow_components"]) {
 			c := workflowClone(raw)
 			c["id"] = str(p, "id") + ":" + str(c, "id")
 			c["plugin_id"], c["digest"] = p["id"], p["package_sha256"]
 			c["package_id"], c["capability_id"] = p["package_id"], p["capability_id"]
+			c["connection_label"], c["is_adapter"] = p["label"], p["is_adapter"]
+			c["hidden"] = boolean(p, "is_adapter") || (p["package_id"] == "confluence_resources" && raw["id"] == "publish_page")
 			c["icon"] = "/api/v1/admin/plugin-icons/" + str(p, "id") + "?component=" + str(raw, "id")
 			items = append(items, c)
 		}
@@ -252,6 +265,9 @@ func (q *request) validateWorkflowDepth(g workflowGraph, depth int) {
 		}
 		if !workflowValidateSchema(obj(catalog[n.Type], "parameters_schema"), workflowNodeParameters(n)) {
 			fail(422, "Component parameters do not match its schema")
+		}
+		if n.Type == "core.confluence.publish" {
+			q.workflowConfluenceTarget(n)
 		}
 		if n.Type == "core.publish" {
 			target := catalog[str(n.Parameters, "component")]

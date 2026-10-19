@@ -124,6 +124,9 @@ func (q *request) workflowPin(g workflowGraph) workflowGraph {
 				componentID = str(g.Nodes[i].Parameters, "component")
 			}
 			g.Nodes[i].Component = workflowClone(catalog[componentID])
+			if componentID == "core.confluence.publish" {
+				g.Nodes[i].Component["target"] = q.workflowConfluenceTarget(g.Nodes[i])
+			}
 			if componentID == "core.optional" {
 				g.Nodes[i].Component["target"] = q.workflowOptionalTarget(g.Nodes[i])
 			}
@@ -133,4 +136,30 @@ func (q *request) workflowPin(g workflowGraph) workflowGraph {
 		}
 	}
 	return g
+}
+
+// Provider packages can change without changing the declared process contract.
+// Only new root runs resolve compatible provider pins again; existing runs and
+// child runs retain their immutable snapshots.
+func (q *request) workflowNewRunPins(g workflowGraph) workflowGraph {
+	g = workflowDecode(workflowMap(g))
+	catalog := map[string]M{}
+	for _, c := range q.workflowCatalog() {
+		catalog[str(c, "id")] = c
+	}
+	for i := range g.Nodes {
+		n := &g.Nodes[i]
+		if n.Type == "core.loop" {
+			n.Parameters["body"] = q.workflowNewRunPins(workflowDecode(n.Parameters["body"]))
+		}
+		id, version := n.Type, n.TypeVersion
+		if id == "core.publish" {
+			id = str(n.Parameters, "component")
+			version = int(num(n.Component, "version"))
+		}
+		if c := catalog[id]; c != nil && int(num(c, "version")) == version {
+			n.Component = nil
+		}
+	}
+	return q.workflowPin(g)
 }

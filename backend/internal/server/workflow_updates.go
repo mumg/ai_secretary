@@ -19,6 +19,32 @@ func (q *request) workflowMergeValidation(g workflowGraph) (detail string) {
 	return ""
 }
 
+// Runtime pins and known format migrations are not user changes. Compare the
+// draft and published graph independently so an unpublished edit is never lost.
+func workflowUpdateGraphMatches(local, base workflowGraph, id string) bool {
+	if hash(workflowMergeGraph(local)) == hash(workflowMergeGraph(base)) {
+		return true
+	}
+	upgraded, _ := workflowUpgradeMeetingMail(workflowDecode(workflowMap(base)))
+	upgraded, _ = workflowUpgradeObjectTriggers(upgraded, id)
+	return hash(workflowMergeGraph(local)) == hash(workflowMergeGraph(upgraded))
+}
+func (q *request) workflowUpdateUnmodified(d M) bool {
+	base := obj(d, "upstream_base")
+	if len(base) == 0 || str(d, "name") != str(base, "name") || str(d, "description") != str(base, "description") {
+		return false
+	}
+	original := workflowDecode(base["graph"])
+	if !workflowUpdateGraphMatches(workflowDecode(d["draft"]), original, str(d, "id")) {
+		return false
+	}
+	published := q.wfOne(`SELECT graph FROM wf_versions WHERE definition_id=$1 AND version=$2`, d["id"], d["published_version"])
+	return workflowUpdateGraphMatches(workflowDecode(published["graph"]), original, str(d, "id"))
+}
+func workflowReplacementReport(incoming M) M {
+	return M{"draft": incoming, "published_graph": incoming["graph"], "conflicts": []M{}, "unresolved": 0}
+}
+
 func (q *request) workflowUpdateReport(d, incoming M, choices M) M {
 	base := obj(d, "upstream_base")
 	if len(base) > 0 {
@@ -68,12 +94,13 @@ func (q *request) workflowApplyUpdate(d, incoming, report M, version string) {
 	q.validateWorkflow(publishedGraph)
 	current := q.wfOne(`SELECT graph FROM wf_versions WHERE definition_id=$1 AND version=$2`, d["id"], d["published_version"])
 	publishedVersion := int(num(d, "published_version"))
-	pinned := q.workflowPin(publishedGraph)
-	if hash(current["graph"]) != hash(workflowMap(pinned)) {
+	if hash(workflowMergeGraph(workflowDecode(current["graph"]))) != hash(workflowMergeGraph(publishedGraph)) {
+		pinned := q.workflowPin(publishedGraph)
 		publishedVersion = int(num(q.wfOne(`SELECT max(version) AS version FROM wf_versions WHERE definition_id=$1`, d["id"]), "version")) + 1
 		q.wfExec(`INSERT INTO wf_versions(definition_id,version,graph) VALUES($1,$2,$3)`, d["id"], publishedVersion, workflowJSON(pinned))
 	}
-	q.wfExec(`UPDATE wf_definitions SET name=$2,description=$3,draft=$4,draft_revision=draft_revision+1,published_version=$5,upstream_base=$6,upstream_version=$7,pending_update=NULL,updated_at=now() WHERE id=$1`, d["id"], draft["name"], str(draft, "description"), workflowJSON(draftGraph), publishedVersion, workflowJSON(incoming), version)
+	changed := hash(workflowMergeDocument(str(d, "name"), str(d, "description"), workflowDecode(d["draft"]))) != hash(workflowMergeDocument(str(draft, "name"), str(draft, "description"), draftGraph))
+	q.wfExec(`UPDATE wf_definitions SET name=$2,description=$3,draft=$4,draft_revision=draft_revision+CASE WHEN $8 THEN 1 ELSE 0 END,published_version=$5,upstream_base=$6,upstream_version=$7,pending_update=NULL,updated_at=now() WHERE id=$1`, d["id"], draft["name"], str(draft, "description"), workflowJSON(draftGraph), publishedVersion, workflowJSON(incoming), version, changed)
 }
 
 func (q *request) workflowSyncDefinition(id, name, description string, g workflowGraph, version, owner string, builtin, fallback bool) {
@@ -102,16 +129,11 @@ func (q *request) workflowSyncDefinition(id, name, description string, g workflo
 		d["upstream_base"] = workflowMergeDocument(str(baseline, "name"), str(baseline, "description"), workflowDecode(baseline["graph"]))
 	}
 	if hash(d["upstream_base"]) == hash(incoming) {
-		if str(d, "upstream_version") != version && owner != "" {
-			current := q.wfOne(`SELECT graph FROM wf_versions WHERE definition_id=$1 AND version=$2`, id, d["published_version"])
-			pinned := q.workflowPin(workflowDecode(workflowMergeGraph(workflowDecode(current["graph"]))))
-			if hash(current["graph"]) != hash(workflowMap(pinned)) {
-				next := int(num(q.wfOne(`SELECT max(version) AS version FROM wf_versions WHERE definition_id=$1`, id), "version")) + 1
-				q.wfExec(`INSERT INTO wf_versions(definition_id,version,graph) VALUES($1,$2,$3)`, id, next, workflowJSON(pinned))
-				q.wfExec(`UPDATE wf_definitions SET published_version=$2,updated_at=now() WHERE id=$1`, id, next)
-			}
-		}
-		q.wfExec(`UPDATE wf_definitions SET upstream_version=$2,pending_update=NULL WHERE id=$1`, id, version)
+		q.wfExec(`UPDATE wf_definitions SET upstream_version=$2,pending_update=NULL WHERE id=$1 AND (upstream_version IS DISTINCT FROM $2 OR pending_update IS NOT NULL)`, id, version)
+		return
+	}
+	if q.workflowUpdateUnmodified(d) {
+		q.workflowApplyUpdate(d, incoming, workflowReplacementReport(incoming), version)
 		return
 	}
 	report := q.workflowUpdateReport(d, incoming, nil)
@@ -134,6 +156,27 @@ func (q *request) workflowDefinitionUpdateRead(d M) M {
 	}
 	delete(d, "upstream_base")
 	return d
+}
+
+// Revisit pending updates produced before automatic format migrations were
+// distinguished from user edits. Genuine conflicts remain for the editor.
+func (q *request) workflowRefreshUnmodifiedUpdates() {
+	tag, err := q.db.Exec(q.Context, q.wfSQL(`INSERT INTO wf_sessions(id,view) VALUES('migration-direct-process-updates-v1','{}') ON CONFLICT DO NOTHING`))
+	check(err)
+	if tag.RowsAffected() == 0 {
+		return
+	}
+	for _, d := range q.wfRows(`SELECT * FROM wf_definitions WHERE pending_update IS NOT NULL AND deleted_at IS NULL FOR UPDATE`) {
+		if !q.workflowUpdateUnmodified(d) {
+			continue
+		}
+		pending := obj(d, "pending_update")
+		incoming := obj(pending, "incoming")
+		if len(incoming) == 0 || q.workflowMergeValidation(workflowDecode(incoming["graph"])) != "" {
+			continue
+		}
+		q.workflowApplyUpdate(d, incoming, workflowReplacementReport(incoming), str(pending, "version"))
+	}
 }
 
 func (q *request) workflowSyncBuiltinTemplates() {

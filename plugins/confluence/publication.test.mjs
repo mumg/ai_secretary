@@ -5,6 +5,7 @@ import {
   publishPage,
   publicationOperation,
   PublicationError,
+  runPublicationWorker,
 } from "./publication.mjs";
 import { markdownToStorage } from "./markdown.mjs";
 
@@ -256,4 +257,114 @@ test("Markdown cannot inject raw storage macros or executable HTML", () => {
   assert.ok(!storage.includes('href="javascript:'));
   assert.ok(!storage.includes("\u0001"));
   assert.ok(storage.includes("Synthetic &amp; text"));
+});
+
+test("publication uses an ordinary connection and resolves the parent's space", async () => {
+  const configuration = {
+    base_url: config.base_url,
+    auth_type: "pat",
+    personal_token: "synthetic-token",
+  };
+  const { provider, calls } = providerFor({ configuration });
+  const result = await publishPage(provider, envelope(), parameters);
+  assert.equal(result.id, "100");
+  const write = calls.find((c) => c.method === "POST");
+  assert.equal(JSON.parse(write.body).space.key, "DEMO");
+  const denied = providerFor({ configuration, existing: existingPage() });
+  await assert.rejects(
+    publishPage(denied.provider, envelope(), parameters),
+    PublicationError,
+  );
+  const allowed = providerFor({ configuration, existing: existingPage() });
+  await publishPage(allowed.provider, envelope(), {
+    ...parameters,
+    allow_updates: true,
+  });
+  const restricted = providerFor({
+    configuration: { ...configuration, publish_allow_updates: "false" },
+    existing: existingPage(),
+  });
+  await assert.rejects(
+    publishPage(restricted.provider, envelope(), {
+      ...parameters,
+      allow_updates: true,
+    }),
+    PublicationError,
+  );
+});
+
+test("ordinary connection worker claims publication without source settings", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = await mkdtemp(join(tmpdir(), "synthetic-publication-"));
+  const file = join(directory, "config.json");
+  await writeFile(
+    file,
+    JSON.stringify({
+      base_url: config.base_url,
+      auth_type: "pat",
+      personal_token: "synthetic-token",
+    }),
+  );
+  const controller = new AbortController();
+  const originalFetch = globalThis.fetch;
+  let claims = 0,
+    writes = 0,
+    completed;
+  globalThis.fetch = async (url, options = {}) => {
+    if (String(url).includes("workflow:component-claim")) {
+      claims++;
+      return response({
+        step: {
+          id: "synthetic-step",
+          lease_token: "synthetic-lease",
+          operation_id: "synthetic-operation",
+          mode: "live",
+          input: envelope(),
+          parameters,
+        },
+      });
+    }
+    if (String(url).includes("workflow:component-complete")) {
+      completed = JSON.parse(options.body);
+      controller.abort();
+      return response({ accepted: true });
+    }
+    if (options.method === "POST") {
+      writes++;
+      return response({ id: "100", version: { number: 1 } });
+    }
+    if (String(url).includes("/42?"))
+      return response({
+        type: "page",
+        id: "42",
+        space: { key: "DEMO" },
+        ancestors: [],
+      });
+    return response({ results: [] });
+  };
+  try {
+    await runPublicationWorker(
+      {
+        baseUrl: "https://api.example.test",
+        pluginId: "synthetic-connection",
+        secret: "a".repeat(64),
+      },
+      file,
+      {
+        connection: true,
+        signal: controller.signal,
+        pause: async () => {
+          throw Error("Unexpected worker pause");
+        },
+      },
+    );
+    assert.equal(claims, 1);
+    assert.equal(writes, 1);
+    assert.equal(completed.output.context.confluence_publication.id, "100");
+  } finally {
+    globalThis.fetch = originalFetch;
+    await rm(directory, { recursive: true, force: true });
+  }
 });

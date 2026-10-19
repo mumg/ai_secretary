@@ -19,7 +19,7 @@ STATUS_METRICS = [{'key': 'source_events', 'label': 'Записей', 'format': 
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.19"
+VERSION = "1.2.20"
 
 
 def build(output: Path) -> None:
@@ -113,11 +113,14 @@ def build(output: Path) -> None:
                 "parent_page_id": {"type": "string", "title": "ID родительской страницы", "pattern": "^[1-9][0-9]{0,19}$"},
                 "operation": {"type": "string", "title": "Операция", "default": "upsert", "enum": ["upsert", "create", "update"]},
                 "page_id": {"type": "string", "title": "ID обновляемой страницы (необязательно)", "pattern": "^[1-9][0-9]{0,19}$"},
+                "allow_updates": {"type": "boolean", "title": "Разрешить обновление существующих страниц"},
                 "expected_version": {"type": "integer", "minimum": 1, "title": "Ожидаемая версия страницы (необязательно)"},
             },
         },
     }]
 
+    manifest["source_capabilities"][0]["permissions"].append("workflow.execute")
+    manifest["source_capabilities"][0]["workflow_components"] = copy.deepcopy(publication["workflow_components"])
     manifest["permissions"].append("workflow.execute")
     manifest["source_capabilities"].append(publication)
 

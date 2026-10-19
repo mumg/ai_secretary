@@ -191,3 +191,14 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 `cases/mts-personal-chats-common-space.json` (`TestMTSPersonalChatsUseCommonSpaceAndRelationships`).
 
 Выбор общего пространства для канала МТС Линк: `cases/mts-chat-common-selection.json` (`TestMTSChatImportRequiresProject`).
+
+Постоянный инструмент сохранения в Confluence и выбор обычного подключения:
+`cases/confluence-permanent-workflow-palette.json`
+(`TestWorkflowConfluencePermanentPaletteAndConnection`, `TestWorkflowBrowserJourney`,
+`plugins/confluence/publication.test.mjs`).
+
+Обновление неизменённых процессов без слияния и без лишних версий:
+`cases/workflow-unchanged-template-updates.json`
+(`TestWorkflowUnmodifiedMigratedTemplateUpdatesDirectly`,
+`TestWorkflowSameTemplateKeepsVersionAndRefreshesNewRunPins` и связанные проверки
+черновика, опубликованных правок и повторной публикации).

@@ -66,7 +66,7 @@ func (q *request) workflowValidateOptional(n workflowNode) {
 	}
 }
 func workflowEffectiveComponent(n workflowNode) M {
-	if n.Type == "core.optional" {
+	if n.Type == "core.optional" || n.Type == "core.confluence.publish" {
 		return obj(n.Component, "target")
 	}
 	return n.Component

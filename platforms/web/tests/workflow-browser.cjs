@@ -78,6 +78,7 @@ const { chromium } = require("playwright-core");
         path: process.env.WORKFLOW_SCREENSHOT_DIR + "/workflow-editor.png",
       });
     for (const name of [
+      "Сохранить в Confluence",
       "Отправить письмо",
       "Выполнить JavaScript",
       "Опциональный вызов",
@@ -98,6 +99,25 @@ const { chromium } = require("playwright-core");
         .count(),
       0,
     );
+    const confluenceTool = page
+      .locator(".wf-catalog button")
+      .filter({ hasText: "Сохранить в Confluence" });
+    await confluenceTool.click();
+    const connectionSelect = page.getByLabel("Подключение Confluence", {
+      exact: true,
+    });
+    await connectionSelect.waitFor();
+    assert.equal(
+      await connectionSelect.locator("option:not([disabled])").count(),
+      0,
+    );
+    assert.match(
+      await connectionSelect.textContent(),
+      /Нет подключений Confluence/,
+    );
+    await page
+      .getByRole("button", { name: "Удалить шаг", exact: true })
+      .click();
     await page.locator(".vue-flow__node").first().click();
     const objectType = page.getByLabel("Тип объекта", { exact: true });
     await objectType.selectOption("merge_request");

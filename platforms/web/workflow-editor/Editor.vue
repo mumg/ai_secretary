@@ -113,10 +113,19 @@ async function attempt(fn) {
 const catalog = computed(() =>
   components.value.filter(
     (c) =>
-      !catalogSearch.value ||
-      `${c.name} ${c.id}`
-        .toLowerCase()
-        .includes(catalogSearch.value.toLowerCase()),
+      !c.hidden &&
+      (!catalogSearch.value ||
+        `${c.name} ${c.id}`
+          .toLowerCase()
+          .includes(catalogSearch.value.toLowerCase())),
+  ),
+);
+const confluenceConnections = computed(() =>
+  components.value.filter(
+    (c) =>
+      c.package_id === "confluence_resources" &&
+      c.is_adapter &&
+      c.id.endsWith(":publish_page"),
   ),
 );
 const componentMap = computed(() =>
@@ -1202,7 +1211,42 @@ onBeforeUnmount(() => {
                   <label
                     >{{ schema.title || key
                     }}<select
-                      v-if="schema.enum"
+                      v-if="
+                        currentNode.type === 'core.confluence.publish' &&
+                        key === 'plugin_id'
+                      "
+                      aria-label="Подключение Confluence"
+                      :value="currentNode.parameters[key] || ''"
+                      @change="editParameter(key, schema, $event.target.value)"
+                    >
+                      <option value="" disabled>
+                        {{
+                          confluenceConnections.length
+                            ? "Выберите подключение"
+                            : "Нет подключений Confluence"
+                        }}
+                      </option>
+                      <option
+                        v-if="
+                          currentNode.parameters[key] &&
+                          !confluenceConnections.some(
+                            (c) => c.plugin_id === currentNode.parameters[key],
+                          )
+                        "
+                        :value="currentNode.parameters[key]"
+                        disabled
+                      >
+                        Подключение недоступно
+                      </option>
+                      <option
+                        v-for="connection in confluenceConnections"
+                        :key="connection.plugin_id"
+                        :value="connection.plugin_id"
+                      >
+                        {{ connection.connection_label }}
+                      </option></select
+                    ><select
+                      v-else-if="schema.enum"
                       :aria-label="schema.title || key"
                       :value="currentNode.parameters[key]"
                       @change="editParameter(key, schema, $event.target.value)"
