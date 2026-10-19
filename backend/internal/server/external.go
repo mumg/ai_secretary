@@ -113,12 +113,12 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 				task = tasks[0]
 			}
 		}
-		if createOnly && task != nil {
+		if createOnly && task != nil && !(m["object_type"] == "merge_request" && len(obj(m, "workflow_input")) > 0) {
 			assignment := obj(obj(event, "raw_headers"), "External-Task")
 			if assignedDelta && str(m, "status") == "COMPLETED" {
 				if str(task, "status") != "COMPLETED" || assignment["assignment_active"] != false {
 					task = q.updateTask(task["id"], M{"status": "COMPLETED", "completed_at": m["source_updated_at"]})
-					q.update("communication_events", event["id"], M{"raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": false}}})
+					q.update("communication_events", event["id"], M{"raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": false, "object_type": assignment["object_type"]}}})
 					slog.Info("assigned task completed after Jira status change", "source_id", id, "external_id", external, "task_id", task["id"])
 					changed = true
 					result["updated"] = result["updated"].(int) + 1
@@ -130,7 +130,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 				task = q.updateTask(task["id"], M{"status": "NEW", "completed_at": nil,
 					"title": m["title"], "description": m["description"], "priority": m["priority"],
 					"due_at": m["due_at"]})
-				q.update("communication_events", event["id"], M{"raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": true}}})
+				q.update("communication_events", event["id"], M{"raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": true, "object_type": assignment["object_type"]}}})
 				slog.Info("assigned task reactivated after Jira status change", "source_id", id, "external_id", external, "task_id", task["id"])
 				changed = true
 				result["updated"] = result["updated"].(int) + 1
@@ -163,7 +163,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 			stale = previous != nil && incoming != nil && incoming.Before(*previous)
 		}
 		action := "unchanged"
-		if event == nil || task == nil || (!stale && event["content_hash"] != digest) {
+		if event == nil || (!stale && (task == nil || event["content_hash"] != digest)) {
 			action = "updated"
 			occurred := m["occurred_at"]
 			if occurred == nil {
@@ -176,7 +176,7 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 			if description == nil || description == "" {
 				description = m["title"]
 			}
-			ev := M{"subject": m["title"], "body": description, "source_url": m["source_url"], "occurred_at": occurred, "raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": assignedSnapshot || assignedDelta}}, "content_hash": digest, "analysis_state": "SKIPPED", "analysis_result": M{"external_task": true}, "analysis_error": nil, "analysis_attempts": 0, "next_analysis_at": nil, "semantic_summary": description, "semantic_categories": []any{source["label"]}, "semantic_keywords": []any{}, "semantic_people": []any{}, "semantic_organizations": []any{}, "semantic_decisions": []any{}, "semantic_agreements": []any{}}
+			ev := M{"subject": m["title"], "body": description, "source_url": m["source_url"], "occurred_at": occurred, "raw_headers": M{"External-Task": M{"source_updated_at": m["source_updated_at"], "assignment_active": assignedSnapshot || assignedDelta, "object_type": m["object_type"]}}, "content_hash": digest, "analysis_state": "SKIPPED", "analysis_result": M{"external_task": true}, "analysis_error": nil, "analysis_attempts": 0, "next_analysis_at": nil, "semantic_summary": description, "semantic_categories": []any{source["label"]}, "semantic_keywords": []any{}, "semantic_people": []any{}, "semantic_organizations": []any{}, "semantic_decisions": []any{}, "semantic_agreements": []any{}}
 			if event != nil {
 				if previous := obj(obj(event, "analysis_result"), "plugin_state"); len(previous) > 0 {
 					obj(ev, "analysis_result")["plugin_state"] = previous
@@ -205,6 +205,21 @@ func (q *request) ingestExternalTasks(source, body M, createOnly bool) M {
 				event = q.createEvent(ev)
 			} else {
 				event = q.update("communication_events", event["id"], ev)
+			}
+			if createOnly && m["object_type"] == "merge_request" && len(obj(m, "workflow_input")) > 0 {
+				input := obj(m, "workflow_input")
+				revision := str(m, "revision")
+				if revision == "" || len(revision) > 128 {
+					fail(422, "Укажите ревизию MR")
+				}
+				plugin := q.one(`SELECT * FROM plugin_installations WHERE source_id=$1`, source["id"])
+				q.workflowSubmitOptionalMR(plugin, M{"workflow_id": "mr_request_workflow", "external_id": external, "revision": revision, "input": input})
+			}
+			if createOnly && boolean(m, "defer_task") {
+				result[action] = result[action].(int) + 1
+				result["items"] = append(result["items"].([]M), M{"external_id": external, "event_id": event["id"], "action": action, "active": true})
+				changed = true
+				continue
 			}
 			tv := M{"title": m["title"], "description": m["description"], "status": m["status"], "priority": m["priority"], "priority_source": "SOURCE", "due_at": m["due_at"], "evidence": m["evidence"], "confidence": 1.0, "manually_created": false, "completed_at": nil}
 			if m["status"] == "COMPLETED" {

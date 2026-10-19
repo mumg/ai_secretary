@@ -1,0 +1,8 @@
+{
+  "id": "meeting-result-workflow-action-visibility",
+  "kind": "meeting_result_workflow_action_visibility",
+  "condition": "A synthetic published enabled process declares a manual meeting_result trigger with an action and no checks. A result card was open before publication.",
+  "reported_behavior": "The process button is not visible in the result toolbar; publication does not refresh the unchanged open card, and editing can remove the button.",
+  "expected_behavior": "Show applicable actions beside native result toolbar controls, invalidate open cards after process changes, retain actions after edit/cancel/save, and submit the result object to the declared trigger.",
+  "automated_check": "TestWorkflowMeetingResultActionPublicationNotification; meeting result workflow action appears in the toolbar and refreshes after publication"
+}

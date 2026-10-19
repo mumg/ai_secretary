@@ -11,6 +11,9 @@ func validPluginConfiguration(fields []pluginSettingsField, flows []pluginAuthFl
 	defs := map[string]pluginSettingsField{}
 	for _, field := range fields {
 		defs[field.ID] = field
+		if field.CatalogSearch && (field.CatalogHandler == "" || field.Secret || field.Hidden || field.ProjectMapping) || len([]rune(field.CatalogPlaceholder)) > 200 {
+			return false
+		}
 		if field.ProjectMapping && (!field.Table || field.CatalogHandler == "" || field.Secret || field.Hidden) {
 			return false
 		}
@@ -250,11 +253,13 @@ func (s *Server) pluginConfigurationRoutes() {
 			fail(404, "Plugin catalog not found")
 		}
 		var handler string
+		remoteSearch := false
 		fields, _ := obj(row, "package_manifest")["settings_fields"].([]any)
 		for _, raw := range fields {
 			field := M(raw.(map[string]any))
 			if str(field, "id") == fieldID {
 				handler = str(field, "catalog_handler")
+				remoteSearch = boolean(field, "catalog_search")
 				break
 			}
 		}
@@ -263,7 +268,23 @@ func (s *Server) pluginConfigurationRoutes() {
 		}
 		settings, err := s.effectivePluginSettings(q.Context, q.db, id)
 		check(err)
-		result := q.runPluginAuth(id, row, M{"handler": handler}, settings, M{"action": "catalog", "field": fieldID})
+		input := M{"action": "catalog", "field": fieldID}
+		if remoteSearch {
+			b := q.body()
+			query := strings.TrimSpace(str(b, "query"))
+			if len([]rune(query)) > 500 {
+				fail(422, "Поисковый запрос слишком длинный")
+			}
+			input["query"] = query
+			if ids, ok := b["ids"]; ok {
+				rows := stringsArray(ids)
+				if len(rows) > 500 {
+					fail(422, "Слишком много выбранных значений")
+				}
+				input["ids"] = rows
+			}
+		}
+		result := q.runPluginAuth(id, row, M{"handler": handler}, settings, input)
 		items, ok := result["items"].([]any)
 		if !ok || len(items) > 5000 {
 			fail(502, "Invalid plugin catalog")

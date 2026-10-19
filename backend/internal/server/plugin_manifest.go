@@ -24,6 +24,7 @@ var pluginCapabilityFields = []struct {
 	{"delete_imported_data_on_delete", false, false},
 	{"status_metrics", false, true},
 	{"icon", false, true},
+	{"workflow_components", false, false},
 }
 
 func sourcePluginManifest(manifest, capability any) M {

@@ -293,6 +293,7 @@ test("meeting result can be edited and queued for sending", async (t) => {
   click(d, '[data-action="edit-result"]');
   d.querySelector("#result-edit-summary").value = "Discard this draft";
   click(d, '[data-action="cancel-result-edit"]');
+  await settle();
   assert.equal(d.querySelector("#result-edit-form"), null);
   assert.match(d.querySelector("#detail").textContent, /Corrected meeting summary/);
 });
@@ -336,6 +337,7 @@ test("unlinked meeting result keeps send visible and offers calendar linking", a
   click(d, '[data-action="edit-result"]');
   assert.equal(d.querySelector("#result-edit-form [data-save-send]").disabled, true);
   click(d, '[data-action="cancel-result-edit"]');
+  await settle();
   assert.equal(d.querySelector("#result-edit-form"), null);
 });
 test("email result can be linked to a historical calendar meeting and unlinked", async (t) => {
@@ -1220,7 +1222,7 @@ test("token usage shows recent counts, period totals and independent breakdowns"
   assert.match(section.textContent,/Synthetic <connection>/);
   assert.equal(section.querySelector('connection'),null);
   const recent=d.querySelector('.llm-metrics');
-  assert.match(recent.textContent,/Входные токены/);assert.match(recent.textContent,/Выходные токены/);
+  assert.match(recent.textContent,/Передано токенов/);assert.match(recent.textContent,/Получено токенов/);
   assert.match(recent.textContent,/≈ 20/);
   assert.ok(![...recent.querySelectorAll("th")].some(h=>["Вход","Выход"].includes(h.textContent)));
   assert.ok(!d.querySelector("#detail").textContent.includes("Вход / выход, КиБ"));
@@ -1242,8 +1244,8 @@ test("token statistics distinguish unknown historical values from zero and estim
  assert.match(section.textContent,/Входные токены—/);assert.match(section.textContent,/Без счётчиков3/);
  const headers=[...d.querySelectorAll('.llm-metrics thead th')].map(v=>v.textContent);
  const cells=d.querySelector('.llm-metrics tbody tr').children;
- assert.equal(cells[headers.indexOf('Входные токены')].textContent,'—');
- assert.equal(cells[headers.indexOf('Выходные токены')].textContent,'—');
+ assert.equal(cells[headers.indexOf('Передано токенов')].textContent,'—');
+ assert.equal(cells[headers.indexOf('Получено токенов')].textContent,'—');
 });
 
 test("terminal progress reaches 100 percent while showing final errors separately",async t=>{
@@ -1261,4 +1263,68 @@ test("terminal progress reaches 100 percent while showing final errors separatel
  assert.equal(d.querySelector('.queue-progress').value,60);
  assert.equal(d.querySelector('.queue-errors strong').textContent,'1');
  assert.match(d.querySelector('.queue-progress-label').textContent,/Завершено 60 из 61/);
+});
+
+test('live LLM counters and progress phases update from status snapshots',async t=>{
+ const api=createAPI();
+ api.data.system.llm_recent=[{id:99,started_at:new Date().toISOString(),request_type:'message_analysis',model:'synthetic-model',outcome:'pending',phase:'running',input_tokens:100,output_tokens:0,input_tokens_estimated:true,output_tokens_estimated:true}];
+ const {d,sockets}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const recent=()=>d.querySelector('#detail .llm-metrics');
+ assert.match(recent().textContent,/Передано токенов/);assert.match(recent().textContent,/Получено токенов/);
+ assert.match(recent().textContent,/Ожидание ответа модели/);
+ assert.equal(recent().querySelector('tbody tr').cells[4].textContent,'≈ 100');
+ Object.assign(api.data.system.llm_recent[0],{output_tokens:25});
+ sockets[0].message({type:'status',data:api.data.system});await settle();
+ assert.match(recent().textContent,/Получение ответа/);assert.equal(recent().querySelector('tbody tr').cells[5].textContent,'≈ 25');
+ Object.assign(api.data.system.llm_recent[0],{outcome:'success',input_tokens:110,output_tokens:27,input_tokens_estimated:false,output_tokens_estimated:false});
+ sockets[0].message({type:'status',data:api.data.system});await settle();
+ assert.equal(recent().querySelector('tbody tr').cells[4].textContent,'110');assert.equal(recent().querySelector('tbody tr').cells[5].textContent,'27');assert.doesNotMatch(recent().textContent,/Получение ответа/);
+ api.data.system.llm_recent[0].outcome='context_limit';sockets[0].message({type:'status',data:api.data.system});await settle();assert.match(recent().textContent,/Лимит контекста/);
+});
+
+test("meeting result workflow action appears in the toolbar and refreshes after publication", async (t) => {
+  const api = createAPI();
+  const fallback = api.handle;
+  let published = false;
+  const action = {id: "synthetic-result-action", workflow_id: "synthetic-process", label: "Synthetic result action"};
+  api.handle = async (url, options = {}) => {
+    const u = new URL(url, "http://localhost");
+    if (u.pathname === "/api/v1/workflow-actions") {
+      assert.equal(u.searchParams.get("object_type"), "result");
+      assert.equal(u.searchParams.get("object_id"), "result1");
+      return {ok:true, status:200, json:async () => ({items:published ? [action] : [], revision:api.data.results[0].updated_at || null})};
+    }
+    if (u.pathname === "/api/v1/workflow-actions/synthetic-process/synthetic-result-action") {
+      api.calls.push({path:u.pathname, method:options.method, body:JSON.parse(options.body)});
+      return {ok:true,status:202,json:async () => ({id:"synthetic-run",state:"PENDING"})};
+    }
+    return fallback(url,options);
+  };
+  const {d,w,sockets} = setup(t,api);
+  await settle();click(d,'[data-tab="results"]');await settle();click(d,'[data-open-id="result1"]');await settle();
+  assert.equal(d.querySelector('[data-workflow-action]'),null);
+  published = true;
+  sockets[0].message({type:"changed",topics:["workflows"]});
+  await new Promise(resolve => setTimeout(resolve,350));await settle();
+  const buttonSelector='[data-workflow-action="synthetic-result-action"]';
+  const assertToolbar = () => {
+    const title=d.querySelector('#detail h2');
+    assert.ok(title.nextElementSibling.querySelector(buttonSelector),"process action is missing beside native toolbar buttons");
+    assert.equal(d.querySelectorAll(buttonSelector).length,1,"process action rendered twice");
+  };
+  assertToolbar();
+  click(d,'[data-action="edit-result"]');
+  assert.equal(d.querySelector(buttonSelector),null);
+  click(d,'[data-action="cancel-result-edit"]');await settle();assertToolbar();
+  click(d,'[data-action="edit-result"]');
+  d.querySelector('#result-edit-summary').value="Synthetic amended result";
+  d.querySelector('#result-edit-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await settle();assertToolbar();
+  click(d,buttonSelector);await settle();
+  const request=api.calls.find(call=>call.path==="/api/v1/workflow-actions/synthetic-process/synthetic-result-action");
+  assert.equal(request.body.object_type,"result");assert.equal(request.body.object_id,"result1");
+  published=false;
+  sockets[0].message({type:"changed",topics:["workflows"]});
+  await new Promise(resolve=>setTimeout(resolve,350));await settle();
+  assert.equal(d.querySelector(buttonSelector),null,"disabled action stayed on the unchanged object");
 });

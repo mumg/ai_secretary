@@ -202,6 +202,7 @@ func (s *Server) taskRoutes() {
 				v["completed_at"] = q.now()
 			}
 		}
+		q.workflowNativeDecision("task", id, previous, v)
 		q.updateTask(id, v)
 		q.rebuildPlan()
 		return q.taskRead(q.get("tasks", id))
@@ -226,6 +227,7 @@ func (s *Server) taskRoutes() {
 				v = M{"status": "CANCELLED", "completed_at": nil}
 				q.exec("UPDATE reminders SET enabled=false,updated_at=now() WHERE task_id=$1", id)
 			}
+			q.workflowNativeDecision("task", id, t, v)
 			q.updateTask(id, v)
 			q.rebuildPlan()
 			return q.taskRead(q.get("tasks", id))
@@ -301,6 +303,16 @@ func (s *Server) taskRoutes() {
 		event := q.get("communication_events", q.id("id"))
 		if str(event, "analysis_state") != "FAILED" {
 			fail(409, "Повторная обработка доступна для событий со статусом «Ошибка»")
+		}
+		if validUUID(str(event, "wf_run_id")) {
+			rows := q.wfRows(`SELECT * FROM wf_runs WHERE definition_id IN (SELECT id FROM wf_definitions WHERE deleted_at IS NULL) AND object_type='event' AND object_id=$2 AND event_key=(SELECT event_key FROM wf_runs WHERE id=$1) AND state='FAILED' ORDER BY id FOR UPDATE`, event["wf_run_id"], event["id"])
+			if len(rows) > 0 {
+				for _, run := range rows {
+					q.workflowResume(run)
+				}
+				q.exec(`UPDATE communication_events SET analysis_state='PENDING',analysis_error=NULL,next_analysis_at=now() WHERE id=$1`, event["id"])
+				return project("EventRead", q.get("communication_events", event["id"]))
+			}
 		}
 		tag, err := q.db.Exec(q.Context, `UPDATE communication_events SET analysis_state='PENDING',
 			analysis_attempts=0,analysis_error=NULL,next_analysis_at=NULL,updated_at=now()

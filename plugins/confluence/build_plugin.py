@@ -19,13 +19,17 @@ STATUS_METRICS = [{'key': 'source_events', 'label': 'Записей', 'format': 
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.15"
+VERSION = "1.2.19"
 
 
 def build(output: Path) -> None:
     files = {
         "plugin.mjs": (HERE / "plugin.mjs").read_bytes(),
         "knowledge.mjs": (HERE / "knowledge.mjs").read_bytes(),
+        "publication.mjs": (HERE / "publication.mjs").read_bytes(),
+        "markdown.mjs": (HERE / "markdown.mjs").read_bytes(),
+        "vendor/markdown-it.cjs": (HERE / "vendor/markdown-it.cjs").read_bytes(),
+        "vendor/markdown-it.LICENSE.txt": (HERE / "vendor/markdown-it.LICENSE.txt").read_bytes(),
         "catalog.mjs": (HERE / "catalog.mjs").read_bytes(),
         "sdk/index.mjs": (ROOT / "plugin-sdk/index.mjs").read_bytes(),
         "sdk/LICENSE": (ROOT / "plugin-sdk/LICENSE").read_bytes(),
@@ -40,6 +44,7 @@ def build(output: Path) -> None:
         "api_version": "0.1.0",
         "runtime": "nodejs",
         "entrypoint": "plugin.mjs",
+        "connection_check": "catalog.mjs",
         "permissions": ["resources.read"],
         "source_capabilities": [{
             "status_metrics": STATUS_METRICS,
@@ -81,12 +86,41 @@ def build(output: Path) -> None:
         field["scope"] = "adapter"
     knowledge["settings_fields"] += [
         {"id":"scope_type", "label":"Область данных", "required":True, "scope":"source", "options":[{"value":"space", "label":"Разделы Confluence"},{"value":"page", "label":"Страница и вложенные страницы"}]},
-        {"id":"space_keys", "label":"Разделы Confluence", "table":True, "required":True, "scope":"source", "catalog_handler":"catalog.mjs", "when":{"field":"scope_type", "equals":"space"}},
-        {"id":"root_page_id", "label":"ID корневой страницы", "required":True, "scope":"source", "when":{"field":"scope_type", "equals":"page"}},
+        {"id":"space_keys", "label":"Разделы Confluence", "table":True, "required":True, "scope":"source", "catalog_handler":"catalog.mjs", "catalog_search":True, "catalog_placeholder":"Ключ раздела Confluence", "when":{"field":"scope_type", "equals":"space"}},
+        {"id":"root_page_id", "label":"Корневая страница", "required":True, "scope":"source", "catalog_handler":"catalog.mjs", "catalog_search":True, "catalog_placeholder":"Название, ID или URL страницы", "when":{"field":"scope_type", "equals":"page"}},
     ]
     knowledge["configuration_steps"] += [{"id":"scope", "label":"Область индексации", "fields":["scope_type","space_keys","root_page_id"]}]
     manifest["permissions"] += ["documents.write", "documents.extract"]
     manifest["source_capabilities"].append(knowledge)
+    publication = copy.deepcopy(manifest["source_capabilities"][0])
+    publication.update(id="publication", label="Публикация в Confluence", permissions=["workflow.execute"], resource_rules=[], status_metrics=[])
+    for field in publication["settings_fields"]:
+        field["scope"] = "adapter"
+    publication["settings_fields"] += [
+        {"id":"publish_space_key","label":"Раздел публикации","required":True,"scope":"source"},
+        {"id":"publish_parent_page_id","label":"Корневая страница разрешённой области (необязательно)","scope":"source"},
+        {"id":"publish_allow_updates","label":"Обновление существующих страниц","scope":"source","options":[{"value":"false","label":"Запрещено"},{"value":"true","label":"Разрешено с проверкой версии"}]},
+    ]
+    publication["configuration_steps"] += [{"id":"publication","label":"Область публикации","fields":["publish_space_key","publish_parent_page_id","publish_allow_updates"]}]
+    publication["workflow_components"] = [{
+        "id": "publish_page", "name": "Создать или обновить страницу Confluence", "version": 2,
+        "icon": "assets/icon.png", "outputs": ["Опубликовано"], "side_effects": True,
+        "idempotent": False, "simulation_safe": False,
+        "reads": ["title", "context.body"], "writes": ["context.confluence_publication"],
+        "parameters_schema": {
+            "type": "object", "required": ["parent_page_id"], "additionalProperties": False,
+            "properties": {
+                "parent_page_id": {"type": "string", "title": "ID родительской страницы", "pattern": "^[1-9][0-9]{0,19}$"},
+                "operation": {"type": "string", "title": "Операция", "default": "upsert", "enum": ["upsert", "create", "update"]},
+                "page_id": {"type": "string", "title": "ID обновляемой страницы (необязательно)", "pattern": "^[1-9][0-9]{0,19}$"},
+                "expected_version": {"type": "integer", "minimum": 1, "title": "Ожидаемая версия страницы (необязательно)"},
+            },
+        },
+    }]
+
+    manifest["permissions"].append("workflow.execute")
+    manifest["source_capabilities"].append(publication)
+
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w") as archive:
         for name, data in {"manifest.json": (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode(), **files}.items():

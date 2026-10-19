@@ -115,11 +115,12 @@ func (s *Server) pluginMeetingRoutes() {
 				"participants": participants, "occurred_at": item["occurred_at"], "body": body,
 				"source_url": link, "raw_headers": M{"MTS-Link": header},
 				"content_hash": fmt.Sprintf("%x", sha256.Sum256([]byte(body)))})
-			q.insert("meeting_results", M{"source_id": sourceID, "transcript_id": transcriptID,
+			result := q.insert("meeting_results", M{"source_id": sourceID, "transcript_id": transcriptID,
 				"event_session_id": sessionID, "activity_session_id": activity, "source_event_id": event["id"],
 				"origin_type": "mts_transcript", "title": title, "starts_at": *start, "ends_at": *end,
 				"owner_name": item["owner_name"], "meeting_url": link, "mts_link_keys": keys,
 				"transcript_status": status, "auto_send_eligible": str(obj(q.settings(), "meeting_results"), "automation") != "none"})
+			q.workflowEmit("meeting_result.created", result)
 			created++
 		}
 		q.update("communication_sources", sourceID, M{"last_sync_at": time.Now().UTC(), "last_error": nil, "sync_failure_count": 0})

@@ -46,6 +46,20 @@ func TestWorkflowLeaseRecoveryIsolationAndRevision(t *testing.T) {
 	invoke := func(id string, credentials M, action string, body M, status int) M {
 		t.Helper()
 		seq++
+		if action == "claim" {
+			rows, err := s.Pool.Query(context.Background(), "SELECT id::text FROM wf_runs WHERE legacy_run_id IS NOT NULL AND state NOT IN ('COMPLETED','CANCELLED','REJECTED','FAILED')")
+			check(err)
+			ids := []string{}
+			for rows.Next() {
+				var id string
+				check(rows.Scan(&id))
+				ids = append(ids, id)
+			}
+			rows.Close()
+			for _, id := range ids {
+				s.drainWorkflow(context.Background(), id)
+			}
+		}
 		return signedPluginPathCall(t, s, id, str(credentials, "secret"), fmt.Sprintf("workflow_nonce_%08d", seq), "workflow:"+action, body, status)
 	}
 	signedPluginPathCall(t, s, "sample_source", str(source, "secret"), "workflow_task_nonce_01", "tasks:batch",
@@ -120,6 +134,20 @@ func TestWorkflowReviewPausesAndResumes(t *testing.T) {
 	invoke := func(id string, credentials M, action string, body M, status int) M {
 		t.Helper()
 		seq++
+		if action == "claim" {
+			rows, err := s.Pool.Query(context.Background(), "SELECT id::text FROM wf_runs WHERE legacy_run_id IS NOT NULL AND state NOT IN ('COMPLETED','CANCELLED','REJECTED','FAILED')")
+			check(err)
+			ids := []string{}
+			for rows.Next() {
+				var id string
+				check(rows.Scan(&id))
+				ids = append(ids, id)
+			}
+			rows.Close()
+			for _, id := range ids {
+				s.drainWorkflow(context.Background(), id)
+			}
+		}
 		return signedPluginPathCall(t, s, id, str(credentials, "secret"), fmt.Sprintf("workflow_nonce_%08d", seq), "workflow:"+action, body, status)
 	}
 	signedPluginPathCall(t, s, "sample_source", str(source, "secret"), "workflow_task_nonce_01", "tasks:batch",

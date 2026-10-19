@@ -632,6 +632,7 @@ function refreshPluginSelectionCatalogs() {
     for (const field of plugin.settings_fields || []) {
       const chatMapping = plugin.package_id === "mts_link_meetings" && field.id === "chat_projects";
       if (!chatMapping && (!field.table || !field.catalog_handler)) continue;
+      if(field.when && plugin.settings_values?.[field.when.field]!==field.when.equals)continue;
       let selected;
       try { selected = JSON.parse(plugin.settings_values?.[field.id] || "[]"); } catch { continue; }
       if ((field.project_mapping || chatMapping) && selected && !Array.isArray(selected)) selected = Object.keys(selected);
@@ -642,8 +643,9 @@ function refreshPluginSelectionCatalogs() {
       pluginSelectionCatalogs.set(key, {loading: true, labels: previous?.labels || new Map()});
       void request(chatMapping ? `/mts-link/plugins/${encodeURIComponent(plugin.id)}/channel-catalog` :
         `/plugins/${encodeURIComponent(plugin.id)}/settings/${encodeURIComponent(field.id)}/catalog`,
-        chatMapping ? {} : {method: "POST", body: "{}"}).then(result => {
+        chatMapping ? {} : {method: "POST", body: JSON.stringify(field.catalog_search ? {ids:selected} : {})}).then(result => {
         const labels = new Map((result.items || []).map(item => [item.id, item.name]));
+        if(field.catalog_search)for(const id of selected)if(!labels.has(id))labels.set(id,id);
         pluginSelectionCatalogs.set(key, {loading: false, labels});
       }).catch(() => {
         pluginSelectionCatalogs.set(key, {loading: false, labels: previous?.labels || new Map()});
@@ -1027,9 +1029,9 @@ function renderPlugins() {
   }
   list.innerHTML = packages.map(plugin => `
     <article class="source-card plugin-card" data-plugin-id="${escapeAttr(plugin.id)}">
-      <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.is_adapter ? ` · ${tr("Подключение")}` : plugin.kind === "workflow" ? " · Workflow" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
+      <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.is_adapter ? ` · ${tr("Подключение")}` : plugin.kind === "workflow" ? " · Процесс" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
         </div>
-      ${plugin.kind === "workflow" ? `<div class="card-actions"><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button></div>` : ""}</div>
+      </div>
       <div class="card-actions plugin-card-delete"><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
     </article>`).join("");
 }
@@ -1638,6 +1640,7 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
   hideMobileIdentity();
   document.querySelectorAll(".tab[data-panel], .panel").forEach((node) => node.classList.remove("active"));
   tab.classList.add("active"); $(tab.dataset.panel).classList.add("active");
+  document.body.classList.toggle("workflow-settings", tab.dataset.panel === "workflows");
   if (tab.dataset.panel === "mobile" || tab.dataset.panel === "proxy") loadGateway();
   if (tab.dataset.panel === "plugins") loadPlugins();
   if (tab.dataset.panel === "analysisConfig") scheduleLLMModels(0);

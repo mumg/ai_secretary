@@ -1,0 +1,274 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Portable Improver workflow format v1",
+  "type": "object",
+  "required": [
+    "format",
+    "format_version",
+    "workflow",
+    "plugins",
+    "bindings"
+  ],
+  "properties": {
+    "format": {
+      "const": "improver.workflow"
+    },
+    "format_version": {
+      "const": 1
+    },
+    "workflow": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "graph"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "graph": {
+          "type": "object",
+          "required": [
+            "nodes",
+            "connections"
+          ],
+          "properties": {
+            "nodes": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "type",
+                  "typeVersion",
+                  "name",
+                  "position",
+                  "parameters"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "typeVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "position": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "parameters": {
+                    "type": "object"
+                  },
+                  "settings": {
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "type": {
+                          "const": "core.trigger"
+                        }
+                      }
+                    },
+                    "then": {
+                      "properties": {
+                        "parameters": {
+                          "properties": {
+                            "action": {
+                              "$ref": "#/$defs/WorkflowTriggerAction"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "connections": {
+              "type": "object"
+            },
+            "actions": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "plugins": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "package_id",
+          "capability_id",
+          "component_id",
+          "component_version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "capability_id": {
+            "type": "string"
+          },
+          "package_version": {
+            "type": "string"
+          },
+          "component_id": {
+            "type": "string"
+          },
+          "component_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "bindings": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "source_type",
+          "package_id",
+          "capability_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "source_type": {
+            "type": "string"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "capability_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "source",
+              "plugin"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "WorkflowActionCheck": {
+      "type": "object",
+      "required": [
+        "path",
+        "operator"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "operator": {
+          "type": "string",
+          "enum": [
+            "equals",
+            "not_equals",
+            "contains",
+            "not_contains",
+            "starts_with",
+            "ends_with",
+            "matches",
+            "exists",
+            "not_exists",
+            "greater",
+            "greater_or_equal",
+            "less",
+            "less_or_equal",
+            "in",
+            "not_in",
+            "is_me"
+          ]
+        },
+        "value": {},
+        "ignore_case": {
+          "type": "boolean"
+        }
+      }
+    },
+    "WorkflowTriggerAction": {
+      "type": "object",
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "checks": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/WorkflowActionCheck"
+          }
+        }
+      }
+    }
+  }
+}

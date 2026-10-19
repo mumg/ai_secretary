@@ -23,8 +23,8 @@ func (s *Server) pluginTaskStateRoutes() {
 		}
 		items := []M{}
 		for _, row := range q.rows(`SELECT e.external_id,e.analysis_result,e.raw_headers,t.status FROM communication_events e
-			JOIN tasks t ON t.source_event_id=e.id
-			WHERE e.source_id=$1 AND e.event_type='external_task' AND e.external_id>$2
+			LEFT JOIN tasks t ON t.source_event_id=e.id
+			WHERE e.source_id=$1 AND e.event_type='external_task' AND e.external_id>$2 AND (t.id IS NOT NULL OR e.raw_headers->'External-Task'->>'object_type'='merge_request')
 			AND (NOT $4 OR e.analysis_result->>'manual_analysis_result'='pending')
 			ORDER BY e.external_id LIMIT $3`, plugin["source_id"], body.After, body.Limit, body.PendingOnly) {
 			analysis := obj(row, "analysis_result")

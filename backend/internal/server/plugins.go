@@ -427,8 +427,8 @@ func (s *Server) pluginRoutes() {
 		}
 		var raw []byte
 		var name string
-		err := s.Pool.QueryRow(r.Context(), `SELECT package_bytes,coalesce(package_manifest->>'icon','')
-			FROM plugin_installations WHERE id=$1`, id).Scan(&raw, &name)
+		err := s.Pool.QueryRow(r.Context(), `SELECT package_bytes,CASE WHEN $2='' THEN coalesce(package_manifest->>'icon','') ELSE coalesce((SELECT value->>'icon' FROM jsonb_array_elements(package_manifest->'workflow_components') WHERE value->>'id'=$2 LIMIT 1),'') END
+			FROM plugin_installations WHERE id=$1`, id, r.URL.Query().Get("component")).Scan(&raw, &name)
 		if err != nil || name == "" {
 			http.NotFound(w, r)
 			return
@@ -834,6 +834,10 @@ func (s *Server) pluginRoutes() {
 			if !compatible && current["configuration_completed_at"] != nil {
 				reconfigure = append(reconfigure, manifest.ID)
 			}
+			q.workflowActivatePackageProcesses(manifest)
+			if manifest.Kind == "workflow" && len(manifest.WorkflowDefinitions) > 0 {
+				enabled = true
+			}
 			q.status = http.StatusOK
 			return M{"id": manifest.ID, "source_id": current["source_id"],
 				"package_version": manifest.Version, "package_sha256": digest, "enabled": enabled,
@@ -850,10 +854,11 @@ func (s *Server) pluginRoutes() {
 			q.migrateLegacyPluginSources(manifest, raw, digest)
 			check(s.provisionPluginSources(q.Context, q.db, manifest.ID))
 		}
+		q.workflowActivatePackageProcesses(manifest)
 		q.w.Header().Set("Cache-Control", "no-store")
 		q.status = http.StatusCreated
 		return M{"id": manifest.ID, "source_id": source, "package_version": manifest.Version,
-			"package_sha256": digest, "permissions": manifest.Permissions, "enabled": false, "secret": secret}
+			"package_sha256": digest, "permissions": manifest.Permissions, "enabled": manifest.Kind == "workflow" && len(manifest.WorkflowDefinitions) > 0, "secret": secret}
 	})
 	s.route("POST /api/v1/admin/plugins/{plugin}/rotate-key", true, func(q *request) any {
 		id := q.r.PathValue("plugin")
@@ -870,6 +875,10 @@ func (s *Server) pluginRoutes() {
 		id := q.r.PathValue("plugin")
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
+		}
+		manifest := obj(q.one("SELECT package_manifest FROM plugin_installations WHERE id=$1", id), "package_manifest")
+		if len(workflowRecords(manifest["workflow_definitions"])) > 0 {
+			fail(409, "Управляйте процессом в настройках процессов")
 		}
 		q.exec("UPDATE plugin_installations SET enabled=false,runtime_state='STOPPED',runtime_error='',updated_at=now() WHERE id=$1", id)
 		q.exec(`UPDATE communication_sources SET enabled=false,updated_at=now()

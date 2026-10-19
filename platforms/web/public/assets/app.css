@@ -1172,3 +1172,5 @@ dialog select {
 .chat-session-controls label { flex:1 1 180px; min-width:0; margin:0; }
 .chat-session-controls select { width:100%; min-width:0; text-overflow:ellipsis; }
 .chat-session-controls button { flex:0 0 auto; }
+
+.workflow-object-actions { display: inline-flex; flex-wrap: wrap; gap: .5rem; max-width: 100%; }

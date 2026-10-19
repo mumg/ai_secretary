@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -154,5 +155,28 @@ func TestLLMAutoContextLongMessage(t *testing.T) {
 	var failure *llmFailure
 	if !errors.As(err, &failure) || !failure.terminal || calls != 1 {
 		t.Fatalf("overflow reached generation or remained retryable: calls=%d err=%v", calls, err)
+	}
+}
+
+func TestLLMContextLimitOutcome(t *testing.T) {
+	_, err := chooseLLMContext(32000, 16384, 32768, 32768)
+	if err == nil || llmOutcome(err) != "context_limit" || llmOutcome(fmt.Errorf("analysis: %w", err)) != "context_limit" {
+		t.Fatalf("context overflow mislabeled: %v", err)
+	}
+	var failure *llmFailure
+	if !errors.As(err, &failure) || !failure.terminal {
+		t.Fatal("deterministic context overflow must not retry unchanged input")
+	}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&llmFailure{contextLimit: true, message: "Модель вернула HTTP 400"}, "context_limit"},
+		{&llmFailure{tokenLimit: true}, "token_limit"},
+		{errors.New("invalid JSON"), "invalid_response"},
+	} {
+		if got := llmOutcome(tc.err); got != tc.want {
+			t.Fatalf("got %s, want %s", got, tc.want)
+		}
 	}
 }

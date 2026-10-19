@@ -136,7 +136,7 @@ func (s *Server) ollamaContextLimit(ctx context.Context, cfg M) int {
 func chooseLLMContext(input, output, current, ceiling int) (int, error) {
 	required := input + output
 	if required > ceiling {
-		return 0, &llmFailure{terminal: true, message: fmt.Sprintf("Недостаточно контекста модели: оценка входа с запасом — %d токенов, резерв ответа — %d, доступно — %d. Увеличьте предел контекста или обработайте материал частями.", input, output, ceiling)}
+		return 0, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Недостаточно контекста модели: оценка входа с запасом — %d токенов, резерв ответа — %d, доступно — %d. Увеличьте предел контекста или обработайте материал частями.", input, output, ceiling)}
 	}
 	chosen := min(current, ceiling)
 	for chosen < required {

@@ -1,0 +1,326 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mumg/ai_secretary/backend/internal/store"
+)
+
+func newWorkflowSandboxPool(ctx context.Context, s *Server, schema string) (*pgxpool.Pool, error) {
+	cfg := s.Pool.Config().Copy()
+	cfg.ConnConfig.RuntimeParams["search_path"] = store.Quote(schema) + ",public"
+	cfg.MaxConns = 4
+	return pgxpool.NewWithConfig(ctx, cfg)
+}
+func (q *request) workflowSandbox() string {
+	if q.workflowRoot == "" {
+		q.workflowRoot = str(q.one("SELECT current_schema() AS name"), "name")
+	}
+	schema := "wf_sim_" + strings.ReplaceAll(newID(), "-", "")
+	q.exec("CREATE SCHEMA " + store.Quote(schema))
+	tables := q.rows(`SELECT tablename FROM pg_tables WHERE schemaname=$1 AND tablename NOT LIKE 'wf_%' ORDER BY tablename`, q.workflowRoot)
+	for _, t := range tables {
+		name := str(t, "tablename")
+		dst := store.Quote(schema) + "." + store.Quote(name)
+		src := store.Quote(q.workflowRoot) + "." + store.Quote(name)
+		q.exec("CREATE TABLE " + dst + " (LIKE " + src + " INCLUDING DEFAULTS INCLUDING GENERATED INCLUDING IDENTITY INCLUDING CONSTRAINTS INCLUDING INDEXES)")
+		cols := []string{}
+		for _, col := range q.rows(`SELECT column_name FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 AND is_generated='NEVER' ORDER BY ordinal_position`, q.workflowRoot, name) {
+			cols = append(cols, store.Quote(str(col, "column_name")))
+		}
+		list := strings.Join(cols, ",")
+		q.exec("INSERT INTO " + dst + " (" + list + ") OVERRIDING SYSTEM VALUE SELECT " + list + " FROM " + src)
+	}
+	// LIKE intentionally omits triggers and foreign keys. Sequence defaults must
+	// also be private: no simulation insert may advance a live sequence.
+	for _, col := range q.rows(`SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=$1 AND column_default LIKE 'nextval(%'`, schema) {
+		table, column := str(col, "table_name"), str(col, "column_name")
+		seq := store.Quote(schema) + "." + store.Quote(table+"_"+column+"_simseq")
+		q.exec("CREATE SEQUENCE " + seq)
+		q.exec("SELECT setval($1::regclass,coalesce((SELECT max("+store.Quote(column)+") FROM "+store.Quote(schema)+"."+store.Quote(table)+"),0)+1,false)", seq)
+		q.exec("ALTER TABLE " + store.Quote(schema) + "." + store.Quote(table) + " ALTER COLUMN " + store.Quote(column) + " SET DEFAULT nextval('" + strings.ReplaceAll(seq, "'", "''") + "'::regclass)")
+	}
+
+	for _, col := range q.rows(`SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=$1 AND is_identity='YES'`, schema) {
+		table, column := str(col, "table_name"), str(col, "column_name")
+		seq := q.one("SELECT pg_get_serial_sequence($1,$2) AS name", store.Quote(schema)+"."+store.Quote(table), column)
+		q.exec("SELECT setval($1::regclass,coalesce((SELECT max("+store.Quote(column)+") FROM "+store.Quote(schema)+"."+store.Quote(table)+"),0)+1,false)", seq["name"])
+	}
+	for _, view := range q.rows(`SELECT viewname,definition FROM pg_views WHERE schemaname=$1`, q.workflowRoot) {
+		sql := strings.ReplaceAll(str(view, "definition"), store.Quote(q.workflowRoot)+".", store.Quote(schema)+".")
+		sql = strings.ReplaceAll(sql, q.workflowRoot+".", store.Quote(schema)+".")
+		q.exec("CREATE VIEW " + store.Quote(schema) + "." + store.Quote(str(view, "viewname")) + " AS " + sql)
+	}
+	return schema
+}
+func workflowParameter(v any, env M) any {
+	if s, ok := v.(string); ok && strings.HasPrefix(s, "=") {
+		return workflowPath(env, strings.TrimPrefix(s, "="))
+	}
+	return v
+}
+func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string, []int) {
+	c := obj(env, "context")
+	p := n.Parameters
+	if q.workflowBackgroundNode(n, env) {
+		return "COMPLETED", []int{0}
+	}
+	if strings.HasPrefix(n.Type, "builtin.event.") {
+		if q.workflowEventStage(strings.TrimPrefix(n.Type, "builtin.event."), env) {
+			if boolean(obj(env, "context"), "waiting_resources") {
+				delete(obj(env, "context"), "waiting_resources")
+				q.wfExec(`UPDATE wf_steps SET next_at=now()+interval '5 seconds' WHERE id=$1`, step["id"])
+				return "WAITING_TIME", []int{}
+			}
+			q.wfExec(`UPDATE wf_steps SET state='SKIPPED',updated_at=now() WHERE run_id=$1 AND state IN ('PENDING','BLOCKED')`, run["id"])
+		}
+		return "COMPLETED", []int{0}
+	}
+	switch n.Type {
+	case "core.optional":
+		return q.workflowOptional(n, env, step, run)
+	case "core.javascript":
+		env["context"] = workflowJavaScript(q.Context, n, env)
+		return "COMPLETED", []int{0}
+	case "builtin.meeting_mail.send":
+		// Compatibility for already running, pinned graphs; not a palette component.
+		mailing := q.one(`SELECT * FROM meeting_result_mailings WHERE id=$1`, obj(env, "original")["id"])
+		if mailing["status"] == "SENT" || mailing["status"] == "DRAFT" {
+			c["mail_delivery"] = pick(mailing, "id", "status", "sent_at")
+			return "COMPLETED", []int{0}
+		}
+		if mailing["status"] != "PENDING" && obj(step, "operation")["kind"] != "send_mail" {
+			fail(409, "Доставка требует проверки перед продолжением")
+		}
+		for _, d := range workflowBackgroundDefaults() {
+			if d["id"] != "builtin.meeting_mail" {
+				continue
+			}
+			g := d["graph"].(workflowGraph)
+			env["context"] = workflowJavaScript(q.Context, g.Nodes[2], env)
+			n.Type, n.Parameters = "core.send_mail", g.Nodes[3].Parameters
+		}
+		return q.workflowSendMail(n, env, step, run)
+	case "core.send_mail":
+		return q.workflowSendMail(n, env, step, run)
+	case "core.loop":
+		return q.workflowLoop(n, env, step, run)
+	case "core.await_children":
+		counts := q.wfOne(`SELECT count(*) FILTER(WHERE state NOT IN ('COMPLETED','CANCELLED','REJECTED','FAILED')) AS pending,count(*) FILTER(WHERE state IN ('CANCELLED','REJECTED','FAILED')) AS failed FROM wf_runs WHERE parent_id=$1`, run["id"])
+		if num(counts, "pending") > 0 {
+			q.wfExec(`UPDATE wf_steps SET next_at=now()+interval '1 second' WHERE id=$1`, step["id"])
+			return "WAITING_CHILDREN", []int{}
+		}
+		if num(counts, "failed") > 0 {
+			fail(409, "A child process failed or was rejected")
+		}
+
+	case "builtin.mr_review":
+		if run["legacy_run_id"] == nil {
+			fail(422, "Select a merge-request workflow event")
+		}
+		legacy := q.one(`SELECT * FROM workflow_runs WHERE id=$1`, run["legacy_run_id"])
+		switch str(legacy, "state") {
+		case "COMPLETED":
+			c["review"] = legacy["result"]
+		case "FAILED", "STALE":
+			fail(409, bounded(str(legacy, "error"), 1000))
+		default:
+			q.wfExec(`UPDATE wf_steps SET next_at=now()+interval '2 seconds' WHERE id=$1`, step["id"])
+			return "WAITING_TIME", []int{}
+		}
+
+	case "core.trigger", "core.merge", "core.finish":
+	case "core.set":
+		original := workflowClone(env)
+		values := obj(p, "values")
+		paths := []string{}
+		for path := range values {
+			paths = append(paths, path)
+		}
+		sort.Strings(paths)
+		for _, path := range paths {
+			workflowSet(env, path, workflowParameter(values[path], original))
+		}
+
+	case "core.condition":
+		value := workflowPath(env, str(p, "path"))
+		expected := workflowParameter(p["value"], env)
+		yes := false
+		switch str(p, "operator") {
+		case "exists":
+			yes = value != nil
+		case "contains":
+			yes = strings.Contains(fmt.Sprint(value), fmt.Sprint(expected))
+		case "not_equals":
+			yes = string(workflowJSON(value)) != string(workflowJSON(expected))
+		case "greater":
+			yes = numberValue(value) > numberValue(expected)
+		default:
+			yes = string(workflowJSON(value)) == string(workflowJSON(expected))
+		}
+		if yes {
+			return "COMPLETED", []int{0}
+		}
+		return "COMPLETED", []int{1}
+	case "core.review":
+		title := str(p, "title")
+		if title == "" {
+			title = str(env, "title")
+		}
+		q.wfExec(`INSERT INTO wf_reviews(id,run_id,step_id,title,description,envelope) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(step_id) DO NOTHING`, newID(), run["id"], step["id"], title, str(p, "description"), workflowJSON(env))
+		return "WAITING_REVIEW", []int{}
+	case "core.wait":
+		if !boolean(obj(step, "operation"), "timer_set") {
+			seconds := num(p, "seconds")
+			if seconds < 0 || seconds > 31536000 {
+				fail(422, "Invalid wait duration")
+			}
+			q.wfExec(`UPDATE wf_steps SET next_at=now()+$2*interval '1 second',operation='{"timer_set":true}' WHERE id=$1`, step["id"], seconds)
+			return "WAITING_TIME", []int{}
+		}
+	case "core.create_task":
+		values := M{"title": str(env, "title"), "description": str(c, "description"), "manually_created": false}
+		for _, key := range []string{"title", "description", "due_at", "priority", "status", "evidence", "source_event_id"} {
+			if value, ok := p[key]; ok {
+				values[key] = workflowParameter(value, env)
+			}
+		}
+		validateTask(values, true)
+		if _, ok := values["due_at"]; ok {
+			values["due_at"] = q.normalizeDue(values["due_at"])
+		}
+		var row M
+		if id := str(values, "source_event_id"); id != "" {
+			if !validUUID(id) {
+				fail(422, "Некорректный ID исходного объекта задачи")
+			}
+			q.get("communication_events", id)
+			if boolean(p, "reuse_source_task") {
+				q.exec("SELECT pg_advisory_xact_lock($1)", taskWriteLock)
+				if existing := q.rows(`SELECT id FROM tasks WHERE source_event_id=$1 ORDER BY created_at,id LIMIT 1`, id); len(existing) > 0 {
+					row = q.updateTask(existing[0]["id"], values)
+				}
+			}
+		}
+		if row == nil {
+			row = q.createTask(values)
+		}
+		c["created_task"] = row
+	case "core.create_assignment":
+		values := M{"title": str(env, "title"), "status": "IN_REVIEW", "assignee_name": "", "assignee_email": ""}
+		for _, key := range []string{"title", "description", "expected_result", "assignee_name", "assignee_email", "due_at", "status"} {
+			if value, ok := p[key]; ok {
+				values[key] = workflowParameter(value, env)
+			}
+		}
+		textField(values, "title", 1, 500, true)
+		if _, ok := values["due_at"]; ok {
+			values["due_at"] = q.normalizeDue(values["due_at"])
+		}
+		row := q.createDelegation(values)
+		c["created_assignment"] = row
+	case "core.task.confirm", "core.task.reject":
+		id := str(obj(env, "original"), "id")
+		if !validUUID(id) {
+			fail(422, "Task reference required")
+		}
+		row := q.get("tasks", id)
+		if row["status"] == "NEEDS_CONFIRMATION" {
+			status := "NEW"
+			if n.Type == "core.task.reject" {
+				status = "CANCELLED"
+			}
+			values := pick(obj(c, "task"), "title", "description", "priority", "due_at")
+			validateTask(values, false)
+			if _, ok := values["due_at"]; ok {
+				values["due_at"] = q.normalizeDue(values["due_at"])
+			}
+			values["status"] = status
+			row = q.updateTask(id, values)
+		}
+		c["task"] = row
+	case "core.assignment.confirm", "core.assignment.reject":
+		id := str(obj(env, "original"), "id")
+		if !validUUID(id) {
+			fail(422, "Assignment reference required")
+		}
+		row := q.get("delegations", id)
+		if row["status"] == "IN_REVIEW" {
+			status := "ASSIGNED"
+			if n.Type == "core.assignment.reject" {
+				status = "CANCELLED"
+			}
+			values := pick(obj(c, "assignment"), "title", "description", "expected_result", "assignee_name", "assignee_email", "due_at")
+			textField(values, "title", 1, 500, false)
+			if _, ok := values["due_at"]; ok {
+				values["due_at"] = q.normalizeDue(values["due_at"])
+			}
+			values["status"], values["manual_status_at"] = status, q.now()
+			q.insert("delegation_history", M{"delegation_id": id, "old_status": row["status"], "new_status": status, "actor": "USER", "explanation": "Решение принято в workflow"})
+			row = q.update("delegations", id, values)
+		}
+		c["assignment"] = row
+	case "core.plan":
+		q.rebuildPlan()
+	case "core.llm":
+		purpose := str(p, "purpose")
+		if purpose == "" {
+			purpose = "message_analysis"
+		}
+		schema := str(p, "schema")
+		if schema == "" {
+			schema = "AnalysisResult"
+		}
+		response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: run["id"], Key: n.ID}, Purpose: AnalysisPurpose(purpose), Prompt: str(p, "prompt"), Input: env, Schema: schema}))
+		c["analysis"] = response.Value
+	case "core.publish":
+		return q.workflowPluginNode(n, env, step, run, str(p, "component"))
+	default:
+		return q.workflowPluginNode(n, env, step, run, n.Type)
+	}
+	env["context"] = c
+	return "COMPLETED", []int{0}
+}
+func numberValue(v any) float64 { return num(M{"v": v}, "v") }
+func (q *request) createDelegation(values M) M {
+	row := q.insert("delegations", values)
+	q.workflowEmit("assignment.created", row)
+	return row
+}
+
+func (q *request) workflowPluginNode(n workflowNode, env, step, run M, componentID string) (string, []int) {
+	c, p := obj(env, "context"), workflowNodeParameters(n)
+	if n.Type == "core.publish" {
+		p = obj(n.Parameters, "config")
+	}
+	catalog := q.workflowCatalog()
+	var component M
+	for _, item := range catalog {
+		if item["id"] == componentID {
+			component = item
+		}
+	}
+	if component == nil || (len(n.Component) > 0 && n.Component["digest"] != component["digest"]) {
+		fail(409, "The pinned workflow component version is unavailable")
+	}
+	if boolean(component, "side_effects") && !q.workflowActionFresh(run) {
+		fail(409, "The action object changed; restart with the current revision")
+	}
+	if boolean(component, "side_effects") && !q.workflowEffectApproved(n, env, step, run, component) {
+		return "WAITING_REVIEW", []int{}
+	}
+	if run["mode"] == "simulation" && boolean(component, "side_effects") {
+		c["simulated_action"] = M{"component": componentID, "parameters": p}
+		return "COMPLETED", []int{0}
+	}
+	if run["mode"] == "simulation" && !boolean(component, "simulation_safe") {
+		fail(422, "Component does not declare simulation support")
+	}
+	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"plugin_id": component["plugin_id"], "component": component["id"], "digest": component["digest"], "parameters": p, "mode": run["mode"], "side_effects": component["side_effects"], "idempotent": component["idempotent"]}))
+	return "WAITING_PLUGIN", []int{}
+}

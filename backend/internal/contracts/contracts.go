@@ -8,6 +8,9 @@ import (
 
 //go:embed fields.json
 var definitions []byte
+
+//go:embed workflow-transfer.schema.json
+var WorkflowTransferSchema []byte
 var Fields map[string][]string
 
 func init() {

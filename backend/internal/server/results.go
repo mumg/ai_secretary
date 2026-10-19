@@ -344,8 +344,9 @@ func (q *request) recordEmailResult(event, analysis M) {
 		result["starts_at"] = meeting["starts_at"]
 		result["ends_at"] = meeting["ends_at"]
 	}
-	q.insert("meeting_results", result)
+	row := q.insert("meeting_results", result)
 	q.consolidateResults()
+	q.workflowEmit("meeting_result.created", q.get("meeting_results", row["id"]))
 }
 func (q *request) consolidateResults() {
 	rows := q.rows("SELECT r.*,e.occurred_at FROM meeting_results r JOIN communication_events e ON e.id=r.source_event_id ORDER BY e.occurred_at,r.id")

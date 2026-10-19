@@ -26,10 +26,12 @@ export async function workflowData(api, project, revision, request) {
 }
 
 export async function requestReview(client,api,{externalId,project,mr,material,previous},pause=ms=>new Promise(r=>setTimeout(r,ms))) {
- const run=await client.workflowSubmit({workflow_id:'mr_review_workflow',external_id:externalId,revision:mr.sha,
+ const run=await client.workflowSubmit({workflow_id:'mr_review_workflow',optional:true,external_id:externalId,revision:mr.sha,
   input:{title:mr.title,content:material.content,complete:material.unchecked.length===0,previous_review:previous||'',repository:String(project),revision:mr.sha}});
+ if(run.state==='SKIPPED') return null;
  for(let attempt=0;attempt<900;attempt++) {
   const status=await client.workflowPoll({run_id:run.id});
+  if(status.state==='SKIPPED') return null;
   if(status.state==='COMPLETED') {
    // Never publish an old review after the source revision changed during processing.
    const {data:current}=await api.get(`/projects/${project}/merge_requests/${mr.iid}`);

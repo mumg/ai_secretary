@@ -105,6 +105,14 @@
                                 "catalog_handler": {
                                   "type": "string"
                                 },
+                                "catalog_search": {
+                                  "type": "boolean",
+                                  "description": "Request catalog items only for an explicit query or selected IDs."
+                                },
+                                "catalog_placeholder": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
                                 "integer_min": {
                                   "type": "integer"
                                 },
@@ -769,7 +777,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Workflow packages may include workflow_definitions (up to 16 PluginWorkflowDefinition entries). Installation publishes new owned processes and starts the package executor; process activation is controlled in process settings. Package updates preserve existing process graphs and their enabled state."
       }
     },
     "/api/v1/admin/plugins/{plugin}": {
@@ -910,6 +919,26 @@
                         "source_updated_at": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "object_type": {
+                          "type": "string",
+                          "enum": [
+                            "merge_request"
+                          ],
+                          "description": "Typed source object; MR creation emits its processing event."
+                        },
+                        "defer_task": {
+                          "type": "boolean",
+                          "description": "Persist the source object; its process creates the task at the end."
+                        },
+                        "revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "workflow_input": {
+                          "type": "object",
+                          "description": "Immutable MR input snapshot for this revision; must include title, content, complete, revision."
                         }
                       }
                     }
@@ -2644,6 +2673,10 @@
                   },
                   "input": {
                     "type": "object"
+                  },
+                  "optional": {
+                    "type": "boolean",
+                    "description": "Run MR review through core.optional; an absent provider completes with SKIPPED."
                   }
                 },
                 "required": [
@@ -3490,6 +3523,114 @@
           }
         }
       }
+    },
+    "/api/v1/plugins/{plugin}/workflow:component-claim": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "workflow_component_claim",
+        "summary": "Signed version-pinned asynchronous component claim",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted component operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale lease, package, or execution state"
+          },
+          "422": {
+            "description": "Invalid component output"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/workflow:component-complete": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "workflow_component_complete",
+        "summary": "Signed version-pinned asynchronous component complete",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "step_id",
+                  "lease_token"
+                ],
+                "properties": {
+                  "step_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "output": {
+                    "$ref": "#/components/schemas/WorkflowEnvelope"
+                  },
+                  "outputs": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 15
+                    },
+                    "maxItems": 16
+                  },
+                  "error": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "outcome_unknown": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted component operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale lease, package, or execution state"
+          },
+          "422": {
+            "description": "Invalid component output"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3764,6 +3905,14 @@
                 "catalog_handler": {
                   "type": "string"
                 },
+                "catalog_search": {
+                  "type": "boolean",
+                  "description": "Request catalog items only for an explicit query or selected IDs."
+                },
+                "catalog_placeholder": {
+                  "type": "string",
+                  "maxLength": 200
+                },
                 "integer_min": {
                   "type": "integer"
                 },
@@ -3939,6 +4088,263 @@
           },
           "clear_embedding_api_key": {
             "type": "boolean"
+          }
+        }
+      },
+      "WorkflowEnvelope": {
+        "type": "object",
+        "required": [
+          "date",
+          "source",
+          "sender",
+          "participants",
+          "title",
+          "original",
+          "context"
+        ],
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "source": {
+            "type": "object"
+          },
+          "sender": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "original": {},
+          "context": {
+            "type": "object"
+          }
+        }
+      },
+      "WorkflowNode": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "typeVersion",
+          "name",
+          "position",
+          "parameters"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "typeVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "parameters": {
+            "type": "object"
+          },
+          "component_snapshot": {
+            "type": "object"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "max_attempts": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "on_error": {
+                "type": "string",
+                "enum": [
+                  "stop",
+                  "branch",
+                  "continue"
+                ]
+              },
+              "error_output": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "require_review": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "core.trigger"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "parameters": {
+                  "properties": {
+                    "action": {
+                      "$ref": "#/components/schemas/WorkflowTriggerAction"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "WorkflowGraph": {
+        "type": "object",
+        "required": [
+          "nodes",
+          "connections"
+        ],
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowNode"
+            },
+            "maxItems": 200
+          },
+          "connections": {
+            "type": "object"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Legacy graph-level actions, migrated to trigger parameters.action when edited."
+          }
+        }
+      },
+      "PluginWorkflowDefinition": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "graph"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-zA-Z0-9_-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "graph": {
+            "$ref": "#/components/schemas/WorkflowGraph"
+          }
+        }
+      },
+      "WorkflowActionCheck": {
+        "type": "object",
+        "required": [
+          "path",
+          "operator"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "equals",
+              "not_equals",
+              "contains",
+              "not_contains",
+              "starts_with",
+              "ends_with",
+              "matches",
+              "exists",
+              "not_exists",
+              "greater",
+              "greater_or_equal",
+              "less",
+              "less_or_equal",
+              "in",
+              "not_in",
+              "is_me"
+            ]
+          },
+          "value": {},
+          "ignore_case": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WorkflowTriggerAction": {
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "checks": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/WorkflowActionCheck"
+            }
           }
         }
       }

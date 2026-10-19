@@ -11,6 +11,7 @@ import (
 // other analysis stay committed even when the model gateway times out here.
 func (s *Server) processTaskExtraction(ctx context.Context) bool {
 	var eventID any
+	var workflowID string
 	worked, err := s.job(ctx, func(q *request) bool {
 		rows := q.rows(`SELECT * FROM communication_events
 			WHERE analysis_state='COMPLETED'
@@ -23,9 +24,12 @@ func (s *Server) processTaskExtraction(ctx context.Context) bool {
 		}
 		event := rows[0]
 		eventID = event["id"]
-		q.completeTaskExtraction(event)
+		workflowID = q.workflowStartBackground("task_extraction.requested", "focused_tasks", str(event, "id"), event)
 		return true
 	})
+	if err == nil && workflowID != "" {
+		s.drainWorkflow(ctx, workflowID)
+	}
 	if err == nil || eventID == nil {
 		return worked
 	}

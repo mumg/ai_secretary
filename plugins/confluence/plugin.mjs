@@ -178,6 +178,12 @@ export function trustSystemCAs() {
   }
 }
 
+export function knowledgeStatus(metrics) {
+  return {status: 'OK', message: metrics.skipped_attachments
+    ? `Индексация завершена; пропущено вложений неподдерживаемых форматов: ${metrics.skipped_attachments}`
+    : 'Индексация Confluence завершена'};
+}
+
 async function main() {
   const { SECRETARY_PLUGIN_ID: pluginId, SECRETARY_PLUGIN_SECRET: secret,
     SECRETARY_PLUGIN_BASE_URL: gateway, SECRETARY_PLUGIN_CONFIG_FILE: configFile } = process.env;
@@ -189,11 +195,14 @@ async function main() {
       put: createSignedTransport({ ...common, resource: 'contextPut' }),
       delete: createSignedTransport({ ...common, resource: 'contextDelete' }) },
     statusTransport: createSignedTransport({ ...common, resource: 'status' }) });
+  const {runPublicationWorker}=await import('./publication.mjs');
+  void runPublicationWorker(common,configFile);
   let lastProbe = null;
   for (;;) {
     try {
       const loaded = await loadConfig(configFile);
       const config = loaded;
+      if(config.publish_space_key){await new Promise(resolve=>setTimeout(resolve,30000));continue;}
       if (config.scope_type || config.space_keys) {
         const {syncKnowledge} = await import('./knowledge.mjs');
         await client.reportStatus('BUSY','Индексация разделов Confluence');
@@ -201,8 +210,8 @@ async function main() {
           createSignedTransport({...common,resource:'documentSync'}),
           createSignedTransport({...common,resource:'documentExtract'}),
           {progress:metrics=>client.reportStatus('BUSY','Индексация разделов Confluence',{metrics})});
-        await client.reportStatus(metrics.skipped_attachments ? 'DEGRADED' : 'OK',
-          metrics.skipped_attachments ? 'Страницы проиндексированы; часть форматов вложений не поддерживается' : 'Разделы Confluence загружены в индекс', {metrics});
+        const status=knowledgeStatus(metrics);
+        await client.reportStatus(status.status,status.message,{metrics});
         await new Promise(resolve=>setTimeout(resolve,300000));
         continue;
       }

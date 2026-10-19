@@ -200,10 +200,11 @@ func (q *request) llmConfig() M {
 // llmFailure contains only application-generated diagnostics, never provider
 // response bodies, credentials, prompts or transport URLs.
 type llmFailure struct {
-	message     string
-	tokenLimit  bool
-	terminal    bool
-	unavailable bool
+	message      string
+	contextLimit bool
+	tokenLimit   bool
+	terminal     bool
+	unavailable  bool
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -422,8 +423,8 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	measurement.started = time.Now()
 	// Queueing for a model slot must not consume the upstream request budget.
-	ctx, cancel := context.WithTimeout(q.Context, timeout)
-	defer cancel()
+	ctx, idleTimeout := newLLMIdleTimeout(q.Context, timeout)
+	defer idleTimeout.stop()
 	q.server.setLLMRecentRunning(recentID, measurement.wait)
 	var userContent string
 	if plain, ok := user.(string); ok {
@@ -445,6 +446,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	effectiveConfig, budgetErr := q.budgetLLM(ctx, cfg, messages, wireSchema, outputTokens)
 	if budgetErr != nil {
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
 		return nil, budgetErr
 	}
 	cfg = effectiveConfig
@@ -496,6 +500,14 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	measurement.inputBytes = len(encoded)
 	q.server.setLLMRecentInputBytes(recentID, measurement.inputBytes)
+	// Expose the submitted context while the provider is still processing its
+	// prompt. If transport fails, final unknown usage replaces this preview.
+	var submitted llmTokenCount
+	submitted.begin(messages, wireSchema)
+	publishTokens, stopTokenProgress := q.server.liveLLMRecentTokens(recentID)
+	defer stopTokenProgress()
+	publishTokens(&submitted)
+
 	slog.Info("LLM request started", "schema", schema, "purpose", purpose, "provider", cfg["provider"], "model", cfg["model"], "stream", true, "request_timeout_seconds", cfg["request_timeout_seconds"], "input_bytes", len(encoded))
 	var response *http.Response
 	httpAttempts := 3
@@ -506,7 +518,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		if attempt > 0 {
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, context.Cause(ctx)
 			case <-time.After(time.Duration(1<<attempt) * time.Second):
 			}
 		}
@@ -520,8 +532,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			req.Header.Set("Authorization", "Bearer "+key)
 		}
 		measurement.httpRequests++
-		response, e = (&http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+		response, e = (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 		if e != nil {
+			if ctx.Err() != nil {
+				return nil, context.Cause(ctx)
+			}
 			// A gateway may close the socket at its own deadline instead of
 			// returning 504. Repeating the same large call wastes another minute.
 			if time.Since(started)-measurement.wait >= 45*time.Second {
@@ -529,6 +544,8 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			continue
 		}
+		idleTimeout.received()
+		response.Body = &llmIdleBody{ReadCloser: response.Body, idle: idleTimeout}
 		if response.StatusCode >= 500 {
 			response.Body.Close()
 			e = &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode), unavailable: response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusUnprocessableEntity && response.StatusCode != http.StatusRequestEntityTooLarge}
@@ -544,7 +561,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	if e != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, context.Cause(ctx)
 		}
 		var failure *llmFailure
 		if errors.As(e, &failure) {
@@ -565,7 +582,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 				message += ": " + classified
 			}
 		}
-		return nil, &llmFailure{message: message, unavailable: !permanent, terminal: permanent}
+		return nil, &llmFailure{message: message, contextLimit: providerDetail == "context_limit", unavailable: !permanent, terminal: permanent}
 	}
 	measurement.begin(messages, wireSchema)
 	defer measurement.finish()
@@ -617,6 +634,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			measurement.generated.WriteString(thinking)
 			measurement.generated.WriteString(delta)
+			publishTokens(&measurement.llmTokenCount)
 			measurement.outputBytes += len(delta)
 			answer.WriteString(delta)
 			if delta != "" && emit != nil {
@@ -631,7 +649,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		if e = scanner.Err(); e != nil {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return nil, context.Cause(ctx)
 			}
 			return nil, &llmFailure{message: "Поток модели оборвался до завершения", unavailable: true}
 		}
@@ -646,7 +664,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		var result M
 		if e = json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(&result); e != nil {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return nil, context.Cause(ctx)
 			}
 			return nil, &llmFailure{message: "Некорректный ответ модели", unavailable: errors.Is(e, io.ErrUnexpectedEOF)}
 		}

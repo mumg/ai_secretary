@@ -55,11 +55,15 @@ func (m *llmTokenCount) observe(result M) {
 	}
 }
 
-func (m *llmTokenCount) finish() {
+func (m *llmTokenCount) snapshot() {
 	if m.outputTokensEstimated {
 		n := int64(genericTokenCount(m.generated.String()))
 		m.outputTokens = &n
 	}
+}
+
+func (m *llmTokenCount) finish() {
+	m.snapshot()
 	m.generated.Reset()
 }
 

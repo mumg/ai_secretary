@@ -1,0 +1,8 @@
+{
+  "id": "object-fallback-package-process",
+  "kind": "object_fallback_package_process",
+  "condition": "A synthetic source creates an MR object, with a review process package installed or absent. Other object types may have no matching active published process.",
+  "reported_behavior": "MR review is wired into an unconditional built-in process and the package has a separate activation switch. No general fallback handles otherwise unsubscribed objects.",
+  "expected_behavior": "Install the MR subscription with its package. Run all matching active processes, or exactly one base process if none match. Create the final task once, preserve provenance, avoid task recursion, and use the base process after package removal.",
+  "automated_check": "TestWorkflowFallbackOnlyForUnsubscribedObjectsAndNoTaskRecursion; TestWorkflowMRProcessInstalledWithPackageAndFallbackAfterRemoval"
+}

@@ -512,3 +512,13 @@ Electron `webRequest`, системному обработчику URL или co
 передаётся в `metric_definitions` каждого компонента `/api/v1/system/status`
 и в WebSocket-снимках. Веб-интерфейс не определяет набор метрик по типу
 источника и не содержит словаря их ключей.
+
+## Процессы в пакете
+
+Пакет с `kind: "workflow"` и разрешением `workflow.execute` может включать
+массив `workflow_definitions`: `id`, `name`, `description`, `graph`. Формат
+графа соответствует `WorkflowGraph`; схема записи — `PluginWorkflowDefinition`
+в [OpenAPI плагинов](../backend/internal/contracts/plugin-openapi.json).
+Пример поставки: [review-process.json](../plugins/mr_workflow/review-process.json).
+Правила установки, владения и базовой обработки описаны в
+[требованиях процессов](../requirements/workflow.md).
