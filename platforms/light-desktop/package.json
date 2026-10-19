@@ -1,6 +1,6 @@
 {
   "name": "ai-secretary-remote",
-  "version": "0.8.50",
+  "version": "0.8.51",
   "private": true,
   "description": "AI Secretary Remote — лёгкий настольный клиент",
   "main": "main.cjs",
