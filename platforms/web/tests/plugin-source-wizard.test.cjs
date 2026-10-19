@@ -543,3 +543,41 @@ test('MTS source summary resolves chat and project names without exposing mappin
  assert.match(fallback,/Проект недоступен/);
  for(const raw of [chat,other,project,'"root"'])assert.equal(fallback.includes(raw),false);
 });
+
+test('GitLab source cards show repository and group project mappings without setup prompt', async t => {
+ const {w,items,add}=await harness(t);
+ await add('Synthetic GitLab mapping');
+ const project='22222222-2222-4222-8222-222222222222';
+ const plugin=items.find(item=>item.id==='src_1');
+ Object.assign(plugin,{package_id:'gitlab_resources',enabled:false,configuration_complete:false,
+  settings_fields:[{id:'project_ids',label:'Проекты'},{id:'group_ids',label:'Группы'}].map(field=>({...field,table:true,catalog_handler:'catalog.mjs',project_mapping:true})),
+  settings_values:{project_ids:JSON.stringify({'41':project,'42':'root'}),group_ids:JSON.stringify({'17':project})}});
+ const original=w.fetch;
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/tags'))return {ok:true,json:async()=>[{id:project,name:'Example project',path:'Portfolio / Example project'}]};
+  if(url.endsWith('/catalog'))return {ok:true,json:async()=>({items:url.includes('group_ids')?[{id:'17',name:'Example group'}]:[{id:'41',name:'Example <repository>'},{id:'42',name:'Other repository'}]})};
+  return original(url,options);
+ };
+ await w.eval('loadTags()');await w.eval('loadSources()');await settle();
+ const tables=()=>[...w.document.querySelectorAll('#sourceList .plugin-status-summary table')];
+ const cells=table=>[...table.querySelectorAll('tbody tr')].map(row=>[...row.cells].map(cell=>cell.textContent));
+ assert.deepEqual([...tables()[0].querySelectorAll('th')].map(cell=>cell.textContent),['Репозиторий','Проект приложения']);
+ assert.deepEqual([...tables()[1].querySelectorAll('th')].map(cell=>cell.textContent),['Группа','Проект приложения']);
+ assert.deepEqual(cells(tables()[0]),[['Example <repository>','Portfolio / Example project'],['Other repository','Общее пространство']]);
+ assert.deepEqual(cells(tables()[1]),[['Example group','Portfolio / Example project']]);
+ assert.equal(tables()[0].querySelector('repository'),null);
+ assert.doesNotMatch(w.document.getElementById('sourceList').textContent,/Укажите настройки источника/);
+ plugin.settings_values={project_ids:'{}',group_ids:'["17"]'};
+ await w.eval('loadSources()');await settle();
+ assert.deepEqual(cells(tables()[0]),[['Список пуст']]);
+ assert.deepEqual(cells(tables()[1]),[['Example group','Общее пространство']]);
+ const baseFetch=w.fetch;
+ w.fetch=async(url,options)=>{
+  const response=await baseFetch(url,options);
+  if(!url.endsWith('/sources'))return response;
+  const sources=await response.json();sources.find(source=>source.id===plugin.source_id).tags=[{id:project,path:'Portfolio / Example project'}];
+  return {ok:true,json:async()=>sources};
+ };
+ await w.eval('loadSources()');await settle();
+ assert.deepEqual(cells(tables()[1]),[['Example group','Portfolio / Example project']]);
+});

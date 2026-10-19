@@ -191,7 +191,16 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 		outcome = "http_error"
 		return nil, fmt.Errorf("embedding service returned %d", response.StatusCode)
 	}
+	inputTokens := int64(0)
+	for _, text := range inputs {
+		inputTokens += int64(genericTokenCount(text))
+	}
+	outputTokens := int64(0)
+	measurement.inputTokens = &inputTokens
+	measurement.outputTokens = &outputTokens
+	measurement.inputTokensEstimated = true
 	var result struct {
+		Usage   M      `json:"usage"`
 		Profile string `json:"profile"`
 		Data    []struct {
 			Index     int       `json:"index"`
@@ -201,6 +210,7 @@ func ragEmbedBatch(ctx context.Context, texts []string, query bool, profile stri
 	var outputBytes byteCounter
 	decodeErr := json.NewDecoder(io.TeeReader(io.LimitReader(response.Body, 4<<20), &outputBytes)).Decode(&result)
 	measurement.outputBytes = int(outputBytes)
+	measurement.observe(M{"usage": result.Usage})
 	if decodeErr != nil || len(result.Data) != len(texts) {
 		return nil, fmt.Errorf("invalid embedding response")
 	}

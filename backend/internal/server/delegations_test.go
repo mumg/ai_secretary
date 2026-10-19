@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -153,7 +152,7 @@ func TestDelegationModelContract(t *testing.T) {
 	base := time.Now().UTC().Add(-4 * time.Hour).Truncate(time.Second)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "out-model", "event_type": "email", "direction": "OUTGOING", "thread_external_id": "thread", "author": "me@example.test", "body": "Иван, подготовь отчёт.", "occurred_at": base.Format(time.RFC3339)}, 202).(map[string]any)
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload M
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Error(err)
@@ -249,7 +248,7 @@ func TestMeetingResultDelegationsAndReplay(t *testing.T) {
 			}
 			event := call(t, s, "POST", "/api/v1/events", M{"source_id": "meeting", "source_type": "imap", "external_id": "result", "event_type": kind, "direction": "INCOMING", "author": "organizer@example.test", "body": body, "occurred_at": "2026-09-20T10:00:00Z"}, 202).(map[string]any)
 			var delegationCalls atomic.Int32
-			llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			llm := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var payload M
 				check(json.NewDecoder(r.Body).Decode(&payload))
 				if kind == "meeting_transcript" && payload["format"] == nil {

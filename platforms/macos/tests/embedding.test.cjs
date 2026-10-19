@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { Manager, download, serve } = require('../../../embedding-service/desktop.cjs');
+const { AccelerationMonitor } = require('../../../embedding-service/llama-runtime.cjs');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const base = require('../../../embedding-service/model.json');
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
@@ -26,6 +27,62 @@ async function fixture(t, options = {}) {
     fetchModel: async (meta, file, progress) => { await fs.writeFile(file, meta.sha256===digest('old')?'old':'new'); progress(3, 3); }, ...options });
   t.after(() => manager.close()); await manager.init(options.initOptions); return { manager, root, engines, catalog };
 }
+test('periodic GPU recovery waits for an embedding boundary and preserves the index profile', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { manager, engines } = await fixture(t);
+  const monitor = new AccelerationMonitor([manager]); monitor.start(); t.after(() => monitor.stop());
+  const engine = engines[0], profile = manager.status().profile;
+  const started = deferred(), release = deferred(); let active = false, due = false, checks = 0;
+  engine.recoveryDue = () => due;
+  engine.recoverGPU = async () => { if (!due) return false; assert.equal(active, false); due = false; checks++; return true; };
+  engine.encode = async () => { active = true; started.resolve(); await release.promise; active = false; return result(); };
+  const request = manager.encode({ model: base.model, input: ['Synthetic document'] });
+  await started.promise; due = true;
+  t.mock.timers.tick(30000);
+  assert.equal(checks, 0); assert.ok(manager.accelerationCheck);
+  const maintenance = manager.accelerationCheck;
+  release.resolve(); await request; await maintenance; await monitor.checking;
+  assert.equal(checks, 1); assert.equal(manager.status().profile, profile);
+  assert.equal(manager.status().active_requests, 0);
+  due = true;
+  t.mock.timers.tick(30000); await manager.accelerationCheck;
+  assert.equal(checks, 2);
+  await manager.close(); due = true;
+  t.mock.timers.tick(30000); assert.equal(checks, 2);
+});
+
+test('embedding deactivation waits for GPU maintenance and never reactivates the model', async t => {
+  const { manager, engines, catalog } = await fixture(t);
+  const started = deferred(), release = deferred();
+  engines[0].recoveryDue = () => true;
+  engines[0].recoverGPU = async () => { started.resolve(); await release.promise; return true; };
+  const check = manager.checkAcceleration(); await started.promise;
+  const disabling = manager.deactivateVariant(catalog[0].id);
+  release.resolve(); await check; await disabling;
+  assert.equal(manager.status().enabled, false);
+  assert.equal(manager.status().loaded_model, null);
+  assert.equal(engines[0].stopped, true);
+  assert.equal(await manager.checkAcceleration(), false);
+});
+
+test('both private status routes expose the same service-wide acceleration summary', async t => {
+  const { manager, engines } = await fixture(t);
+  engines[0].acceleration = () => ({ requested: 'auto', backend: 'cpu', gpu_layers: 0 });
+  const local = { engine: { acceleration: () => ({ requested: 'auto', backend: 'metal', gpu_layers: 9 }) },
+    status: () => ({ managed: true, models: [], acceleration: { backend: 'metal', gpu_layers: 9 } }) };
+  const monitor = new AccelerationMonitor([manager, local]);
+  const server = serve(manager, 0, local, monitor); await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  for (const route of ['/status', '/llm/status']) {
+    assert.equal((await fetch(url + route)).status, 401);
+    const response = await fetch(url + route, { headers: { Authorization: 'Bearer ' + 'k'.repeat(48) } });
+    const state = await response.json();
+    assert.equal(state.runtime_acceleration.state, 'cpu_fallback');
+    assert.equal(state.runtime_acceleration.running_engines, 2);
+    assert.equal(state.runtime_acceleration.gpu_engines, 1);
+  }
+});
 test('fresh installation has no embedding weights and both variants download, activate and delete explicitly', async t => {
   const { manager, catalog, engines } = await fixture(t, { startEmpty:true, initOptions:{lazy:true} });
   assert.equal(manager.status().state, 'missing');

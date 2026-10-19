@@ -1078,6 +1078,7 @@ dialog select {
 .queue-waiting strong { color: var(--warning-text); }
 .queue-active strong, .queue-rate strong { color: var(--info-text); }
 .queue-done strong { color: var(--positive-text); }
+.queue-errors strong { color: var(--danger-text); }
 .queue-progress-label { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .queue-progress-label strong { font-family: var(--font-wide); font-weight: 500; font-size: 15px; color: var(--text); }
 .queue-progress { appearance: none; display: block; width: 100%; height: 12px; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: var(--tint-neutral); accent-color: var(--accent); }
@@ -1138,7 +1139,7 @@ dialog select {
 .topic-references li { margin: 0 0 10px; }
 .topic-references button { margin-left: 8px; }
 
-.llm-metrics { margin: 24px 0; }
+.llm-metrics, .llm-token-usage { margin: 24px 0; }
 .llm-retry { border: 1px solid currentColor; cursor: pointer; font: inherit; }
 .llm-retry:hover, .llm-retry:focus-visible { text-decoration: underline; }
 .llm-chart { display: block; width: 100%; max-height: 230px; overflow: visible; }

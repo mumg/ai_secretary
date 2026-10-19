@@ -1,4 +1,5 @@
 import subprocess
+import json
 import plistlib
 import tempfile
 import sys
@@ -57,3 +58,23 @@ class DetachImageTests(unittest.TestCase):
             build.detach_image('/test/image')
         run.assert_called_once()
         sleep.assert_not_called()
+
+
+class DevelopmentBuildTests(unittest.TestCase):
+    def test_unique_identity_preserves_release_base_and_refuses_release_signing(self):
+        self.assertEqual(build.local_build_identity('1.2.3'), '1.2.3')
+        with patch.object(build.release, 'signed', return_value=False):
+            self.assertRegex(build.local_build_identity('1.2.3', True), r'^1\.2\.3\+dev\.\d{14}$')
+        with patch.object(build.release, 'signed', return_value=True):
+            with self.assertRaisesRegex(ValueError, 'Development builds'):
+                build.local_build_identity('1.2.3', True)
+
+    def test_configuration_overrides_artifact_without_modifying_package(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(build, 'OUT', Path(directory)):
+            package = (build.HERE / 'package.json').read_bytes()
+            version = '1.2.3+dev.20261019090000'
+            configuration = Path(build.electron_configuration(version, True))
+            result = subprocess.check_output(['node', '-e',
+                'const c=require(process.argv[1]);process.stdout.write(JSON.stringify({version:c.extraMetadata.version,plist:c.mac.extendInfo.CFBundleShortVersionString,hook:typeof c.afterPack}));', str(configuration)], text=True)
+            self.assertEqual(json.loads(result), {'version': version, 'plist': version, 'hook': 'function'})
+            self.assertEqual((build.HERE / 'package.json').read_bytes(), package)
