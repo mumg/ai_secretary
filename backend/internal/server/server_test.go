@@ -204,3 +204,15 @@ func TestOriginProtection(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+// Synthetic model transport with an explicit capacity, separate from generation
+// handlers so tests can assert generation retries without counting metadata reads.
+func testModelServer(handler http.Handler) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/show" {
+			writeJSON(w, 200, M{"model_info": M{"general.architecture": "synthetic", "synthetic.context_length": float64(131072)}})
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+}

@@ -6,6 +6,13 @@
 (`TestLLMRecentLeaseSurvivesRestartAndSeparatesProcesses`). Проверяются раздельные
 исполнители API/worker, остановка таймера и успешная повторная обработка.
 
+Возврат общего сервиса llama.cpp на GPU после перехода на CPU:
+`cases/llama-runtime-gpu-recovery.json`. Проверяются общий монитор, очереди,
+ошибки запуска и вычисления, подтверждение размещения слоёв, увеличение интервала
+повторов, режим CPU и остановка. Исполняемые проверки находятся в
+`platforms/macos/tests/{llama-runtime,embedding,local-models}.test.cjs` и
+запускаются также локальным набором сообщённых регрессий.
+
 Обезличенные случаи ошибок обработки находятся в `cases/*.json`: в каждом
 записаны условие, неверный результат модели и ожидаемый результат. При
 исправлении добавляйте туда сценарий с вымышленными именами и адресами
@@ -57,6 +64,14 @@ LLM остаётся отдельной проверкой качества мо
 `TestAdapterAuthorizationCheckDoesNotImportData`,
 `TestPluginStatusUsesConfiguredPollingInterval`,
 `TestOnDemandSourceNeverExpiresFromInactivity` и `plugins/gitlab/monitoring.test.mjs`.
+
+Автоматический бюджет длинного сообщения: `cases/message-analysis-repeated-token-limit.json`
+(`TestLLMAutoContextLongMessage`). Проверяются резерв ответа, расширение
+контекста Ollama и передача полного исходного текста.
+
+Прогресс очереди с окончательными ошибками: `cases/processing-progress-terminal-errors.json`
+(`TestProcessingProgressIncludesTerminalErrors`). Завершение попыток, успешные
+результаты, исключения и ошибки учитываются раздельно.
 
 Ожидают решения:
 

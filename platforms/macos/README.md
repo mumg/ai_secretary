@@ -145,6 +145,10 @@ python3 platforms/macos/build.py
 node platforms/macos/smoke-test.cjs 'dist/macos/mac-universal/AI Secretary.app/Contents/Resources/server'
 ```
 
+Для локального обновления из `devel` запускайте
+`python3 platforms/macos/build.py --development`. Правила идентификаторов
+и обновления описаны в [требованиях к локальным обновлениям](../../requirements/local-updates.md).
+
 Результат: `dist/macos/AI-Secretary-<version>-mac-universal.dmg` и `SHA256SUMS`.
 Версия берётся из корневого `version` и должна совпадать с `platforms/macos/package.json`,
 `backend/pyproject.toml` и `platforms/windows/installer.iss`. Сборщик скачивает закреплённые

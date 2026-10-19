@@ -23,7 +23,7 @@ func TestLatestRevisionMatchesEmbeddedMigrations(t *testing.T) {
 }
 
 func TestUpgradeExistingRevisionPreservesData(t *testing.T) {
-	for _, start := range []int{21, 58, 67} {
+	for _, start := range []int{21, 58, 67, 76} {
 		t.Run(fmt.Sprint(start), func(t *testing.T) { testUpgradeExistingRevision(t, start) })
 	}
 }
@@ -67,6 +67,11 @@ func testUpgradeExistingRevision(t *testing.T, start int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if start == 76 {
+		if _, err = pool.Exec(ctx, `INSERT INTO llm_recent_requests(request_type,outcome,input_bytes,output_bytes) VALUES('legacy-token-test','success',1200,300)`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if start == 58 {
 		_, err = pool.Exec(ctx, `INSERT INTO tags(id,name,normalized_name) VALUES('00000000-0000-4000-8000-000000000001','Example project','example project');
   INSERT INTO rag_folders(id,label,root,project_id) VALUES('00000000-0000-4000-8000-000000000002','Example folder','/sample/documents','00000000-0000-4000-8000-000000000001');
@@ -95,6 +100,13 @@ INSERT INTO chat_request_live(request_id,partial_answer) VALUES('00000000-0000-4
 	}
 	if err = Migrate(ctx, pool); err != nil {
 		t.Fatal("repeat", err)
+	}
+	if start == 76 {
+		var count int
+		err = pool.QueryRow(ctx, `SELECT count(*) FROM llm_recent_requests WHERE request_type='legacy-token-test' AND input_bytes=1200 AND output_bytes=300 AND input_tokens IS NULL AND output_tokens IS NULL`).Scan(&count)
+		if err != nil || count != 1 {
+			t.Fatal("historical token counters were fabricated", err, count)
+		}
 	}
 	persisted, err := Get(ctx, pool, "tasks", task["id"])
 	if err != nil || persisted["title"] != task["title"] || persisted["created_at"] != task["created_at"] {

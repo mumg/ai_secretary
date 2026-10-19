@@ -8,7 +8,7 @@
       return response.json();
     })
     .then(data => {
-      if (typeof data.current_version !== "string" || !/^\d+\.\d+\.\d+$/.test(data.current_version)) {
+      if (typeof data.current_version !== "string" || !/^\d+\.\d+\.\d+(?:\+dev\.\d{14})?$/.test(data.current_version)) {
         throw new Error("Invalid version");
       }
       label.textContent = (globalThis.SecretaryI18n?.t || (text => text))("Версия") + " " + data.current_version;
