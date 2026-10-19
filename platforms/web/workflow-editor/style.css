@@ -117,6 +117,17 @@ body.workflow-settings .shell {
 .wf-catalog > button span:nth-child(2) {
   flex: 1;
 }
+.wf-catalog-title {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wf-catalog-title small {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: normal;
+}
 .wf-catalog img,
 .wf-inspector h3 img {
   width: 23px;

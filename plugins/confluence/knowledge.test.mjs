@@ -104,3 +104,32 @@ test('page scope derives its space from the root and uses the same connection as
  await syncKnowledge(f.provider,f.transport);
  assert.deepEqual([...f.documents.keys()],['page:1','page:2']);
 });
+
+test('mixed page and space scopes index overlapping pages once and retain every project mapping scope',async()=>{
+ const f=fixture(),original=f.provider.fetch;
+ f.provider.config.tracking_scopes=JSON.stringify([{type:'page',id:'1',project_id:'root'},{type:'space',id:'TEAM',project_id:'synthetic-project'},{type:'page',id:'1',project_id:'synthetic-project'}]);
+ f.provider.fetch=async(url,options)=>String(url).includes('/content/1?expand=space') ? new Response(JSON.stringify({id:'1',space:{key:'TEAM'}})) : original(url,options);
+ const result=await syncKnowledge(f.provider,f.transport);
+ assert.equal(result.documents,2);
+ assert.equal(f.calls.filter(c=>c.action==='put' && c.document.id==='page:1').length,1);
+ assert.deepEqual(f.documents.get('page:1').scope_ids,['page:1','space:TEAM']);
+ assert.deepEqual(f.documents.get('page:2').scope_ids,['space:TEAM']);
+ const next=f.calls.filter(c=>c.action==='touch');assert.ok(next.every(c=>c.document.scope_ids.length));
+});
+
+test('PDF extraction NUL separators are normalized before document sync',async()=>{
+ const f=fixture(),original=f.provider.fetch;
+ f.provider.fetch=async(url,options)=>{
+  const path=new URL(url).pathname;
+  if(path.endsWith('/content/1/child/attachment'))return Response.json({results:[{id:'77',title:'synthetic.pdf',version:page('1').version,_links:{download:'/download/attachments/1/synthetic.pdf'}}]});
+  if(path.endsWith('/synthetic.pdf'))return new Response('Synthetic PDF bytes');
+  return original(url,options);
+ };
+ const extract=async()=>({text:'Synthetic\u0000PDF\u0000text',truncated:false});
+ await syncKnowledge(f.provider,async body=>{
+  if(body.action==='put')assert.ok(!body.document.content.includes('\u0000'),'Invalid document reached server');
+  return f.transport(body);
+ },extract);
+ assert.equal(f.documents.get('attachment:77').content,'Synthetic PDF text');
+ assert.equal(f.calls.at(-1).action,'finish');
+});

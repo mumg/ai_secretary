@@ -54,10 +54,15 @@ func (s *Server) pluginKnowledgeRoutes() {
 			return M{"removed": true}
 		}
 		textField(doc, "version", 1, 256, true)
+		projects, scoped := q.confluenceDocumentProjects(plugin, doc, settings)
 		if str(body, "action") == "touch" {
 			result, err := q.db.Exec(q.Context, `UPDATE rag_documents SET metadata=jsonb_set(metadata,'{scan_id}',to_jsonb($3::text))
     WHERE kind='plugin' AND origin_id=$1 AND source_id=$2 AND metadata->>'external_version'=$4`, origin, source, scan, doc["version"])
 			check(err)
+			if result.RowsAffected() == 1 && scoped {
+				q.exec(`UPDATE rag_documents SET metadata=metadata || $2::jsonb WHERE kind='plugin' AND origin_id=$1`, origin, workflowJSON(M{"project_ids": projects, "scope_ids": doc["scope_ids"], "scope_active": true}))
+				q.ragRememberAnalysis(q.one(`SELECT * FROM rag_documents WHERE kind='plugin' AND origin_id=$1`, origin))
+			}
 			return M{"unchanged": result.RowsAffected() == 1}
 		}
 		if str(body, "action") != "put" {
@@ -71,8 +76,13 @@ func (s *Server) pluginKnowledgeRoutes() {
 			fail(422, "Invalid document")
 		}
 		dateField(doc, "updated_at", true)
-		stored := q.ragPutDocument("plugin", origin, source, "", str(doc, "title"), str(doc, "content"), M{
-			"url": doc["url"], "external_id": doc["id"], "external_version": doc["version"], "external_updated_at": doc["updated_at"], "plugin_id": plugin["id"], "adapter_id": plugin["adapter_id"], "scan_id": scan})
+		metadata := M{"url": doc["url"], "external_id": doc["id"], "external_version": doc["version"], "external_updated_at": doc["updated_at"], "plugin_id": plugin["id"], "scan_id": scan}
+		if scoped {
+			metadata["project_ids"] = projects
+			metadata["scope_ids"] = doc["scope_ids"]
+			metadata["scope_active"] = true
+		}
+		stored := q.ragPutDocument("plugin", origin, source, "", str(doc, "title"), str(doc, "content"), metadata)
 		return M{"id": stored["id"], "state": stored["state"]}
 	})
 }

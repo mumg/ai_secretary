@@ -1,0 +1,8 @@
+{
+  "id": "source-scope-project-mapping",
+  "kind": "source_scope_project_mapping",
+  "condition": "One source tracks a page subtree and a space in distinct application projects; Jira tracks selected external projects.",
+  "reported_behavior": "Separate connections and source-wide project selection cannot represent independent page and space mappings in one wizard.",
+  "expected_behavior": "The source wizard holds all credentials and an extensible mapping table. Documents inherit only matching scopes, mapping edits update visibility, removed scopes remain hidden, and Jira tasks inherit their external project's application project. Legacy settings keep their identities and access scope.",
+  "automated_check": ["TestConfluenceMultipleScopesEnforceDocumentProjects", "TestJiraProjectsMapTasksWithoutSourceProjectButton", "TestLegacyConfluenceTrackingScopesPreserveProjects", "TestSourceTrackingBrowserJourney"]
+}

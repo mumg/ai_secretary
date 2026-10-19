@@ -103,6 +103,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestWorkflowMetadataUpdateKeepsGraphVersion(t)
 				return
 			}
+			if tc.Kind == "confluence_pdf_null_text" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=NUL|rejection and timeouts", filepath.Join("..", "..", "..", "plugins", "confluence", "knowledge.test.mjs"), filepath.Join("..", "..", "..", "plugins", "confluence", "plugin.test.mjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("Confluence PDF text regression: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "confluence_permanent_workflow_palette" {
 				TestWorkflowConfluencePermanentPaletteAndConnection(t)
 				return
@@ -213,15 +222,20 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				t.Run("folder_optin", TestFolderCodeOptInRoundTripAndRemoval)
 				return
 			}
+			if tc.Kind == "source_scope_project_mapping" {
+				t.Run("confluence", TestConfluenceMultipleScopesEnforceDocumentProjects)
+				t.Run("jira", TestJiraProjectsMapTasksWithoutSourceProjectButton)
+				t.Run("migration", TestLegacyConfluenceTrackingScopesPreserveProjects)
+				return
+			}
 			if tc.Kind == "direct_source_connection" {
-				t.Run("migration", TestDirectConnectionRestoresSourceAndCredentials)
-				t.Run("creation", TestDirectConnectionRejectsAdapterCreation)
+				t.Run("migration_and_removed_creation", TestLegacyConnectionsBecomeIndependentSources)
 				return
 			}
 			if tc.Kind == "plugin_role_monitoring" {
-				t.Run("roles", TestPluginMonitoringSeparatesAdapterWorkflowAndSource)
+				t.Run("roles", TestPluginMonitoringSeparatesWorkflowAndSource)
 				t.Run("source_count", TestAdminSourceCountMatchesVisibleSources)
-				t.Run("authorization", TestAdapterAuthorizationCheckDoesNotImportData)
+				t.Run("authorization", TestSourceAuthorizationCheckDoesNotImportData)
 				t.Run("poll_interval", TestPluginStatusUsesConfiguredPollingInterval)
 				t.Run("on_demand", TestOnDemandSourceNeverExpiresFromInactivity)
 				return

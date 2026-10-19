@@ -74,7 +74,7 @@ func (q *request) workflowMailSource(id string) M {
 		rows = q.rows(`SELECT * FROM communication_sources WHERE enabled AND source_type='exchange' ORDER BY id`)
 	}
 	if len(rows) != 1 {
-		fail(409, "Укажите включённое подключение Exchange для отправки письма; автоматический выбор доступен для единственного подключения")
+		fail(409, "Укажите включённый источник Exchange для отправки письма; автоматический выбор доступен для единственного источника")
 	}
 	return rows[0]
 }
@@ -271,7 +271,7 @@ func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 			q.workflowFinishMail(lockedRun, current, false)
 			return true
 		}
-		state, status, message := "FAILED", "FAILED", "Не удалось подготовить подключение для отправки письма"
+		state, status, message := "FAILED", "FAILED", "Не удалось подготовить источник для отправки письма"
 		if attempted {
 			state, status, message = "WAITING_EFFECT", "UNKNOWN", "Исход отправки письма неизвестен; проверьте папку Отправленные перед повтором"
 		}

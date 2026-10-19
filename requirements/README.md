@@ -31,10 +31,10 @@
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
-| Плагины, подключения и источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
+| Плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
 | Асинхронные подтверждения и редактирование контекста в Review | [review.md](review.md) |
 | Событийный конвейер, workflow, редактор n8n, симуляция, пакетные процессы, базовая обработка объектов, опциональные вызовы, JS и отправка писем | [workflow.md](workflow.md) |
-| Формат переноса workflow, проверка плагинов и сопоставление подключений | [workflow-transfer.md](workflow-transfer.md) |
+| Формат переноса workflow, проверка плагинов и сопоставление источников | [workflow-transfer.md](workflow-transfer.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |

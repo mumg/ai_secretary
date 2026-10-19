@@ -79,15 +79,15 @@ func workflowComponent(id, label string, outputs ...string) M {
 			types = append(types, kind)
 		}
 		sort.Strings(types)
-		properties = M{"object_type": M{"type": "string", "title": "Тип объекта", "enum": types, "enumNames": workflowObjectLabels}, "source_ids": M{"type": "array", "title": "Подключения (пусто — все)", "items": M{"type": "string"}}, "action": workflowActionSchema(), "object_types": M{"type": "array", "items": M{"type": "string"}}}
+		properties = M{"object_type": M{"type": "string", "title": "Тип объекта", "enum": types, "enumNames": workflowObjectLabels}, "source_ids": M{"type": "array", "title": "Источники (пусто — все)", "items": M{"type": "string"}}, "action": workflowActionSchema(), "object_types": M{"type": "array", "items": M{"type": "string"}}}
 	case "core.optional":
 		properties = M{"package_id": text("ID пакета плагина"), "capability_id": text("ID возможности (если есть)"), "component_id": text("ID компонента внутри пакета"), "component_version": M{"type": "integer", "title": "Версия компонента", "minimum": 1}, "config": M{"type": "object", "title": "Параметры вызываемого компонента"}}
 	case "core.javascript":
 		properties = M{"code": M{"type": "string", "title": "JavaScript: context и envelope; return context (необязательно)", "format": "textarea", "minLength": 1, "maxLength": 65536}, "timeout_ms": M{"type": "integer", "title": "Время выполнения, мс (по умолчанию 500)", "minimum": 10, "maximum": 2000}}
 	case "core.send_mail":
-		properties = M{"draft_only": M{"type": []string{"boolean", "string"}, "title": "Сохранить как черновик"}, "append_signature": M{"type": []string{"boolean", "string"}, "title": "Добавить общую подпись (по умолчанию да)"}, "inline_images": M{"type": []string{"array", "string"}, "title": "Встроенные изображения", "items": M{"type": "object"}}, "source_id": text("ID подключения Exchange (пусто — единственное подключение)"), "to": text("Кому (адреса или =context.to)"), "cc": text("Копия (адреса или =context.cc)"), "bcc": text("Скрытая копия (адреса или =context.bcc)"), "subject": text("Тема (по умолчанию title)"), "body": M{"type": "string", "title": "Текст Markdown (по умолчанию context.body)", "format": "textarea"}}
+		properties = M{"draft_only": M{"type": []string{"boolean", "string"}, "title": "Сохранить как черновик"}, "append_signature": M{"type": []string{"boolean", "string"}, "title": "Добавить общую подпись (по умолчанию да)"}, "inline_images": M{"type": []string{"array", "string"}, "title": "Встроенные изображения", "items": M{"type": "object"}}, "source_id": text("ID источника Exchange (пусто — единственный источник)"), "to": text("Кому (адреса или =context.to)"), "cc": text("Копия (адреса или =context.cc)"), "bcc": text("Скрытая копия (адреса или =context.bcc)"), "subject": text("Тема (по умолчанию title)"), "body": M{"type": "string", "title": "Текст Markdown (по умолчанию context.body)", "format": "textarea"}}
 	case "core.confluence.publish":
-		properties = M{"plugin_id": text("Подключение Confluence"), "parent_page_id": text("ID родительской страницы"), "operation": M{"type": "string", "title": "Операция", "enum": []string{"upsert", "create", "update"}}, "page_id": text("ID обновляемой страницы (необязательно)"), "expected_version": M{"type": "integer", "minimum": 1, "title": "Ожидаемая версия страницы"}, "allow_updates": M{"type": "boolean", "title": "Разрешить обновление существующих страниц"}}
+		properties = M{"plugin_id": text("Источник Confluence"), "parent_page_id": text("ID родительской страницы"), "operation": M{"type": "string", "title": "Операция", "enum": []string{"upsert", "create", "update"}}, "page_id": text("ID обновляемой страницы (необязательно)"), "expected_version": M{"type": "integer", "minimum": 1, "title": "Ожидаемая версия страницы"}, "allow_updates": M{"type": "boolean", "title": "Разрешить обновление существующих страниц"}}
 	case "core.review":
 		properties = M{"title": text("Заголовок запроса"), "description": text("Описание запроса")}
 	case "core.set":
@@ -209,14 +209,14 @@ func (q *request) workflowSeed() {
 }
 func (q *request) workflowCatalog() []M {
 	items := workflowBuiltinComponents()
-	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.is_adapter,s.label FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND package_manifest->'workflow_components' IS NOT NULL AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT s.configuration_deleted AND (NOT p.is_adapter OR p.configuration_completed_at IS NOT NULL)`) {
+	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.source_id,s.label FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND package_manifest->'workflow_components' IS NOT NULL AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT s.configuration_deleted AND NOT p.is_adapter`) {
 		for _, raw := range workflowRecords(obj(p, "package_manifest")["workflow_components"]) {
 			c := workflowClone(raw)
 			c["id"] = str(p, "id") + ":" + str(c, "id")
 			c["plugin_id"], c["digest"] = p["id"], p["package_sha256"]
 			c["package_id"], c["capability_id"] = p["package_id"], p["capability_id"]
-			c["connection_label"], c["is_adapter"] = p["label"], p["is_adapter"]
-			c["hidden"] = boolean(p, "is_adapter") || (p["package_id"] == "confluence_resources" && raw["id"] == "publish_page")
+			c["source_label"], c["source_id"] = p["label"], p["source_id"]
+			c["hidden"] = p["package_id"] == "confluence_resources" && raw["id"] == "publish_page"
 			c["icon"] = "/api/v1/admin/plugin-icons/" + str(p, "id") + "?component=" + str(raw, "id")
 			items = append(items, c)
 		}

@@ -38,6 +38,10 @@ func sourcePluginManifest(manifest, capability any) M {
 		}
 		clone[field.Key] = value
 	}
+	clone["direct_connection"] = true
+	for _, raw := range array(clone["settings_fields"]) {
+		M(raw.(map[string]any))["scope"] = "source"
+	}
 	return clone
 }
 
@@ -60,4 +64,21 @@ func samePluginConfigurationValue(current, next any) bool {
 	check(json.Unmarshal(must(json.Marshal(current)), &left))
 	check(json.Unmarshal(must(json.Marshal(next)), &right))
 	return reflect.DeepEqual(left, right)
+}
+
+func sourceAddressField(manifest M, key string) bool {
+	if key == "base_url" || key == "url" || key == "server_url" {
+		return true
+	}
+	for _, raw := range array(manifest["resource_rules"]) {
+		if str(M(raw.(map[string]any)), "url_setting") == key {
+			return true
+		}
+	}
+	for _, raw := range array(manifest["auth_flows"]) {
+		if str(M(raw.(map[string]any)), "start_url_setting") == key {
+			return true
+		}
+	}
+	return false
 }

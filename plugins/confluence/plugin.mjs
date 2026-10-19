@@ -184,6 +184,14 @@ export function knowledgeStatus(metrics) {
     : 'Индексация Confluence завершена'};
 }
 
+export function syncFailureStatus(error) {
+  if (error?.name === 'PluginApiError' && Number.isInteger(error.status))
+    return `Сервер приложения отклонил данные Confluence (HTTP ${error.status})`;
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError')
+    return 'Синхронизация Confluence прервана по таймауту';
+  return 'Ошибка синхронизации Confluence; подробности в журнале';
+}
+
 async function main() {
   const { SECRETARY_PLUGIN_ID: pluginId, SECRETARY_PLUGIN_SECRET: secret,
     SECRETARY_PLUGIN_BASE_URL: gateway, SECRETARY_PLUGIN_CONFIG_FILE: configFile } = process.env;
@@ -196,18 +204,14 @@ async function main() {
       delete: createSignedTransport({ ...common, resource: 'contextDelete' }) },
     statusTransport: createSignedTransport({ ...common, resource: 'status' }) });
   const {runPublicationWorker}=await import('./publication.mjs');
-  if (process.env.SECRETARY_PLUGIN_IS_ADAPTER === "true") {
-    await runPublicationWorker(common,configFile,{connection:true});
-    return;
-  }
-  void runPublicationWorker(common,configFile);
+  void runPublicationWorker(common,configFile,{connection:true});
   let lastProbe = null;
   for (;;) {
     try {
       const loaded = await loadConfig(configFile);
       const config = loaded;
-      if(config.publish_space_key){await new Promise(resolve=>setTimeout(resolve,30000));continue;}
-      if (config.scope_type || config.space_keys) {
+      if(config.publish_space_key && !config.tracking_scopes){await new Promise(resolve=>setTimeout(resolve,30000));continue;}
+      if (config.tracking_scopes && JSON.parse(config.tracking_scopes).length || !config.tracking_scopes && (config.scope_type || config.space_keys)) {
         const {syncKnowledge} = await import('./knowledge.mjs');
         await client.reportStatus('BUSY','Индексация разделов Confluence');
         const metrics = await syncKnowledge(new ConfluenceProvider(config),
@@ -240,7 +244,7 @@ async function main() {
       } finally { clearTimeout(timer); }
     } catch (error) {
       pluginLog('plugin sync failed', 'WARN', { error: String(error?.stack || error) });
-      await client.reportStatus('DEGRADED', 'Ожидает доступ к Confluence').catch(() => {});
+      await client.reportStatus('DEGRADED', syncFailureStatus(error)).catch(() => {});
       await new Promise(resolve => setTimeout(resolve, 30000));
     }
   }

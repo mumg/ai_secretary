@@ -22,8 +22,11 @@ func TestWorkflowConfluencePermanentPaletteAndConnection(t *testing.T) {
 			if c["id"] == "core.confluence.publish" {
 				nodes++
 			}
-			if c["package_id"] == "confluence_resources" && boolean(c, "is_adapter") {
+			if c["package_id"] == "confluence_resources" && strings.HasSuffix(str(c, "id"), ":publish_page") {
 				connections++
+				if str(c, "source_label") != "Synthetic wiki source" || str(c, "source_id") == "" || c["is_adapter"] != nil {
+					t.Fatal("catalog must identify the ordinary source", c)
+				}
 				if !boolean(c, "hidden") {
 					t.Fatal("duplicate connection component in palette")
 				}
@@ -46,7 +49,7 @@ func TestWorkflowConfluencePermanentPaletteAndConnection(t *testing.T) {
 	check(err)
 	uploadSourcePluginPackage(t, s, data, 201)
 	assertPalette(0)
-	adapter := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/adapters", M{"capability_id": "pages", "label": "Synthetic wiki connection"}, 201).(map[string]any)
+	adapter := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/sources", M{"capability_id": "pages", "label": "Synthetic wiki source"}, 201).(map[string]any)
 	aid := str(adapter, "id")
 	endpoint := "/api/v1/admin/plugins/" + aid
 	call(t, s, "PUT", endpoint+"/settings", M{"values": M{"base_url": "https://wiki.example.test", "auth_type": "pat", "personal_token": "synthetic-token"}}, 200)
@@ -88,8 +91,7 @@ func TestWorkflowConfluencePermanentPaletteAndConnection(t *testing.T) {
 		t.Fatal("connection did not receive publication")
 	}
 	// Connection credentials still cannot ingest data on behalf of a source.
-	signedPluginPathCall(t, s, aid, secret, "synthetic_resource_claim_0001", "resource-jobs:claim", M{}, 403)
-	signedPluginPathCall(t, s, aid, secret, "synthetic_legacy_claim_0001", "workflow:claim", M{}, 403)
+	signedPluginPathCall(t, s, aid, secret, "synthetic_resource_claim_0001", "resource-jobs:claim", M{}, 200)
 	output := workflowClone(obj(step, "input"))
 	obj(output, "context")["confluence_publication"] = M{"id": "100", "version": 1}
 	signedPluginPathCall(t, s, aid, secret, "synthetic_publish_complete_0001", "workflow:component-complete", M{"step_id": step["id"], "lease_token": step["lease_token"], "output": output}, 200)
