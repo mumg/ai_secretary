@@ -229,7 +229,8 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 	}
 	plugin := q.one(`SELECT `+pluginListColumns+` FROM plugin_installations p
 		JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1 FOR UPDATE OF p`, id)
-	if boolean(plugin, "is_adapter") {
+	adapterComponentRequest := permission == pluginWorkflowExecute && q.r.Method == "POST" && (strings.HasSuffix(q.r.URL.Path, "/workflow:component-claim") || strings.HasSuffix(q.r.URL.Path, "/workflow:component-complete"))
+	if boolean(plugin, "is_adapter") && (!adapterComponentRequest || plugin["configuration_completed_at"] == nil || len(workflowRecords(obj(plugin, "package_manifest")["workflow_components"])) == 0) {
 		fail(403, "Adapters do not submit source data")
 	}
 	q.pluginAdapterReady(id)

@@ -172,6 +172,9 @@ func workflowMergeGraph(g workflowGraph) M {
 	g = workflowActionEditorGraph(workflowDecode(workflowMap(g)))
 	for i := range g.Nodes {
 		g.Nodes[i].Component = nil
+		if g.Nodes[i].Type == "core.loop" {
+			g.Nodes[i].Parameters["body"] = workflowMergeGraph(workflowDecode(g.Nodes[i].Parameters["body"]))
+		}
 	}
 	if g.Nodes == nil {
 		g.Nodes = []workflowNode{}

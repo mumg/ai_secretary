@@ -196,6 +196,10 @@ async function main() {
       delete: createSignedTransport({ ...common, resource: 'contextDelete' }) },
     statusTransport: createSignedTransport({ ...common, resource: 'status' }) });
   const {runPublicationWorker}=await import('./publication.mjs');
+  if (process.env.SECRETARY_PLUGIN_IS_ADAPTER === "true") {
+    await runPublicationWorker(common,configFile,{connection:true});
+    return;
+  }
   void runPublicationWorker(common,configFile);
   let lastProbe = null;
   for (;;) {

@@ -105,6 +105,8 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 			n.Type, n.Parameters = "core.send_mail", g.Nodes[3].Parameters
 		}
 		return q.workflowSendMail(n, env, step, run)
+	case "core.confluence.publish":
+		return q.workflowConfluencePublish(n, env, step, run)
 	case "core.send_mail":
 		return q.workflowSendMail(n, env, step, run)
 	case "core.loop":

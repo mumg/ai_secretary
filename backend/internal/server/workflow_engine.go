@@ -43,7 +43,11 @@ func (q *request) workflowStart(def M, g workflowGraph, entry string, input M, k
 			fail(422, "Workflow child depth limit exceeded")
 		}
 	}
-	g = q.workflowPin(g)
+	if parent == nil {
+		g = q.workflowNewRunPins(g)
+	} else {
+		g = q.workflowPin(g)
+	}
 	input = workflowClone(input)
 	validateWorkflowEnvelope(input)
 	if _, ok := g.node(entry); !ok {

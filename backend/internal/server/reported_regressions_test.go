@@ -94,6 +94,19 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				}
 				return
 			}
+			if tc.Kind == "workflow_unchanged_template_updates" {
+				TestWorkflowUnmodifiedMigratedTemplateUpdatesDirectly(t)
+				TestWorkflowSameTemplateKeepsVersionAndRefreshesNewRunPins(t)
+				TestWorkflowIdenticalPublishDoesNotCreateVersion(t)
+				TestWorkflowPendingUntouchedUpdateIsRepaired(t)
+				TestWorkflowPublishedEditIsNotReplaced(t)
+				TestWorkflowMetadataUpdateKeepsGraphVersion(t)
+				return
+			}
+			if tc.Kind == "confluence_permanent_workflow_palette" {
+				TestWorkflowConfluencePermanentPaletteAndConnection(t)
+				return
+			}
 			if tc.Kind == "meeting_result_workflow_action_visibility" {
 				TestWorkflowMeetingResultActionPublicationNotification(t)
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

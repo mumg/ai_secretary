@@ -13,7 +13,7 @@ const numeric = (id) => typeof id === "string" && /^[1-9][0-9]{0,19}$/.test(id);
 // An optional source-level root restricts the parent to that subtree.
 export async function publishPage(provider, input, parameters = {}) {
   const config = provider.config;
-  const space = String(config.publish_space_key || "");
+  let space = String(config.publish_space_key || "");
   const parent = parameters.parent_page_id;
   const allowedRoot = String(config.publish_parent_page_id || "");
   const operation = parameters.operation || "upsert";
@@ -21,7 +21,7 @@ export async function publishPage(provider, input, parameters = {}) {
   const expectedVersion = parameters.expected_version;
   const title = input?.title;
   const content = input?.context?.body;
-  if (!space || space.length > 100)
+  if (space.length > 100)
     throw new PublicationError("Publication space is not configured");
   if (!numeric(parent))
     throw new PublicationError("Configure parent_page_id in the workflow node");
@@ -55,7 +55,7 @@ export async function publishPage(provider, input, parameters = {}) {
   if (
     parentResult.status !== "available" ||
     parentPage?.type !== "page" ||
-    parentPage.space?.key !== space ||
+    (space && parentPage.space?.key !== space) ||
     (allowedRoot &&
       parent !== allowedRoot &&
       !parentPage.ancestors?.some((p) => String(p.id) === allowedRoot))
@@ -63,6 +63,8 @@ export async function publishPage(provider, input, parameters = {}) {
     throw new PublicationError(
       "Publication parent is unavailable or outside the configured destination",
     );
+  space ||= String(parentPage.space?.key || "");
+  if (!space || space.length > 100) throw new PublicationError("Publication space is unavailable");
   let existing;
   if (explicitID) {
     const found = await provider.request(
@@ -109,7 +111,7 @@ export async function publishPage(provider, input, parameters = {}) {
       throw new PublicationError(
         "Page already exists; choose update or create-or-update",
       );
-    if (config.publish_allow_updates !== "true")
+    if (config.publish_allow_updates !== "true" && !(config.publish_allow_updates === undefined && parameters.allow_updates === true))
       throw new PublicationError(
         "Page updates are disabled for this connection",
       );
@@ -214,6 +216,7 @@ export async function runPublicationWorker(
   configFile,
   {
     signal,
+    connection = false,
     pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   } = {},
 ) {
@@ -229,7 +232,7 @@ export async function runPublicationWorker(
     let step;
     try {
       const config = await loadConfig(configFile);
-      if (!config.publish_space_key) {
+      if (!connection && !config.publish_space_key) {
         await pause(3000);
         continue;
       }

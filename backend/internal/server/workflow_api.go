@@ -122,6 +122,12 @@ func (s *Server) workflowRoutes() {
 		g := workflowActionEditorGraph(workflowDecode(d["draft"]))
 		q.validateWorkflow(g)
 		q.workflowCheckBindings(str(d, "id"), g)
+		if num(d, "published_version") > 0 {
+			current := q.workflowDefinition(str(d, "id"))
+			if hash(workflowMergeGraph(workflowDecode(current["graph"]))) == hash(workflowMergeGraph(g)) {
+				return M{"version": d["published_version"]}
+			}
+		}
 		g = q.workflowPin(g)
 		version := int(num(d, "published_version")) + 1
 		q.wfExec(`INSERT INTO wf_versions(definition_id,version,graph) VALUES($1,$2,$3)`, d["id"], version, workflowJSON(g))

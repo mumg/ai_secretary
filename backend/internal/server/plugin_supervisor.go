@@ -148,8 +148,9 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 	}
 	var raw []byte
 	var packageID, capabilityID string
-	if err := s.Pool.QueryRow(ctx, `SELECT package_bytes,package_id,coalesce(capability_id,'') FROM plugin_installations
-		WHERE id=$1 AND enabled=true AND package_sha256=$2`, id, digest).Scan(&raw, &packageID, &capabilityID); err != nil {
+	var adapter bool
+	if err := s.Pool.QueryRow(ctx, `SELECT package_bytes,package_id,coalesce(capability_id,''),is_adapter FROM plugin_installations
+		WHERE id=$1 AND enabled=true AND package_sha256=$2`, id, digest).Scan(&raw, &packageID, &capabilityID, &adapter); err != nil {
 		return nil, err
 	}
 	directory, manifest, err := extractPluginPackage(filepath.Join(s.Config.DataDir, "plugins"), id, packageID, digest, raw)
@@ -190,6 +191,7 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 	command.Dir = directory
 	command.Env = []string{"SECRETARY_PLUGIN_ID=" + id, "SECRETARY_PLUGIN_SECRET=" + secret,
 		"SECRETARY_PLUGIN_BASE_URL=" + origin, "SECRETARY_PLUGIN_CONFIG_FILE=" + configFile,
+		"SECRETARY_PLUGIN_IS_ADAPTER=" + strconv.FormatBool(adapter),
 		"SECRETARY_PLUGIN_PACKAGE_ID=" + packageID, "SECRETARY_PLUGIN_CAPABILITY_ID=" + capabilityID,
 		"HOME=" + directory, "TMPDIR=" + directory}
 	if runtime.GOOS == "windows" {
@@ -258,7 +260,7 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 		}
 		rows, err := store.Rows(ctx, s.Pool, `SELECT p.id,p.package_sha256,p.secret_encrypted FROM plugin_installations p
 			JOIN communication_sources s ON s.id=p.source_id WHERE p.enabled AND s.enabled
-			AND NOT p.is_template AND NOT p.is_adapter AND (p.adapter_id IS NULL OR EXISTS (SELECT 1 FROM plugin_installations a WHERE a.id=p.adapter_id AND a.enabled AND a.configuration_completed_at IS NOT NULL)) AND p.package_bytes IS NOT NULL ORDER BY p.id`)
+			AND NOT p.is_template AND (NOT p.is_adapter OR (p.configuration_completed_at IS NOT NULL AND p.permissions ? 'workflow.execute' AND CASE WHEN jsonb_typeof(p.package_manifest->'workflow_components')='array' THEN jsonb_array_length(p.package_manifest->'workflow_components')>0 ELSE false END)) AND (p.adapter_id IS NULL OR EXISTS (SELECT 1 FROM plugin_installations a WHERE a.id=p.adapter_id AND a.enabled AND a.configuration_completed_at IS NOT NULL)) AND p.package_bytes IS NOT NULL ORDER BY p.id`)
 		if err != nil {
 			slog.Warn("plugin supervisor query failed", "error_type", fmt.Sprintf("%T", err))
 		} else {
