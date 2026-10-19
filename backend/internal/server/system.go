@@ -35,7 +35,7 @@ func (s *Server) Start(ctx context.Context) {
 }
 func (s *Server) publish(topic string) {
 	switch topic {
-	case "review", "all", "delegations", "tasks", "meetings", "contexts", "results", "threads", "events", "chat", "status":
+	case "workflows", "workflow", "review", "all", "delegations", "tasks", "meetings", "contexts", "results", "threads", "events", "chat", "status":
 	default:
 		return
 	}
@@ -183,7 +183,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	if sendStatus() != nil {
 		return
 	}
-	statusTicker := time.NewTicker(5 * time.Second)
+	statusTicker := time.NewTicker(time.Second)
 	defer statusTicker.Stop()
 	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
@@ -607,7 +607,7 @@ func (s *Server) statusSnapshot(ctx context.Context) (M, error) {
 	s.live.statusMu.Lock()
 	snapshot := s.live.statusSnapshot
 	age := time.Since(s.live.statusAt)
-	if snapshot != nil && age < 2*time.Second {
+	if snapshot != nil && age < time.Second {
 		s.live.statusMu.Unlock()
 		return snapshot, nil
 	}

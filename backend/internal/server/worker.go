@@ -53,6 +53,9 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 }
 func (s *Server) Worker(ctx context.Context) {
 	go s.maintainLLMRecent(ctx)
+	workflowDone := make(chan struct{})
+	go func() { defer close(workflowDone); s.workflowExecutor(ctx) }()
+	defer func() { <-workflowDone }()
 	waiting := false
 	for ctx.Err() == nil {
 		ready, err := s.setupWizardReady(ctx)
@@ -194,6 +197,7 @@ func (s *Server) eventWorkers(ctx context.Context) {
 }
 func (s *Server) processEvent(ctx context.Context) bool {
 	var eventID any
+	var workflowID string
 	attempts := 0
 	worked, e := s.job(ctx, func(q *request) bool {
 		// A permanently failing oldest mail must not hold every later mail in
@@ -238,9 +242,12 @@ func (s *Server) processEvent(ctx context.Context) bool {
 			if !q.eventThreadReady(rows[0]) {
 				return false
 			}
-			q.analyzeEvent(rows[0])
+			workflowID = q.workflowStartEvent(rows[0])
 			return true
 		})
+	}
+	if e == nil && workflowID != "" {
+		s.drainWorkflow(ctx, workflowID)
 	}
 	if e != nil && eventID != nil {
 		detail := "Ошибка обработки; будет повторено"
@@ -444,126 +451,14 @@ func (q *request) attachmentTexts(event M) []string {
 	return out
 }
 func (q *request) analyzeEvent(event M) {
-	q.historicalNotifications = boolean(event, "notification_history") || event["analyzed_at"] != nil
-	now := q.now()
-	if str(event, "thread_external_id") == "" {
-		event = q.update("communication_events", event["id"], M{"thread_external_id": event["external_id"]})
-	}
-	if event["event_type"] == "meeting_invitation" {
-		q.upsertMeeting(event)
-		q.update("communication_events", event["id"], M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_result": M{"calendar_event": true}, "analyzed_at": now, "semantic_version": currentSemanticVersion, "semantic_summary": event["subject"]})
-		q.rebuildPlan()
-		return
-	}
-	if filter := q.filtered(event); filter != nil {
-		q.update("communication_events", event["id"], M{"analysis_state": filter["state"], "analysis_error": nil, "next_analysis_at": nil, "analysis_result": M{"skipped": true, "filter": pick(filter, "kind", "value")}, "analyzed_at": now, "semantic_summary": bounded(str(event, "subject"), 8000), "semantic_categories": []string{"Исключено из автоматического анализа"}, "semantic_version": currentSemanticVersion})
-		q.rebuildThread(event, M{})
-		return
-	}
-	event = q.reconcileThread(event)
-	waitingForResource, externalRows := q.prepareExternalContext(event)
-	if waitingForResource {
-		return
-	}
-	context := q.messageAnalysisContext(event)
-	contextRows, tasks := context.Previous, context.Tasks
-	assignment, names, addresses := context.Assignment, context.Names, context.Addresses
-	settings := q.settings()
-	llm := obj(settings, "llm")
-	readyResources, resourceGaps := externalContextPayload(externalRows, 8000)
-	q.analyzeLongExternalResources(event["id"], externalRows, readyResources)
-	payload := context.Payload
-	payload["external_resources"] = readyResources
-	payload["external_resource_gaps"] = resourceGaps
-	prompt := q.mailMemoryPrompt(event, payload, "message_analysis", str(obj(llmDefinitions, "prompts"), "analyze"))
-	response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: "message_analysis", Prompt: prompt, Schema: "AnalysisResult", Input: payload}))
-	analysis := response.Value
-	llm = response.Model.settings(llm)
-	analysis["external_context"] = M{"resources": readyResources, "gaps": resourceGaps}
-	if str(analysis, "summary") == "" || str(analysis, "thread_summary") == "" {
-		panic(fmt.Errorf("invalid semantic analysis"))
-	}
-	mailing := obj(analysis, "mailing")
-	isMailing := event["event_type"] == "email" && boolean(mailing, "detected") && num(mailing, "confidence") >= 0.8
-	candidates, _ := analysis["tasks"].([]any)
-	if !isMailing && event["event_type"] == "email" && boolean(assignment, "eligible") && len(candidates) == 0 && q.initialAssignmentAllowed(event) && needsFocusedTaskCheck(str(event, "subject"), str(event, "analysis_delta")) {
-		analysis["task_extraction"] = M{"status": "PENDING", "attempts": 0, "next_at": now}
-	}
-	if !isMailing && event["event_type"] != "external_task" && boolean(assignment, "eligible") {
-		for _, value := range candidates {
-			candidate, ok := value.(map[string]any)
-			if !ok {
-				panic(fmt.Errorf("invalid task candidate"))
-			}
-			q.taskCandidate(event, candidate, assignment, addresses, names, llm, contextRows...)
+	env := workflowEventEnvelope(event)
+	for _, stage := range []string{"prepare", "analyze", "tasks", "meeting_summary", "save", "delegations", "plan"} {
+		if q.workflowEventStage(stage, env) {
+			return
 		}
 	}
-	if event["direction"] == "OUTGOING" && !isMailing {
-		if completions, ok := analysis["completion_candidates"].([]any); ok {
-			for _, value := range completions {
-				c, ok := value.(map[string]any)
-				if !ok || num(c, "confidence") < num(llm, "possible_completion_confidence") {
-					continue
-				}
-				for _, t := range tasks {
-					if t["id"] == c["task_id"] {
-						q.updateTask(t["id"], M{"status": "POSSIBLY_COMPLETED", "evidence": c["evidence"]})
-					}
-				}
-			}
-		}
-	}
-	if event["event_type"] == "meeting_transcript" {
-		meetingSummary := q.summarizeMeeting(event, int(num(llm, "context_length")))
-		analysis["summary"] = meetingSummary["summary"]
-		analysis["thread_summary"] = meetingSummary["summary"]
-		analysis["decisions"] = meetingSummary["decisions"]
-		analysis["agreements"] = meetingSummary["agreements"]
-		analysis["meeting_summary_version"] = currentMeetingSummaryVersion
-	}
-	update := M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_model": llm["model"], "analysis_result": analysis, "analyzed_at": now, "semantic_version": currentSemanticVersion, "semantic_summary": bounded(str(analysis, "thread_summary"), 8000)}
-	analysis["assignment_signals"] = assignment
-	analysis["task_extraction_version"] = currentTaskExtractionVersion
-	analysis["delegation_extraction_version"] = currentDelegationExtractionVersion
-	index := []string{str(update, "semantic_summary")}
-	for key, limit := range map[string]int{"categories": 12, "keywords": 30, "people": 30, "organizations": 20, "decisions": 20, "agreements": 20} {
-		values := stringsArray(analysis[key])
-		if len(values) > limit {
-			values = values[:limit]
-		}
-		update["semantic_"+key] = values
-		index = append(index, values...)
-	}
-	update["semantic_index"] = strings.ToLower(strings.Join(index, "\n"))
-	if event["event_type"] == "email" {
-		update["is_mailing"] = isMailing
-		update["mailing_confidence"] = mailing["confidence"]
-		update["mailing_kind"] = mailing["kind"]
-		update["mailing_version"] = currentMailingVersion
-		update["mailing_analyzed_at"] = now
-	}
-	event = q.update("communication_events", event["id"], update)
-	if event["event_type"] == "meeting_transcript" {
-		q.exec("UPDATE meeting_results SET summary=$2,decisions=$3,agreements=$4,analyzed_at=now(),updated_at=now() WHERE source_event_id=$1 AND edited_at IS NULL", event["id"], analysis["summary"], must(json.Marshal(update["semantic_decisions"])), must(json.Marshal(update["semantic_agreements"])))
-		for _, result := range q.rows("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"]) {
-			q.linkTranscript(result, event, q.calendarCandidates())
-		}
-		q.consolidateResults()
-		for _, result := range q.rows("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"]) {
-			q.queueMeetingMail(result, true)
-		}
-	} else {
-		if !isMailing {
-			q.recordEmailResult(event, analysis)
-		}
-		q.rebuildThread(event, analysis)
-	}
-	if !isMailing && event["event_type"] != "external_task" {
-		q.analyzeDelegations(event, payload)
-	}
-	q.update("communication_events", event["id"], M{"analyzed_at": q.now()})
-	q.rebuildPlan()
 }
+
 func (q *request) taskCandidate(event, candidate, assignment M, addresses, names []string, llm M, previous ...M) {
 	if candidate["assignee"] == "other" {
 		return
@@ -728,6 +623,7 @@ func (q *request) upsertMeeting(event M) {
 		values["external_uid"] = calendar["uid"]
 		meeting := q.insert("meetings", values)
 		q.refreshResultLinks(meeting)
+		q.workflowEmit("meeting.created", meeting)
 	} else {
 		previous := timestamp(rows[0]["last_event_at"])
 		incoming := timestamp(event["occurred_at"])
@@ -742,6 +638,7 @@ func (s *Server) processChat(ctx context.Context) bool {
 	attempt := 0
 	var live *chatLiveWriter
 	var finalAnswer string
+	var workflowID string
 	worked, e := s.job(ctx, func(q *request) bool {
 		rows := q.rows(`SELECT r.* FROM chat_requests r WHERE ((r.status='PENDING' AND (r.next_attempt_at IS NULL OR r.next_attempt_at<=now())) OR (r.status='PROCESSING' AND r.started_at<now()-interval '15 minutes'))
  AND (r.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM chat_requests previous WHERE previous.session_id=r.session_id
@@ -759,12 +656,14 @@ func (s *Server) processChat(ctx context.Context) bool {
 			m["history"] = q.chatSessionHistory(m)
 		}
 		q.updateChatRequest(id, M{"status": "PROCESSING", "started_at": time.Now(), "attempts": attempt, "history": m["history"]})
-		result := q.archiveAnswer(m, nil, live.publish)
-		finalAnswer = str(result, "answer")
-		q.updateChatRequest(id, M{"status": "COMPLETED", "answer": result["answer"], "references": result["references"], "error": nil, "next_attempt_at": nil, "completed_at": time.Now(), "context_valid": true})
+		workflowID = q.workflowStartBackground("chat.requested", "chat", str(m, "id"), m)
+
 		return true
 	})
-	if e == nil && worked && live != nil {
+	if e == nil && workflowID != "" {
+		s.drainWorkflow(ctx, workflowID)
+	}
+	if e == nil && worked && live != nil && finalAnswer != "" {
 		live.publish(chatUpdate{Stage: "complete", Message: "Ответ готов", Answer: finalAnswer})
 	}
 	if e != nil && id != nil {
@@ -795,8 +694,9 @@ func (s *Server) processChat(ctx context.Context) bool {
 }
 func (s *Server) processContext(ctx context.Context) bool {
 	var meetingID any
+	var workflowID string
 	worked, e := s.job(ctx, func(q *request) bool {
-		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
+		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.status<>'PROCESSING' AND c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
 		if len(rows) == 0 {
 			return false
 		}
@@ -806,11 +706,15 @@ func (s *Server) processContext(ctx context.Context) bool {
 			q.exec("UPDATE meeting_contexts SET status='NOT_REQUESTED',requested_at=NULL,next_refresh_at=NULL,notify_after=NULL,updated_at=now() WHERE meeting_id=$1", meetingID)
 			return true
 		}
-		q.exec("UPDATE meeting_contexts SET status='PROCESSING',started_at=now(),generation=$2 WHERE meeting_id=$1", m["meeting_id"], newID())
-		answer := q.archiveAnswer(M{"query": m["title"], "history": []any{}, "tag_ids": []any{}, "literal_topic": true, "before": q.now()}, nil)
-		q.exec(`UPDATE meeting_contexts SET status=CASE WHEN json_array_length($3::json)>0 THEN 'READY' ELSE 'EMPTY' END,summary=$2,"references"=$3,input_fingerprint=$4,generated_at=now(),notify_after=CASE WHEN requested_at IS NOT NULL THEN now() ELSE NULL END,next_refresh_at=now()+interval '15 minutes',error=NULL,updated_at=now() WHERE meeting_id=$1`, m["meeting_id"], answer["answer"], must(json.Marshal(answer["references"])), hash(answer))
+		m["generation"] = newID()
+		q.exec("UPDATE meeting_contexts SET status='PROCESSING',started_at=now(),generation=$2 WHERE meeting_id=$1", m["meeting_id"], m["generation"])
+		workflowID = q.workflowStartBackground("meeting_context.requested", "meeting_context", str(m, "meeting_id"), m)
+
 		return true
 	})
+	if e == nil && workflowID != "" {
+		s.drainWorkflow(ctx, workflowID)
+	}
 	if e != nil {
 		var failure *llmFailure
 		if meetingID != nil && errors.As(e, &failure) && failure.terminal {

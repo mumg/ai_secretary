@@ -1,0 +1,526 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+type workflowNode struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Type        string    `json:"type"`
+	TypeVersion int       `json:"typeVersion"`
+	Position    []float64 `json:"position"`
+	Parameters  M         `json:"parameters"`
+	Component   M         `json:"component_snapshot,omitempty"`
+	Settings    M         `json:"settings,omitempty"`
+}
+type workflowConnection struct {
+	Node  string `json:"node"`
+	Type  string `json:"type"`
+	Index int    `json:"index"`
+}
+type workflowGraph struct {
+	Nodes       []workflowNode                               `json:"nodes"`
+	Connections map[string]map[string][][]workflowConnection `json:"connections"`
+	Actions     []M                                          `json:"actions"`
+}
+
+func workflowDecode(v any) workflowGraph {
+	var g workflowGraph
+	if json.Unmarshal(must(json.Marshal(v)), &g) != nil {
+		fail(422, "Invalid workflow graph")
+	}
+	return g
+}
+func workflowMap(v any) M { var m M; check(json.Unmarshal(must(json.Marshal(v)), &m)); return m }
+func workflowClone(v M) M { return workflowMap(v) }
+func workflowRecords(v any) []M {
+	var result []M
+	check(json.Unmarshal(must(json.Marshal(v)), &result))
+	return result
+}
+func workflowJSON(v any) []byte { return must(json.Marshal(v)) }
+func (g workflowGraph) node(id string) (workflowNode, bool) {
+	for _, n := range g.Nodes {
+		if n.ID == id {
+			return n, true
+		}
+	}
+	return workflowNode{}, false
+}
+func (g workflowGraph) ports(id string) [][]workflowConnection { return g.Connections[id]["main"] }
+func (g workflowGraph) incoming(id string) []string {
+	out := []string{}
+	for _, n := range g.Nodes {
+		for _, port := range g.ports(n.ID) {
+			for _, c := range port {
+				if c.Node == id {
+					out = append(out, n.ID)
+				}
+			}
+		}
+	}
+	return out
+}
+func workflowComponent(id, label string, outputs ...string) M {
+	if len(outputs) == 0 {
+		outputs = []string{"Далее"}
+	}
+	properties := M{}
+	text := func(title string) M { return M{"type": "string", "title": title} }
+	switch id {
+	case "core.trigger":
+		types := []string{}
+		for kind := range workflowObjectLabels {
+			types = append(types, kind)
+		}
+		sort.Strings(types)
+		properties = M{"object_type": M{"type": "string", "title": "Тип объекта", "enum": types, "enumNames": workflowObjectLabels}, "source_ids": M{"type": "array", "title": "Подключения (пусто — все)", "items": M{"type": "string"}}, "action": workflowActionSchema(), "object_types": M{"type": "array", "items": M{"type": "string"}}}
+	case "core.optional":
+		properties = M{"package_id": text("ID пакета плагина"), "capability_id": text("ID возможности (если есть)"), "component_id": text("ID компонента внутри пакета"), "component_version": M{"type": "integer", "title": "Версия компонента", "minimum": 1}, "config": M{"type": "object", "title": "Параметры вызываемого компонента"}}
+	case "core.javascript":
+		properties = M{"code": M{"type": "string", "title": "JavaScript: context и envelope; return context (необязательно)", "format": "textarea", "minLength": 1, "maxLength": 65536}, "timeout_ms": M{"type": "integer", "title": "Время выполнения, мс (по умолчанию 500)", "minimum": 10, "maximum": 2000}}
+	case "core.send_mail":
+		properties = M{"draft_only": M{"type": []string{"boolean", "string"}, "title": "Сохранить как черновик"}, "append_signature": M{"type": []string{"boolean", "string"}, "title": "Добавить общую подпись (по умолчанию да)"}, "inline_images": M{"type": []string{"array", "string"}, "title": "Встроенные изображения", "items": M{"type": "object"}}, "source_id": text("ID подключения Exchange (пусто — единственное подключение)"), "to": text("Кому (адреса или =context.to)"), "cc": text("Копия (адреса или =context.cc)"), "bcc": text("Скрытая копия (адреса или =context.bcc)"), "subject": text("Тема (по умолчанию title)"), "body": M{"type": "string", "title": "Текст Markdown (по умолчанию context.body)", "format": "textarea"}}
+	case "core.review":
+		properties = M{"title": text("Заголовок запроса"), "description": text("Описание запроса")}
+	case "core.set":
+		properties = M{"values": M{"type": "object", "title": "Изменяемые поля и значения"}}
+	case "core.condition":
+		properties = M{"path": text("Путь поля"), "operator": M{"type": "string", "title": "Оператор", "enum": []string{"equals", "not_equals", "contains", "exists", "greater"}}, "value": M{"title": "Значение (JSON)"}}
+	case "core.wait":
+		properties = M{"seconds": M{"type": "number", "title": "Ожидание, секунд", "minimum": 0, "maximum": 31536000}}
+	case "core.create_task":
+		properties = M{"source_event_id": text("ID исходного объекта (необязательно)"), "reuse_source_task": M{"type": "boolean", "title": "Обновить существующую задачу исходного объекта"}, "title": text("Название задачи"), "description": text("Описание"), "priority": text("Приоритет"), "due_at": M{"type": []string{"string", "null"}, "title": "Срок"}}
+	case "core.create_assignment":
+		properties = M{"title": text("Название поручения"), "description": text("Описание"), "expected_result": text("Ожидаемый результат"), "assignee_name": text("Исполнитель"), "assignee_email": text("Адрес исполнителя")}
+	case "core.llm":
+		properties = M{"purpose": text("Назначение анализа"), "prompt": text("Промпт"), "schema": text("Схема результата")}
+	}
+	component := M{"id": id, "name": label, "version": 1, "icon": "/admin/assets/workflow-icons/" + id + ".svg", "outputs": outputs, "parameters_schema": M{"type": "object", "properties": properties}, "builtin": true}
+	if id == "core.trigger" {
+		obj(component, "parameters_schema")["required"] = []string{"object_type"}
+	}
+	if id == "core.optional" {
+		obj(component, "parameters_schema")["required"] = []string{"package_id", "component_id"}
+	}
+	if id == "core.javascript" {
+		obj(component, "parameters_schema")["required"] = []string{"code"}
+	}
+	if id == "core.send_mail" {
+		component["side_effects"] = true
+		component["reads"] = []string{"context.mail"}
+		component["writes"] = []string{"context.mail", "context.mail_delivery", "context.simulated_action"}
+	}
+	return component
+}
+func workflowBuiltinComponents() []M {
+	c := []M{workflowComponent("core.optional", "Опциональный вызов", "Далее", "Пропущено"), workflowComponent("core.javascript", "Выполнить JavaScript"), workflowComponent("core.send_mail", "Отправить письмо"), workflowComponent("core.trigger", "Стартовое событие"), workflowComponent("core.set", "Изменить контекст"), workflowComponent("core.condition", "Условие", "Да", "Нет"), workflowComponent("core.loop", "Цикл с ограничением"), workflowComponent("core.await_children", "Дождаться дочерних процессов"), workflowComponent("core.merge", "Объединение веток"), workflowComponent("core.review", "Подтверждение пользователем", "Согласен", "Отклонено"), workflowComponent("core.wait", "Ожидание"), workflowComponent("core.finish", "Завершение"), workflowComponent("core.create_task", "Создать задачу"), workflowComponent("core.create_assignment", "Создать поручение"), workflowComponent("core.task.confirm", "Подтвердить задачу"), workflowComponent("core.task.reject", "Отклонить задачу"), workflowComponent("core.assignment.confirm", "Подтвердить поручение"), workflowComponent("core.assignment.reject", "Отклонить поручение"), workflowComponent("core.plan", "Пересчитать план"), workflowComponent("core.llm", "Анализ LM"), workflowComponent("core.publish", "Внешнее действие")}
+	for _, stage := range []struct{ id, name string }{{"prepare", "Подготовка события и источников"}, {"analyze", "Анализ сообщения"}, {"tasks", "Выделение задач"}, {"meeting_summary", "Итоги встречи"}, {"save", "Сохранение результата"}, {"delegations", "Выделение поручений"}, {"plan", "Обновление плана"}} {
+		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))
+	}
+
+	for _, step := range []struct{ id, name string }{{"builtin.chat.answer", "Поиск и подготовка ответа"}, {"builtin.chat.save", "Сохранение ответа"}, {"builtin.rag.lexical", "Разбиение и текстовый индекс"}, {"builtin.rag.embedding", "Поисковые векторы"}, {"builtin.focused_tasks", "Уточняющий анализ задач"}, {"builtin.thread.analyze", "Анализ тем переписки"}, {"builtin.thread.save", "Сохранение резюме переписки"}, {"builtin.context.analyze", "Подготовка контекста встречи"}, {"builtin.context.save", "Сохранение контекста встречи"}} {
+		c = append(c, workflowComponent(step.id, step.name))
+	}
+	return c
+}
+func workflowLinear(types []string) workflowGraph {
+	g := workflowGraph{Connections: map[string]map[string][][]workflowConnection{}, Actions: []M{}}
+	catalog := map[string]M{}
+	for _, c := range workflowBuiltinComponents() {
+		catalog[str(c, "id")] = c
+	}
+	for i, t := range types {
+		id := fmt.Sprintf("step-%d", i)
+		g.Nodes = append(g.Nodes, workflowNode{ID: id, Name: str(catalog[t], "name"), Type: t, TypeVersion: 1, Position: []float64{float64(i * 240), 180}, Parameters: M{}})
+		if t == "core.trigger" {
+			g.Nodes[i].Parameters = M{"object_type": "message"}
+		}
+		if i > 0 {
+			g.Connections[fmt.Sprintf("step-%d", i-1)] = map[string][][]workflowConnection{"main": {{{Node: id, Type: "main"}}}}
+		}
+	}
+	return g
+}
+func workflowDefaults() []M {
+	event := workflowLinear([]string{"core.trigger", "builtin.event.prepare", "builtin.event.analyze", "builtin.event.tasks", "builtin.event.meeting_summary", "builtin.event.save", "builtin.event.delegations", "builtin.event.plan", "core.finish"})
+	for i := range event.Nodes {
+		event.Nodes[i].Parameters["max_attempts"] = 8
+	}
+	event.Nodes[0].Parameters = M{"event_types": []string{"email", "message", "meeting_transcript", "meeting_invitation", "external_task"}}
+	event, _ = workflowUpgradeObjectTriggers(event, "builtin.events")
+	definitions := []M{{"id": "builtin.events", "name": "Обработка писем, сообщений и встреч", "description": "Перенесённые правила анализа источников, выделения задач и поручений", "graph": event}}
+	for _, kind := range []string{"task", "assignment"} {
+		g := workflowLinear([]string{"core.trigger", "core.condition", "core.review", "core." + kind + ".confirm", "core.plan", "core.finish", "core." + kind + ".reject"})
+		g.Nodes[0].Parameters = M{"object_type": kind}
+		status := "NEEDS_CONFIRMATION"
+		name := "Обработка задач"
+		if kind == "assignment" {
+			status = "IN_REVIEW"
+			name = "Обработка поручений"
+		}
+		g.Nodes[1].Parameters = M{"path": "original.status", "operator": "equals", "value": status}
+		g.Nodes[2].Parameters = M{"title": "Подтвердите объект", "domain_confirmation": true}
+		g.Connections["step-1"] = map[string][][]workflowConnection{"main": {{{Node: "step-2", Type: "main"}}, {{Node: "step-4", Type: "main"}}}}
+		g.Connections["step-2"] = map[string][][]workflowConnection{"main": {{{Node: "step-3", Type: "main"}}, {{Node: "step-6", Type: "main"}}}}
+		delete(g.Connections, "step-5")
+		g.Connections["step-6"] = map[string][][]workflowConnection{"main": {{{Node: "step-5", Type: "main"}}}}
+		definitions = append(definitions, M{"id": "builtin." + kind + "s", "name": name, "description": "Обработка созданного объекта и подтверждение", "graph": g})
+	}
+	return definitions
+}
+func (q *request) workflowSeed() {
+	if !q.workflowSeeding {
+		q.workflowMigrateOptionalDefinitions()
+		q.workflowMigrateMeetingMailDefinitions()
+		q.workflowMigrateObjectTriggers()
+		q.workflowMigrateFallbackProcess()
+		q.workflowSyncBuiltinTemplates()
+	}
+	if !q.workflowSeeding && len(q.wfRows(`SELECT id FROM wf_definitions WHERE id='builtin.meeting_mail' AND EXISTS(SELECT 1 FROM wf_sessions WHERE id='migration-v1')`)) > 0 {
+		return
+	}
+	if q.workflowSeeding {
+		return
+	}
+	q.workflowSeeding = true
+	defer func() { q.workflowSeeding = false }()
+	for _, d := range append(workflowDefaults(), workflowBackgroundDefaults()...) {
+		q.wfExec(`INSERT INTO wf_definitions(id,name,description,draft,published_version,builtin) VALUES($1,$2,$3,$4,1,true) ON CONFLICT DO NOTHING`, d["id"], d["name"], d["description"], workflowJSON(d["graph"]))
+		q.wfExec(`INSERT INTO wf_versions(definition_id,version,graph) SELECT id,1,draft FROM wf_definitions WHERE id=$1 ON CONFLICT DO NOTHING`, d["id"])
+	}
+	q.workflowMigrateExisting()
+}
+func (q *request) workflowCatalog() []M {
+	items := workflowBuiltinComponents()
+	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND package_manifest->'workflow_components' IS NOT NULL AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT is_adapter`) {
+		for _, raw := range workflowRecords(obj(p, "package_manifest")["workflow_components"]) {
+			c := workflowClone(raw)
+			c["id"] = str(p, "id") + ":" + str(c, "id")
+			c["plugin_id"], c["digest"] = p["id"], p["package_sha256"]
+			c["package_id"], c["capability_id"] = p["package_id"], p["capability_id"]
+			c["icon"] = "/api/v1/admin/plugin-icons/" + str(p, "id") + "?component=" + str(raw, "id")
+			items = append(items, c)
+		}
+	}
+	return items
+}
+func (q *request) validateWorkflow(g workflowGraph) { q.validateWorkflowDepth(g, 0) }
+func (q *request) validateWorkflowDepth(g workflowGraph, depth int) {
+	if depth > 16 {
+		fail(422, "Nested workflow limit exceeded")
+	}
+	if len(g.Nodes) == 0 || len(g.Nodes) > 200 {
+		fail(422, "Workflow requires 1–200 nodes")
+	}
+	catalog := map[string]M{}
+	for _, c := range q.workflowCatalog() {
+		catalog[str(c, "id")] = c
+	}
+	seen := map[string]bool{}
+	starts := 0
+	for _, n := range g.Nodes {
+		if n.ID == "" || len(n.ID) > 100 || seen[n.ID] || len(n.Position) != 2 {
+			fail(422, "Invalid or duplicate workflow node")
+		}
+		seen[n.ID] = true
+		if catalog[n.Type] == nil {
+			fail(422, "Workflow component unavailable: "+n.Type)
+		}
+		if n.TypeVersion != int(num(catalog[n.Type], "version")) {
+			fail(422, "Unsupported workflow component version")
+		}
+		if n.Type == "core.optional" {
+			q.workflowValidateOptional(n)
+		}
+		if n.Type == "core.javascript" {
+			validateWorkflowScript(str(n.Parameters, "code"))
+		}
+		if n.Type == "core.trigger" {
+			if len(workflowTriggerTypes(n)) == 0 {
+				fail(422, "Укажите тип объекта стартового события")
+			}
+			starts++
+		}
+		if n.Type == "core.loop" {
+			q.validateWorkflowDepth(workflowDecode(n.Parameters["body"]), depth+1)
+		}
+		if !workflowValidateSchema(obj(catalog[n.Type], "parameters_schema"), workflowNodeParameters(n)) {
+			fail(422, "Component parameters do not match its schema")
+		}
+		if n.Type == "core.publish" {
+			target := catalog[str(n.Parameters, "component")]
+			if target == nil || !boolean(target, "side_effects") || boolean(target, "builtin") {
+				fail(422, "Choose a declared external action component")
+			}
+		}
+		if str(workflowNodeOptions(n), "on_error") == "continue" && !boolean(workflowNodeOptions(n), "optional") {
+			fail(422, "A required step cannot be skipped on error")
+		}
+		if len(workflowJSON(n.Parameters)) > 256<<10 {
+			fail(422, "Node parameters too large")
+		}
+	}
+	if starts == 0 {
+		fail(422, "Start event is required")
+	}
+	for source, types := range g.Connections {
+		if !seen[source] {
+			fail(422, "Unknown connection source")
+		}
+		for typ, ports := range types {
+			if typ != "main" {
+				fail(422, "Unsupported connection type")
+			}
+			node, _ := g.node(source)
+			count := len(stringsArray(catalog[node.Type]["outputs"]))
+			if node.Type == "core.finish" {
+				count = 0
+			}
+			if str(workflowNodeOptions(node), "on_error") == "branch" {
+				count++
+			}
+			if len(ports) > count {
+				fail(422, "Connection uses an undeclared output")
+			}
+			if len(ports) > 16 {
+				fail(422, "Too many output ports")
+			}
+			for _, port := range ports {
+				for _, c := range port {
+					if !seen[c.Node] || c.Index != 0 {
+						fail(422, "Unknown connection target")
+					}
+					target, _ := g.node(c.Node)
+					if target.Type == "core.trigger" {
+						fail(422, "Start node cannot have an input")
+					}
+				}
+			}
+		}
+	}
+	visited, active := map[string]bool{}, map[string]bool{}
+	var walk func(string)
+	walk = func(id string) {
+		if active[id] {
+			fail(422, "Use a bounded loop component instead of cyclic connections")
+		}
+		if visited[id] {
+			return
+		}
+		active[id] = true
+		for _, p := range g.ports(id) {
+			for _, c := range p {
+				walk(c.Node)
+			}
+		}
+		active[id] = false
+		visited[id] = true
+	}
+	for _, n := range g.Nodes {
+		if n.Type == "core.trigger" {
+			walk(n.ID)
+		}
+	}
+	for _, n := range g.Nodes {
+		if !visited[n.ID] {
+			fail(422, "Unreachable node: "+n.Name)
+		}
+	}
+	actionIDs := map[string]bool{}
+	for _, a := range workflowGraphActions(g) {
+		n, ok := g.node(str(a, "node"))
+		if !ok || n.Type != "core.trigger" || str(a, "id") == "" || actionIDs[str(a, "id")] || len(stringsArray(a["object_types"])) == 0 {
+			fail(422, "Invalid workflow action")
+		}
+		for _, kind := range stringsArray(a["object_types"]) {
+			switch kind {
+			case "any", "event", "email", "message", "result", "meeting_result", "meeting_transcript", "meeting_invitation", "external_task", "merge_request", "meeting", "task", "assignment", "document", "thread":
+			default:
+				fail(422, "Unsupported action object type: "+kind)
+			}
+		}
+		workflowValidateAction(a)
+		actionIDs[str(a, "id")] = true
+	}
+}
+func workflowParticipants(value any) []any {
+	if value == nil {
+		return []any{}
+	}
+	var items []any
+	if json.Unmarshal(workflowJSON(value), &items) != nil {
+		fail(422, "Participants must be an array")
+	}
+	for i, item := range items {
+		if name, ok := item.(string); ok {
+			items[i] = M{"name": name}
+		}
+	}
+	if items == nil {
+		return []any{}
+	}
+	return items
+}
+func workflowEventEnvelope(event M) M {
+	participants := workflowParticipants(event["participants"])
+	var sender any
+	if str(event, "author") != "" || str(event, "author_address") != "" {
+		sender = M{"name": event["author"], "address": event["author_address"]}
+	}
+	return M{"date": event["occurred_at"], "source": M{"id": event["source_id"], "kind": event["event_type"], "object_id": event["id"], "revision": event["content_hash"]}, "sender": sender, "participants": participants, "title": str(event, "subject"), "original": workflowClone(event), "context": M{}}
+}
+func validateWorkflowEnvelope(e M) {
+	for _, k := range []string{"date", "source", "sender", "participants", "title", "original", "context"} {
+		if _, ok := e[k]; !ok {
+			fail(422, "Missing envelope field: "+k)
+		}
+	}
+	if _, ok := e["title"].(string); !ok {
+		fail(422, "Invalid title")
+	}
+	if e["date"] != nil && timestamp(e["date"]) == nil {
+		fail(422, "Invalid event date")
+	}
+	if _, ok := e["context"].(map[string]any); !ok {
+		if _, ok = e["context"].(M); !ok {
+			fail(422, "Context must be an object")
+		}
+	}
+	if _, ok := e["source"].(map[string]any); !ok {
+		if _, ok = e["source"].(M); !ok {
+			fail(422, "Source must be an object")
+		}
+	}
+	if e["sender"] != nil {
+		if _, ok := e["sender"].(map[string]any); !ok {
+			if _, ok = e["sender"].(M); !ok {
+				fail(422, "Sender must be an object or null")
+			}
+		}
+	}
+	var participants []any
+	if e["participants"] == nil || json.Unmarshal(workflowJSON(e["participants"]), &participants) != nil {
+		fail(422, "Participants must be an array")
+	}
+	for _, p := range participants {
+		if _, ok := p.(map[string]any); !ok {
+			fail(422, "Each participant must be an object")
+		}
+	}
+	if len(workflowJSON(e)) > 64<<20 {
+		fail(422, "Envelope too large")
+	}
+}
+func workflowPath(e M, path string) any {
+	var v any = e
+	for _, key := range strings.Split(path, ".") {
+		switch m := v.(type) {
+		case M:
+			v = m[key]
+		case map[string]any:
+			v = m[key]
+		default:
+			return nil
+		}
+	}
+	return v
+}
+func workflowSet(e M, path string, value any) {
+	keys := strings.Split(path, ".")
+	if len(keys) < 2 || keys[0] != "context" {
+		fail(422, "Set paths must be inside context")
+	}
+	m := e
+	for _, key := range keys[:len(keys)-1] {
+		next := obj(m, key)
+		if next == nil {
+			next = M{}
+			m[key] = next
+		}
+		m = next
+	}
+	m[keys[len(keys)-1]] = value
+}
+func workflowDiff(before, after M) []M {
+	changes := []M{}
+	var walk func(string, any, any)
+	walk = func(path string, a, b any) {
+		am, aok := a.(map[string]any)
+		bm, bok := b.(map[string]any)
+		if av, ok := a.(M); ok {
+			am = av
+			aok = true
+		}
+		if bv, ok := b.(M); ok {
+			bm = bv
+			bok = true
+		}
+		if aok && bok {
+			keys := map[string]bool{}
+			for k := range am {
+				keys[k] = true
+			}
+			for k := range bm {
+				keys[k] = true
+			}
+			sorted := []string{}
+			for k := range keys {
+				sorted = append(sorted, k)
+			}
+			sort.Strings(sorted)
+			for _, k := range sorted {
+				childPath := path + "/" + strings.ReplaceAll(strings.ReplaceAll(k, "~", "~0"), "/", "~1")
+				av, hasA := am[k]
+				bv, hasB := bm[k]
+				if !hasA || !hasB {
+					op := "add"
+					if !hasB {
+						op = "remove"
+					}
+					changes = append(changes, M{"path": childPath, "op": op, "before": av, "after": bv})
+					continue
+				}
+				walk(childPath, av, bv)
+			}
+			return
+		}
+		if string(workflowJSON(a)) != string(workflowJSON(b)) {
+			changes = append(changes, M{"path": path, "op": "replace", "before": a, "after": b})
+		}
+	}
+	walk("", before, after)
+	return changes
+}
+func workflowDate() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+func workflowNodeOptions(n workflowNode) M {
+	out := workflowClone(n.Parameters)
+	if out == nil {
+		out = M{}
+	}
+	for key, value := range n.Settings {
+		out[key] = value
+	}
+	return out
+}
+func workflowNodeParameters(n workflowNode) M {
+	out := workflowClone(n.Parameters)
+	if out == nil {
+		out = M{}
+	}
+	if n.Type == "core.trigger" && str(out, "object_type") == "" {
+		if types := workflowTriggerTypes(n); len(types) > 0 {
+			out["object_type"] = types[0]
+		}
+	}
+	for _, key := range []string{"on_error", "error_output", "max_attempts", "optional", "require_review"} {
+		delete(out, key)
+	}
+	return out
+}

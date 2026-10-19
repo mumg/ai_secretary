@@ -13,6 +13,8 @@
   <link rel="icon" type="image/svg+xml" href="/admin/assets/secretary-robot.svg">
   <link rel="stylesheet" href="/admin/assets/admin.css?v=mts-1">
   <script src="/admin/assets/version.js?v=2" defer></script>
+  <link rel="stylesheet" href="/admin/assets/workflow-editor/editor.css">
+  <script type="module" src="/admin/assets/workflow-editor/editor.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -46,6 +48,7 @@
 
     <nav class="tabs" aria-label="Разделы настройки">
       <button class="tab active" data-panel="sources">Источники</button>
+      <button class="tab" data-panel="workflows">Процессы</button>
       <button class="tab" data-panel="plugins">Плагины</button>
       <button class="tab" data-panel="tags">Проекты</button>
       <button class="tab" data-panel="analysis">Пользователь и календарь</button>
@@ -55,6 +58,8 @@
       <button id="proxyTab" class="tab" data-panel="proxy">Прокси</button>
       <button class="tab" data-panel="logs">Логи</button>
     </nav>
+
+    <section id="workflows" class="panel"><div id="workflow-editor"></div></section>
 
     <section id="mobile" class="panel" data-configuration-widget="connection">
       <div class="section-heading"><div><h2>Удалённое подключение</h2><p>Подключите телефон или установите мобильное приложение.</p></div></div>
@@ -303,7 +308,7 @@
           <label>Контекст<input id="contextLength" type="number" min="4096" max="131072" step="1024"></label>
           </div>
           <div class="three-columns"><label>Температура<input id="temperature" type="number" min="0" max="2" step="0.05"></label><label>Автосоздание от<input id="autoConfidence" type="number" min="0" max="1" step="0.01"></label><label>Выполнение от<input id="completionConfidence" type="number" min="0" max="1" step="0.01"></label></div>
-          <div class="two-columns"><label>Таймаут запроса, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label><label>Параллельных запросов к LLM<input id="llmParallel" type="number" min="1" max="16" step="1"></label></div>
+          <div class="two-columns"><label>Таймаут без данных, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label><label>Параллельных запросов к LLM<input id="llmParallel" type="number" min="1" max="16" step="1"></label></div>
           <details class="llm-corrections">
             <summary>Персональные коррекции запросов к модели</summary>
             <p class="hint">Добавьте дополнительные требования из разобранного обращения в нужное поле. Основные инструкции и формат ответа останутся неизменными. Пустое поле отключает коррекцию.</p>

@@ -113,6 +113,86 @@ func (s *Server) finishLLMRecent(id int64, m llmMeasurement, outcome string) {
 	_, _ = s.Pool.Exec(ctx, `DELETE FROM llm_recent_requests WHERE started_at < now()-interval '90 days'`)
 }
 
+// The stream reader sends immutable snapshots to one bounded worker. Database
+// latency never stalls token reception; the latest pending snapshot replaces
+// older ones. The timer also flushes a last fragment when the stream goes quiet.
+func (s *Server) liveLLMRecentTokens(id int64) (func(*llmTokenCount), func()) {
+	if id == 0 {
+		return func(*llmTokenCount) {}, func() {}
+	}
+	type snapshot struct {
+		input, output                   *int64
+		inputEstimated, outputEstimated bool
+		text                            string
+	}
+	updates := make(chan snapshot, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		var latest snapshot
+		dirty, first, outputStarted := false, true, false
+		flush := func() {
+			if !dirty {
+				return
+			}
+			tokens := llmTokenCount{inputTokens: latest.input, outputTokens: latest.output, inputTokensEstimated: latest.inputEstimated, outputTokensEstimated: latest.outputEstimated}
+			if latest.outputEstimated {
+				n := int64(genericTokenCount(latest.text))
+				tokens.outputTokens = &n
+			}
+			s.updateLLMRecentTokens(id, &tokens)
+			dirty, first, outputStarted = false, false, len(latest.text) > 0
+		}
+		for {
+			select {
+			case value, ok := <-updates:
+				if !ok {
+					flush()
+					return
+				}
+				latest = value
+				dirty = true
+				if first || !outputStarted && len(latest.text) > 0 {
+					flush()
+				}
+			case <-ticker.C:
+				flush()
+			}
+		}
+	}()
+	publish := func(tokens *llmTokenCount) {
+		// Builder.String returns an immutable prefix; subsequent appends do not
+		// mutate its bytes. Provider counters are replaced, never modified in place.
+		value := snapshot{tokens.inputTokens, tokens.outputTokens, tokens.inputTokensEstimated, tokens.outputTokensEstimated, tokens.generated.String()}
+		select {
+		case updates <- value:
+		default:
+			select {
+			case <-updates:
+			default:
+			}
+			updates <- value
+		}
+	}
+	return publish, func() { close(updates); <-done }
+}
+
+// Publish counters independently of the processing transaction. Only active
+// attempts can be updated; a late progress write cannot replace final usage.
+func (s *Server) updateLLMRecentTokens(id int64, tokens *llmTokenCount) {
+	if id == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET input_tokens=$2,output_tokens=$3,input_tokens_estimated=$4,output_tokens_estimated=$5 WHERE id=$1 AND outcome='pending'`, id, tokens.inputTokens, tokens.outputTokens, tokens.inputTokensEstimated, tokens.outputTokensEstimated)
+	if err != nil {
+		slog.Warn("LLM live token counters could not be saved")
+	}
+}
+
 func (s *Server) setLLMRecentInputBytes(id int64, inputBytes int) {
 	if id == 0 {
 		return

@@ -74,6 +74,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     configured: false,
     views: {},
     detail: null,
+    workflowActions: [],
+    workflowActionKey: "",
+    workflowActionRevision: null,
     detailKey: "",
     chatRows: [],
     chatSessions: [],
@@ -405,13 +408,16 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const reviewCategory = category => ({mail:tr("Исходящие письма"),task:tr("Задачи и поручения"),other:tr("Другие объекты")}[category] || tr("Другие объекты"));
   function reviewHTML(item) {
     const p = item.payload || {};
-    const status = {PENDING:tr("Нужно подтвердить"),APPROVED:tr("Подтверждено"),REJECTED:tr("Отклонено")}[item.status] || item.status;
-    return head(reviewCategory(item.category)) + `<h2>${e(item.title)}</h2><div class="tags">${badge(status)}</div>${item.description ? `<p class="text-body">${e(item.description)}</p>` : ""}${item.category === "mail" ? `<div class="facts">${fact(tr("Получатели"),e((p.recipients || []).join(", ")))}${fact(tr("Тема"),e(p.subject))}</div><div class="text-body">${e(p.body)}</div>` : `<pre class="text-body">${e(JSON.stringify(p,null,2))}</pre>`}${item.status === "PENDING" ? `<p class="muted">${tr("Подтверждение разрешает продолжение обработки. Статус отправки или выполнения определяется отдельно.")}</p><div class="actions"><button class="primary" data-review-decision="APPROVED">${tr("Подтвердить")}</button><button data-review-decision="REJECTED">${tr("Отклонить")}</button></div>` : ""}`;
+    const status = item.status === "PENDING" ? tr("Нужно подтвердить") : item.status === "APPROVED" ? tr("Подтверждено") : tr("Отклонено");
+    const simulation = item.is_simulation ? `<div class="callout">${tr("Симуляция процесса. Решение влияет только на тестовый запуск.")} <a href="/admin#workflows">${tr("Вернуться к симуляции")}</a></div>` : "";
+    const workflow = item.workflow_run_id ? `<p><a href="/admin#workflows">${tr("Открыть процесс")}</a></p>` : "";
+    const content = item.category === "mail" ? `<div class="facts">${fact(tr("Получатели"),e((p.recipients || []).join(", ")))}${fact(tr("Тема"),e(p.subject))}</div><div class="text-body">${e(p.body)}</div>` : item.workflow_run_id && item.status === "PENDING" ? `<label>${tr("Контекст")}<textarea id="review-context-editor" rows="16" spellcheck="false" data-revision="${e(item.revision)}">${e(JSON.stringify(p,null,2))}</textarea></label><button data-review-save data-revision="${e(item.revision)}">${tr("Сохранить контекст")}</button><p class="muted">${tr("Сохранение контекста не означает согласие. После сохранения примите решение.")}</p>` : `<pre class="text-body">${e(JSON.stringify(p,null,2))}</pre>`;
+    return head(reviewCategory(item.category)) + simulation + `<h2>${e(item.title)}</h2><div class="tags">${badge(status)}</div>${item.description ? `<p class="text-body">${e(item.description)}</p>` : ""}${workflow}${content}${item.status === "PENDING" ? `<p class="muted">${tr("Подтверждение разрешает продолжение обработки. Статус отправки или выполнения определяется отдельно.")}</p><div class="actions"><button class="primary" data-review-decision="APPROVED" data-revision="${e(item.revision||'')}">${tr("Согласен")}</button><button data-review-decision="REJECTED" data-revision="${e(item.revision||'')}">${tr("Не согласен")}</button></div>` : ""}`;
   }
   function card(row) {
     const x = row.value;
     let c;
-    if (row.reviewCategory) c = {title:x.title, sub:date(x.created_at), preview:x.description, tags:badge(tr("Нужно подтвердить"))};
+    if (row.reviewCategory) c = {title:x.title, sub:date(x.created_at), preview:x.description, tags:badge(tr("Нужно подтвердить"))+(x.is_simulation?badge(tr("Симуляция")):"")};
     else if (row.kind === "task") c = taskCard(x);
     else if (row.kind === "delegation")
       c = {
@@ -880,7 +886,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }).join("");
     const maxTime = Math.max(1, ...hours.map(avg));
     const points = hours.map((v,i) => v.count ? `<circle cx="${41+i*25}" cy="${150-130*avg(v)/maxTime}" r="4"><title>${e(date(v.time))}: ${avg(v).toFixed(1)} ${tr("с")}</title></circle>` : "").join("");
-    const labels = {timeout: tr("Таймауты"), token_limit: tr("Лимит ответа"), invalid_response: tr("Ошибки формата"), http_error: tr("Ошибки HTTP"), connection_error: tr("Ошибки соединения"), cancelled: tr("Отменено")};
+    const labels = {timeout: tr("Таймауты"), token_limit: tr("Лимит ответа"), context_limit: tr("Лимит контекста"), invalid_response: tr("Ошибки формата"), http_error: tr("Ошибки HTTP"), connection_error: tr("Ошибки соединения"), cancelled: tr("Отменено")};
     return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Текущий час и предыдущие 23 часа. Повтор LLM считается отдельной попыткой; время ответа включает сетевые повторы, но не ожидание свободного слота. Успех означает получение ответа нужного формата, а не оценку правильности решения.")}</p>
       <div class="facts">${fact(tr("Успешных ответов"), percent(total))}${fact(tr("Попыток"), total.count)}${fact(tr("Среднее время ответа"), `${avg(total).toFixed(1)} ${tr("с")}`)}${fact(tr("Ожидание слота"), `${(total.wait / total.count / 1000).toFixed(1)} ${tr("с")}`)}${fact(tr("HTTP-запросов"), total.http)}</div>
       <h4>${tr("Ответы по часам")}</h4><p class="llm-legend"><span class="llm-good">${tr("Успешно")}: ${total.success}</span> · <span class="llm-bad">${tr("Ошибки и отмены")}: ${total.count-total.success}</span></p>
@@ -912,9 +918,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function llmRecentHTML(rows) {
     const title = tr("Последние обращения к LLM");
     if (!rows?.length) return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Обращений к LLM пока нет.")}</p></section>`;
-    const outcomes = {pending: tr("Выполняется"), success: tr("Успешно"), cancelled: tr("Отменено"), timeout: tr("Таймаут"), token_limit: tr("Лимит ответа"), http_error: tr("Ошибка HTTP"), connection_error: tr("Ошибка соединения"), invalid_response: tr("Ошибка формата"), interrupted: tr("Прервано")};
+    const outcomes = {context_limit: tr("Лимит контекста"), pending: tr("Выполняется"), success: tr("Успешно"), cancelled: tr("Отменено"), timeout: tr("Таймаут"), token_limit: tr("Лимит ответа"), http_error: tr("Ошибка HTTP"), connection_error: tr("Ошибка соединения"), invalid_response: tr("Ошибка формата"), interrupted: tr("Прервано")};
+    const progressPhase = row => {
+      if(row.outcome!=="pending" || row.phase==="waiting" || row.request_type?.startsWith("embedding_")) return "";
+      if(row.input_tokens==null) return tr("Подготовка запроса");
+      return Number(row.output_tokens)>0 ? tr("Получение ответа") : tr("Ожидание ответа модели");
+    };
     const requestTypes = {embedding_index: tr("Индексация базы знаний"), embedding_search: tr("Поиск по базе знаний"), embedding_check: tr("Проверка модели эмбеддингов")};
-    return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Модель / тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Ожидание слота")}</th><th>${tr("Входные токены")}</th><th>${tr("Выходные токены")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.model || "—")} · ${e(requestTypes[row.request_type] || row.request_type)}${row.connection_label ? `<br><span class="muted">${e(row.connection_id === "default" ? tr("Модель по умолчанию") : row.connection_label)}</span>` : ""}${Number(row.cascade_step)>1 ? ` · ${tr("Попытка")} ${e(row.cascade_step)}` : ""}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${((Number(row.wait_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${tokenCount(row.input_tokens,row.input_tokens_estimated)}</td><td>${tokenCount(row.output_tokens,row.output_tokens_estimated)}</td><td>${e(row.subject || "—")}</td><td>${row.outcome === "timeout" && row.retryable ? `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${e(outcomes.timeout)}</button>` : `<span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span>`}</td></tr>`).join("")}</tbody></table></div></section>`;
+    return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Счётчики обновляются во время запроса. ≈ — оценка; данные провайдера заменяют её при получении. Полученные токены включают рассуждения модели.")}</p><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Модель / тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Ожидание слота")}</th><th>${tr("Передано токенов")}</th><th>${tr("Получено токенов")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.model || "—")} · ${e(requestTypes[row.request_type] || row.request_type)}${row.connection_label ? `<br><span class="muted">${e(row.connection_id === "default" ? tr("Модель по умолчанию") : row.connection_label)}</span>` : ""}${Number(row.cascade_step)>1 ? ` · ${tr("Попытка")} ${e(row.cascade_step)}` : ""}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${((Number(row.wait_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${tokenCount(row.input_tokens,row.input_tokens_estimated)}</td><td>${tokenCount(row.output_tokens,row.output_tokens_estimated)}</td><td>${e(row.subject || "—")}</td><td>${row.outcome === "timeout" && row.retryable ? `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${e(outcomes.timeout)}</button>` : `<span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span>`}${progressPhase(row) ? `<br><span class="muted">${e(progressPhase(row))}</span>` : ""}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
 
   function processingControlsHTML() {
@@ -950,10 +961,22 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         .join("")}</tbody></table></div>`
     );
   }
+  function renderWorkflowObjectActions() {
+    const detail = $("detail"), title = detail.querySelector("h2");
+    if (!title || state.workflowActionKey !== selectionKey(state.selected) || !state.workflowActions.length || detail.querySelector("#result-edit-form,#task-edit-form")) return;
+    let toolbar = title.nextElementSibling;
+    if (!toolbar?.classList.contains("actions")) {
+      toolbar = document.createElement("div");toolbar.className = "actions";title.after(toolbar);
+    }
+    const group = document.createElement("span");group.className = "workflow-object-actions";
+    group.innerHTML = state.workflowActions.map(action => `<button data-workflow-action="${e(action.id)}" data-workflow-id="${e(action.workflow_id)}">${e(action.label || action.id)}</button>`).join("");
+    toolbar.append(group);
+  }
   function setDetail(html, refs = [], preserve = false) {
     const scroll = $("detail").scrollTop;
     $("detail").classList.remove("result-editing", "task-editing");
     $("detail").innerHTML = html;
+    renderWorkflowObjectActions();
     C.linkifyText($("detail"));
     enhance($("detail"), refs);
     $("detail").scrollTop = preserve ? scroll : 0;
@@ -1025,7 +1048,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         state.chat
       )
         return;
-      const changed =
+      if (selected.kind === "review" && $("review-context-editor")?.dataset.dirty === "true") return;
+      let changed =
         key !== state.detailKey ||
         JSON.stringify(data) !== JSON.stringify(state.detail);
       state.detail = data;
@@ -1033,6 +1057,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if (selected.kind === "memory" && $("memory-editor")) return;
       if (selected.kind === "result" && $("result-edit-form")?.dataset.resultId === selected.id) return;
       if (selected.kind === "task" && $("task-edit-form")?.dataset.taskId === selected.id) return;
+      if (["task","delegation","meeting","result","thread","event","knowledge"].includes(selected.kind)) {
+        const kind={delegation:"assignment",knowledge:"document"}[selected.kind]||selected.kind;
+        try {const actions=await api(`/workflow-actions?${new URLSearchParams({object_type:kind,object_id:selected.id})}`, {signal}); if (serial!==detailSerial || key!==selectionKey(state.selected)) return; const items=actions.items||[]; changed = changed || JSON.stringify(items)!==JSON.stringify(state.workflowActions);state.workflowActions=items;state.workflowActionRevision=actions.revision;state.workflowActionKey=key;}
+        catch {if (serial!==detailSerial || key!==selectionKey(state.selected)) return;changed = changed || state.workflowActions.length>0;state.workflowActions=[];state.workflowActionKey=key;}
+        if (serial!==detailSerial || key!==selectionKey(state.selected)) return;
+      } else if (changed) state.workflowActions=[];
       if (changed)
         setDetail(
           (selected.kind === "review" ? reviewHTML(data) : selected.kind === "memory" ? memoryHTML(data) : selected.kind === "knowledge" ? knowledgeHTML(data) : selected.kind === "delegation"
@@ -1349,6 +1379,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if (sendAfterSave) await api(`/meeting-results/${id}/send`, {method: "POST"});
       if (state.selected?.kind === "result" && state.selected.id === id) {
         state.detail = updated;
+        state.workflowActions = [];
         setDetail(resultHTML(updated));
       }
       toast(tr(sendAfterSave ? "Итоги сохранены и поставлены в очередь на отправку" : "Изменения сохранены"));
@@ -1434,6 +1465,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     saveMeetingLink(ev.submitter || $("meeting-link-form").querySelector("[type=submit]"), $("meeting-link-select").value);
   });
   $("meeting-link-remove").addEventListener("click", (ev) => saveMeetingLink(ev.currentTarget, null));
+  document.addEventListener("input", event => {
+    if (event.target.id !== "review-context-editor") return;
+    event.target.dataset.dirty = "true";
+    document.querySelectorAll("[data-review-decision]").forEach(button => button.disabled = true);
+  });
   async function action(event) {
     const b = event.target.closest("button");
     if (!b) return;
@@ -1442,8 +1478,30 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       renderStatusSnapshot();
       return;
     }
+    if (b.hasAttribute("data-review-save") && state.selected?.kind === "review") {
+      const editor = $("review-context-editor");
+      const context = JSON.parse(editor.value);
+      if (!context || Array.isArray(context) || typeof context !== "object") throw Error(tr("Контекст должен быть объектом JSON"));
+      const result=await mutate(b, `/review/${state.selected.id}/context`, {method:"PUT",body:JSON.stringify({context,revision:Number(b.dataset.revision)})});
+      if(!result)return;
+      editor.dataset.dirty = "false";
+      state.detailKey = "";
+      await loadDetail();
+      return;
+    }
+    if (b.dataset.workflowAction && state.selected) {
+      b.disabled=true;
+      try {
+        const kind={delegation:"assignment",knowledge:"document"}[state.selected.kind]||state.selected.kind;
+        const result=await api(`/workflow-actions/${encodeURIComponent(b.dataset.workflowId)}/${encodeURIComponent(b.dataset.workflowAction)}`,{method:"POST",body:JSON.stringify({object_type:kind,object_id:state.selected.id,revision:state.workflowActionRevision??null,request_id:crypto.randomUUID()})});
+        state.workflowRunId=result.id;
+      } finally {b.disabled=false;}
+      return;
+    }
     if (b.dataset.reviewDecision && state.selected?.kind === "review") {
-      await mutate(b, `/review/${state.selected.id}/decision`, {body:JSON.stringify({status:b.dataset.reviewDecision})});
+      const body={status:b.dataset.reviewDecision};
+      if (b.dataset.revision) body.revision=Number(b.dataset.revision);
+      await mutate(b, `/review/${state.selected.id}/decision`, {keepalive:true,body:JSON.stringify(body)});
       await loadDetail();
       return;
     }
@@ -1537,8 +1595,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       return;
     }
     if (b.dataset.action === "cancel-result-edit" && selected?.kind === "result") {
-      if (!$("result-edit-form")?.dataset.busy)
+      if (!$("result-edit-form")?.dataset.busy) {
+        state.workflowActions = [];
         setDetail(resultHTML(state.detail));
+        state.detailKey = "";
+        await loadDetail({quiet:true});
+      }
       return;
     }
     if (b.dataset.action === "send-result" && selected?.kind === "result") {
@@ -1917,7 +1979,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       // Only invalidate visible content. Existing renderers preserve selection,
       // scroll and drafts; defer while a mutation/form is in progress.
       if (listChanged) await loadList({ quiet: true });
-      else if (detailChanged && !state.chat) await loadDetail({ quiet: true });
+      if ((!listChanged && detailChanged || topics.has("workflows")) && !state.chat && state.selected) await loadDetail({ quiet: true });
       if (state.chat && has("chat")) await loadChat();
       await loadHealth();
     } catch (err) {

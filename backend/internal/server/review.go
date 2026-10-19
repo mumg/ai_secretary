@@ -50,9 +50,10 @@ func (s *Server) reviewRoutes() {
 			fail(422, "Query too long")
 		}
 		rows := q.rows(`SELECT * FROM (
-   SELECT id,'review' AS kind,category,title,description,created_at FROM review_items WHERE status='PENDING' AND (run_id IS NULL OR EXISTS (SELECT 1 FROM workflow_runs r WHERE r.id=run_id AND r.state='WAITING_REVIEW'))
-   UNION ALL SELECT id,'task','task',title,description,created_at FROM tasks WHERE status='NEEDS_CONFIRMATION'
-   UNION ALL SELECT id,'delegation','task',title,description,created_at FROM delegations WHERE status='IN_REVIEW'
+   SELECT id,'review' AS kind,category,title,description,created_at,false AS is_simulation,NULL::uuid AS workflow_run_id FROM review_items WHERE status='PENDING' AND (run_id IS NULL OR EXISTS (SELECT 1 FROM workflow_runs r WHERE r.id=run_id AND r.state='WAITING_REVIEW'))
+   UNION ALL SELECT w.id,'review',CASE WHEN r.object_type IN ('task','assignment') THEN 'task' ELSE 'other' END,w.title,w.description,w.created_at,r.mode='simulation',w.run_id FROM wf_reviews w JOIN wf_runs r ON r.id=w.run_id WHERE w.state='PENDING' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED')
+   UNION ALL SELECT id,'task','task',title,description,created_at,false,NULL::uuid FROM tasks WHERE status='NEEDS_CONFIRMATION' AND NOT EXISTS(SELECT 1 FROM wf_runs r JOIN wf_reviews w ON w.run_id=r.id WHERE r.mode='live' AND r.object_type='task' AND r.object_id=tasks.id::text AND w.state='PENDING')
+   UNION ALL SELECT id,'delegation','task',title,description,created_at,false,NULL::uuid FROM delegations WHERE status='IN_REVIEW' AND NOT EXISTS(SELECT 1 FROM wf_runs r JOIN wf_reviews w ON w.run_id=r.id WHERE r.mode='live' AND r.object_type='assignment' AND r.object_id=delegations.id::text AND w.state='PENDING')
   ) items WHERE ($1='' OR strpos(lower(title||' '||coalesce(description,'')),lower($1))>0)
   ORDER BY CASE category WHEN 'mail' THEN 0 WHEN 'task' THEN 1 ELSE 2 END,created_at,id LIMIT $2 OFFSET $3`, query, limit+1, offset)
 		more := len(rows) > limit
@@ -67,11 +68,17 @@ func (s *Server) reviewRoutes() {
 		return item
 	})
 	s.route("GET /api/v1/review/{id}", false, func(q *request) any {
+		if item := q.workflowReview(q.id("id")); item != nil {
+			return item
+		}
 		return q.one("SELECT * FROM review_items WHERE id=$1", q.id("id"))
 	})
 	s.route("POST /api/v1/review/{id}/decision", true, func(q *request) any {
 		id := q.id("id")
 		b := q.body()
+		if q.workflowReview(id) != nil {
+			return q.workflowReviewDecision(id, b)
+		}
 		textField(b, "status", 1, 16, true)
 		enum(b, "status", "APPROVED", "REJECTED")
 		// Always lock the run before its review, matching the workflow producer.

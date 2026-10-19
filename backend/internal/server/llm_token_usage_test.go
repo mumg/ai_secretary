@@ -156,3 +156,87 @@ func TestTokenUsageResolvesSelectedDefaultConnection(t *testing.T) {
 		t.Fatal("logical alias persisted")
 	}
 }
+
+func TestLLMLiveTokenCountersBeforeCompletion(t *testing.T) {
+	s := testServer(t)
+	frames := make(chan string)
+	received := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(received)
+		w.Header().Set("Content-Type", "text/event-stream")
+		for frame := range frames {
+			fmt.Fprint(w, frame)
+			w.(http.Flusher).Flush()
+		}
+	}))
+	defer upstream.Close()
+	defer close(frames)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL, "model": "synthetic-progress-model", "max_output_tokens": 1024}}}, 200)
+	finished := make(chan error, 1)
+	go func() {
+		_, err := s.job(context.Background(), func(q *request) bool {
+			_, err := q.llm("Synthetic instruction", "Sample input", "", nil)
+			if err != nil {
+				panic(err)
+			}
+			return true
+		})
+		finished <- err
+	}()
+	select {
+	case <-received:
+	case <-time.After(5 * time.Second):
+		t.Fatal("request not sent")
+	}
+	waitCounters := func(output int64, estimated bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			var input, out *int64
+			var estimate bool
+			var outcome string
+			err := s.Pool.QueryRow(context.Background(), `SELECT input_tokens,output_tokens,output_tokens_estimated,outcome FROM llm_recent_requests ORDER BY id DESC LIMIT 1`).Scan(&input, &out, &estimate, &outcome)
+			if err == nil && input != nil && *input > 0 && out != nil && *out == output && estimate == estimated && outcome == "pending" {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("live counters did not update before response completion")
+	}
+	waitCounters(0, true) // The provider has not even sent response headers.
+	frames <- "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"h\"}}]}\n\n"
+	waitCounters(1, true)
+	frames <- "data: {\"choices\":[{\"delta\":{\"content\":\"ello\"}}]}\n\n"
+	waitCounters(2, true) // Timer flushes the latest fragment even without another frame.
+	frames <- "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":55,\"completion_tokens\":7}}\n\n"
+	waitCounters(7, false)
+	frames <- "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":55,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n"
+	// End the handler while keeping deferred close safe on failure.
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("request did not complete")
+	}
+	var input, output int64
+	var estimated bool
+	if err := s.Pool.QueryRow(context.Background(), `SELECT input_tokens,output_tokens,output_tokens_estimated FROM llm_recent_requests ORDER BY id DESC LIMIT 1`).Scan(&input, &output, &estimated); err != nil {
+		t.Fatal(err)
+	}
+	if input != 55 || output != 7 || estimated {
+		t.Fatalf("final usage changed: %d %d %t", input, output, estimated)
+	}
+	// A delayed progress write must not replace final authoritative counters.
+	var stale llmTokenCount
+	stale.begin([]M{{"role": "user", "content": "stale"}}, nil)
+	var id int64
+	if err := s.Pool.QueryRow(context.Background(), `SELECT id FROM llm_recent_requests ORDER BY id DESC LIMIT 1`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	s.updateLLMRecentTokens(id, &stale)
+	if err := s.Pool.QueryRow(context.Background(), `SELECT output_tokens FROM llm_recent_requests WHERE id=$1`, id).Scan(&output); err != nil || output != 7 {
+		t.Fatal("late progress overwrote final usage", err, output)
+	}
+}

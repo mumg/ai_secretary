@@ -1,0 +1,8 @@
+{
+  "id": "llm-context-limit-status",
+  "kind": "llm_context_limit_status",
+  "condition": "A synthetic message requires an estimated 32000 input tokens and a 16384-token response reserve; the configured context ceiling is 32768.",
+  "reported_behavior": "The request is rejected locally before HTTP inference but appears as invalid response format.",
+  "expected_behavior": "Report context_limit separately from response truncation, malformed JSON and transport errors. Keep the deterministic rejection terminal.",
+  "automated_check": "TestLLMContextLimitOutcome"
+}

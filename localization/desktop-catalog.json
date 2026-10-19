@@ -3198,5 +3198,37 @@
   "Движков на GPU: {0} из {1}": {
     "en": "Engines on GPU: {0} of {1}",
     "zh": "GPU 上的引擎：{0}/{1}"
+  },
+  "Лимит контекста": {
+    "en": "Context limit",
+    "zh": "上下文限制"
+  },
+  "Передано токенов": {
+    "en": "Tokens sent",
+    "zh": "已发送令牌"
+  },
+  "Получено токенов": {
+    "en": "Tokens received",
+    "zh": "已接收令牌"
+  },
+  "Подготовка запроса": {
+    "en": "Preparing request",
+    "zh": "正在准备请求"
+  },
+  "Ожидание ответа модели": {
+    "en": "Waiting for model response",
+    "zh": "等待模型响应"
+  },
+  "Получение ответа": {
+    "en": "Receiving response",
+    "zh": "正在接收响应"
+  },
+  "Счётчики обновляются во время запроса. ≈ — оценка; данные провайдера заменяют её при получении. Полученные токены включают рассуждения модели.": {
+    "en": "Counters update during the request. ≈ indicates an estimate; provider usage replaces it when received. Received tokens include model reasoning.",
+    "zh": "计数器在请求期间更新。≈ 表示估算值，收到提供方用量后会替换估算。接收令牌包含模型推理。"
+  },
+  "Таймаут без данных, секунд": {
+    "en": "Idle timeout, seconds",
+    "zh": "无数据超时（秒）"
   }
 }

@@ -1,0 +1,8 @@
+{
+  "id": "llm-active-stream-idle-timeout",
+  "kind": "llm_stream_idle_timeout",
+  "condition": "A synthetic model continuously streams a long response; the total duration exceeds the configured timeout, but gaps between byte arrivals do not.",
+  "reported_behavior": "The response is aborted at the total request deadline despite continuing generation and already received output tokens.",
+  "expected_behavior": "Keep active generation running. Timeout only before the first data or after a silence exceeding the interval; retain partial counters and honor parent cancellation.",
+  "automated_check": "TestLLMGenerationUsesInactivityTimeout; TestLLMIdleTimeoutPreservesParentCancellation"
+}

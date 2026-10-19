@@ -158,7 +158,8 @@ function taskBody(kind, title, summary, url) {
 async function upsert(client, item, summary) {
   return client.taskBatch({mode: 'assigned_delta', tasks: [{external_id: item.id, title: clip(item.title, 500),
     description: taskBody(item.kind, item.title, summary, item.url), status: 'NEW', priority: 'NORMAL',
-    source_url: item.url, occurred_at: item.created_at, source_updated_at: item.updated_at}]});
+    source_url: item.url, occurred_at: item.created_at, source_updated_at: item.updated_at,
+    ...(item.kind === 'mr' ? {defer_task: true, object_type: 'merge_request', ...(item.workflow_input ? {workflow_input:item.workflow_input, revision:item.workflow_input.revision} : {})} : {})}]});
 }
 
 async function processIssue(api, client, project, issue, user, existing, manual, depthStart, kind = 'issue') {
@@ -251,11 +252,14 @@ async function processMR(api, client, project, mr, user, existing, manual, depth
   if (!installed) {
     const notes = await api.notes(project, 'merge_requests', mr.iid);
     if (Date.parse(assignmentDate(notes, user.username, mr.created_at, 'mr')) < depthStart) return null;
-    await upsert(client, {id, kind: 'mr', title: mr.title, url: mr.web_url,
-      created_at: mr.created_at, updated_at: mr.updated_at}, 'Анализ ожидается.');
     existing.set(id, {external_id: id});
   }
   const material = await mrMaterial(api, project, mr, state.sha);
+  // Creating the typed MR object emits its processing event on the server.
+  await upsert(client, {id, kind: 'mr', title: mr.title, url: mr.web_url,
+    created_at: mr.created_at, updated_at: mr.updated_at,
+    workflow_input:{title:mr.title,content:material.content,complete:material.unchecked.length===0,
+      previous_review:state.analysis||'',repository:String(project),revision:mr.sha}}, 'Анализ ожидается.');
   if (material.unchecked.length) {
     const visible = material.unchecked.slice(0, 100);
     const warning = `Ревью ожидает полного diff. Не проверены файлы:\n${visible.map(path => `- ${path}`).join('\n')}` +
@@ -278,6 +282,10 @@ async function processMR(api, client, project, mr, user, existing, manual, depth
     log('GitLab MR analysis failed', 'WARN', {external_id: id, error: String(error?.stack || error)});
     if (manual) await client.taskAnalysisResult({external_id: id, requested_at: manual, result: 'failed'}).catch(() => {});
     throw new AnalysisError(String(error?.message || error));
+  }
+  if (summary === null) {
+    if (manual) await client.taskAnalysisResult({external_id: id, requested_at: manual, result: 'no_changes'});
+    return id;
   }
   state = {...state, sha: mr.sha, analysis: summary, progress: null,
     incomplete_diff: null, incomplete_diff_count: 0, title: mr.title, url: mr.web_url};

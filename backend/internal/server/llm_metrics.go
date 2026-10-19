@@ -34,6 +34,9 @@ func llmOutcome(err error) string {
 	}
 	var failure *llmFailure
 	if errors.As(err, &failure) {
+		if failure.contextLimit {
+			return "context_limit"
+		}
 		if failure.tokenLimit {
 			return "token_limit"
 		}

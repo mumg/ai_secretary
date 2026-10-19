@@ -72,6 +72,10 @@ function capturePluginWizardFields() {
   $("pluginSourceWizardFields").querySelectorAll("[name]").forEach(input => {
     pluginSourceWizard.values[input.name] = input.type === "checkbox" ? (input.checked ? "yes" : "no") : input.value;
   });
+  $("pluginSourceWizardFields").querySelectorAll("[data-plugin-remote-search]").forEach(input => {
+    const catalog=pluginSourceWizard.catalogs[input.dataset.pluginRemoteSearch] ||= {items:[],requested:false,loading:false,error:""};
+    catalog.query=input.value;
+  });
   const chatProjects = $("pluginSourceWizardFields").querySelector("[data-plugin-chat-projects]");
   if (chatProjects) pluginSourceWizard.values.chat_projects = JSON.stringify(Object.fromEntries(
     [...chatProjects.querySelectorAll("select[data-chat-id]")].filter(input => input.value).map(input => [input.dataset.chatId, input.value])));
@@ -137,22 +141,31 @@ async function refreshPluginSettingCatalog(fieldId) {
   const state = pluginSourceWizard;
   if (!state) return;
   const catalog = state.catalogs[fieldId] ||= { items: [], requested: false, loading: false, error: "" };
-  if (catalog.loading) return;
+  const field=pluginsState.find(item=>item.id===state.id)?.settings_fields?.find(item=>item.id===fieldId);
+  if(catalog.loading && !field?.catalog_search) return;
   capturePluginWizardFields();
+  if(field?.catalog_search && !catalog.query?.trim()) return;
+  catalog.controller?.abort();
+  const controller=new AbortController();catalog.controller=controller;
+  const query=catalog.query?.trim();
   catalog.requested = true;
   catalog.loading = true;
   catalog.error = "";
   renderPluginSourceWizard();
   try {
     const result = await request(`/plugins/${encodeURIComponent(state.id)}/settings/${encodeURIComponent(fieldId)}/catalog`,
-      { method: "POST", body: "{}" });
-    if (pluginSourceWizard !== state) return;
+      { method: "POST", body: JSON.stringify(field?.catalog_search ? {query} : {}), signal:controller.signal });
+    if (pluginSourceWizard !== state || catalog.controller!==controller || field?.catalog_search && catalog.query?.trim()!==query) return;
     catalog.items = result.items || [];
+    if(field?.catalog_search && !field.table && catalog.items.length===1 && /^(?:[1-9]\d*|https?:\/\/)/i.test(catalog.query.trim())) {
+      state.values[fieldId]=catalog.items[0].id;catalog.selectedName=catalog.items[0].name;
+    }
   } catch (error) {
     if (pluginSourceWizard !== state) return;
+    if(catalog.controller!==controller) return;
     catalog.error = error.message;
   } finally {
-    if (pluginSourceWizard === state) { catalog.loading = false; renderPluginSourceWizard(); }
+    if (pluginSourceWizard === state && catalog.controller===controller) { catalog.loading = false; renderPluginSourceWizard(); }
   }
 }
 
@@ -188,6 +201,17 @@ function renderPluginSourceWizard() {
           </select></td></tr>`).join("")}</tbody></table></div>` : ""}
         <p class="hint">${tr("Для отслеживания чата выберите проект.")}</p></div>`;
       if (!state.channelCatalogRequested) queueMicrotask(() => { if (pluginSourceWizard === state) void refreshPluginChannelCatalog(); });
+    } else if(field.catalog_search && !field.table) {
+      const catalog=state.catalogs[field.id] ||= {items:[],requested:false,loading:false,error:"",query:""};
+      input=`<div class="plugin-status-table" data-plugin-lookup="${escapeAttr(field.id)}">
+       <div class="actions"><input type="search" data-plugin-remote-search="${escapeAttr(field.id)}" aria-label="${escapeAttr(tr(field.catalog_placeholder||field.label))}" placeholder="${escapeAttr(tr(field.catalog_placeholder||field.label))}" value="${escapeAttr(catalog.query||'')}"><button type="button" data-plugin-catalog-refresh="${escapeAttr(field.id)}">${tr("Найти")}</button></div>
+       <input name="${escapeAttr(field.id)}" value="${escapeAttr(value)}" type="hidden">
+       ${value ? `<p data-plugin-selected-label>${escapeText(catalog.selectedName||tr('Выбрана страница'))} · ID ${escapeText(value)}</p>` : ''}
+       ${catalog.loading ? `<p class="hint">${tr('Поиск…')}</p>` : ''}
+       ${catalog.error ? `<p class="error" role="alert">${escapeText(catalog.error)}</p>` : ''}
+       ${!catalog.loading && catalog.requested && !catalog.error && !catalog.items.length ? `<p>${tr('Ничего не найдено. Уточните название или вставьте ID/URL страницы.')}</p>` : ''}
+       ${catalog.items.map(item=>`<button type="button" data-plugin-catalog-select="${escapeAttr(field.id)}" data-value="${escapeAttr(item.id)}">${escapeText(item.name)}</button>`).join('')}
+      </div>`;
     } else if (field.table) {
       const mapping = field.project_mapping ? pluginWizardProjectMapping(value) : {};
       const rows = field.project_mapping ? Object.keys(mapping) : pluginWizardStatusRows(value);
@@ -196,12 +220,13 @@ function renderPluginSourceWizard() {
         const known = new Set(catalog.items.map(item => item.id));
         const choices = [...catalog.items, ...rows.filter(id => !known.has(id)).map(id => ({ id, name: id }))];
         input = `<div class="plugin-status-table" data-plugin-setting-catalog="${escapeAttr(field.id)}" ${field.project_mapping ? 'data-project-mapping="true"' : ""}>
-          <button type="button" data-plugin-catalog-refresh="${escapeAttr(field.id)}" ${catalog.loading ? "disabled" : ""}>${tr("Обновить список")}</button>
+          ${field.catalog_search ? `<input type="search" data-plugin-remote-search="${escapeAttr(field.id)}" aria-label="${escapeAttr(tr(field.catalog_placeholder||field.label))}" placeholder="${escapeAttr(tr(field.catalog_placeholder||field.label))}" value="${escapeAttr(catalog.query||'')}">` : ''}
+          <button type="button" data-plugin-catalog-refresh="${escapeAttr(field.id)}" ${catalog.loading ? "disabled" : ""}>${tr(field.catalog_search ? "Найти" : "Обновить список")}</button>
           ${catalog.loading ? `<p class="hint">${tr("Загрузка списка…")}</p>` : ""}
           ${catalog.error ? `<p class="error">${escapeText(catalog.error)}</p>` : ""}
           ${choices.length ? `<input type="search" data-plugin-catalog-search placeholder="${escapeAttr(tr("Поиск"))}">
             <div class="plugin-channel-list"><table><thead><tr><th>${tr(field.project_mapping ? "Проект" : "Выбрать")}</th><th>${escapeText(tr(field.label))}</th></tr></thead><tbody>${choices.map(item => `<tr><td>${field.project_mapping ? `<select data-external-id="${escapeAttr(item.id)}" aria-label="${escapeAttr(item.name)}"><option value="">${tr("Не отслеживать")}</option><option value="root" ${mapping[item.id]==="root"?"selected":""}>${tr("Общее пространство")}</option>${tagsState.map(project=>`<option value="${escapeAttr(project.id)}" ${mapping[item.id]===project.id?"selected":""}>${escapeText(project.path||project.name)}</option>`).join("")}</select>` : `<input type="checkbox" value="${escapeAttr(item.id)}" ${rows.includes(item.id) ? "checked" : ""} aria-label="${escapeAttr(item.name)}">`}</td><td>${escapeText(item.name)}</td></tr>`).join("")}</tbody></table></div>` : ""}</div>`;
-        if (!catalog.requested) queueMicrotask(() => { if (pluginSourceWizard === state) void refreshPluginSettingCatalog(field.id); });
+        if (!field.catalog_search && !catalog.requested) queueMicrotask(() => { if (pluginSourceWizard === state) void refreshPluginSettingCatalog(field.id); });
       } else if (field.id === "channel_ids") {
         const known = new Set(state.channelCatalog.map(channel => channel.id));
         const choices = [...state.channelCatalog, ...rows.filter(id => !known.has(id)).map(id => ({ id, name: id }))];
@@ -233,7 +258,7 @@ function renderPluginSourceWizard() {
         plugin.package_id === "confluence_resources" && field.id === "personal_token");
     const patURL = patField ? pluginPATURL(plugin, state.values.base_url) : "";
     const link = patURL ? `<p class="hint"><a href="${escapeAttr(patURL)}" target="_blank" rel="noopener noreferrer">${tr("Создать персональный токен")}</a></p>` : "";
-    if (field.table || field.id === "chat_projects") return `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>`;
+    if (field.table || field.catalog_search || field.id === "chat_projects") return `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>`;
     if (field.options?.length === 2 && field.options[0].value === "yes" && field.options[1].value === "no")
       return `<div><label class="plugin-checkbox-label">${input}<span>${escapeText(tr(field.label))}</span></label></div>`;
     return `<div><label>${escapeText(tr(field.label))}${input}</label>${link}</div>`;
@@ -272,6 +297,14 @@ $("pluginSourceWizardFields").addEventListener("click", event => {
   if (event.target.closest("[data-plugin-channel-refresh]")) {
     void refreshPluginChannelCatalog();
     return;
+  }
+  const selection=event.target.closest("[data-plugin-catalog-select]");
+  if(selection && pluginSourceWizard) {
+    capturePluginWizardFields();
+    const id=selection.dataset.pluginCatalogSelect,catalog=pluginSourceWizard.catalogs[id];
+    pluginSourceWizard.values[id]=selection.dataset.value;
+    catalog.selectedName=catalog.items.find(item=>item.id===selection.dataset.value)?.name;
+    renderPluginSourceWizard();return;
   }
   const catalogRefresh = event.target.closest("[data-plugin-catalog-refresh]");
   if (catalogRefresh) { void refreshPluginSettingCatalog(catalogRefresh.dataset.pluginCatalogRefresh); return; }
@@ -353,11 +386,26 @@ $("pluginSourceWizardFields").addEventListener("change", event => {
   renderPluginSourceWizard();
 });
 $("pluginSourceWizardFields").addEventListener("input", event => {
+  if(event.target.matches("[data-plugin-remote-search]") && pluginSourceWizard) {
+    const id=event.target.dataset.pluginRemoteSearch,catalog=pluginSourceWizard.catalogs[id];
+    catalog.query=event.target.value;
+    const field=pluginsState.find(item=>item.id===pluginSourceWizard.id)?.settings_fields?.find(field=>field.id===id);
+    if(field && !field.table) {
+      pluginSourceWizard.values[id]='';
+      const container=event.target.closest('[data-plugin-lookup]');
+      const selected=container.querySelector('[name]');if(selected)selected.value='';
+      const label=container.querySelector('[data-plugin-selected-label]');if(label)label.hidden=true;
+    }
+    return;
+  }
   if (!event.target.matches("[data-plugin-channel-search], [data-plugin-catalog-search], [data-plugin-chat-search]")) return;
   const query = event.target.value.trim().toLocaleLowerCase();
   event.target.closest("[data-plugin-channel-catalog], [data-plugin-setting-catalog], [data-plugin-chat-projects]").querySelectorAll("tbody tr").forEach(row => {
     row.hidden = !row.textContent.toLocaleLowerCase().includes(query);
   });
+});
+$("pluginSourceWizardFields").addEventListener("keydown",event=>{
+ if(event.key==='Enter' && event.target.matches('[data-plugin-remote-search]')) {event.preventDefault();void refreshPluginSettingCatalog(event.target.dataset.pluginRemoteSearch);}
 });
 $("pluginSourceWizardBack").addEventListener("click", () => {
   if (!pluginSourceWizard || pluginSourceWizard.busy) return;
@@ -372,6 +420,7 @@ $("pluginSourceWizardDialog").addEventListener("cancel", event => {
   if (pluginSourceWizard?.busy || pluginAuthRequestId) event.preventDefault();
 });
 $("pluginSourceWizardDialog").addEventListener("close", () => {
+  for(const catalog of Object.values(pluginSourceWizard?.catalogs||{}))catalog.controller?.abort();
   pluginSourceWizard = null;
   $("pluginSourceWizardFields").replaceChildren();
   if (pluginUpgradeWizardQueue.length) queueMicrotask(openNextPluginUpgradeWizard);
@@ -398,7 +447,11 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
     }
   }
   for (const field of plugin.settings_fields || []) {
-    if (!field.table || !step.fields?.includes(field.id)) continue;
+    if (!pluginWizardApplies(field,state.values) || !step.fields?.includes(field.id)) continue;
+    if(field.catalog_search && !field.table && field.required && !state.values[field.id]?.trim()) {
+      $("pluginSourceWizardError").textContent=tr("Найдите и выберите страницу Confluence по названию, ID или URL.");$("pluginSourceWizardError").hidden=false;return;
+    }
+    if (!field.table) continue;
     if (field.project_mapping) {
       const mapping=pluginWizardProjectMapping(state.values[field.id]);
       if(Object.keys(mapping).length>500) { $("pluginSourceWizardError").textContent=tr("Выбрано более 500 проектов GitLab"); $("pluginSourceWizardError").hidden=false; return; }
@@ -414,7 +467,7 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
     }
     state.values[field.id] = JSON.stringify(rows);
     if (field.catalog_handler && field.required && !rows.length) {
-      $("pluginSourceWizardError").textContent = tr("Выберите хотя бы один проект.");
+      $("pluginSourceWizardError").textContent = tr("Выберите хотя бы одно значение для поля «{0}».", tr(field.label));
       $("pluginSourceWizardError").hidden = false;
       return;
     }
@@ -435,7 +488,7 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
   setPluginSourceWizardBusy(state, true);
   try {
     if (step.auth_flow && !plugin.auth_configured) throw new Error(tr("Для работы плагина выполните вход"));
-    const values = Object.fromEntries((step.fields || []).filter(id => state.values[id]?.trim()).map(id => [id, state.values[id]]));
+    const values = Object.fromEntries((step.fields || []).filter(id => pluginWizardApplies((plugin.settings_fields||[]).find(field=>field.id===id)||{},state.values) && state.values[id]?.trim()).map(id => [id, state.values[id]]));
     if (Object.keys(values).length) {
       await request(`/plugins/${encodeURIComponent(state.id)}/settings`, { method: "PUT", body: JSON.stringify({ values }) });
     }

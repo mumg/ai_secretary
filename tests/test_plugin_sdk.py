@@ -29,6 +29,18 @@ class PluginSDKTests(unittest.TestCase):
                         for name, digest in manifest["sha256"].items():
                             self.assertEqual(hashlib.sha256(package.read(name)).hexdigest(), digest)
                         self.assertNotIn(b"../../../plugin-sdk", package.read("sdk/index.mjs"))
+                        if plugin == "confluence":
+                            unpacked = Path(directory) / "confluence-runtime"
+                            package.extractall(unpacked)
+                            script = """
+import assert from 'node:assert/strict';
+import {markdownToStorage} from './markdown.mjs';
+import {publicationOperation} from './publication.mjs';
+assert.equal(markdownToStorage('# Synthetic\\n\\n**Content**'), '<h1>Synthetic</h1>\\n<p><strong>Content</strong></p>');
+assert.equal(typeof publicationOperation, 'function');
+"""
+                            subprocess.run(["node", "--input-type=module", "-e", script], cwd=unpacked, check=True, capture_output=True)
+
 
 
 if __name__ == "__main__":

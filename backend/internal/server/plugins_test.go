@@ -866,9 +866,22 @@ func TestConfluencePluginPackageMatchesServerContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Confluence package is invalid: %v", err)
 	}
-	if len(manifest.SourceCapabilities) != 2 || manifest.SourceCapabilities[1].ID != "knowledge" || manifest.SourceCapabilities[0].ID != "pages" ||
+	if len(manifest.SourceCapabilities) != 3 || manifest.SourceCapabilities[2].ID != "publication" || len(manifest.SourceCapabilities[2].WorkflowComponents) != 1 || manifest.SourceCapabilities[1].ID != "knowledge" || manifest.SourceCapabilities[0].ID != "pages" ||
 		len(manifest.SourceCapabilities[0].AuthFlows) != 0 {
 		t.Fatal("Confluence package must use manual credentials")
+	}
+	for _, field := range manifest.SourceCapabilities[1].SettingsFields {
+		if (field.ID == "root_page_id" || field.ID == "space_keys") && (!field.CatalogSearch || field.CatalogHandler != "catalog.mjs") {
+			t.Fatal("Confluence source selection must use explicit catalog search", field.ID)
+		}
+	}
+	if manifest.ConnectionCheck != "catalog.mjs" {
+		t.Fatal("Confluence package must support connection authorization checks")
+	}
+	component := manifest.SourceCapabilities[2].WorkflowComponents[0]
+	if component.ID != "publish_page" || component.Version != 2 || !slices.Contains(component.Reads, "title") || !slices.Contains(component.Reads, "context.body") ||
+		!workflowValidateSchema(component.ParametersSchema, M{"parent_page_id": "42"}) || workflowValidateSchema(component.ParametersSchema, M{}) {
+		t.Fatal("Confluence publication must expose a required node parent and read the standard envelope")
 	}
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
@@ -888,6 +901,26 @@ func TestConfluencePluginPackageMatchesServerContract(t *testing.T) {
 		if err != nil || own["personal_token"] != "" {
 			t.Fatal("credentials copied to source", err)
 		}
+	}
+
+	publication := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/sources", M{"capability_id": "publication", "adapter_id": adapter["id"], "label": "Synthetic publication"}, 201).(map[string]any)
+	publicationEndpoint := "/api/v1/admin/plugins/" + str(publication, "id")
+	call(t, s, "PUT", publicationEndpoint+"/settings", M{"values": M{"publish_space_key": "DEMO", "publish_allow_updates": "true"}}, 200)
+	// Parent selection belongs to the workflow node, not to the source wizard.
+	call(t, s, "POST", publicationEndpoint+"/configure:complete", M{}, 200)
+	catalog := call(t, s, "GET", "/api/v1/admin/workflow-components", nil, 200).(map[string]any)
+	found := false
+	for _, raw := range catalog["items"].([]any) {
+		item := raw.(map[string]any)
+		if item["id"] == str(publication, "id")+":publish_page" {
+			found = true
+			if !strings.Contains(str(item, "icon"), "component=publish_page") || !workflowValidateSchema(obj(item, "parameters_schema"), M{"parent_page_id": "42"}) {
+				t.Fatal("editor component declaration missing", item)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("publication component missing from editor catalogue")
 	}
 
 }

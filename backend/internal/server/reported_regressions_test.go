@@ -94,6 +94,38 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				}
 				return
 			}
+			if tc.Kind == "meeting_result_workflow_action_visibility" {
+				TestWorkflowMeetingResultActionPublicationNotification(t)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=meeting result workflow action", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("result action UI regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "workflow_update_conflict_set_changes" {
+				TestWorkflowUpdateStructuralConflictPreviewAndApply(t)
+				return
+			}
+			if tc.Kind == "workflow_user_process_deletion" {
+				TestWorkflowDeleteUserProcessAndProtectBase(t)
+				return
+			}
+			if tc.Kind == "object_fallback_package_process" {
+				TestWorkflowFallbackOnlyForUnsubscribedObjectsAndNoTaskRecursion(t)
+				TestWorkflowMRProcessInstalledWithPackageAndFallbackAfterRemoval(t)
+				return
+			}
+			if tc.Kind == "llm_stream_idle_timeout" {
+				TestLLMGenerationUsesInactivityTimeout(t)
+				TestLLMIdleTimeoutPreservesParentCancellation(t)
+				return
+			}
+			if tc.Kind == "llm_context_limit_status" {
+				TestLLMContextLimitOutcome(t)
+				return
+			}
 			if tc.Kind == "llm_context_budget" {
 				TestLLMAutoContextLongMessage(t)
 				return

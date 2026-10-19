@@ -581,3 +581,57 @@ test('GitLab source cards show repository and group project mappings without set
  await w.eval('loadSources()');await settle();
  assert.deepEqual(cells(tables()[1]),[['Example group','Portfolio / Example project']]);
 });
+
+test('Confluence page lookup saves a numeric ID without loading spaces or validating hidden selections',async t=>{
+ const {w,items,saved,add,submit}=await harness(t);
+ await add('Synthetic documentation');
+ const plugin=items.find(p=>p.id==='src_1');
+ Object.assign(plugin,{package_id:'confluence_resources',settings_fields:[
+  {id:'scope_type',label:'Область',options:[{value:'page',label:'Страница'},{value:'space',label:'Раздел'}]},
+  {id:'space_keys',label:'Разделы',table:true,required:true,catalog_handler:'catalog.mjs',catalog_search:true,when:{field:'scope_type',equals:'space'}},
+  {id:'root_page_id',label:'Корневая страница',required:true,catalog_handler:'catalog.mjs',catalog_search:true,catalog_placeholder:'Название, ID или URL страницы',when:{field:'scope_type',equals:'page'}}
+ ],configuration_steps:[{id:'scope',label:'Область',fields:['scope_type','space_keys','root_page_id']}],settings_values:{scope_type:'page',space_keys:'[]'}});
+ const original=w.fetch,queries=[];
+ w.fetch=async(url,options)=>{
+  if(url.endsWith('/catalog')) {queries.push(JSON.parse(options.body));return {ok:true,json:async()=>({items:[{id:'12345',name:'Synthetic page'}]})};}
+  return original(url,options);
+ };
+ await w.openPluginSourceWizard('src_1');await settle();
+ assert.equal(queries.length,0);
+ const input=w.document.querySelector('[data-plugin-remote-search="root_page_id"]');
+ input.value='https://wiki.example.test/wiki/pages/viewpage.action?pageId=12345';
+ input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ w.document.querySelector('[data-plugin-catalog-refresh="root_page_id"]').click();await settle();await settle();
+ assert.deepEqual(queries,[{query:input.value}]);
+ assert.equal(w.document.querySelector('[name="root_page_id"]').value,'12345');
+ await submit();
+ assert.equal(saved.src_1.root_page_id,'12345');assert.equal(saved.src_1.scope_type,'page');assert.equal(saved.src_1.space_keys,undefined);
+});
+
+test('Confluence title search requires selection among results and keeps lookup errors visible',async t=>{
+ const {w,items,saved,add,submit}=await harness(t);await add('Synthetic page search');
+ Object.assign(items.find(p=>p.id==='src_1'),{package_id:'confluence_resources',settings_fields:[{id:'root_page_id',label:'Корневая страница',required:true,catalog_search:true,catalog_handler:'catalog.mjs'}],configuration_steps:[{id:'scope',label:'Область',fields:['root_page_id']}],settings_values:{}});
+ const original=w.fetch;let fail=false;
+ w.fetch=async(url,options)=>url.endsWith('/catalog')?{ok:!fail,status:503,json:async()=>fail?{detail:'Confluence timeout'}:{items:[{id:'12345',name:'Synthetic first'},{id:'12346',name:'Synthetic second'}]}}:original(url,options);
+ await w.openPluginSourceWizard('src_1');await settle();
+ const search=()=>w.document.querySelector('[data-plugin-remote-search]');
+ search().value='Synthetic';search().dispatchEvent(new w.Event('input',{bubbles:true}));
+ w.document.querySelector('[data-plugin-catalog-refresh]').click();await settle();await settle();
+ assert.equal(w.document.querySelector('[name="root_page_id"]').value,'');
+ w.document.querySelector('[data-plugin-catalog-select][data-value="12346"]').click();await submit();
+ assert.equal(saved.src_1.root_page_id,'12346');
+ await w.openPluginSourceWizard('src_1');await settle();fail=true;
+ search().value='Another';search().dispatchEvent(new w.Event('input',{bubbles:true}));
+ w.document.querySelector('[data-plugin-catalog-refresh]').click();await settle();await settle();
+ assert.match(w.document.getElementById('pluginSourceWizardFields').textContent,/Confluence timeout/);
+ assert.equal(w.document.querySelector('[name="root_page_id"]').value,'');
+});
+
+test('process plugin cards expose removal without package activation controls',async t=>{
+ const {w,items}=await harness(t);
+ items.push({id:'mr_review_workflow',package_id:'mr_review_workflow',kind:'workflow',label:'Synthetic process package',package_version:'1.0.2',enabled:true});
+ await w.eval('loadPlugins()');await settle();
+ const card=w.document.querySelector('[data-plugin-id="mr_review_workflow"]');
+ assert.ok(card.querySelector('[data-plugin-action="delete"]'));
+ assert.equal(card.querySelector('[data-plugin-action="disable"], [data-plugin-action="enable"]'),null);
+});

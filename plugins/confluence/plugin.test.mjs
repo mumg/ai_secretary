@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ConfluenceProvider, baseURL, displayPage, htmlText, limitUTF8, pageID } from './plugin.mjs';
+import { ConfluenceProvider, knowledgeStatus, baseURL, displayPage, htmlText, limitUTF8, pageID } from './plugin.mjs';
 
 const base = 'https://wiki.example.test/confluence';
 const page = `${base}/pages/viewpage.action?pageId=42`;
@@ -87,4 +87,10 @@ test('SSO redirect suspends fetching instead of returning a login page as a docu
   const provider = new ConfluenceProvider({ base_url: base, api_token: 'example' },
     async () => new Response('', { status: 302, headers: { location: 'https://sso.example.test/login' } }));
   assert.deepEqual(await provider.availability(page), { status: 'auth_required' });
+});
+
+test('unsupported attachments are skipped without degrading a completed index',()=>{
+ assert.deepEqual(knowledgeStatus({documents:12,skipped_attachments:0}),{status:'OK',message:'Индексация Confluence завершена'});
+ const result=knowledgeStatus({documents:12,skipped_attachments:5});
+ assert.equal(result.status,'OK');assert.match(result.message,/пропущено.*5/);
 });

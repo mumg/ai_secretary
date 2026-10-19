@@ -2,6 +2,27 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Кнопка процесса на результатах встречи и обновление открытой карточки:
+`cases/meeting-result-workflow-action-visibility.json` (`TestWorkflowMeetingResultActionPublicationNotification` и браузерная проверка в `ui.test.cjs`).
+
+Изменение набора конфликтов при слиянии процесса:
+`cases/workflow-update-conflict-set-changes.json` (`TestWorkflowUpdateStructuralConflictPreviewAndApply`).
+
+Удаление пользовательского процесса с сохранением истории и защитой базовых:
+`cases/workflow-user-process-deletion.json` (`TestWorkflowDeleteUserProcessAndProtectBase`).
+
+Пакетный процесс MR и базовая обработка объектов без подписчиков:
+`cases/object-fallback-package-process.json`
+(`TestWorkflowFallbackOnlyForUnsubscribedObjectsAndNoTaskRecursion`,
+`TestWorkflowMRProcessInstalledWithPackageAndFallbackAfterRemoval`).
+
+Таймаут активного потока LLM: `cases/llm-active-stream-idle-timeout.json`
+(`TestLLMGenerationUsesInactivityTimeout`,
+`TestLLMIdleTimeoutPreservesParentCancellation`).
+
+Превышение контекста модели отображается отдельно от ошибки JSON:
+`cases/llm-context-limit-status.json` (`TestLLMContextLimitOutcome`).
+
 Прерванная индексация после перезапуска: `cases/embedding-request-stale-after-restart.json`
 (`TestLLMRecentLeaseSurvivesRestartAndSeparatesProcesses`). Проверяются раздельные
 исполнители API/worker, остановка таймера и успешная повторная обработка.

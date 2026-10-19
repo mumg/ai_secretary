@@ -58,6 +58,9 @@ type request struct {
 	notifications           [][2]string
 	historicalNotifications bool
 	checkpointSource        func(string)
+	workflowRoot            string
+	workflowRun             M
+	workflowSeeding         bool
 }
 type apiError struct {
 	Status int
