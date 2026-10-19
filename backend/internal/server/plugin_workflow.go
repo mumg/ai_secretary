@@ -24,7 +24,7 @@ func (q *request) workflowOwned(plugin, body M) M {
  AND (NOT EXISTS(SELECT 1 FROM wf_runs g WHERE g.legacy_run_id=r.id) OR EXISTS(SELECT 1 FROM wf_runs g WHERE g.legacy_run_id=r.id AND g.state NOT IN ('CANCELLED','REJECTED','FAILED')))
  AND r.state='RUNNING' AND r.lease_token=$3 AND r.lease_until>now() AND p.enabled AND s.enabled
  FOR UPDATE OF r`, body["run_id"], plugin["id"], body["lease_token"], plugin["package_sha256"])
-	q.pluginAdapterReady(str(run, "source_plugin_id"))
+	q.pluginSourceReady(str(run, "source_plugin_id"))
 	return run
 }
 

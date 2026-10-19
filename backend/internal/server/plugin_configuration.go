@@ -17,7 +17,7 @@ func validPluginConfiguration(fields []pluginSettingsField, flows []pluginAuthFl
 		if field.ProjectMapping && (!field.Table || field.CatalogHandler == "" || field.Secret || field.Hidden) {
 			return false
 		}
-		if field.Scope != "" && field.Scope != "adapter" && field.Scope != "source" || field.Secret && field.Scope == "source" {
+		if field.Scope != "" && field.Scope != "adapter" && field.Scope != "source" {
 			return false
 		}
 		if field.IntegerMin != 0 && field.IntegerMax == 0 ||
@@ -99,7 +99,7 @@ func pluginSettingApplies(def M, settings map[string]string) bool {
 // Data-selection options must not invalidate an existing login. Only connection
 // addresses and selectors that control authentication can reset credentials.
 func pluginAuthenticationSetting(manifest M, key string) bool {
-	if key == "auth_type" || adapterAddressField(manifest, key) {
+	if key == "auth_type" || sourceAddressField(manifest, key) {
 		return true
 	}
 	for _, raw := range array(manifest["settings_fields"]) {
@@ -153,6 +153,9 @@ func validPluginSettingTable(field M, value string) bool {
 }
 
 func pluginTableMax(field M) int {
+	if str(field, "id") == "project_mappings" {
+		return 1 << 20
+	}
 	if str(field, "catalog_handler") != "" {
 		return 500
 	}
@@ -276,6 +279,9 @@ func (s *Server) pluginConfigurationRoutes() {
 				fail(422, "Поисковый запрос слишком длинный")
 			}
 			input["query"] = query
+			if fieldID == "tracking_scopes" {
+				input["scope_type"] = str(b, "scope_type")
+			}
 			if ids, ok := b["ids"]; ok {
 				rows := stringsArray(ids)
 				if len(rows) > 500 {
@@ -317,7 +323,7 @@ func (s *Server) pluginConfigurationRoutes() {
 	s.route("POST /api/v1/admin/plugins/{plugin}/configure:complete", true, func(q *request) any {
 		id := q.r.PathValue("plugin")
 		row := q.one("SELECT package_manifest,is_template,is_adapter,adapter_id FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
-		q.pluginAdapterReady(id)
+		q.pluginSourceReady(id)
 		if boolean(row, "is_template") || !s.pluginConfigurationReady(id, pluginEditableManifest(row)) {
 			fail(422, "Заполните обязательные поля и завершите выбранный способ авторизации")
 		}

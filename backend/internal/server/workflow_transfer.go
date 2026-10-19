@@ -167,7 +167,7 @@ func (q *request) workflowExport(definition M) M {
 	}, 0)
 	pack := M{"format": "improver.workflow", "format_version": 1, "workflow": M{"name": definition["name"], "description": definition["description"], "graph": graph}, "plugins": plugins, "bindings": bindings}
 	if workflowTransferHasSecrets(workflowMap(graph)) {
-		fail(422, "Удалите секреты из параметров графа перед экспортом; используйте настроенные подключения")
+		fail(422, "Удалите секреты из параметров графа перед экспортом; используйте настроенные источники")
 	}
 	return pack
 }
@@ -191,7 +191,7 @@ func (q *request) workflowImportCheck(pack, mapping M) (M, workflowGraph) {
 		fail(422, "Неверный формат переноса workflow или неподдерживаемая версия")
 	}
 	if workflowTransferHasSecrets(obj(obj(pack, "workflow"), "graph")) {
-		fail(422, "Файл содержит секретные поля; используйте привязки к подключениям")
+		fail(422, "Файл содержит секретные поля; используйте привязки к источникам")
 	}
 	issues := []string{}
 	pluginReports, bindingReports := []M{}, []M{}
@@ -239,7 +239,7 @@ func (q *request) workflowImportCheck(pack, mapping M) (M, workflowGraph) {
 			valid = valid || c["id"] == selected
 		}
 		if !valid {
-			issues = append(issues, "Плагин "+str(dep, "package_id")+", компонент "+str(dep, "component_id")+": установите совместимую версию, включите и выберите подключение")
+			issues = append(issues, "Плагин "+str(dep, "package_id")+", компонент "+str(dep, "component_id")+": установите совместимую версию, включите и выберите источник")
 		}
 		pluginReports = append(pluginReports, M{"dependency": dep, "candidates": candidates, "selected": selected})
 	}
@@ -258,9 +258,6 @@ func (q *request) workflowImportCheck(pack, mapping M) (M, workflowGraph) {
 			}
 			id := str(source, "id")
 			if binding["kind"] == "plugin" {
-				if boolean(source, "is_adapter") != (binding["source_type"] == "adapter") {
-					continue
-				}
 				id = str(source, "plugin_id")
 				if id == "" {
 					continue
@@ -280,7 +277,7 @@ func (q *request) workflowImportCheck(pack, mapping M) (M, workflowGraph) {
 			valid = valid || c["id"] == selected
 		}
 		if !valid {
-			issues = append(issues, "Выберите локальное подключение для "+alias)
+			issues = append(issues, "Выберите локальный источник для "+alias)
 		}
 		bindingReports = append(bindingReports, M{"binding": binding, "candidates": candidates, "selected": selected})
 	}
@@ -321,7 +318,7 @@ func (q *request) workflowImportCheck(pack, mapping M) (M, workflowGraph) {
 				alias = str(m, "$binding")
 				if alias == "" {
 					if id, ok := value.(string); ok && id != "" && id != "application" && !strings.HasPrefix(id, "=") {
-						issues = append(issues, "Привязка подключения должна быть переносимой")
+						issues = append(issues, "Привязка источника должна быть переносимой")
 					}
 					return value
 				}

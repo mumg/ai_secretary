@@ -103,7 +103,7 @@ const { chromium } = require("playwright-core");
       .locator(".wf-catalog button")
       .filter({ hasText: "Сохранить в Confluence" });
     await confluenceTool.click();
-    const connectionSelect = page.getByLabel("Подключение Confluence", {
+    const connectionSelect = page.getByLabel("Источник Confluence", {
       exact: true,
     });
     await connectionSelect.waitFor();
@@ -113,7 +113,7 @@ const { chromium } = require("playwright-core");
     );
     assert.match(
       await connectionSelect.textContent(),
-      /Нет подключений Confluence/,
+      /Нет источников Confluence/,
     );
     await page
       .getByRole("button", { name: "Удалить шаг", exact: true })

@@ -115,17 +115,15 @@ const catalog = computed(() =>
     (c) =>
       !c.hidden &&
       (!catalogSearch.value ||
-        `${c.name} ${c.id}`
+        `${c.name} ${c.source_label || ""} ${c.id}`
           .toLowerCase()
           .includes(catalogSearch.value.toLowerCase())),
   ),
 );
-const confluenceConnections = computed(() =>
+const confluenceSources = computed(() =>
   components.value.filter(
     (c) =>
-      c.package_id === "confluence_resources" &&
-      c.is_adapter &&
-      c.id.endsWith(":publish_page"),
+      c.package_id === "confluence_resources" && c.id.endsWith(":publish_page"),
   ),
 );
 const componentMap = computed(() =>
@@ -1095,7 +1093,11 @@ onBeforeUnmount(() => {
             type="search"
             placeholder="Поиск шага"
           /><button v-for="c in catalog" :key="c.id" @click="add(c)">
-            <img :src="c.icon" alt="" /><span>{{ c.name }}</span
+            <img :src="c.icon" alt="" /><span class="wf-catalog-title"
+              >{{ c.name
+              }}<small v-if="c.source_label"
+                >Источник: {{ c.source_label }}</small
+              ></span
             ><span>＋</span>
           </button>
           <div class="wf-file-actions">
@@ -1157,6 +1159,12 @@ onBeforeUnmount(() => {
                   currentNode.name
                 }}
               </h3>
+              <p
+                v-if="componentMap[currentNode.type]?.source_label"
+                class="wf-hint"
+              >
+                Источник: {{ componentMap[currentNode.type].source_label }}
+              </p>
               <p v-if="currentStep" :class="{ 'wf-error': currentStep.error }">
                 {{ label(currentStep.state) }} · попыток:
                 {{ currentStep.attempts }} {{ currentStep.error }}
@@ -1215,35 +1223,35 @@ onBeforeUnmount(() => {
                         currentNode.type === 'core.confluence.publish' &&
                         key === 'plugin_id'
                       "
-                      aria-label="Подключение Confluence"
+                      aria-label="Источник Confluence"
                       :value="currentNode.parameters[key] || ''"
                       @change="editParameter(key, schema, $event.target.value)"
                     >
                       <option value="" disabled>
                         {{
-                          confluenceConnections.length
-                            ? "Выберите подключение"
-                            : "Нет подключений Confluence"
+                          confluenceSources.length
+                            ? "Выберите источник"
+                            : "Нет источников Confluence"
                         }}
                       </option>
                       <option
                         v-if="
                           currentNode.parameters[key] &&
-                          !confluenceConnections.some(
+                          !confluenceSources.some(
                             (c) => c.plugin_id === currentNode.parameters[key],
                           )
                         "
                         :value="currentNode.parameters[key]"
                         disabled
                       >
-                        Подключение недоступно
+                        Источник недоступен
                       </option>
                       <option
-                        v-for="connection in confluenceConnections"
-                        :key="connection.plugin_id"
-                        :value="connection.plugin_id"
+                        v-for="source in confluenceSources"
+                        :key="source.plugin_id"
+                        :value="source.plugin_id"
                       >
-                        {{ connection.connection_label }}
+                        {{ source.source_label }}
                       </option></select
                     ><select
                       v-else-if="schema.enum"
@@ -1606,7 +1614,7 @@ onBeforeUnmount(() => {
         </header>
         <p>
           Импорт создаст новый отключённый черновик. Проверьте код JavaScript и
-          выберите локальные подключения.
+          выберите локальные источники.
         </p>
         <template v-if="importReport"
           ><p
@@ -1649,7 +1657,7 @@ onBeforeUnmount(() => {
               v-model="importMapping.bindings[item.binding.id]"
               @change="checkImport"
             >
-              <option value="">Выберите локальное подключение</option>
+              <option value="">Выберите локальный источник</option>
               <option
                 v-for="candidate in item.candidates"
                 :key="candidate.id"

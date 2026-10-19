@@ -53,7 +53,7 @@ async function openPluginSourceWizard(id) {
     const plugin = pluginsState.find(item => item.id === id && !item.is_template);
     if (!plugin) throw new Error(tr("Источник не найден"));
     let channelCatalog = [];
-    if (plugin.package_id === "mts_link_meetings" || plugin.settings_fields?.some(field => field.project_mapping)) await loadTags();
+    if (plugin.package_id === "mts_link_meetings" || plugin.settings_fields?.some(field => field.project_mapping || field.id === "tracking_scopes")) await loadTags();
     if (plugin.package_id === "mts_link_meetings") {
       try { channelCatalog = (await request(`/mts-link/plugins/${encodeURIComponent(id)}/channel-catalog`)).items || []; }
       catch { /* The first connection has not discovered channels yet. */ }
@@ -76,6 +76,12 @@ function capturePluginWizardFields() {
     const catalog=pluginSourceWizard.catalogs[input.dataset.pluginRemoteSearch] ||= {items:[],requested:false,loading:false,error:""};
     catalog.query=input.value;
   });
+  if (pluginSourceWizard.trackingRows) {
+    const rows=pluginSourceWizard.trackingRows;
+    $("pluginSourceWizardFields").querySelectorAll("[data-scope-query]").forEach(input=>{const row=rows[Number(input.dataset.scopeQuery)];if(row && row.query!==input.value){row.query=input.value;row.id="";row.name="";}});
+    $("pluginSourceWizardFields").querySelectorAll("[data-scope-project]").forEach(input=>{rows[Number(input.dataset.scopeProject)].project_id=input.value;});
+    pluginSourceWizard.values.tracking_scopes=JSON.stringify(rows.map(({type,id,name,project_id})=>({type,id,name,project_id})));
+  }
   const chatProjects = $("pluginSourceWizardFields").querySelector("[data-plugin-chat-projects]");
   if (chatProjects) pluginSourceWizard.values.chat_projects = JSON.stringify(Object.fromEntries(
     [...chatProjects.querySelectorAll("select[data-chat-id]")].filter(input => input.value).map(input => [input.dataset.chatId, input.value])));
@@ -169,6 +175,27 @@ async function refreshPluginSettingCatalog(fieldId) {
   }
 }
 
+function pluginTrackingRows(state) {
+ if (!state.trackingRows) {try {state.trackingRows=JSON.parse(state.values.tracking_scopes || "[]");}catch{state.trackingRows=[];}
+  state.trackingRows=state.trackingRows.map(row=>({...row,query:row.name || row.id,project_id:row.project_id || "root"}));}
+ return state.trackingRows;
+}
+async function findPluginTrackingScope(index) {
+ capturePluginWizardFields();const state=pluginSourceWizard,row=state?.trackingRows?.[index];if(!row || !row.query?.trim() || row.loading)return;
+ const query=row.query,type=row.type;row.loading=true;row.error="";row.matches=[];renderPluginSourceWizard();
+ try {const result=await request(`/plugins/${encodeURIComponent(state.id)}/settings/tracking_scopes/catalog`,{method:"POST",body:JSON.stringify({query,scope_type:type})});
+  if(pluginSourceWizard!==state || !state.trackingRows.includes(row) || row.query!==query || row.type!==type)return;
+  row.matches=result.items || [];
+  if(row.matches.length===1){row.id=row.matches[0].id;row.name=row.matches[0].name;row.query=row.name;row.matches=[];}
+  else if(!row.matches.length)row.error=tr("Ничего не найдено");
+ }catch(error){if(pluginSourceWizard===state)row.error=error.message;}
+ finally{row.loading=false;if(pluginSourceWizard===state)renderPluginSourceWizard();}
+}
+function trackingScopesMarkup(state) {
+ const rows=pluginTrackingRows(state);
+ return `<div class="plugin-tracking-scopes"><div class="plugin-channel-list"><table><thead><tr><th>${tr("Тип")}</th><th>${tr("Страница или раздел Confluence")}</th><th>${tr("Проект")}</th><th></th></tr></thead><tbody>${rows.map((row,index)=>`<tr><td><select data-scope-type="${index}" aria-label="${tr("Тип области")}"><option value="page" ${row.type==='page'?'selected':''}>${tr("Страница")}</option><option value="space" ${row.type==='space'?'selected':''}>${tr("Раздел")}</option></select></td><td><div class="actions"><input data-scope-query="${index}" value="${escapeAttr(row.query||'')}" aria-label="${tr("Название, ID или URL страницы")}" placeholder="${tr(row.type==='space'?'Ключ раздела Confluence':'Название, ID или URL страницы')}"><button type="button" data-scope-find="${index}" ${row.loading?'disabled':''}>${tr(row.loading?'Поиск…':'Найти')}</button></div>${row.error?`<p class="error" role="alert">${escapeText(row.error)}</p>`:''}${(row.matches||[]).map(item=>`<button type="button" data-scope-choose="${index}" data-value="${escapeAttr(item.id)}">${escapeText(item.name)}</button>`).join('')}</td><td><select data-scope-project="${index}" aria-label="${tr("Проект страницы")}"><option value="root" ${row.project_id==='root'?'selected':''}>${tr("Общее пространство")}</option>${tagsState.map(project=>`<option value="${escapeAttr(project.id)}" ${row.project_id===project.id?'selected':''}>${escapeText(project.path||project.name)}</option>`).join('')}</select></td><td><button type="button" data-scope-remove="${index}">${tr("Удалить")}</button></td></tr>`).join('')}</tbody></table></div><p class="hint">${tr("Страницы отслеживаются вместе с вложенными.")}</p><button type="button" data-scope-add>${tr("Добавить страницу или раздел")}</button></div>`;
+}
+
 function renderPluginSourceWizard() {
   const state = pluginSourceWizard;
   if (!state) return;
@@ -186,7 +213,9 @@ function renderPluginSourceWizard() {
     const saved = plugin.configured_fields?.includes(field.id);
     const required = field.required && !(field.secret && saved) ? "required" : "";
     let input;
-    if (plugin.package_id === "mts_link_meetings" && field.id === "chat_projects") {
+    if (field.id === "tracking_scopes") {
+      input=trackingScopesMarkup(state);
+    } else if (plugin.package_id === "mts_link_meetings" && field.id === "chat_projects") {
       const selected = pluginWizardChatProjects(value);
       const personal = new Set(state.channelCatalog.filter(chat => chat.kind === "personal").map(chat => chat.id));
       const known = new Set(state.channelCatalog.map(chat => chat.id));
@@ -258,6 +287,7 @@ function renderPluginSourceWizard() {
         plugin.package_id === "confluence_resources" && field.id === "personal_token");
     const patURL = patField ? pluginPATURL(plugin, state.values.base_url) : "";
     const link = patURL ? `<p class="hint"><a href="${escapeAttr(patURL)}" target="_blank" rel="noopener noreferrer">${tr("Создать персональный токен")}</a></p>` : "";
+    if (field.id === "tracking_scopes") return input;
     if (field.table || field.catalog_search || field.id === "chat_projects") return `<div class="plugin-status-field"><strong>${escapeText(tr(field.label))}</strong>${input}</div>`;
     if (field.options?.length === 2 && field.options[0].value === "yes" && field.options[1].value === "no")
       return `<div><label class="plugin-checkbox-label">${input}<span>${escapeText(tr(field.label))}</span></label></div>`;
@@ -294,6 +324,15 @@ function setPluginSourceWizardBusy(state, busy) {
 
 $("pluginSourceWizardFields").addEventListener("click", event => {
   if (pluginSourceWizard?.busy) return;
+  const scopeButton=event.target.closest("[data-scope-add],[data-scope-remove],[data-scope-find],[data-scope-choose]");
+  if(scopeButton && pluginSourceWizard){
+   capturePluginWizardFields();const rows=pluginTrackingRows(pluginSourceWizard);
+   if(scopeButton.hasAttribute("data-scope-add"))rows.push({type:"page",id:"",name:"",query:"",project_id:"root"});
+   else if(scopeButton.hasAttribute("data-scope-remove"))rows.splice(Number(scopeButton.dataset.scopeRemove),1);
+   else if(scopeButton.hasAttribute("data-scope-find")){void findPluginTrackingScope(Number(scopeButton.dataset.scopeFind));return;}
+   else {const row=rows[Number(scopeButton.dataset.scopeChoose)],item=row.matches.find(item=>item.id===scopeButton.dataset.value);if(item){row.id=item.id;row.name=item.name;row.query=item.name;row.matches=[];}}
+   renderPluginSourceWizard();return;
+  }
   if (event.target.closest("[data-plugin-channel-refresh]")) {
     void refreshPluginChannelCatalog();
     return;
@@ -379,6 +418,7 @@ async function pluginWizardAuthAction(prepare) {
 $("pluginSourceWizardFields").addEventListener("change", event => {
   if (event.target.tagName !== "SELECT" || !pluginSourceWizard) return;
   capturePluginWizardFields();
+  if(event.target.hasAttribute("data-scope-type")){const row=pluginSourceWizard.trackingRows[Number(event.target.dataset.scopeType)];row.type=event.target.value;row.id="";row.name="";row.query="";row.matches=[];row.error="";}
   const plugin = pluginsState.find(item => item.id === pluginSourceWizard.id);
   // A change of authentication must not carry a previously typed secret forward.
   if (event.target.name === "auth_type")
@@ -405,6 +445,7 @@ $("pluginSourceWizardFields").addEventListener("input", event => {
   });
 });
 $("pluginSourceWizardFields").addEventListener("keydown",event=>{
+ if(event.key==='Enter' && event.target.matches('[data-scope-query]')){event.preventDefault();void findPluginTrackingScope(Number(event.target.dataset.scopeQuery));return;}
  if(event.key==='Enter' && event.target.matches('[data-plugin-remote-search]')) {event.preventDefault();void refreshPluginSettingCatalog(event.target.dataset.pluginRemoteSearch);}
 });
 $("pluginSourceWizardBack").addEventListener("click", () => {
@@ -432,6 +473,9 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
   capturePluginWizardFields();
   const plugin = pluginsState.find(item => item.id === state.id);
   const step = pluginWizardSteps(plugin, state.values)[state.index];
+  if(step.fields?.includes("tracking_scopes") && pluginTrackingRows(state).some(row=>!row.id || row.loading)) {
+    $("pluginSourceWizardError").textContent=tr("Найдите и выберите каждую страницу или раздел Confluence.");$("pluginSourceWizardError").hidden=false;return;
+  }
   if (step.fields?.includes("channel_ids") &&
       pluginWizardStatusRows(state.values.channel_ids).length > 0 && !state.channelCatalogReady) {
     $("pluginSourceWizardError").textContent = tr("Не удалось загрузить список каналов МТС Линк. Повторите запрос.");
@@ -454,7 +498,7 @@ $("pluginSourceWizardForm").addEventListener("submit", async event => {
     if (!field.table) continue;
     if (field.project_mapping) {
       const mapping=pluginWizardProjectMapping(state.values[field.id]);
-      if(Object.keys(mapping).length>500) { $("pluginSourceWizardError").textContent=tr("Выбрано более 500 проектов GitLab"); $("pluginSourceWizardError").hidden=false; return; }
+      if(field.id!=="project_mappings" && Object.keys(mapping).length>500) { $("pluginSourceWizardError").textContent=tr("Выбрано более 500 проектов GitLab"); $("pluginSourceWizardError").hidden=false; return; }
       state.values[field.id]=JSON.stringify(mapping);
       continue;
     }

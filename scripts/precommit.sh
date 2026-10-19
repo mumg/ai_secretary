@@ -62,6 +62,7 @@ npm test --prefix platforms/macos
 node --test plugins/mts_link/*.test.mjs
 node --test plugins/gitlab/*.test.mjs
 node --test plugins/confluence/*.test.mjs
+node --test plugins/jira/*.test.mjs
 node --test plugins/mr_workflow/*.test.mjs
 
 step 'PostgreSQL for Go integration tests'

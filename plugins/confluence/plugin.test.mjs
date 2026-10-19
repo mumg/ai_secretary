@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ConfluenceProvider, knowledgeStatus, baseURL, displayPage, htmlText, limitUTF8, pageID } from './plugin.mjs';
+import { ConfluenceProvider, knowledgeStatus, syncFailureStatus, baseURL, displayPage, htmlText, limitUTF8, pageID } from './plugin.mjs';
 
 const base = 'https://wiki.example.test/confluence';
 const page = `${base}/pages/viewpage.action?pageId=42`;
@@ -93,4 +93,12 @@ test('unsupported attachments are skipped without degrading a completed index',(
  assert.deepEqual(knowledgeStatus({documents:12,skipped_attachments:0}),{status:'OK',message:'Индексация Confluence завершена'});
  const result=knowledgeStatus({documents:12,skipped_attachments:5});
  assert.equal(result.status,'OK');assert.match(result.message,/пропущено.*5/);
+});
+
+test('document rejection and timeouts are not reported as Confluence authorization failure',()=>{
+ const rejected=Object.assign(new Error('Invalid document'),{name:'PluginApiError',status:422});
+ assert.equal(syncFailureStatus(rejected),'Сервер приложения отклонил данные Confluence (HTTP 422)');
+ assert.match(syncFailureStatus(Object.assign(new Error(),{name:'TimeoutError'})),/таймаут/);
+ assert.match(syncFailureStatus(new Error('Synthetic private content')),/Ошибка синхронизации/);
+ assert.ok(!syncFailureStatus(new Error('Synthetic private content')).includes('Synthetic private content'));
 });

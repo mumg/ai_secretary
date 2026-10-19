@@ -87,63 +87,19 @@ async function harness(t) {
   return {w,items,calls,saved,uploadResult,add,submit};
 }
 
-test('adapters are created and configured from Sources, without adapter controls in Plugins', async t => {
-  const {w,items,calls,submit} = await harness(t);
-  const el = id => w.document.getElementById(id);
-  assert.match(el('adapterList').textContent,/Подключений пока нет/);
-  el('addAdapter').click();
-  assert.equal(el('adapterDialog').open,true);
-  assert.equal(el('adapterType').options.length,1);
-  el('adapterLabel').value = 'Synthetic adapter';
-  el('adapterForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
-  await settle();
-  assert.equal(el('adapterDialog').open,false);
-  assert.equal(el('pluginSourceWizardDialog').open,true);
-  const create = calls.find(([url])=>url.endsWith('/plugins/example_wiki/adapters'));
-  assert.deepEqual(JSON.parse(create[1].body),{label:'Synthetic adapter',capability_id:'wiki'});
-  assert.match(el('adapterList').textContent,/Synthetic adapter/);
-  assert.doesNotMatch(el('sourceList').textContent,/Synthetic adapter/);
-  w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value='https://wiki.example.test';
-  w.document.querySelector('#pluginSourceWizardFields [name="auth_type"]').value='token';
-  await submit();
-  w.document.querySelector('#pluginSourceWizardFields [name="token"]').value='synthetic-secret';
-  await submit();
-  assert.equal(items[1].configuration_complete,true);
-  assert.match(el('adapterList').textContent,/Подключение настроено/);
-  assert.doesNotMatch(el('adapterList').textContent,/synthetic-secret/);
-  w.document.querySelector('[data-panel="plugins"]').click();
-  await settle();
-  assert.equal(w.document.querySelector('#pluginList [data-plugin-action="adapter-create"], #pluginList [data-plugin-action="configure"]'),null);
-  assert.doesNotMatch(el('pluginList').textContent,/Synthetic adapter|Добавить подключение/);
-  assert.ok(w.document.querySelector('#pluginList [data-plugin-action="delete"]'));
-  w.document.querySelector('#adapterList [data-plugin-action="configure"]').click();
-  await settle();
-  assert.equal(el('pluginSourceWizardDialog').open,true);
-  assert.equal(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]').value,'https://wiki.example.test');
-});
-
-test('adapter creation errors stay in the form and empty package list cannot submit', async t => {
-  const {w,items,calls} = await harness(t);
-  const el = id => w.document.getElementById(id);
-  const fetch = w.fetch;
-  w.fetch = async (url,options) => url.endsWith('/adapters') ?
-    {ok:false,status:422,json:async()=>({detail:'Synthetic creation error'})} : fetch(url,options);
-  el('addAdapter').click();
-  el('adapterLabel').value='Synthetic adapter';
-  el('adapterForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
-  await settle();
-  assert.equal(el('adapterDialog').open,true);
-  assert.equal(el('adapterSubmit').disabled,false);
-  assert.equal(el('adapterLabel').value,'Synthetic adapter');
-  assert.match(el('adapterFormError').textContent,/Synthetic creation error/);
-  assert.equal(el('pluginError').hidden,true);
-  el('cancelAdapterDialog').click();
-  items.splice(0);
-  await w.loadSources();
-  el('addAdapter').click();
-  assert.equal(el('adapterEmpty').hidden,false);
-  assert.equal(el('adapterSubmit').disabled,true);
-  assert.equal(calls.filter(([url])=>url.endsWith('/adapters')).length,0);
+test('all plugin sources own authorization without separate connections or Projects buttons', async t => {
+ const {w,items,calls,add,submit}=await harness(t);
+ for(const id of ['adapterList','addAdapter','adapterDialog','pluginSourceAdapter'])assert.equal(w.document.getElementById(id),null);
+ await add('Synthetic direct source');
+ w.document.querySelector('[name="base_url"]').value='https://wiki.example.test';
+ w.document.querySelector('[name="auth_type"]').value='token';await submit();
+ w.document.querySelector('[name="token"]').value='synthetic-secret';await submit();
+ assert.equal(items[1].configuration_complete,true);
+ const create=calls.find(([url])=>url.endsWith('/plugins/example_wiki/sources'));
+ assert.equal(Object.hasOwn(JSON.parse(create[1].body),'adapter_id'),false);
+ assert.equal(w.document.querySelector('[data-plugin-action="projects"]'),null);
+ assert.equal(calls.some(([url])=>url.endsWith('/adapters')),false);
+ assert.doesNotMatch(w.document.getElementById('sourceList').textContent,/synthetic-secret/);
 });
 
 test('package upgrade warns and opens updated setup steps', async t => {
@@ -426,15 +382,11 @@ test('direct connections skip adapter selection and remain full source wizards',
  const {w,items,calls,add} = await harness(t);
  items[0].source_capabilities[0].direct_connection = true;
  const el = id => w.document.getElementById(id);
- el('addAdapter').click();
- assert.equal(el('adapterType').options.length,0);
- el('adapterDialog').close();
+ assert.equal(el('addAdapter'),null);
  await add('Synthetic direct source');
- assert.equal(el('pluginSourceAdapter').disabled,true);
- assert.equal(el('pluginSourceAdapter').required,false);
- assert.equal(el('pluginSourceAdapter').closest('label').hidden,true);
+ assert.equal(el('pluginSourceAdapter'),null);
  const created=calls.find(([url])=>url.endsWith('/plugins/example_wiki/sources'));
- assert.equal(JSON.parse(created[1].body).adapter_id,'');
+ assert.equal(Object.hasOwn(JSON.parse(created[1].body),'adapter_id'),false);
  assert.equal(el('pluginSourceWizardDialog').open,true);
  assert.ok(w.document.querySelector('#pluginSourceWizardFields [name="base_url"]'));
 });
@@ -634,4 +586,58 @@ test('process plugin cards expose removal without package activation controls',a
  const card=w.document.querySelector('[data-plugin-id="mr_review_workflow"]');
  assert.ok(card.querySelector('[data-plugin-action="delete"]'));
  assert.equal(card.querySelector('[data-plugin-action="disable"], [data-plugin-action="enable"]'),null);
+});
+
+test('Confluence wizard tracks multiple pages and spaces in a project mapping table without loading a full catalog',async t=>{
+ const {w,items,saved,calls,add,submit}=await harness(t);
+ await add('Synthetic tracked wiki');
+ const plugin=items[1],project='11111111-1111-4111-8111-111111111111';
+ plugin.package_id='confluence_resources';
+ plugin.settings_fields=[{id:'tracking_scopes',label:'Страницы и разделы',multiline:true,catalog_handler:'catalog.mjs',catalog_search:true}];
+ plugin.configuration_steps=[{id:'tracking',label:'Области',fields:['tracking_scopes']}];
+ plugin.settings_values={tracking_scopes:'[]'};
+ const original=w.fetch,lookups=[];
+ w.fetch=async(url,options={})=>{
+  if(url.endsWith('/tags'))return {ok:true,json:async()=>[{id:project,name:'Synthetic project'}]};
+  if(url.endsWith('/tracking_scopes/catalog')){
+   const body=JSON.parse(options.body);lookups.push(body);
+   return {ok:true,json:async()=>({items:body.scope_type==='space'?[{id:'TEAM',name:'Synthetic section'}]:body.query==='ambiguous'?[{id:'7',name:'Synthetic first page'},{id:'8',name:'Synthetic second page'}]:[{id:'42',name:'Synthetic root page'}]})};
+  }
+  return original(url,options);
+ };
+ await w.openPluginSourceWizard('src_1');
+ assert.equal(lookups.length,0);
+ const click=selector=>w.document.querySelector(selector).click();
+ click('[data-scope-add]');click('[data-scope-add]');
+ w.document.querySelector('[data-scope-query="0"]').value='https://wiki.example.test/pages/viewpage.action?pageId=42';
+ click('[data-scope-find="0"]');await settle();
+ const type=w.document.querySelector('[data-scope-type="1"]');type.value='space';type.dispatchEvent(new w.Event('change',{bubbles:true}));
+ w.document.querySelector('[data-scope-query="1"]').value='TEAM';click('[data-scope-find="1"]');await settle();
+ w.document.querySelector('[data-scope-project="0"]').value=project;
+ click('[data-scope-add]');
+ w.document.querySelector('[data-scope-query="2"]').value='ambiguous';click('[data-scope-find="2"]');await settle();
+ assert.equal(w.document.querySelectorAll('[data-scope-choose="2"]').length,2);
+ click('[data-scope-choose="2"][data-value="8"]');click('[data-scope-remove="2"]');
+ await submit();
+ const rows=JSON.parse(saved.src_1.tracking_scopes);
+ assert.deepEqual(rows,[{type:'page',id:'42',name:'Synthetic root page',project_id:project},{type:'space',id:'TEAM',name:'Synthetic section',project_id:'root'}]);
+ assert.equal(lookups.length,3);
+ assert.equal(calls.some(([url])=>url.endsWith('/adapters')),false);
+ assert.equal(w.document.querySelector('[data-plugin-action="projects"]'),null);
+});
+
+test('Confluence table has no fifty row limit and unresolved lookups cannot be saved',async t=>{
+ const {w,items,saved,add,submit}=await harness(t);
+ await add('Synthetic large wiki');const plugin=items[1];
+ plugin.package_id='confluence_resources';plugin.settings_fields=[{id:'tracking_scopes',label:'Tracked pages',multiline:true,catalog_handler:'catalog.mjs',catalog_search:true}];
+ plugin.configuration_steps=[{id:'tracking',label:'Tracking',fields:['tracking_scopes']}];
+ plugin.settings_values={tracking_scopes:JSON.stringify(Array.from({length:51},(_,i)=>({type:'page',id:String(i+1),name:'Synthetic page '+i,project_id:'root'})))};
+ await w.openPluginSourceWizard('src_1');
+ w.document.querySelector('[data-scope-add]').click();
+ assert.equal(w.document.querySelectorAll('[data-scope-type]').length,52);
+ await submit();
+ assert.match(w.document.getElementById('pluginSourceWizardError').textContent,/Найдите и выберите/);
+ assert.equal(saved.src_1.tracking_scopes,undefined);
+ w.document.querySelector('[data-scope-remove="51"]').click();await submit();
+ assert.equal(JSON.parse(saved.src_1.tracking_scopes).length,51);
 });

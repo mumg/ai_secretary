@@ -87,7 +87,7 @@ func pluginPublic(row M) M {
 		"package_version": row["package_version"], "package_sha256": row["package_sha256"],
 		"runtime_state": row["runtime_state"], "runtime_error": row["runtime_error"],
 		"configuration_complete": row["configuration_completed_at"] != nil,
-		"is_adapter":             row["is_adapter"], "adapter_id": row["adapter_id"],
+
 		"package_id": row["package_id"], "capability_id": row["capability_id"], "is_template": row["is_template"]}
 	row = M{"package_manifest": pluginEditableManifest(row)}
 	steps, _ := obj(row, "package_manifest")["configuration_steps"].([]any)
@@ -233,7 +233,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 	if boolean(plugin, "is_adapter") && (!adapterComponentRequest || plugin["configuration_completed_at"] == nil || len(workflowRecords(obj(plugin, "package_manifest")["workflow_components"])) == 0) {
 		fail(403, "Adapters do not submit source data")
 	}
-	q.pluginAdapterReady(id)
+	q.pluginSourceReady(id)
 	if !boolean(plugin, "enabled") {
 		fail(403, "Plugin is disabled")
 	}
@@ -288,7 +288,7 @@ func (s *Server) pluginRoutes() {
 	s.pluginContextRoutes()
 	s.pluginLLMRoutes()
 	s.pluginWorkflowRoutes()
-	s.pluginAdapterRoutes()
+	s.pluginSourceProjectRoutes()
 	s.pluginConfigurationRoutes()
 	s.route("POST /api/v1/plugins/{plugin}/status", true, func(q *request) any {
 		plugin, raw := q.signedPlugin("")
@@ -348,6 +348,7 @@ func (s *Server) pluginRoutes() {
 			fail(422, "Invalid task batch")
 		}
 		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
+		q.jiraTaskProjectScope(plugin, body)
 		return q.ingestExternalTasks(source, body, true)
 	})
 	s.route("POST /api/v1/plugins/{plugin}/tasks:delete", true, func(q *request) any {
@@ -375,7 +376,7 @@ func (s *Server) pluginRoutes() {
 		return M{"deleted": deleted}
 	})
 	s.route("GET /api/v1/admin/plugins", true, func(q *request) any {
-		check(s.migrateAdapterSettings(q.Context, q.db))
+		check(s.migrateLegacySourceSettings(q.Context, q.db))
 		items := []M{}
 		for _, row := range q.rows(`SELECT ` + pluginListColumns + ` FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id ORDER BY p.id`) {
 			item := pluginPublic(row)
@@ -483,20 +484,8 @@ func (s *Server) pluginRoutes() {
 		if capability == nil {
 			fail(422, "Unknown source capability")
 		}
-		adapterID := str(body, "adapter_id")
-		if adapterID != "" && boolean(capability, "direct_connection") {
-			fail(422, "This source connects directly without an adapter")
-		}
-		// Older clients can still create an unsplit source; the new UI always
-		// supplies an adapter. Existing persisted sources migrate with the schema.
-		if adapterID != "" {
-			adapter := q.one(`SELECT enabled,configuration_completed_at,capability_id,package_manifest FROM plugin_installations WHERE id=$1 AND package_id=$2 AND is_adapter`, adapterID, packageID)
-			if pluginAdapterType(obj(adapter, "package_manifest"), str(adapter, "capability_id")) != pluginAdapterType(capability, str(body, "capability_id")) {
-				fail(422, "Adapter does not support this source type")
-			}
-			if !boolean(adapter, "enabled") || adapter["configuration_completed_at"] == nil {
-				fail(409, "Настройте и включите подключение")
-			}
+		if str(body, "adapter_id") != "" {
+			fail(422, "Отдельные подключения удалены; настройте авторизацию в источнике")
 		}
 
 		clone := sourcePluginManifest(obj(root, "package_manifest"), capability)
@@ -512,17 +501,14 @@ func (s *Server) pluginRoutes() {
 			SELECT $1,$2,$3,$4,false,package_version,package_sha256,$5,package_bytes,$6,$7
 			FROM plugin_installations WHERE id=$8`, id, source, secret,
 			must(json.Marshal(capability["permissions"])), must(json.Marshal(clone)), packageID, body["capability_id"], packageID)
-		if adapterID != "" {
-			q.exec("UPDATE plugin_installations SET adapter_id=$2,adapter_settings_migrated=true WHERE id=$1", id, adapterID)
-		}
 		if tags, ok := body["tag_ids"]; ok {
 			q.tags(source, tags)
 		}
 		q.status = http.StatusCreated
-		return M{"adapter_id": adapterID, "id": id, "source_id": source, "package_id": packageID, "capability_id": body["capability_id"], "enabled": false}
+		return M{"id": id, "source_id": source, "package_id": packageID, "capability_id": body["capability_id"], "enabled": false}
 	})
 	s.route("PUT /api/v1/admin/plugins/{plugin}/settings", true, func(q *request) any {
-		check(s.migrateAdapterSettings(q.Context, q.db))
+		check(s.migrateLegacySourceSettings(q.Context, q.db))
 		id := q.r.PathValue("plugin")
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
@@ -574,8 +560,12 @@ func (s *Server) pluginRoutes() {
 		}
 		for key, value := range values {
 			setting, valid := value.(string)
-			if !allowed[key] || !valid || len(setting) > 65536 {
+			if !allowed[key] || !valid || len(setting) > 65536 && key != "tracking_scopes" || len(setting) > 1<<20 {
 				fail(422, "Invalid plugin setting")
+			}
+			if key == "tracking_scopes" && str(row, "package_id") == "confluence_resources" {
+				q.validateConfluenceScopes(setting)
+				q.confluenceRescopeDocuments(str(row, "source_id"), setting)
 			}
 			for _, raw := range fields {
 				field := M(raw.(map[string]any))
@@ -597,9 +587,6 @@ func (s *Server) pluginRoutes() {
 						}
 					}
 				}
-			}
-			if boolean(row, "is_adapter") && adapterAddressField(obj(row, "package_manifest"), key) && current[key] != "" && setting != "" && setting != current[key] && len(q.rows("SELECT id FROM plugin_installations WHERE adapter_id=$1", id)) > 0 {
-				fail(409, "Создайте новое подключение для другого адреса")
 			}
 			if setting != "" {
 				if boolean(row, "enabled") && current[key] != setting {
@@ -680,6 +667,7 @@ func (s *Server) pluginRoutes() {
 		return M{"id": id, "source_id": source, "permissions": permissions, "secret": secret, "enabled": true}
 	})
 	s.route("POST /api/v1/admin/plugins/packages", true, func(q *request) any {
+		check(s.migrateLegacySourceSettings(q.Context, q.db))
 		if q.r.Header.Get("Content-Type") != "application/octet-stream" {
 			fail(415, "Expected plugin package")
 		}
@@ -706,7 +694,7 @@ func (s *Server) pluginRoutes() {
 				for _, instance := range instances {
 					var capability *pluginSourceCapability
 					for i := range manifest.SourceCapabilities {
-						if manifest.SourceCapabilities[i].ID == str(instance, "capability_id") {
+						if manifest.SourceCapabilities[i].ID == str(instance, "capability_id") || manifest.ID == "confluence_resources" && manifest.SourceCapabilities[i].ID == "pages" && (str(instance, "capability_id") == "knowledge" || str(instance, "capability_id") == "publication") {
 							capability = &manifest.SourceCapabilities[i]
 							break
 						}
@@ -735,8 +723,8 @@ func (s *Server) pluginRoutes() {
 					}
 					q.exec(`UPDATE plugin_installations SET permissions=$2,enabled=$7,configuration_completed_at=$8,package_version=$3,
 						package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
-						runtime_error='',updated_at=now() WHERE id=$1`, instance["id"],
-						must(json.Marshal(capability.Permissions)), manifest.Version, digest, must(json.Marshal(clone)), raw, enabled, completed)
+						runtime_error='',capability_id=$9,updated_at=now() WHERE id=$1`, instance["id"],
+						must(json.Marshal(capability.Permissions)), manifest.Version, digest, must(json.Marshal(clone)), raw, enabled, completed, capability.ID)
 					if !compatible {
 						q.exec(`UPDATE communication_sources SET enabled=false,updated_at=now()
 							WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1)`, instance["id"])
@@ -894,7 +882,7 @@ func (s *Server) pluginRoutes() {
 			fail(404, "Plugin not found")
 		}
 		plugin := q.one("SELECT package_manifest,configuration_completed_at,is_adapter,adapter_id FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
-		q.pluginAdapterReady(id)
+		q.pluginSourceReady(id)
 		if steps, _ := pluginEditableManifest(plugin)["configuration_steps"].([]any); len(steps) > 0 && plugin["configuration_completed_at"] == nil {
 			fail(409, "Завершите мастер настройки источника")
 		}

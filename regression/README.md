@@ -81,8 +81,8 @@ LLM остаётся отдельной проверкой качества мо
 `cases/excluded-mail-pending-behind-analysis.json` (`TestExcludedMailIsSkippedDuringImport`).
 
 Мониторинг ролей плагинов: `cases/plugin-role-monitoring.json` — проверки
-`TestPluginMonitoringSeparatesAdapterWorkflowAndSource`,
-`TestAdapterAuthorizationCheckDoesNotImportData`,
+`TestPluginMonitoringSeparatesWorkflowAndSource`,
+`TestSourceAuthorizationCheckDoesNotImportData`,
 `TestPluginStatusUsesConfiguredPollingInterval`,
 `TestOnDemandSourceNeverExpiresFromInactivity` и `plugins/gitlab/monitoring.test.mjs`.
 
@@ -202,3 +202,12 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 (`TestWorkflowUnmodifiedMigratedTemplateUpdatesDirectly`,
 `TestWorkflowSameTemplateKeepsVersionAndRefreshesNewRunPins` и связанные проверки
 черновика, опубликованных правок и повторной публикации).
+
+Несколько областей Confluence и соответствия проектов Jira в одном источнике:
+`cases/source-scope-project-mapping.json`
+(`TestConfluenceMultipleScopesEnforceDocumentProjects`,
+`TestJiraProjectsMapTasksWithoutSourceProjectButton`,
+`TestLegacyConfluenceTrackingScopesPreserveProjects`).
+
+Нулевые разделители в тексте PDF Confluence и неверный статус доступа:
+`cases/confluence-pdf-null-text.json` (`knowledge.test.mjs`, `plugin.test.mjs`).

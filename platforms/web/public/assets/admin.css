@@ -180,6 +180,22 @@ dialog::backdrop { background: var(--backdrop); }
 .plugin-channel-list td:first-child { width: 48px; }
 .plugin-channel-list input[type="checkbox"] { width: 18px; height: 18px; }
 .plugin-channel-list tr[hidden] { display: none; }
+#pluginSourceWizardDialog:has(.plugin-tracking-scopes) { width: min(1120px, calc(100% - 32px)); }
+.plugin-tracking-scopes { display: grid; gap: 12px; container-type: inline-size; }
+.plugin-tracking-scopes table { width: 100%; table-layout: fixed; }
+.plugin-tracking-scopes .plugin-channel-list td:first-child { width: auto; }
+.plugin-tracking-scopes th:nth-child(1) { width: 20%; }
+.plugin-tracking-scopes th:nth-child(2) { width: 42%; }
+.plugin-tracking-scopes th:nth-child(3) { width: 25%; }
+.plugin-tracking-scopes th:nth-child(4) { width: 13%; }
+.plugin-tracking-scopes .actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 0; }
+.plugin-tracking-scopes input, .plugin-tracking-scopes select { min-width: 0; max-width: 100%; }
+.plugin-tracking-scopes td { vertical-align: top; overflow-wrap: anywhere; }
+@container (max-width: 650px) {
+  .plugin-tracking-scopes thead { display: none; }
+  .plugin-tracking-scopes tr:not([hidden]) { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+  .plugin-tracking-scopes td { border: 0; padding: 0; width: 100%; }
+}
 /* Project selectors need a readable column rather than the checkbox width. */
 [data-project-mapping] .plugin-channel-list table,
 [data-plugin-chat-projects] .plugin-channel-list table { table-layout: fixed; }
@@ -397,3 +413,5 @@ body.setup-mode #llmRouting { display: none; }
 .card-actions button.primary { background: var(--accent); color: var(--accent-contrast); border-color: transparent; }
 .card-actions button.primary:hover { background: var(--accent-hover); }
 .card-actions button.primary:disabled:hover { background: var(--accent); }
+
+.plugin-tracking-summary th:first-child { width: 90px; }

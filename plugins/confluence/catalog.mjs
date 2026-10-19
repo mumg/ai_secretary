@@ -56,7 +56,7 @@ export async function checkConnection(provider) {
 }
 export async function runCatalog(input,provider=new ConfluenceProvider(input.settings || {})) {
  if(input.action==='check_connection') return checkConnection(provider);
- return lookupCatalog(provider,input.field,input.query,input.ids);
+ return lookupCatalog(provider,input.field === 'tracking_scopes' ? (input.scope_type === 'space' ? 'space_keys' : 'root_page_id') : input.field,input.query,input.ids);
 }
 if(process.argv[1] && fileURLToPath(import.meta.url)===resolve(process.argv[1])) {
  try {

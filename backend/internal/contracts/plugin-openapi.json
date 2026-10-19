@@ -231,15 +231,6 @@
                             "type": "boolean",
                             "description": "Source configuration wizard has been completed"
                           },
-                          "is_adapter": {
-                            "type": "boolean"
-                          },
-                          "adapter_id": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
                           "kind": {
                             "type": [
                               "string",
@@ -1473,10 +1464,6 @@
                     "type": "string",
                     "maxLength": 255
                   },
-                  "adapter_id": {
-                    "type": "string",
-                    "description": "Configured adapter of the same package and capability. Omitted only by legacy clients."
-                  },
                   "tag_ids": {
                     "type": "array",
                     "items": {
@@ -2464,86 +2451,6 @@
           },
           "503": {
             "description": "Model unavailable or busy"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/plugins/{plugin}/adapters": {
-      "post": {
-        "tags": [
-          "plugins"
-        ],
-        "summary": "create_plugin_adapter",
-        "operationId": "create_plugin_adapter",
-        "parameters": [
-          {
-            "name": "plugin",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "capability_id": {
-                    "type": "string"
-                  },
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 255
-                  }
-                },
-                "required": [
-                  "capability_id",
-                  "label"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "id",
-                    "is_adapter"
-                  ],
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "is_adapter": {
-                      "type": "boolean"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "Run, object or lease unavailable"
-          },
-          "409": {
-            "description": "Configuration or revision conflict"
-          },
-          "422": {
-            "description": "Invalid request"
           }
         }
       }
