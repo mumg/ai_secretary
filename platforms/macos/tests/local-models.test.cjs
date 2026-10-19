@@ -7,6 +7,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { LocalModels } = require('../../../embedding-service/local-models.cjs');
 const { serve } = require('../../../embedding-service/desktop.cjs');
+const { AccelerationMonitor } = require('../../../embedding-service/llama-runtime.cjs');
 const base = require('../../../embedding-service/llm-models.json');
 const id = base.default_model;
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -20,6 +21,58 @@ async function fixture(t, options={}) {
     engineFactory:()=>{const engine={async start(file,settings){this.settings=settings;},async stop(){this.stopped=true;},acceleration:()=>({backend:'cpu'})};engines.push(engine);return engine;},...options});
   await manager.init();t.after(()=>manager.close());return {manager,data,engines,downloads:()=>downloads};
 }
+test('local generation watchdog waits for idle and queues requests behind GPU recovery', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { manager, engines } = await fixture(t);
+  const monitor = new AccelerationMonitor([manager]); monitor.start(); t.after(() => monitor.stop());
+  manager.download(id); await manager.pending;
+  const active = deferred(), finish = deferred();
+  const running = manager.run({ model: id }, async () => { active.resolve(); await finish.promise; });
+  await active.promise;
+  let due = true, checks = 0;
+  const recovering = deferred(), recovered = deferred(), engine = engines[0];
+  engine.recoveryDue = () => due;
+  engine.recoverGPU = async () => {
+    if (!due) return false;
+    assert.equal(manager.active, 0); checks++; recovering.resolve(); await recovered.promise; due = false; return true;
+  };
+  t.mock.timers.tick(30000);
+  assert.equal(checks, 0);
+  finish.resolve(); await running;
+  // Completion callbacks release the active slot asynchronously.
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(30000); await recovering.promise;
+  const queued = manager.run({ model: id }, async () => { assert.equal(due, false); });
+  assert.equal(manager.active, 0);
+  await assert.rejects(manager.deactivate(id), /busy/);
+  recovered.resolve(); await manager.recovering; await queued;
+  assert.equal(checks, 1);
+  await manager.close(); due = true;
+  t.mock.timers.tick(30000); assert.equal(checks, 1);
+});
+
+test('GPU watchdog cannot race manual model activation or deactivation', async t => {
+  const { manager } = await fixture(t);
+  manager.download(id); await manager.pending;
+  const started = deferred(), release = deferred(); let checks = 0;
+  manager.engineFactory = () => ({
+    async start() { started.resolve(); await release.promise; }, async stop() {},
+    recoveryDue: () => true, async recoverGPU() { checks++; return true; }, acceleration: () => ({ backend: 'cpu' }),
+  });
+  const activating = manager.activate(id); await started.promise;
+  assert.equal(await manager.checkAcceleration(), false);
+  assert.equal(checks, 0);
+  await assert.rejects(manager.deactivate(id), /busy/);
+  release.resolve(); await activating;
+  await new Promise(resolve => setImmediate(resolve));
+  const save = manager.saveRuntime.bind(manager), saving = deferred(), finish = deferred();
+  manager.saveRuntime = async () => { saving.resolve(); await finish.promise; await save(); };
+  const disabling = manager.deactivate(id); await saving.promise;
+  const before = checks;
+  assert.equal(await manager.checkAcceleration(), false); assert.equal(checks, before);
+  finish.resolve(); await disabling;
+  assert.equal(manager.status().loaded_model, null);
+});
 test('local model HTTP download accepts dotted Qwen version identifiers', async t => {
   const models=base.models.filter(model=>/^qwen3\.(5|6|8)-/.test(model.id));
   const {manager}=await fixture(t,{catalog:{...base,models:models.map(model=>({...model,bytes:3,sha256:digest('new')}))}});

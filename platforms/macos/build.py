@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -174,7 +175,27 @@ def icon():
     run('iconutil', '-c', 'icns', iconset, '-o', assets / 'secretary.icns')
 
 
-def build(payload_only=False):
+def local_build_identity(version, development=False):
+    if not development:
+        return version
+    if release.signed():
+        raise ValueError('Development builds cannot be published with Developer ID signing')
+    return version + '+dev.' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')
+
+
+def electron_configuration(version, development=False):
+    if not development:
+        return 'electron-builder.cjs'
+    # Override metadata in the artifact, keeping tracked release files intact.
+    configuration = OUT / 'development-builder.cjs'
+    configuration.write_text(
+        'const base = require(' + json.dumps(str(HERE / 'electron-builder.cjs')) + ');\n'
+        'module.exports = {...base, extraMetadata: {...base.extraMetadata, version: ' + json.dumps(version) + '},\n'
+        'mac: {...base.mac, extendInfo: {...base.mac.extendInfo, CFBundleShortVersionString: ' + json.dumps(version) + '}}};\n')
+    return str(configuration)
+
+
+def build(payload_only=False, development=False):
     release.validate_configuration()
     if sys.platform != 'darwin':
         raise SystemExit('Build on macOS with Xcode Command Line Tools, Go, Node.js and Python 3.11+.')
@@ -188,6 +209,8 @@ def build(payload_only=False):
     manifest = json.loads((ROOT / 'backend/internal/server/llm_fix_manifest.json').read_text())
     if manifest.get('release_version') != version:
         raise ValueError('Backend LLM fix manifest version must match root version')
+    version = local_build_identity(version, development)
+    print(f'Building macOS {version}', flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
     payload = OUT / 'payload'
     shutil.rmtree(payload, ignore_errors=True)
@@ -261,7 +284,7 @@ def build(payload_only=False):
     if payload_only:
         return
     print('Packaging Electron x64 + arm64; server payload is attached only after merging.', flush=True)
-    run('npm', 'exec', '--', 'electron-builder', '--config', 'electron-builder.cjs', '--mac', '--universal', '--dir', '--publish', 'never', cwd=HERE,
+    run('npm', 'exec', '--', 'electron-builder', '--config', electron_configuration(version, development), '--mac', '--universal', '--dir', '--publish', 'never', cwd=HERE,
         env={**os.environ, 'CSC_IDENTITY_AUTO_DISCOVERY': 'false',
              'DEBUG': ','.join(filter(None, [os.environ.get('DEBUG'), 'electron-universal']))})
     package_dmg(OUT / 'mac-universal/AI Secretary.app', version)
@@ -362,9 +385,10 @@ def verify_bundled_plugins(directory):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--payload-only', action='store_true')
+    parser.add_argument('--development', action='store_true', help='Use a unique local build version without changing release metadata')
     parser.add_argument('--verify-app', type=Path)
     args = parser.parse_args()
     if args.verify_app:
         validate_native_tree(args.verify_app)
     else:
-        build(args.payload_only)
+        build(args.payload_only, args.development)

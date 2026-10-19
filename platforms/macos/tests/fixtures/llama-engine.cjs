@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const args = process.argv.slice(2), value = flag => args[args.indexOf(flag) + 1];
 const gpu = value('--gpu-layers') !== '0';
 if (gpu && process.env.FAKE_LLAMA_MODE === 'startup-failure') process.exit(1);
-if (gpu) process.stderr.write('offloaded 9/9 layers to GPU\n');
+if (gpu) process.stderr.write(process.env.FAKE_LLAMA_MODE === 'zero-offload' ? 'offloaded 0/9 layers to GPU\n' : 'offloaded 9/9 layers to GPU\n');
 const key = fs.readFileSync(value('--api-key-file'), 'utf8').trim();
 const server = http.createServer(async (req, res) => {
   if (req.url === '/health') { res.end('{}'); return; }

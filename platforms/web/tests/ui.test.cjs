@@ -779,7 +779,7 @@ test("failed event displays analysis failure reason as text", async (t) => {
   assert.equal(error.querySelector("script"), null);
 });
 
-test("failed analysis is shown on its thread message, not system monitoring", async (t) => {
+test("failed analysis details stay on the message while monitoring shows error counts", async (t) => {
   const api = createAPI();
   const reason = "Анализ не будет выполнен: лимит токенов <script>unsafe()</script>";
   api.data.threads[0].events[0].analysis_error = reason;
@@ -796,6 +796,7 @@ test("failed analysis is shown on its thread message, not system monitoring", as
   click(d, '[data-tab="status"]');
   await settle();
   assert.doesNotMatch(d.querySelector("#detail").textContent, /events_failed|chat_failed|contexts_failed|Ошибки:|Анализ не будет выполнен/);
+  assert.equal(d.querySelector(".queue-errors strong").textContent,"1");
   click(d, '#detail [data-open-id="processing"]');
   await settle();
   assert.doesNotMatch(d.querySelector("#detail").textContent, /events_failed|chat_failed|contexts_failed|Ошибки:/);
@@ -1201,4 +1202,63 @@ test("Review groups objects, escapes mail and submits an explicit decision", asy
   click(d,'[data-review-decision="APPROVED"]');await settle();
   assert.deepEqual(decisions,[{status:"APPROVED"}]);
   assert.equal(d.querySelector('[data-review-decision]'),null);
+});
+
+test("token usage shows recent counts, period totals and independent breakdowns", async t => {
+  const api=createAPI();
+  const row=(input,output,overrides={})=>({requests:2,counted_requests:2,input_tokens:input,output_tokens:output,estimated_requests:0,input_estimated_requests:0,output_estimated_requests:0,...overrides});
+  const period=(input,output)=>({since:new Date().toISOString(),total:row(input,output),by_request_type:[row(input,output,{request_type:'message_analysis'})],by_connection:[row(input,output,{connection_id:'sample',connection_label:'Synthetic <connection>'})]});
+  api.data.system.llm_token_usage={request_types:{message_analysis:'Анализ сообщения'},periods:{day:period(100,20),week:period(700,140),month:period(3000,600)}};
+  api.data.system.llm_recent=[{id:1,started_at:new Date().toISOString(),request_type:'message_analysis',model:'sample',subject:'Synthetic message',outcome:'success',input_tokens:100,output_tokens:20,input_tokens_estimated:false,output_tokens_estimated:true}];
+  const {d}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+  let section=d.querySelector('.llm-token-usage');
+  assert.match(section.textContent,/Потребление токенов/);
+  assert.match(section.textContent,/Входные токены100/);
+  assert.match(section.textContent,/Всего токенов120/);
+  assert.match(section.textContent,/По виду запроса/);
+  assert.match(section.textContent,/Анализ сообщения/);
+  assert.match(section.textContent,/Synthetic <connection>/);
+  assert.equal(section.querySelector('connection'),null);
+  const recent=d.querySelector('.llm-metrics');
+  assert.match(recent.textContent,/Входные токены/);assert.match(recent.textContent,/Выходные токены/);
+  assert.match(recent.textContent,/≈ 20/);
+  assert.ok(![...recent.querySelectorAll("th")].some(h=>["Вход","Выход"].includes(h.textContent)));
+  assert.ok(!d.querySelector("#detail").textContent.includes("Вход / выход, КиБ"));
+  click(d,'[data-token-period="week"]');await settle();section=d.querySelector('.llm-token-usage');
+  assert.match(section.textContent,/Входные токены700/);assert.match(section.textContent,/Всего токенов840/);
+  assert.equal(section.querySelector('[data-token-period="week"]').getAttribute('aria-pressed'),'true');
+  click(d,'[data-token-period="month"]');await settle();section=d.querySelector('.llm-token-usage');
+  assert.match(section.textContent,/Выходные токены600/);
+  assert.equal(section.querySelector('[data-token-period="month"]').getAttribute('aria-pressed'),'true');
+});
+
+test("token statistics distinguish unknown historical values from zero and estimates",async t=>{
+ const api=createAPI();
+ const unknown={requests:3,counted_requests:0,input_tokens:0,output_tokens:0,estimated_requests:0};
+ api.data.system.llm_token_usage={periods:{day:{total:unknown,by_request_type:[{...unknown,request_type:'legacy'}],by_connection:[]}},request_types:{}};
+ api.data.system.llm_recent=[{id:1,started_at:new Date().toISOString(),request_type:'legacy',outcome:'success',input_bytes:1200,output_bytes:300,input_tokens:null,output_tokens:null}];
+ const {d}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const section=d.querySelector('.llm-token-usage');
+ assert.match(section.textContent,/Входные токены—/);assert.match(section.textContent,/Без счётчиков3/);
+ const headers=[...d.querySelectorAll('.llm-metrics thead th')].map(v=>v.textContent);
+ const cells=d.querySelector('.llm-metrics tbody tr').children;
+ assert.equal(cells[headers.indexOf('Входные токены')].textContent,'—');
+ assert.equal(cells[headers.indexOf('Выходные токены')].textContent,'—');
+});
+
+test("terminal progress reaches 100 percent while showing final errors separately",async t=>{
+ const {d,api,sockets}=setup(t);await settle();click(d,'[data-tab="status"]');await settle();
+ const snapshot=structuredClone(api.data.system);const processing=snapshot.components.find(c=>c.id==='processing');
+ processing.metrics={events_total:61,events_completed:56,events_excluded:3,events_failed:2,events_finished:61,events_pending:0,events_processing:0};
+ sockets[0].message({type:'status',data:snapshot});
+ assert.match(d.querySelector('.queue-panel').textContent,/Завершено 61 из 61/);
+ assert.match(d.querySelector('.queue-progress-label').textContent,/100%/);
+ assert.equal(d.querySelector('.queue-progress').value,61);
+ assert.equal(d.querySelector('.queue-errors strong').textContent,'2');
+ assert.equal(d.querySelector('.queue-done strong').textContent,'56');
+ processing.metrics.events_finished=60;processing.metrics.events_failed=1;processing.metrics.events_pending=1;
+ sockets[0].message({type:'status',data:snapshot});
+ assert.equal(d.querySelector('.queue-progress').value,60);
+ assert.equal(d.querySelector('.queue-errors strong').textContent,'1');
+ assert.match(d.querySelector('.queue-progress-label').textContent,/Завершено 60 из 61/);
 });

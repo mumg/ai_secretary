@@ -502,7 +502,7 @@ func (q *request) systemStatus() M {
 			overall = str(c, "status")
 		}
 	}
-	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "document_analyses": q.documentAnalysisStatus(), "analysis_runs": q.analysisRunStatus()}
+	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "llm_token_usage": q.llmTokenUsage(), "document_analyses": q.documentAnalysisStatus(), "analysis_runs": q.analysisRunStatus()}
 }
 
 func folderStatus(source, folder, metrics M) M {
@@ -683,6 +683,7 @@ func (q *request) processingStatus() M {
 	}
 	stats := q.one(`SELECT count(*) AS events_total,
  count(*) FILTER (WHERE analysis_state='COMPLETED') AS events_completed,
+ count(*) FILTER (WHERE analysis_state IN ('COMPLETED','IGNORED','SKIPPED','FAILED')) AS events_finished,
  count(*) FILTER (WHERE analysis_state IN ('IGNORED','SKIPPED')) AS events_excluded,
  count(*) FILTER (WHERE analysis_state='COMPLETED' AND analyzed_at>=now()-interval '15 minutes' AND analyzed_at<=now()) AS events_completed_last_15m
  FROM communication_events`)

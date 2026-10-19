@@ -22,9 +22,12 @@
 | Коррекция терминов в ASR-транскриптах | [asr-term-correction.md](asr-term-correction.md) |
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
 | Локальные обновления macOS и Linux | [local-updates.md](local-updates.md) |
+| Ускорение общего сервиса llama.cpp | [local-model-acceleration.md](local-model-acceleration.md) |
 | Предварительная конфигурация | [PRECONFIGURATION.md](PRECONFIGURATION.md) |
 | Совместимость мобильного API | [mobile-api-compatibility.md](mobile-api-compatibility.md) |
 | Отчёты об ошибках анализа | [diagnostic-reporting.md](diagnostic-reporting.md) |
+| Статистика потребления токенов | [llm-token-usage.md](llm-token-usage.md) |
+| Автоматический бюджет токенов | [llm-token-budget.md](llm-token-budget.md) |
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |

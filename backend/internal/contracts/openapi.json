@@ -4582,6 +4582,11 @@
           "prompt_correction": {
             "type": "string",
             "maxLength": 4000
+          },
+          "max_context_length": {
+            "type": "integer",
+            "minimum": 4096,
+            "maximum": 131072
           }
         }
       },
@@ -7572,6 +7577,523 @@
             },
             "type": "array",
             "title": "Components"
+          },
+          "llm_token_usage": {
+            "type": "object",
+            "properties": {
+              "generated_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "periods": {
+                "type": "object",
+                "properties": {
+                  "day": {
+                    "type": "object",
+                    "properties": {
+                      "since": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "total": {
+                        "type": "object",
+                        "properties": {
+                          "requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "counted_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "estimated_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "input_estimated_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "output_estimated_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "input_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "output_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "estimated_input_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "estimated_output_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      },
+                      "by_request_type": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "counted_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        }
+                      },
+                      "by_connection": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "counted_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "since",
+                      "total",
+                      "by_request_type",
+                      "by_connection"
+                    ]
+                  },
+                  "week": {
+                    "type": "object",
+                    "properties": {
+                      "since": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "total": {
+                        "type": "object",
+                        "properties": {
+                          "requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "counted_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "estimated_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "input_estimated_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "output_estimated_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "input_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "output_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "estimated_input_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "estimated_output_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      },
+                      "by_request_type": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "counted_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        }
+                      },
+                      "by_connection": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "counted_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "since",
+                      "total",
+                      "by_request_type",
+                      "by_connection"
+                    ]
+                  },
+                  "month": {
+                    "type": "object",
+                    "properties": {
+                      "since": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "total": {
+                        "type": "object",
+                        "properties": {
+                          "requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "counted_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "estimated_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "input_estimated_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "output_estimated_requests": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "input_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "output_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "estimated_input_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "estimated_output_tokens": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      },
+                      "by_request_type": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "counted_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        }
+                      },
+                      "by_connection": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "counted_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_estimated_requests": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_input_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "estimated_output_tokens": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "since",
+                      "total",
+                      "by_request_type",
+                      "by_connection"
+                    ]
+                  }
+                },
+                "required": [
+                  "day",
+                  "week",
+                  "month"
+                ]
+              },
+              "request_types": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "generated_at",
+              "periods",
+              "request_types"
+            ]
+          },
+          "llm_recent": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "properties": {
+                "input_tokens": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "output_tokens": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "input_tokens_estimated": {
+                  "type": "boolean"
+                },
+                "output_tokens_estimated": {
+                  "type": "boolean"
+                },
+                "connection_id": {
+                  "type": "string"
+                },
+                "connection_label": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "input_tokens",
+                "output_tokens",
+                "input_tokens_estimated",
+                "output_tokens_estimated",
+                "connection_id",
+                "connection_label",
+                "provider"
+              ]
+            }
           }
         },
         "type": "object",

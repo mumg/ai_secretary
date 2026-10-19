@@ -143,7 +143,7 @@ func TestLLMFailuresRemainSafeAndSpecific(t *testing.T) {
 			}))
 			defer model.Close()
 			defer close(release)
-			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": model.URL}}}, 200)
+			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": model.URL, "context_length": 65536}}}, 200)
 			ctx := context.Background()
 			if tc.status == 0 {
 				var cancel context.CancelFunc

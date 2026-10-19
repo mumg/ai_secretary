@@ -17,8 +17,11 @@
     $('localModelsStatus').hidden=!state.managed;
     $('localModelsList').hidden=!state.managed;
     if(!state.managed)return;
-    const a=state.acceleration;
-    $('localModelsStatus').textContent=a ? t('Ускорение')+': '+a.backend.toUpperCase()+(a.gpu_layers != null ? ' · '+a.gpu_layers+'/'+(a.total_layers || '?')+' '+t('слоёв на GPU') : '')+(a.fallback_reason ? ' · '+t('Используется CPU после проверки GPU') : '') : '';
+    const a=state.acceleration, runtime=state.runtime_acceleration;
+    if(runtime){
+      const labels={gpu:'Работает на GPU',cpu_fallback:'Используется CPU после проверки GPU',recovering:'Возврат на GPU',idle:'Модели не загружены',cpu_requested:'Выбран режим CPU',gpu_unconfirmed:'GPU не подтверждён'};
+      $('localModelsStatus').textContent='llama.cpp · '+t(labels[runtime.state]||'GPU не подтверждён')+' · '+t('Движков на GPU: {0} из {1}').replace('{0}',runtime.gpu_engines||0).replace('{1}',runtime.running_engines||0);
+    }else $('localModelsStatus').textContent=a ? t('Ускорение')+': '+a.backend.toUpperCase()+(a.gpu_layers != null ? ' · '+a.gpu_layers+'/'+(a.total_layers || '?')+' '+t('слоёв на GPU') : '')+(a.fallback_reason ? ' · '+t('Используется CPU после проверки GPU') : '') : '';
     const connections=registry.items||[];
     const defaultConnection=connections.find(c=>c.is_selected_default);
     const nodes=(state.models||[]).map(model=>{

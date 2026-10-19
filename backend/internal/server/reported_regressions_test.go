@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,6 +74,29 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
+			}
+			if tc.Kind == "processing_progress" {
+				TestProcessingProgressIncludesTerminalErrors(t)
+				return
+			}
+			if tc.Kind == "llama_runtime_gpu_recovery" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete llama.cpp GPU recovery regression case")
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=watchdog|GPU recovery|GPU watchdog|absent GPU|explicit CPU|concurrent GPU|embedding deactivation",
+					filepath.Join("..", "..", "..", "platforms", "macos", "tests", "llama-runtime.test.cjs"),
+					filepath.Join("..", "..", "..", "platforms", "macos", "tests", "embedding.test.cjs"),
+					filepath.Join("..", "..", "..", "platforms", "macos", "tests", "local-models.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("llama.cpp GPU recovery regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "llm_context_budget" {
+				TestLLMAutoContextLongMessage(t)
+				return
 			}
 			if tc.Kind == "mts_chat_common_selection" {
 				TestMTSChatImportRequiresProject(t)

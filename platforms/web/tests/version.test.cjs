@@ -26,3 +26,13 @@ for (const shell of ["index.html", "app.html"]) {
     assert.equal(w.document.getElementById("version-notice"), null);
   });
 }
+
+
+test("footer renders local development identity and rejects malformed metadata",async t=>{
+ for(const version of ["1.2.3+dev.20261019090000","1.2.3+dev.<script>","1.2.3+dev.1"]){
+  const dom=new JSDOM('<span id="app-version"></span>',{runScripts:'outside-only'});t.after(()=>dom.window.close());
+  dom.window.fetch=async()=>({ok:true,json:async()=>({current_version:version})});
+  dom.window.eval(fs.readFileSync(path.join(root,'assets/version.js'),'utf8'));await settle();
+  assert.equal(dom.window.document.getElementById('app-version').textContent,version==='1.2.3+dev.20261019090000'?'Версия '+version:'');
+ }
+});

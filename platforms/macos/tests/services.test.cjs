@@ -29,11 +29,19 @@ test('launchd runs independent jobs with private secret files, loopback ports an
   assert.equal(s.environment({ ...connection, publicHost: 'secretary.example.org' }).PUBLIC_URL, 'https://secretary.example.org');
   assert.ok(s.definition('database', connection).ProgramArguments.includes('127.0.0.1'));
 });
-test('versions compare numerically, reject non-release versions', () => {
+test('versions compare release bases and unique development identities', () => {
   assert.equal(compareVersions('0.1.10', '0.1.9'), 1);
   assert.equal(compareVersions('0.1.9', '0.2.0'), -1);
   assert.equal(compareVersions('1.0.0', '1.0.0'), 0);
   assert.throws(() => compareVersions('../secret', '1.0.0'));
+  assert.equal(compareVersions('0.8.50+dev.20261019090000', '0.8.50'), 1);
+  assert.equal(compareVersions('0.8.50+dev.20261019090100', '0.8.50+dev.20261019090000'), 1);
+  assert.equal(compareVersions('0.8.50', '0.8.50+dev.20261019090000'), -1);
+  assert.equal(compareVersions('0.8.51', '0.8.50+dev.20261019090000'), 1);
+  assert.equal(compareVersions('0.8.50+dev.20261019090000', '0.8.50+dev.20261019090000'), 0);
+  for (const value of ['0.8.50+dev../bad', '0.8.50-dev.1', '0.8.50+dev.1'])
+    assert.throws(() => compareVersions(value, '0.8.50'));
+
 });
 test('connection configuration cannot inject Caddy directives or collide ports', () => {
   assert.deepEqual(validateConnection(connection), connection);

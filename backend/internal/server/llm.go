@@ -167,6 +167,7 @@ func (q *request) llmConfig() M {
 				cfg["connection_error"] = "Подключение модели по умолчанию недоступно"
 			} else {
 				row := connections[0]
+				cfg["telemetry_connection_id"] = id
 				for key, value := range obj(row, "settings") {
 					cfg[key] = value
 				}
@@ -438,6 +439,15 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if system != "" {
 		messages = append([]M{{"role": "system", "content": system}}, messages...)
 	}
+	var wireSchema json.RawMessage
+	if schema != "" {
+		wireSchema = generationSchema(schema, user)
+	}
+	effectiveConfig, budgetErr := q.budgetLLM(ctx, cfg, messages, wireSchema, outputTokens)
+	if budgetErr != nil {
+		return nil, budgetErr
+	}
+	cfg = effectiveConfig
 	// Budget tokens for the answer, not Ollama's optional thinking channel.
 	// Otherwise short selection/matching calls can exhaust all 512 tokens
 	// before producing content, causing the same work to retry indefinitely.
@@ -461,7 +471,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			base += "/v1"
 		}
 		endpoint = base + "/chat/completions"
-		payload = M{"model": cfg["model"], "messages": messages, "stream": true, "temperature": cfg["temperature"], "max_tokens": outputTokens}
+		payload = M{"model": cfg["model"], "messages": messages, "stream": true, "temperature": cfg["temperature"], "max_tokens": outputTokens, "stream_options": M{"include_usage": true}}
 		if str(cfg, "provider") == "llama_cpp" {
 			payload["local_context_length"], payload["local_parallel"] = cfg["context_length"], cfg["max_parallel_requests"]
 			payload["chat_template_kwargs"] = M{"enable_thinking": false}
@@ -557,6 +567,8 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		return nil, &llmFailure{message: message, unavailable: !permanent, terminal: permanent}
 	}
+	measurement.begin(messages, wireSchema)
+	defer measurement.finish()
 	var content string
 	streamResponse := !strings.Contains(response.Header.Get("Content-Type"), "application/json")
 	if streamResponse {
@@ -564,6 +576,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		scanner.Buffer(make([]byte, 64<<10), 2<<20)
 		var answer strings.Builder
 		completed := false
+		truncatedResponse := false
 		for scanner.Scan() {
 			line := scanner.Text()
 			if openai {
@@ -583,25 +596,34 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			if item["error"] != nil {
 				return nil, errors.New("LLM streaming error")
 			}
+			q.server.observeLLMTokens(cfg, messages, wireSchema, item)
+			measurement.observe(item)
 			truncated := !openai && str(item, "done_reason") == "length"
 			finished := !openai && boolean(item, "done")
 			delta := str(obj(item, "message"), "content")
+			thinking := str(obj(item, "message"), "thinking")
 			if openai {
 				if choices, ok := item["choices"].([]any); ok && len(choices) > 0 {
 					if choice, ok := choices[0].(map[string]any); ok {
 						delta = str(obj(choice, "delta"), "content")
+						thinking = str(obj(choice, "delta"), "reasoning_content")
+						if thinking == "" {
+							thinking = str(obj(choice, "delta"), "reasoning")
+						}
 						truncated = str(choice, "finish_reason") == "length"
 						finished = str(choice, "finish_reason") != ""
 					}
 				}
 			}
+			measurement.generated.WriteString(thinking)
+			measurement.generated.WriteString(delta)
 			measurement.outputBytes += len(delta)
 			answer.WriteString(delta)
 			if delta != "" && emit != nil {
 				emit(delta)
 			}
 			if truncated {
-				return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
+				truncatedResponse = true
 			}
 			if finished {
 				completed = true
@@ -612,6 +634,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 				return nil, ctx.Err()
 			}
 			return nil, &llmFailure{message: "Поток модели оборвался до завершения", unavailable: true}
+		}
+		if truncatedResponse {
+			return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
 		}
 		if !completed {
 			return nil, &llmFailure{message: "Поток модели оборвался до завершения", unavailable: true}
@@ -625,6 +650,19 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			return nil, &llmFailure{message: "Некорректный ответ модели", unavailable: errors.Is(e, io.ErrUnexpectedEOF)}
 		}
+		q.server.observeLLMTokens(cfg, messages, wireSchema, result)
+		measurement.observe(result)
+		message := obj(result, "message")
+		if openai {
+			if choices, ok := result["choices"].([]any); ok && len(choices) > 0 {
+				if choice, ok := choices[0].(map[string]any); ok {
+					message = obj(M(choice), "message")
+				}
+			}
+		}
+		measurement.generated.WriteString(str(message, "thinking"))
+		measurement.generated.WriteString(str(message, "reasoning_content"))
+		measurement.generated.WriteString(str(message, "content"))
 		if !openai && str(result, "done_reason") == "length" {
 			return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
 		}

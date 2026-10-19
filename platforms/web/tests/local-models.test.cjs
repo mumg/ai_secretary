@@ -51,6 +51,17 @@ test('download progress and GPU placement display safely', async t => {
   assert.ok(w.document.querySelector('[data-action="cancel"]'));
 });
 
+test('local model settings show service-wide GPU status instead of one model placement', async t => {
+  const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());const w=dom.window;
+  w.fetch=async()=>({ok:true,json:async()=>({managed:true,models:[],acceleration:{backend:'metal',gpu_layers:9,total_layers:9},
+    runtime_acceleration:{state:'cpu_fallback',running_engines:2,gpu_engines:1,cpu_fallback_engines:1}})});
+  w.eval(fs.readFileSync(path.join(root,'assets/local-models.js'),'utf8'));await settle();
+  const text=w.document.getElementById('localModelsStatus').textContent;
+  assert.match(text,/llama\.cpp.*Используется CPU/);assert.match(text,/Движков на GPU: 1 из 2/);
+  assert.doesNotMatch(text,/METAL/);
+});
+
 test('first-run model setup refreshes installation progress outside an active settings tab', async t => {
   const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});t.after(()=>dom.window.close());const w=dom.window;
   w.document.body.classList.add('setup-model');let poll,requests=0;

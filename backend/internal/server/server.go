@@ -37,6 +37,8 @@ type Server struct {
 	gateway        gatewayState
 	push           notificationTransport
 	processingWake processingWake
+	llmModelLimits sync.Map // provider/model metadata; no prompts
+	llmTokenRatios sync.Map // conservative observed token/byte ratios
 	recentActive   sync.Map // request IDs owned by this server process
 	// Alternate long meeting transcripts with other events so a slow model
 	// cannot keep mail waiting behind an entire transcript import.

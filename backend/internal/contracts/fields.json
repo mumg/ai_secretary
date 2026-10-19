@@ -461,7 +461,8 @@
     "components",
     "llm_metrics",
     "llm_recent",
-    "document_analyses"
+    "document_analyses",
+    "llm_token_usage"
   ],
   "ChatSessionRead": [
     "id",

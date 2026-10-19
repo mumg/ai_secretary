@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -60,7 +59,7 @@ func (p *mailMemoryProbe) snapshot() []mailMemoryCall {
 func mailMemoryModel(t *testing.T, s *Server) *mailMemoryProbe {
 	t.Helper()
 	probe := &mailMemoryProbe{}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	upstream := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body M
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
@@ -257,7 +256,7 @@ func TestMailMemoryChangeDiscardsSavedDraft(t *testing.T) {
 	var interrupted atomic.Bool
 	interrupted.Store(true)
 	var calls atomic.Int32
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	model := testModelServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var body M
 		json.NewDecoder(r.Body).Decode(&body)
