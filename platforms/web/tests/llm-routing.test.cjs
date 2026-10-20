@@ -126,3 +126,15 @@ test('changing the inherited default attempt saves an explicit model assignment'
   await wait(()=>writes.length===1);assert.deepEqual(writes[0].body.steps,[{connection_id:'external',settings:{}}]);
   await wait(()=>el('llmRoutingStatus').textContent.includes('Каскад анализа сохранён'));
 });
+
+test('context mode is saved as a string and output zero remains automatic',async t=>{
+ const {w,el,writes}=fixture(t);await wait(()=>el('llmAnalysisTypeList').children.length===2);
+ w.document.querySelector('[data-cascade-edit="message_analysis"]').click();
+ el('llmTypeDefaults').querySelector('[data-llm-parameter="context_mode"]').value='maximum';
+ el('llmTypeDefaults').querySelector('[data-llm-parameter="max_output_tokens"]').value='0';
+ el('llmCascadeForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
+ await wait(()=>writes.length===1);
+ assert.equal(writes[0].body.settings.context_mode,'maximum');
+ assert.equal(writes[0].body.settings.max_output_tokens,0);
+ await wait(()=>el('llmRoutingStatus').textContent.includes('Каскад анализа сохранён'));
+});

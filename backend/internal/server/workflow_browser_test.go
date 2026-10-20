@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -35,6 +36,28 @@ func TestWorkflowBrowserJourney(t *testing.T) {
 		q.workflowSyncDefinition("synthetic.browser.merge", "Synthetic merge incoming", "", mergeGraph, "2", "", true, false)
 	})
 	workflowStructuralUpdateFixture(t, s, "synthetic.browser.structural")
+	workflowPromptModel(t, s, func(body M) M {
+		messages := workflowRecords(body["messages"])
+		var input M
+		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
+		if str(input, "request") == "Rename the transformation step" {
+			return M{"summary": "Как назвать этап преобразования?", "questions": []string{"Укажите новое название этапа."}, "graph": nil}
+		}
+		history := string(workflowJSON(input["history"]))
+		if !strings.Contains(history, "Rename the transformation step") || !strings.Contains(history, "Как назвать этап") {
+			t.Error("browser chat history lost")
+		}
+		proposal := workflowDecode(workflowMap(g))
+		proposal.Nodes[1].Name = "Synthetic LLM edited step"
+		if str(input, "request") == "Synthetic failed save" {
+			proposal.Nodes[1].Name = "Synthetic rejected save"
+		}
+		if str(input, "request") == "Invalid port request" || (input["validation_errors"] == nil && str(input, "request") != "Synthetic failed save") {
+			// Reproduce a model using the formerly advertised Finish output.
+			proposal.Connections["step-4"] = map[string][][]workflowConnection{"main": {{{Node: "step-1", Type: "main", Index: 0}}}}
+		}
+		return M{"summary": "Предлагаю изменить название этапа", "questions": []string{}, "graph": workflowMap(proposal)}
+	})
 	caddy := must(os.ReadFile("../../../infra/caddy/Caddyfile"))
 	policy := strings.Split(strings.Split(string(caddy), "Content-Security-Policy \"")[1], "\"")[0]
 	policy = strings.ReplaceAll(policy, "{$PUBLIC_HOST:localhost}", "localhost")

@@ -78,6 +78,10 @@ func TestLLMTransmitsPlainTranscriptWithoutJSONEncoding(t *testing.T) {
 	transcript := "13:27:55 · Участник А\nПривет!\n\n13:50:14 · Участник Б\nДобавим тестовый отчёт."
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/show" {
+			writeJSON(w, 200, M{"model_info": M{"general.architecture": "synthetic", "synthetic.context_length": 65536}})
+			return
+		}
 		calls++
 		var payload struct {
 			Messages []struct {
@@ -274,50 +278,40 @@ func TestLLMRejectsTruncatedAnswers(t *testing.T) {
 	}
 }
 
-func TestLLMTokenLimitRetriesDoubleBudget(t *testing.T) {
+func TestLLMAutomaticTokenLimitDoesNotRestartGeneration(t *testing.T) {
 	for _, provider := range []string{"ollama", "openai"} {
-		for _, succeed := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/success=%v", provider, succeed), func(t *testing.T) {
-				s := testServer(t)
-				var budgets []int
-				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					var payload M
-					check(json.NewDecoder(r.Body).Decode(&payload))
-					budget := int(num(obj(payload, "options"), "num_predict"))
-					if provider == "openai" {
-						budget = int(num(payload, "max_tokens"))
-					}
-					budgets = append(budgets, budget)
-					reason, content := "length", ""
-					if succeed && len(budgets) == 3 {
-						reason, content = "stop", `{"reference_ids":["E1"]}`
-					}
-					if provider == "openai" {
-						writeJSON(w, 200, M{"choices": []M{{"finish_reason": reason, "message": M{"content": content}}}})
-					} else {
-						writeJSON(w, 200, M{"done_reason": reason, "message": M{"content": content}})
-					}
-				}))
-				defer upstream.Close()
-				call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": provider, "base_url": upstream.URL}}}, 200)
-				_, err := s.job(context.Background(), func(q *request) bool { must(q.llm("Select", M{}, "RelevantReferenceSelection", nil)); return true })
-				if fmt.Sprint(budgets) != "[512 1024 2048]" {
-					t.Fatal("incorrect retry budgets", budgets)
+		t.Run(provider, func(t *testing.T) {
+			s := testServer(t)
+			calls := 0
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var payload M
+				check(json.NewDecoder(r.Body).Decode(&payload))
+				budget := num(obj(payload, "options"), "num_predict")
+				if provider == "openai" {
+					budget = num(payload, "max_tokens")
 				}
-				var failure *llmFailure
-				if succeed {
-					if err != nil {
-						t.Fatal(err)
-					}
-				} else if !errors.As(err, &failure) || !failure.terminal || !strings.Contains(err.Error(), "Анализ не будет выполнен") {
-					t.Fatal("missing permanent failure", err)
+				if budget <= 8192 {
+					t.Errorf("small automatic answer budget: %v", budget)
 				}
-			})
-		}
+				if provider == "openai" {
+					writeJSON(w, 200, M{"choices": []M{{"finish_reason": "length", "message": M{"content": ""}}}})
+				} else {
+					writeJSON(w, 200, M{"done_reason": "length", "message": M{"content": ""}})
+				}
+			}))
+			defer upstream.Close()
+			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": provider, "base_url": upstream.URL}}}, 200)
+			_, err := s.job(context.Background(), func(q *request) bool { must(q.llm("Select", M{}, "RelevantReferenceSelection", nil)); return true })
+			var failure *llmFailure
+			if calls != 1 || !errors.As(err, &failure) || !failure.terminal || !failure.tokenLimit {
+				t.Fatal("automatic full-context limit must stop unchanged retries", calls, err)
+			}
+		})
 	}
 }
 
-func TestLLMStreamRetryDiscardsPartialAttempt(t *testing.T) {
+func TestLLMStreamFailureDoesNotEmitPartialAnswer(t *testing.T) {
 	s := testServer(t)
 	calls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -333,7 +327,7 @@ func TestLLMStreamRetryDiscardsPartialAttempt(t *testing.T) {
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": upstream.URL}}}, 200)
 	var emitted string
 	_, err := s.job(context.Background(), func(q *request) bool { must(q.llm("Test", M{}, "", func(s string) { emitted += s })); return true })
-	if err != nil || calls != 2 || emitted != "complete answer" {
+	if err == nil || calls != 1 || emitted != "" {
 		t.Fatal("partial attempt leaked into answer", err, calls, emitted)
 	}
 }

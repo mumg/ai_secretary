@@ -9,6 +9,7 @@ type analysisDefinition struct {
 }
 
 var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
+	"workflow_edit":                     {Label: "Редактирование процесса по промпту"},
 	"chat_conversation":                 {Label: "Разговор с AI"},
 	"message_analysis":                  {Label: "Анализ сообщения", Retry: RetryEvent},
 	"task_extraction":                   {Label: "Выделение задач", Retry: RetryTaskExtraction},

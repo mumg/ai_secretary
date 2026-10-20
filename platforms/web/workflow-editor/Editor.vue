@@ -13,6 +13,7 @@ import { Controls } from "@vue-flow/controls";
 import CanvasNode from "./n8n/CanvasNodeDefault.vue";
 import CanvasArrowHeadMarker from "./n8n/CanvasArrowHeadMarker.vue";
 import WorkflowEdge from "./WorkflowEdge.vue";
+import { readWorkflowChatStream } from "./prompt-chat.mjs";
 const t = globalThis.SecretaryI18n?.t || ((s) => s);
 const list = ref([]),
   components = ref([]),
@@ -37,6 +38,17 @@ const list = ref([]),
   requesting = ref(false);
 const mergeChoices = ref({}),
   deletePrompt = ref(false);
+const promptOpen = ref(false),
+  promptText = ref(""),
+  promptProposal = ref(null),
+  promptLoading = ref(false),
+  promptApplying = ref(false),
+  promptMessages = ref([]),
+  promptLog = ref(null),
+  promptReceived = ref(0),
+  promptFollow = ref(true),
+  promptStatus = ref("");
+let promptController, promptBase, promptGraph, promptGraphBase;
 const importInput = ref(null);
 const importPackage = ref(null),
   importReport = ref(null),
@@ -387,6 +399,7 @@ async function loadList() {
   optionalTargets.value = catalog.optional_targets || [];
 }
 async function open(id, runID = null, view = {}) {
+  closePrompt(true);
   await attempt(async () => {
     definition.value = await api(`admin/workflows/${encodeURIComponent(id)}`);
     mergeChoices.value = {};
@@ -445,6 +458,196 @@ async function save(explicit = true) {
   } catch (e) {
     error.value = e.message;
     if (explicit) throw e;
+  }
+}
+watch(promptOpen, async () => {
+  await nextTick();
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (definition.value) fitView({ padding: 0.2 });
+    }),
+  );
+});
+function cancelPrompt() {
+  promptController?.abort();
+  promptController = null;
+  promptLoading.value = false;
+  for (const message of promptMessages.value) {
+    if (message.state === "pending") {
+      message.state = "cancelled";
+      message.content = "Запрос отменён";
+    }
+  }
+}
+function newPromptChat() {
+  cancelPrompt();
+  promptText.value = "";
+  promptProposal.value = null;
+  promptBase = promptGraph = promptGraphBase = null;
+  promptMessages.value = [];
+  promptFollow.value = true;
+  promptReceived.value = 0;
+  promptStatus.value = "";
+}
+function closePrompt(reset = false) {
+  cancelPrompt();
+  promptOpen.value = false;
+  if (reset) newPromptChat();
+}
+async function scrollPrompt() {
+  await nextTick();
+  const log = promptLog.value;
+  if (log && promptFollow.value) log.scrollTop = log.scrollHeight;
+}
+function promptIsCurrent(base) {
+  return (
+    base &&
+    !run.value &&
+    definition.value?.id === base.id &&
+    definition.value.draft_revision === base.revision &&
+    JSON.stringify(graph.value) === base.graph
+  );
+}
+async function generatePrompt() {
+  const text = promptText.value.trim();
+  if (!text || promptLoading.value || busy.value) return;
+  const history = promptMessages.value
+    .filter((m) => m.role === "user" || m.state === "complete")
+    .map((m) => ({ role: m.role, content: m.content }));
+  if (history.length > 40) {
+    error.value = "Диалог слишком длинный. Начните новый диалог.";
+    return;
+  }
+  const proposedGraph =
+    promptGraphBase === JSON.stringify(graph.value) ? promptGraph : null;
+  const controller = new AbortController();
+  promptController = controller;
+  promptLoading.value = true;
+  promptProposal.value = null;
+  promptText.value = "";
+  promptReceived.value = 0;
+  promptStatus.value = "Подключаюсь к модели…";
+  promptFollow.value = true;
+  promptMessages.value.push(
+    { role: "user", content: text, state: "complete" },
+    { role: "assistant", content: "", state: "pending" },
+  );
+  const message = promptMessages.value.at(-1);
+  scrollPrompt();
+  error.value = "";
+  try {
+    clearTimeout(saveTimer);
+    await save();
+    if (controller.signal.aborted) return;
+    const base = {
+      id: definition.value.id,
+      revision: definition.value.draft_revision,
+      graph: JSON.stringify(graph.value),
+    };
+    const response = await fetch(
+      `/api/v1/admin/workflows/${encodeURIComponent(base.id)}/prompt/stream`,
+      {
+        method: "POST",
+        credentials: "same-origin",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: text,
+          history,
+          proposal: proposedGraph,
+          revision: base.revision,
+        }),
+      },
+    );
+    const result = await readWorkflowChatStream(response, (event) => {
+      if (controller.signal.aborted) return;
+      if (event.type === "status") promptStatus.value = event.message;
+      if (event.type === "progress") {
+        message.content = event.text;
+        promptReceived.value = event.received_chars;
+        promptStatus.value = "Формирую предложение…";
+        scrollPrompt();
+      }
+    });
+    if (controller.signal.aborted) return;
+    if (!promptIsCurrent(base))
+      throw new Error(
+        "Черновик изменился. Отправьте сообщение ещё раз для новой версии.",
+      );
+    promptBase = base;
+    promptProposal.value = result;
+    if (result.graph) {
+      promptGraph = result.graph;
+      promptGraphBase = base.graph;
+    }
+    if (result.ready) {
+      promptStatus.value = "Сохраняю изменения процесса…";
+      await applyPrompt();
+      message.content = [
+        "Изменения сохранены в черновике процесса.",
+        result.summary,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    } else {
+      message.content = [result.summary, ...result.questions, ...result.issues]
+        .filter(Boolean)
+        .join("\n\n");
+    }
+    message.state = "complete";
+    scrollPrompt();
+  } catch (e) {
+    if (!controller.signal.aborted) {
+      message.content = e.message;
+      message.state = "error";
+      scrollPrompt();
+    }
+  } finally {
+    if (promptController === controller) {
+      promptLoading.value = false;
+      promptController = null;
+    }
+  }
+}
+async function applyPrompt() {
+  if (!promptProposal.value?.ready || !promptIsCurrent(promptBase))
+    throw new Error("Черновик изменился. Повторите запрос для новой версии.");
+  const proposal = promptProposal.value,
+    base = promptBase;
+  busy.value = true;
+  promptApplying.value = true;
+  try {
+    const current = await api(`admin/workflows/${encodeURIComponent(base.id)}`);
+    if (!promptIsCurrent(base) || current.draft_revision !== base.revision)
+      throw new Error("Черновик изменился. Повторите запрос для новой версии.");
+    const previous = clone(graph.value),
+      previousUndo = [...undo],
+      previousRedo = [...redo];
+    clearTimeout(saveTimer);
+    remember();
+    graph.value = clone(proposal.graph);
+    selected.value = "";
+    const applying = JSON.stringify(graph.value);
+    try {
+      await save();
+    } catch (e) {
+      if (
+        definition.value?.id === base.id &&
+        JSON.stringify(graph.value) === applying
+      ) {
+        graph.value = previous;
+        undo = previousUndo;
+        redo = previousRedo;
+      }
+      throw e;
+    }
+    promptGraph = promptGraphBase = null;
+    proposal.applied = true;
+    await nextTick();
+    fitView({ padding: 0.2 });
+  } finally {
+    busy.value = false;
+    promptApplying.value = false;
   }
 }
 async function refreshMerge() {
@@ -552,6 +755,7 @@ async function create() {
   });
 }
 async function back() {
+  closePrompt(true);
   await attempt(async () => {
     if (!run.value) await save();
     definition.value = null;
@@ -786,6 +990,7 @@ function replayUndo(direction) {
   changed();
 }
 function keyboard(e) {
+  if (promptApplying.value) return;
   if (
     !document.getElementById("workflows")?.classList.contains("active") ||
     e.target.closest("input,textarea,select,[contenteditable]")
@@ -879,6 +1084,7 @@ onMounted(async () => {
     });
 });
 onBeforeUnmount(() => {
+  cancelPrompt();
   window.removeEventListener("pagehide", flushSession);
   clearInterval(pollTimer);
   clearTimeout(searchTimer);
@@ -937,17 +1143,17 @@ onBeforeUnmount(() => {
     </template>
     <template v-else>
       <header class="wf-toolbar">
-        <button @click="back">← Список</button
+        <button @click="back" :disabled="promptApplying">← Список</button
         ><input
           v-model="definition.name"
-          :disabled="!!run"
+          :disabled="!!run || promptApplying"
           aria-label="Название процесса"
           @change="changed"
         /><label v-if="!run" class="wf-enabled"
           ><input
             type="checkbox"
             v-model="definition.enabled"
-            :disabled="definition.fallback"
+            :disabled="definition.fallback || promptApplying"
             @change="changed"
           />Включён</label
         ><small>{{ saved }}</small
@@ -955,6 +1161,7 @@ onBeforeUnmount(() => {
           v-if="definition.runs?.length"
           v-model="runChoice"
           aria-label="История запусков"
+          :disabled="promptApplying"
           @change="
             runChoice &&
             open(definition.id, runChoice, { inspector: 'history' })
@@ -967,7 +1174,12 @@ onBeforeUnmount(() => {
           </option></select
         ><template v-if="!run"
           ><button @click="save()" :disabled="busy">Сохранить</button
-          ><button @click="publish" :disabled="busy">
+          ><button
+            @click="promptOpen ? closePrompt() : (promptOpen = true)"
+            :disabled="busy"
+          >
+            Изменить через LLM</button
+          ><button @click="publish" :disabled="busy || promptLoading">
             Опубликовать
           </button></template
         ><button class="primary" @click="chooseInput" :disabled="busy">
@@ -985,6 +1197,7 @@ onBeforeUnmount(() => {
           Удалить процесс</button
         ><button v-if="run" @click="leaveDebug">Выйти из отладки</button>
       </header>
+
       <div
         v-if="deletePrompt"
         class="wf-update-panel"
@@ -1085,7 +1298,11 @@ onBeforeUnmount(() => {
           Остановить симуляцию и удалить тестовые данные</button
         ><small>История и снимки шагов сохраняются.</small>
       </div>
-      <div class="wf-workspace">
+      <div
+        class="wf-workspace"
+        :class="{ 'wf-chat-open': promptOpen && !run }"
+        :inert="promptApplying || undefined"
+      >
         <aside v-if="!run" class="wf-catalog">
           <h3>Компоненты</h3>
           <input
@@ -1592,6 +1809,91 @@ onBeforeUnmount(() => {
             ></template
           >
         </aside>
+        <section
+          v-if="promptOpen && !run"
+          class="wf-prompt-panel"
+          aria-label="Редактирование через LLM"
+        >
+          <div class="wf-prompt-heading">
+            <strong>Чат с редактором процессов</strong
+            ><button @click="newPromptChat" :disabled="busy || promptLoading">
+              Новый диалог</button
+            ><button
+              @click="closePrompt()"
+              :disabled="promptApplying"
+              aria-label="Закрыть чат"
+            >
+              ×
+            </button>
+          </div>
+          <div
+            ref="promptLog"
+            class="wf-prompt-log"
+            role="log"
+            aria-label="Диалог с LLM"
+            aria-live="polite"
+            @scroll="
+              promptFollow =
+                $event.target.scrollHeight -
+                  $event.target.scrollTop -
+                  $event.target.clientHeight <
+                48
+            "
+          >
+            <p v-if="!promptMessages.length" class="wf-prompt-hint">
+              Опишите изменения. На уточняющие вопросы можно отвечать отдельными
+              сообщениями. Доступные источники редактор найдёт сам.
+            </p>
+            <article
+              v-for="(message, index) in promptMessages"
+              :key="index"
+              class="wf-prompt-message"
+              :class="[message.role, message.state]"
+            >
+              <strong>{{ message.role === "user" ? "Вы" : "Редактор" }}</strong>
+              <p>{{ message.content || "Готовлю ответ…" }}</p>
+            </article>
+            <div v-if="promptProposal">
+              <details v-if="promptProposal.graph">
+                <summary>Изменения графа</summary>
+                <pre>{{ JSON.stringify(promptProposal.changes, null, 2) }}</pre>
+              </details>
+            </div>
+          </div>
+          <p v-if="promptLoading" class="wf-prompt-status" role="status">
+            {{ promptStatus
+            }}<span v-if="promptReceived">
+              · Получено {{ promptReceived.toLocaleString() }} символов</span
+            >
+          </p>
+          <label for="wf-llm-prompt">Сообщение редактору</label>
+          <div class="wf-prompt-compose">
+            <textarea
+              id="wf-llm-prompt"
+              v-model="promptText"
+              rows="2"
+              maxlength="8000"
+              :disabled="promptLoading"
+              placeholder="Опишите изменение или ответьте на вопрос"
+              @keydown.ctrl.enter.prevent="generatePrompt"
+              @keydown.meta.enter.prevent="generatePrompt"
+            />
+            <button
+              class="primary"
+              @click="generatePrompt"
+              :disabled="busy || promptLoading || !promptText.trim()"
+            >
+              Отправить
+            </button>
+          </div>
+          <button v-if="promptLoading && !promptApplying" @click="cancelPrompt">
+            Отменить запрос
+          </button>
+          <small class="wf-prompt-hint"
+            >Ctrl/⌘+Enter — отправить. Проверенные изменения сохраняются
+            автоматически.</small
+          >
+        </section>
       </div>
     </template>
     <div v-if="importPackage" class="wf-modal-backdrop">

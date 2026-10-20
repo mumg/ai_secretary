@@ -6,7 +6,7 @@
   const t = globalThis.SecretaryI18n?.t || (value => value);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const parameters = [
-    ['context_length','Контекст, токенов',4096,131072,1], ['max_context_length','Предел автоматического контекста (Ollama)',4096,131072,1], ['max_output_tokens','Лимит ответа (0 — автоматически)',0,131072,1],
+    ['context_length','Контекст, токенов',4096,131072,1], ['max_context_length','Предел контекста локальных моделей',4096,131072,1], ['max_output_tokens','Лимит ответа (0 — остаток контекста)',0,131072,1],
     ['temperature','Температура',0,2,.05], ['request_timeout_seconds','Таймаут без данных, секунд',10,1800,1],
     ['max_parallel_requests','Параллельных запросов',1,16,1], ['top_p','Top P',0,1,.05],
     ['top_k','Top K (локальные модели)',0,1000,1], ['repeat_penalty','Штраф повторов (локальные модели)',0,2,.05], ['seed','Seed',-1,2147483647,1],
@@ -22,14 +22,15 @@
     return value;
   }
   function fields(container, values = {}, inherited = defaults) {
-    container.innerHTML = parameters.map(([key,label,min,max,step]) => `<label><span class="llm-parameter-label">${escape(t(label))}</span><input type="number" data-llm-parameter="${key}" min="${min}" max="${max}" step="${step}" value="${escape(values[key] ?? '')}" placeholder="${escape(inherited[key] ?? t('По умолчанию API'))}"></label>`).join('') +
+    const contextLabels={auto:t('Автоматический'),maximum:t('Максимальный')};
+    container.innerHTML = `<label>${escape(t('Режим контекста'))}<select data-llm-parameter="context_mode"><option value="">${escape(contextLabels[inherited.context_mode || 'auto'])} (${escape(t('по умолчанию'))})</option><option value="auto" ${values.context_mode==='auto'?'selected':''}>${escape(contextLabels.auto)}</option><option value="maximum" ${values.context_mode==='maximum'?'selected':''}>${escape(contextLabels.maximum)}</option></select></label>` + parameters.map(([key,label,min,max,step]) => `<label><span class="llm-parameter-label">${escape(t(label))}</span><input type="number" data-llm-parameter="${key}" min="${min}" max="${max}" step="${step}" value="${escape(values[key] ?? '')}" placeholder="${escape(inherited[key] ?? t('По умолчанию API'))}"></label>`).join('') +
       `<label class="llm-prompt">${escape(t('Дополнительные требования к ответу'))}<textarea data-llm-parameter="prompt_correction" rows="3" maxlength="4000" placeholder="${escape(inherited.prompt_correction || t('Без дополнительных требований'))}">${escape(values.prompt_correction || '')}</textarea></label>`;
   }
   function readFields(container) {
     const result = {};
     for (const input of container.querySelectorAll('[data-llm-parameter]')) {
       if (!input.reportValidity()) throw Error(t('Проверьте настройки запроса'));
-      if (input.value.trim() !== '') result[input.dataset.llmParameter] = input.tagName === 'TEXTAREA' ? input.value.trim() : Number(input.value);
+      if (input.value.trim() !== '') result[input.dataset.llmParameter] = (input.tagName === 'TEXTAREA' || input.dataset.llmParameter === 'context_mode') ? input.value.trim() : Number(input.value);
     }
     return result;
   }

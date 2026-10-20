@@ -537,7 +537,7 @@ func TestLLMRoutingConnectionProbeUsesConfiguredBudget(t *testing.T) {
 	call(t, s, "POST", "/api/v1/admin/llm/connections/"+str(c, "id")+"/test", M{}, 200)
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": up.URL, "context_length": 16384}}}, 200)
 	call(t, s, "POST", "/api/v1/admin/llm/connections/default/test", M{}, 200)
-	if fmt.Sprint(budgets) != "[2048 4096]" {
+	if len(budgets) != 2 || budgets[0] != 2048 || budgets[1] <= 8192 || budgets[1] >= 16384 {
 		t.Fatalf("probe replaced configured/automatic output budget: %v", budgets)
 	}
 }

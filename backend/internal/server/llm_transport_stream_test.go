@@ -129,3 +129,27 @@ func TestThreadStreamDraftSurvivesGatewayTimeoutAndWorkerRestart(t *testing.T) {
 		t.Fatalf("worker restarted generation instead of resuming: calls=%d err=%v", calls, err)
 	}
 }
+
+func TestLLMLargeStreamEnvelopesDoNotTruncateContextBudget(t *testing.T) {
+	s := testServer(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		padding := strings.Repeat("_", 1<<20)
+		for i := 0; i < 17; i++ {
+			json.NewEncoder(w).Encode(M{"message": M{"content": ""}, "metadata_padding": padding, "done": false})
+		}
+		json.NewEncoder(w).Encode(M{"message": M{"content": "Synthetic complete answer"}, "done": true})
+	}))
+	defer upstream.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": upstream.URL, "context_length": 32768}}}, 200)
+	_, err := s.job(context.Background(), func(q *request) bool {
+		answer := must(q.llm("Analyze", "Synthetic input", "", nil))
+		if str(answer, "answer") != "Synthetic complete answer" {
+			t.Fatal("large streamed envelope lost answer")
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
