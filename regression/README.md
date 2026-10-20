@@ -2,6 +2,17 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Ложный выход узла завершения и неприменимое предложение LLM:
+`cases/workflow-prompt-undeclared-output.json` (`TestWorkflowPromptOutputRepair`,
+`TestWorkflowPromptOutputRepairBounded`, `TestWorkflowPromptOutputNormalize` и
+браузерный `TestWorkflowBrowserJourney`).
+
+Диалоговое редактирование процессов, автоматический выбор единственного
+источника и потоковый ответ: `cases/workflow-prompt-chat-discovery.json`
+(`TestWorkflowPromptChatSourcesAndStreaming`, `TestWorkflowPromptChatCancellation`,
+`TestWorkflowPromptPartialSummary`, `workflow-prompt-chat.test.cjs` и браузерный
+сценарий `TestWorkflowBrowserJourney`).
+
 Кнопка процесса на результатах встречи и обновление открытой карточки:
 `cases/meeting-result-workflow-action-visibility.json` (`TestWorkflowMeetingResultActionPublicationNotification` и браузерная проверка в `ui.test.cjs`).
 
@@ -211,3 +222,7 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 
 Нулевые разделители в тексте PDF Confluence и неверный статус доступа:
 `cases/confluence-pdf-null-text.json` (`knowledge.test.mjs`, `plugin.test.mjs`).
+
+Полный остаток контекста для ответа и максимальное окно анализа встреч:
+`cases/llm-maximum-meeting-budget.json`; проверки бюджета, ограничения
+провайдера, явных настроек и остановки повторяющейся генерации.

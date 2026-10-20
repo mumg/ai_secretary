@@ -73,6 +73,240 @@ const { chromium } = require("playwright-core");
     const editorErrors = await page.locator(".wf-error").allTextContents();
     assert.deepEqual(editorErrors, []);
     await page.locator(".vue-flow__node").first().waitFor();
+    await page
+      .getByRole("button", { name: "Изменить через LLM", exact: true })
+      .click();
+    await page
+      .getByLabel("Сообщение редактору")
+      .fill("Rename the transformation step");
+    // Cancel must discard even a response that arrives later.
+    let delayedRequest;
+    await page.route("**/admin/workflows/*/prompt/stream", async (route) => {
+      delayedRequest = route;
+    });
+    const pendingChat = page.waitForRequest((r) =>
+      r.url().endsWith("/prompt/stream"),
+    );
+    await page.getByRole("button", { name: "Отправить", exact: true }).click();
+    await pendingChat;
+    await page
+      .getByRole("button", { name: "Отменить запрос", exact: true })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "Отменить запрос", exact: true })
+      .click();
+    if (delayedRequest) await delayedRequest.abort().catch(() => {});
+    await page.unroute("**/admin/workflows/*/prompt/stream");
+    await page
+      .getByRole("button", { name: "Новый диалог", exact: true })
+      .click();
+    await page
+      .getByLabel("Сообщение редактору")
+      .fill("Rename the transformation step");
+    const beforePrompt = await page.evaluate(
+      async (id) => (await fetch(`/api/v1/admin/workflows/${id}`)).json(),
+      definitionID,
+    );
+    await page.getByRole("button", { name: "Отправить", exact: true }).click();
+    await page
+      .locator(".wf-prompt-message.assistant.complete")
+      .filter({ hasText: "Как назвать этап преобразования?" })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Применить к черновику", exact: true })
+        .count(),
+      0,
+    );
+    for (const width of [1100, 1600]) {
+      await page.setViewportSize({ width, height: 1000 });
+      const layout = await page.evaluate(() => {
+        const box = (selector) =>
+          document.querySelector(selector).getBoundingClientRect();
+        const workspace = box(".wf-workspace"),
+          panel = box(".wf-prompt-panel"),
+          input = box("#wf-llm-prompt"),
+          send = box(".wf-prompt-compose button"),
+          canvas = box(".wf-canvas");
+        return {
+          workspaceWidth: workspace.width,
+          panelWidth: panel.width,
+          panelRight: panel.right,
+          workspaceRight: workspace.right,
+          panelLeft: panel.left,
+          canvasRight: canvas.right,
+          inputRight: input.right,
+          sendLeft: send.left,
+          inputBottom: input.bottom,
+          sendBottom: send.bottom,
+          panelBottom: panel.bottom,
+        };
+      });
+      assert.ok(
+        layout.panelWidth <= layout.workspaceWidth / 3 + 1,
+        "chat exceeds one third",
+      );
+      assert.ok(
+        Math.abs(layout.panelRight - layout.workspaceRight) < 2,
+        "chat is not on right",
+      );
+      assert.ok(
+        layout.panelLeft >= layout.canvasRight - 1,
+        "chat overlaps canvas",
+      );
+      assert.ok(
+        layout.sendLeft >= layout.inputRight &&
+          Math.abs(layout.sendBottom - layout.inputBottom) < 2,
+        "send is not beside input",
+      );
+      assert.ok(layout.inputBottom < layout.panelBottom, "composer is clipped");
+      const scroll = await page.evaluate(() => {
+        const log = document.querySelector(".wf-prompt-log"),
+          input = document.querySelector("#wf-llm-prompt");
+        const before = input.getBoundingClientRect().top;
+        const filler = document.createElement("p");
+        filler.textContent = "Synthetic long history ".repeat(1000);
+        log.prepend(filler);
+        const overflows = log.scrollHeight > log.clientHeight;
+        log.scrollTop = log.scrollHeight;
+        const after = input.getBoundingClientRect().top;
+        filler.remove();
+        return { overflows, before, after };
+      });
+      assert.ok(scroll.overflows, "long history does not scroll internally");
+      assert.ok(
+        Math.abs(scroll.before - scroll.after) < 1,
+        "history displaced composer",
+      );
+    }
+    if (process.env.WORKFLOW_SCREENSHOT_DIR)
+      await page.screenshot({
+        path: process.env.WORKFLOW_SCREENSHOT_DIR + "/workflow-prompt-chat.png",
+      });
+    await page
+      .getByLabel("Сообщение редактору")
+      .fill("Synthetic LLM edited step");
+    await page.getByRole("button", { name: "Отправить", exact: true }).click();
+    await page
+      .locator(".wf-prompt-message.assistant.complete")
+      .filter({ hasText: "Изменения сохранены в черновике процесса." })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Применить к черновику", exact: true })
+        .count(),
+      0,
+    );
+    await page
+      .locator(".vue-flow__node")
+      .filter({ hasText: "Synthetic LLM edited step" })
+      .waitFor();
+    await page.waitForFunction(
+      async ({ id, published }) => {
+        const d = await (await fetch(`/api/v1/admin/workflows/${id}`)).json();
+        return (
+          d.draft.nodes.some((n) => n.name === "Synthetic LLM edited step") &&
+          d.published_version === published
+        );
+      },
+      { id: definitionID, published: beforePrompt.published_version },
+    );
+    const graphAfterAutomaticSave = await page.evaluate(
+      async (id) =>
+        (await (await fetch(`/api/v1/admin/workflows/${id}`)).json()).draft,
+      definitionID,
+    );
+    await page.getByLabel("Сообщение редактору").fill("Invalid port request");
+    await page.getByRole("button", { name: "Отправить", exact: true }).click();
+    await page
+      .locator(".wf-prompt-message.assistant.complete")
+      .filter({ hasText: "Предложение не прошло проверку" })
+      .waitFor();
+    assert.deepEqual(
+      await page.evaluate(
+        async (id) =>
+          (await (await fetch(`/api/v1/admin/workflows/${id}`)).json()).draft,
+        definitionID,
+      ),
+      graphAfterAutomaticSave,
+    );
+    await page.route(
+      `**/api/v1/admin/workflows/${definitionID}`,
+      async (route) => {
+        const request = route.request();
+        if (
+          request.method() === "PUT" &&
+          request
+            .postDataJSON()
+            .graph.nodes.some((n) => n.name === "Synthetic rejected save")
+        )
+          return route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            body: JSON.stringify({ detail: "Synthetic save conflict" }),
+          });
+        return route.continue();
+      },
+    );
+    await page.getByLabel("Сообщение редактору").fill("Synthetic failed save");
+    await page.getByRole("button", { name: "Отправить", exact: true }).click();
+    await page
+      .locator(".wf-prompt-message.assistant.error")
+      .filter({ hasText: "Synthetic save conflict" })
+      .waitFor();
+    assert.equal(
+      await page
+        .locator(".vue-flow__node")
+        .filter({ hasText: "Synthetic rejected save" })
+        .count(),
+      0,
+    );
+    assert.deepEqual(
+      await page.evaluate(
+        async (id) =>
+          (await (await fetch(`/api/v1/admin/workflows/${id}`)).json()).draft,
+        definitionID,
+      ),
+      graphAfterAutomaticSave,
+    );
+    await page.unroute(`**/api/v1/admin/workflows/${definitionID}`);
+    await page.locator('.wf-error button[aria-label="Закрыть"]').click();
+    await page.locator(".wf-canvas").click({ position: { x: 12, y: 12 } });
+    await page.keyboard.press("Control+z");
+    await page.waitForFunction(
+      () =>
+        !Array.from(document.querySelectorAll(".vue-flow__node")).some((n) =>
+          n.textContent.includes("Synthetic LLM edited step"),
+        ),
+    );
+    await page.keyboard.press("Control+Shift+z");
+    await page
+      .locator(".vue-flow__node")
+      .filter({ hasText: "Synthetic LLM edited step" })
+      .waitFor();
+    await page.waitForFunction(
+      async (id) =>
+        (
+          await (await fetch(`/api/v1/admin/workflows/${id}`)).json()
+        ).draft.nodes.some((n) => n.name === "Synthetic LLM edited step"),
+      definitionID,
+    );
+
+    await page
+      .getByRole("button", { name: "Изменить через LLM", exact: true })
+      .click();
+
+    await page
+      .getByRole("button", { name: "Изменить через LLM", exact: true })
+      .click();
+    assert.ok(
+      (
+        await page.getByRole("log", { name: "Диалог с LLM" }).textContent()
+      ).includes("Rename the transformation step"),
+    );
+    await page
+      .getByRole("button", { name: "Изменить через LLM", exact: true })
+      .click();
     if (process.env.WORKFLOW_SCREENSHOT_DIR)
       await page.screenshot({
         path: process.env.WORKFLOW_SCREENSHOT_DIR + "/workflow-editor.png",

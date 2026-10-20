@@ -28,6 +28,13 @@ var llmSettingLimits = map[string][2]float64{
 
 func validateLLMOverrides(settings M) error {
 	for key, value := range settings {
+		if key == "context_mode" {
+			mode, ok := value.(string)
+			if !ok || mode != "auto" && mode != "maximum" {
+				return fmt.Errorf("Invalid context mode")
+			}
+			continue
+		}
 		if key == "prompt_correction" {
 			s, ok := value.(string)
 			if !ok || len([]rune(s)) > 4000 || strings.ContainsRune(s, 0) {
@@ -125,7 +132,11 @@ func (q *request) llmConnection(id string) (M, error) {
 func (q *request) llmAnalysisTypes() []M {
 	types := []M{}
 	for id, definition := range builtinAnalysisDefinitions {
-		types = append(types, M{"id": string(id), "label": definition.Label, "owner": "system", "default_settings": M{}})
+		defaults := M{}
+		if id == "meeting_summary" || id == "meeting_summary_facts" || id == "meeting_delegations" {
+			defaults["context_mode"] = "maximum"
+		}
+		types = append(types, M{"id": string(id), "label": definition.Label, "owner": "system", "default_settings": defaults})
 	}
 	for _, row := range q.rows(`SELECT DISTINCT ON (package_id) package_id,package_manifest FROM plugin_installations
 		WHERE package_bytes IS NOT NULL ORDER BY package_id,is_template DESC`) {
@@ -223,7 +234,7 @@ func (s *Server) llmRoutingRoutes() {
 			}
 		}
 		defaults["max_output_tokens"] = 0
-		defaults["max_context_length"] = 65536
+		defaults["max_context_length"] = 131072
 		items := []M{}
 		for _, row := range q.rows("SELECT * FROM llm_connections ORDER BY created_at,id") {
 			item := llmPublicConnection(row)

@@ -5802,6 +5802,196 @@
         },
         "description": "Recomputes conflicts for chosen resolutions without changing the definition or published graph. Structural conflicts may replace individual field conflicts."
       }
+    },
+    "/api/v1/admin/workflows/{workflow}/prompt": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflows_workflow_prompt",
+        "responses": {
+          "200": {
+            "description": "Validated proposal with graph, changes, questions, issues, revision and ready flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prompt",
+                  "revision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "history": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "role",
+                        "content"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant"
+                          ]
+                        },
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 16000
+                        }
+                      }
+                    }
+                  },
+                  "proposal": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Preview LLM changes without applying or executing them"
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}/prompt/stream": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflows_workflow_prompt_stream",
+        "responses": {
+          "200": {
+            "description": "SSE status, progress text/received_chars, complete with validated proposal, or error with status/message",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prompt",
+                  "revision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "history": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "role",
+                        "content"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant"
+                          ]
+                        },
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 16000
+                        }
+                      }
+                    }
+                  },
+                  "proposal": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Chat with workflow editor LLM using refreshed sources and streamed progress"
+      }
     }
   },
   "components": {
@@ -5818,7 +6008,8 @@
           "max_output_tokens": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 131072
+            "maximum": 131072,
+            "description": "0 or omitted: use remaining context after the full input estimate. Positive values are explicit output limits."
           },
           "temperature": {
             "type": "number",
@@ -5863,6 +6054,14 @@
             "type": "integer",
             "minimum": 4096,
             "maximum": 131072
+          },
+          "context_mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "maximum"
+            ],
+            "description": "Use the required context size or the maximum supported window. Meeting analysis defaults to maximum."
           }
         }
       },

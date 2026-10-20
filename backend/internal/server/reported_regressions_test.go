@@ -103,6 +103,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestWorkflowMetadataUpdateKeepsGraphVersion(t)
 				return
 			}
+			if tc.Kind == "llm_maximum_meeting_budget" {
+				t.Run("output", TestLLMAutomaticOutputAndMaximumContext)
+				t.Run("meeting", TestLLMMeetingDefaultsToMaximumContext)
+				t.Run("no_restart", TestLLMAutomaticTokenLimitDoesNotRestartGeneration)
+				t.Run("repetition", TestLLMRepetitiveStreamStopsBeforeSuccess)
+				t.Run("continuation", TestStreamedAnalysisStopsTerminalContinuation)
+				t.Run("wire_overhead", TestLLMLargeStreamEnvelopesDoNotTruncateContextBudget)
+				return
+			}
 			if tc.Kind == "confluence_pdf_null_text" {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
@@ -128,6 +137,18 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "workflow_update_conflict_set_changes" {
 				TestWorkflowUpdateStructuralConflictPreviewAndApply(t)
+				return
+			}
+			if tc.Kind == "workflow_prompt_undeclared_output" {
+				TestWorkflowPromptOutputRepair(t)
+				TestWorkflowPromptOutputRepairBounded(t)
+				TestWorkflowPromptOutputNormalize(t)
+				return
+			}
+			if tc.Kind == "workflow_prompt_chat_discovery" {
+				TestWorkflowPromptChatSourcesAndStreaming(t)
+				TestWorkflowPromptChatCancellation(t)
+				TestWorkflowPromptPartialSummary(t)
 				return
 			}
 			if tc.Kind == "workflow_user_process_deletion" {

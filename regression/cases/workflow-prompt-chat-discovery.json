@@ -1,0 +1,8 @@
+{
+  "id": "workflow-prompt-chat-discovery",
+  "kind": "workflow_prompt_chat_discovery",
+  "condition": "A synthetic process-editing conversation requests publication of meeting results. There is one enabled configured wiki source; the destination page is clarified in a second message.",
+  "reported_behavior": "Clarifications must be added to the original prompt, the model asks the user to choose the sole available source, and the editor waits for the complete answer.",
+  "expected_behavior": "Preserve the dialogue, automatically save a validated graph to the draft, discover sources on each turn, infer the sole publication provider, clarify only missing or ambiguous data, stream provisional text before completion with stream=true upstream, and cancel the upstream request when the chat is cancelled.",
+  "automated_check": "TestWorkflowPromptChatSourcesAndStreaming, TestWorkflowPromptChatCancellation, TestWorkflowPromptPartialSummary, workflow-prompt-chat.test.cjs, TestWorkflowBrowserJourney"
+}

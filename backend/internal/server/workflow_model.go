@@ -67,7 +67,9 @@ func (g workflowGraph) incoming(id string) []string {
 	return out
 }
 func workflowComponent(id, label string, outputs ...string) M {
-	if len(outputs) == 0 {
+	if id == "core.finish" {
+		outputs = []string{}
+	} else if len(outputs) == 0 {
 		outputs = []string{"Далее"}
 	}
 	properties := M{}
@@ -302,7 +304,7 @@ func (q *request) validateWorkflowDepth(g workflowGraph, depth int) {
 				count++
 			}
 			if len(ports) > count {
-				fail(422, "Connection uses an undeclared output")
+				fail(422, fmt.Sprintf("У этапа «%s» (%s) объявлено выходов: %d; в связях указано: %d. Индексы выходов начинаются с 0; несколько связей одного выхода должны находиться в одном массиве.", node.Name, node.Type, count, len(ports)))
 			}
 			if len(ports) > 16 {
 				fail(422, "Too many output ports")

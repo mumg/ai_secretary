@@ -256,6 +256,17 @@ func (q *request) runLLMCascade(call AnalysisRequest) (AnalysisResponse, error) 
 	system, user, schema := call.Prompt, call.Input, call.Schema
 	requestPurpose := string(call.Purpose)
 	cascade, explicit := q.llmCascade(requestPurpose)
+	meetingInput := obj(M{"input": user}, "input")
+	for depth := 0; depth < 4 && str(meetingInput, "event_type") == ""; depth++ {
+		meetingInput = obj(meetingInput, "original_input")
+	}
+	if str(meetingInput, "event_type") == "meeting_transcript" {
+		for _, cfg := range cascade {
+			if str(cfg, "context_mode") == "" {
+				cfg["context_mode"] = "maximum"
+			}
+		}
+	}
 	// Remember a waiting step outside the processing transaction. A retry must
 	// not restart earlier models when a later model is temporarily unavailable.
 	cursorKey := llmCascadeRequestKey(system, user, schema, requestPurpose, cascade)
@@ -282,8 +293,8 @@ func (q *request) runLLMCascade(call AnalysisRequest) (AnalysisResponse, error) 
 	})
 }
 
-func (q *request) configuredLLM(call AnalysisRequest, cfg M, explicit bool) (M, error) {
-	system, schema := call.Prompt, call.Schema
+func (q *request) configuredLLM(call AnalysisRequest, cfg M, _ bool) (M, error) {
+	system := call.Prompt
 	emit, progress, purpose := call.Stream.Emit, call.Stream.Progress, string(call.Purpose)
 	corrections := obj(cfg, "prompt_corrections")
 	if corrections == nil || len(corrections) == 0 {
@@ -293,73 +304,35 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M, explicit bool) (M, 
 	if correction := str(cfg, "prompt_correction"); correction != "" {
 		system += "\n\nДополнительные требования этого вида анализа:\n" + correction
 	}
-	tokens := min(8192, int(num(cfg, "context_length"))/2)
-	if schema == "" {
-		// Full documents and transcripts need a full answer budget. The old
-		// per-fragment limits forced valid streamed answers into continuations.
-		tokens = min(4096, int(num(cfg, "context_length"))/4)
-	}
-	if schema == "TaskExtractionResult" {
-		tokens = min(tokens, 2048)
-	}
-	if schema == "RelevantReferenceSelection" || schema == "EmailThreadMatch" || schema == "MeetingTopicMatch" {
-		tokens = 512
-	}
-	if configured := int(num(cfg, "max_output_tokens")); configured > 0 {
-		tokens = configured
-	}
-	const attempts = 3
-	for attempt := 1; attempt <= attempts; attempt++ {
-		// Emit the durable answer only after a successful attempt. Progress may
-		// show a draft, which callers clear before retrying.
-		var chunks []string
-		var draft strings.Builder
-		var collect func(string)
-		if emit != nil || progress != nil {
-			collect = func(s string) {
-				chunks = append(chunks, s)
-				if progress != nil {
-					draft.WriteString(s)
-					progress(draft.String())
-				}
+	// Zero means use the available context after estimating the complete input.
+	tokens := int(num(cfg, "max_output_tokens"))
+	var chunks []string
+	var draft strings.Builder
+	var collect func(string)
+	if emit != nil || progress != nil {
+		collect = func(s string) {
+			chunks = append(chunks, s)
+			if progress != nil {
+				draft.WriteString(s)
+				progress(draft.String())
 			}
 		}
-		attemptCall := call
-		attemptCall.Prompt = system
-		attemptCall.Stream = AnalysisStream{Emit: collect}
-		answer, err := q.attemptLLM(attemptCall, cfg, tokens)
-		if explicit || num(cfg, "max_output_tokens") > 0 {
-			if err == nil && emit != nil {
-				for _, chunk := range chunks {
-					emit(chunk)
-				}
-			}
-			return answer, err
-		}
-		var failure *llmFailure
-		if progress != nil && len(chunks) > 0 && errors.As(err, &failure) && failure.tokenLimit {
-			// Analysis continues from the streamed prefix. Restarting from
-			// scratch with a larger limit would discard valid generated work.
-			return nil, err
-		}
-		if !errors.As(err, &failure) || !failure.tokenLimit {
-			if err == nil && emit != nil {
-				for _, chunk := range chunks {
-					emit(chunk)
-				}
-			}
-			return answer, err
-		}
-		if attempt == attempts {
-			return nil, &llmFailure{message: fmt.Sprintf("Анализ не будет выполнен: ответ модели обрезан по лимиту токенов после %d попыток с удвоением лимита (последний лимит — %d). Автоматические повторы остановлены.", attempts, tokens), terminal: true}
-		}
-		if progress != nil {
-			progress("")
-		}
-		tokens *= 2
-		slog.Info("LLM token limit retry", "schema", schema, "attempt", attempt+1, "output_tokens", tokens)
 	}
-	panic("unreachable")
+	attemptCall := call
+	attemptCall.Prompt = system
+	attemptCall.Stream = AnalysisStream{Emit: collect}
+	answer, err := q.attemptLLM(attemptCall, cfg, tokens)
+	var failure *llmFailure
+	if tokens <= 0 && errors.As(err, &failure) && failure.tokenLimit {
+		failure.message = "Ответ модели обрезан по лимиту токенов; автоматические повторы с начала остановлены"
+		failure.terminal = true
+	}
+	if err == nil && emit != nil {
+		for _, chunk := range chunks {
+			emit(chunk)
+		}
+	}
+	return answer, err
 }
 
 func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (answer M, err error) {
@@ -452,6 +425,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		return nil, budgetErr
 	}
 	cfg = effectiveConfig
+	outputTokens = int(num(cfg, "effective_output_tokens"))
 	// Budget tokens for the answer, not Ollama's optional thinking channel.
 	// Otherwise short selection/matching calls can exhaust all 512 tokens
 	// before producing content, causing the same work to retry indefinitely.
@@ -586,14 +560,17 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	measurement.begin(messages, wireSchema)
 	defer measurement.finish()
+	// Streaming envelopes can be much larger than their token content.
+	responseByteLimit := int64(max(16<<20, outputTokens*1024))
 	var content string
 	streamResponse := !strings.Contains(response.Header.Get("Content-Type"), "application/json")
 	if streamResponse {
-		scanner := bufio.NewScanner(io.LimitReader(response.Body, 16<<20))
+		scanner := bufio.NewScanner(io.LimitReader(response.Body, responseByteLimit))
 		scanner.Buffer(make([]byte, 64<<10), 2<<20)
 		var answer strings.Builder
 		completed := false
 		truncatedResponse := false
+		checkedBytes := 0
 		for scanner.Scan() {
 			line := scanner.Text()
 			if openai {
@@ -634,6 +611,12 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			measurement.generated.WriteString(thinking)
 			measurement.generated.WriteString(delta)
+			if measurement.generated.Len()-checkedBytes >= 256 {
+				checkedBytes = measurement.generated.Len()
+				if repeatingLLMOutput(measurement.generated.String()) {
+					return nil, &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}
+				}
+			}
 			publishTokens(&measurement.llmTokenCount)
 			measurement.outputBytes += len(delta)
 			answer.WriteString(delta)
@@ -662,7 +645,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		content = answer.String()
 	} else {
 		var result M
-		if e = json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(&result); e != nil {
+		if e = json.NewDecoder(io.LimitReader(response.Body, responseByteLimit)).Decode(&result); e != nil {
 			if ctx.Err() != nil {
 				return nil, context.Cause(ctx)
 			}
@@ -698,6 +681,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	if !streamResponse {
 		measurement.outputBytes = len(content)
+	}
+	if repeatingLLMOutput(content) {
+		return nil, &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}
 	}
 	return parseLLMContent(content, schema)
 }

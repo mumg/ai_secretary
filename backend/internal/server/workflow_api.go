@@ -54,6 +54,7 @@ func (q *request) workflowRunDetails(id string) M {
 	return run
 }
 func (s *Server) workflowRoutes() {
+	s.workflowPromptRoutes()
 	s.workflowUpdateRoutes()
 	s.workflowDeleteRoutes()
 	s.route("GET /api/v1/admin/workflows", true, func(q *request) any {
