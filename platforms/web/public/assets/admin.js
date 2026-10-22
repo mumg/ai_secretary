@@ -1596,6 +1596,11 @@ for (const id of ["closeDataSourceDialog", "cancelDataSourceDialog"]) $(id).addE
 $("addSource").addEventListener("click", () => openSourceDialog());
 $("closeDialog").addEventListener("click", () => $("sourceDialog").close());
 $("cancelDialog").addEventListener("click", () => $("sourceDialog").close());
+for (const id of ["sourceDialog", "pluginSourceWizardDialog", "folderSourceDialog", "dataSourceDialog"]) {
+  $(id)?.addEventListener("cancel", event => {
+    if (document.body.classList.contains("setup-mode")) event.preventDefault();
+  });
+}
 $("sourceType").addEventListener("change", (event) => {
   sourceLinkCheckSerial++;
   if (selectedPluginCapability()) {

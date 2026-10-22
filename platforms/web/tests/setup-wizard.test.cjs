@@ -44,6 +44,8 @@ test('wizard displays only its shared admin widget', () => {
     assert.equal(el('identitySettings').dataset.configurationWidget, 'identity');
     w.document.body.classList.add('setup-mode');
     el('setupWizard').hidden = false;
+    const dismissButtons=['closeDialog','cancelDialog','pluginSourceWizardClose','folderSourceCancel','closeDataSourceDialog','cancelDataSourceDialog'];
+    for(const id of dismissButtons)assert.equal(w.getComputedStyle(el(id)).display,'none',id);
     assert.equal(w.getComputedStyle(el('sources')).display, 'none');
     assert.equal(w.getComputedStyle(w.document.querySelector('.topbar')).display, 'none');
     el('sourceDialog').setAttribute('open', '');
@@ -60,6 +62,8 @@ test('wizard displays only its shared admin widget', () => {
     el('setupWizardModel').append(el('analysis'));
     assert.equal(w.getComputedStyle(el('identitySettings')).display, 'block');
     assert.equal(w.getComputedStyle(el('analysisConfig')).display, 'none');
+    w.document.body.classList.remove('setup-mode');
+    for(const id of dismissButtons)assert.notEqual(w.getComputedStyle(el(id)).display,'none',id);
   } finally { dom.window.close(); }
 });
 

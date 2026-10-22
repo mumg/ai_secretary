@@ -73,13 +73,21 @@
     let article = [...root.children].find(item => item.dataset.callId === call.id);
     if (!article) {
       article = document.createElement("article"); article.className = "debug-call"; article.dataset.callId = call.id;
-      for (const [tag, className, text] of [["h2", "debug-title", `${root.children.length + 1}. ${call.purpose || call.schema || "Вызов модели"}`], ["p", "debug-meta", ""], ["h3", "", "Запрос к модели"], ["pre", "debug-request", "Запрос отправлен до открытия окна."], ["h3", "", "Ответ модели"], ["pre", "debug-response", ""], ["p", "debug-error", ""]]) {
-        const node = document.createElement(tag); node.className = className; node.textContent = text; article.append(node);
+      for (const [tag, className, text] of [["h2", "debug-title", `${root.children.length + 1}. ${call.purpose || call.schema || "Вызов модели"}`], ["p", "debug-meta", ""], ["h3", "", "Запрос к модели"], ["pre", "debug-request", "Запрос отправлен до открытия окна."], ["h3", "debug-reasoning-title", "Рассуждения модели"], ["pre", "debug-reasoning", ""], ["h3", "", "Ответ модели"], ["pre", "debug-response", ""], ["p", "debug-error", ""]]) {
+        const node = document.createElement(tag); node.className = className; node.textContent = text;
+        node.hidden = className === "debug-reasoning-title" || className === "debug-reasoning";
+        article.append(node);
       }
       root.append(article);
     }
     article.querySelector(".debug-meta").textContent = [call.model, call.schema, labels[call.status] || "Выполняется"].filter(Boolean).join(" · ");
     if (event.event === "request") article.querySelector(".debug-request").textContent = JSON.stringify(call.request, null, 2);
+    if (event.event === "reasoning") {
+      article.querySelector(".debug-reasoning-title").hidden = false;
+      const reasoning = article.querySelector(".debug-reasoning");
+      reasoning.hidden = false;
+      reasoning.textContent += call.text || "";
+    }
     if (event.event === "delta") article.querySelector(".debug-response").textContent += call.text || "";
     if (event.event === "finished") {
       article.querySelector(".debug-error").textContent = call.error || "";

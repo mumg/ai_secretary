@@ -30,6 +30,10 @@
 `cases/llm-live-debug.json` (`TestLLMDebugHubHasNoHistoryAndNeverBlocksModel`,
 `TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing`).
 
+Поток рассуждений LM Studio виден до завершения ответа и не подмешивается в
+структурированный результат: `cases/lmstudio-live-reasoning.json`
+(`TestLMStudioDebugStreamsReasoningBeforeAnswer`, `platforms/web/tests/chat-debug.test.cjs`).
+
 Создание и изменение процессов из основного чата, поиск по назначению,
 уточнения, активация и защита от повторов:
 `cases/chat-workflow-management.json` (`TestChatWorkflow*`, включая прямую маршрутизацию дополнения отправки резюме
@@ -151,6 +155,12 @@ LLM остаётся отдельной проверкой качества мо
 результаты, исключения и ошибки учитываются раздельно.
 
 Ожидают решения:
+
+- Отсутствующие резюме групп МТС Линк:
+  `cases/pending/mts-chat-group-summaries-missing.json`. Общая очередь была
+  приостановлена; её возобновление ещё не подтверждает готовность резюме.
+  `TestDiagnosticQueriesAgainstSyntheticDatabase` проверяет отдельные безопасные
+  счётчики диагностики, но проверка результата обработки на клиенте ещё требуется.
 
 - После исчерпания попыток workflow ревью GitLab карточка продолжает показывать
   «Анализ ожидается», а ручной повтор той же ревизии возвращает прежний `FAILED`

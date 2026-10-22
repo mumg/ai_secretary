@@ -44,6 +44,11 @@ test('wizard source Save persists and tests again while keeping the form open af
   w.openSourceDialog(source);
   const dialog = w.document.getElementById('sourceDialog');
   assert.equal(dialog.open, true);
+  for(const id of ['sourceDialog','pluginSourceWizardDialog','folderSourceDialog','dataSourceDialog']){
+    const cancel=new w.Event('cancel',{cancelable:true});
+    w.document.getElementById(id).dispatchEvent(cancel);
+    assert.equal(cancel.defaultPrevented,true,id);
+  }
   await w.saveSource({ preventDefault() {} });
   assert.equal(dialog.open, true);
   assert.equal(w.document.getElementById('sourceSubmit').disabled, false);
@@ -51,6 +56,9 @@ test('wizard source Save persists and tests again while keeping the form open af
   assert.equal(dialog.open, false);
   assert.equal(checks, 2);
   assert.equal(writes.length, 2);
+  w.document.body.classList.remove('setup-mode');
+  const normalCancel=new w.Event('cancel',{cancelable:true});
+  dialog.dispatchEvent(normalCancel);assert.equal(normalCancel.defaultPrevented,false);
 });
 
 test('model settings save, preserve and remove API key without echoing it', async t => {

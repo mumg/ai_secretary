@@ -37,6 +37,7 @@ type Server struct {
 	gateway        gatewayState
 	push           notificationTransport
 	processingWake processingWake
+	supportDiag    supportDiagnosticCatalogState
 	llmModelLimits sync.Map // provider/model metadata; no prompts
 	llmTokenRatios sync.Map // conservative observed token/byte ratios
 	llmDebug       llmDebugHub

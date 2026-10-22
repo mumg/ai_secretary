@@ -26,7 +26,7 @@ STATUS_METRICS = [{'key': 'transcripts_created',
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.14"
+VERSION = "1.2.15"
 
 
 def build(output: Path) -> None:
@@ -38,6 +38,7 @@ def build(output: Path) -> None:
         "id": "mts_link_meetings", "label": "МТС Линк", "version": VERSION,
         "icon": "assets/icon.png",
         "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "plugin.mjs",
+        "diagnostics": json.loads((ROOT / "plugin-sdk/diagnostics.json").read_text(encoding="utf-8"))["mts_link_meetings"],
         "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
         "source_capabilities": [{
             "direct_connection": True,

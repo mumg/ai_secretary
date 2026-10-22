@@ -1,0 +1,151 @@
+name: AI Secretary Windows Support
+on:
+  push:
+    branches: [devel]
+    paths:
+      - '.github/workflows/windows-support.yml'
+      - 'platforms/windows/internal/support/**'
+      - 'platforms/windows/cmd/secretary-support/**'
+      - 'platforms/windows/cmd/secretary-diagnose/**'
+      - 'platforms/windows/cmd/support-relay/**'
+      - 'platforms/windows/build-support.py'
+      - 'platforms/windows/go.*'
+      - 'tools/support/**'
+      - 'scripts/publish_github_release.sh'
+      - 'tests/test_publish_release.py'
+      - 'platforms/windows/tests/test_support_build.py'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish only the Windows client, licenses and checksums'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: windows-support-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  protocol-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: platforms/windows/go.sum
+      - name: Test private Unix operator transport and public access refusal
+        run: |
+          go -C platforms/windows vet ./...
+          go -C platforms/windows test -race ./internal/support
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - name: Check publication boundaries and artifact identity
+        run: |
+          python -m unittest discover -s tests -p test_publish_release.py -v
+          python -m unittest discover -s platforms/windows/tests -p test_support_build.py -v
+      - name: Check fixed aggregates against an isolated synthetic database
+        run: python tools/support/test-database.py
+  build-test:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: platforms/windows/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - name: Native tests, privacy boundaries and encrypted relay
+        env:
+          SUPPORT_WINDOWS_SMOKE: '1'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          go -C platforms/windows vet ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Go vet failed' }
+          go -C platforms/windows test -race ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows tests failed' }
+          python platforms/windows/build.py --check-version
+          if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
+      - name: Build portable utility and operator tools
+        shell: pwsh
+        run: |
+          python platforms/windows/build-support.py --build-id $env:GITHUB_SHA.Substring(0,12)
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Run standalone utility without an installed application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-ChildItem dist/windows/support/AI-Secretary-Support-*-windows-x64.exe | Select-Object -First 1
+          & $exe.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'Version command failed' }
+          $offlineOutput = & $exe.FullName --offline
+          if ($LASTEXITCODE -ne 0) { throw 'Offline diagnostic failed' }
+          $offlineOutput | Write-Output
+          $consoleAudit = @($offlineOutput | Where-Object { $_.StartsWith('{"record":') })
+          $parsedAudit = @($consoleAudit | ForEach-Object { $_ | ConvertFrom-Json })
+          if (@($parsedAudit | Where-Object { $_.record.kind -eq 'request' -and $_.record.data.tool -eq 'snapshot' }).Count -ne 1) {
+            throw 'Readable diagnostic request missing from console'
+          }
+          if (@($parsedAudit | Where-Object { $_.record.kind -eq 'result' }).Count -ne 1) {
+            throw 'Diagnostic result missing from console'
+          }
+          if (@($parsedAudit | Where-Object { $_.record.kind -eq 'received' -and $_.record.data.tool -eq 'snapshot' }).Count -ne 1) {
+            throw 'Decrypted JSON request missing from console'
+          }
+          if (($consoleAudit -join "`n") -match '"(ciphertext|sha256|previous)"') {
+            throw 'Ciphertext or integrity hashes obscure the readable console'
+          }
+          $logDirectory = Join-Path $env:LOCALAPPDATA 'AI Secretary Support/logs'
+          $log = Get-ChildItem $logDirectory -Filter '*.jsonl' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $log) { throw 'Local audit file missing' }
+          $fileAudit = @(Get-Content $log.FullName -Encoding utf8)
+          $consolePayloads = @($parsedAudit | ForEach-Object { $_.record | ConvertTo-Json -Depth 100 -Compress })
+          $filePayloads = @($fileAudit | ForEach-Object {
+            $record = ($_ | ConvertFrom-Json).record
+            $record.PSObject.Properties.Remove('previous')
+            $record | ConvertTo-Json -Depth 100 -Compress
+          })
+          if (($consolePayloads -join "`n") -cne ($filePayloads -join "`n")) {
+            throw 'Console payloads differ from the complete local file'
+          }
+          python platforms/windows/build-support.py --verify --build-id $env:GITHUB_SHA.Substring(0,12)
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact verification failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-support-${{ github.sha }}
+          path: dist/windows/support/*
+          if-no-files-found: error
+  publish:
+    needs: [protocol-linux, build-test]
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-support-${{ github.sha }}
+          path: dist/windows/support
+      - name: Verify and publish only the tested Windows client
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          short="${GITHUB_SHA:0:12}"
+          python platforms/windows/build-support.py --prepare-public --build-id "$short"
+          bash scripts/publish_github_release.sh "windows-support-v${version}-${short}" \
+            "Windows Support ${version} (${short})" \
+            "Переносимая клиентская утилита диагностики AI Secretary для Windows x64: проверки компонентов без передачи пользовательского содержимого, сквозное шифрование и локальный аудит." \
+            "dist/windows/support-public/AI-Secretary-Support-${version}-${short}-windows-x64.exe" \
+            dist/windows/support-public/AI-Secretary-Support-Licenses.zip \
+            dist/windows/support-public/SHA256SUMS

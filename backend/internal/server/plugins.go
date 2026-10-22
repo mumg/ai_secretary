@@ -290,6 +290,8 @@ func (s *Server) pluginRoutes() {
 	s.pluginWorkflowRoutes()
 	s.pluginSourceProjectRoutes()
 	s.pluginConfigurationRoutes()
+	s.mtsLinkAuthResetRoutes()
+	s.supportDiagnosticRoutes()
 	s.route("POST /api/v1/plugins/{plugin}/status", true, func(q *request) any {
 		plugin, raw := q.signedPlugin("")
 		var body M
