@@ -46,6 +46,8 @@ func run() int {
 	}
 	defer audit.Close()
 	fmt.Printf("AI Secretary Support %s\nЖурнал: %s\n", version, audit.Path)
+	fmt.Println("Все запросы и передаваемые диагносту ответы показаны открытым JSON в консоли и журнале. В сети они зашифрованы.")
+	fmt.Println("Диагност получает только технические показатели. Тексты сообщений, названия чатов, участники, пути и ключи не передаются.")
 	if e = audit.Append("session_started", map[string]any{"protocol": support.Protocol, "repairs_allowed": false, "repair_confirmation_required": true, "elevated": true, "utility_version": version}); e != nil {
 		return 1
 	}

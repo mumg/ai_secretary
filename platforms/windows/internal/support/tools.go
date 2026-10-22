@@ -56,6 +56,7 @@ var catalog = []Tool{
 	{"embedding", "Managed embedding readiness and fixed synthetic embedding probe; no vector or model name.", false, 0, metric("reachable", "ready", "synthetic_valid", "dimensions", "elapsed_ms"), 30},
 	{"parser", "Parser health and built-in neutral text extraction probe; no user file input.", false, 0, metric("reachable", "ready", "synthetic_valid", "elapsed_ms"), 30},
 	{"sources", "Local source configuration, cursor and sync-state aggregates by fixed source category.", false, 0, metric("sources", "enabled", "failed", "cursors", "events", "orphan_events"), 20},
+	{"mts_link", "Read-only MTS Link chat and summary pipeline counts. Target 0=all imported chats, 1=selected groups/channels. No titles, people, record IDs or message contents.", false, 1, mtsLinkMetrics, 20},
 	{"plugins", "Local SDK manifest validation and aggregate plugin/workflow states; no names or user code.", false, 0, metric("installed", "enabled", "failed", "workflow_failed", "workflow_pending"), 15},
 	{"network", "DNS/TCP/TLS for the locally configured public endpoint; no address, certificate or proxy data.", false, 0, metric("configured", "dns", "tcp", "tls", "certificate_valid", "expires_days", "mtls_live", "anonymous_denied", "elapsed_ms"), 20},
 	{"certificates", "Local client-CA/client certificate presence, validity and key pairing; no certificate content.", false, 0, metric("ca_present", "ca_valid", "key_present", "key_matches", "client_present", "client_valid", "client_trusted", "password_present", "expires_days"), 15},
@@ -141,7 +142,7 @@ func (e *Engine) Execute(ctx context.Context, data []byte) (out Response, failur
 			_ = e.Audit.Append("execution_rejected", Result{Status: "denied"})
 		}
 	}()
-	if err := e.Audit.Append("received", data); err != nil {
+	if err := e.Audit.Append("received", plaintextAuditValue(data)); err != nil {
 		return Response{}, err
 	}
 	var cmd Command
@@ -149,8 +150,7 @@ func (e *Engine) Execute(ctx context.Context, data []byte) (out Response, failur
 		e.Audit.Append("rejected", Result{Status: "invalid_request"})
 		return Response{}, ErrProtocol
 	}
-	// Preserve original bytes in "received" and also show the parsed request
-	// directly, so the client's console does not require base64 decoding.
+	// The received payload and parsed command are both readable locally.
 	if err := e.Audit.Append("request", cmd); err != nil {
 		return Response{}, err
 	}

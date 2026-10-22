@@ -26,7 +26,7 @@ func RunDevice(ctx context.Context, t *Transport, c Credentials, e *Engine) erro
 		if err != nil {
 			return err
 		}
-		if err = e.Audit.Append("incoming_encrypted", p); err != nil {
+		if err = e.Audit.Append("incoming_packet", packetMetadata(p)); err != nil {
 			return err
 		}
 		data, err := incoming.Open(p)
@@ -46,14 +46,29 @@ func RunDevice(ctx context.Context, t *Transport, c Credentials, e *Engine) erro
 		if err != nil {
 			return err
 		}
-		if err = e.Audit.Append("outgoing_encrypted", packet); err != nil {
+		// Log exactly the serialized application payload before transmission.
+		// Ciphertext stays on the wire; users can inspect every exported field.
+		if err = e.Audit.Append("outgoing", struct {
+			Packet  any             `json:"packet"`
+			Payload json.RawMessage `json:"payload"`
+		}{packetMetadata(packet), raw}); err != nil {
 			return err
 		}
 		if err = t.Send(ctx, packet); err != nil {
 			return err
 		}
+		if err = e.Audit.Append("sent", packetMetadata(packet)); err != nil {
+			return err
+		}
 		ack = p.Sequence
 	}
+}
+
+func packetMetadata(packet Packet) any {
+	return struct {
+		Sequence       uint64 `json:"sequence"`
+		EncryptedBytes int    `json:"encrypted_bytes"`
+	}{packet.Sequence, len(packet.Ciphertext)}
 }
 
 type Doctor struct {

@@ -3,10 +3,14 @@ package support
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
+	"net/http/httptest"
 	"os"
+	"reflect"
 	"testing"
+	"time"
 )
 
 func TestConsoleAndFileContainIdenticalCompleteExchange(t *testing.T) {
@@ -16,23 +20,34 @@ func TestConsoleAndFileContainIdenticalCompleteExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer audit.Close()
+	relay := NewRelay()
+	defer relay.Close()
+	server := httptest.NewTLSServer(relay)
+	defer server.Close()
 	credentials := NewCredentials()
-	cipher, _ := NewCipher(credentials, "commands")
-	raw := command(1, "services", Arguments{Target: 5})
-	packet, err := cipher.Seal(raw)
+	device, _ := NewTransport(server.URL+"/support/v1", credentials, true, server.Client())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := device.Register(ctx, credentials); err != nil {
+		t.Fatal(err)
+	}
+	operator, _ := testOperatorTransport(relay, credentials)
+	doctor, _ := NewDoctor(operator, credentials)
+	done := make(chan error, 1)
+	go func() { done <- RunDevice(ctx, device, credentials, &Engine{Host: &fakeHost{}, Audit: audit}) }()
+	response, err := doctor.Call(ctx, "capabilities", Arguments{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := audit.Append("incoming_encrypted", packet); err != nil {
-		t.Fatal(err)
-	}
-	engine := &Engine{Host: &fakeHost{}, Audit: audit}
-	response, err := engine.Execute(context.Background(), raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := audit.Append("outgoing_result", response); err != nil {
-		t.Fatal(err)
+	relay.mu.Lock()
+	ciphertext := base64.StdEncoding.EncodeToString(relay.sessions[credentials.ID].doctor.last.Ciphertext)
+	relay.mu.Unlock()
+	device.Close(ctx)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("device did not stop")
 	}
 	file, err := os.ReadFile(audit.Path)
 	if err != nil {
@@ -41,10 +56,17 @@ func TestConsoleAndFileContainIdenticalCompleteExchange(t *testing.T) {
 	if !bytes.Equal(file, console.Bytes()) || VerifyAudit(bytes.NewReader(file)) != nil {
 		t.Fatal("console differs from the complete durable audit")
 	}
-	var received []byte
+	var received Command
 	var request Command
 	var result Response
-	var incoming Packet
+	var outgoing struct {
+		Packet struct {
+			Sequence       uint64 `json:"sequence"`
+			EncryptedBytes int    `json:"encrypted_bytes"`
+		} `json:"packet"`
+		Payload Response `json:"payload"`
+	}
+	var sent int
 	for _, line := range bytes.Split(bytes.TrimSpace(file), []byte("\n")) {
 		var row struct {
 			Record struct {
@@ -56,22 +78,42 @@ func TestConsoleAndFileContainIdenticalCompleteExchange(t *testing.T) {
 			t.Fatal(err)
 		}
 		switch row.Record.Kind {
-		case "incoming_encrypted":
-			json.Unmarshal(row.Record.Data, &incoming)
 		case "received":
 			json.Unmarshal(row.Record.Data, &received)
 		case "request":
 			json.Unmarshal(row.Record.Data, &request)
 		case "result":
 			json.Unmarshal(row.Record.Data, &result)
+		case "outgoing":
+			json.Unmarshal(row.Record.Data, &outgoing)
+		case "sent":
+			sent++
 		}
 	}
-	if !bytes.Equal(received, raw) || request.Tool != "services" || request.Arguments.Target != 5 || result.ID != 1 || result.Result.Status != "ok" || !bytes.Equal(packet.Ciphertext, incoming.Ciphertext) {
+	if received != request || request.Tool != "capabilities" || !reflect.DeepEqual(result, response) || !reflect.DeepEqual(outgoing.Payload, response) || outgoing.Packet.Sequence != 1 || outgoing.Packet.EncryptedBytes == 0 || sent != 1 {
 		t.Fatal("exchange content omitted from local outputs")
 	}
-	for _, secret := range []string{credentials.Code(), credentials.Key, credentials.Owner, credentials.Doctor} {
+	for _, secret := range []string{credentials.Code(), credentials.Key, credentials.Owner, credentials.Doctor, ciphertext, `"ciphertext"`, "incoming_encrypted", "outgoing_encrypted"} {
 		if bytes.Contains(file, []byte(secret)) {
 			t.Fatal("session secret logged")
+		}
+	}
+}
+
+func TestMalformedRequestsRemainVisibleWithoutBase64(t *testing.T) {
+	for _, raw := range [][]byte{[]byte("{malformed\x1b[31m"), {0xff, 0x00, 0xfe}} {
+		encoded, err := json.Marshal(plaintextAuditValue(raw))
+		if err != nil || bytes.Contains(encoded, []byte(base64.StdEncoding.EncodeToString(raw))) || bytes.Contains(encoded, []byte{0x1b}) {
+			t.Fatal("opaque or unsafe malformed payload audit", err)
+		}
+		if raw[0] == 0xff {
+			var value struct {
+				Bytes []uint16 `json:"invalid_utf8_bytes"`
+			}
+			json.Unmarshal(encoded, &value)
+			if !reflect.DeepEqual(value.Bytes, []uint16{255, 0, 254}) {
+				t.Fatal("malformed bytes lost")
+			}
 		}
 	}
 }

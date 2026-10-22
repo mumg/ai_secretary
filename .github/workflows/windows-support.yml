@@ -46,6 +46,8 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_publish_release.py -v
           python -m unittest discover -s platforms/windows/tests -p test_support_build.py -v
+      - name: Check fixed aggregates against an isolated synthetic database
+        run: python tools/support/test-database.py
   build-test:
     runs-on: windows-2022
     timeout-minutes: 20
@@ -92,6 +94,12 @@ jobs:
           }
           if (@($parsedAudit | Where-Object { $_.record.kind -eq 'result' }).Count -ne 1) {
             throw 'Diagnostic result missing from console'
+          }
+          if (@($parsedAudit | Where-Object { $_.record.kind -eq 'received' -and $_.record.data.tool -eq 'snapshot' }).Count -ne 1) {
+            throw 'Decrypted JSON request missing from console'
+          }
+          if (($consoleAudit -join "`n").Contains('"ciphertext"')) {
+            throw 'Ciphertext obscures the readable audit'
           }
           $logDirectory = Join-Path $env:LOCALAPPDATA 'AI Secretary Support/logs'
           $log = Get-ChildItem $logDirectory -Filter '*.jsonl' | Sort-Object LastWriteTime -Descending | Select-Object -First 1

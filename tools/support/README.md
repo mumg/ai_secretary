@@ -86,6 +86,7 @@ session; use one process for all commands.
 {"tool":"snapshot","arguments":{}}
 {"tool":"database","arguments":{}}
 {"tool":"queues","arguments":{}}
+{"tool":"mts_link","arguments":{"target":1}}
 {"tool":"llm_probe","arguments":{"target":0}}
 {"tool":"service_restart","arguments":{"target":4}}
 {"tool":"service_restart","arguments":{"target":4,"apply":true}}
@@ -97,6 +98,20 @@ executed only after the user approves that particular operation locally. Service
 PostgreSQL, 2 parser, 3 embedding, 4 API, 5 worker, 6 proxy. A model probe uses
 slot 0 for the configured default or ordinal enabled-connection slots 1..63;
 connection IDs, names, addresses and credentials never leave the client.
+
+`mts_link` checks imported chat messages and the topic-summary pipeline using one
+read-only aggregate query. Target 0 includes all MTS Link chats; target 1 includes
+only tracked groups/channels (including common-project selections), excluding
+untracked personal chats. Source, plugin, selected-chat and pause counts describe
+the whole MTS Link configuration; message/thread/workflow counts use the selected
+scope. Empty selected chats remain visible in `tracked_chats` even before import.
+`eligible_messages` follows the topic worker's completed, non-mailing,
+non-calendar-reply rule. `topics_due` follows its revision/count/retry/lease rules;
+it is a backlog count even while paused. `builtin_summary_enabled` describes the
+published built-in definition only: a custom replacement is not inferred from it.
+No chat catalog, titles, bodies, participants, record IDs or raw errors are returned.
+The probe does not contact MTS Link, trigger LLM analysis or change state. An old
+client returns `invalid_request`; use a newly built client to obtain these counts.
 
 An AI with a terminal tool can drive the CLI through a persistent stdin/stdout
 process. A code does not create a new MCP connector automatically. The operator
@@ -187,10 +202,15 @@ The check is skipped by default and does not run against production in CI.
 
 ## Local audit
 
-Every received encrypted packet, complete decrypted command (original base64
-bytes plus a readable parsed JSON request), validation decision/result and
-outgoing packet is fsynced and then printed in full to the client's console
-before the next remote action. Console JSON-lines are identical to file records,
+Every decrypted command, validation decision/result and complete outgoing JSON
+payload is fsynced and then printed to the client's console before execution or
+transmission. `received` contains open JSON, `request` the parsed command, and
+`outgoing.payload` the full response actually serialized for the encrypted wire.
+Packet records contain only sequence and encrypted byte count; ciphertext and
+base64 blobs no longer obscure the exported fields. `sent` follows successful
+transport submission. Malformed JSON is readable text, and rejected invalid
+UTF-8 is a decimal byte array; terminal control characters remain JSON-escaped.
+The relay still sees ciphertext only. Console JSON-lines are identical to file records,
 including timestamps, sequence numbers and hashes. Repair intent is recorded in
 both outputs before touching a service. The file has
 sequence numbers and a SHA-256 chain; `support.VerifyAudit` validates it locally.
