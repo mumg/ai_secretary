@@ -18,7 +18,7 @@ import (
 var version = "development"
 
 func main() {
-	relay := flag.String("relay", support.DefaultRelay, "HTTPS relay address")
+	socket := flag.String("socket", support.DefaultOperatorSocket, "Private Unix socket; run on the gateway through SSH")
 	listTools := flag.Bool("list-tools", false, "Print content-free tool catalog and argument schemas without connecting")
 	showVersion := flag.Bool("version", false, "Print version")
 	flag.Parse()
@@ -43,9 +43,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Неверный код сессии.")
 		os.Exit(1)
 	}
-	transport, e := support.NewTransport(*relay, credentials, false, nil)
+	transport, e := support.NewOperatorTransport(*socket, credentials)
 	if e != nil {
-		fmt.Fprintln(os.Stderr, "Недопустимый адрес сервиса.")
+		fmt.Fprintln(os.Stderr, "Недопустимый локальный сокет. Запустите CLI на gateway через SSH.")
 		os.Exit(1)
 	}
 	doctor, e := support.NewDoctor(transport, credentials)

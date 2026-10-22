@@ -159,7 +159,7 @@ func TestEndToEndRelayRetainsNoPlaintextAndClosesOnRevoke(t *testing.T) {
 		t.Fatal(e)
 	}
 	operator, _ := ParseCode(c.Code())
-	client, e := NewTransport(server.URL+"/support/v1", operator, false, server.Client())
+	client, e := testOperatorTransport(relay, operator)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -181,7 +181,7 @@ func TestEndToEndRelayRetainsNoPlaintextAndClosesOnRevoke(t *testing.T) {
 		t.Fatal("relay retained plaintext")
 	}
 	// A second operator cannot steal the active session even with the same code.
-	second, _ := NewTransport(server.URL+"/support/v1", operator, false, server.Client())
+	second, _ := testOperatorTransport(relay, operator)
 	packet, _ := NewCipher(operator, "commands")
 	p, _ := packet.Seal(command(1, "capabilities", Arguments{}))
 	if second.Send(ctx, p) == nil {
@@ -207,7 +207,7 @@ func TestRelayExpiryBoundsAuthenticationAndReliableDelivery(t *testing.T) {
 	if e := owner.Register(ctx, c); e != nil {
 		t.Fatal(e)
 	}
-	op, _ := NewTransport(server.URL+"/support/v1", c, false, server.Client())
+	op, _ := testOperatorTransport(relay, c)
 	cipher, _ := NewCipher(c, "commands")
 	p, _ := cipher.Seal(command(1, "api", Arguments{}))
 	if e := op.Send(ctx, p); e != nil {
