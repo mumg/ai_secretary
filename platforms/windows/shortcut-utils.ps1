@@ -25,6 +25,13 @@ namespace AISecretary {
         public string Arguments { get; set; }
     }
     public static class ShortcutReader {
+        public static void Create(string file, string target) {
+            object instance = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+            try {
+                ((IShellLinkW)instance).SetPath(target);
+                ((IPersistFile)instance).Save(file, true);
+            } finally { Marshal.FinalReleaseComObject(instance); }
+        }
         public static ShortcutInfo Read(string file) {
             object instance = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
             try {
