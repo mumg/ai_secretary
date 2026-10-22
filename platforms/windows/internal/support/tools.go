@@ -130,12 +130,17 @@ type cached struct {
 	response Response
 }
 
-func (e *Engine) Execute(ctx context.Context, data []byte) (Response, error) {
+func (e *Engine) Execute(ctx context.Context, data []byte) (out Response, failure error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.Audit == nil || e.Host == nil {
 		return Response{}, ErrUnavailable
 	}
+	defer func() {
+		if failure != nil {
+			_ = e.Audit.Append("execution_rejected", Result{Status: "denied"})
+		}
+	}()
 	if err := e.Audit.Append("received", data); err != nil {
 		return Response{}, err
 	}
