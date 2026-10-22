@@ -1,0 +1,267 @@
+package support
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var aggregateSQL = map[string]map[string]string{
+	"database": {
+		"server_version":    "SELECT current_setting('server_version_num')::bigint",
+		"pgvector":          "SELECT count(*) FROM pg_extension WHERE extname='vector'",
+		"pg_trgm":           "SELECT count(*) FROM pg_extension WHERE extname='pg_trgm'",
+		"blocked":           "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+		"long_transactions": "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND xact_start<now()-interval '5 minutes'",
+		"connections":       "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()",
+	},
+	"queues": {
+		"events_pending":    "SELECT count(*) FROM communication_events WHERE analysis_state='PENDING'",
+		"events_processing": "SELECT count(*) FROM communication_events WHERE analysis_state='PROCESSING'",
+		"events_failed":     "SELECT count(*) FROM communication_events WHERE analysis_state='FAILED'",
+		"chat_pending":      "SELECT count(*) FROM chat_requests WHERE status='PENDING'",
+		"chat_processing":   "SELECT count(*) FROM chat_requests WHERE status='PROCESSING'",
+		"workflow_running":  "SELECT count(*) FROM wf_runs WHERE state='RUNNING'",
+		"paused":            "SELECT count(*) FROM system_settings WHERE id=1 AND payload::jsonb->'worker'->>'processing_paused'='true'",
+		"expired_leases":    "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND lease_until<now()",
+	},
+	"invariants": {
+		"tasks_without_source":         "SELECT count(*) FROM tasks WHERE NOT manually_created AND source_event_id IS NULL",
+		"empty_tasks":                  "SELECT count(*) FROM tasks WHERE NOT manually_created AND btrim(coalesce(description,''))='' AND btrim(coalesce(evidence,''))=''",
+		"orphan_calendar_links":        "SELECT count(*) FROM meeting_results r LEFT JOIN meetings m ON m.id=r.calendar_meeting_id WHERE r.calendar_meeting_id IS NOT NULL AND m.id IS NULL",
+		"transcripts_without_calendar": "SELECT count(*) FROM meeting_results WHERE calendar_meeting_id IS NULL",
+	},
+	"llm": {
+		"connections":     "SELECT count(*) FROM llm_connections",
+		"enabled":         "SELECT count(*) FROM llm_connections WHERE enabled",
+		"running":         "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND phase='running'",
+		"waiting":         "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND phase='waiting'",
+		"timeouts":        "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='timeout'",
+		"context_errors":  "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='context_limit'",
+		"format_errors":   "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='invalid_response'",
+		"provider_errors": "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='provider_error'",
+		"completed":       "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='success'",
+	},
+	"sources": {
+		"sources":       "SELECT count(*) FROM communication_sources",
+		"enabled":       "SELECT count(*) FROM communication_sources WHERE enabled",
+		"failed":        "SELECT count(*) FROM communication_sources WHERE coalesce(last_error,'')<>''",
+		"cursors":       "SELECT count(*) FROM source_cursors",
+		"events":        "SELECT count(*) FROM communication_events",
+		"orphan_events": "SELECT count(*) FROM communication_events e LEFT JOIN communication_sources s ON s.id=e.source_id WHERE s.id IS NULL",
+	},
+	"plugins": {
+		"installed":        "SELECT count(*) FROM plugin_installations",
+		"enabled":          "SELECT count(*) FROM plugin_installations WHERE enabled",
+		"failed":           "SELECT count(*) FROM component_statuses WHERE component_type='plugin' AND status='ERROR'",
+		"workflow_failed":  "SELECT count(*) FROM wf_runs WHERE state='FAILED'",
+		"workflow_pending": "SELECT count(*) FROM wf_runs WHERE state='PENDING'",
+	},
+}
+
+func (h *LocalHost) databaseProbe(ctx context.Context, name string) Result {
+	conn, e := h.db(ctx)
+	if e != nil {
+		return Result{Status: "unavailable"}
+	}
+	defer conn.Close(context.Background())
+	m := map[string]int64{}
+	if name == "database" {
+		m["connected"] = 1
+	}
+	var revision string
+	if conn.QueryRow(ctx, "SELECT version_num FROM alembic_version").Scan(&revision) != nil {
+		return Result{Status: "failed", Metrics: m}
+	}
+	rev, e := strconv.ParseInt(revision, 10, 32)
+	if e != nil || rev < 0 || rev > 9999 {
+		return Result{Status: "failed"}
+	}
+	if name == "database" {
+		m["schema_revision"] = rev
+	} else if rev != 92 {
+		return Result{Status: "unsupported"}
+	}
+	for key, sql := range aggregateSQL[name] {
+		var n int64
+		if conn.QueryRow(ctx, sql).Scan(&n) != nil {
+			return Result{Status: "failed", Metrics: m}
+		}
+		m[key] = n
+	}
+	return report(m)
+}
+func (h *LocalHost) llmProbe(ctx context.Context, target int) Result {
+	conn, e := h.db(ctx)
+	if e != nil {
+		return Result{Status: "unavailable"}
+	}
+	defer conn.Close(context.Background())
+	var provider, base, model, encrypted string
+	if target == 0 {
+		var raw []byte
+		if conn.QueryRow(ctx, "SELECT payload FROM system_settings WHERE id=1").Scan(&raw) != nil {
+			return Result{Status: "unavailable"}
+		}
+		var cfg struct {
+			LLM struct {
+				Provider string `json:"provider"`
+				Base     string `json:"base_url"`
+				Model    string `json:"model"`
+			} `json:"llm"`
+			Default string `json:"llm_default_connection_id"`
+			Key     string `json:"llm_api_key_encrypted"`
+		}
+		if json.Unmarshal(raw, &cfg) != nil {
+			return Result{Status: "failed"}
+		}
+		provider, base, model, encrypted = cfg.LLM.Provider, cfg.LLM.Base, cfg.LLM.Model, cfg.Key
+		if cfg.Default != "" {
+			if conn.QueryRow(ctx, "SELECT provider,base_url,model,api_key_encrypted FROM llm_connections WHERE enabled AND id=$1", cfg.Default).Scan(&provider, &base, &model, &encrypted) != nil {
+				return Result{Status: "unavailable"}
+			}
+		}
+	} else {
+		if conn.QueryRow(ctx, "SELECT provider,base_url,model,api_key_encrypted FROM llm_connections WHERE enabled ORDER BY id OFFSET $1 LIMIT 1", target-1).Scan(&provider, &base, &model, &encrypted) != nil {
+			return Result{Status: "unavailable"}
+		}
+	}
+	u, e := url.Parse(base)
+	if e != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || model == "" {
+		return Result{Status: "unavailable"}
+	}
+	var key string
+	if encrypted != "" {
+		key, e = h.decryptSecret(encrypted)
+		if e != nil {
+			return Result{Status: "permission_denied"}
+		}
+	}
+	return h.syntheticLLM(ctx, provider, strings.TrimRight(base, "/"), model, key)
+}
+func (h *LocalHost) syntheticLLM(ctx context.Context, provider, base, model, key string) Result {
+	schema := map[string]any{"type": "object", "properties": map[string]any{"support_ok": map[string]any{"type": "boolean"}}, "required": []string{"support_ok"}, "additionalProperties": false}
+	payload := map[string]any{"model": model, "stream": true, "messages": []map[string]string{{"role": "user", "content": "Synthetic support test. Return exactly {\"support_ok\":true}."}}}
+	endpoint := base + "/api/chat"
+	openai := provider != "ollama"
+	if openai {
+		if !strings.HasSuffix(base, "/v1") {
+			base += "/v1"
+		}
+		endpoint = base + "/chat/completions"
+		payload["max_tokens"] = 256
+		payload["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "support_probe", "schema": schema}}
+	} else {
+		payload["think"] = false
+		payload["format"] = schema
+		payload["options"] = map[string]any{"num_predict": 256}
+	}
+	b, _ := json.Marshal(payload)
+	req, _ := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	start := time.Now()
+	client := *h.Client
+	client.Timeout = 60 * time.Second
+	res, e := client.Do(req)
+	if e != nil {
+		return Result{Status: "unavailable"}
+	}
+	defer res.Body.Close()
+	m := map[string]int64{"reachable": 1, "http_status": int64(res.StatusCode)}
+	if res.StatusCode != 200 {
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+		lower := strings.ToLower(string(raw))
+		m["context_error"] = boolean(strings.Contains(lower, "context") || strings.Contains(lower, "too many tokens"))
+		m["auth_error"] = boolean(res.StatusCode == 401 || res.StatusCode == 403)
+		return Result{Status: "failed", Metrics: m}
+	}
+	var answer strings.Builder
+	completed := false
+	m["streaming"] = boolean(!strings.Contains(res.Header.Get("Content-Type"), "application/json"))
+	if m["streaming"] == 0 {
+		return Result{Status: "failed", Metrics: m}
+	}
+	scanner := bufio.NewScanner(io.LimitReader(res.Body, 1<<20))
+	scanner.Buffer(make([]byte, 4096), 64<<10)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if openai {
+			if !strings.HasPrefix(line, "data:") {
+				continue
+			}
+			line = strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+			if line == "[DONE]" {
+				completed = true
+				break
+			}
+		}
+		var frame struct {
+			Error      json.RawMessage `json:"error"`
+			DoneReason string          `json:"done_reason"`
+			Message    struct {
+				Content  string `json:"content"`
+				Thinking string `json:"thinking"`
+			} `json:"message"`
+			Done    bool `json:"done"`
+			Choices []struct {
+				Delta struct {
+					Content          string `json:"content"`
+					Reasoning        string `json:"reasoning"`
+					ReasoningContent string `json:"reasoning_content"`
+				} `json:"delta"`
+				Finish string `json:"finish_reason"`
+			} `json:"choices"`
+		}
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if json.Unmarshal([]byte(line), &frame) != nil {
+			m["invalid_stream"] = 1
+			continue
+		}
+		if len(frame.Error) > 0 && string(frame.Error) != "null" {
+			m["provider_error"] = 1
+			break
+		}
+		content, thinking := frame.Message.Content, frame.Message.Thinking
+		if openai && len(frame.Choices) > 0 {
+			content = frame.Choices[0].Delta.Content
+			thinking = frame.Choices[0].Delta.Reasoning + frame.Choices[0].Delta.ReasoningContent
+			completed = completed || frame.Choices[0].Finish != ""
+			if frame.Choices[0].Finish == "length" {
+				m["token_limit"] = 1
+			}
+		}
+		if content != "" {
+			m["fragments"]++
+			if answer.Len() < 4096 {
+				answer.WriteString(content)
+			}
+		}
+		if thinking != "" {
+			m["reasoning_fragments"]++
+		}
+		completed = completed || frame.Done
+		if frame.DoneReason == "length" {
+			m["token_limit"] = 1
+		}
+	}
+	var parsed map[string]any
+	m["structured_valid"] = boolean(scanner.Err() == nil && completed && m["provider_error"] == 0 && m["invalid_stream"] == 0 && m["token_limit"] == 0 && json.Unmarshal([]byte(answer.String()), &parsed) == nil && len(parsed) == 1 && parsed["support_ok"] == true)
+	m["elapsed_ms"] = time.Since(start).Milliseconds()
+	r := report(m)
+	if m["structured_valid"] == 0 {
+		r.Status = "failed"
+	}
+	return r
+}
