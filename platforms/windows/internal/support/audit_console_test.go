@@ -53,8 +53,23 @@ func TestConsoleAndFileContainIdenticalCompleteExchange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(file, console.Bytes()) || VerifyAudit(bytes.NewReader(file)) != nil {
-		t.Fatal("console differs from the complete durable audit")
+	if VerifyAudit(bytes.NewReader(file)) != nil {
+		t.Fatal("invalid durable audit")
+	}
+	fileLines := bytes.Split(bytes.TrimSpace(file), []byte("\n"))
+	consoleLines := bytes.Split(bytes.TrimSpace(console.Bytes()), []byte("\n"))
+	if len(fileLines) != len(consoleLines) || bytes.Contains(console.Bytes(), []byte(`"sha256"`)) || bytes.Contains(console.Bytes(), []byte(`"previous"`)) {
+		t.Fatal("console is incomplete or contains integrity hashes")
+	}
+	for i, line := range fileLines {
+		var disk, shown map[string]any
+		json.Unmarshal(line, &disk)
+		json.Unmarshal(consoleLines[i], &shown)
+		delete(disk, "sha256")
+		delete(disk["record"].(map[string]any), "previous")
+		if !reflect.DeepEqual(disk, shown) {
+			t.Fatal("console payload differs from the complete durable audit")
+		}
 	}
 	var received Command
 	var request Command

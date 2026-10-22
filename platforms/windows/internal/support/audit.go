@@ -45,8 +45,8 @@ type FileAudit struct {
 	Path     string
 }
 
-// Optional local outputs receive the complete record after the protected file
-// has been synced. Failure of any required output stops further execution.
+// Optional local outputs receive every payload after the protected file has
+// been synced, without its integrity hashes. Output failure stops execution.
 func NewAudit(dir string, outputs ...io.Writer) (*FileAudit, error) {
 	for _, output := range outputs {
 		if output == nil {
@@ -70,13 +70,14 @@ func (a *FileAudit) Append(kind string, value any) error {
 		return errors.New("local audit unavailable")
 	}
 	a.sequence++
-	body, e := json.Marshal(struct {
+	entry := struct {
 		Sequence uint64 `json:"sequence"`
 		Time     string `json:"time"`
 		Kind     string `json:"kind"`
-		Previous string `json:"previous"`
+		Previous string `json:"previous,omitempty"`
 		Data     any    `json:"data"`
-	}{a.sequence, time.Now().UTC().Format(time.RFC3339Nano), kind, a.previous, value})
+	}{a.sequence, time.Now().UTC().Format(time.RFC3339Nano), kind, a.previous, value}
+	body, e := json.Marshal(entry)
 	if e != nil {
 		a.failed = true
 		return e
@@ -96,9 +97,20 @@ func (a *FileAudit) Append(kind string, value any) error {
 		return errors.New("local audit unavailable")
 	}
 	a.previous = hex.EncodeToString(sum[:])
+	// Integrity metadata stays in the protected file. The console shows the
+	// identical complete payload without long hash strings obscuring it.
+	entry.Previous = ""
+	console, e := json.Marshal(struct {
+		Record any `json:"record"`
+	}{entry})
+	if e != nil {
+		a.failed = true
+		return errors.New("local audit output unavailable")
+	}
+	console = append(console, '\n')
 	for _, output := range a.outputs {
-		n, e := output.Write(record)
-		if e != nil || n != len(record) {
+		n, e := output.Write(console)
+		if e != nil || n != len(console) {
 			a.failed = true
 			return errors.New("local audit output unavailable")
 		}

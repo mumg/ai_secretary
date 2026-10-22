@@ -25,6 +25,14 @@ func repairDescription(command Command) (string, bool) {
 		if command.Arguments.Target == 0 {
 			return "Возобновить фоновую обработку. Начнут запускаться запросы к LLM из очереди.", true
 		}
+	case "mts_link_auth_reset":
+		if command.Arguments.Target == 0 {
+			return "Сбросить сохранённый вход единственного источника МТС Линк: удалить access token, refresh token и их локальный кэш. Источник будет отключён до повторного SSO-входа. Загруженные материалы, выбранные чаты, проекты и остальные настройки сохранятся. Сессия на сервере МТС Линк не отзывается.", true
+		}
+	case "analysis_wake":
+		if command.Arguments.Target == 0 {
+			return "Разрешить повтор отложенного анализа сообщений и чата, выделения задач и резюме переписок с ошибками. Начнут выполняться настроенные процессы и запросы к LLM. Пауза очереди не снимается; произвольные процессы отправки и публикации не перезапускаются этой командой.", true
+		}
 	case "service_start", "service_restart":
 		names := []string{"PostgreSQL", "парсера документов", "эмбеддингов", "API", "фоновой обработки", "HTTPS-прокси"}
 		if command.Arguments.Target < 1 || command.Arguments.Target > len(names) {

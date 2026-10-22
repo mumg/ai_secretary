@@ -17,8 +17,9 @@ type Tool struct {
 	TimeoutSeconds int      `json:"timeout_seconds"`
 }
 type Arguments struct {
-	Target int  `json:"target,omitempty"`
-	Apply  bool `json:"apply,omitempty"`
+	Target   int    `json:"target,omitempty"`
+	Apply    bool   `json:"apply,omitempty"`
+	Revision uint64 `json:"revision,omitempty"`
 }
 type Command struct {
 	ID        uint64    `json:"id"`
@@ -30,9 +31,10 @@ type Result struct {
 	Metrics map[string]int64 `json:"metrics,omitempty"`
 }
 type Response struct {
-	ID     uint64 `json:"id"`
-	Result Result `json:"result"`
-	Tools  []Tool `json:"tools,omitempty"`
+	ID        uint64               `json:"id"`
+	Result    Result               `json:"result"`
+	Tools     []Tool               `json:"tools,omitempty"`
+	Functions []DiagnosticFunction `json:"functions,omitempty"`
 }
 
 func metric(names ...string) []string { return names }
@@ -50,6 +52,8 @@ var catalog = []Tool{
 	{"api", "Local health/live and health/ready, schema and application version only.", false, 0, metric("live", "ready", "schema_revision", "version_major", "version_minor", "version_patch", "elapsed_ms"), 15},
 	{"database", "Read-only connection, PostgreSQL version, schema and extension compatibility, aggregate locks.", false, 0, metric("connected", "server_version", "schema_revision", "pgvector", "pg_trgm", "blocked", "long_transactions", "connections"), 15},
 	{"queues", "Read-only aggregate event/chat/workflow queues and pause status.", false, 0, metric("events_pending", "events_processing", "events_failed", "chat_pending", "chat_processing", "workflow_running", "paused", "expired_leases"), 15},
+	{"processing", "Read-only stage, delayed retry and exhausted-attempt counts; no object IDs, titles or errors.", false, 0, metric("events_delayed", "events_failed", "topics_pending", "topics_processing", "topics_failed", "topics_exhausted", "topics_stale", "chat_delayed", "active_llm", "waiting_llm", "expired_llm", "paused"), 15},
+	{"rag", "Read-only search-index document, chunk and embedding counts, without document contents, titles or paths.", false, 0, metric("documents", "pending", "processing", "ready", "failed", "retry_delayed", "chunks", "chunks_with_embedding", "chunks_without_embedding"), 15},
 	{"invariants", "Local aggregate checks for missing sources, orphan transcript links and empty tasks.", false, 0, metric("tasks_without_source", "empty_tasks", "orphan_calendar_links", "transcripts_without_calendar"), 20},
 	{"llm", "Locally aggregate recent model failures and stream activity; no model names, prompts or replies.", false, 0, metric("connections", "enabled", "running", "waiting", "timeouts", "context_errors", "format_errors", "provider_errors", "completed"), 15},
 	{"llm_probe", "Fixed synthetic streaming/JSON probe against a configured model slot; no user context or raw response.", false, 63, metric("reachable", "streaming", "fragments", "reasoning_fragments", "structured_valid", "elapsed_ms", "http_status", "context_error", "auth_error", "provider_error", "invalid_stream", "token_limit"), 60},
@@ -57,6 +61,8 @@ var catalog = []Tool{
 	{"parser", "Parser health and built-in neutral text extraction probe; no user file input.", false, 0, metric("reachable", "ready", "synthetic_valid", "elapsed_ms"), 30},
 	{"sources", "Local source configuration, cursor and sync-state aggregates by fixed source category.", false, 0, metric("sources", "enabled", "failed", "cursors", "events", "orphan_events"), 20},
 	{"mts_link", "Read-only MTS Link chat and summary pipeline counts. Target 0=all imported chats, 1=selected groups/channels. No titles, people, record IDs or message contents.", false, 1, mtsLinkMetrics, 20},
+	{"plugin_catalog", "Discover paginated diagnostic functions and static LLM instructions from the local application's verified plugin manifests. Target is a zero-based page; functions are read-only reference documentation, never permission to modify.", false, 255, metric("functions", "revision", "page", "has_more", "truncated"), 15},
+	{"plugin_check", "Run one read-only plugin diagnostic function from the last catalog, using its numeric slot. Reload the catalog if it changed. Output metrics are constrained by that function's host-owned schema.", false, 1024, metric(), 60},
 	{"plugins", "Local SDK manifest validation and aggregate plugin/workflow states; no names or user code.", false, 0, metric("installed", "enabled", "failed", "workflow_failed", "workflow_pending"), 15},
 	{"network", "DNS/TCP/TLS for the locally configured public endpoint; no address, certificate or proxy data.", false, 0, metric("configured", "dns", "tcp", "tls", "certificate_valid", "expires_days", "mtls_live", "anonymous_denied", "elapsed_ms"), 20},
 	{"certificates", "Local client-CA/client certificate presence, validity and key pairing; no certificate content.", false, 0, metric("ca_present", "ca_valid", "key_present", "key_matches", "client_present", "client_valid", "client_trusted", "password_present", "expires_days"), 15},
@@ -67,6 +73,8 @@ var catalog = []Tool{
 	{"service_restart", "Plan/restart one registered AI Secretary service. No process kill or arbitrary executable.", true, 6, metric("plan_ready", "permission_granted", "applied", "verified"), 60},
 	{"queue_pause", "Plan/pause background processing through the application's supported API.", true, 0, metric("plan_ready", "permission_granted", "applied", "verified"), 15},
 	{"queue_resume", "Plan/resume background processing through the application's supported API.", true, 0, metric("plan_ready", "permission_granted", "applied", "verified"), 15},
+	{"mts_link_auth_reset", "Reset only the sole MTS Link source's saved login and token cache through the supported application API. Disables this source until login; imported data and selections remain. Separate local consent required.", true, 0, metric("plan_ready", "permission_granted", "applied", "verified", "source_matches"), 15},
+	{"analysis_wake", "Release delayed pending analysis and retry failed topic summaries through the supported API. Does not resume a paused queue or replay arbitrary failed workflows. Configured processing and LLM calls may run.", true, 0, metric("plan_ready", "permission_granted", "applied", "verified", "released", "events", "task_extraction", "thread_topics", "chat"), 15},
 }
 
 func Catalog() []Tool {
@@ -169,10 +177,30 @@ func (e *Engine) Execute(ctx context.Context, data []byte) (out Response, failur
 	e.last = cmd.ID
 	tool, ok := definition(cmd.Tool)
 	response := Response{ID: cmd.ID, Result: Result{Status: "invalid_request"}}
-	if ok && cmd.Arguments.Target >= 0 && cmd.Arguments.Target <= tool.TargetMax && (!cmd.Arguments.Apply || tool.Repair) && (!tool.Repair || tool.TargetMax == 0 || cmd.Arguments.Target > 0) {
+	if ok && cmd.Arguments.Target >= 0 && cmd.Arguments.Target <= tool.TargetMax && (!cmd.Arguments.Apply || tool.Repair) && (!tool.Repair || tool.TargetMax == 0 || cmd.Arguments.Target > 0) && (cmd.Arguments.Revision == 0 || cmd.Tool == "plugin_check") && (cmd.Tool != "plugin_check" || cmd.Arguments.Revision > 0 && cmd.Arguments.Revision <= 1<<53 && cmd.Arguments.Target > 0) {
 		callCtx, cancel := context.WithTimeout(ctx, time.Duration(tool.TimeoutSeconds)*time.Second)
 		defer cancel()
 		switch {
+		case cmd.Tool == "plugin_catalog":
+			if host, ok := e.Host.(PluginDiagnosticHost); ok {
+				response.Functions, response.Result = host.PluginDiagnosticCatalog(callCtx, cmd.Arguments.Target)
+			} else {
+				response.Result = Result{Status: "unsupported"}
+			}
+			if len(response.Functions) > 4 {
+				return Response{}, ErrProtocol
+			}
+			for _, function := range response.Functions {
+				if !validDiagnosticFunction(function) {
+					return Response{}, ErrProtocol
+				}
+			}
+		case cmd.Tool == "plugin_check":
+			if host, ok := e.Host.(PluginDiagnosticHost); ok {
+				response.Result = host.PluginDiagnosticCheck(callCtx, cmd.Arguments.Target, cmd.Arguments.Revision)
+			} else {
+				response.Result = Result{Status: "unsupported"}
+			}
 		case cmd.Tool == "capabilities":
 			response.Result = e.Host.Probe(callCtx, "capabilities", 0)
 			if response.Result.Metrics == nil {
@@ -185,7 +213,7 @@ func (e *Engine) Execute(ctx context.Context, data []byte) (out Response, failur
 		case cmd.Tool == "snapshot" || cmd.Tool == "compare":
 			response.Result = Result{Status: "ok"}
 			for _, t := range catalog {
-				if t.Repair || (t.Name == "snapshot" || t.Name == "compare") || t.Name == "llm_probe" || t.Name == "capabilities" {
+				if t.Repair || (t.Name == "snapshot" || t.Name == "compare") || t.Name == "llm_probe" || t.Name == "capabilities" || t.Name == "plugin_catalog" || t.Name == "plugin_check" {
 					continue
 				}
 				r := e.Host.Probe(callCtx, t.Name, 0)
@@ -272,7 +300,13 @@ func (e *Engine) Execute(ctx context.Context, data []byte) (out Response, failur
 		default:
 			response.Result = e.Host.Probe(callCtx, cmd.Tool, cmd.Arguments.Target)
 		}
-		if cmd.Tool != "snapshot" && !validResult(tool, response.Result) {
+		valid := validResult(tool, response.Result)
+		if cmd.Tool == "plugin_check" {
+			if host, ok := e.Host.(PluginDiagnosticHost); ok {
+				valid = host.ValidPluginDiagnosticResult(cmd.Arguments.Target, response.Result)
+			}
+		}
+		if cmd.Tool != "snapshot" && !valid {
 			return Response{}, ErrProtocol
 		}
 	}
@@ -320,5 +354,12 @@ func InputSchema(tool Tool) map[string]any {
 	if !tool.Repair {
 		apply["const"] = false
 	}
-	return map[string]any{"type": "object", "properties": map[string]any{"target": map[string]any{"type": "integer", "minimum": minimum, "maximum": tool.TargetMax}, "apply": apply}, "additionalProperties": false}
+	properties := map[string]any{"target": map[string]any{"type": "integer", "minimum": minimum, "maximum": tool.TargetMax}, "apply": apply}
+	schema := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
+	if tool.Name == "plugin_check" {
+		properties["target"].(map[string]any)["minimum"] = 1
+		properties["revision"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 1 << 53}
+		schema["required"] = []string{"target", "revision"}
+	}
+	return schema
 }

@@ -13,12 +13,20 @@ try:
                     '-e', 'POSTGRES_PASSWORD=synthetic-support-password', '-e', 'POSTGRES_DB=improver',
                     '-p', '127.0.0.1::5432', 'pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d'], check=True, stdout=subprocess.DEVNULL)
     for _ in range(30):
-        ready = subprocess.run(['docker','exec',name,'pg_isready','-U','improver'], capture_output=True)
+        # The image's temporary init server accepts Unix sockets and then
+        # exits. TCP readiness identifies the final server, avoiding that race.
+        ready = subprocess.run(['docker','exec',name,'pg_isready','-h','127.0.0.1','-U','improver'], capture_output=True)
         if ready.returncode == 0: break
         time.sleep(1)
     else: raise RuntimeError('Test database did not start')
     port = subprocess.check_output(['docker','port',name,'5432/tcp'],text=True).strip().rsplit(':',1)[1]
     subprocess.run(['docker','exec',name,'psql','-U','improver','-d','improver','-v','ON_ERROR_STOP=1','-c','CREATE EXTENSION pg_trgm;'],check=True)
+    # Core tests create and drop their own schemas. Run them before public
+    # application migrations, so no test can accidentally inherit public tables.
+    subprocess.run(['go','test','-race','./internal/server','-run',
+                    '^Test(MTSLinkAuthorizationReset|PluginDiagnostic|OldPluginReceivesCommonDiagnostic)', '-count=1'],
+                   cwd=ROOT/'backend',env={**os.environ,
+                   'TEST_DATABASE_URL':f'postgres://improver:synthetic-support-password@127.0.0.1:{port}/improver?sslmode=disable'},check=True)
     with tempfile.TemporaryDirectory(prefix='support-synthetic-') as temporary:
         key = Path(temporary)/'key'; key.write_text('synthetic-support-master-key-0123456789')
         env = {**os.environ,'DATABASE_URL':f'postgres://improver:synthetic-support-password@127.0.0.1:{port}/improver?sslmode=disable',

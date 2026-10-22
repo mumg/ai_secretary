@@ -24,6 +24,7 @@
 | Ручной терминологический словарь и коррекция ASR-транскриптов, включая МТС Линк | [terminology-dictionary-service.md](terminology-dictionary-service.md) |
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
 | Удалённая диагностика Windows без передачи пользовательских данных | [support.md](support.md) |
+| Каталог диагностических функций плагинов и инструкции для LLM | [plugins/diagnostics.md](plugins/diagnostics.md) |
 | Удаление Windows-установки с сохранением данных | [windows-cleaner.md](windows-cleaner.md) |
 | Локальные обновления macOS и Linux | [local-updates.md](local-updates.md) |
 | Ускорение общего сервиса llama.cpp | [local-model-acceleration.md](local-model-acceleration.md) |

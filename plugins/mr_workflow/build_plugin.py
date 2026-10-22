@@ -7,7 +7,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 
 
 def build(output):
@@ -16,7 +16,7 @@ def build(output):
              "review-process.json": (HERE / "review-process.json").read_bytes(),
              "sdk/index.mjs": (ROOT / "plugin-sdk/index.mjs").read_bytes(),
              "sdk/LICENSE": (ROOT / "plugin-sdk/LICENSE").read_bytes()}
-    manifest = {"id": "mr_review_workflow", "label": "Ревью изменений кода", "kind": "workflow",
+    manifest = {"id": "mr_review_workflow", "diagnostics": json.loads((ROOT / "plugin-sdk/diagnostics.json").read_text(encoding="utf-8"))["mr_review_workflow"], "label": "Ревью изменений кода", "kind": "workflow",
                 "icon": "assets/icon.png",
                 "version": VERSION, "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "plugin.mjs",
                 "permissions": ["workflow.execute", "llm.analyze"],
