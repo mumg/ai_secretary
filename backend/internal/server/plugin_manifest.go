@@ -25,6 +25,7 @@ var pluginCapabilityFields = []struct {
 	{"status_metrics", false, true},
 	{"icon", false, true},
 	{"workflow_components", false, false},
+	{"diagnostics", false, true},
 }
 
 func sourcePluginManifest(manifest, capability any) M {

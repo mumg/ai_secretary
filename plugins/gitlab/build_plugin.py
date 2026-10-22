@@ -25,7 +25,7 @@ STATUS_METRICS = [{'key': 'assigned_issues', 'label': 'Назначенных з
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.1.8"
+VERSION = "1.1.9"
 
 
 def build(output: Path) -> None:
@@ -59,7 +59,7 @@ def build(output: Path) -> None:
         ],
     }
     manifest = {
-        "id": "gitlab_resources", "label": "GitLab", "version": VERSION,
+        "id": "gitlab_resources", "diagnostics": json.loads((ROOT / "plugin-sdk/diagnostics.json").read_text(encoding="utf-8"))["gitlab_resources"], "label": "GitLab", "version": VERSION,
         "icon": "assets/icon.png", "api_version": "0.1.0", "runtime": "nodejs",
         "entrypoint": "plugin.mjs", "permissions": ["tasks.write", "llm.analyze", "documents.extract", "workflow.submit"],
         "source_capabilities": [capability],

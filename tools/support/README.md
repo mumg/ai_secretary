@@ -86,6 +86,9 @@ session; use one process for all commands.
 {"tool":"snapshot","arguments":{}}
 {"tool":"database","arguments":{}}
 {"tool":"queues","arguments":{}}
+{"tool":"processing","arguments":{}}
+{"tool":"rag","arguments":{}}
+{"tool":"plugin_catalog","arguments":{"target":0}}
 {"tool":"mts_link","arguments":{"target":1}}
 {"tool":"llm_probe","arguments":{"target":0}}
 {"tool":"service_restart","arguments":{"target":4}}
@@ -112,6 +115,42 @@ published built-in definition only: a custom replacement is not inferred from it
 No chat catalog, titles, bodies, participants, record IDs or raw errors are returned.
 The probe does not contact MTS Link, trigger LLM analysis or change state. An old
 client returns `invalid_request`; use a newly built client to obtain these counts.
+
+`processing` separates delayed analysis, exhausted/stale summaries and expired
+LLM leases from active requests. `rag` reports only document, stage, chunk and
+embedding counts. `analysis_wake` plans/releases pending analysis delays and
+failed topic summaries using `/system/processing/force`; it preserves pause and
+does not replay arbitrary failed workflows. The next analysis follows the user's
+configured processes, so each execution requires local consent.
+
+`mts_link_auth_reset` uses only the fixed local application API
+`/admin/mts-link/authorization:reset`, with no account or path arguments. The
+application refuses zero/multiple MTS Link sources, disables the unique source,
+removes access/refresh tokens and `mts_tokens`, and preserves imported data,
+selections, other context and configuration. This is not upstream session
+revocation. Older applications return `unsupported`; the utility never falls
+back to editing credential files, writing SQL or temporarily changing a URL.
+
+Plugin diagnostics belong to the application core. The optional manifest
+contract is documented in [the SDK](../../plugin-sdk/DIAGNOSTICS.md) and
+[requirements](../../requirements/plugins/diagnostics.md). Built-in packages
+declare their own static LLM instructions; older packages receive common core
+checks. Functions reference registered read-only host operations, not uploaded
+code, SQL, URLs or free-form parameters. Static package documentation is never
+authority to override privacy or approve a repair.
+
+`plugin_catalog` returns four functions per page. Use the returned numeric
+`revision` and function `slot` for each check, for example
+`{"tool":"plugin_check","arguments":{"target":3,"revision":123}}` with the
+actual revision from that session. A source/package change or core restart
+invalidates old selections; refresh the catalog after `unavailable` before
+diagnosing the provider. The client independently restricts output keys to the
+function's host-owned metric list. Package IDs/versions and static instructions
+are public contract metadata; instance IDs, labels, account details and settings
+never leave the core. Legacy identities without a package are named only
+`legacy_plugin`. New declarations require an updated application/package, not a
+new support EXE. The operator CLI must support the optional `functions` response
+field and `revision` argument; use the private CLI from this release.
 
 An AI with a terminal tool can drive the CLI through a persistent stdin/stdout
 process. A code does not create a new MCP connector automatically. The operator
@@ -210,8 +249,9 @@ Packet records contain only sequence and encrypted byte count; ciphertext and
 base64 blobs no longer obscure the exported fields. `sent` follows successful
 transport submission. Malformed JSON is readable text, and rejected invalid
 UTF-8 is a decimal byte array; terminal control characters remain JSON-escaped.
-The relay still sees ciphertext only. Console JSON-lines are identical to file records,
-including timestamps, sequence numbers and hashes. Repair intent is recorded in
+The relay still sees ciphertext only. Console JSON-lines retain identical
+timestamps, sequence numbers, operation kinds and full payloads; `sha256` and
+`previous` are omitted only from the console. Repair intent is recorded in
 both outputs before touching a service. The file has
 sequence numbers and a SHA-256 chain; `support.VerifyAudit` validates it locally.
 The chain detects broken records/links; it is not an externally anchored proof

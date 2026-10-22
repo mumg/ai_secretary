@@ -25,6 +25,7 @@ import (
 	"software.sslmate.com/src/go-pkcs12"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -32,9 +33,11 @@ import (
 )
 
 type LocalHost struct {
-	Root, Data string
-	Options    setup.Options
-	Client     *http.Client
+	Root, Data            string
+	Options               setup.Options
+	Client                *http.Client
+	pluginDiagnosticMu    sync.RWMutex
+	pluginDiagnosticCache *pluginDiagnosticCatalog
 }
 
 func NewLocalHost(root, data string) *LocalHost {
@@ -228,7 +231,7 @@ func (h *LocalHost) Probe(ctx context.Context, name string, target int) Result {
 			r.Status = "failed"
 		}
 		return r
-	case "database", "queues", "invariants", "llm", "sources", "plugins":
+	case "database", "queues", "processing", "rag", "invariants", "llm", "sources", "plugins":
 		return h.databaseProbe(ctx, name)
 	case "mts_link":
 		return h.mtsLinkProbe(ctx, target)
@@ -330,6 +333,18 @@ func (h *LocalHost) Repair(ctx context.Context, name string, target int) Result 
 	}
 	if name == "service_start" || name == "service_restart" {
 		return repairService(ctx, h.Root, name, target)
+	}
+	if name == "mts_link_auth_reset" {
+		if target != 0 {
+			return Result{Status: "invalid_request"}
+		}
+		return h.mtsLinkAuthReset(ctx)
+	}
+	if name == "analysis_wake" {
+		if target != 0 {
+			return Result{Status: "invalid_request"}
+		}
+		return h.analysisWake(ctx)
 	}
 	if name == "queue_pause" || name == "queue_resume" {
 		paused := name == "queue_pause"

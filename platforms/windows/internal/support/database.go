@@ -14,6 +14,31 @@ import (
 )
 
 var aggregateSQL = map[string]map[string]string{
+	"processing": {
+		"events_delayed":    "SELECT count(*) FROM communication_events WHERE analysis_state='PENDING' AND next_analysis_at>now()",
+		"events_failed":     "SELECT count(*) FROM communication_events WHERE analysis_state='FAILED'",
+		"topics_pending":    "SELECT count(*) FROM conversation_threads WHERE topic_summary_status='PENDING'",
+		"topics_processing": "SELECT count(*) FROM conversation_threads WHERE topic_summary_status='PROCESSING'",
+		"topics_failed":     "SELECT count(*) FROM conversation_threads WHERE topic_summary_status='FAILED'",
+		"topics_exhausted":  "SELECT count(*) FROM conversation_threads WHERE topic_summary_status='FAILED' AND topic_summary_attempts>=3",
+		"topics_stale":      "SELECT count(*) FROM conversation_threads WHERE topic_summary_status='PROCESSING' AND updated_at<now()-interval '30 minutes'",
+		"chat_delayed":      "SELECT count(*) FROM chat_requests WHERE status='PENDING' AND next_attempt_at>now()",
+		"active_llm":        "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND phase='running' AND lease_until>now()",
+		"waiting_llm":       "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND phase='waiting' AND lease_until>now()",
+		"expired_llm":       "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND lease_until<now()",
+		"paused":            "SELECT count(*) FROM system_settings WHERE id=1 AND payload::jsonb->'worker'->>'processing_paused'='true'",
+	},
+	"rag": {
+		"documents":                "SELECT count(*) FROM rag_documents",
+		"pending":                  "SELECT count(*) FROM rag_documents WHERE state='PENDING'",
+		"processing":               "SELECT count(*) FROM rag_documents WHERE state='PROCESSING'",
+		"ready":                    "SELECT count(*) FROM rag_documents WHERE state='READY'",
+		"failed":                   "SELECT count(*) FROM rag_documents WHERE state='FAILED'",
+		"retry_delayed":            "SELECT count(*) FROM rag_documents WHERE state='FAILED' AND retry_at>now()",
+		"chunks":                   "SELECT count(*) FROM rag_chunks",
+		"chunks_with_embedding":    "SELECT count(*) FROM rag_chunks WHERE embedding IS NOT NULL",
+		"chunks_without_embedding": "SELECT count(*) FROM rag_chunks WHERE embedding IS NULL",
+	},
 	"database": {
 		"server_version":    "SELECT current_setting('server_version_num')::bigint",
 		"pgvector":          "SELECT count(*) FROM pg_extension WHERE extname='vector'",

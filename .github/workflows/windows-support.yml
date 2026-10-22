@@ -98,15 +98,21 @@ jobs:
           if (@($parsedAudit | Where-Object { $_.record.kind -eq 'received' -and $_.record.data.tool -eq 'snapshot' }).Count -ne 1) {
             throw 'Decrypted JSON request missing from console'
           }
-          if (($consoleAudit -join "`n").Contains('"ciphertext"')) {
-            throw 'Ciphertext obscures the readable audit'
+          if (($consoleAudit -join "`n") -match '"(ciphertext|sha256|previous)"') {
+            throw 'Ciphertext or integrity hashes obscure the readable console'
           }
           $logDirectory = Join-Path $env:LOCALAPPDATA 'AI Secretary Support/logs'
           $log = Get-ChildItem $logDirectory -Filter '*.jsonl' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (-not $log) { throw 'Local audit file missing' }
           $fileAudit = @(Get-Content $log.FullName -Encoding utf8)
-          if (($consoleAudit -join "`n") -cne ($fileAudit -join "`n")) {
-            throw 'Console audit differs from the complete local file'
+          $consolePayloads = @($parsedAudit | ForEach-Object { $_.record | ConvertTo-Json -Depth 100 -Compress })
+          $filePayloads = @($fileAudit | ForEach-Object {
+            $record = ($_ | ConvertFrom-Json).record
+            $record.PSObject.Properties.Remove('previous')
+            $record | ConvertTo-Json -Depth 100 -Compress
+          })
+          if (($consolePayloads -join "`n") -cne ($filePayloads -join "`n")) {
+            throw 'Console payloads differ from the complete local file'
           }
           python platforms/windows/build-support.py --verify --build-id $env:GITHUB_SHA.Substring(0,12)
           if ($LASTEXITCODE -ne 0) { throw 'Artifact verification failed' }
