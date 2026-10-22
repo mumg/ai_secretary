@@ -28,7 +28,10 @@ for asset in "$@"; do
     exit 1
   fi
   case "${asset##*/}" in
+    AI-Secretary-Diagnose-*|ai-secretary-diagnose-*|ai-secretary-support-relay-*)
+      echo 'Private support operator asset refused' >&2; exit 1 ;;
     *.dmg|*.exe|*.apk|*.aab|*.AppImage|*.deb|*.rpm|SHA256SUMS) ;;
+    AI-Secretary-Support-Licenses.zip) ;;
     *) echo "Source or unsupported release asset refused: $asset" >&2; exit 1 ;;
   esac
 done
