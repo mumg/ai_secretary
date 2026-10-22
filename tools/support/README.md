@@ -1,0 +1,145 @@
+# Windows support implementation
+
+Product requirements and privacy boundaries: [requirements/support.md](../../requirements/support.md).
+
+The client has no remote shell, arbitrary SQL, arbitrary URLs, file download,
+raw log, screenshot or memory-dump interface. The Windows process performs all
+checks locally and projects outputs through the fixed numeric catalog before
+AEAD encryption. Exceptions and component response bodies never become wire
+errors. This is an operational diagnostic interface, not a mechanism for an
+external model to inspect a user's documents.
+
+## Build and validate
+
+```sh
+python3 platforms/windows/build-support.py --build-id dev.UNIQUE_IDENTIFIER
+python3 platforms/windows/build-support.py --verify
+go -C platforms/windows test -race ./internal/support
+go -C platforms/windows vet ./...
+python3 tools/support/test-database.py
+```
+
+The last command uses and removes an isolated Docker PostgreSQL instance with
+synthetic fixtures and the application's actual migrations. It never uses a
+local user's database. Native Windows tests and the portable executable's offline
+startup run in `.github/workflows/windows-support.yml`; successful artifacts are
+uploaded to the run. An upload is not a deployment or public release.
+
+The build produces a Windows x64 client, Windows/macOS arm64/Linux operator
+CLIs, a Linux amd64 relay, an artifact manifest and SHA256SUMS. No application
+installation or Python runtime is required on the client. Run the portable EXE
+from a normal user session. Read-only checks work without elevation; service
+queries or protected storage may return `permission_denied`.
+
+## Client operation
+
+The client prints the location of its protected local audit and a session access
+code. It connects to `https://ai-secretary.co/support/v1` using outgoing HTTPS.
+Ctrl+C or closing the process stops execution; explicit session close revokes
+relay access, and every relay session expires within 30 minutes independently.
+A missing public route is reported as unavailable. Offline use:
+
+```powershell
+.\AI-Secretary-Support-VERSION-BUILD-windows-x64.exe --offline
+```
+
+Remote writes are disabled unless the user locally starts with
+`--allow-repairs`. They are limited to starting/restarting known services and
+pausing/resuming processing. Administrative actions still need an already
+elevated process; there is no automatic UAC prompt or elevation through the
+remote protocol. Service configuration and paths are verified locally before
+service control. Modified service commands are refused.
+
+## Operator / AI interface
+
+`secretary-diagnose --list-tools` emits the static catalog and JSON argument
+schemas without a connection. To connect, start the CLI and provide the access
+code as the **first stdin line**, then one JSON command per line. Do not put the
+code in command arguments, URLs, scripts, source files, shell history or logs.
+The process retains cipher sequence numbers and the operator binding for that
+session; use one process for all commands.
+
+```json
+{"tool":"capabilities","arguments":{}}
+{"tool":"snapshot","arguments":{}}
+{"tool":"database","arguments":{}}
+{"tool":"queues","arguments":{}}
+{"tool":"llm_probe","arguments":{"target":0}}
+{"tool":"service_restart","arguments":{"target":4}}
+{"tool":"service_restart","arguments":{"target":4,"apply":true}}
+{"tool":"compare","arguments":{}}
+```
+
+The first restart command is a plan; `apply:true` requests execution and is
+rejected unless the user enabled repairs locally. Service target slots: 1
+PostgreSQL, 2 parser, 3 embedding, 4 API, 5 worker, 6 proxy. A model probe uses
+slot 0 for the configured default or ordinal enabled-connection slots 1..63;
+connection IDs, names, addresses and credentials never leave the client.
+
+An AI with a terminal tool can drive the CLI through a persistent stdin/stdout
+process. A code does not create a new MCP connector automatically. The operator
+CLI is the supported agent interface for this implementation.
+
+Snapshot status numbers: 0 `ok`, 1 `warning`, 2 `failed`, 3 `unavailable`, 4
+`unsupported`, 5 `permission_denied`, 6 `denied`, 7 `invalid_request`.
+`compare` compares the latest snapshot with current checks within this process.
+No individual user record or diagnostic response history is retrieved.
+
+## Coverage and exact limits
+
+The discovered catalog is authoritative. Source/plugin checks currently report
+configuration/runtime aggregates; they do not log in to every external product
+or run user scripts. Model probing supports OpenAI-compatible chat-completions
+and Ollama streaming with a fixed synthetic JSON task. LLM response text and
+reasoning remain local even on failure. The parser probe creates a synthetic
+DOCX in memory, and the embedding probe discards the resulting vector.
+
+`integrity` validates PE structures and can compare the fixed application
+binaries with a locally present `payload-manifest.json`. An unsigned local
+manifest is explicitly **unauthenticated** and cannot authorize repairs or a
+claim of trusted-release authenticity. Missing evidence remains a warning or
+unavailable result. No automatic updater, arbitrary cache deletion, certificate
+regeneration or user-data repair is implemented. Further corrective actions
+require separately reviewed client-side rules and tests.
+
+## Protocol and deployment
+
+Protocol 1 uses HTTPS plus AES-256-GCM with a fresh random nonce per message.
+The access code carries a random session locator, 256-bit session key and
+separate 256-bit operator bearer token. The independently generated device
+bearer token is not in the code. Direction keys are derived with HMAC-SHA256
+and bound to the session ID, protocol and direction. AAD authenticates sequence
+numbers; duplicates/out-of-order/cross-session packets are rejected before
+execution. Queues retain packets until acknowledged, and HTTP retransmission of
+the exact same encrypted packet is idempotent. A single operator peer is bound
+to a session. Repeated command IDs return cached validated results and cannot
+repeat a repair.
+
+The relay retains only credential hashes, random routing metadata and bounded
+ciphertext queues in RAM. It cannot decrypt commands or results. Each session
+has at most eight queued packets per direction, 10,000 encrypted messages per
+direction and a fixed maximum lifetime. Registrations are rate limited and the
+number of sessions is bounded. No database or gateway migration is needed.
+
+1. Install the built Linux relay under `/opt/ai-secretary-support/`.
+2. Install [the systemd unit](deploy/ai-secretary-support.service).
+3. Include [the nginx location](deploy/support.nginx.conf) in the existing
+   `ai-secretary.co` HTTPS vhost and define the shown rate-limit zone in `http{}`.
+4. Validate nginx config, start the unit, then verify
+   `https://ai-secretary.co/support/v1/health` and an end-to-end synthetic session.
+
+The service accepts plaintext HTTP **only on loopback behind the HTTPS proxy**.
+The existing gateway repository is not modified; this isolated relay can be
+added without changing the existing application tunnel or CRM.
+
+## Local audit
+
+Every received encrypted packet, complete decrypted command (base64 bytes),
+validation decision/result and outgoing packet is fsynced before the next
+remote action. Repair intent is fsynced before touching a service. The file has
+sequence numbers and a SHA-256 chain; `support.VerifyAudit` validates it locally.
+The chain detects broken records/links; it is not an externally anchored proof
+against the local file owner rewriting the complete log. Windows DACLs restrict
+the audit directory to the user, SYSTEM and administrators. Failed audit writes
+stop the session. Access codes and encryption keys are never audit fields, and
+there is no remote operation to retrieve this file.

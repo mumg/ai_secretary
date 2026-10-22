@@ -1,0 +1,64 @@
+name: AI Secretary Windows Support
+on:
+  push:
+    branches: [devel]
+    paths:
+      - '.github/workflows/windows-support.yml'
+      - 'platforms/windows/internal/support/**'
+      - 'platforms/windows/cmd/secretary-support/**'
+      - 'platforms/windows/cmd/secretary-diagnose/**'
+      - 'platforms/windows/cmd/support-relay/**'
+      - 'platforms/windows/build-support.py'
+      - 'platforms/windows/go.*'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-support-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  build-test:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: platforms/windows/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - name: Native tests, privacy boundaries and encrypted relay
+        env:
+          SUPPORT_WINDOWS_SMOKE: '1'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          go -C platforms/windows vet ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Go vet failed' }
+          go -C platforms/windows test -race ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows tests failed' }
+          python platforms/windows/build.py --check-version
+          if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
+      - name: Build portable utility and operator tools
+        shell: pwsh
+        run: |
+          python platforms/windows/build-support.py --build-id $env:GITHUB_SHA.Substring(0,12)
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Run standalone utility without an installed application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-ChildItem dist/windows/support/AI-Secretary-Support-*-windows-x64.exe | Select-Object -First 1
+          & $exe.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'Version command failed' }
+          & $exe.FullName --offline
+          if ($LASTEXITCODE -ne 0) { throw 'Offline diagnostic failed' }
+          python platforms/windows/build-support.py --verify
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact verification failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-support-${{ github.sha }}
+          path: dist/windows/support/*
+          if-no-files-found: error
