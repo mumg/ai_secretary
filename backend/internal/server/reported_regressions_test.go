@@ -247,6 +247,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t)
 				return
 			}
+			if tc.Kind == "lmstudio_live_reasoning" {
+				TestLMStudioDebugStreamsReasoningBeforeAnswer(t)
+				return
+			}
 			if tc.Kind == "workflow_saved_confirmation" {
 				TestChatWorkflowSummaryPublicationRoutesBeforeArchive(t)
 				return

@@ -30,6 +30,10 @@
 `cases/llm-live-debug.json` (`TestLLMDebugHubHasNoHistoryAndNeverBlocksModel`,
 `TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing`).
 
+Поток рассуждений LM Studio виден до завершения ответа и не подмешивается в
+структурированный результат: `cases/lmstudio-live-reasoning.json`
+(`TestLMStudioDebugStreamsReasoningBeforeAnswer`, `platforms/web/tests/chat-debug.test.cjs`).
+
 Создание и изменение процессов из основного чата, поиск по назначению,
 уточнения, активация и защита от повторов:
 `cases/chat-workflow-management.json` (`TestChatWorkflow*`, включая прямую маршрутизацию дополнения отправки резюме
