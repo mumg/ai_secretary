@@ -1,0 +1,181 @@
+package server
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLLMDebugHubHasNoHistoryAndNeverBlocksModel(t *testing.T) {
+	var hub llmDebugHub
+	closed := hub.begin(AnalysisRequest{Purpose: "synthetic"}, M{"model": "synthetic"})
+	closed.request(M{"messages": []M{{"content": "Before opening"}}})
+	closed.append("Before opening")
+	closed.finish(nil)
+	ch, unsubscribe := hub.subscribe()
+	if len(ch) != 0 {
+		t.Fatal("opening replayed old traffic")
+	}
+	active := hub.begin(AnalysisRequest{Purpose: "synthetic"}, M{"model": "synthetic"})
+	active.request(M{"stream": true})
+	active.append("Live")
+	active.finish(nil)
+	if len(ch) != 4 {
+		t.Fatal("live events missing", len(ch))
+	}
+	unsubscribe()
+	active.append("After closing")
+	next, closeNext := hub.subscribe()
+	defer closeNext()
+	if len(next) != 0 {
+		t.Fatal("reopening replayed old traffic")
+	}
+	// An unresponsive viewer is disconnected instead of blocking inference.
+	for i := 0; i < 70; i++ {
+		active.append("Synthetic fragment")
+	}
+	hub.Lock()
+	count := len(hub.clients)
+	hub.Unlock()
+	if count != 0 {
+		t.Fatal("slow viewer was not disconnected")
+	}
+}
+func TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t *testing.T) {
+	s := testServer(t)
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("Authorization") != "Bearer SYNTHETIC_DEBUG_KEY" {
+			t.Error("test credential was not sent to model")
+		}
+		var payload M
+		check(json.NewDecoder(r.Body).Decode(&payload))
+		if payload["stream"] != true {
+			t.Error("model did not stream")
+		}
+		content := "SYNTHETIC_INVALID_JSON"
+		if calls > 1 {
+			content = `{"reference_ids":[]}`
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": content}}}}))
+	}))
+	defer upstream.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL, "model": "synthetic-debug-model"}}}, 200)
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Synthetic question", "debug": true}, 202).(map[string]any))
+	frontend := httptest.NewServer(s)
+	defer frontend.Close()
+	client := &http.Client{Timeout: 10 * time.Second}
+	response := must(client.Get(frontend.URL + "/api/v1/chat/debug/live"))
+	scanner := bufio.NewScanner(response.Body)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	read := func() M {
+		t.Helper()
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "data: ") {
+				var event M
+				check(json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event))
+				return event
+			}
+		}
+		t.Fatal("debug stream ended", scanner.Err())
+		return nil
+	}
+	if read()["type"] != "connected" {
+		t.Fatal("live stream did not connect")
+	}
+	// A separate Server instance models the actual API/worker process boundary.
+	worker := New(s.Pool, s.Config, s.Version)
+	analyze := func() {
+		policyJob(t, worker, func(q *request) {
+			cfg := copyMap(q.llmConfig())
+			cfg["api_key"] = "SYNTHETIC_DEBUG_KEY"
+			_, err := q.attemptLLM(AnalysisRequest{Purpose: "archive_reference_selection", Prompt: "Synthetic system prompt", Input: M{"question": fmt.Sprintf("Synthetic question %d", calls+1), "context": strings.Repeat("Synthetic context ", 1000)}, Schema: "RelevantReferenceSelection"}, cfg, 1024)
+			if calls == 1 && err == nil {
+				t.Error("invalid JSON was accepted")
+			}
+		})
+	}
+	analyze()
+	analyze()
+	requests, failures, deltas := 0, 0, 0
+	for i := 0; i < 8; i++ {
+		event := read()
+		body := string(workflowJSON(event))
+		data := obj(event, "call")
+		if strings.Contains(body, "SYNTHETIC_DEBUG_KEY") {
+			t.Fatal("credential leaked into debugger")
+		}
+		switch event["event"] {
+		case "request":
+			requests++
+			payload := obj(data, "request")
+			if payload["stream"] != true || len(workflowRecords(payload["messages"])) != 2 {
+				t.Error("actual request missing")
+			}
+		case "delta":
+			deltas++
+			if str(data, "text") == "" {
+				t.Error("empty response delta")
+			}
+		case "finished":
+			if data["status"] == "FAILED" {
+				failures++
+			}
+		}
+	}
+	if requests != 2 || deltas != 2 || failures != 1 {
+		t.Fatal("live calls or invalid response missing", requests, deltas, failures)
+	}
+	response.Body.Close()
+	deadline := time.Now().Add(time.Second)
+	for {
+		var count int
+		check(s.Pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND classid=hashtext('llm-debug:'||current_schema())::oid AND objsubid=2 AND granted`).Scan(&count))
+		if count == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("closed viewer still subscribed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	analyze() // This call occurs while no window is open and must disappear.
+	response2 := must(client.Get(frontend.URL + "/api/v1/chat/debug/live"))
+	defer response2.Body.Close()
+	scanner = bufio.NewScanner(response2.Body)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	if read()["type"] != "connected" {
+		t.Fatal("reopen did not connect")
+	}
+	analyze()
+	for i := 0; i < 4; i++ {
+		event := read()
+		if event["event"] == "request" {
+			messages := workflowRecords(obj(obj(event, "call"), "request")["messages"])
+			if !strings.Contains(str(messages[1], "content"), "Synthetic question 4") {
+				t.Fatal("reopen replayed an old request")
+			}
+			if len(str(messages[1], "content")) < 10000 {
+				t.Fatal("large request was truncated by notification framing")
+			}
+		}
+	}
+	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if boolean(row, "debug") || len(workflowRecords(row["debug_responses"])) != 0 {
+		t.Fatal("debug was stored in chat history")
+	}
+	policyJob(t, s, func(q *request) {
+		if len(q.rows(`SELECT request_id FROM chat_request_live WHERE debug_responses<>'[]'::jsonb`)) > 0 {
+			t.Error("debug persisted to database")
+		}
+	})
+}

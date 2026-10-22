@@ -146,10 +146,18 @@ func TestWorkflowMigratesExistingObjectsOnce(t *testing.T) {
 	}
 }
 
+func workflowExplicitTaskConfirmation(t *testing.T, s *Server) string {
+	t.Helper()
+	id := workflowTestDefinition(t, s, workflowLegacyTaskConfirmation("task"))
+	call(t, s, "POST", "/api/v1/admin/workflows/"+id+"/publish", M{"revision": 2}, 200)
+	return id
+}
+
 func TestWorkflowNativeTaskDecisionContinuesSameRun(t *testing.T) {
 	for _, decision := range []string{"confirm", "reject"} {
 		t.Run(decision, func(t *testing.T) {
 			s := testServer(t)
+			definitionID := workflowExplicitTaskConfirmation(t, s)
 			var task M
 			_, err := s.job(context.Background(), func(q *request) bool {
 				task = q.createTask(M{"title": "Synthetic native decision", "status": "NEEDS_CONFIRMATION"})
@@ -157,7 +165,7 @@ func TestWorkflowNativeTaskDecisionContinuesSameRun(t *testing.T) {
 			})
 			check(err)
 			var id string
-			check(s.Pool.QueryRow(context.Background(), `SELECT id::text FROM wf_runs WHERE object_type='task' AND object_id=$1`, task["id"]).Scan(&id))
+			check(s.Pool.QueryRow(context.Background(), `SELECT id::text FROM wf_runs WHERE object_type='task' AND object_id=$1 AND definition_id=$2`, task["id"], definitionID).Scan(&id))
 			s.drainWorkflow(context.Background(), id)
 			run := call(t, s, "GET", "/api/v1/admin/workflow-runs/"+id, nil, 200).(map[string]any)
 			if run["state"] != "WAITING_REVIEW" {

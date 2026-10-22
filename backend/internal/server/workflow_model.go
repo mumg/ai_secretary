@@ -91,7 +91,7 @@ func workflowComponent(id, label string, outputs ...string) M {
 	case "core.confluence.publish":
 		properties = M{"plugin_id": text("Источник Confluence"), "parent_page_id": text("ID родительской страницы"), "operation": M{"type": "string", "title": "Операция", "enum": []string{"upsert", "create", "update"}}, "page_id": text("ID обновляемой страницы (необязательно)"), "expected_version": M{"type": "integer", "minimum": 1, "title": "Ожидаемая версия страницы"}, "allow_updates": M{"type": "boolean", "title": "Разрешить обновление существующих страниц"}}
 	case "core.review":
-		properties = M{"title": text("Заголовок запроса"), "description": text("Описание запроса")}
+		properties = M{"title": text("Заголовок запроса"), "description": text("Описание запроса"), "source_url": text("Ссылка на первоисточник (необязательно, URL или =original.source_url)")}
 	case "core.set":
 		properties = M{"values": M{"type": "object", "title": "Изменяемые поля и значения"}}
 	case "core.condition":
@@ -167,22 +167,21 @@ func workflowDefaults() []M {
 	event.Nodes[0].Parameters = M{"event_types": []string{"email", "message", "meeting_transcript", "meeting_invitation", "external_task"}}
 	event, _ = workflowUpgradeObjectTriggers(event, "builtin.events")
 	definitions := []M{{"id": "builtin.events", "name": "Обработка писем, сообщений и встреч", "description": "Перенесённые правила анализа источников, выделения задач и поручений", "graph": event}}
+	calendar := workflowLinear([]string{"core.trigger", "core.finish"})
+	calendar.Nodes[0].Parameters = M{"object_type": "meeting"}
+	definitions = append(definitions, M{"id": "builtin.meetings", "name": "Обработка календарных встреч", "description": "Встреча уже сохранена в календаре при импорте приглашения; создание задачи не требуется", "graph": calendar})
+	results := workflowLinear([]string{"core.trigger", "core.finish"})
+	results.Nodes[0].Parameters = M{"object_type": "meeting_result"}
+	definitions = append(definitions, M{"id": "builtin.meeting_results", "name": "Обработка результатов встреч", "description": "Результат сохранён в разделе встреч; задачи выделяются из исходного сообщения при анализе", "graph": results})
+	definitions = append(definitions, workflowResultMailDefault())
 	for _, kind := range []string{"task", "assignment"} {
-		g := workflowLinear([]string{"core.trigger", "core.condition", "core.review", "core." + kind + ".confirm", "core.plan", "core.finish", "core." + kind + ".reject"})
+		g := workflowLinear([]string{"core.trigger", "core.plan", "core.finish"})
 		g.Nodes[0].Parameters = M{"object_type": kind}
-		status := "NEEDS_CONFIRMATION"
 		name := "Обработка задач"
 		if kind == "assignment" {
-			status = "IN_REVIEW"
 			name = "Обработка поручений"
 		}
-		g.Nodes[1].Parameters = M{"path": "original.status", "operator": "equals", "value": status}
-		g.Nodes[2].Parameters = M{"title": "Подтвердите объект", "domain_confirmation": true}
-		g.Connections["step-1"] = map[string][][]workflowConnection{"main": {{{Node: "step-2", Type: "main"}}, {{Node: "step-4", Type: "main"}}}}
-		g.Connections["step-2"] = map[string][][]workflowConnection{"main": {{{Node: "step-3", Type: "main"}}, {{Node: "step-6", Type: "main"}}}}
-		delete(g.Connections, "step-5")
-		g.Connections["step-6"] = map[string][][]workflowConnection{"main": {{{Node: "step-5", Type: "main"}}}}
-		definitions = append(definitions, M{"id": "builtin." + kind + "s", "name": name, "description": "Обработка созданного объекта и подтверждение", "graph": g})
+		definitions = append(definitions, M{"id": "builtin." + kind + "s", "name": name, "description": "Обработка созданного объекта; подтверждение в карточке задачи или поручения", "graph": g})
 	}
 	return definitions
 }
@@ -193,6 +192,8 @@ func (q *request) workflowSeed() {
 		q.workflowMigrateObjectTriggers()
 		q.workflowMigrateFallbackProcess()
 		q.workflowSyncBuiltinTemplates()
+		q.workflowRetireImplicitReviews()
+		q.workflowRetireEmptyMeetingTasks()
 		q.workflowRefreshUnmodifiedUpdates()
 	}
 	if !q.workflowSeeding && len(q.wfRows(`SELECT id FROM wf_definitions WHERE id='builtin.meeting_mail' AND EXISTS(SELECT 1 FROM wf_sessions WHERE id='migration-v1')`)) > 0 {
@@ -451,12 +452,20 @@ func workflowPath(e M, path string) any {
 }
 func workflowSet(e M, path string, value any) {
 	keys := strings.Split(path, ".")
-	if len(keys) < 2 || keys[0] != "context" {
-		fail(422, "Set paths must be inside context")
+	for _, key := range keys {
+		if strings.TrimSpace(key) == "" {
+			fail(422, "Путь изменяемого поля не должен содержать пустых частей")
+		}
 	}
 	m := e
 	for _, key := range keys[:len(keys)-1] {
-		next := obj(m, key)
+		var next M
+		switch existing := m[key].(type) {
+		case M:
+			next = existing
+		case map[string]any:
+			next = M(existing)
+		}
 		if next == nil {
 			next = M{}
 			m[key] = next

@@ -81,6 +81,14 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 			return true
 		}
 
+		if q.workflowRun == nil || q.workflowRun["mode"] != "simulation" {
+			q.observeDirectoryEvent(event)
+		}
+		if event["event_type"] == "meeting_transcript" {
+			event["person_checks"] = q.transcriptPersonChecks(event)
+		}
+		event = q.enrichDirectoryEvent(event)
+		event = q.correctedTranscript(event)
 		c["event"] = event
 		c["external_rows"] = externalRows
 		env["title"], env["participants"] = str(event, "subject"), workflowParticipants(event["participants"])
@@ -95,7 +103,7 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 		payload := context.Payload
 		payload["external_resources"] = readyResources
 		payload["external_resource_gaps"] = resourceGaps
-		prompt := q.mailMemoryPrompt(event, payload, "message_analysis", str(obj(llmDefinitions, "prompts"), "analyze"))
+		prompt := q.mailMemoryPrompt(event, payload, "message_analysis", str(obj(llmDefinitions, "prompts"), "analyze")) + "\n\n" + directoryPromptPolicy
 		response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: "message_analysis", Prompt: prompt, Schema: "AnalysisResult", Input: payload}))
 		analysis := response.Value
 		llm = response.Model.settings(llm)
@@ -193,7 +201,7 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 			q.rebuildThread(event, analysis)
 		}
 
-		c["event"] = event
+		c["event"] = q.correctedTranscript(event)
 	case "delegations":
 		if !isMailing && event["event_type"] != "external_task" {
 			payload := workflowClone(obj(c, "analysis_input"))

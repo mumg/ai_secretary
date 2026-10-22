@@ -368,6 +368,7 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 				continue
 			}
 		}
+		c = q.directoryAssignee(str(event, "source_id"), c)
 		var target M
 		for _, d := range existing {
 			if d["id"] == c["delegation_id"] {

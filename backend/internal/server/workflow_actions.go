@@ -12,7 +12,9 @@ var workflowActionOperators = []string{"equals", "not_equals", "contains", "not_
 func workflowActionSchema() M {
 	return M{"type": "object", "required": []string{"id", "label"}, "additionalProperties": false, "properties": M{
 		"id": M{"type": "string", "minLength": 1, "maxLength": 100}, "label": M{"type": "string", "minLength": 1, "maxLength": 200},
-		"checks": M{"type": "array", "maxItems": 256, "items": M{"type": "object", "additionalProperties": false, "required": []string{"path", "operator"}, "properties": M{"path": M{"type": "string", "minLength": 1, "maxLength": 500}, "operator": M{"type": "string", "enum": workflowActionOperators}, "value": M{}, "ignore_case": M{"type": "boolean"}}}},
+		"primary":          M{"type": "boolean", "title": "Выделить кнопку красным"},
+		"on_check_failure": M{"type": "string", "enum": []string{"hide", "disable"}, "title": "Если проверки не пройдены"},
+		"checks":           M{"type": "array", "maxItems": 256, "items": M{"type": "object", "additionalProperties": false, "required": []string{"path", "operator"}, "properties": M{"path": M{"type": "string", "minLength": 1, "maxLength": 500}, "operator": M{"type": "string", "enum": workflowActionOperators}, "value": M{}, "ignore_case": M{"type": "boolean"}}}},
 	}}
 }
 
@@ -272,7 +274,7 @@ func workflowActionEditorGraph(g workflowGraph) workflowGraph {
 		} else {
 			delete(n.Parameters, "object_types")
 		}
-		n.Parameters["action"] = pick(a, "id", "label", "checks")
+		n.Parameters["action"] = pick(a, "id", "label", "checks", "primary", "on_check_failure")
 		g.Nodes = append(g.Nodes, n)
 		if g.Connections == nil {
 			g.Connections = map[string]map[string][][]workflowConnection{}

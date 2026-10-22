@@ -64,6 +64,9 @@ func (s *Server) listenProcessingWake(ctx context.Context) {
 }
 
 func (q *request) forceLLMProcessing() M {
+	if q.processingPaused() {
+		fail(409, "Сначала возобновите обработку")
+	}
 	counts := M{}
 	var released int64
 	update := func(kind, sql string) {

@@ -1,0 +1,8 @@
+{
+  "id": "queued-workflow-processing-status",
+  "kind": "queued_workflow_processing_status",
+  "condition": "After a fictional batch of failed analyses is resumed, source events remain PROCESSING while their live processes wait in PENDING for more than 15 minutes without any running step.",
+  "reported_behavior": "System status reports stalled processing even though the analyses are queued behind other work.",
+  "expected_behavior": "A pending live process without a running step is queued work and must not be counted as stalled execution. Old running or orphaned processing events remain in diagnostic metrics without producing a user-facing error; processing status stays BUSY.",
+  "automated_check": "TestQueuedWorkflowIsNotStuckProcessing"
+}

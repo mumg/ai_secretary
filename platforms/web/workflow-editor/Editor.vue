@@ -100,6 +100,7 @@ const states = {
 };
 const label = (s) => t(states[s] || s || "");
 async function api(path, options = {}) {
+	await globalThis.SecretaryI18n?.ready;
   const r = await fetch("/api/v1/" + path, {
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
@@ -584,8 +585,8 @@ async function generatePrompt() {
       promptStatus.value = "Сохраняю изменения процесса…";
       await applyPrompt();
       message.content = [
-        "Изменения сохранены в черновике процесса.",
-        result.summary,
+        `Процесс «${definition.value.name}» обновлён. Изменения сохранены в черновике.`,
+        result.applied_summary,
       ]
         .filter(Boolean)
         .join("\n\n");
@@ -1535,7 +1536,31 @@ onBeforeUnmount(() => {
                         v-model="currentNode.parameters.action.label"
                         @change="actionChanged"
                     /></label>
-                    <h4>Условия показа кнопки</h4>
+                    <label
+                      ><input
+                        type="checkbox"
+                        v-model="currentNode.parameters.action.primary"
+                        @change="actionChanged"
+                      />Выделить кнопку красным</label
+                    >
+                    <label
+                      >Если проверки не пройдены<select
+                        aria-label="Если проверки не пройдены"
+                        :value="
+                          currentNode.parameters.action.on_check_failure ||
+                          'hide'
+                        "
+                        @change="
+                          currentNode.parameters.action.on_check_failure =
+                            $event.target.value;
+                          actionChanged();
+                        "
+                      >
+                        <option value="hide">Скрыть кнопку</option>
+                        <option value="disable">Показать неактивной</option>
+                      </select></label
+                    >
+                    <h4>Правила применимости кнопки</h4>
                     <p class="wf-hint">
                       Все условия должны выполниться. Они повторно проверяются
                       при нажатии. Без условий кнопка доступна для всех объектов

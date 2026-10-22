@@ -15,6 +15,16 @@ const timestamp = value => {
   return Number.isFinite(when.getTime()) && when.getUTCFullYear() <= 9999 ? when : null;
 };
 
+// Current Chats responses use createdAt in milliseconds; older responses used
+// seconds or the explicitly millisecond-named field. Never multiply an already
+// millisecond value, and still reject malformed micro/nanosecond timestamps.
+const messageTimestamp = message => {
+  if (message.createdAtMs != null) return timestamp(message.createdAtMs);
+  const value = Number(message.createdAt);
+  return timestamp(value < 100000000000 ? value * 1000 : value);
+};
+const cursorVersion = 2;
+
 export function selectedChannelIDs(value) {
   let parsed;
   try { parsed = JSON.parse(value || '[]'); } catch { throw new Error('Некорректный список каналов МТС Линк'); }
@@ -133,17 +143,26 @@ export class MTSChatSocket {
   close() { this.socket?.close(); }
 }
 
+export function chatPersonRecord(profile) {
+  const login = String(profile.login || profile.username || profile.userName || profile.email || '');
+  const name = String(profile.displayName || [profile.firstName, profile.lastName].filter(Boolean).join(' ') || login || profile.userId || 'Участник');
+  const inferredLogin = login || (/^[a-zA-Z][a-zA-Z0-9._@-]+$/.test(name) ? name : '');
+  return { name: name.slice(0,512), ...(profile.userId ? {external_id:String(profile.userId).slice(0,200)} : {}),
+    ...(inferredLogin ? {login:inferredLogin.slice(0,320)} : {}),
+    ...(profile.email ? {address:String(profile.email).slice(0,320)} : {}) };
+}
+
 export function chatMessageRecord(chat, message, profiles, selfID = '') {
   if (!chatID(message?.id) || !chatID(chat?.chatId) || message.isDeleted) return null;
   const body = String(message.text || '').trim();
-  const when = timestamp(message.createdAtMs || Number(message.createdAt) * 1000);
+  const when = messageTimestamp(message);
   if (!body || !when) return null;
   const author = profiles.get(message.authorId);
   const authorName = String(author?.displayName || [author?.firstName, author?.lastName].filter(Boolean).join(' ') || message.authorId || 'Участник');
   return {
     external_id: `mts-chat:${message.id}`, thread_external_id: `mts-chat:${chat.chatId}`,
     subject: String(chat.name || (['dialog', 'personal'].includes(chat.kind) ? 'Личная переписка МТС Линк' : 'Канал МТС Линк')).slice(0, 2000),
-    author: authorName.slice(0, 512), participants: [...profiles.values()].map(profile => ({name: String(profile.displayName || [profile.firstName, profile.lastName].filter(Boolean).join(' ') || profile.userId || 'Участник').slice(0, 512)})), body: body.slice(0, 8 << 20), occurred_at: when.toISOString(),
+    author: authorName.slice(0, 512), participants: [...profiles.values()].map(profile => ({...chatPersonRecord(profile), ...(profile.userId===message.authorId ? {role:'from'} : {})})), body: body.slice(0, 8 << 20), occurred_at: when.toISOString(),
     direction: selfID ? (message.authorId === selfID ? 'OUTGOING' : 'INCOMING') : 'INTERNAL',
     source_url: `https://my.mts-link.ru/chats/${chat.kind === 'channel' ? 'channel' : 'dialog'}/${chat.chatId}`,
   };
@@ -154,7 +173,9 @@ async function syncChat(socket, context, send, chat, cutoff, selfID) {
   const saved = await context.get(key);
   const bucket = saved.found && saved.value && typeof saved.value === 'object' ? saved.value : {};
   const slot = shortID(chat.chatId);
-  const previous = chatID(bucket[slot]) ? bucket[slot] : '';
+  // Old cursors may have advanced past every message rejected by the date bug.
+  // Replay the configured history once per chat; ingestion is idempotent.
+  const previous = bucket[slot]?.version === cursorVersion && chatID(bucket[slot].id) ? bucket[slot].id : '';
   const pages = [];
   let before = '', reached = false;
   for (let page = 0; page < 1000; page++) {
@@ -162,11 +183,11 @@ async function syncChat(socket, context, send, chat, cutoff, selfID) {
       ...(before ? { from: before, direction: 'Before' } : {}) });
     const batch = messages(result);
     if (!Array.isArray(batch)) throw new Error('Некорректный список сообщений МТС Линк');
-    batch.sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0) ||
+    batch.sort((a, b) => (messageTimestamp(b)?.getTime() || 0) - (messageTimestamp(a)?.getTime() || 0) ||
       String(b.id).localeCompare(String(a.id)));
     const fresh = [];
     for (const message of batch) {
-      const when = timestamp(message.createdAtMs);
+      const when = messageTimestamp(message);
       if (message.id === previous || !previous && when && when < cutoff) { reached = true; break; }
       if (message.id === before) continue;
       fresh.push(message);
@@ -190,7 +211,7 @@ async function syncChat(socket, context, send, chat, cutoff, selfID) {
         count += Number(result.created || 0);
       }
       newest = slice.at(-1).id;
-      bucket[slot] = newest;
+      bucket[slot] = { id: newest, version: cursorVersion };
       await context.put(key, bucket);
     }
   }

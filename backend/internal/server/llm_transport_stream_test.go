@@ -8,7 +8,39 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestArchiveReferenceSelectionStreamsBeyondInactivityBudget(t *testing.T) {
+	s := testServer(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload M
+		check(json.NewDecoder(r.Body).Decode(&payload))
+		if payload["stream"] != true {
+			t.Error("archive selection did not request streaming")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, part := range []string{`{"`, `reference`, `_ids`, `":[`, `"E1"`, `]`, `}`} {
+			time.Sleep(180 * time.Millisecond)
+			fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": part}}}}))
+			w.(http.Flusher).Flush()
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL, "model": "synthetic-selector"}}}, 200)
+	fragments := 0
+	policyJob(t, s, func(q *request) {
+		cfg := copyMap(q.llmConfig())
+		cfg["provider"], cfg["base_url"], cfg["model"] = "openai", upstream.URL, "synthetic-selector"
+		cfg["request_timeout_seconds"] = 1
+		started := time.Now()
+		answer, err := q.attemptLLM(AnalysisRequest{Purpose: "archive_reference_selection", Prompt: "Select synthetic sources", Input: M{"question": "Synthetic question"}, Schema: "RelevantReferenceSelection", Stream: AnalysisStream{Emit: func(string) { fragments++ }}}, cfg, 1024)
+		if err != nil || strings.Join(stringsArray(answer["reference_ids"]), ",") != "E1" || fragments != 7 || time.Since(started) < time.Second {
+			t.Error("active archive stream failed or lost progress", err, fragments)
+		}
+	})
+}
 
 func TestLLMStreamsWithoutProgressSubscriber(t *testing.T) {
 	for _, provider := range []string{"openai", "ollama"} {

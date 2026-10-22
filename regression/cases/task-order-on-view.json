@@ -1,0 +1,8 @@
+{
+  "id": "task-order-on-view",
+  "kind": "task_order_on_view",
+  "condition": "Several fictional tasks have identical priority, ranking and no due date. Open and acknowledge different tasks repeatedly, refreshing both ranking and due-date lists.",
+  "reported_behavior": "Clicking a task causes tied tasks to jump to different positions after the viewed update and realtime refresh.",
+  "expected_behavior": "Both sorting modes use a deterministic final tie-breaker. Viewing and refreshing preserve order and do not rewrite unchanged ranking metadata. An actual priority change still reorders the list.",
+  "automated_check": "TestTaskListOrderSurvivesViewingAndRefresh"
+}

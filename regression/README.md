@@ -1,6 +1,51 @@
 # Регрессионная проверка анализа писем
 
+Подтверждение уже сохранённых изменений процесса в прошедшем времени:
+`cases/workflow-saved-confirmation.json`
+(`TestChatWorkflowSummaryPublicationRoutesBeforeArchive`, отдельный браузерный
+прогон `TestWorkflowBrowserJourney`).
+
 ## Случаи, о которых сообщил пользователь
+
+Имена разных авторов у служебного ящика не создают ложную неоднозначность с личным адресом: `cases/person-directory-shared-mailbox.json` (`TestPersonDirectorySharedMailboxDoesNotIdentifyAuthors`). Сохраняются настоящие однофамильцы, исходные сведения и ручные подтверждения.
+
+Сопоставленная по почте запись и неоднозначная запись с тем же именем показывают основания и кандидатов без автоматического объединения персон: `cases/person-directory-resolution-details.json` (`platforms/web/tests/persons.test.cjs`).
+
+Долгая обработка остаётся диагностическим счётчиком и не вызывает общую ошибку без полезного действия для пользователя: `cases/stalled-processing-diagnostic.json` (`TestStalledProcessingRemainsDiagnostic`). Ошибки других компонентов продолжают влиять на общий статус.
+
+Ожидание возобновлённых процессов в очереди не считается зависанием обработки: `cases/queued-workflow-processing-status.json` (`TestQueuedWorkflowIsNotStuckProcessing`).
+
+Превышение загруженного контекста LM Studio внутри успешного HTTP-ответа: `cases/lmstudio-stream-context-error.json` (`TestLMStudioContextErrorInSuccessfulHTTPStream`); причина сохраняется в статистике без выдачи исходного текста и без повторов неизменённого запроса.
+
+Завышенная оценка входа не ограничивает ответ удалённой модели и не блокирует её запрос: `cases/llm-unbounded-output.json` (`TestRemoteLLMDoesNotCapAnswerOrRejectEstimatedContext`, `TestLLMAutomaticTokenLimitDoesNotRestartGeneration`).
+
+Только явные запросы процессов в «Рецензии», без дублирования задач и поручений по статусам: `cases/review-workflow-only.json` (`TestReviewContainsOnlyExplicitWorkflowConfirmations`, `TestImplicitReviewMigrationPreservesTasksAndExplicitReviews`).
+
+Варианты произношения терминов в транскрипте без пополнения словаря:
+`cases/terminology-pronunciation.json` (`TestTermCorrectionPreservesTranscriptStructure`,
+`TestGeneratedPronunciationOnlySuggestsNearMatch`,
+`TestTerminologyCorrectionDoesNotLearnFromTranscript`).
+
+Единое окно отладки LLM в реальном времени без собственного буфера воспроизведения (отдельный журнал ошибок описан ниже):
+`cases/llm-live-debug.json` (`TestLLMDebugHubHasNoHistoryAndNeverBlocksModel`,
+`TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing`).
+
+Создание и изменение процессов из основного чата, поиск по назначению,
+уточнения, активация и защита от повторов:
+`cases/chat-workflow-management.json` (`TestChatWorkflow*`, включая прямую маршрутизацию дополнения отправки резюме
+публикацией в wiki до обращения к архиву).
+
+Редактор не распознаёт кнопку на стартовом событии и запрашивает её ID
+вместо изменения правил применимости:
+`cases/workflow-prompt-object-action-rules.json` (`TestWorkflowPromptDiscoversObjectActionRules`,
+`TestWorkflowActionAppearanceAndUnavailableRules`, `TestWorkflowMeetingSummaryButtonUsesGenericProcess`).
+
+Выдуманные роли и принадлежность участников встречи к командам:
+`cases/meeting-participant-roles.json` (`TestMeetingSummaryDoesNotInferParticipantRoles`).
+
+Публикация останавливается при изменении заголовка конверта:
+`cases/workflow-publication-set-fields.json` (`TestWorkflowSetEnvelopeFields`,
+`TestWorkflowConfluencePermanentPaletteAndConnection`).
 
 Ложный выход узла завершения и неприменимое предложение LLM:
 `cases/workflow-prompt-undeclared-output.json` (`TestWorkflowPromptOutputRepair`,
@@ -118,6 +163,7 @@ LLM остаётся отдельной проверкой качества мо
   задержки первого токена и прокси провайдера. Непотоковые вызовы исправляются
   отдельно сценарием `cases/llm-unscoped-streaming.json`
   (`TestLLMStreamsWithoutProgressSubscriber`,
+  `TestArchiveReferenceSelectionStreamsBeyondInactivityBudget`,
   `TestThreadStreamDraftSurvivesGatewayTimeoutAndWorkerRestart`).
 - Принятые решения из памяти пока не передаются в вызовы LLM плагинами.
   Автоматический анализ писем исправлен и проверяется сценарием
@@ -226,3 +272,33 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 Полный остаток контекста для ответа и максимальное окно анализа встреч:
 `cases/llm-maximum-meeting-budget.json`; проверки бюджета, ограничения
 провайдера, явных настроек и остановки повторяющейся генерации.
+
+`cases/chat-analytics.json`: полный подсчёт, фильтр отправителя, даты, проекты и отсутствие дубликатов встреч (`TestChatAnalyticsFullCountsAndSenderFilters`, `TestChatAnalyticsMeetingDeduplicationAndRouting`).
+
+`cases/mts-chat-timestamp-recovery.json`: даты сообщений МТС Линк, хронология и восстановление пропущенной истории (`plugins/mts_link/chat.test.mjs`).
+
+`cases/person-directory.json`: сопоставление Exchange/чатов, неоднозначные имена и логины, исторический импорт и проверка транскрипций (`TestPersonDirectoryCrossSourceAndAmbiguity`, `TestPersonDirectoryBackfillAndTranscriptChecks`, `TestPersonDirectoryTranscriptChecksReachSummaryModel`).
+
+`cases/workflow-plugin-instructions.json`: обязательные инструкции компонента и их передача фактическому LLM-редактору (`TestWorkflowPluginInstructionsRequiredOnPackageInstall`, `TestWorkflowPluginInstructionsReachActualEditorModel`).
+
+`cases/identity-save-unrelated-llm-check.json`: сохранение имени и руководителей в настройках и мастере без изменения параметров и лишней проверки LLM (`platforms/web/tests/admin.test.cjs`).
+
+`cases/calendar-import-fallback-tasks.json`: импорт приглашений не создаёт задачи через базовый процесс; письма сохраняют анализ, пользовательские подписки встреч работают, отсутствие источника не означает ручное создание (`TestCalendarImportDoesNotCreateFallbackTask`, `platforms/web/tests/ui.test.cjs`).
+
+`cases/meeting-result-empty-tasks.json`: результаты встреч не становятся пустыми задачами, в том числе в старых очередях; подтверждённые журналом неизменённые карточки отменяются со ссылкой на исходник, сохраняются пользовательские правки и первичные данные (`TestMeetingResultsDoNotBecomeFallbackTasks`, `TestQueuedMeetingFallbackDoesNotCreateTask`, `TestEmptyMeetingTaskMigrationPreservesUserWork`, `TestFallbackRetainsOriginalSourceEvent`).
+
+`cases/task-order-on-view.json`: открытие и отметка просмотра не переставляют задачи с равными рейтингами и сроками; сортировка по срокам также стабильна, неизменившиеся рейтинги не перезаписываются, реальное изменение приоритета по-прежнему учитывается (`TestTaskListOrderSurvivesViewingAndRefresh`).
+
+`cases/transcript-calendar-link-before-analysis.json`: расшифровки связываются с календарём при импорте и неизменённой повторной доставке без ожидания модели; фоновая обработка восстанавливает старые однозначные связи и продвигается за неразрешимые записи, сохраняя ручные решения и анализ (`TestTranscriptImportLinksBeforeAnalysisAndRepairsReplay`, `TestTranscriptCalendarBackfillPreservesAmbiguityAndAnalysis`, `TestTranscriptCalendarBackfillAdvancesPastUnmatchedBatch`, `TestEndlessRoomImportsTranscriptListWithoutActivitySession`).
+
+`cases/terminology-manual-dictionary.json`: ручной словарь с компактной редактируемой таблицей, правкой рассчитанных вариантов без пересчёта, однократный расчёт, объединение повторов и сохранение отсутствующих слов при импорте, экспорт и очистка с подтверждением (`TestDictionary*`, `TestTerminologyCorrespondenceDoesNotPopulateDictionary`, `TestTerminologyDoesNotScanDocuments`, `platforms/web/tests/terminology.test.cjs`). Прежнее требование автопополнения заменено пользователем; сценарий перенесён в `cases/superseded/terminology-auto-correspondence.json`.
+
+`cases/llm-error-exchanges.json`: сохранение ошибочного запроса и полученного ответа при откате обработки, HTTP-повторах, обрыве потока, ограничении размера и срока хранения (`TestLLMErrorExchange*`, `TestLLMErrorCaptureLimitAndRetention`, `platforms/web/tests/chat-debug.test.cjs`).
+
+`cases/review-semantic-content.json`: необязательная ссылка на первоисточник и открытие исходного сообщения (`TestReviewOptionalSourceURL`); смысловая рецензия без системных полей и JSON, редактирование одного поля в popup с автосохранением, защита ревизий и сохранение правки при ошибке (`TestReviewSemanticFieldsAutosaveAndProtectedParameters`, `TestReviewMailFieldEditKeepsOtherPayloadAndDecisionRevision`, `TestReviewStructuredSemanticContent`, `platforms/web/tests/ui.test.cjs`).
+
+Нерешённый случай: `cases/pending/llm-summary-language-context-echo.json` — промежуточное резюме переходит на английский и повторяет служебный контекст внутри строкового поля JSON. Языковое правило добавлено и проверяется отдельным сценарием `llm-response-language.json`; семантическая проверка отсутствия служебного контекста в реальной генерации ещё не добавлена, поэтому этот составной случай остаётся нерешённым.
+
+Внешний нерешённый случай: `cases/pending/lmstudio-mlx-structured-backend-failure.json` — фатальное исключение MLX при коротком структурированном запросе. Клиентская диагностика исправлена (`TestLMStudioBackendFailureIsNotFormatError`), но восстановление и корректная генерация внешнего движка не подтверждены.
+
+`cases/llm-response-language.json`: выбор русского, английского и упрощённого китайского передаётся в системную инструкцию для Ollama и OpenAI-совместимых серверов; настройка сохраняется без потери остальных параметров, смена языка исключает повторное использование ответа на прежнем языке (`TestLLMUsesSelectedResponseLanguage`, `TestLLMLanguageChangeInvalidatesCheckpoint`, `platforms/web/tests/i18n.test.cjs`).

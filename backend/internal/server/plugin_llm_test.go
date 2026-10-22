@@ -36,7 +36,7 @@ func TestPluginLLMRequiresPermissionAndUsesConfiguredModel(t *testing.T) {
 	body := M{"system": "Проверь условие", "input": "Вымышленный текст", "subject": "Пример", "request_type": "review"}
 	signedPluginPathCall(t, s, "other_plugin", str(denied, "secret"), "llm_denied_nonce_0001", "llm:analyze", body, 403)
 	result := signedPluginPathCall(t, s, "analysis_plugin", str(allowed, "secret"), "llm_allowed_nonce_0001", "llm:analyze", body, 200)
-	if result["answer"] != "Фиктивный вывод" || system != "Проверь условие" ||
+	if result["answer"] != "Фиктивный вывод" || !strings.HasPrefix(system, "Проверь условие") || !strings.Contains(system, "Обязательный язык ответа: русский (ru)") ||
 		!strings.Contains(input, "Вымышленный текст") || !strings.Contains(input, "Пример") {
 		t.Fatalf("plugin prompt or result was changed: %v, %q, %q", result, system, input)
 	}

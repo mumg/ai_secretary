@@ -156,6 +156,15 @@ func (q *request) budgetLLM(ctx context.Context, cfg M, messages []M, schema jso
 	if current <= 0 {
 		current = 16384
 	}
+	// An estimate is not an authoritative tokenizer for a remote model. Never
+	// reject its request or derive a tiny generation cap from that estimate.
+	if openAICompatible(str(cfg, "provider")) && str(cfg, "provider") != "llama_cpp" {
+		effective := copyMap(cfg)
+		effective["context_length"] = current
+		effective["effective_output_tokens"] = 0
+		slog.Info("LLM token budget", "input_tokens_estimated", input, "context_tokens", current, "generation_limit", "provider_default", "count_method", "generic_tokenizer_with_margin")
+		return effective, nil
+	}
 	maximumMode := str(cfg, "context_mode") == "maximum"
 	reserve := output
 	if reserve <= 0 {

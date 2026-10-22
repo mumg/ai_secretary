@@ -3,6 +3,18 @@ package server
 import "encoding/json"
 
 func workflowFallbackGraph() workflowGraph {
+	g := workflowLegacyFallbackGraph()
+	g.Nodes[1].Parameters["code"] = `const object = envelope.original || {};
+const kind = String(envelope.source.object_type || envelope.source.kind || "").replace(/\.created$/, "");
+context.base_create_task = !["task", "assignment", "meeting", "meeting_result"].includes(kind);
+context.base_title = String(envelope.title || object.subject || object.title || "Объект без обработчика").slice(0, 500);
+context.description = String(object.content || object.body || object.summary || object.description || "");
+if (!context.source_event_id) context.source_event_id = object.source_event_id || (object.event_type && object.id) || null;`
+	return g
+}
+
+// Retained for identifying executions of the former supplier template.
+func workflowLegacyFallbackGraph() workflowGraph {
 	g := workflowLinear([]string{"core.trigger", "core.javascript", "core.condition", "core.create_task", "core.finish"})
 	g.Nodes[0].Parameters = M{"object_type": "any"}
 	g.Nodes[1].Name = "Подготовить необработанный объект"

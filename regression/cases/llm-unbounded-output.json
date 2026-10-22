@@ -1,0 +1,8 @@
+{
+  "id": "llm-unbounded-output",
+  "kind": "llm_unbounded_output",
+  "condition": "A fictional message has 5304 provider-counted input tokens but the generic estimator places it near or above a configured 16384-token window. Legacy settings contain an output cap of 374.",
+  "reported_behavior": "The application sends a tiny max_tokens limit or refuses the request locally as context overflow, causing repeated partial or failed analyses.",
+  "expected_behavior": "Do not impose an application output cap. Omit output-limit parameters for OpenAI-compatible APIs, use num_predict=-1 for Ollama, ignore legacy output caps, send the complete remote input despite an approximate overestimate, and retain token statistics.",
+  "automated_check": "TestRemoteLLMDoesNotCapAnswerOrRejectEstimatedContext; TestLLMAutomaticTokenLimitDoesNotRestartGeneration; platforms/web/tests/llm-routing.test.cjs"
+}

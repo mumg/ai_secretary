@@ -1,0 +1,8 @@
+{
+  "id": "lmstudio-mlx-structured-backend-failure",
+  "status": "pending",
+  "condition": "A short fictional input is sent to a Qwen-family model running in a remote LM Studio MLX backend with an AnalysisResult JSON schema.",
+  "reported_behavior": "The provider returns HTTP 200 and then reports a fatal exception in its backend generation thread; a subsequent short request stalls. An ordinary short request had started generation before this failure.",
+  "expected_behavior": "The external model engine should generate a complete schema-valid response for short input without a fatal backend exception.",
+  "remaining_investigation": "Retrieve the complete provider-side exception and restore the loaded model instance. The client now classifies the backend fault separately and stops deterministic retries; that diagnostic fix does not prove recovery of the external MLX engine."
+}

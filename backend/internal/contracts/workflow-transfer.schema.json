@@ -267,6 +267,16 @@
           "items": {
             "$ref": "#/$defs/WorkflowActionCheck"
           }
+        },
+        "primary": {
+          "type": "boolean"
+        },
+        "on_check_failure": {
+          "type": "string",
+          "enum": [
+            "hide",
+            "disable"
+          ]
         }
       }
     }

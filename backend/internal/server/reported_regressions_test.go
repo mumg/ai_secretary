@@ -75,6 +75,89 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "llm_response_language" {
+				TestLLMUsesSelectedResponseLanguage(t)
+				TestLLMLanguageChangeInvalidatesCheckpoint(t)
+				return
+			}
+			if tc.Kind == "meeting_result_empty_tasks" {
+				TestMeetingResultsDoNotBecomeFallbackTasks(t)
+				TestQueuedMeetingFallbackDoesNotCreateTask(t)
+				TestEmptyMeetingTaskMigrationPreservesUserWork(t)
+				TestFallbackRetainsOriginalSourceEvent(t)
+				return
+			}
+			if tc.Kind == "task_order_on_view" {
+				TestTaskListOrderSurvivesViewingAndRefresh(t)
+				return
+			}
+			if tc.Kind == "transcript_calendar_link_before_analysis" {
+				TestTranscriptImportLinksBeforeAnalysisAndRepairsReplay(t)
+				TestTranscriptCalendarBackfillPreservesAmbiguityAndAnalysis(t)
+				TestTranscriptCalendarBackfillAdvancesPastUnmatchedBatch(t)
+				TestEndlessRoomImportsTranscriptListWithoutActivitySession(t)
+				return
+			}
+			if tc.Kind == "stalled_processing_diagnostic" {
+				TestStalledProcessingRemainsDiagnostic(t)
+				return
+			}
+			if tc.Kind == "queued_workflow_processing_status" {
+				TestQueuedWorkflowIsNotStuckProcessing(t)
+				return
+			}
+			if tc.Kind == "lmstudio_stream_context_error" {
+				TestLMStudioContextErrorInSuccessfulHTTPStream(t)
+				TestLMStudioBackendFailureIsNotFormatError(t)
+				return
+			}
+			if tc.Kind == "llm_unbounded_output" {
+				TestRemoteLLMDoesNotCapAnswerOrRejectEstimatedContext(t)
+				TestLLMAutomaticTokenLimitDoesNotRestartGeneration(t)
+				return
+			}
+			if tc.Kind == "review_workflow_only" {
+				TestReviewContainsOnlyExplicitWorkflowConfirmations(t)
+				TestImplicitReviewMigrationPreservesTasksAndExplicitReviews(t)
+				return
+			}
+			if tc.Kind == "review_semantic_content" {
+				TestReviewSemanticFieldsAutosaveAndProtectedParameters(t)
+				TestReviewMailFieldEditKeepsOtherPayloadAndDecisionRevision(t)
+				TestReviewStructuredSemanticContent(t)
+				TestReviewOptionalSourceURL(t)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=review displays semantic|review popup|review displays an optional", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("semantic review UI regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "terminology_manual_dictionary" {
+				TestTerminologyCorrespondenceDoesNotPopulateDictionary(t)
+				TestTerminologyDoesNotScanDocuments(t)
+				TestDictionaryPronunciationsCalculatedOnlyOnAddition(t)
+				TestDictionaryCalculatedReadingsAreEditableWithoutRecalculation(t)
+				TestDictionaryImportMergesWithoutDeletingMissingWords(t)
+				TestDictionaryClearRequiresConfirmationAndExportRestoresIt(t)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", filepath.Join("..", "..", "..", "platforms", "web", "tests", "terminology.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("manual dictionary UI regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "terminology_pronunciation" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete terminology regression case")
+				}
+				TestTermCorrectionPreservesTranscriptStructure(t)
+				TestGeneratedPronunciationOnlySuggestsNearMatch(t)
+				TestTerminologyCorrectionDoesNotLearnFromTranscript(t)
+				return
+			}
 			if tc.Kind == "processing_progress" {
 				TestProcessingProgressIncludesTerminalErrors(t)
 				return
@@ -139,6 +222,53 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestWorkflowUpdateStructuralConflictPreviewAndApply(t)
 				return
 			}
+			if tc.Kind == "workflow_publication_set_fields" {
+				TestWorkflowSetEnvelopeFields(t)
+				TestWorkflowConfluencePermanentPaletteAndConnection(t)
+				return
+			}
+			if tc.Kind == "meeting_participant_roles" {
+				TestMeetingSummaryDoesNotInferParticipantRoles(t)
+				return
+			}
+			if tc.Kind == "chat_analytics" {
+				TestChatAnalyticsFullCountsAndSenderFilters(t)
+				TestChatAnalyticsMeetingDeduplicationAndRouting(t)
+				return
+			}
+			if tc.Kind == "llm_error_exchanges" {
+				TestLLMErrorExchangeSurvivesRollback(t)
+				TestLLMErrorExchangeRecordsHTTPRetryAndPartialStream(t)
+				TestLLMErrorCaptureLimitAndRetention(t)
+				return
+			}
+			if tc.Kind == "llm_live_debug" {
+				TestLLMDebugHubHasNoHistoryAndNeverBlocksModel(t)
+				TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t)
+				return
+			}
+			if tc.Kind == "workflow_saved_confirmation" {
+				TestChatWorkflowSummaryPublicationRoutesBeforeArchive(t)
+				return
+			}
+			if tc.Kind == "chat_workflow_management" {
+				TestChatWorkflowCreateActivateAndReplay(t)
+				TestChatWorkflowFindsUnnamedProcessAndPreservesStages(t)
+				TestChatWorkflowClarifiesBeforeCreatingAndDiscoversSource(t)
+				TestChatWorkflowArchiveSuggestionCannotAuthorizeChanges(t)
+				TestChatWorkflowInvalidGraphDoesNotPersist(t)
+				TestChatWorkflowConcurrentStateChangeDoesNotOverwrite(t)
+				TestChatWorkflowDeletedRequestDoesNotApply(t)
+				TestChatWorkflowSummaryPublicationRoutesBeforeArchive(t)
+				TestChatWorkflowApplicationChangeDoesNotSearchArchive(t)
+				return
+			}
+			if tc.Kind == "workflow_prompt_object_action_rules" {
+				TestWorkflowPromptDiscoversObjectActionRules(t)
+				TestWorkflowActionAppearanceAndUnavailableRules(t)
+				TestWorkflowMeetingSummaryButtonUsesGenericProcess(t)
+				return
+			}
 			if tc.Kind == "workflow_prompt_undeclared_output" {
 				TestWorkflowPromptOutputRepair(t)
 				TestWorkflowPromptOutputRepairBounded(t)
@@ -171,6 +301,58 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "llm_context_budget" {
 				TestLLMAutoContextLongMessage(t)
+				return
+			}
+			if tc.Kind == "workflow_plugin_instructions" {
+				TestWorkflowPluginInstructionsRequiredOnPackageInstall(t)
+				TestWorkflowPluginInstructionsReachActualEditorModel(t)
+				return
+			}
+			if tc.Kind == "calendar_import_fallback_tasks" {
+				TestCalendarImportDoesNotCreateFallbackTask(t)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=automatic task without a message", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("calendar task provenance UI regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "identity_settings_save" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=identity save preserves local LLM", filepath.Join("..", "..", "..", "platforms", "web", "tests", "admin.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("identity settings UI regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "person_directory_resolution_details" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=person observations explain", filepath.Join("..", "..", "..", "platforms", "web", "tests", "persons.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("person resolution details UI regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "person_directory_shared_mailbox" {
+				TestPersonDirectorySharedMailboxDoesNotIdentifyAuthors(t)
+				return
+			}
+			if tc.Kind == "person_directory" {
+				TestPersonDirectoryCrossSourceAndAmbiguity(t)
+				TestPersonDirectoryBackfillAndTranscriptChecks(t)
+				TestPersonDirectoryTranscriptChecksReachSummaryModel(t)
+				return
+			}
+			if tc.Kind == "mts_chat_timestamp_recovery" {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", filepath.Join("..", "..", "..", "plugins", "mts_link", "chat.test.mjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("MTS chat timestamp regression: %v\n%s", err, output)
+				}
 				return
 			}
 			if tc.Kind == "mts_chat_common_selection" {
@@ -288,6 +470,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					t.Fatal("incomplete transport streaming regression case")
 				}
 				TestLLMStreamsWithoutProgressSubscriber(t)
+				TestArchiveReferenceSelectionStreamsBeyondInactivityBudget(t)
 				TestThreadStreamDraftSurvivesGatewayTimeoutAndWorkerRestart(t)
 				return
 			}

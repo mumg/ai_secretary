@@ -1,0 +1,8 @@
+{
+  "id": "calendar-import-fallback-tasks",
+  "kind": "calendar_import_fallback_tasks",
+  "condition": "Import a fictional Exchange calendar invitation and an ordinary email while the generic unhandled-object process is active.",
+  "reported_behavior": "The calendar meeting has no standard subscriber, so fallback creates an unanalyzed task without source_event_id; the UI incorrectly labels it manually created.",
+  "expected_behavior": "Calendar meetings use their standard process without generating tasks; ordinary email uses semantic analysis before task extraction. Explicit meeting subscribers remain active. Missing source alone does not imply manual creation.",
+  "automated_check": "TestCalendarImportDoesNotCreateFallbackTask; platforms/web/tests/ui.test.cjs: automatic task without a message is not described as manually created"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "chat-analytics",
+  "kind": "chat_analytics",
+  "condition": "Ask for complete summary counts, incoming mail from a fictional sender, or meetings by topic over an inclusive date range. The matching dataset exceeds a retrieval page.",
+  "reported_behavior": "Chat uses bounded relevance search and cannot establish complete quantitative answers or an exact sender selection.",
+  "expected_behavior": "Route through a structured read-only analytics plan before retrieval, count the entire project-scoped dataset, distinguish sender from recipient, include the last day, avoid counting supplements or calendar-linked results twice, and disclose filters and display limits.",
+  "automated_check": "TestChatAnalyticsFullCountsAndSenderFilters; TestChatAnalyticsMeetingDeduplicationAndRouting"
+}

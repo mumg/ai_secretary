@@ -97,6 +97,7 @@ func (q *request) meetingMailContent(result, meeting M) (string, string) {
 }
 
 func (q *request) queueMeetingMail(result M, automatic bool) M {
+	q.one(`SELECT id FROM meeting_results WHERE id=$1 FOR UPDATE`, result["id"])
 	if str(result, "summary") == "" || result["calendar_meeting_id"] == nil {
 		if !automatic {
 			fail(409, "Сначала сформируйте резюме и свяжите его с календарной встречей")
@@ -131,7 +132,7 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 		}
 	}
 	source := q.meetingMailSource(meeting)
-	recipients := meetingRecipients(meeting, source)
+	recipients := meetingRecipients(q.enrichDirectoryMeeting(meeting), source)
 	if len(recipients) == 0 {
 		if !automatic {
 			fail(409, "У встречи нет адресатов, кроме отправителя")
@@ -252,7 +253,7 @@ func (s *Server) dispatchMeetingMail(ctx context.Context) bool {
 	runs := []string{}
 	_, prepareErr := s.job(ctx, func(q *request) bool {
 		q.workflowSeed()
-		for _, mailing := range q.rows(`SELECT * FROM meeting_result_mailings WHERE status='PENDING' ORDER BY requested_at LIMIT 20`) {
+		for _, mailing := range q.rows(`SELECT * FROM meeting_result_mailings m WHERE status='PENDING' AND NOT EXISTS(SELECT 1 FROM wf_steps s WHERE s.id=m.id) ORDER BY requested_at LIMIT 20`) {
 			q.workflowEmit("meeting_mail.created", mailing)
 			for _, run := range q.wfRows(`SELECT id FROM wf_runs WHERE mode='live' AND object_type='meeting_mail' AND object_id=$1 AND state NOT IN ('COMPLETED','CANCELLED','REJECTED','FAILED')`, mailing["id"]) {
 				runs = append(runs, str(run, "id"))

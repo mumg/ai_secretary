@@ -1,18 +1,18 @@
 package server
 
-func workflowPublicReview(item, run M) M {
+func (q *request) workflowPublicReview(item, run M) M {
 	category := "other"
 	if run["object_type"] == "task" || run["object_type"] == "assignment" {
 		category = "task"
 	}
-	return M{"id": item["id"], "kind": "review", "category": category, "title": item["title"], "description": item["description"], "payload": obj(item, "envelope")["context"], "status": item["state"], "created_at": item["created_at"], "revision": item["revision"], "workflow_run_id": item["run_id"], "is_simulation": run["mode"] == "simulation", "workflow_id": run["definition_id"]}
+	return M{"id": item["id"], "kind": "review", "category": category, "title": reviewContentTitle(str(item, "title"), obj(obj(item, "envelope"), "context")), "fields": reviewContentFields(obj(obj(item, "envelope"), "context"), item["state"] == "PENDING"), "description": item["description"], "payload": obj(item, "envelope")["context"], "status": item["state"], "created_at": item["created_at"], "revision": item["revision"], "workflow_run_id": item["run_id"], "is_simulation": run["mode"] == "simulation", "workflow_id": run["definition_id"], "source_url": item["source_url"], "source": q.reviewSource(item, run)}
 }
 func (q *request) workflowReview(id string) M {
 	items := q.wfRows(`SELECT * FROM wf_reviews WHERE id=$1`, id)
 	if len(items) == 0 {
 		return nil
 	}
-	return workflowPublicReview(items[0], q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, items[0]["run_id"]))
+	return q.workflowPublicReview(items[0], q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, items[0]["run_id"]))
 }
 func (q *request) workflowReviewDecision(id string, b M) M {
 	item := q.wfOne(`SELECT * FROM wf_reviews WHERE id=$1`, id)
@@ -22,7 +22,7 @@ func (q *request) workflowReviewDecision(id string, b M) M {
 	enum(b, "status", "APPROVED", "REJECTED")
 	if item["state"] != "PENDING" {
 		if item["state"] == b["status"] && num(b, "revision") == num(item, "decision_revision") {
-			return workflowPublicReview(item, run)
+			return q.workflowPublicReview(item, run)
 		}
 		fail(409, "Review already decided")
 	}
@@ -53,7 +53,7 @@ func (q *request) workflowReviewDecision(id string, b M) M {
 	} else {
 		q.workflowAdvance(run)
 	}
-	return workflowPublicReview(q.wfOne(`SELECT * FROM wf_reviews WHERE id=$1`, id), run)
+	return q.workflowPublicReview(q.wfOne(`SELECT * FROM wf_reviews WHERE id=$1`, id), run)
 }
 func (s *Server) workflowReviewRoutes() {
 	s.route("PUT /api/v1/review/{id}/context", true, func(q *request) any {
@@ -78,7 +78,7 @@ func (s *Server) workflowReviewRoutes() {
 		q.wfExec(`UPDATE wf_reviews SET envelope=$2,revision=revision+1,updated_at=now() WHERE id=$1`, item["id"], workflowJSON(env))
 		q.wfHistory(run["id"], item["step_id"], "", "review_edit", M{"review_id": item["id"], "revision": num(item, "revision") + 1, "input": before, "output": env, "changes": workflowDiff(before, env)})
 		q.wfExec(`UPDATE wf_runs SET output=$2,updated_at=now() WHERE id=$1`, run["id"], workflowJSON(env))
-		return workflowPublicReview(q.wfOne(`SELECT * FROM wf_reviews WHERE id=$1`, item["id"]), run)
+		return q.workflowPublicReview(q.wfOne(`SELECT * FROM wf_reviews WHERE id=$1`, item["id"]), run)
 	})
 }
 

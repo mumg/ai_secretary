@@ -19,7 +19,7 @@ STATUS_METRICS = [{'key': 'source_events', 'label': 'Записей', 'format': 
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.22"
+VERSION = "1.2.23"
 
 
 def build(output: Path) -> None:
@@ -105,6 +105,25 @@ def build(output: Path) -> None:
     publication["workflow_components"] = [{
         "id": "publish_page", "name": "Создать или обновить страницу Confluence", "version": 2,
         "icon": "assets/icon.png", "outputs": ["Опубликовано"], "side_effects": True,
+        "description": "Публикует подготовленный Markdown на странице выбранного источника Confluence.",
+        "llm_instructions": (
+            "Назначение: создать или обновить страницу Confluence с подготовленным текстом. "
+            "В редакторе используй стандартный узел core.confluence.publish с plugin_id этого источника из каталога. "
+            "Для прямого вызова используй полный ID компонента из каталога без выдумывания идентификаторов. "
+            "До узла заполни title непустым названием до 255 символов, context.body непустым Markdown до 1 МиБ в UTF-8. "
+            "У результатов встречи бери исходное резюме из original.summary; decisions и agreements добавляй при необходимости. "
+            "Для даты в названии используй дату встречи original.starts_at и часовой пояс процесса; не дату отправки или текущую дату. "
+            "Подготовь текст и дату JavaScript/Set, не запускай LLM только для форматирования. "
+            "parent_page_id обязателен в параметрах узла: уточни отсутствующий ID или URL родительской страницы, не выдумывай его. "
+            "Источники доступны в каталоге; если подходящий источник один, выбери его без вопроса. "
+            "operation=create создаёт страницу, update обновляет указанную page_id, upsert ищет/создаёт в родительской странице. "
+            "Обновление существующей страницы требует allow_updates=true и проверки expected_version, если она известна; "
+            "сохраняй ограничения источника. Узел выполняет внешнюю запись и не является безопасным для симуляции; "
+            "не добавляй автоматические повторы, поскольку idempotent=false. "
+            "Единственный выход имеет индекс 0 (Опубликовано), соединяй только его. "
+            "Результат записывается в context.confluence_publication; исходный объект не заменяется. "
+            "Не меняй отправку письма, другие ветви и правила показа кнопки, если пользователь этого не просил."
+        ),
         "idempotent": False, "simulation_safe": False,
         "reads": ["title", "context.body"], "writes": ["context.confluence_publication"],
         "parameters_schema": {

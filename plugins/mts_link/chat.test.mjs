@@ -98,3 +98,55 @@ test('common space is a tracked selection, distinct from an empty map', () => {
  assert.deepEqual(selectedChatProjects('{}'),{});
  assert.throws(()=>selectedChatProjects(JSON.stringify({[CHAT.chatId]:'unknown'})));
 });
+
+test('current createdAt milliseconds and legacy seconds produce the same valid date', () => {
+  const base = { id: 'aaaa1b2c3d4e5f60718293a4b5c6d7e8', authorId: 'u1', text: 'Synthetic update' };
+  const expected = '2026-10-15T11:00:00.000Z';
+  for (const date of [{createdAt: Date.parse(expected)}, {createdAt: Date.parse(expected) / 1000}, {createdAtMs: Date.parse(expected)}]) {
+    assert.equal(chatMessageRecord(CHAT, {...base,...date}, PROFILES).occurred_at, expected);
+  }
+  assert.equal(chatMessageRecord(CHAT, {...base,createdAt: Date.parse(expected)*1000}, PROFILES), null);
+});
+
+test('createdAt recovery replays legacy cursors once, respects cutoff and keeps chronology across pages', async () => {
+  const {createHash} = await import('node:crypto');
+  const slot = createHash('sha256').update(CHAT.chatId).digest('hex').slice(0,16);
+  const key = `mts_chat_cursors_${slot[0]}`;
+  const now = new Date('2026-10-15T12:00:00Z');
+  const ids = Array.from({length:52}, (_,i)=>i.toString(16).padStart(32,'0'));
+  const recent = ids.map((id,i)=>({id,text:'Synthetic update',authorId:'u1',createdAt:now.getTime()-(i+1)*60000}));
+  const old = {id:'f'.repeat(32),text:'Outside requested history',createdAt:now.getTime()-10*86400000};
+  const cursors = new Map([[key,{[slot]:ids[0],other_slot:'unrelated-cursor'}]]);
+  const context = {get:async k=>({found:cursors.has(k),value:structuredClone(cursors.get(k))}),put:async(k,v)=>cursors.set(k,structuredClone(v))};
+  const socket = {call:async(method,p)=>{
+    if(method==='Chat.GetMyChannelsV3')return {value:{items:[CHAT]}};
+    if(method==='Chat.GetMyDialogsAndGroupChatsV3')return {value:{items:[]}};
+    if(method==='Chat.GetMessagesV2')return {value:{messages:p.from?[old,...recent.slice(50).reverse()]:recent.slice(0,50).reverse(),memberProfiles:[...PROFILES.values()]}};
+    throw Error('Unexpected method');
+  }};
+  const config={days:7,chatProjects:{[CHAT.chatId]:'root'}};
+  const accepted=[];
+  let fail=true;
+  const send=async ({messages})=>{
+    if(fail){fail=false;throw Error('Synthetic delivery failure');}
+    accepted.push(...messages);return {created:messages.length};
+  };
+  await assert.rejects(syncChats(socket,context,send,config,now),/Synthetic delivery failure/);
+  assert.equal(cursors.get(key)[slot],ids[0],'failed delivery must not commit a recovery cursor');
+  const recovered=await syncChats(socket,context,send,config,now);
+  assert.equal(recovered.created,52);
+  assert.deepEqual(accepted.map(m=>m.external_id),ids.toReversed().map(id=>`mts-chat:${id}`));
+  assert.equal(cursors.get(key).other_slot,'unrelated-cursor');
+  assert.equal(cursors.get(key)[slot].id,ids[0]);
+  const resumed=await syncChats(socket,context,async()=>{throw Error('Duplicate replay');},config,now);
+  assert.equal(resumed.created,0);
+});
+
+test('person directory receives original account login and source-scoped ID', () => {
+  const profiles = new Map([['u1', {userId:'u1',displayName:'synthetic.login',login:'synthetic.login'}]]);
+  const record = chatMessageRecord(CHAT, {id:'aaaa1b2c3d4e5f60718293a4b5c6d7e8',authorId:'u1',text:'Synthetic update',createdAt:1792062000000}, profiles);
+  assert.equal(record.participants[0].external_id,'u1');
+  assert.equal(record.participants[0].login,'synthetic.login');
+  assert.equal(record.participants[0].role,'from');
+  assert.equal(record.participants[0].address,undefined,'No fabricated email domain');
+});

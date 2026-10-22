@@ -92,7 +92,7 @@ func TestLLMTransmitsPlainTranscriptWithoutJSONEncoding(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Error(err)
 		}
-		if len(payload.Messages) != 2 || payload.Messages[0].Content != "Составь резюме этой встречи." || payload.Messages[1].Content != transcript {
+		if len(payload.Messages) != 2 || !strings.HasPrefix(payload.Messages[0].Content, "Составь резюме этой встречи.") || !strings.Contains(payload.Messages[0].Content, "Обязательный язык ответа: русский (ru)") || payload.Messages[1].Content != transcript {
 			t.Errorf("model did not receive the plain original transcript: %+v", payload.Messages)
 		}
 		writeJSON(w, 200, M{"message": M{"content": "Добавить ежедневный тестовый отчёт."}})
@@ -287,13 +287,14 @@ func TestLLMAutomaticTokenLimitDoesNotRestartGeneration(t *testing.T) {
 				calls++
 				var payload M
 				check(json.NewDecoder(r.Body).Decode(&payload))
-				budget := num(obj(payload, "options"), "num_predict")
 				if provider == "openai" {
-					budget = num(payload, "max_tokens")
+					if _, capped := payload["max_tokens"]; capped {
+						t.Error("application still caps generation")
+					}
+				} else if num(obj(payload, "options"), "num_predict") != -1 {
+					t.Error("Ollama generation is capped")
 				}
-				if budget <= 8192 {
-					t.Errorf("small automatic answer budget: %v", budget)
-				}
+
 				if provider == "openai" {
 					writeJSON(w, 200, M{"choices": []M{{"finish_reason": "length", "message": M{"content": ""}}}})
 				} else {

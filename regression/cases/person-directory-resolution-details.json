@@ -1,0 +1,8 @@
+{
+  "id": "person-directory-resolution-details",
+  "kind": "person_directory_resolution_details",
+  "condition": "A fictional source contains a name with an explicit email and source ID, plus a name-only observation. Two directory persons share that name; the explicit email identifies one person uniquely.",
+  "reported_behavior": "The first observation is matched while the second only says ambiguous, hiding the candidates and matching basis. Identical login and email values are repeated in the source facts.",
+  "expected_behavior": "Show the matching basis for both observations and all returned candidate names and emails for the ambiguous name. Render duplicate login/email values once without changing stored facts. Reading the page must not select a person, merge identities or modify mappings.",
+  "automated_check": "platforms/web/tests/persons.test.cjs: person observations explain email matches and name ambiguity"
+}

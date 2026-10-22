@@ -278,7 +278,8 @@
   "ChatQuery": [
     "query",
     "history",
-    "tag_ids"
+    "tag_ids",
+    "debug"
   ],
   "ChatReference": [
     "key",
@@ -328,7 +329,9 @@
     "tag_ids",
     "all_projects",
     "context_valid",
-    "session_id"
+    "session_id",
+    "debug",
+    "debug_responses"
   ],
   "AdminSettingsWrite": [
     "settings",

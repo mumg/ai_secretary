@@ -81,7 +81,11 @@ func memoryCaptureModel(t *testing.T, s *Server) *memoryPromptProbe {
 		p.inputs = append(p.inputs, input)
 		p.Unlock()
 		answer := "Synthetic conversational answer"
-		if candidates, ok := input["candidates"].([]any); ok {
+		if input["classification_only"] == true {
+			answer = `{"category":"search"}`
+		} else if input["workflow_inventory"] != nil {
+			answer = `{"operation":"none","workflow_id":"","name":"","request":"","questions":[]}`
+		} else if candidates, ok := input["candidates"].([]any); ok {
 			ids := []string{}
 			for _, raw := range candidates {
 				ids = append(ids, str(M(raw.(map[string]any)), "reference_id"))

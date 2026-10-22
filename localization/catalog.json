@@ -4938,5 +4938,121 @@
   "Рецензия": {
     "en": "Review",
     "zh": "审核"
+  },
+  "Приостановить обработку": {
+    "en": "Pause processing",
+    "zh": "暂停处理"
+  },
+  "Возобновить обработку": {
+    "en": "Resume processing",
+    "zh": "恢复处理"
+  },
+  "Обработка приостановлена": {
+    "en": "Processing paused",
+    "zh": "处理已暂停"
+  },
+  "Обработка возобновлена": {
+    "en": "Processing resumed",
+    "zh": "处理已恢复"
+  },
+  "Обработка приостановлена. Новые фоновые запросы к LLM не запускаются. Текущие запросы завершаются, чат доступен.": {
+    "en": "Processing is paused. New background LLM requests will wait. Current requests can finish; chat remains available.",
+    "zh": "处理已暂停。新的后台 LLM 请求将等待，当前请求可以完成，聊天仍可使用。"
+  },
+  "Пауза сохраняет очередь и освобождает LLM после завершения текущих запросов. Чат остаётся доступен.": {
+    "en": "Pausing preserves the queue and frees the LLM after current requests finish. Chat remains available.",
+    "zh": "暂停会保留队列，并在当前请求完成后释放 LLM。聊天仍可使用。"
+  },
+  ") и их варианты произношения.": {
+    "en": ") and their pronunciation variants.",
+    "zh": "）及其发音变体。"
+  },
+  "Будут удалены все словосочетания (": {
+    "en": "All phrases will be deleted (",
+    "zh": "将删除所有词组（"
+  },
+  "Добавлено: {0}, объединено: {1}": {
+    "en": "Added: {0}, merged: {1}",
+    "zh": "新增：{0}，合并：{1}"
+  },
+  "Добавляйте словосочетания вручную. Произношения рассчитываются только при добавлении; пользовательские варианты указывайте по одному на строке.": {
+    "en": "Add phrases manually. Pronunciations are calculated only when added; enter one custom variant per line.",
+    "zh": "手动添加词组。仅在添加时计算发音；自定义变体每行输入一个。"
+  },
+  "Новое словосочетание": {
+    "en": "New phrase",
+    "zh": "新词组"
+  },
+  "Очистить весь словарь?": {
+    "en": "Clear the entire dictionary?",
+    "zh": "清空整个词典？"
+  },
+  "Очистить всё": {
+    "en": "Clear all",
+    "zh": "全部清空"
+  },
+  "Очистить словарь": {
+    "en": "Clear dictionary",
+    "zh": "清空词典"
+  },
+  "Ошибки LLM": {
+    "en": "LLM errors",
+    "zh": "LLM 错误"
+  },
+  "Поиск по словарю": {
+    "en": "Search dictionary",
+    "zh": "搜索词典"
+  },
+  "Пользовательские варианты": {
+    "en": "Custom variants",
+    "zh": "自定义变体"
+  },
+  "Произношения": {
+    "en": "Pronunciations",
+    "zh": "发音"
+  },
+  "Рассчитанные при добавлении": {
+    "en": "Calculated when added",
+    "zh": "添加时计算"
+  },
+  "Словарь": {
+    "en": "Dictionary",
+    "zh": "词典"
+  },
+  "Словосочетание": {
+    "en": "Phrase",
+    "zh": "词组"
+  },
+  "Словосочетаний: {0}": {
+    "en": "Phrases: {0}",
+    "zh": "词组：{0}"
+  },
+  "Сохранённый обмен": {
+    "en": "Saved exchange",
+    "zh": "已保存的交互"
+  },
+  "Файл словаря превышает 8 МиБ": {
+    "en": "Dictionary file exceeds 8 MiB",
+    "zh": "词典文件超过 8 MiB"
+  },
+  "Рассчитанные": {
+    "en": "Calculated",
+    "zh": "已计算"
+  },
+  "Пользовательские": {
+    "en": "Custom",
+    "zh": "自定义"
+  },
+  "Рассчитанные произношения": {
+    "en": "Calculated pronunciations",
+    "zh": "已计算的发音"
+  },
+  "Есть несохранённые изменения": {
+    "en": "Unsaved changes",
+    "zh": "有未保存的更改"
+  },
+  "Редактируйте ячейки; варианты разделяйте точкой с запятой. Ctrl+S — сохранить.": {
+    "en": "Edit cells; separate variants with semicolons. Ctrl/Cmd+S to save.",
+    "zh": "编辑单元格；使用分号分隔变体。Ctrl/Cmd+S 保存。"
   }
 }

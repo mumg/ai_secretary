@@ -174,7 +174,8 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 		if title == "" {
 			title = str(env, "title")
 		}
-		q.wfExec(`INSERT INTO wf_reviews(id,run_id,step_id,title,description,envelope) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(step_id) DO NOTHING`, newID(), run["id"], step["id"], title, str(p, "description"), workflowJSON(env))
+		sourceURL := reviewSourceURL(workflowParameter(p["source_url"], env))
+		q.wfExec(`INSERT INTO wf_reviews(id,run_id,step_id,title,description,envelope,source_url) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(step_id) DO NOTHING`, newID(), run["id"], step["id"], title, str(p, "description"), workflowJSON(env), sourceURL)
 		return "WAITING_REVIEW", []int{}
 	case "core.wait":
 		if !boolean(obj(step, "operation"), "timer_set") {
@@ -186,6 +187,10 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 			return "WAITING_TIME", []int{}
 		}
 	case "core.create_task":
+		// Queued executions retain their old graph snapshot after an update.
+		if workflowLegacyMeetingFallback(run) {
+			return "COMPLETED", []int{0}
+		}
 		values := M{"title": str(env, "title"), "description": str(c, "description"), "manually_created": false}
 		for _, key := range []string{"title", "description", "due_at", "priority", "status", "evidence", "source_event_id"} {
 			if value, ok := p[key]; ok {
@@ -290,6 +295,11 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 }
 func numberValue(v any) float64 { return num(M{"v": v}, "v") }
 func (q *request) createDelegation(values M) M {
+	source := ""
+	if validUUID(str(values, "source_event_id")) {
+		source = str(q.get("communication_events", values["source_event_id"]), "source_id")
+	}
+	values = q.directoryAssignee(source, values)
 	row := q.insert("delegations", values)
 	q.workflowEmit("assignment.created", row)
 	return row

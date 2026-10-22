@@ -296,6 +296,9 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 	var step, run M
 	var token string
 	worked, err := s.job(ctx, func(q *request) bool {
+		if q.processingPaused() {
+			return false
+		}
 		q.workflowSeed()
 		q.wfExec(`UPDATE wf_steps SET state='WAITING_EFFECT',error='Исход внешнего действия неизвестен; требуется сверка',updated_at=now() WHERE state='WAITING_PLUGIN' AND lease_until<now() AND operation->>'side_effects'='true' AND coalesce(operation->>'idempotent','false')<>'true'`)
 		q.wfExec(`UPDATE wf_steps SET state='PENDING',updated_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN') AND next_at<=now()`)

@@ -102,12 +102,12 @@ func (c Config) Defaults() Object {
 		provider, baseURL, model = "llama_cpp", local, "qwen3-4b-q4-k-m"
 	}
 	base := Merge(Object{
-		"server":                 Object{"timezone": "Europe/Moscow", "public_url": c.PublicURL, "log_level": Env("LOG_LEVEL", "INFO")},
+		"server":                 Object{"timezone": "Europe/Moscow", "public_url": c.PublicURL, "log_level": Env("LOG_LEVEL", "INFO"), "response_language": "ru"},
 		"calendar":               Object{"country": "RU", "workday_start": "10:00", "workday_end": "17:00", "daily_plan_time": "08:00", "auto_update": true, "weekend_due_policy": "previous_workday", "working_dates": []any{}, "non_working_dates": []any{}},
 		"llm":                    Object{"provider": provider, "base_url": baseURL, "model": model, "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300), "max_parallel_requests": float64(1)},
 		"embedding":              EmbeddingDefaults(),
 		"llm_prompt_corrections": Object{"message_analysis": "", "task_extraction": "", "delegation_analysis": "", "meeting_delegations": "", "meeting_summary_facts": "", "meeting_summary": "", "thread_topics": "", "email_thread_match": "", "meeting_topic_match": "", "archive_reference_selection": "", "archive_answer": "", "task_formalization": "", "due_date_resolution": "", "diagnostic_redaction": ""},
-		"worker":                 Object{"poll_interval_seconds": float64(60), "batch_size": float64(10), "ranking_interval_seconds": float64(900)},
+		"worker":                 Object{"poll_interval_seconds": float64(60), "batch_size": float64(10), "ranking_interval_seconds": float64(900), "processing_paused": false},
 		"notifications":          Object{"due_soon_minutes": float64(60), "overdue_repeat_hour": float64(10), "mode": "immediate", "quiet_hours_enabled": false, "quiet_start": "22:00", "quiet_end": "08:00", "daily_summary": true},
 		"document_parser":        Object{"timeout_seconds": float64(30), "max_bytes": float64(26214400), "max_characters": float64(100000)},
 		"meeting_results":        Object{"automation": "none"},
@@ -226,7 +226,13 @@ func Validate(p Object) error {
 			return fmt.Errorf("invalid LLM prompt correction %s", key)
 		}
 	}
+	if _, ok := Section(p, "worker")["processing_paused"].(bool); !ok {
+		return errors.New("invalid worker.processing_paused")
+	}
 	server := Section(p, "server")
+	if language := Text(server, "response_language"); language != "ru" && language != "en" && language != "zh" {
+		return errors.New("invalid server.response_language")
+	}
 	if _, e := time.LoadLocation(Text(server, "timezone")); e != nil {
 		return errors.New("invalid IANA timezone")
 	}
