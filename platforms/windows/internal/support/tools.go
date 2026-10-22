@@ -149,6 +149,11 @@ func (e *Engine) Execute(ctx context.Context, data []byte) (out Response, failur
 		e.Audit.Append("rejected", Result{Status: "invalid_request"})
 		return Response{}, ErrProtocol
 	}
+	// Preserve original bytes in "received" and also show the parsed request
+	// directly, so the client's console does not require base64 decoding.
+	if err := e.Audit.Append("request", cmd); err != nil {
+		return Response{}, err
+	}
 	if old, ok := e.previous[cmd.ID]; ok {
 		if old.command != cmd {
 			return Response{}, ErrProtocol

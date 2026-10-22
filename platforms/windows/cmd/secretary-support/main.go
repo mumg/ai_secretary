@@ -33,7 +33,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "Не удалось определить локальные каталоги Windows.")
 		return 1
 	}
-	audit, e := support.NewAudit(logs)
+	audit, e := support.NewAudit(logs, os.Stdout)
 	if e != nil {
 		fmt.Fprintln(os.Stderr, "Не удалось открыть защищённый локальный журнал. Диагностика остановлена.")
 		return 1
