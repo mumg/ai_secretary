@@ -21,6 +21,7 @@
 | Переписки и объединение писем | [EMAIL_THREADS.md](EMAIL_THREADS.md) |
 | Коррекция терминов в ASR-транскриптах | [asr-term-correction.md](asr-term-correction.md) |
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
+| Удаление Windows-установки с сохранением данных | [windows-cleaner.md](windows-cleaner.md) |
 | Локальные обновления macOS и Linux | [local-updates.md](local-updates.md) |
 | Ускорение общего сервиса llama.cpp | [local-model-acceleration.md](local-model-acceleration.md) |
 | Предварительная конфигурация | [PRECONFIGURATION.md](PRECONFIGURATION.md) |

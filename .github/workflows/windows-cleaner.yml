@@ -1,0 +1,87 @@
+name: AI Secretary Windows Cleaner
+
+on:
+  push:
+    branches: [devel]
+    paths:
+      - '.github/workflows/windows-cleaner.yml'
+      - 'platforms/windows/cmd/secretary-cleaner/**'
+      - 'platforms/windows/internal/cleaner/**'
+      - 'platforms/windows/shortcut_assets.go'
+      - 'platforms/windows/shortcut-utils.ps1'
+      - 'platforms/windows/build-cleaner.py'
+      - 'platforms/windows/smoke-cleaner.ps1'
+      - 'platforms/windows/tests/test_cleaner.py'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the tested Windows cleaner'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-cleaner-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  build-test-publish:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: platforms/windows/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - name: Check versions and cleaner tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python platforms/windows/build.py --check-version
+          if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
+          go -C platforms/windows vet ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Go vet failed' }
+          go -C platforms/windows test -race ./...
+          if ($LASTEXITCODE -ne 0) { throw 'Windows tests failed' }
+          python -m unittest discover -s platforms/windows/tests -p test_cleaner.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Cleaner build tests failed' }
+      - name: Build standalone EXE
+        shell: pwsh
+        run: |
+          $buildId = $env:GITHUB_SHA.Substring(0,12)
+          python platforms/windows/build-cleaner.py --build-id $buildId
+          if ($LASTEXITCODE -ne 0) { throw 'Cleaner compilation failed' }
+      - name: Test broken uninstaller, real services, registry and preserved data
+        shell: pwsh
+        run: ./platforms/windows/smoke-cleaner.ps1
+      - name: Verify tested artifact
+        shell: pwsh
+        run: |
+          $buildId = $env:GITHUB_SHA.Substring(0,12)
+          python platforms/windows/build-cleaner.py --verify --build-id $buildId
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact verification failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-cleaner-${{ github.sha }}
+          path: dist/windows/cleaner/*
+          if-no-files-found: error
+      - name: Publish tested cleaner
+        if: github.event_name == 'push' || inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          short="${GITHUB_SHA:0:12}"
+          bash scripts/publish_github_release.sh "windows-cleaner-v${version}-${short}" \
+            "Windows Cleaner ${version} (${short})" \
+            "Автономное удаление AI Secretary для Windows x64 с сохранением базы, настроек, сертификатов и моделей. Работает без повреждённого деинсталлятора. Запустите EXE вне папки установленной программы, подтвердите права администратора и удаление. Проверено на Windows Server 2022. Исходный код приложения не публикуется." \
+            "dist/windows/cleaner/AI-Secretary-Cleaner-${version}-${short}-windows-x64.exe" \
+            dist/windows/cleaner/SHA256SUMS
