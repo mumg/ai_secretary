@@ -230,6 +230,8 @@ func (h *LocalHost) Probe(ctx context.Context, name string, target int) Result {
 		return r
 	case "database", "queues", "invariants", "llm", "sources", "plugins":
 		return h.databaseProbe(ctx, name)
+	case "mts_link":
+		return h.mtsLinkProbe(ctx, target)
 	case "llm_probe":
 		return h.llmProbe(ctx, target)
 	case "embedding":

@@ -11,7 +11,29 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
+
+// Valid JSON is displayed as JSON, never as base64. Invalid UTF-8 cannot be a
+// protocol command: preserve such rejected input as decimal bytes, not an
+// opaque encoded blob. No malformed bytes can become terminal control codes.
+func plaintextAuditValue(data []byte) any {
+	if utf8.Valid(data) && json.Valid(data) {
+		return json.RawMessage(data)
+	}
+	if utf8.Valid(data) {
+		return struct {
+			Text string `json:"text"`
+		}{string(data)}
+	}
+	values := make([]uint16, len(data))
+	for i, value := range data {
+		values[i] = uint16(value)
+	}
+	return struct {
+		Bytes []uint16 `json:"invalid_utf8_bytes"`
+	}{values}
+}
 
 type FileAudit struct {
 	mu       sync.Mutex

@@ -46,6 +46,13 @@ func TestDiagnosticQueriesAgainstSyntheticDatabase(t *testing.T) {
 			}
 		})
 	}
+	t.Run("mts_link", func(t *testing.T) {
+		r := h.Probe(ctx, "mts_link", 0)
+		if r.Status != "ok" || len(r.Metrics) != len(mtsLinkMetrics) {
+			t.Fatal("empty MTS Link aggregate failed", r)
+		}
+		testMTSLinkAggregates(t, ctx, conn)
+	})
 	readOnly, e := h.db(ctx)
 	if e != nil {
 		t.Fatal(e)
