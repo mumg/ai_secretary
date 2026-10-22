@@ -29,3 +29,29 @@ func TestMeetingEmptyResultDoesNotComplete(t *testing.T) {
 	}()
 	summarizeMeetingWith(M{"body": "Вымышленная встреча"}, 16384, func(string, any, string, string) M { return M{} })
 }
+
+func TestMeetingSummaryDoesNotInferParticipantRoles(t *testing.T) {
+	body := "00:01 · Вымышленный участник А: Предлагаю начать обсуждение каталога.\n00:02 · Вымышленный участник Б: Я подготовлю журнал изменений."
+	expected := "Участники: Вымышленный участник А, Вымышленный участник Б.\nДоговорённость: Вымышленный участник Б подготовит журнал изменений."
+	calls := 0
+	result := summarizeMeetingWith(M{"body": body}, 16384, func(prompt string, input any, schema, purpose string) M {
+		calls++
+		if input != body || purpose != "meeting_summary" || schema != "" {
+			t.Fatal("participant rule changed the meeting input or request routing")
+		}
+		for _, rule := range []string{"Не определяй и не указывай роли", "только имена", "без группировки по ролям", "сохраняй конкретных ответственных"} {
+			if !strings.Contains(prompt, rule) {
+				t.Fatalf("actual summary request lacks participant policy: %s", rule)
+			}
+		}
+		return M{"answer": expected}
+	})
+	if calls != 1 || str(result, "summary") != expected {
+		t.Fatal("names or explicit action ownership were lost")
+	}
+	for _, key := range []string{"analyze", "meeting_summary_facts", "meeting_summary"} {
+		if !strings.Contains(str(obj(llmDefinitions, "prompts"), key), "Не определяй и не указывай роли") {
+			t.Fatalf("meeting analysis stage %s lacks participant policy", key)
+		}
+	}
+}

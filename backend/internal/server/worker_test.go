@@ -178,6 +178,13 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 		}
 		result := M{"summary": "Поручение подготовить отчёт", "thread_summary": "Подготовить отчёт", "categories": []string{}, "keywords": []string{"отчёт"}, "people": []string{}, "organizations": []string{}, "decisions": []string{}, "agreements": []string{}, "tasks": []M{{"title": "Подготовить отчёт", "description": nil, "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99, "evidence": "Подготовь отчёт", "assignment_evidence": "Подготовь отчёт"}}, "completion_candidates": []any{}, "mailing": M{"detected": false, "confidence": 1, "kind": "not_mailing"}}
 		content := string(must(json.Marshal(result)))
+		if obj(obj(payload, "format"), "properties")["category"] != nil {
+			content = `{"category":"search"}`
+		}
+		if obj(obj(payload, "format"), "properties")["operation"] != nil {
+			content = `{"operation":"none","workflow_id":"","name":"","request":"","questions":[]}`
+		}
+
 		if obj(obj(payload, "format"), "properties")["reference_ids"] != nil {
 			content = `{"reference_ids":["E1","T2"]}`
 		}

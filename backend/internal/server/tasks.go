@@ -48,7 +48,9 @@ func (q *request) rerank() {
 	now := q.now()
 	for _, t := range q.rows("SELECT * FROM tasks WHERE status IN ('NEW','IN_PROGRESS','POSSIBLY_COMPLETED')") {
 		score, reasons := domain.Rank(str(t, "priority"), str(t, "status"), timestamp(t["due_at"]), now)
-		q.updateTask(t["id"], M{"ranking_score": score, "ranking_reasons": reasons})
+		if num(t, "ranking_score") != score || hash(t["ranking_reasons"]) != hash(reasons) {
+			q.updateTask(t["id"], M{"ranking_score": score, "ranking_reasons": reasons})
+		}
 	}
 }
 func (q *request) rebuildPlan() M {
@@ -104,9 +106,9 @@ func (s *Server) taskRoutes() {
 			fail(422, "Query too long")
 		}
 		order := q.r.URL.Query().Get("order")
-		sortSQL := "ranking_score DESC,due_at NULLS LAST"
+		sortSQL := "ranking_score DESC,due_at NULLS LAST,id"
 		if order == "due" {
-			sortSQL = "CASE priority WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3 WHEN 'NORMAL' THEN 2 ELSE 1 END DESC,due_at NULLS LAST"
+			sortSQL = "CASE priority WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3 WHEN 'NORMAL' THEN 2 ELSE 1 END DESC,due_at NULLS LAST,id"
 		} else if order != "" && order != "rank" {
 			fail(422, "Invalid order")
 		}

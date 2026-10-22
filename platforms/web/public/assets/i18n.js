@@ -59,6 +59,15 @@
       }
     }
   };
+  // Working screens await this before their API calls. Reading static help
+  // must not change server settings or require an API connection.
+  let synchronization;
+  Object.defineProperty(api, 'ready', {get() {
+    return synchronization ||= typeof globalThis.fetch === 'function'
+      ? fetch('/api/v1/ui/language', {method:'PUT', credentials:'same-origin',
+          headers:{'Content-Type':'application/json'}, body:JSON.stringify({language:api.language})}).catch(() => {})
+      : Promise.resolve();
+  }});
   globalThis.SecretaryI18n = api;
   globalThis.tr = api.t;
   api.translateStatic();

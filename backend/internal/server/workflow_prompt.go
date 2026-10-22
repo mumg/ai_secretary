@@ -107,6 +107,14 @@ func (q *request) workflowPrompt(send func(M)) any {
 	if workflowTransferHasSecrets(workflowMap(before)) {
 		fail(422, "Уберите секреты из параметров процесса перед отправкой в LLM; используйте источники.")
 	}
+	input, confluence := q.workflowPromptInput(b, before)
+	return q.workflowGeneratePrompt(d, before, input, confluence, send)
+}
+
+func (q *request) workflowPromptInput(b M, before workflowGraph) (M, []M) {
+	if workflowTransferHasSecrets(workflowMap(before)) {
+		fail(422, "Уберите секреты из параметров процесса; используйте источники")
+	}
 	history := workflowRecords(b["history"])
 	if len(history) > 40 {
 		fail(422, "Диалог слишком длинный. Начните новый диалог.")
@@ -118,7 +126,7 @@ func (q *request) workflowPrompt(send func(M)) any {
 	catalog := []M{}
 	confluence := []M{}
 	for _, c := range q.workflowCatalog() {
-		catalog = append(catalog, pick(c, "id", "name", "version", "outputs", "parameters_schema", "package_id", "plugin_id", "source_id", "source_label", "hidden", "side_effects"))
+		catalog = append(catalog, pick(c, "id", "name", "version", "outputs", "parameters_schema", "package_id", "plugin_id", "source_id", "source_label", "hidden", "description", "llm_instructions", "reads", "writes", "context_schema", "side_effects", "idempotent", "simulation_safe"))
 		if c["package_id"] == "confluence_resources" && strings.HasSuffix(str(c, "id"), ":publish_page") {
 			confluence = append(confluence, pick(c, "plugin_id", "source_id", "source_label"))
 		}
@@ -129,6 +137,7 @@ func (q *request) workflowPrompt(send func(M)) any {
 		defaults["confluence_publish_plugin_id"] = confluence[0]["plugin_id"]
 	}
 	input := M{"history": history, "sources": sources, "source_defaults": defaults, "request": str(b, "prompt"), "graph": workflowMap(before), "components": catalog, "object_types": workflowObjectLabels, "timezone": str(obj(q.settings(), "server"), "timezone")}
+	input["object_actions"] = workflowGraphActions(before)
 	if b["proposal"] != nil {
 		proposal := workflowPromptGraph(workflowActionEditorGraph(workflowDecode(b["proposal"])))
 		if workflowTransferHasSecrets(workflowMap(proposal)) {
@@ -139,6 +148,10 @@ func (q *request) workflowPrompt(send func(M)) any {
 	if len(workflowJSON(input)) > 1<<20 {
 		fail(422, "Граф и каталог слишком велики для редактирования через LLM")
 	}
+	return input, confluence
+}
+
+func (q *request) workflowGeneratePrompt(d M, before workflowGraph, input M, confluence []M, send func(M)) M {
 	stream := AnalysisStream{}
 	if send != nil {
 		send(M{"type": "status", "message": "Изучаю процесс и доступные источники"})
@@ -148,10 +161,12 @@ func (q *request) workflowPrompt(send func(M)) any {
 	}
 	for attempt := 0; attempt < 2; attempt++ {
 		answer := must(q.analysisValue(AnalysisRequest{Purpose: "workflow_edit", Prompt: workflowEditingSkill, Schema: "WorkflowEditProposal", Input: input, Stream: stream}))
-		current := q.wfOne(`SELECT draft_revision,deleted_at FROM wf_definitions WHERE id=$1`, d["id"])
-		workflowRequireEditable(current)
-		if num(current, "draft_revision") != num(d, "draft_revision") {
-			fail(409, "Черновик изменился во время запроса к LLM. Повторите запрос для новой версии.")
+		if str(d, "id") != "" {
+			current := q.wfOne(`SELECT draft_revision,deleted_at FROM wf_definitions WHERE id=$1`, d["id"])
+			workflowRequireEditable(current)
+			if num(current, "draft_revision") != num(d, "draft_revision") {
+				fail(409, "Черновик изменился во время запроса к LLM. Повторите запрос для новой версии.")
+			}
 		}
 		result := q.workflowPromptProposal(answer, before, d["draft_revision"], confluence)
 		if boolean(result, "ready") || len(stringsArray(result["questions"])) > 0 || len(stringsArray(result["issues"])) == 0 || attempt == 1 {
@@ -248,8 +263,60 @@ func (q *request) workflowPromptProposal(answer M, before workflowGraph, revisio
 	result["graph"], result["issues"] = workflowMap(graph), issues
 	result["changes"] = workflowDiff(workflowMap(before), workflowMap(graph))
 	result["ready"] = len(questions) == 0 && len(issues) == 0
+	if boolean(result, "ready") {
+		// Display only after a successful save, never as a model's prediction.
+		result["applied_summary"] = workflowAppliedSummary(before, graph)
+	}
 	if len(issues) > 0 {
 		result["summary"] = "Предложение не прошло проверку. Граф процесса не изменён."
 	}
 	return result
+}
+
+func workflowAppliedSummary(before, after workflowGraph) string {
+	old, current := map[string]workflowNode{}, map[string]workflowNode{}
+	for _, n := range before.Nodes {
+		old[n.ID] = n
+	}
+	for _, n := range after.Nodes {
+		current[n.ID] = n
+	}
+	added, updated, removed := []string{}, []string{}, []string{}
+	name := func(n workflowNode) string {
+		if n.Name != "" {
+			return "«" + n.Name + "»"
+		}
+		return "«" + n.Type + "»"
+	}
+	for _, n := range after.Nodes {
+		previous, exists := old[n.ID]
+		if !exists {
+			added = append(added, name(n))
+			continue
+		}
+		if string(workflowJSON(pick(workflowMap(previous), "name", "type", "parameters", "settings"))) != string(workflowJSON(pick(workflowMap(n), "name", "type", "parameters", "settings"))) {
+			updated = append(updated, name(n))
+		}
+	}
+	for _, n := range before.Nodes {
+		if _, exists := current[n.ID]; !exists {
+			removed = append(removed, name(n))
+		}
+	}
+	lines := []string{}
+	for _, change := range []struct {
+		label string
+		names []string
+	}{{"Добавлены шаги", added}, {"Обновлены шаги", updated}, {"Удалены шаги", removed}} {
+		if len(change.names) > 0 {
+			lines = append(lines, change.label+": "+strings.Join(change.names, ", ")+".")
+		}
+	}
+	if string(workflowJSON(before.Connections)) != string(workflowJSON(after.Connections)) {
+		lines = append(lines, "Связи между шагами обновлены.")
+	}
+	if len(lines) == 0 {
+		return "Настройки процесса сохранены."
+	}
+	return strings.Join(lines, "\n")
 }

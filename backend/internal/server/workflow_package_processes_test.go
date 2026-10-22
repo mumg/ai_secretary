@@ -24,7 +24,7 @@ func TestWorkflowFallbackOnlyForUnsubscribedObjectsAndNoTaskRecursion(t *testing
 	emit := func(object M) M {
 		var run M
 		policyJob(t, s, func(q *request) {
-			q.workflowEmit("meeting_result.created", object)
+			q.workflowEmit("thread.created", object)
 			run = q.wfOne(`SELECT * FROM wf_runs WHERE object_id=$1 ORDER BY created_at DESC LIMIT 1`, object["id"])
 		})
 		return run
@@ -45,7 +45,7 @@ func TestWorkflowFallbackOnlyForUnsubscribedObjectsAndNoTaskRecursion(t *testing
 		}
 	})
 	g := workflowLinear([]string{"core.trigger", "core.review", "core.finish"})
-	g.Nodes[0].Parameters = M{"object_type": "meeting_result"}
+	g.Nodes[0].Parameters = M{"object_type": "thread"}
 	custom := workflowPublishObjectTest(t, s, g)
 	object["id"] = newID()
 	run := emit(object)

@@ -1,0 +1,8 @@
+{
+  "id": "review-semantic-content",
+  "kind": "review_semantic_content",
+  "condition": "A fictional task requiring approval has a title, description and evidence alongside IDs, confidence, timestamps and execution settings.",
+  "reported_behavior": "The review exposes a raw JSON context in a narrow text area and asks the user to save system parameters before making a decision. The readable review also omits the original message link, preventing assessment of the proposed task. Opening the original message offers no in-app return button.",
+  "expected_behavior": "Show only readable semantic content. Clicking an editable field opens a popup and autosaves that field. Keep system parameters intact, preserve drafts on failures, reject stale revisions, and use Confirm and Reject without redundant explanations. Accept optional source_url when requesting approval, show a safe link, and preserve existing original-message links without exposing editable system fields. Show Back on the original message opened from a review and restore the review and its scroll position.",
+  "automated_check": "TestReviewSemanticFieldsAutosaveAndProtectedParameters; TestReviewMailFieldEditKeepsOtherPayloadAndDecisionRevision; TestReviewStructuredSemanticContent; platforms/web/tests/ui.test.cjs: review displays semantic fields and autosaves a popup edit before approval; review popup preserves unsaved content after a conflict and does not approve; TestReviewOptionalSourceURL; review displays an optional external source link and hides absent sources"
+}

@@ -3,9 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {JSDOM} = require('jsdom');
-function setup(t, system, preference) {
+function setup(t, system, preference, fetch) {
   const dom = new JSDOM('<html><body><h1>Настройки</h1><input placeholder="Поиск по поручениям"><div data-language-settings></div><div id="archive"></div></body></html>', {url:'https://example.test/app/', runScripts:'outside-only'});
   const w = dom.window;
+  if (fetch) w.fetch=fetch;
   Object.defineProperty(w.navigator, 'language', {value:system});
   if (preference) w.localStorage.setItem('secretary.language', preference);
   for (const file of ['translations.js','i18n.js']) w.eval(fs.readFileSync(path.resolve(__dirname, '../public/assets', file),'utf8'));
@@ -32,3 +33,15 @@ test('all catalog entries preserve placeholders in both translations',()=>{
     assert.deepEqual((translations[locale].match(/\{\d+\}|%[sdw]/g)||[]).sort(),(source.match(/\{\d+\}|%[sdw]/g)||[]).sort(),source);
   }
 });
+
+for (const [system, preference, expected] of [['ru-RU','en','en'],['en-US','zh','zh'],['ru-RU','system','ru']]) {
+ test(`resolved language ${expected} is synchronized before model requests`,async t=>{
+  const requests=[];
+  const w=setup(t,system,preference,async(url,options)=>{requests.push({url,options});return {ok:true};});
+  await w.SecretaryI18n.ready;
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].url,'/api/v1/ui/language');
+  assert.equal(requests[0].options.method,'PUT');
+  assert.deepEqual(JSON.parse(requests[0].options.body),{language:expected});
+ });
+}

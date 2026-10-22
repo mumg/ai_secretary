@@ -38,7 +38,7 @@ func TestWorkflowConfluencePermanentPaletteAndConnection(t *testing.T) {
 	}
 	assertPalette(0)
 	g := workflowLinear([]string{"core.trigger", "core.set", "core.confluence.publish", "core.finish"})
-	g.Nodes[1].Parameters = M{"values": M{"context.body": "Synthetic Markdown"}}
+	g.Nodes[1].Parameters = M{"values": M{"context.body": "Synthetic Markdown", "title": "2026-10-20"}}
 	id := workflowTestDefinition(t, s, g)
 	call(t, s, "POST", "/api/v1/admin/workflows/"+id+"/publish", M{"revision": 2}, 422)
 	archive := filepath.Join(t.TempDir(), "confluence.secretary-plugin")
@@ -89,6 +89,9 @@ func TestWorkflowConfluencePermanentPaletteAndConnection(t *testing.T) {
 	step := obj(claim, "step")
 	if step["run_id"] != live["id"] || obj(step, "parameters")["parent_page_id"] != "42" {
 		t.Fatal("connection did not receive publication")
+	}
+	if str(obj(step, "input"), "title") != "2026-10-20" || str(obj(obj(step, "input"), "context"), "body") != "Synthetic Markdown" {
+		t.Fatal("publication did not receive the transformed title and body")
 	}
 	// Connection credentials still cannot ingest data on behalf of a source.
 	signedPluginPathCall(t, s, aid, secret, "synthetic_resource_claim_0001", "resource-jobs:claim", M{}, 200)

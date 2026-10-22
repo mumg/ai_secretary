@@ -3231,6 +3231,30 @@
     "en": "Idle timeout, seconds",
     "zh": "无数据超时（秒）"
   },
+  "Исходное сообщение отсутствует.": {
+    "en": "The original message is unavailable.",
+    "zh": "原始消息不可用。"
+  },
+  "Отменить изменение": {
+    "en": "Discard change",
+    "zh": "放弃更改"
+  },
+  "Сохранение…": {
+    "en": "Saving…",
+    "zh": "正在保存…"
+  },
+  "Назад": {
+    "en": "Back",
+    "zh": "返回"
+  },
+  "Ошибка движка модели": {
+    "en": "Model engine error",
+    "zh": "模型引擎错误"
+  },
+  "Ошибки движка модели": {
+    "en": "Model engine errors",
+    "zh": "模型引擎错误"
+  },
   "Удаление AI Secretary с сохранением данных": {
     "en": "Remove AI Secretary and keep data",
     "zh": "卸载 AI Secretary 并保留数据"
@@ -3262,5 +3286,9 @@
   "Программа удалена. Данные сохранены:\n%s\n\nТеперь можно запустить установщик AI Secretary снова.": {
     "en": "The application was removed. Data was kept:\n%s\n\nYou can now run the AI Secretary installer again.",
     "zh": "应用程序已卸载。保留的数据：\n%s\n\n现在可以重新运行 AI Secretary 安装程序。"
+  },
+  "Отладка LLM": {
+    "en": "LLM debugging",
+    "zh": "LLM 调试"
   }
 }

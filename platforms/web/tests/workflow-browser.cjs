@@ -189,7 +189,7 @@ const { chromium } = require("playwright-core");
     await page.getByRole("button", { name: "Отправить", exact: true }).click();
     await page
       .locator(".wf-prompt-message.assistant.complete")
-      .filter({ hasText: "Изменения сохранены в черновике процесса." })
+      .filter({ hasText: "Процесс «Synthetic browser workflow» обновлён." })
       .waitFor();
     assert.equal(
       await page
@@ -197,6 +197,10 @@ const { chromium } = require("playwright-core");
         .count(),
       0,
     );
+    const savedReply = await page.locator(".wf-prompt-message.assistant.complete").last().innerText();
+    assert.doesNotMatch(savedReply, /Предлагаю|будет/);
+    assert.match(savedReply, /Обновлены шаги/);
+    assert.match(savedReply, /Процесс «Synthetic browser workflow» обновлён/);
     await page
       .locator(".vue-flow__node")
       .filter({ hasText: "Synthetic LLM edited step" })

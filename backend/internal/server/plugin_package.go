@@ -58,6 +58,7 @@ type workflowPluginComponent struct {
 	ID               string   `json:"id"`
 	Name             string   `json:"name"`
 	Description      string   `json:"description,omitempty"`
+	LLMInstructions  string   `json:"llm_instructions"`
 	Category         string   `json:"category,omitempty"`
 	Version          int      `json:"version"`
 	Icon             string   `json:"icon"`
@@ -596,6 +597,9 @@ func validWorkflowComponents(components []workflowPluginComponent, permissions m
 	}
 	ids := map[string]bool{}
 	for _, c := range components {
+		if clean(c.LLMInstructions) == "" || len([]rune(c.LLMInstructions)) > 16000 || strings.ContainsRune(c.LLMInstructions, 0) {
+			return false
+		}
 		if !pluginMetricName.MatchString(c.ID) || ids[c.ID] || clean(c.Name) == "" || len([]rune(c.Name)) > 255 || (c.Version < 1 || c.Version > 1000) || c.Icon == "" || !validPluginIcon(c.Icon, files) || len(c.Outputs) < 1 || len(c.Outputs) > 16 || c.ParametersSchema == nil || c.SideEffects && len(c.Reads) == 0 {
 			return false
 		}

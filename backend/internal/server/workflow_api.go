@@ -41,6 +41,9 @@ func (q *request) workflowInput(kind, id string) M {
 	if event != nil {
 		c["event"] = event
 	}
+	if kind == "result" || kind == "meeting_result" {
+		c["meeting_mail"] = q.workflowResultMailContext(row)
+	}
 	return M{"date": row["created_at"], "source": M{"id": "application", "kind": kind, "object_id": id, "revision": row["updated_at"]}, "sender": nil, "participants": participants, "title": str(row, "title"), "original": workflowClone(row), "context": c}
 }
 func (q *request) workflowRunDetails(id string) M {
@@ -237,8 +240,11 @@ func (s *Server) workflowRoutes() {
 		items := []M{}
 		for _, d := range q.wfRows(`SELECT d.id,d.name,v.graph FROM wf_definitions d JOIN wf_versions v ON v.definition_id=d.id AND v.version=d.published_version WHERE d.enabled AND d.deleted_at IS NULL AND (d.owner_plugin_id IS NULL OR EXISTS(SELECT 1 FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE p.id=d.owner_plugin_id AND p.enabled AND s.enabled AND NOT s.configuration_deleted)) ORDER BY d.id`) {
 			for _, a := range workflowGraphActions(workflowDecode(d["graph"])) {
-				if workflowActionSupports(a, kind, input) && workflowActionApplicable(a, env) {
-					items = append(items, M{"workflow_id": d["id"], "id": a["id"], "label": a["label"]})
+				if workflowActionSupports(a, kind, input) {
+					applicable := workflowActionApplicable(a, env)
+					if applicable || a["on_check_failure"] == "disable" {
+						items = append(items, M{"workflow_id": d["id"], "id": a["id"], "label": a["label"], "primary": boolean(a, "primary"), "disabled": !applicable})
+					}
 				}
 			}
 		}

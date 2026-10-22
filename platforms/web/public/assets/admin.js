@@ -275,6 +275,7 @@ document.querySelectorAll("[data-add-employee]").forEach(button => {
 });
 
 async function request(path, options = {}) {
+	await globalThis.SecretaryI18n?.ready;
   const response = await fetch(`/api/v1/admin${path}`, {
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
@@ -513,6 +514,7 @@ async function saveSettings(event) {
     const editor = document.body.classList.contains("setup-mode")
       ? $(setupIdentity ? "identitySettings" : "llmSettings")
       : event?.currentTarget?.closest(".panel");
+    const editingModel = !editor || ["llmSettings", "analysisConfig"].includes(editor.id);
     const fields = editor?.querySelectorAll("input, textarea, select") || [];
     if (![...fields].filter(field => !field.closest("[hidden]"))
       .every(field => field.reportValidity())) return;
@@ -540,22 +542,22 @@ async function saveSettings(event) {
     s.mail_signature = { text: signature, images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
     s.communication_sources.initial_sync_days = Number($("initialDays").value);
     const provider = $("llmProvider").value;
-    {
+    if (editingModel) {
       s.llm.base_url = provider === 'llama_cpp' ? 'http://127.0.0.1' : $("llmUrl").value.trim();
       s.llm.provider = provider;
       s.llm.model = ($("llmManualModel").checked ? $("llmCustomModel").value : $("llmModel").value).trim();
       if (!s.llm.model) throw Error(tr("Выберите модель"));
       s.llm.context_length = Number($("contextLength").value);
+      s.llm.temperature = Number($("temperature").value);
+      s.llm.auto_create_confidence = Number($("autoConfidence").value);
+      s.llm.possible_completion_confidence = Number($("completionConfidence").value);
+      s.llm.request_timeout_seconds = Number($("llmTimeout").value);
+      s.llm.max_parallel_requests = Number($("llmParallel").value);
+      s.llm_prompt_corrections = s.llm_prompt_corrections || {};
+      document.querySelectorAll("[data-llm-correction]").forEach(field => {
+        s.llm_prompt_corrections[field.dataset.llmCorrection] = field.value.trim();
+      });
     }
-    s.llm.temperature = Number($("temperature").value);
-    s.llm.auto_create_confidence = Number($("autoConfidence").value);
-    s.llm.possible_completion_confidence = Number($("completionConfidence").value);
-    s.llm.request_timeout_seconds = Number($("llmTimeout").value);
-    s.llm.max_parallel_requests = Number($("llmParallel").value);
-    s.llm_prompt_corrections = s.llm_prompt_corrections || {};
-    document.querySelectorAll("[data-llm-correction]").forEach(field => {
-      s.llm_prompt_corrections[field.dataset.llmCorrection] = field.value.trim();
-    });
     s.worker.batch_size = Number($("batchSize").value);
     s.document_parser.max_bytes = Number($("attachmentMb").value) * 1048576;
     s.document_parser.max_characters = Number($("attachmentCharacters").value);
@@ -581,16 +583,20 @@ async function saveSettings(event) {
     s.notifications.daily_summary = $("notificationDaily").checked;
     s.worker.ranking_interval_seconds = Number($("rankingInterval").value);
     s.worker.poll_interval_seconds = Number($("pollInterval").value);
+	// These are changed independently by the language selector/status screen.
+	// An older settings window must not restore its stale snapshot.
+	delete s.worker.processing_paused;
+	delete s.server.response_language;
     const modelConnection = value => { const copy = { ...value }; delete copy.max_parallel_requests; return copy; };
-    const llmChanged = JSON.stringify(modelConnection(settingsState.llm)) !== JSON.stringify(modelConnection(s.llm)) ||
-      Boolean($("llmApiKey").value.trim()) || $("clearLlmApiKey").checked;
+    const llmChanged = editingModel && (JSON.stringify(modelConnection(settingsState.llm)) !== JSON.stringify(modelConnection(s.llm)) ||
+      Boolean($("llmApiKey").value.trim()) || $("clearLlmApiKey").checked);
     checking = document.body.classList.contains("setup-mode");
     if (checking) window.ConfigurationWidgets.setChecking(true);
     const result = await request("/settings", { method: "PUT", body: JSON.stringify({
       settings: s,
 
-      llm_api_key: compatibleModelProvider(provider) ? $("llmApiKey").value.trim() || null : null,
-      clear_llm_api_key: compatibleModelProvider(provider) && $("clearLlmApiKey").checked,
+      llm_api_key: editingModel && compatibleModelProvider(provider) ? $("llmApiKey").value.trim() || null : null,
+      clear_llm_api_key: editingModel && compatibleModelProvider(provider) && $("clearLlmApiKey").checked,
     }) });
 
     populateSettings(result);
@@ -1525,12 +1531,15 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
   document.querySelectorAll(".tab[data-panel], .panel").forEach((node) => node.classList.remove("active"));
   tab.classList.add("active"); $(tab.dataset.panel).classList.add("active");
   document.body.classList.toggle("workflow-settings", tab.dataset.panel === "workflows");
+  document.body.classList.toggle("dictionary-settings", tab.dataset.panel === "dictionary");
   if (tab.dataset.panel === "mobile" || tab.dataset.panel === "proxy") loadGateway();
   if (tab.dataset.panel === "plugins") loadPlugins();
   if (tab.dataset.panel === "analysisConfig") scheduleLLMModels(0);
   if (tab.dataset.panel === "logs") startLogs();
   else stopLogs();
 }));
+const openDictionaryTab=()=>{if(location.hash==="#dictionary")document.querySelector('.tab[data-panel="dictionary"]')?.click();};
+window.addEventListener("hashchange",openDictionaryTab);openDictionaryTab();
 $("pluginUploadForm").addEventListener("submit", uploadPlugin);
 $("pluginList").addEventListener("click", pluginAction);
 window.addEventListener("message", event => {

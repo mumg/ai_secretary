@@ -27,6 +27,9 @@ test('transcript conversion rejects incomplete meetings and preserves utterance 
   assert.equal(record.event_session_id, session.id);
   assert.match(record.body, /First point[\s\S]*Second point/);
   assert.equal(record.participants.length, 2);
+  assert.deepEqual(record.utterances.map(item => item.text), ['First point', 'Second point']);
+  assert.equal(record.utterances[0].speaker_name, 'Person A');
+  assert.equal(record.utterances[0].spoken_at, '2026-01-01T10:01:00.000Z');
   assert.equal(transcriptRecord(session, state, {}, []), null);
 });
 

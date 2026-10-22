@@ -3,7 +3,7 @@
   "kind": "llm_maximum_meeting_budget",
   "condition": "A long synthetic meeting transcript needs a complete analysis and summary; the selected model supports a larger context than the initial window.",
   "reported_behavior": "Schema-dependent output caps truncate useful results and repeat generation from scratch, while meeting analysis starts with a small context.",
-  "expected_behavior": "Automatically use remaining context for output, default meeting analysis to the maximum supported window, honor explicit limits, preserve full input and stop exact prolonged repetition without restarting it.",
+  "expected_behavior": "Do not impose an application output cap, default meeting analysis to the maximum supported window, preserve full input, retain idle timeouts and stop exact prolonged repetition without restarting it.",
   "automated_check": [
     "TestLLMAutomaticOutputAndMaximumContext",
     "TestLLMMeetingDefaultsToMaximumContext",

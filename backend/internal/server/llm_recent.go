@@ -250,6 +250,7 @@ func (q *request) llmRecent() []M {
  -COALESCE(running_at,started_at)))*1000)
  WHEN outcome='pending' AND phase='waiting' THEN 0 ELSE duration_ms END AS duration_ms,
  wait_ms,input_bytes,output_bytes,
+ EXISTS(SELECT 1 FROM llm_error_exchanges e WHERE e.request_id=recent.id) AS has_error_exchange,
  ` + analysisRetryEligibilitySQL() + ` AS retryable
  FROM recent
  ORDER BY CASE WHEN outcome='pending' AND NOT interrupted THEN 0 ELSE 1 END,

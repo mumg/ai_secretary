@@ -1,0 +1,8 @@
+{
+  "id": "person-directory-shared-mailbox",
+  "kind": "person_directory_shared_mailbox",
+  "condition": "A fictional notification mailbox delivers messages using the display names of several unrelated authors. One author also has an explicit personal email and source profile ID. A chat observation contains only that author's name.",
+  "reported_behavior": "The personal email resolves correctly, but the name-only observation is ambiguous because the notification mailbox has learned the same author's name as a personal alias.",
+  "expected_behavior": "Exclude conflicting automatic mailbox names from name-based identity matching and spelling suggestions, including previously imported facts. Compatible short/full names remain usable. Preserve explicit addresses and source IDs, real homonym ambiguity, original evidence and individual manual confirmations across later imports. A shared short alias must not hide conflicting full names.",
+  "automated_check": "TestPersonDirectorySharedMailboxDoesNotIdentifyAuthors"
+}

@@ -19,6 +19,9 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 	var threadID any
 	var attempts int
 	claim, err := s.job(ctx, func(q *request) bool {
+		if q.processingPaused() {
+			return false
+		}
 		rows := q.rows(`SELECT t.*, stats.message_count FROM conversation_threads t
 			CROSS JOIN LATERAL (SELECT count(*) AS message_count FROM communication_events e
 				WHERE e.source_id=t.source_id AND e.thread_external_id=t.thread_external_id

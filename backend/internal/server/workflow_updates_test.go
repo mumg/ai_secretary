@@ -42,11 +42,11 @@ func TestWorkflowDeleteUserProcessAndProtectBase(t *testing.T) {
 	call(t, s, "GET", "/api/v1/admin/workflows", nil, 200)
 	call(t, s, "DELETE", "/api/v1/admin/workflows/builtin.unhandled_object", nil, 409)
 	g := workflowLinear([]string{"core.trigger", "core.review", "core.finish"})
-	g.Nodes[0].Parameters = M{"object_type": "meeting_result"}
+	g.Nodes[0].Parameters = M{"object_type": "thread"}
 	id := workflowPublishObjectTest(t, s, g)
 	var run M
 	policyJob(t, s, func(q *request) {
-		q.workflowEmit("meeting_result.created", M{"id": newID(), "title": "Synthetic result"})
+		q.workflowEmit("thread.created", M{"id": newID(), "title": "Synthetic result"})
 		run = q.wfOne(`SELECT * FROM wf_runs WHERE definition_id=$1`, id)
 	})
 	call(t, s, "DELETE", "/api/v1/admin/workflows/"+id, nil, 409)
@@ -65,7 +65,7 @@ func TestWorkflowDeleteUserProcessAndProtectBase(t *testing.T) {
 	call(t, s, "POST", "/api/v1/admin/workflows/"+id+"/publish", M{"revision": detail["draft_revision"]}, 409)
 	call(t, s, "PUT", "/api/v1/admin/workflows/"+id, M{"revision": detail["draft_revision"], "name": "Synthetic edited process", "graph": g}, 409)
 	policyJob(t, s, func(q *request) {
-		bindings := q.workflowBindings("meeting_result.created", "application")
+		bindings := q.workflowBindings("thread.created", "application")
 		if len(bindings) != 1 || bindings[0].definition["id"] != "builtin.unhandled_object" {
 			t.Fatal("deleted process still routes", bindings)
 		}

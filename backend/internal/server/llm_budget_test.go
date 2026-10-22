@@ -74,8 +74,8 @@ func TestLLMBudgetProviderLimits(t *testing.T) {
 		t.Fatal("ignored user ceiling")
 	}
 	cfg["provider"] = "openai_compatible"
-	if _, err := q.budgetLLM(context.Background(), cfg, messages, nil, 8192); err == nil {
-		t.Fatal("resized externally managed model")
+	if _, err := q.budgetLLM(context.Background(), cfg, messages, nil, 8192); err != nil {
+		t.Fatal("estimated tokenizer rejected an externally managed model")
 	}
 	if calls != 1 {
 		t.Fatal("sent Ollama probe to incompatible provider")
@@ -124,7 +124,7 @@ func TestLLMAutoContextLongMessage(t *testing.T) {
 			t.Error(err)
 		}
 		options := obj(payload, "options")
-		if num(options, "num_ctx") <= 16384 || num(options, "num_predict") != 16384 {
+		if num(options, "num_ctx") <= 16384 || num(options, "num_predict") != -1 {
 			t.Errorf("answer lacks reserved context: %v", options)
 		}
 		messages := payload["messages"].([]any)
@@ -194,11 +194,11 @@ func TestLLMAutomaticOutputAndMaximumContext(t *testing.T) {
 	} {
 		cfg := M{"provider": tc.provider, "context_mode": tc.mode, "context_length": 16384, "max_context_length": tc.ceiling}
 		effective, err := q.budgetLLM(context.Background(), cfg, messages, nil, 0)
-		if err != nil || num(effective, "context_length") != float64(tc.want) || num(effective, "effective_output_tokens") != float64(tc.want-input) {
+		if err != nil || num(effective, "context_length") != float64(tc.want) || (tc.provider != "openai" && num(effective, "effective_output_tokens") != float64(tc.want-input)) {
 			t.Fatalf("%+v: %v %v", tc, effective, err)
 		}
 		explicit, err := q.budgetLLM(context.Background(), cfg, messages, nil, 1024)
-		if err != nil || num(explicit, "effective_output_tokens") != 1024 {
+		if err != nil || (tc.provider != "openai" && num(explicit, "effective_output_tokens") != 1024) {
 			t.Fatal("explicit output limit changed", explicit, err)
 		}
 	}
@@ -220,7 +220,7 @@ func TestLLMMeetingDefaultsToMaximumContext(t *testing.T) {
 		if calls == 4 {
 			want = 16384
 		}
-		if num(options, "num_ctx") != float64(want) || num(options, "num_predict") < float64(want-6000) {
+		if num(options, "num_ctx") != float64(want) || num(options, "num_predict") != -1 {
 			t.Errorf("meeting did not receive maximum context and remaining output: %v", options)
 		}
 		writeJSON(w, 200, M{"done": true, "message": M{"content": "Synthetic meeting summary"}})

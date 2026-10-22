@@ -1,6 +1,11 @@
 package server
 
 func (s *Server) routes() {
+	s.languageRoutes()
+	s.llmErrorRoutes()
+	s.personDirectoryRoutes()
+	s.terminologyRoutes()
+	s.dictionaryRoutes()
 	s.ragRoutes()
 	s.taskRoutes()
 	s.reviewRoutes()

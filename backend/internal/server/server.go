@@ -39,6 +39,7 @@ type Server struct {
 	processingWake processingWake
 	llmModelLimits sync.Map // provider/model metadata; no prompts
 	llmTokenRatios sync.Map // conservative observed token/byte ratios
+	llmDebug       llmDebugHub
 	recentActive   sync.Map // request IDs owned by this server process
 	// Alternate long meeting transcripts with other events so a slow model
 	// cannot keep mail waiting behind an entire transcript import.
@@ -60,6 +61,7 @@ type request struct {
 	checkpointSource        func(string)
 	workflowRoot            string
 	workflowRun             M
+	directorySeen           map[string]bool
 	workflowSeeding         bool
 }
 type apiError struct {
@@ -259,6 +261,7 @@ func (q *request) now() time.Time {
 }
 func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 	s := &Server{Pool: pool, Config: c, Version: version, mux: http.NewServeMux()}
+	s.llmDebug.server = s
 	s.route("GET /health/live", false, func(q *request) any { return M{"status": "ok", "version": s.Version} })
 	s.route("GET /health/ready", false, func(q *request) any {
 		r := q.one("SELECT version,revision FROM database_schema_version WHERE id=1")
@@ -297,9 +300,21 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 			http.ServeFile(w, r, filepath.Join(c.WebDir, file))
 		})
 	}
+	s.mux.HandleFunc("GET /app/chat-debug", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFile(w, r, filepath.Join(c.WebDir, "chat-debug.html"))
+	})
 	s.mux.HandleFunc("GET /app/reports", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, filepath.Join(c.WebDir, "reports.html"))
+	})
+	s.mux.HandleFunc("GET /admin/persons", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFile(w, r, filepath.Join(c.WebDir, "persons.html"))
+	})
+	s.mux.HandleFunc("GET /admin/terminology", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFile(w, r, filepath.Join(c.WebDir, "terminology.html"))
 	})
 	for _, path := range []string{"/app/help", "/admin/help"} {
 		s.mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {

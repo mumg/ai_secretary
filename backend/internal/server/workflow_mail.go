@@ -147,6 +147,7 @@ func (q *request) workflowSendMail(n workflowNode, env, step, run M) (string, []
 		return "COMPLETED", []int{0}
 	}
 	op["phase"], op["status"], op["payload"] = "queued", "PENDING", payload
+	q.workflowRegisterResultMail(run, step, payload)
 	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(op))
 	q.wfHistory(run["id"], step["id"], n.ID, "mail_queued", M{"operation_id": step["id"], "mail": draft})
 	return "WAITING_MAIL", []int{}
@@ -293,5 +294,8 @@ func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 func (q *request) workflowMeetingMailStatus(run M, status, detail string) {
 	if run["mode"] == "live" && run["object_type"] == "meeting_mail" {
 		q.exec(`UPDATE meeting_result_mailings SET status=$2::text,error=nullif($3,''),claimed_at=CASE WHEN $2::text='SENDING' THEN now() ELSE claimed_at END,sent_at=CASE WHEN $2::text='SENT' THEN now() ELSE sent_at END WHERE id=$1`, run["object_id"], status, detail)
+	}
+	if run["mode"] == "live" && run["definition_id"] == "builtin.result_mail" {
+		q.exec(`UPDATE meeting_result_mailings SET status=$2::text,error=nullif($3,''),claimed_at=CASE WHEN $2::text='SENDING' THEN now() ELSE claimed_at END,sent_at=CASE WHEN $2::text='SENT' THEN now() ELSE sent_at END WHERE id IN (SELECT id FROM wf_steps WHERE run_id=$1)`, run["id"], status, detail)
 	}
 }

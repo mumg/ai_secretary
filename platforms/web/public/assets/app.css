@@ -1141,7 +1141,8 @@ dialog select {
 
 .llm-metrics, .llm-token-usage { margin: 24px 0; }
 .llm-retry { border: 1px solid currentColor; cursor: pointer; font: inherit; }
-.llm-retry:hover, .llm-retry:focus-visible { text-decoration: underline; }
+.llm-error-exchange { border: 1px solid currentColor; cursor: pointer; font-family: inherit; }
+.llm-retry:hover, .llm-retry:focus-visible, .llm-error-exchange:hover, .llm-error-exchange:focus-visible { text-decoration: underline; }
 .llm-chart { display: block; width: 100%; max-height: 230px; overflow: visible; }
 .llm-chart text { fill: currentColor; font-size: 11px; }
 .llm-success, .llm-time circle { fill: var(--positive); }
@@ -1174,3 +1175,19 @@ dialog select {
 .chat-session-controls button { flex:0 0 auto; }
 
 .workflow-object-actions { display: inline-flex; flex-wrap: wrap; gap: .5rem; max-width: 100%; }
+
+.review-content {display:grid;gap:16px;margin:24px 0;max-width:980px;}
+.review-field {min-width:0;padding:20px 22px;border:1px solid var(--line);border-radius:16px;background:var(--panel);}
+.review-field h3 {margin:0 0 10px;font-size:14px;color:var(--muted);font-weight:600;}
+.review-value {font-size:16px;line-height:1.65;overflow-wrap:anywhere;}
+.review-value p:first-child {margin-top:0}.review-value p:last-child {margin-bottom:0}
+.review-field[data-review-field],.review-title[data-review-field] {cursor:pointer;transition:border-color .15s,background .15s;}
+.review-field[data-review-field]:hover,.review-field[data-review-field]:focus-visible {border-color:var(--accent);background:var(--hover);outline:2px solid transparent;}
+.review-title[data-review-field]:focus-visible {outline:2px solid var(--accent);outline-offset:4px;}
+.review-decisions {padding-top:12px;border-top:1px solid var(--line);}
+#review-field-dialog {width:760px;}
+#review-field-input {width:100%;font:inherit;line-height:1.6;resize:vertical;}
+#review-field-status {min-height:1.5em;color:var(--muted);font-size:14px;}
+@media(max-width:600px){.review-field{padding:16px}.review-content{gap:12px}}
+
+.review-edit-mark {float:right;color:var(--muted);font-size:17px;}

@@ -1,0 +1,8 @@
+{
+  "id": "stalled-processing-diagnostic",
+  "kind": "stalled_processing_diagnostic",
+  "condition": "A fictional message remains PROCESSING with an update timestamp older than 15 minutes while the model and other components are available.",
+  "reported_behavior": "The application displays a general error about handlers making no progress for more than 15 minutes, without a useful action for the user.",
+  "expected_behavior": "The processing component and overall system status remain BUSY with a neutral queue message. The old processing entry remains in metrics.stuck for diagnostics. Actual errors from other components still affect overall health.",
+  "automated_check": "TestStalledProcessingRemainsDiagnostic"
+}

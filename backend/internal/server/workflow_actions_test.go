@@ -54,6 +54,34 @@ func TestWorkflowTriggerActionChecksAndManualStart(t *testing.T) {
 	call(t, s, "POST", actionPath, payload, 409)
 }
 
+func TestWorkflowActionAppearanceAndUnavailableRules(t *testing.T) {
+	s := testServer(t)
+	task := call(t, s, "POST", "/api/v1/tasks", M{"title": "Synthetic other title"}, 201).(map[string]any)
+	g := workflowLinear([]string{"core.trigger", "core.finish"})
+	g.Nodes[0].Parameters = M{"object_type": "task", "action": M{"id": "conditional", "label": "Synthetic button", "primary": true, "on_check_failure": "disable", "checks": []M{{"path": "title", "operator": "contains", "value": "committee"}}}}
+	id := workflowPublishObjectTest(t, s, g)
+	list := func() M {
+		return M(call(t, s, "GET", "/api/v1/workflow-actions?object_type=task&object_id="+str(task, "id"), nil, 200).(map[string]any))
+	}
+	response := list()
+	items := workflowRecords(response["items"])
+	if len(items) != 1 || items[0]["disabled"] != true || items[0]["primary"] != true {
+		t.Fatal("inapplicable red button must remain visible but disabled", items)
+	}
+	call(t, s, "POST", "/api/v1/workflow-actions/"+id+"/conditional", M{"object_type": "task", "object_id": task["id"], "revision": response["revision"], "request_id": newID()}, 409)
+	call(t, s, "PATCH", "/api/v1/tasks/"+str(task, "id"), M{"title": "Synthetic committee"}, 200)
+	if items = workflowRecords(list()["items"]); len(items) != 1 || items[0]["disabled"] != false || items[0]["primary"] != true {
+		t.Fatal("button must enable when all checks pass", items)
+	}
+	obj(g.Nodes[0].Parameters, "action")["on_check_failure"] = "hide"
+	call(t, s, "PUT", "/api/v1/admin/workflows/"+id, M{"name": "Synthetic conditional button", "revision": 2, "graph": g}, 200)
+	call(t, s, "POST", "/api/v1/admin/workflows/"+id+"/publish", M{"revision": 3}, 200)
+	call(t, s, "PATCH", "/api/v1/tasks/"+str(task, "id"), M{"title": "Other title"}, 200)
+	if len(workflowRecords(list()["items"])) != 0 {
+		t.Fatal("hide policy must omit unavailable actions")
+	}
+}
+
 func TestWorkflowActionPredicates(t *testing.T) {
 	env := M{"title": "Synthetic Sample", "original": M{"count": 5, "ready": false, "state": "NEW"}, "creator": M{"name": "Synthetic Owner", "address": "owner@example.test"}, "actor": M{"names": []string{"Synthetic Owner"}, "addresses": []string{"owner@example.test"}}}
 	for _, rule := range []M{
@@ -148,8 +176,17 @@ func TestWorkflowMeetingResultActionPublicationNotification(t *testing.T) {
 	g.Nodes[0].Parameters = M{"object_type": "meeting_result", "action": M{"id": "synthetic_result_action", "label": "Synthetic result action", "checks": []M{}}}
 	id := workflowTestDefinition(t, s, g)
 	path := "/api/v1/workflow-actions?object_type=result&object_id=" + str(result, "id")
+	customActionCount := func(list M) int {
+		count := 0
+		for _, action := range workflowRecords(list["items"]) {
+			if action["workflow_id"] == id {
+				count++
+			}
+		}
+		return count
+	}
 	list := call(t, s, "GET", path, nil, 200).(map[string]any)
-	if len(workflowRecords(list["items"])) != 0 {
+	if customActionCount(list) != 0 {
 		t.Fatal("draft action was exposed")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -169,7 +206,7 @@ func TestWorkflowMeetingResultActionPublicationNotification(t *testing.T) {
 		t.Fatal("publication did not invalidate object actions", notification, err)
 	}
 	list = call(t, s, "GET", path, nil, 200).(map[string]any)
-	if len(workflowRecords(list["items"])) != 1 {
+	if customActionCount(list) != 1 {
 		t.Fatal("published result action missing", list)
 	}
 	call(t, s, "POST", "/api/v1/workflow-actions/"+id+"/synthetic_result_action", M{"object_type": "result", "object_id": result["id"], "revision": list["revision"], "request_id": newID()}, 202)

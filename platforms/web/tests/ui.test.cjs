@@ -250,10 +250,10 @@ test("participant can send a linked meeting summary without an unsent warning", 
   click(d, '[data-open-id="meeting1"]');
   await settle();
   assert.doesNotMatch(d.querySelector("#detail").textContent, /Резюме не отправлено/);
-  click(d, '[data-action="send-meeting-result"]');
+  click(d, '[data-workflow-action="send_summary"]');
   await settle();
   assert.equal(api.data.results[0].send_status, "PENDING");
-  assert.ok(api.calls.some((c) => c.path === "/meeting-results/result1/send" && c.method === "POST"));
+  assert.ok(api.calls.some((c) => c.path === "/workflow-actions/builtin.result_mail/send_summary" && c.method === "POST" && c.body.object_id === "result1"));
 });
 test("meeting result can be edited and queued for sending", async (t) => {
   const api = createAPI();
@@ -269,7 +269,7 @@ test("meeting result can be edited and queued for sending", async (t) => {
   const topActions = resultTitle.nextElementSibling;
   assert.equal(topActions.className, "actions");
   assert.ok(topActions.querySelector('[data-action="edit-result"]'));
-  assert.ok(topActions.querySelector('[data-action="send-result"]'));
+  assert.ok(topActions.querySelector('[data-workflow-action="send_summary"]'));
   assert.equal(topActions.querySelector('[data-open-kind="event"]'), null);
   assert.ok(d.querySelector('#detail [data-open-kind="event"][data-open-id="event1"]'));
   click(d, '[data-action="edit-result"]');
@@ -286,10 +286,10 @@ test("meeting result can be edited and queued for sending", async (t) => {
   await settle();
   assert.equal(api.data.results[0].summary, "Corrected meeting summary");
   assert.match(d.querySelector("#detail").textContent, /Последнее редактирование/);
-  click(d, '[data-action="send-result"]');
+  click(d, '[data-workflow-action="send_summary"]');
   await settle();
   assert.equal(api.data.results[0].send_status, "PENDING");
-  assert.ok(api.calls.some((c) => c.path === "/meeting-results/result1/send" && c.method === "POST"));
+  assert.ok(api.calls.some((c) => c.path === "/workflow-actions/builtin.result_mail/send_summary" && c.method === "POST" && c.body.object_id === "result1"));
   click(d, '[data-action="edit-result"]');
   d.querySelector("#result-edit-summary").value = "Discard this draft";
   click(d, '[data-action="cancel-result-edit"]');
@@ -307,7 +307,7 @@ test("meeting result editor saves and queues sending with one action", async (t)
   assert.equal(d.querySelector('#list .needs-summary-send[data-open-id="result1"]'), null);
   click(d, '[data-open-id="result1"]');
   await settle();
-  assert.equal(d.querySelector('[data-action="send-result"]').disabled, false);
+  assert.equal(d.querySelector('[data-workflow-action="send_summary"]').disabled, false);
   assert.doesNotMatch(d.querySelector("#detail").textContent, /Резюме не отправлено/);
   click(d, '[data-action="edit-result"]');
   d.querySelector("#result-edit-summary").value = "Updated summary";
@@ -332,7 +332,12 @@ test("unlinked meeting result keeps send visible and offers calendar linking", a
   await settle();
   click(d, '[data-open-id="result1"]');
   await settle();
-  assert.equal(d.querySelector('[data-action="send-result"]').disabled, true);
+  assert.equal(d.querySelector('[data-workflow-action="send_summary"]').disabled, true);
+  assert.ok(d.querySelector('[data-workflow-action="send_summary"]').classList.contains("primary"));
+  const sendCount=api.calls.filter(c=>c.path==="/workflow-actions/builtin.result_mail/send_summary").length;
+  click(d, '[data-workflow-action="send_summary"]');
+  await settle();
+  assert.equal(api.calls.filter(c=>c.path==="/workflow-actions/builtin.result_mail/send_summary").length,sendCount);
   assert.ok(d.querySelector('[data-action="link-meeting"]'));
   click(d, '[data-action="edit-result"]');
   assert.equal(d.querySelector("#result-edit-form [data-save-send]").disabled, true);
@@ -488,6 +493,32 @@ test("chat shows live search sources and streamed draft, then replaces it on ret
   assert.ok(stream.closed);
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer`).textContent, /Готовый ответ/);
   await settle();
+});
+test("chat and status debug buttons immediately open and reuse one live debugger window", async (t) => {
+  const testAPI=createAPI();testAPI.data.system.llm_recent=[];
+  const { w, d, api } = setup(t, testAPI);
+  const opened = []; let focused = 0;
+  const popup = { closed: false, focus() { focused++; } };
+  w.open = (...args) => { opened.push(args); return popup; };
+  await settle(); click(d, "#chat-toggle"); await settle();
+  click(d, "#chat-debug"); click(d, "#chat-debug");
+  assert.equal(opened.length, 1); assert.equal(focused, 2);
+  assert.equal(opened[0][0], "/app/chat-debug");
+  assert.equal(opened[0][1], "secretary-llm-debug");
+  assert.match(opened[0][2], /popup/);
+  for (const text of ["First synthetic question", "Second synthetic question"]) {
+    d.querySelector("#message").value = text;
+    d.querySelector("#chat-form").dispatchEvent(new w.Event("submit", { cancelable: true })); await settle();
+  }
+  assert.equal(d.querySelectorAll("[data-chat-debug-id]").length, 0);
+  assert.ok(api.data.chat.slice(-2).every(row => row.debug === false));
+  click(d, '[data-tab="status"]');await settle();
+  const statusDebug=d.querySelector('[data-llm-debug]');
+  assert.equal(statusDebug.textContent,'Отладка LLM');
+  assert.equal(statusDebug.previousElementSibling.textContent,'Ошибки LLM');
+  click(d,'[data-llm-debug]');assert.equal(opened.length,1);assert.equal(focused,3);
+  popup.closed = true; click(d, '[data-llm-debug]'); assert.equal(opened.length, 2);
+  assert.equal(opened[1][0],'/app/chat-debug');
 });
 test("manual creation submits priority and due time in the server zone", async (t) => {
   const { w, d, api } = setup(t);
@@ -925,6 +956,35 @@ test("status keeps queues and LLM retry without analysis diagrams", async (t) =>
   assert.ok(d.querySelector("#detail .queue-panel"));
 });
 
+test('LLM error badges open the saved exchange directly and keep retry as a separate action',async t=>{
+  const api=createAPI();
+  api.data.system.llm_recent=[
+    {id:41,outcome:'invalid_response',has_error_exchange:true},
+    {id:42,outcome:'timeout',retryable:true,has_error_exchange:true},
+    {id:43,outcome:'http_error',has_error_exchange:false},
+    {id:44,outcome:'success',has_error_exchange:false},
+  ].map(row=>({started_at:'2026-01-01T00:00:00Z',request_type:'message_analysis',model:'synthetic-model',...row}));
+  const {d,w}=setup(t,api),opened=[];
+  w.open=(...args)=>opened.push(args);
+  await settle();click(d,'[data-tab="status"]');await settle();
+  const recent=d.querySelector('#detail .llm-metrics');
+  assert.equal(recent.querySelector('[data-llm-debug]').previousElementSibling.textContent,'Ошибки LLM');
+  assert.doesNotMatch(recent.textContent,/Сохранённый обмен/);
+  assert.equal(recent.querySelectorAll('tbody button.tag.error[data-llm-errors]').length,2);
+  const formatError=recent.querySelector('[data-llm-errors="41"]');
+  assert.equal(formatError.textContent,'Ошибка формата');assert.equal(formatError.title,'Открыть запрос и ответ');
+  formatError.click();
+  assert.equal(opened[0][0],'/app/chat-debug?errors=1&request_id=41');
+  assert.equal(opened[0][1],'secretary-llm-errors');
+  click(d,'[data-llm-errors="42"]');
+  assert.equal(opened[1][0],'/app/chat-debug?errors=1&request_id=42');
+  assert.ok(!api.calls.some(call=>call.path.endsWith('/retry')),'opening an error must not retry analysis');
+  click(d,'[data-llm-retry="42"]');await settle();
+  assert.ok(api.calls.some(call=>call.path==='/system/llm-requests/42/retry'&&call.method==='POST'));
+  assert.equal(recent.querySelectorAll('tbody tr')[2].querySelector('button'),null,'old errors without saved data must not offer an empty viewer');
+  assert.equal(recent.querySelectorAll('tbody tr')[3].querySelector('button'),null);
+});
+
 test("status force button prevents duplicate requests across live refresh and recovers after errors", async t => {
   const api = createAPI();
   const original = api.handle;
@@ -1280,6 +1340,7 @@ test('live LLM counters and progress phases update from status snapshots',async 
  sockets[0].message({type:'status',data:api.data.system});await settle();
  assert.equal(recent().querySelector('tbody tr').cells[4].textContent,'110');assert.equal(recent().querySelector('tbody tr').cells[5].textContent,'27');assert.doesNotMatch(recent().textContent,/Получение ответа/);
  api.data.system.llm_recent[0].outcome='context_limit';sockets[0].message({type:'status',data:api.data.system});await settle();assert.match(recent().textContent,/Лимит контекста/);
+ api.data.system.llm_recent[0].outcome='provider_error';sockets[0].message({type:'status',data:api.data.system});await settle();assert.match(recent().textContent,/Ошибка движка модели/);
 });
 
 test("meeting result workflow action appears in the toolbar and refreshes after publication", async (t) => {
@@ -1327,4 +1388,110 @@ test("meeting result workflow action appears in the toolbar and refreshes after 
   sockets[0].message({type:"changed",topics:["workflows"]});
   await new Promise(resolve=>setTimeout(resolve,350));await settle();
   assert.equal(d.querySelector(buttonSelector),null,"disabled action stayed on the unchanged object");
+});
+
+test('automatic task without a message is not described as manually created', async t => {
+  const api = createAPI();
+  api.data.source = null;
+  api.data.tasks[0].manually_created = false;
+  const {d} = setup(t, api);
+  await settle();
+  click(d, '[data-open-id="task1"]');
+  await settle();
+  assert.match(d.querySelector('#detail').textContent, /Исходное сообщение отсутствует/);
+  assert.doesNotMatch(d.querySelector('#detail').textContent, /Создана вручную/);
+});
+
+test('review displays semantic fields and autosaves a popup edit before approval',async t=>{
+ const api=createAPI(),base=api.handle,writes=[],decisions=[];
+ const item={source:{kind:'event',id:'event1',title:'Synthetic source message'},id:'semantic-review',kind:'review',category:'task',title:'Проверить вымышленный каталог',status:'PENDING',revision:1,workflow_run_id:'run1',created_at:"2026-01-01T10:00:00Z",payload:{task:{id:'secret-task-id',title:'Проверить вымышленный каталог',confidence:0.6,analysis_model:'technical-model',created_at:'2026-01-01',description:'**Сверить** записи.'}},fields:[
+  {path:['task','title'],label:'Название',type:'text',value:'Проверить вымышленный каталог',editable:true},
+  {path:['task','description'],label:'Описание',type:'multiline',value:'**Сверить** записи.',editable:true},
+  {path:['task','evidence'],label:'Основание',type:'multiline',value:'Вымышленное поручение из письма.',editable:false}
+ ]};
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');let body;
+  if(u.pathname==='/api/v1/review')body={items:[item],has_more:false};
+  else if(u.pathname==='/api/v1/review/semantic-review/field'){const b=JSON.parse(options.body);writes.push(b);item.revision++;item.fields[1].value=b.value;body=item;}
+  else if(u.pathname==='/api/v1/review/semantic-review/decision'){decisions.push(JSON.parse(options.body));item.status='APPROVED';item.fields.forEach(f=>f.editable=false);body=item;}
+  else if(u.pathname==='/api/v1/review/semantic-review')body=item;else return base(url,options);
+  return {ok:true,status:200,json:async()=>structuredClone(body)};
+ };
+ const {w,d}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="semantic-review"]');await settle();
+ const detail=d.querySelector('#detail');
+ assert.equal(detail.querySelector('.review-source [data-open-id="event1"]').textContent,'Synthetic source message');
+ assert.equal(detail.querySelector('textarea, pre'),null);
+ assert.ok(detail.querySelector('.review-value strong'));
+ assert.doesNotMatch(detail.textContent,/secret-task-id|confidence|technical-model|Сохранение контекста|Подтверждение разрешает/);
+ assert.equal(detail.querySelector('[data-review-decision="APPROVED"]').textContent,'Подтвердить');
+ assert.equal(detail.querySelector('[data-review-decision="REJECTED"]').textContent,'Отклонить');
+ click(d,'[data-review-field="1"]');assert.equal(d.querySelector('#review-field-dialog').open,true);
+ const input=d.querySelector('#review-field-input');input.value='Обновлённое содержимое';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ await new Promise(resolve=>setTimeout(resolve,500));assert.equal(writes.length,1,'The edit must autosave without closing the popup');
+ click(d,'#review-field-done');await settle();await settle();
+ assert.equal(writes.length,1);assert.deepEqual(writes[0],{path:['task','description'],value:'Обновлённое содержимое',revision:1});
+ assert.equal(d.querySelector('#review-field-dialog').open,false);assert.match(detail.textContent,/Обновлённое содержимое/);
+ assert.equal(decisions.length,0);
+ click(d,'[data-review-decision="APPROVED"]');await settle();assert.deepEqual(decisions,[{status:'APPROVED',revision:2}]);
+ const reviewHash=w.location.hash;d.querySelector('#detail').scrollTop=185;d.querySelector('#list-scroll').scrollTop=70;
+ click(d,'.review-source [data-open-id="event1"]');await settle();assert.match(w.location.hash,/event1/);
+ assert.equal(d.querySelector('[data-detail-back]').textContent,'← Назад');
+ click(d,'[data-detail-back]');await settle();await settle();assert.equal(w.location.hash,reviewHash);
+ assert.equal(d.querySelector('#detail').scrollTop,185);assert.equal(d.querySelector('#list-scroll').scrollTop,70);
+ assert.ok(d.querySelector('.review-source'));assert.equal(d.querySelector('[data-detail-back]'),null);
+});
+
+test('review popup preserves unsaved content after a conflict and does not approve',async t=>{
+ const api=createAPI(),base=api.handle;let writes=0,decisions=0;
+ const item={id:'conflict-review',kind:'review',category:'other',title:'Вымышленное содержимое',status:'PENDING',revision:3,created_at:"2026-01-01T10:00:00Z",fields:[{path:['summary'],label:'Резюме',type:'multiline',value:'Исходное резюме',editable:true}]};
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');let body;
+  if(u.pathname==='/api/v1/review')body={items:[item],has_more:false};
+  else if(u.pathname.endsWith('/field')){writes++;return {ok:false,status:409,json:async()=>({detail:'Содержимое изменилось в другом окне'})};}
+  else if(u.pathname.endsWith('/decision')){decisions++;body=item;}
+  else if(u.pathname==='/api/v1/review/conflict-review')body=item;else return base(url,options);
+  return {ok:true,status:200,json:async()=>structuredClone(body)};
+ };
+ const {w,d}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="conflict-review"]');await settle();
+ click(d,'[data-review-field="0"]');const input=d.querySelector('#review-field-input');input.value='Несохранённая правка';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ click(d,'#review-field-done');await settle();assert.equal(writes,1);assert.equal(decisions,0);
+ assert.equal(d.querySelector('#review-field-dialog').open,true);assert.equal(input.value,'Несохранённая правка');assert.match(d.querySelector('#review-field-error').textContent,/другом окне/);
+ assert.equal(d.querySelector('[data-review-decision="APPROVED"]').disabled,true);
+ click(d,'#review-field-discard');await settle();assert.equal(d.querySelector('#review-field-dialog').open,false);
+ assert.equal(d.querySelector('[data-review-decision="APPROVED"]').disabled,false);
+});
+
+
+test('review displays an optional external source link and hides absent sources',async t=>{
+ const api=createAPI(),base=api.handle;
+ const item={id:'source-review',kind:'review',category:'other',title:'Synthetic proposal',status:'PENDING',revision:1,fields:[],source:{url:'https://source.example.test/messages/42'}};
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');let body;
+  if(u.pathname==='/api/v1/review')body={items:[item],has_more:false};
+  else if(u.pathname==='/api/v1/review/source-review')body=item;else return base(url,options);
+  return {ok:true,status:200,json:async()=>structuredClone(body)};
+ };
+ const {d}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="source-review"]');await settle();
+ const a=d.querySelector('.review-source a');assert.equal(a.href,item.source.url);assert.equal(a.target,'_blank');assert.match(a.rel,/noopener/);
+ item.source=null;click(d,'[data-open-id="source-review"]');await settle();assert.equal(d.querySelector('.review-source'),null);
+});
+
+
+test('direct source message has no back button to an unrelated page',async t=>{
+ const {d}=setup(t,createAPI(),'#tab=tasks&kind=event&id=event1');await settle();
+ assert.equal(d.querySelector('[data-detail-back]'),null);
+ assert.match(d.querySelector('#detail').textContent,/Исходное сообщение/);
+});
+
+
+test('status pauses and resumes processing with server-confirmed state', async t => {
+  const api=createAPI(), {d,w,sockets}=setup(t,api);
+  await settle(); click(d,'[data-tab="status"]'); await settle();
+  assert.equal(d.querySelector('[data-processing-pause]').textContent,'Приостановить обработку');
+  click(d,'[data-processing-pause]'); await settle();
+  assert.equal(api.data.system.components.find(c=>c.id==='processing').metrics.paused,1);
+  assert.equal(d.querySelector('[data-processing-pause]').textContent,'Возобновить обработку');
+  assert.equal(d.querySelector('[data-force-llm]').disabled,true);
+  sockets[0].message({type:'status',data:api.data.system});await settle();
+  assert.match(d.getElementById('detail').textContent,/Новые фоновые запросы к LLM не запускаются/);
+  click(d,'[data-processing-pause]');await settle();
+  assert.equal(api.data.system.components.find(c=>c.id==='processing').metrics.paused,0);
+  assert.equal(d.querySelector('[data-force-llm]').disabled,false);
 });

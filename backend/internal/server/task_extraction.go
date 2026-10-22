@@ -13,6 +13,9 @@ func (s *Server) processTaskExtraction(ctx context.Context) bool {
 	var eventID any
 	var workflowID string
 	worked, err := s.job(ctx, func(q *request) bool {
+		if q.processingPaused() {
+			return false
+		}
 		rows := q.rows(`SELECT * FROM communication_events
 			WHERE analysis_state='COMPLETED'
 			AND analysis_result::jsonb->'task_extraction'->>'status'='PENDING'

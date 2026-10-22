@@ -1,0 +1,8 @@
+{
+  "id": "transcript-calendar-link-before-analysis",
+  "kind": "transcript_calendar_link_before_analysis",
+  "condition": "A fictional calendar occurrence already exists when a matching MTS Link transcript is imported. Its analysis remains pending. Older unlinked transcripts, unchanged replays, manual disassociations, ambiguous parallel meetings and previously confirmed semantic matches also exist.",
+  "reported_behavior": "The plugin import saves a transcript but never attempts calendar matching until model analysis or a later calendar update. Replaying unchanged data does not recover the missing link.",
+  "expected_behavior": "A unique deterministic match is linked at import and unchanged replay without waiting for a model. A bounded rotating archive scan restores older links without starving later records, invoking models, changing analysis, creating tasks/mail or overwriting manual/established associations. Ambiguous and unsupported matches remain untouched.",
+  "automated_check": "TestTranscriptImportLinksBeforeAnalysisAndRepairsReplay; TestTranscriptCalendarBackfillPreservesAmbiguityAndAnalysis; TestTranscriptCalendarBackfillAdvancesPastUnmatchedBatch; TestEndlessRoomImportsTranscriptListWithoutActivitySession"
+}

@@ -368,7 +368,20 @@ function createAPI(data = fixtures()) {
       status: 200,
       json: async () => structuredClone(value),
     });
+    if (p === "/workflow-actions") {
+      const result = u.searchParams.get("object_type") === "result" ? data.results.find(r => r.id === u.searchParams.get("object_id")) : null;
+      return ok({items: result ? [{workflow_id:"builtin.result_mail", id:"send_summary",label:"Отправить резюме",primary:true,disabled:!result.summary || !result.calendar_meeting_id || ["SENT","DRAFT","PENDING","SENDING","UNKNOWN"].includes(result.send_status)}] : [], revision:result?.updated_at || null});
+    }
+    if (p === "/workflow-actions/builtin.result_mail/send_summary" && method === "POST") {
+      data.results.find(r=>r.id===body.object_id).send_status="PENDING";
+      return ok({id:"synthetic-summary-run",state:"PENDING"});
+    }
     if (p === "/admin/tags") return ok([]);
+    if (p === "/ui/language" && method === "PUT") return ok({language:body.language});
+    if (p === "/system/processing/pause" && method === "PUT") {
+      data.system.components.find(c => c.id === "processing").metrics.paused = body.paused ? 1 : 0;
+      return ok({paused:body.paused});
+    }
     if (p === "/ui/config") return ok({ timezone: "Europe/Moscow" });
     if (p === "/system/status") return ok(data.system);
     if (p === "/system/processing/force" && method === "POST") return ok({released: 3, queues: {events: 3}});
@@ -500,6 +513,7 @@ function createAPI(data = fixtures()) {
           ...data.chat[0],
           id: `request${data.chat.length + 1}`,
           query: body.query,
+          debug: body.debug === true, debug_responses: [],
           session_id:body.session_id,
           tag_ids:body.tag_ids||[],all_projects:body.all_projects||false,
           status: "PENDING",

@@ -20,6 +20,8 @@ var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
 	"thread_topics":                     {Label: "Темы переписки", Retry: RetryThreadTopics},
 	"email_thread_match":                {Label: "Сопоставление писем", Retry: RetryEvent},
 	"meeting_topic_match":               {Label: "Сопоставление встречи", Retry: RetryEvent},
+	"chat_analytics":                    {Label: "Аналитический запрос к архиву"},
+	"chat_intent":                       {Label: "Определение категории запроса чата"},
 	"archive_reference_selection":       {Label: "Выбор источников архива"},
 	"archive_answer":                    {Label: "Ответ по архиву"},
 	"task_formalization":                {Label: "Задача из заметки"},

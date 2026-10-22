@@ -113,6 +113,7 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("analysis-filters", 2*time.Second, s.processFilterReconciliation)
 	loop("contexts", 15*time.Second, s.processContext)
 	loop("rag-index", 10*time.Second, s.processRAG)
+	loop("person-directory", 5*time.Second, s.processPersonDirectory)
 	loop("rag-folders", 15*time.Second, s.processRAGFolder)
 	loop("sources", 10*time.Second, s.syncSources)
 	loop("maintenance", 30*time.Second, s.maintenance)
@@ -199,6 +200,9 @@ func (s *Server) processEvent(ctx context.Context) bool {
 	var workflowID string
 	attempts := 0
 	worked, e := s.job(ctx, func(q *request) bool {
+		if q.processingPaused() {
+			return false
+		}
 		// A permanently failing oldest mail must not hold every later mail in
 		// the source behind its retry timer forever.
 		retired := q.rows(`SELECT id FROM communication_events WHERE analysis_state='PENDING'
@@ -695,6 +699,9 @@ func (s *Server) processContext(ctx context.Context) bool {
 	var meetingID any
 	var workflowID string
 	worked, e := s.job(ctx, func(q *request) bool {
+		if q.processingPaused() {
+			return false
+		}
 		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.status<>'PROCESSING' AND c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
 		if len(rows) == 0 {
 			return false
@@ -742,6 +749,9 @@ func (s *Server) maintenance(ctx context.Context) bool {
 	// before taking that lock, so sharing a transaction would invert lock order.
 	if _, err := s.job(ctx, func(q *request) bool { q.indexMissingThreads(); return false }); err != nil {
 		slog.Warn("mail thread indexing will be retried")
+	}
+	if _, err := s.job(ctx, func(q *request) bool { q.linkUnmatchedTranscripts(); return false }); err != nil {
+		slog.Warn("transcript calendar linking will be retried")
 	}
 	_, e := s.job(ctx, func(q *request) bool {
 		q.exec("SELECT pg_advisory_xact_lock($1)", taskWriteLock)

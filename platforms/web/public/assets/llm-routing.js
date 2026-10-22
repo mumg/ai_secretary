@@ -6,7 +6,7 @@
   const t = globalThis.SecretaryI18n?.t || (value => value);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const parameters = [
-    ['context_length','Контекст, токенов',4096,131072,1], ['max_context_length','Предел контекста локальных моделей',4096,131072,1], ['max_output_tokens','Лимит ответа (0 — остаток контекста)',0,131072,1],
+    ['context_length','Контекст, токенов',4096,131072,1], ['max_context_length','Предел контекста локальных моделей',4096,131072,1],
     ['temperature','Температура',0,2,.05], ['request_timeout_seconds','Таймаут без данных, секунд',10,1800,1],
     ['max_parallel_requests','Параллельных запросов',1,16,1], ['top_p','Top P',0,1,.05],
     ['top_k','Top K (локальные модели)',0,1000,1], ['repeat_penalty','Штраф повторов (локальные модели)',0,2,.05], ['seed','Seed',-1,2147483647,1],

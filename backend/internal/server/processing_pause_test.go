@@ -1,0 +1,110 @@
+package server
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestProcessingPausePreservesQueueAndSettings(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "synthetic-pause-source", "label": "Synthetic source", "source_type": "imap", "enabled": false}, 201)
+	var before string
+	policyJob(t, s, func(q *request) {
+		q.createEvent(M{"source_id": "synthetic-pause-source", "source_type": "imap", "external_id": "synthetic-pending", "event_type": "email", "body": "Synthetic source text", "occurred_at": time.Now(), "content_hash": "synthetic-pause"})
+		before = hash(q.rows("SELECT * FROM communication_events"))
+	})
+	call(t, s, "PUT", "/api/v1/ui/language", M{"language": "zh"}, 200)
+	for i := 0; i < 2; i++ {
+		call(t, s, "PUT", "/api/v1/system/processing/pause", M{"paused": true}, 200)
+	}
+	if s.processEvent(context.Background()) || s.processThreadTopics(context.Background()) || s.processTaskExtraction(context.Background()) || s.processContext(context.Background()) || s.processWorkflowStep(context.Background(), "") {
+		t.Fatal("paused queue claimed work")
+	}
+	policyJob(t, s, func(q *request) {
+		if hash(q.rows("SELECT * FROM communication_events")) != before {
+			t.Fatal("pause changed pending events or attempts")
+		}
+		status := q.processingStatus()
+		if num(obj(status, "metrics"), "paused") != 1 || status["status"] != "OK" || q.responseLanguage() != "zh" {
+			t.Fatal("pause is not preserved or reported correctly", status)
+		}
+	})
+	call(t, s, "POST", "/api/v1/system/processing/force", nil, 409)
+	for _, body := range []M{{}, {"paused": "true"}, {"paused": nil}} {
+		call(t, s, "PUT", "/api/v1/system/processing/pause", body, 422)
+	}
+	call(t, s, "PUT", "/api/v1/system/processing/pause", M{"paused": false}, 200)
+	policyJob(t, s, func(q *request) {
+		if q.processingPaused() || hash(q.rows("SELECT * FROM communication_events")) != before {
+			t.Fatal("resume changed queue contents")
+		}
+	})
+}
+
+func TestProcessingPauseReleasesWaitingSlotForChat(t *testing.T) {
+	s := testServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cfg := M{"max_parallel_requests": 1}
+	held := must(s.Pool.Begin(ctx))
+	defer held.Rollback(context.Background())
+	if err := acquireLLMConnectionSlot(ctx, held, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.job(ctx, func(q *request) bool {
+			tx, err := q.acquireAnalysisSlot(ctx, cfg, AnalysisRequest{Purpose: "message_analysis"})
+			if err != nil {
+				panic(err)
+			}
+			_ = tx.Rollback(context.Background())
+			return true
+		})
+		done <- err
+	}()
+	// Wait for the background call to queue behind the already running model.
+	for {
+		var waiting bool
+		if err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatal("background request did not wait", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	call(t, s, "PUT", "/api/v1/system/processing/pause", M{"paused": true}, 200)
+	_ = held.Rollback(context.Background())
+	short, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	_, err := s.job(short, func(q *request) bool {
+		tx := must(q.acquireAnalysisSlot(short, cfg, AnalysisRequest{Purpose: "chat_conversation"}))
+		_ = tx.Rollback(context.Background())
+		return true
+	})
+	if err != nil {
+		t.Fatal("paused background call occupied the chat slot", err)
+	}
+	select {
+	case err := <-done:
+		t.Fatal("paused background request started", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	call(t, s, "PUT", "/api/v1/system/processing/pause", M{"paused": false}, 200)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("resume did not release background analysis")
+	}
+}
