@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"log/slog"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -99,6 +97,7 @@ func (q *request) meetingMailContent(result, meeting M) (string, string) {
 }
 
 func (q *request) queueMeetingMail(result M, automatic bool) M {
+	q.one(`SELECT id FROM meeting_results WHERE id=$1 FOR UPDATE`, result["id"])
 	if str(result, "summary") == "" || result["calendar_meeting_id"] == nil {
 		if !automatic {
 			fail(409, "Сначала сформируйте резюме и свяжите его с календарной встречей")
@@ -133,7 +132,7 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 		}
 	}
 	source := q.meetingMailSource(meeting)
-	recipients := meetingRecipients(meeting, source)
+	recipients := meetingRecipients(q.enrichDirectoryMeeting(meeting), source)
 	if len(recipients) == 0 {
 		if !automatic {
 			fail(409, "У встречи нет адресатов, кроме отправителя")
@@ -150,7 +149,9 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 	}
 	id := newID()
 	q.exec("INSERT INTO meeting_result_mailings(id,result_id,revision,source_id,recipients,subject,body,inline_images,draft_only) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", id, result["id"], result["edit_revision"], source["id"], must(json.Marshal(recipients)), subject, body, must(json.Marshal(images)), automatic && mode == "draft")
-	return q.one("SELECT * FROM meeting_result_mailings WHERE id=$1", id)
+	mailing := q.one("SELECT * FROM meeting_result_mailings WHERE id=$1", id)
+	q.workflowEmit("meeting_mail.created", mailing)
+	return mailing
 }
 
 func (q *request) resultMailState(result M) {
@@ -202,12 +203,24 @@ func ewsMeetingMail(mailing, source M, saveDraft bool) string {
 	for _, address := range stringsArray(mailing["recipients"]) {
 		recipients.WriteString("<t:Mailbox><t:EmailAddress>" + esc(address) + "</t:EmailAddress></t:Mailbox>")
 	}
+	var copies strings.Builder
+	for _, field := range []struct{ key, tag string }{{"cc", "CcRecipients"}, {"bcc", "BccRecipients"}} {
+		addresses := stringsArray(mailing[field.key])
+		if len(addresses) == 0 {
+			continue
+		}
+		copies.WriteString("<t:" + field.tag + ">")
+		for _, address := range addresses {
+			copies.WriteString("<t:Mailbox><t:EmailAddress>" + esc(address) + "</t:EmailAddress></t:Mailbox>")
+		}
+		copies.WriteString("</t:" + field.tag + ">")
+	}
 	body := meetingMailHTML(str(mailing, "body"), meetingAttendees(mailing["inline_images"]))
 	disposition, folder := "SendAndSaveCopy", "sentitems"
 	if saveDraft {
 		disposition, folder = "SaveOnly", "drafts"
 	}
-	return `<m:CreateItem MessageDisposition="` + disposition + `"><m:SavedItemFolderId>` + ewsFolder(source, folder) + `</m:SavedItemFolderId><m:Items><t:Message><t:Subject>` + esc(str(mailing, "subject")) + `</t:Subject><t:Body BodyType="HTML">` + esc(body) + `</t:Body><t:ExtendedProperty><t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" PropertyName="X-AI-Secretary-Mail-ID" PropertyType="String"/><t:Value>` + esc(str(mailing, "id")) + `</t:Value></t:ExtendedProperty><t:ToRecipients>` + recipients.String() + `</t:ToRecipients></t:Message></m:Items></m:CreateItem>`
+	return `<m:CreateItem MessageDisposition="` + disposition + `"><m:SavedItemFolderId>` + ewsFolder(source, folder) + `</m:SavedItemFolderId><m:Items><t:Message><t:Subject>` + esc(str(mailing, "subject")) + `</t:Subject><t:Body BodyType="HTML">` + esc(body) + `</t:Body><t:ExtendedProperty><t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" PropertyName="X-AI-Secretary-Mail-ID" PropertyType="String"/><t:Value>` + esc(str(mailing, "id")) + `</t:Value></t:ExtendedProperty><t:ToRecipients>` + recipients.String() + `</t:ToRecipients>` + copies.String() + `</t:Message></m:Items></m:CreateItem>`
 }
 
 func ewsMeetingInlineAttachment(itemID, changeKey string, image M) string {
@@ -236,75 +249,23 @@ func ewsSendMeetingDraft(itemID, changeKey string, source M) string {
 }
 
 func (s *Server) dispatchMeetingMail(ctx context.Context) bool {
-	var id any
-	worked, err := s.job(ctx, func(q *request) bool {
-		rows := q.rows("SELECT * FROM meeting_result_mailings WHERE status='PENDING' ORDER BY requested_at FOR UPDATE SKIP LOCKED LIMIT 1")
-		if len(rows) == 0 {
-			return false
+	// Meeting mail uses the same graph step and durable transport as any email.
+	runs := []string{}
+	_, prepareErr := s.job(ctx, func(q *request) bool {
+		q.workflowSeed()
+		for _, mailing := range q.rows(`SELECT * FROM meeting_result_mailings m WHERE status='PENDING' AND NOT EXISTS(SELECT 1 FROM wf_steps s WHERE s.id=m.id) ORDER BY requested_at LIMIT 20`) {
+			q.workflowEmit("meeting_mail.created", mailing)
+			for _, run := range q.wfRows(`SELECT id FROM wf_runs WHERE mode='live' AND object_type='meeting_mail' AND object_id=$1 AND state NOT IN ('COMPLETED','CANCELLED','REJECTED','FAILED')`, mailing["id"]) {
+				runs = append(runs, str(run, "id"))
+			}
 		}
-		id = rows[0]["id"]
-		q.exec("UPDATE meeting_result_mailings SET status='SENDING',claimed_at=now(),error=NULL WHERE id=$1", id)
-		return true
+		return len(runs) > 0
 	})
-	if err != nil || !worked {
-		if err != nil {
-			slog.Error("cannot claim meeting mail", "error_type", fmt.Sprintf("%T", err))
-		}
+	if prepareErr != nil {
 		return false
 	}
-	stage := "создать черновик"
-	sentAttempted := false
-	_, err = s.job(ctx, func(q *request) bool {
-		mailing := q.one("SELECT * FROM meeting_result_mailings WHERE id=$1", id)
-		source := q.get("communication_sources", mailing["source_id"])
-		images := meetingAttendees(mailing["inline_images"])
-		draftOnly := boolean(mailing, "draft_only")
-		if !draftOnly && len(images) == 0 {
-			stage, sentAttempted = "отправить письмо", true
-		}
-		response := q.ews(source, ewsMeetingMail(mailing, source, draftOnly || len(images) > 0))
-		itemID, changeKey := "", ""
-		if draftOnly || len(images) > 0 {
-			item := response.First("ItemId")
-			itemID, changeKey = item.Attr["Id"], item.Attr["ChangeKey"]
-			if itemID == "" {
-				panic(fmt.Errorf("Exchange did not return a draft item ID"))
-			}
-		}
-		if len(images) > 0 {
-			stage = "добавить изображение в черновик"
-			for _, value := range images {
-				attachment := q.ews(source, ewsMeetingInlineAttachment(itemID, changeKey, meetingPerson(value)))
-				if next := attachment.First("AttachmentId").Attr["RootItemChangeKey"]; next != "" {
-					changeKey = next
-				}
-			}
-		}
-		if !draftOnly && len(images) > 0 {
-			stage, sentAttempted = "отправить письмо", true
-			q.ews(source, ewsSendMeetingDraft(itemID, changeKey, source))
-		}
-		if draftOnly {
-			q.exec("UPDATE meeting_result_mailings SET status='DRAFT',error=NULL WHERE id=$1 AND status='SENDING'", id)
-		} else {
-			q.exec("UPDATE meeting_result_mailings SET status='SENT',sent_at=now(),error=NULL WHERE id=$1 AND status='SENDING'", id)
-		}
-		return true
-	})
-	if err != nil {
-		status := "FAILED"
-		if sentAttempted {
-			status = "UNKNOWN"
-		}
-		reason := ""
-		if strings.HasPrefix(err.Error(), "Exchange error ") || strings.HasPrefix(err.Error(), "Exchange HTTP ") {
-			reason = ": " + err.Error()
-		}
-		_, updateErr := s.Pool.Exec(context.WithoutCancel(ctx), "UPDATE meeting_result_mailings SET status=$2,error=$3 WHERE id=$1 AND status='SENDING'", id, status, "Не удалось "+stage+reason)
-		if updateErr != nil {
-			slog.Error("cannot record meeting mail status", "error_type", fmt.Sprintf("%T", updateErr))
-		}
-		slog.Warn("meeting mail delivery failed", "mailing_id", id, "stage", stage, "error_type", fmt.Sprintf("%T", err))
+	for _, run := range runs {
+		s.drainWorkflow(ctx, run)
 	}
-	return true
+	return s.dispatchWorkflowMail(ctx) || len(runs) > 0
 }

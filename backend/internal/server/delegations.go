@@ -124,10 +124,11 @@ func (s *Server) delegationRoutes() {
 	s.route("PATCH /api/v1/delegations/{id}", true, func(q *request) any {
 		id := q.id("id")
 		q.get("delegations", id)
-		d := q.one("SELECT * FROM delegations WHERE id=$1 FOR UPDATE", id)
 		m := q.body()
 		textField(m, "status", 1, 32, true)
 		enum(m, "status", "ASSIGNED", "IN_PROGRESS", "IN_REVIEW", "COMPLETED", "CANCELLED")
+		q.workflowNativeDecision("assignment", id, q.get("delegations", id), m)
+		d := q.one("SELECT * FROM delegations WHERE id=$1 FOR UPDATE", id)
 		q.insert("delegation_history", M{"delegation_id": id, "old_status": d["status"], "new_status": m["status"], "actor": "USER", "explanation": "Статус изменён пользователем"})
 		result := q.update("delegations", id, M{"status": m["status"], "manual_status_at": q.now()})
 		delete(result, "search_vector")
@@ -367,6 +368,7 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 				continue
 			}
 		}
+		c = q.directoryAssignee(str(event, "source_id"), c)
 		var target M
 		for _, d := range existing {
 			if d["id"] == c["delegation_id"] {
@@ -482,7 +484,7 @@ func (q *request) applyDelegationAnalysis(event, result M, existing []M, body st
 			if duplicate {
 				continue
 			}
-			d := q.insert("delegations", M{"title": bounded(clean(str(c, "title")), 500), "description": c["description"], "expected_result": c["expected_result"], "assignee_name": name, "assignee_email": email, "due_at": q.normalizeDue(c["due_at"]), "source_event_id": event["id"], "evidence": evidence, "confidence": c["confidence"], "status": "ASSIGNED", "last_content_event_at": event["occurred_at"], "last_status_event_at": event["occurred_at"]})
+			d := q.createDelegation(M{"title": bounded(clean(str(c, "title")), 500), "description": c["description"], "expected_result": c["expected_result"], "assignee_name": name, "assignee_email": email, "due_at": q.normalizeDue(c["due_at"]), "source_event_id": event["id"], "evidence": evidence, "confidence": c["confidence"], "status": "ASSIGNED", "last_content_event_at": event["occurred_at"], "last_status_event_at": event["occurred_at"]})
 			q.insert("delegation_history", M{"delegation_id": d["id"], "source_event_id": event["id"], "new_status": "ASSIGNED", "actor": "AI", "explanation": evidence})
 			existing = append(existing, d)
 			// Replies may already have been processed before this older assignment was discovered.

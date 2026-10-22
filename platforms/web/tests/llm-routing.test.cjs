@@ -72,7 +72,7 @@ test('cascade supports ordered attempts on the same model with inherited and exp
   assert.equal(el('llmCascadeSteps').querySelector('[data-step-model]').value,'default');
   el('llmCascadeAdd').click();
   const rows=[...el('llmCascadeSteps').children];
-  assert.equal(rows[0].querySelector('[data-llm-parameter="max_output_tokens"]').placeholder,'512');
+  assert.equal(rows[0].querySelector('[data-llm-parameter="max_output_tokens"]'),null);
   rows[0].querySelector('[data-step-model]').value='external';
   rows[0].querySelector('[data-llm-parameter="temperature"]').value='0';
   rows[1].querySelector('[data-step-model]').value='external';
@@ -125,4 +125,16 @@ test('changing the inherited default attempt saves an explicit model assignment'
   el('llmCascadeForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
   await wait(()=>writes.length===1);assert.deepEqual(writes[0].body.steps,[{connection_id:'external',settings:{}}]);
   await wait(()=>el('llmRoutingStatus').textContent.includes('Каскад анализа сохранён'));
+});
+
+test('context mode is saved without a configurable output cap',async t=>{
+ const {w,el,writes}=fixture(t);await wait(()=>el('llmAnalysisTypeList').children.length===2);
+ w.document.querySelector('[data-cascade-edit="message_analysis"]').click();
+ el('llmTypeDefaults').querySelector('[data-llm-parameter="context_mode"]').value='maximum';
+ assert.equal(el('llmTypeDefaults').querySelector('[data-llm-parameter="max_output_tokens"]'),null);
+ el('llmCascadeForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
+ await wait(()=>writes.length===1);
+ assert.equal(writes[0].body.settings.context_mode,'maximum');
+ assert.equal(writes[0].body.settings.max_output_tokens,undefined);
+ await wait(()=>el('llmRoutingStatus').textContent.includes('Каскад анализа сохранён'));
 });

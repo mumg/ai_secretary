@@ -1,0 +1,8 @@
+{
+  "id": "person-directory",
+  "kind": "person_directory",
+  "condition": "A fictional chat identifies a person by a login and source-local ID; Exchange contains the matching full name and email. Some transcripts contain only a name, while homonyms and small ASR spelling discrepancies also exist.",
+  "reported_behavior": "People remain disconnected between sources, missing emails cannot be resolved consistently, and transcript speaker names are not checked against a shared directory.",
+  "expected_behavior": "Resolve explicit email and source IDs, then unique login or full-name matches; preserve ambiguity and source facts. Backfill existing metadata, pass identity checks to the actual summary model, and treat similar spellings as unconfirmed suggestions without rewriting speech or inferring presence or roles.",
+  "automated_check": "TestPersonDirectoryCrossSourceAndAmbiguity; TestPersonDirectoryBackfillAndTranscriptChecks; TestPersonDirectoryTranscriptChecksReachSummaryModel; platforms/web/tests/persons.test.cjs"
+}

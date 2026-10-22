@@ -1,0 +1,8 @@
+{
+  "id": "llm-error-exchanges",
+  "kind": "llm_error_exchanges",
+  "condition": "A synthetic provider returns HTTP 500 followed by success, invalid structured JSON, or an incomplete SSE response; the enclosing job rolls back.",
+  "reported_behavior": "The failure status survives but the sent request and received response are lost, preventing analysis.",
+  "expected_behavior": "Persist actual failed request and available response independently of the processing transaction, including retry attempts and partial output. Mask the API key, cap retained bodies explicitly, retain for 90 days and expose list metadata separately from detail.",
+  "automated_check": "TestLLMErrorExchangeSurvivesRollback; TestLLMErrorExchangeRecordsHTTPRetryAndPartialStream; TestLLMErrorCaptureLimitAndRetention; platforms/web/tests/chat-debug.test.cjs"
+}

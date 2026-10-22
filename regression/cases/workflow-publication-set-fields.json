@@ -1,0 +1,8 @@
+{
+  "id": "workflow-publication-set-fields",
+  "kind": "workflow_publication_set_fields",
+  "condition": "A process prepares a synthetic meeting result for publication and copies a computed date into the envelope title using core.set before the Confluence node.",
+  "reported_behavior": "The process fails with Set paths must be inside context before contacting Confluence; no page is published.",
+  "expected_behavior": "core.set can change any envelope field using a nonempty dotted path. The resulting envelope must remain valid. The publication provider receives the changed title and Markdown body; the input snapshot remains in execution history.",
+  "automated_check": "TestWorkflowSetEnvelopeFields, TestWorkflowConfluencePermanentPaletteAndConnection"
+}

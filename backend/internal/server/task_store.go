@@ -18,6 +18,7 @@ func (q *request) createTask(values M) M {
 			q.notifications = append(q.notifications, [2]string{kind, str(row, "id")})
 		}
 	}
+	q.workflowEmit("task.created", row)
 	return row
 }
 

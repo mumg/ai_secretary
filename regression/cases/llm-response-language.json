@@ -1,0 +1,8 @@
+{
+  "id": "llm-response-language",
+  "kind": "llm_response_language",
+  "condition": "A fictional English source and English JSON keys are analyzed while the selected response language is Russian; the setting is later changed to English and simplified Chinese.",
+  "reported_behavior": "The model frequently switches user-facing answers and summaries into English, disregarding the selected application language.",
+  "expected_behavior": "Every model attempt receives a final system instruction in the selected language. Preserve source quotations and technical values; persist the preference for background analysis and distinguish checkpoints when the language changes.",
+  "automated_check": "TestLLMUsesSelectedResponseLanguage; TestLLMLanguageChangeInvalidatesCheckpoint; platforms/web/tests/i18n.test.cjs"
+}

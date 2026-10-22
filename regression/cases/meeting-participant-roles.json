@@ -1,0 +1,8 @@
+{
+  "id": "meeting-participant-roles",
+  "kind": "meeting_participant_roles",
+  "condition": "A synthetic meeting transcript names speakers and contains discussion leadership, references to teams, and an explicit promise to prepare a change log.",
+  "reported_behavior": "The generated participant list adds inferred roles and team affiliations in parentheses and groups people by those roles.",
+  "expected_behavior": "Meeting analysis instructions prohibit participant roles, job titles, team affiliations, and role grouping. Participant lists contain names only. Explicit responsibility for concrete actions remains in the summary. Apply this policy to direct summaries, fact extraction, merged summaries, and primary meeting analysis.",
+  "automated_check": "TestMeetingSummaryDoesNotInferParticipantRoles"
+}

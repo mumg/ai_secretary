@@ -1,0 +1,8 @@
+{
+  "id": "llm-summary-language-context-echo",
+  "status": "pending",
+  "condition": "A fictional Russian-language meeting transcript is analyzed with English JSON keys and structured technical metadata.",
+  "reported_behavior": "The intermediate thread_summary changes into English prose, repeats user-profile and execution metadata, and comments on producing JSON. The schema accepts this because the value is still a string.",
+  "expected_behavior": "Human-readable summaries remain in Russian, preserving legitimate technical names. They contain meeting facts and conclusions without profile echoes, execution metadata or commentary about generating JSON. Separate reasoning fields are never merged into summary content.",
+  "verification": "Pending semantic-content regression and language-policy fix; schema validation alone is insufficient."
+}

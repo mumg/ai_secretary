@@ -29,6 +29,14 @@ func TestQueuedChatStreamsProgressAndModelAnswer(t *testing.T) {
 			t.Error(err)
 			return
 		}
+		if obj(obj(obj(obj(body, "response_format"), "json_schema"), "schema"), "properties")["category"] != nil {
+			writeJSON(w, 200, M{"choices": []M{{"message": M{"content": `{"category":"search"}`}, "finish_reason": "stop"}}})
+			return
+		}
+		if obj(obj(obj(obj(body, "response_format"), "json_schema"), "schema"), "properties")["operation"] != nil {
+			writeJSON(w, 200, M{"choices": []M{{"message": M{"content": `{"operation":"none","workflow_id":"","name":"","request":"","questions":[]}`}, "finish_reason": "stop"}}})
+			return
+		}
 		if obj(body, "response_format")["type"] == "json_schema" {
 			writeJSON(w, 200, M{"choices": []M{{"message": M{"content": `{"reference_ids":[],"search_queries":[]}`}, "finish_reason": "stop"}}})
 			return

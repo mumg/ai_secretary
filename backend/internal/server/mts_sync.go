@@ -438,10 +438,14 @@ func (q *request) mtsImportTranscript(source, session, state M, listed bool) boo
 				for _, result := range q.rows("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"]) {
 					keys := setOf(stringsArray(result["mts_link_keys"]))
 					keys["id:"+strings.ToLower(eventID)] = true
-					result = q.update("meeting_results", result["id"], M{"mts_link_keys": keys.sorted()})
-					q.linkTranscript(result, event, q.calendarCandidates())
+					q.update("meeting_results", result["id"], M{"mts_link_keys": keys.sorted()})
 				}
 			}
+		}
+		event := q.get("communication_events", existing[0]["id"])
+		candidates := q.calendarCandidates()
+		for _, result := range q.rows("SELECT * FROM meeting_results WHERE source_event_id=$1", event["id"]) {
+			q.linkTranscriptCalendar(result, event, candidates, false)
 		}
 		return false
 	}
@@ -527,7 +531,8 @@ func (q *request) mtsImportTranscript(source, session, state M, listed bool) boo
 	if status == "" {
 		status = "ready"
 	}
-	q.insert("meeting_results", M{"source_id": source["id"], "transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "source_event_id": event["id"], "origin_type": "mts_transcript", "title": bounded(title, 500), "starts_at": *starts, "ends_at": *ends, "owner_name": details["ownerName"], "meeting_url": link, "mts_link_keys": keys, "transcript_status": bounded(status, 64), "auto_send_eligible": str(obj(q.settings(), "meeting_results"), "automation") != "none"})
+	result := q.insert("meeting_results", M{"source_id": source["id"], "transcript_id": transcriptID, "event_session_id": eventSession, "activity_session_id": activity, "source_event_id": event["id"], "origin_type": "mts_transcript", "title": bounded(title, 500), "starts_at": *starts, "ends_at": *ends, "owner_name": details["ownerName"], "meeting_url": link, "mts_link_keys": keys, "transcript_status": bounded(status, 64), "auto_send_eligible": str(obj(q.settings(), "meeting_results"), "automation") != "none"})
+	q.linkTranscriptCalendar(result, event, q.calendarCandidates(), false)
 	return true
 }
 

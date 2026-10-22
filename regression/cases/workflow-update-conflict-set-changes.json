@@ -1,0 +1,8 @@
+{
+  "id": "workflow-update-conflict-set-changes",
+  "kind": "workflow_update_conflict_set_changes",
+  "condition": "A synthetic legacy delivery process was migrated into JS plus generic mail. Its new template inserts a condition and reuses positional node IDs. Selecting incoming field values disconnects a retained local node.",
+  "reported_behavior": "Applying chosen field resolutions returns \"Conflict list changed\"; refreshing repeats the same field list and cannot resolve the new structural conflict.",
+  "expected_behavior": "Preview recalculates structural conflicts before applying. Allow an explicit local or incoming whole-graph choice, accept superseded field resolutions, preserve user edits when choosing local, and leave the active version unchanged until apply.",
+  "automated_check": "TestWorkflowUpdateStructuralConflictPreviewAndApply"
+}

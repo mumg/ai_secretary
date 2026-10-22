@@ -344,7 +344,8 @@ func (s *Server) adminRoutes() {
 		}
 		return result
 	})
-	s.route("GET /api/v1/admin/sources", false, func(q *request) any {
+	s.route("GET /api/v1/admin/sources", true, func(q *request) any {
+		check(s.migrateLegacySourceSettings(q.Context, q.db))
 		out := []M{}
 		for _, r := range q.rows("SELECT * FROM communication_sources s WHERE " + dataSourceFilter + " ORDER BY s.label") {
 			out = append(out, q.sourceRead(r, false))

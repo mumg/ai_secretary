@@ -20,7 +20,7 @@ STATUS_METRICS = [{'key': 'assigned_tasks', 'label': 'Назначенных з�
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.12"
+VERSION = "1.2.13"
 RULE = {
     "url_setting": "base_url",
     "pattern": r"(?:browse/[A-Za-z][A-Za-z0-9_]*-[0-9]+|jira/software/projects/[^/]+/issues/[A-Za-z][A-Za-z0-9_]*-[0-9]+)\b",
@@ -36,6 +36,7 @@ def capability(identifier: str, label: str, fields: list[dict], data_center: boo
         field["when"] = {"field": "auth_type", "equals": method}
         field["required"] = True
     result = {
+        "direct_connection": True,
         "status_metrics": STATUS_METRICS,
         "id": identifier,
         "label": label,
@@ -44,6 +45,7 @@ def capability(identifier: str, label: str, fields: list[dict], data_center: boo
             {"id": "base_url", "label": "Адрес Jira (HTTPS)", "required": True},
             {"id": "auth_type", "label": "Тип авторизации", "required": True, "options": methods},
             *fields,
+            {"id":"project_mappings","label":"Проекты Jira","table":True,"project_mapping":True,"catalog_handler":"catalog.mjs"},
             {"id": "allowed_statuses", "label": "Статусы задач для назначения", "table": True},
         ],
         "resource_rules": [RULE],
@@ -52,13 +54,14 @@ def capability(identifier: str, label: str, fields: list[dict], data_center: boo
             {"id": "credentials", "label": "Учётные данные", "fields": [f["id"] for f in fields if not f.get("hidden")], "when": {"field": "auth_type", "equals": method}},
         ],
     }
-    result["configuration_steps"].append({"id": "assignments", "label": "Назначенные задачи", "fields": ["allowed_statuses"]})
+    result["configuration_steps"].append({"id": "assignments", "label": "Назначенные задачи", "fields": ["allowed_statuses","project_mappings"]})
     return result
 
 
 def build(output: Path) -> None:
     files = {
         "plugin.mjs": (HERE / "plugin.mjs").read_bytes(),
+        "catalog.mjs": (HERE / "catalog.mjs").read_bytes(),
         "sdk/index.mjs": (ROOT / "plugin-sdk/index.mjs").read_bytes(),
         "sdk/LICENSE": (ROOT / "plugin-sdk/LICENSE").read_bytes(),
         "assets/icon.png": (HERE / "assets/icon.png").read_bytes(),

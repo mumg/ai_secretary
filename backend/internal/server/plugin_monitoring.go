@@ -1,13 +1,12 @@
 package server
 
 import (
-	"context"
 	"time"
 )
 
 // The package owns its authentication protocol. Probes cannot import records or
 // call the analysis API: they run as a short-lived package handler.
-func (q *request) adapterAuthorization(plugin M) (state string) {
+func (q *request) pluginAuthorization(plugin M) (state string) {
 	state = "unavailable"
 	defer func() {
 		if recover() != nil {
@@ -31,9 +30,9 @@ func (q *request) adapterAuthorization(plugin M) (state string) {
 	}
 }
 
-func (q *request) checkPluginAdapter(plugin M) M {
+func (q *request) checkPluginAuthorization(plugin M) M {
 	status, message := "DEGRADED", "Не удалось проверить авторизацию; проверка будет повторена"
-	switch q.adapterAuthorization(plugin) {
+	switch q.pluginAuthorization(plugin) {
 	case "authorized":
 		status, message = "OK", "Авторизация действительна"
 	case "auth_required":
@@ -48,32 +47,10 @@ func (q *request) checkPluginAdapter(plugin M) M {
 		lastError = message
 	}
 	q.update("communication_sources", plugin["source_id"], M{"last_error": lastError, "last_verified_at": verified})
-	source := q.get("communication_sources", plugin["source_id"])
-	q.component("plugin-"+str(plugin, "id"), M{"label": source["label"], "component_type": "adapter",
-		"status": status, "message": message, "metrics": M{}, "ttl_seconds": nil})
 	return M{"status": status, "detail": message}
 }
 
-func (s *Server) checkPluginAdapters(ctx context.Context) bool {
-	worked, _ := s.job(ctx, func(q *request) bool {
-		rows := q.rows(`SELECT p.* FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id
-     LEFT JOIN component_statuses c ON c.id='plugin-'||p.id
-     WHERE p.is_adapter AND p.enabled AND s.enabled AND NOT s.configuration_deleted
-       AND p.configuration_completed_at IS NOT NULL
-       AND (c.id IS NULL OR c.component_type<>'adapter' OR c.observed_at<now()-interval '5 minutes'
-         OR c.observed_at<p.updated_at)
-     ORDER BY p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED`)
-		if len(rows) == 0 {
-			return false
-		}
-		q.checkPluginAdapter(rows[0])
-		return true
-	})
-	return worked
-}
-
-// Adapters have authorization state only; workflow counters come from persisted
-// runs rather than communication events. A second revision is not a second MR.
+// Workflow counters come from persisted runs; sources retain their own synchronization status.
 func (q *request) pluginMonitoringComponents(sources []M) map[string]M {
 	result := map[string]M{}
 	counts := map[string]M{}
@@ -90,24 +67,14 @@ func (q *request) pluginMonitoringComponents(sources []M) map[string]M {
 		counts[str(row, "workflow_plugin_id")] = row
 	}
 	for _, source := range sources {
-		adapter := boolean(source, "is_adapter")
 		workflow := str(obj(source, "package_manifest"), "kind") == "workflow"
-		if !adapter && !workflow {
+		if !workflow {
 			continue
 		}
 		id := "plugin-" + str(source, "plugin_id")
 		row := M{"id": id, "label": source["label"], "status": "OK", "message": nil,
 			"metrics": M{}, "metric_definitions": []sourceMetricDefinition{}, "observed_at": source["updated_at"], "expires_at": nil}
-		if adapter {
-			row["component_type"] = "adapter"
-			row["status"], row["message"] = "UNKNOWN", "Ожидает проверки авторизации"
-			for _, saved := range q.rows("SELECT * FROM component_statuses WHERE id=$1 AND component_type='adapter'", id) {
-				row["status"], row["message"], row["observed_at"] = saved["status"], saved["message"], saved["observed_at"]
-			}
-			if source["configuration_completed_at"] == nil {
-				row["status"], row["message"] = "UNKNOWN", "Требуется настройка подключения"
-			}
-		} else {
+		{
 			row["component_type"] = "workflow"
 			metrics := M{}
 			definitions := []sourceMetricDefinition{}

@@ -1,0 +1,8 @@
+{
+  "id": "confluence-permanent-workflow-palette",
+  "kind": "confluence_permanent_workflow_palette",
+  "condition": "A process is edited without a Confluence publication source, with zero or one ordinary Confluence connection.",
+  "reported_behavior": "The Confluence publication tool is absent from the palette unless a separate publication source exists.",
+  "expected_behavior": "Always display Save to Confluence, allow an incomplete draft with an empty connection dropdown, and execute a configured node through the selected ordinary connection without granting source ingestion permissions.",
+  "automated_check": "TestWorkflowConfluencePermanentPaletteAndConnection; TestWorkflowBrowserJourney; plugins/confluence/publication.test.mjs"
+}

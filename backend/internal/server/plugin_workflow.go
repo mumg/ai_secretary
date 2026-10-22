@@ -21,9 +21,10 @@ func (q *request) workflowOwned(plugin, body M) M {
 	run := q.one(`SELECT r.* FROM workflow_runs r
  JOIN plugin_installations p ON p.id=r.source_plugin_id JOIN communication_sources s ON s.id=p.source_id
  WHERE r.id=$1 AND r.workflow_plugin_id=$2 AND r.workflow_digest=$4
+ AND (NOT EXISTS(SELECT 1 FROM wf_runs g WHERE g.legacy_run_id=r.id) OR EXISTS(SELECT 1 FROM wf_runs g WHERE g.legacy_run_id=r.id AND g.state NOT IN ('CANCELLED','REJECTED','FAILED')))
  AND r.state='RUNNING' AND r.lease_token=$3 AND r.lease_until>now() AND p.enabled AND s.enabled
  FOR UPDATE OF r`, body["run_id"], plugin["id"], body["lease_token"], plugin["package_sha256"])
-	q.pluginAdapterReady(str(run, "source_plugin_id"))
+	q.pluginSourceReady(str(run, "source_plugin_id"))
 	return run
 }
 
@@ -74,6 +75,9 @@ func (s *Server) pluginWorkflowRoutes() {
 		if len(input) == 0 || len(must(json.Marshal(input))) > 3<<20 {
 			fail(422, "Invalid workflow input")
 		}
+		if boolean(b, "optional") {
+			return q.workflowSubmitOptionalMR(plugin, b)
+		}
 		w := q.one(`SELECT p.id,p.package_sha256,p.package_manifest FROM plugin_installations p
    JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1 AND p.enabled AND s.enabled
    AND p.package_manifest->>'kind'='workflow' AND p.permissions ? 'workflow.execute'`, b["workflow_id"])
@@ -83,12 +87,32 @@ func (s *Server) pluginWorkflowRoutes() {
    WHERE source_plugin_id=$1 AND external_id=$2 AND workflow_plugin_id=$3 AND revision<>$4 AND state IN ('PENDING','RUNNING','WAITING_REVIEW')`, plugin["id"], b["external_id"], w["id"], b["revision"])
 		q.exec(`INSERT INTO workflow_runs(id,source_plugin_id,workflow_plugin_id,workflow_digest,external_id,revision,input)
    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(source_plugin_id,workflow_plugin_id,external_id,revision) DO NOTHING`, newID(), plugin["id"], w["id"], w["package_sha256"], b["external_id"], b["revision"], must(json.Marshal(input)))
+		legacy := q.one(`SELECT * FROM workflow_runs WHERE source_plugin_id=$1 AND workflow_plugin_id=$2 AND external_id=$3 AND revision=$4`, plugin["id"], w["id"], b["external_id"], b["revision"])
+		q.workflowSeed()
+		q.workflowBridgeMR(legacy)
 		return q.one(`SELECT id,state,error,result FROM workflow_runs WHERE source_plugin_id=$1 AND workflow_plugin_id=$2 AND external_id=$3 AND revision=$4`, plugin["id"], w["id"], b["external_id"], b["revision"])
 	})
 	s.route("POST /api/v1/plugins/{plugin}/workflow:poll", true, func(q *request) any {
 		p, b := q.workflowBody(pluginWorkflowSubmit)
 		if !validUUID(str(b, "run_id")) {
 			fail(422, "Invalid run ID")
+		}
+		if runs := q.wfRows(`SELECT * FROM wf_runs WHERE id=$1 AND object_type='merge_request' AND input->'source'->>'id'=$2`, b["run_id"], p["id"]); len(runs) > 0 {
+			run := runs[0]
+			result := M{"id": run["id"], "state": run["state"], "result": obj(obj(run, "output"), "context")["review"], "requests": []M{}}
+			if run["state"] == "COMPLETED" && len(obj(obj(obj(run, "output"), "context"), "review")) == 0 {
+				result["state"] = "SKIPPED"
+			}
+			if run["state"] == "CANCELLED" || run["state"] == "REJECTED" {
+				result["state"] = "STALE"
+			}
+			if failures := q.wfRows(`SELECT error FROM wf_steps WHERE run_id=$1 AND state='FAILED' ORDER BY updated_at DESC LIMIT 1`, run["id"]); len(failures) > 0 {
+				result["error"] = failures[0]["error"]
+			}
+			if run["legacy_run_id"] != nil {
+				result["requests"] = q.rows(`SELECT d.id,d.operation,d.arguments FROM workflow_data_requests d JOIN workflow_runs r ON r.id=d.run_id WHERE r.id=$1 AND r.state='RUNNING' AND d.result IS NULL ORDER BY d.created_at LIMIT 32`, run["legacy_run_id"])
+			}
+			return result
 		}
 		r := q.one(`SELECT id,state,error,result FROM workflow_runs WHERE id=$1 AND source_plugin_id=$2`, b["run_id"], p["id"])
 		r["requests"] = q.rows(`SELECT d.id,d.operation,d.arguments FROM workflow_data_requests d JOIN workflow_runs r ON r.id=d.run_id WHERE r.id=$1 AND r.state='RUNNING' AND d.result IS NULL ORDER BY d.created_at LIMIT 32`, b["run_id"])
@@ -128,6 +152,7 @@ func (s *Server) pluginWorkflowRoutes() {
 		rows := q.rows(`SELECT r.* FROM workflow_runs r JOIN plugin_installations p ON p.id=r.source_plugin_id JOIN communication_sources s ON s.id=p.source_id
    WHERE r.workflow_plugin_id=$1 AND r.workflow_digest=$2 AND p.enabled AND s.enabled AND r.next_at<=now()
    AND (p.adapter_id IS NULL OR EXISTS (SELECT 1 FROM plugin_installations a WHERE a.id=p.adapter_id AND a.enabled AND a.configuration_completed_at IS NOT NULL))
+   AND (NOT EXISTS(SELECT 1 FROM wf_runs g WHERE g.legacy_run_id=r.id AND g.graph->'nodes' @> '[{"type":"core.optional"}]'::jsonb) OR EXISTS(SELECT 1 FROM wf_runs g JOIN wf_steps step ON step.run_id=g.id WHERE g.legacy_run_id=r.id AND g.state NOT IN ('COMPLETED','FAILED','CANCELLED','REJECTED') AND step.operation->>'kind'='optional_mr' AND step.state IN ('WAITING_TIME','PENDING','RUNNING')))
    AND (r.state='PENDING' OR (r.state='RUNNING' AND r.lease_until<now())) ORDER BY r.created_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, p["id"], p["package_sha256"])
 		if len(rows) == 0 {
 			return M{"run": nil}

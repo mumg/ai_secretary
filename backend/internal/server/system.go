@@ -35,7 +35,7 @@ func (s *Server) Start(ctx context.Context) {
 }
 func (s *Server) publish(topic string) {
 	switch topic {
-	case "review", "all", "delegations", "tasks", "meetings", "contexts", "results", "threads", "events", "chat", "status":
+	case "workflows", "workflow", "review", "all", "delegations", "tasks", "meetings", "contexts", "results", "threads", "events", "chat", "status":
 	default:
 		return
 	}
@@ -183,7 +183,7 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 	if sendStatus() != nil {
 		return
 	}
-	statusTicker := time.NewTicker(5 * time.Second)
+	statusTicker := time.NewTicker(time.Second)
 	defer statusTicker.Stop()
 	ticker := time.NewTicker(20 * time.Second)
 	defer ticker.Stop()
@@ -344,6 +344,9 @@ func (s *Server) systemRoutes() {
 	})
 	s.route("POST /api/v1/system/processing/force", true, func(q *request) any {
 		return q.forceLLMProcessing()
+	})
+	s.route("PUT /api/v1/system/processing/pause", true, func(q *request) any {
+		return q.setProcessingPaused()
 	})
 	s.route("POST /api/v1/system/llm-requests/{id}/retry", true, func(q *request) any {
 		id, err := strconv.ParseInt(q.r.PathValue("id"), 10, 64)
@@ -607,7 +610,7 @@ func (s *Server) statusSnapshot(ctx context.Context) (M, error) {
 	s.live.statusMu.Lock()
 	snapshot := s.live.statusSnapshot
 	age := time.Since(s.live.statusAt)
-	if snapshot != nil && age < 2*time.Second {
+	if snapshot != nil && age < time.Second {
 		s.live.statusMu.Unlock()
 		return snapshot, nil
 	}
@@ -679,7 +682,15 @@ func (q *request) processingStatus() M {
 		if spec[0] == "events" {
 			column = "updated_at"
 		}
-		stuck += num(q.one("SELECT count(*) AS count FROM "+spec[1]+" WHERE "+spec[2]+"='PROCESSING' AND "+column+"<now()-interval '15 minutes'"), "count")
+		stuckSQL := "SELECT count(*) AS count FROM " + spec[1] + " WHERE " + spec[2] + "='PROCESSING' AND " + column + "<now()-interval '15 minutes'"
+		if spec[0] == "events" {
+			// A resumed process can remain queued behind other work. Its source
+			// still says PROCESSING, but queue age is not execution inactivity.
+			stuckSQL += ` AND NOT EXISTS (SELECT 1 FROM wf_runs r
+				WHERE r.id=communication_events.wf_run_id AND r.mode='live' AND r.state='PENDING'
+				AND NOT EXISTS (SELECT 1 FROM wf_steps s WHERE s.run_id=r.id AND s.state='RUNNING'))`
+		}
+		stuck += num(q.one(stuckSQL), "count")
 	}
 	stats := q.one(`SELECT count(*) AS events_total,
  count(*) FILTER (WHERE analysis_state='COMPLETED') AS events_completed,
@@ -728,14 +739,19 @@ func (q *request) processingStatus() M {
 	metrics["llm_active"] = num(llm, "waiting") + num(llm, "running")
 	metrics["tasks_active"] = q.one("SELECT count(*) AS n FROM tasks WHERE status NOT IN ('COMPLETED','CANCELLED')")["n"]
 	metrics["stuck"] = stuck
+	metrics["paused"] = 0
 	status := "OK"
 	var message any
-	if stuck > 0 {
-		status = "ERROR"
-		message = "Есть обработчики без прогресса более 15 минут"
-	} else if queued > 0 {
+	// Record old processing entries for diagnostics. Their age alone does not
+	// establish a failure or provide an action for the user.
+	if queued > 0 || stuck > 0 {
 		status = "BUSY"
 		message = "Очереди обрабатываются"
+	}
+	if q.processingPaused() {
+		metrics["paused"] = 1
+		status = "OK"
+		message = "Обработка приостановлена"
 	}
 	return M{"id": "processing", "label": "Обработка", "component_type": "processing", "status": status, "message": message, "metrics": metrics, "observed_at": time.Now(), "expires_at": nil}
 }

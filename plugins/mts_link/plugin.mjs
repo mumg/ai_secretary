@@ -168,7 +168,7 @@ export function transcriptRecord(session, state, details, utterances, listed = f
     starts = times[0]; ends = times.at(-1); basis = 'transcript';
   }
   if (!starts || !ends || ends <= starts) return null;
-  const lines = [], participants = [], seen = new Set();
+  const lines = [], participants = [], structured = [], seen = new Set();
   for (const item of utterances) {
     const body = text(item.text).trim();
     if (!body) continue;
@@ -176,6 +176,8 @@ export function transcriptRecord(session, state, details, utterances, listed = f
     const when = date(item.dateTime);
     lines.push(`${when ? when.toISOString().slice(11, 19) + ' · ' : ''}${speaker}\n${body}`);
     const id = item.userId == null ? speaker : text(item.userId);
+    structured.push({ text: body, speaker_name: speaker, speaker_id: id,
+      ...(when ? { spoken_at: when.toISOString() } : {}) });
     if (!seen.has(id) && participants.length < 200) {
       seen.add(id);
       participants.push({ name: speaker, role: 'speaker', ...(item.userId == null ? {} : { external_id: id }) });
@@ -188,7 +190,7 @@ export function transcriptRecord(session, state, details, utterances, listed = f
     event_id: text(session.eventId), title: text(details.transcriptName || session.name || 'Результаты встречи').slice(0, 500),
     owner_name: text(details.ownerName), starts_at: starts.toISOString(), ends_at: ends.toISOString(),
     occurred_at: (date(details.createdAt) || ends).toISOString(), meeting_url: payloadURL(session._entry || session),
-    body, participants, status: text(state.status || 'ready'), visibility: text(state.visibility),
+    body, utterances: structured, participants, status: text(state.status || 'ready'), visibility: text(state.visibility),
     is_published: Boolean(state.isPublished), time_basis: basis,
   };
 }
@@ -207,8 +209,9 @@ async function ingest(provider, send, session, state, listed) {
   const record = transcriptRecord(session, state, details, utterances, listed);
   if (!record) return 0;
   const result = await send({ transcripts: [record] });
-  log('MTS Link transcript delivered', 'INFO', { transcript_id: id, created: result.created, unchanged: result.unchanged });
-  return result.created;
+  log('MTS Link transcript delivered', 'INFO', { transcript_id: id, created: result.created,
+    updated: result.updated, unchanged: result.unchanged });
+  return Number(result.created || 0) + Number(result.updated || 0);
 }
 
 async function listedTranscripts(provider, session, cutoff) {

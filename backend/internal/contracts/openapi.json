@@ -5,6 +5,465 @@
     "version": "0.1.29"
   },
   "paths": {
+    "/api/v1/terminology/documents": {
+      "get": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "List eligible source documents",
+        "responses": {
+          "200": {
+            "description": "Documents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/sources": {
+      "get": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "List selected terminology documents",
+        "responses": {
+          "200": {
+            "description": "Sources",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Retired automatic ingestion; manual dictionary only",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "document_id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "document_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "410": {
+            "description": "Automatic ingestion disabled"
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/v1/terminology/sources/{id}": {
+      "delete": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Disable a terminology document",
+        "responses": {
+          "200": {
+            "description": "Disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/sources/{id}/scan": {
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Retired automatic ingestion; manual dictionary only",
+        "responses": {
+          "410": {
+            "description": "Automatic ingestion disabled"
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/v1/terminology/terms": {
+      "get": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "List manual dictionary with saved and user pronunciations",
+        "responses": {
+          "200": {
+            "description": "Terms",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "description": "Automatic ingestion is disabled. Saved generated_pronunciations are calculated only for a new entry; user_pronunciations are editable.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            }
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Add confirmed manual entry; existing case-insensitive match is reused without recalculation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "canonical"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "canonical": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 160
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "user_pronunciations": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 160
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Added entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Added entry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Clear the complete dictionary only with explicit confirmation",
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "confirm"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/terms/{id}/confirm": {
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Confirm a term",
+        "responses": {
+          "200": {
+            "description": "Confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/terms/{id}/exclude": {
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Exclude a term",
+        "responses": {
+          "200": {
+            "description": "Excluded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/terms/{id}/variants": {
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Confirm a spelling or pronunciation variant",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "value",
+                  "kind"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "written",
+                      "pronunciation",
+                      "asr_error"
+                    ]
+                  },
+                  "policy": {
+                    "type": "string",
+                    "enum": [
+                      "SUGGEST",
+                      "AUTO",
+                      "BLOCK"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/transcripts/{id}": {
+      "get": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Read original and corrected transcript",
+        "responses": {
+          "200": {
+            "description": "Correction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/transcripts/{id}/correct": {
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Correct a transcript using the current dictionary",
+        "responses": {
+          "200": {
+            "description": "Correction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/transcripts/{id}/reanalyze": {
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Queue transcript analysis using the reviewed corrections",
+        "responses": {
+          "200": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/transcripts/{id}/feedback": {
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Accept or reject a replacement without changing the dictionary",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "correction_id",
+                  "replacement_index",
+                  "accepted"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "correction_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "replacement_index": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "accepted": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/llm/connections": {
       "get": {
         "tags": [
@@ -4416,6 +4875,11 @@
                   },
                   "payload": {
                     "type": "object"
+                  },
+                  "source_url": {
+                    "type": "string",
+                    "maxLength": 8192,
+                    "description": "Optional HTTP(S) link to the original source, stored separately from editable payload."
                   }
                 },
                 "required": [
@@ -4425,7 +4889,8 @@
               }
             }
           }
-        }
+        },
+        "description": " Optional source_url: HTTP(S) URL of the original source; persisted outside editable payload."
       }
     },
     "/api/v1/review/{id}": {
@@ -4463,7 +4928,8 @@
               "format": "uuid"
             }
           }
-        ]
+        ],
+        "description": "Returns semantic fields with path, label, type, value and editable. System execution parameters are not approval fields. Optional source_url is stored separately; source contains a validated external url or an internal original-message reference (kind, id, title)."
       }
     },
     "/api/v1/review/{id}/decision": {
@@ -4519,12 +4985,2263 @@
                       "APPROVED",
                       "REJECTED"
                     ]
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
                   }
                 }
               }
             }
           }
         }
+      }
+    },
+    "/api/v1/admin/workflows": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "get_workflows",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflows",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "get_workflows_workflow",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "put_workflows_workflow",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "graph": {
+                    "$ref": "#/components/schemas/WorkflowGraph"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "delete_workflows_workflow",
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "User process deleted; history preserved"
+          },
+          "409": {
+            "description": "Protected process or active runs"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}/publish": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflows_workflow_publish",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}/simulate": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflows_workflow_simulate",
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "object_type": {
+                    "type": "string"
+                  },
+                  "object_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "start_node": {
+                    "type": "string"
+                  },
+                  "graph": {
+                    "$ref": "#/components/schemas/WorkflowGraph"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/workflow-components": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "get_workflow_components",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflow-inputs": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "get_workflow_inputs",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflow-runs/{id}": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "get_workflow_runs_id",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/workflow-runs/{id}/resume": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflow_runs_id_resume",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/workflow-runs/{id}/cancel": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflow_runs_id_cancel",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "include_children": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/workflow-session": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "get_workflow_session",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "put_workflow_session",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "definition_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "run_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "view": {
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/review/{id}/context": {
+      "put": {
+        "tags": [
+          "workflow",
+          "review"
+        ],
+        "operationId": "edit_workflow_review_context",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "context",
+                  "revision"
+                ],
+                "properties": {
+                  "context": {
+                    "type": "object"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Versioned review content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/workflow-actions": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "list_workflow_object_actions",
+        "responses": {
+          "200": {
+            "description": "Available object actions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Object required for applicability checks"
+          }
+        },
+        "parameters": [
+          {
+            "name": "object_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "object_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Returns actions from enabled published processes whose trigger matches the object and whose checks all pass for current data. Unknown data fail closed. Checks run again at action submission."
+      }
+    },
+    "/api/v1/workflow-actions/{workflow}/{action}": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "start_workflow_object_action",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "object_type",
+                  "object_id",
+                  "request_id",
+                  "revision"
+                ],
+                "properties": {
+                  "object_type": {
+                    "type": "string"
+                  },
+                  "object_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "revision": {}
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Saved asynchronous execution",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Object version conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflow-runs/{id}/restart": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflow_runs_id_restart",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "string",
+                    "enum": [
+                      "saved",
+                      "current"
+                    ]
+                  },
+                  "version": {
+                    "type": "string",
+                    "enum": [
+                      "saved",
+                      "current"
+                    ]
+                  }
+                },
+                "required": [
+                  "input",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflow-steps/{id}/resolve": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflow_steps_id_resolve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resolution": {
+                    "type": "string",
+                    "enum": [
+                      "performed",
+                      "not_performed"
+                    ]
+                  },
+                  "output": {
+                    "$ref": "#/components/schemas/WorkflowEnvelope"
+                  }
+                },
+                "required": [
+                  "resolution"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}/steps/{node}/simulate": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflows_workflow_steps_node_simulate",
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "$ref": "#/components/schemas/WorkflowEnvelope"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflow-runs/{id}/discard-sandbox": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "discard_workflow_simulation_sandbox",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "include_children": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "include_children"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}/export": {
+      "get": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "get_workflows_workflow_export",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowTransfer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid file, missing dependencies or incompatible component"
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/workflow-imports/check": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflow_imports_check",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid file, missing dependencies or incompatible component"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "package"
+                ],
+                "properties": {
+                  "package": {
+                    "$ref": "#/components/schemas/WorkflowTransfer"
+                  },
+                  "mapping": {
+                    "type": "object",
+                    "properties": {
+                      "plugins": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "bindings": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflow-imports": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflow_imports",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid file, missing dependencies or incompatible component"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "package"
+                ],
+                "properties": {
+                  "package": {
+                    "$ref": "#/components/schemas/WorkflowTransfer"
+                  },
+                  "mapping": {
+                    "type": "object",
+                    "properties": {
+                      "plugins": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "bindings": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}/resolve-update": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "resolve_workflow_update",
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "update_id",
+                  "resolutions"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer"
+                  },
+                  "update_id": {
+                    "type": "string"
+                  },
+                  "resolutions": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "local",
+                        "incoming"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Merged process",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Process or update changed"
+          },
+          "422": {
+            "description": "Unresolved conflict or invalid graph"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}/preview-update": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "preview_workflow_update",
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "update_id",
+                  "resolutions"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer"
+                  },
+                  "update_id": {
+                    "type": "string"
+                  },
+                  "resolutions": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "local",
+                        "incoming"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current conflicts, unresolved count and update identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Process or update changed"
+          },
+          "422": {
+            "description": "Unresolved conflict or invalid graph"
+          }
+        },
+        "description": "Recomputes conflicts for chosen resolutions without changing the definition or published graph. Structural conflicts may replace individual field conflicts."
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}/prompt": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflows_workflow_prompt",
+        "responses": {
+          "200": {
+            "description": "Validated proposal with graph, changes, questions, issues, revision and ready flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prompt",
+                  "revision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "history": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "role",
+                        "content"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant"
+                          ]
+                        },
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 16000
+                        }
+                      }
+                    }
+                  },
+                  "proposal": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Preview LLM changes without applying or executing them"
+      }
+    },
+    "/api/v1/admin/workflows/{workflow}/prompt/stream": {
+      "post": {
+        "tags": [
+          "workflow"
+        ],
+        "operationId": "post_workflows_workflow_prompt_stream",
+        "responses": {
+          "200": {
+            "description": "SSE status, progress text/received_chars, complete with validated proposal, or error with status/message",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          },
+          "422": {
+            "description": "Invalid workflow input"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "prompt",
+                  "revision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "history": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "role",
+                        "content"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant"
+                          ]
+                        },
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 16000
+                        }
+                      }
+                    }
+                  },
+                  "proposal": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Chat with workflow editor LLM using refreshed sources and streamed progress"
+      }
+    },
+    "/api/v1/chat/debug/live": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Live-only LLM requests and responses; no replay or stored history",
+        "operationId": "stream_live_llm_debug",
+        "responses": {
+          "200": {
+            "description": "SSE chat_update snapshots until completion",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Chat request not found"
+          },
+          "422": {
+            "description": "Invalid request ID"
+          }
+        }
+      }
+    },
+    "/api/v1/persons": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ]
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryPerson"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "email": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 320
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/persons/resolve": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryResolution"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "person"
+                ],
+                "properties": {
+                  "source_id": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "person": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "address": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "email": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "login": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "external_id": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "source_id": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "first_name": {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      "last_name": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/persons/{id}": {
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryPerson"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/persons/{id}/aliases": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "name",
+                      "login",
+                      "email",
+                      "external_id"
+                    ]
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "source_id": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/persons/observations": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/persons/status": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/persons/transcripts/{id}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/review/{id}/field": {
+      "put": {
+        "tags": [
+          "workflow",
+          "review"
+        ],
+        "operationId": "edit_review_semantic_field",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "value",
+                  "revision"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "value": {},
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Versioned review content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version or state conflict"
+          }
+        },
+        "summary": "Autosave one editable semantic field without changing execution parameters"
+      }
+    },
+    "/api/v1/ui/language": {
+      "put": {
+        "tags": [
+          "web"
+        ],
+        "summary": "Save response language",
+        "operationId": "set_response_language",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "language"
+                ],
+                "properties": {
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "ru",
+                      "en",
+                      "zh"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "language"
+                  ],
+                  "properties": {
+                    "language": {
+                      "type": "string",
+                      "enum": [
+                        "ru",
+                        "en",
+                        "zh"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        }
+      }
+    },
+    "/api/v1/system/processing/pause": {
+      "put": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Pause or resume background processing",
+        "operationId": "set_processing_pause",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "paused"
+                ],
+                "properties": {
+                  "paused": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "paused"
+                  ],
+                  "properties": {
+                    "paused": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data"
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/terms/{id}": {
+      "put": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Edit phrase and either pronunciation list without recalculation",
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "canonical": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 160
+                  },
+                  "user_pronunciations": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 160
+                    }
+                  },
+                  "generated_pronunciations": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 160
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/export": {
+      "get": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Export portable JSON dictionary",
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/terminology/import": {
+      "post": {
+        "tags": [
+          "terminology"
+        ],
+        "summary": "Merge portable JSON dictionary atomically; absent entries are retained",
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "format",
+                  "version",
+                  "terms"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "format": {
+                    "type": "string",
+                    "const": "ai-secretary-dictionary"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "const": 1
+                  },
+                  "terms": {
+                    "type": "array",
+                    "maxItems": 10000,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "canonical"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "canonical": {
+                          "type": "string",
+                          "minLength": 2,
+                          "maxLength": 160
+                        },
+                        "generated_pronunciations": {
+                          "type": "array",
+                          "maxItems": 500,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 160
+                          }
+                        },
+                        "user_pronunciations": {
+                          "type": "array",
+                          "maxItems": 500,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 160
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/llm-errors": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "List persisted failed LLM exchanges; metadata only",
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/system/llm-errors/{id}": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Read failed LLM request, actual response and partial generated output",
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
       }
     }
   },
@@ -4542,7 +7259,8 @@
           "max_output_tokens": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 131072
+            "maximum": 131072,
+            "description": "0 or omitted: use remaining context after the full input estimate. Positive values are explicit output limits."
           },
           "temperature": {
             "type": "number",
@@ -4587,6 +7305,14 @@
             "type": "integer",
             "minimum": 4096,
             "maximum": 131072
+          },
+          "context_mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "maximum"
+            ],
+            "description": "Use the required context size or the maximum supported window. Meeting analysis defaults to maximum."
           }
         }
       },
@@ -4912,6 +7638,12 @@
           "session_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "debug": {
+            "type": "boolean",
+            "default": false,
+            "description": "Deprecated; debugger is enabled only by an open live stream.",
+            "deprecated": true
           }
         },
         "type": "object",
@@ -5091,6 +7823,56 @@
                 "type": "null"
               }
             ]
+          },
+          "debug": {
+            "type": "boolean",
+            "deprecated": true,
+            "description": "Deprecated; debugger is enabled only by an open live stream."
+          },
+          "debug_responses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "purpose": {
+                  "type": "string"
+                },
+                "schema": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "connection_id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "type": "string"
+                },
+                "completed_at": {
+                  "type": "string"
+                },
+                "request": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "Effective request body sent to the model; excludes authorization headers and credentials."
+                }
+              }
+            },
+            "deprecated": true,
+            "description": "Deprecated; always empty. Use the live debugger stream."
           }
         },
         "type": "object",
@@ -8970,6 +11752,485 @@
           },
           "all_projects": {
             "type": "boolean"
+          }
+        }
+      },
+      "WorkflowEnvelope": {
+        "type": "object",
+        "required": [
+          "date",
+          "source",
+          "sender",
+          "participants",
+          "title",
+          "original",
+          "context"
+        ],
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "source": {
+            "type": "object"
+          },
+          "sender": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "original": {},
+          "context": {
+            "type": "object"
+          }
+        }
+      },
+      "WorkflowNode": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "typeVersion",
+          "name",
+          "position",
+          "parameters"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "typeVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "parameters": {
+            "type": "object"
+          },
+          "component_snapshot": {
+            "type": "object"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "max_attempts": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "on_error": {
+                "type": "string",
+                "enum": [
+                  "stop",
+                  "branch",
+                  "continue"
+                ]
+              },
+              "error_output": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "require_review": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "core.trigger"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "parameters": {
+                  "properties": {
+                    "action": {
+                      "$ref": "#/components/schemas/WorkflowTriggerAction"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "WorkflowGraph": {
+        "type": "object",
+        "required": [
+          "nodes",
+          "connections"
+        ],
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowNode"
+            },
+            "maxItems": 200
+          },
+          "connections": {
+            "type": "object"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Legacy graph-level actions, migrated to trigger parameters.action when edited."
+          }
+        }
+      },
+      "WorkflowTransfer": {
+        "title": "Portable Improver workflow format v1",
+        "type": "object",
+        "required": [
+          "format",
+          "format_version",
+          "workflow",
+          "plugins",
+          "bindings"
+        ],
+        "properties": {
+          "format": {
+            "const": "improver.workflow"
+          },
+          "format_version": {
+            "const": 1
+          },
+          "workflow": {
+            "type": "object",
+            "required": [
+              "name",
+              "description",
+              "graph"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "graph": {
+                "type": "object",
+                "required": [
+                  "nodes",
+                  "connections"
+                ],
+                "properties": {
+                  "nodes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "type",
+                        "typeVersion",
+                        "name",
+                        "position",
+                        "parameters"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "type": {
+                          "type": "string"
+                        },
+                        "typeVersion": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "position": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        },
+                        "parameters": {
+                          "type": "object"
+                        },
+                        "settings": {
+                          "type": "object"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "connections": {
+                    "type": "object"
+                  },
+                  "actions": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "plugins": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "package_id",
+                "capability_id",
+                "component_id",
+                "component_version"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "package_id": {
+                  "type": "string"
+                },
+                "capability_id": {
+                  "type": "string"
+                },
+                "package_version": {
+                  "type": "string"
+                },
+                "component_id": {
+                  "type": "string"
+                },
+                "component_version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "bindings": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "source_type",
+                "package_id",
+                "capability_id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "source_type": {
+                  "type": "string"
+                },
+                "package_id": {
+                  "type": "string"
+                },
+                "capability_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "source",
+                    "plugin"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkflowActionCheck": {
+        "type": "object",
+        "required": [
+          "path",
+          "operator"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "equals",
+              "not_equals",
+              "contains",
+              "not_contains",
+              "starts_with",
+              "ends_with",
+              "matches",
+              "exists",
+              "not_exists",
+              "greater",
+              "greater_or_equal",
+              "less",
+              "less_or_equal",
+              "in",
+              "not_in",
+              "is_me"
+            ]
+          },
+          "value": {},
+          "ignore_case": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WorkflowTriggerAction": {
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "checks": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/components/schemas/WorkflowActionCheck"
+            }
+          },
+          "primary": {
+            "type": "boolean"
+          },
+          "on_check_failure": {
+            "type": "string",
+            "enum": [
+              "hide",
+              "disable"
+            ]
+          }
+        }
+      },
+      "DirectoryPerson": {
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "primary_email"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "primary_email": {
+            "type": "string"
+          }
+        }
+      },
+      "DirectoryResolution": {
+        "type": "object",
+        "required": [
+          "status",
+          "basis",
+          "person",
+          "candidates"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "ambiguous",
+              "unmatched"
+            ]
+          },
+          "basis": {
+            "type": "string"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectoryPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectoryPerson"
+            }
           }
         }
       }

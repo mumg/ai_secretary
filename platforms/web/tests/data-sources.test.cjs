@@ -22,7 +22,7 @@ async function setup(t){
  w.eval(fs.readFileSync(path.join(root,'assets/folder-sources.js'),'utf8'));
  await settle();return {w,$,items,writes,opened};
 }
-test('Connect data discovers only indexing plugins and preserves adapter/project selection',async t=>{
+test('Connect data discovers only indexing plugins and configures a source directly and preserves its project',async t=>{
  const {w,$,writes,opened}=await setup(t);
  $('addFolderSources').click();
  assert.equal($('dataSourceDialog').open,true);
@@ -30,19 +30,21 @@ test('Connect data discovers only indexing plugins and preserves adapter/project
  for(const id of ['addFolderSources','addSource'])assert.ok($(id).classList.contains('primary'));
  assert.deepEqual([...$('dataSourceType').options].map(o=>o.value),['folder','sample_wiki:pages']);
  $('dataSourceType').value='sample_wiki:pages';$('dataSourceType').dispatchEvent(new w.Event('change'));
- assert.equal($('dataSourceAdapter').value,'adapter_a');
+ assert.equal($('dataSourceAdapter'),null);
  $('dataSourceLabel').value='Synthetic section';$('dataSourceProject').value='project_a';
  $('dataSourceForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
- assert.deepEqual(writes,[{capability_id:'pages',adapter_id:'adapter_a',label:'Synthetic section',tag_ids:['project_a']}]);
+ assert.deepEqual(writes,[{capability_id:'pages',label:'Synthetic section',tag_ids:['project_a']}]);
  assert.deepEqual(opened,['created_source']);assert.equal($('dataSourceDialog').open,false);
 });
-test('Connect data hands local folders to existing picker and guides missing adapter setup',async t=>{
+test('Connect data hands local folders to existing picker without a separate connection step',async t=>{
  const {w,$,items,writes}=await setup(t);let folders=0;
  w.FolderSources.open=async()=>folders++;
  $('addFolderSources').click();$('dataSourceForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
  assert.equal(folders,1);assert.equal(writes.length,0);
  items[1].enabled=false;await w.loadSources();
  $('addFolderSources').click();$('dataSourceType').value='sample_wiki:pages';$('dataSourceType').dispatchEvent(new w.Event('change'));
- assert.equal($('dataSourceSubmit').disabled,true);assert.equal($('dataAdapterHint').hidden,false);
- $('dataAddAdapter').click();assert.equal($('adapterType').options.length,1);assert.equal($('adapterType').options[0].text,'Synthetic Wiki');assert.equal($('adapterDialog').open,true);assert.equal($('adapterType').value,'sample_wiki:pages');
+ assert.equal($('dataSourceSubmit').disabled,false);
+ assert.equal($('dataAdapterHint'),null);
+ assert.equal($('addAdapter'),null);
+ assert.equal($('adapterDialog'),null);
 });

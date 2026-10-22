@@ -328,6 +328,7 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
     taskAnalysisResult: 'tasks:analysis-result', documentExtract: 'documents:extract', documentSync: 'documents:sync', status: 'status',
     resourceClaim: 'resource-jobs:claim', resourceComplete: 'resource-jobs:complete',
     workflowSubmit: 'workflow:submit', workflowPoll: 'workflow:poll', workflowDataComplete: 'workflow:data-complete',
+    workflowComponentClaim: 'workflow:component-claim', workflowComponentComplete: 'workflow:component-complete',
     workflowClaim: 'workflow:claim', workflowSave: 'workflow:save', workflowComplete: 'workflow:complete', workflowData: 'workflow:data',
     resourceAvailability: 'resource-availability', contextGet: 'context:get',
     contextPut: 'context:put', contextDelete: 'context:delete', llm: 'llm:analyze'};

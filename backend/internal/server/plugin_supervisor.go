@@ -240,7 +240,7 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 	for ctx.Err() == nil {
 		tx, migrationErr := s.Pool.Begin(ctx)
 		if migrationErr == nil {
-			migrationErr = s.migrateAdapterSettings(ctx, tx)
+			migrationErr = s.migrateLegacySourceSettings(ctx, tx)
 			if migrationErr == nil {
 				migrationErr = tx.Commit(ctx)
 			} else {

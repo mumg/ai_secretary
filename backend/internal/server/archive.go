@@ -160,7 +160,7 @@ func (q *request) resultRead(m M, detail bool) M {
 	unique := []any{}
 	seen := map[string]bool{}
 	for _, p := range participants {
-		v, ok := displayMeetingPerson(p)
+		v, ok := displayMeetingPerson(q.enrichDirectoryPerson(str(m, "source_id"), meetingPerson(p)))
 		if !ok {
 			continue
 		}
@@ -249,7 +249,7 @@ func (s *Server) archiveRoutes() {
 			}
 			rawOffset += len(rows)
 			for _, meeting := range rows {
-				m, visible := meetingForDisplay(meeting, own)
+				m, visible := meetingForDisplay(q.enrichDirectoryMeeting(meeting), own)
 				if !visible {
 					continue
 				}
@@ -313,8 +313,8 @@ func (s *Server) archiveRoutes() {
 	s.route("POST /api/v1/meeting-results/{id}/send", true, func(q *request) any {
 		id := q.id("id")
 		result := q.one("SELECT * FROM meeting_results WHERE id=$1 FOR UPDATE", id)
-		mailing := q.queueMeetingMail(result, false)
-		return M{"status": mailing["status"], "requested_at": mailing["requested_at"]}
+		run := q.workflowStartResultSummaryAction(result)
+		return M{"id": run["id"], "status": "PENDING", "requested_at": run["created_at"]}
 	})
 	s.route("PUT /api/v1/meeting-results/{id}/calendar-meeting", true, func(q *request) any {
 		id := q.id("id")

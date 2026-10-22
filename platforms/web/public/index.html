@@ -12,12 +12,15 @@
   <title>AI Секретарь — Настройки</title>
   <link rel="icon" type="image/svg+xml" href="/admin/assets/secretary-robot.svg">
   <link rel="stylesheet" href="/admin/assets/admin.css?v=mts-1">
+  <link rel="stylesheet" href="/admin/assets/terminology.css">
   <script src="/admin/assets/version.js?v=2" defer></script>
+  <link rel="stylesheet" href="/admin/assets/workflow-editor/editor.css">
+  <script type="module" src="/admin/assets/workflow-editor/editor.js"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/app/" aria-label="AI Секретарь — главная"><span aria-hidden="true">←</span><img class="brand-icon" src="/admin/assets/secretary-robot.svg" alt="" width="32" height="32"><span>AI Секретарь</span></a>
-    <div class="topbar-actions"><a href="/admin/help">Руководство</a><div class="server-state"><span id="healthDot" class="state-dot"></span><span id="healthText">Проверяем сервер…</span></div><div class="appearance-settings"><div data-language-settings></div><div data-theme-settings></div></div></div>
+    <div class="topbar-actions"><a href="/admin/persons">Персоны</a><a href="/admin/help">Руководство</a><div class="server-state"><span id="healthDot" class="state-dot"></span><span id="healthText">Проверяем сервер…</span></div><div class="appearance-settings"><div data-language-settings></div><div data-theme-settings></div></div></div>
   </header>
 
   <main class="shell">
@@ -46,8 +49,10 @@
 
     <nav class="tabs" aria-label="Разделы настройки">
       <button class="tab active" data-panel="sources">Источники</button>
+      <button class="tab" data-panel="workflows">Процессы</button>
       <button class="tab" data-panel="plugins">Плагины</button>
       <button class="tab" data-panel="tags">Проекты</button>
+      <button class="tab" data-panel="dictionary">Словарь</button>
       <button class="tab" data-panel="analysis">Пользователь и календарь</button>
       <button class="tab" data-panel="analysisConfig">Конфигурация анализа</button>
       <button class="tab" data-panel="notifications">Уведомления</button>
@@ -55,6 +60,18 @@
       <button id="proxyTab" class="tab" data-panel="proxy">Прокси</button>
       <button class="tab" data-panel="logs">Логи</button>
     </nav>
+
+    <section id="dictionary" class="panel"><div data-dictionary>
+  <div class="dictionary-heading"><h2>Словарь</h2><div><button id="dictionary-save" type="button" class="primary" disabled>Сохранить</button><button id="dictionary-import" type="button">Импорт</button><button id="dictionary-export" type="button">Экспорт</button><button id="dictionary-clear" type="button" class="danger">Очистить всё</button></div></div>
+  <div class="dictionary-toolbar"><form id="dictionary-add"><input name="canonical" aria-label="Новое словосочетание" placeholder="Новое словосочетание" required minlength="2" maxlength="160"><button type="submit">Добавить</button></form><input id="dictionary-query" type="search" aria-label="Поиск по словарю" placeholder="Поиск по словарю"><span id="dictionary-count"></span></div>
+  <p class="dictionary-hint">Редактируйте ячейки; варианты разделяйте точкой с запятой. Ctrl+S — сохранить.</p>
+  <p id="dictionary-message" role="status" aria-live="polite"></p>
+  <input id="dictionary-file" type="file" accept=".json,application/json" hidden>
+  <div class="table-wrap dictionary-grid-scroll"><table class="dictionary-table"><thead><tr><th scope="col">Словосочетание</th><th scope="col">Произношения<div class="dictionary-pronunciation-head"><span>Рассчитанные</span><span>Пользовательские</span></div></th></tr></thead><tbody id="dictionary-terms"></tbody></table></div>
+  <dialog id="dictionary-clear-dialog" aria-labelledby="dictionary-clear-title"><h3 id="dictionary-clear-title">Очистить весь словарь?</h3><p>Будут удалены все словосочетания (<span id="dictionary-clear-count"></span>) и их варианты произношения.</p><div class="actions"><button id="dictionary-clear-cancel" type="button">Отмена</button><button id="dictionary-clear-confirm" type="button" class="danger">Очистить словарь</button></div></dialog>
+</div></section>
+
+    <section id="workflows" class="panel"><div id="workflow-editor"></div></section>
 
     <section id="mobile" class="panel" data-configuration-widget="connection">
       <div class="section-heading"><div><h2>Удалённое подключение</h2><p>Подключите телефон или установите мобильное приложение.</p></div></div>
@@ -147,14 +164,6 @@
     </section>
 
     <section id="sources" class="panel active" data-configuration-widget="sources">
-      <section class="adapters-section" aria-labelledby="adaptersTitle">
-        <div class="section-heading">
-          <div><h2 id="adaptersTitle">Подключения</h2><p>Подключения к внешним системам и общая авторизация для источников.</p></div>
-          <button id="addAdapter" class="primary" type="button">Добавить подключение</button>
-        </div>
-        <p id="adapterError" class="form-error" role="alert" hidden></p>
-        <div id="adapterList" class="source-grid" aria-live="polite"><div class="empty">Загрузка подключений…</div></div>
-      </section>
       <div class="section-heading">
         <div><h2>Источники</h2><p>Почта, встречи, локальные папки и данные подключённых плагинов.</p></div>
         <div class="card-actions"><button id="addFolderSources" class="primary">+ Подключить данные</button><button id="addSource" class="primary">+ Подключить источник</button></div>
@@ -303,7 +312,7 @@
           <label>Контекст<input id="contextLength" type="number" min="4096" max="131072" step="1024"></label>
           </div>
           <div class="three-columns"><label>Температура<input id="temperature" type="number" min="0" max="2" step="0.05"></label><label>Автосоздание от<input id="autoConfidence" type="number" min="0" max="1" step="0.01"></label><label>Выполнение от<input id="completionConfidence" type="number" min="0" max="1" step="0.01"></label></div>
-          <div class="two-columns"><label>Таймаут запроса, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label><label>Параллельных запросов к LLM<input id="llmParallel" type="number" min="1" max="16" step="1"></label></div>
+          <div class="two-columns"><label>Таймаут без данных, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label><label>Параллельных запросов к LLM<input id="llmParallel" type="number" min="1" max="16" step="1"></label></div>
           <details class="llm-corrections">
             <summary>Персональные коррекции запросов к модели</summary>
             <p class="hint">Добавьте дополнительные требования из разобранного обращения в нужное поле. Основные инструкции и формат ответа останутся неизменными. Пустое поле отключает коррекцию.</p>
@@ -398,9 +407,6 @@
       <label>Источник данных<select id="dataSourceType"><option value="folder">Локальные папки</option></select></label>
       <p id="dataFolderHint" class="hint">Выберите папки на сервере. Их содержимое будет индексироваться с отслеживанием изменений.</p>
       <div id="dataPluginFields" hidden>
-        <label>Подключение<select id="dataSourceAdapter" required></select></label>
-        <p id="dataAdapterHint" class="hint" hidden>Сначала добавьте и настройте подключение выбранного типа.</p>
-        <button type="button" id="dataAddAdapter" class="primary">Добавить подключение</button>
         <label>Название источника<input id="dataSourceLabel" required maxlength="255"></label>
         <label>Проект<select id="dataSourceProject"><option value="">Общее пространство</option></select></label>
         <p class="hint">Выберите область данных в следующем шаге. Плагин будет загружать документы и отслеживать изменения.</p>
@@ -410,16 +416,7 @@
     </form>
   </dialog>
 
-  <dialog id="adapterDialog" aria-labelledby="adapterDialogTitle">
-    <form id="adapterForm">
-      <div class="dialog-heading"><h2 id="adapterDialogTitle">Добавить подключение</h2><button type="button" class="icon-button" id="closeAdapterDialog" aria-label="Закрыть">×</button></div>
-      <label>Тип подключения<select id="adapterType" required></select></label>
-      <label>Название подключения<input id="adapterLabel" required maxlength="255" autocomplete="off"></label>
-      <p id="adapterEmpty" class="hint" hidden>Для добавления подключения загрузите интеграционный пакет в разделе «Плагины».</p>
-      <p id="adapterFormError" class="form-error" role="alert" hidden></p>
-      <div class="dialog-actions"><button type="button" id="cancelAdapterDialog">Отмена</button><button type="submit" id="adapterSubmit" class="primary">Продолжить</button></div>
-    </form>
-  </dialog>
+
 
   <dialog id="sourceDialog">
     <form id="sourceForm" method="dialog">
@@ -453,7 +450,6 @@
         <label><span id="credentialLabel">Пароль или токен</span> <small id="credentialHint">обязателен при первом подключении</small><input id="sourceCredential" type="password" autocomplete="new-password"></label>
         </div>
         <div id="pluginSourceFields" hidden>
-          <label>Подключение<select id="pluginSourceAdapter"></select></label>
           <label>Название источника<input id="pluginSourceLabel" maxlength="255"></label>
           <p class="hint">Выберите настроенное подключение. Группы, проекты и область данных задаются в источнике.</p>
         </div>
@@ -505,5 +501,6 @@
   <script src="/admin/assets/folder-sources.js" defer></script>
   <script src="/admin/assets/rag-settings.js" defer></script>
   <script src="/admin/assets/local-models.js?v=1" defer></script>
+  <script src="/admin/assets/terminology.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,8 @@
+{
+  "id": "workflow-prompt-undeclared-output",
+  "kind": "workflow_prompt_undeclared_output",
+  "condition": "An LLM proposes publication of synthetic meeting results through a configured wiki source. The component catalog incorrectly advertises an output on Finish; the generated graph connects that output or includes unused trailing output slots.",
+  "reported_behavior": "The chat claims publication was added, then displays Connection uses an undeclared output; the workflow remains unchanged and no applicable proposal is available.",
+  "expected_behavior": "Finish advertises zero outputs. Remove only unused trailing slots while preserving branch indexes. Feed actionable validation errors back to the model for one bounded repair. A valid graph is automatically saved to the draft after revision checks; an invalid graph remains blocked and does not claim success. A failed save restores the previous editor graph and never claims success.",
+  "automated_check": "TestWorkflowPromptOutputRepair, TestWorkflowPromptOutputRepairBounded, TestWorkflowPromptOutputNormalize, TestWorkflowBrowserJourney"
+}

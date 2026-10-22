@@ -172,7 +172,7 @@ func assignmentSignals(event M, names, addresses []string, previous []M) M {
 			unique[name] = true
 		}
 	}
-	author := setOf(parseAddresses(str(event, "author")))
+	author := setOf(append(parseAddresses(str(event, "author")), personAddresses(obj(event, "resolved_author")).sorted()...))
 	isAuthor := event["direction"] == "OUTGOING" || author.overlaps(user)
 	recipientKeys := stringSet{}
 	isRecipient := false

@@ -63,13 +63,13 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   let state = {
     llm_api_key_configured: true, firebase_configured: false,
     settings: {
-      identity: { names: [] }, server: { timezone: 'UTC', public_url: 'https://example.test' },
+      identity: { names: [] }, server: { timezone: 'UTC', public_url: 'https://example.test', response_language: 'en' },
       calendar: { workday_start: '10:00', workday_end: '17:00', daily_plan_time: '08:00' },
       communication_sources: { initial_sync_days: 30 },
       llm: { base_url: 'http://ollama:11434', model: 'qwen', context_length: 16384,
         temperature: 0.1, auto_create_confidence: 0.85, possible_completion_confidence: 0.8,
         request_timeout_seconds: 300 },
-      worker: { batch_size: 10, ranking_interval_seconds: 900, poll_interval_seconds: 60 },
+      worker: { batch_size: 10, ranking_interval_seconds: 900, poll_interval_seconds: 60, processing_paused: false },
       notifications: { due_soon_minutes: 60, overdue_repeat_hour: 10 },
       document_parser: { max_bytes: 1048576, max_characters: 10000, timeout_seconds: 30 },
     },
@@ -114,6 +114,8 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.deepEqual(writes[0].settings.analysis_filters.excluded_addresses,
     ['notice@example.test', 'archive@example.test']);
   assert.equal(el('analysisExcludedAddresses').value, 'notice@example.test\narchive@example.test');
+  assert.equal(writes[0].settings.worker.processing_paused, undefined);
+  assert.equal(writes[0].settings.server.response_language, undefined);
   assert.match(el('toast').textContent, /выполнится в фоне/);
   assert.doesNotMatch(el('toast').textContent, /Архив проверен|NaN/);
   w.populateSettings(structuredClone(state));
@@ -577,4 +579,63 @@ test('settings overview counts model connections instead of displaying the Ollam
  w.fetch=async url=>({ok:true,status:200,json:async()=>String(url).endsWith('/status')?{sources:2,tasks:3,devices:0,llm_connections:4,ollama:'0.34.2'}:[]});
  w.eval(fs.readFileSync(path.join(root,'assets/admin.js'),'utf8'));await settle();await w.loadStatus();
  assert.equal(w.document.getElementById('metricModels').textContent,'4');assert.equal(w.document.getElementById('metricOllama'),null);
+});
+
+// A profile save must not normalize the hidden local-model URL or test the LLM.
+test('identity save preserves local LLM and never verifies the model', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
+    url: 'http://localhost/admin', runScripts: 'outside-only',
+  });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  w.structuredClone = structuredClone;
+  let state = { settings: {
+    relationships: { managers: [{ name: 'Анна | <b>Иванова</b>', emails: ['anna@example.org', 'work@example.org'] }], reports: [] },
+    identity: { names: [] }, server: { timezone: 'UTC' },
+    calendar: { workday_start: '10:00', workday_end: '17:00', daily_plan_time: '08:00' },
+    communication_sources: { initial_sync_days: 30 },
+    llm: { provider: 'llama_cpp', base_url: 'http://127.0.0.1:18081', model: 'qwen', context_length: 16384, temperature: 0.1, auto_create_confidence: 0.85, possible_completion_confidence: 0.8, request_timeout_seconds: 300 },
+    worker: { batch_size: 10, ranking_interval_seconds: 900, poll_interval_seconds: 60 },
+    document_parser: { max_bytes: 1048576, max_characters: 10000, timeout_seconds: 30 },
+    notifications: { due_soon_minutes: 60, overdue_repeat_hour: 10 },
+  }};
+  const savedLLM = structuredClone(state.settings.llm);
+  const writes = [], checks = [];
+  w.fetch = async (url, options = {}) => {
+    if (url.endsWith('/settings')) {
+      if (options.method === 'PUT') {
+        writes.push(JSON.parse(options.body));
+        state = {...state, settings: {...state.settings, ...writes.at(-1).settings}};
+      }
+      return {ok: true, json: async () => structuredClone(state)};
+    }
+    return {ok: true, json: async () => url.endsWith('/status') ? {} : []};
+  };
+  w.ConfigurationWidgets = {setChecking() {}, get: id => ({verify: async () => {checks.push(id);}})};
+  w.document.addEventListener('secretary:settings-saved', event => {
+    if (event.detail.llm) checks.push('llm');
+    if (event.detail.panel) checks.push(event.detail.panel);
+  });
+  w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8'));
+  await settle();
+  const el = id => w.document.getElementById(id);
+  for (const wizard of [false, true]) {
+    if (wizard) w.document.body.classList.add('setup-mode', 'setup-identity');
+    el('identityNames').value = 'Вера Вымышленная';
+    el('relationshipManagers').querySelector('input').value = 'Ирина Тестовая';
+    // A pending edit in another panel must not become part of this save.
+    el('llmApiKey').value = 'unsaved-model-key';
+    el('clearLlmApiKey').checked = true;
+    await w.saveSettings({currentTarget: el('analysis').querySelector('.save-settings')});
+    await settle();
+    assert.deepEqual(writes.at(-1).settings.llm, savedLLM);
+    assert.deepEqual(writes.at(-1).settings.identity.names, ['Вера Вымышленная']);
+    assert.equal(writes.at(-1).settings.relationships.managers[0].name, 'Ирина Тестовая');
+    assert.equal(writes.at(-1).llm_api_key, null);
+    assert.equal(writes.at(-1).clear_llm_api_key, false);
+    assert.doesNotMatch(el('toast').textContent, /Internal server error/);
+  }
+  assert.equal(writes.length, 2);
+  assert.equal(checks.includes('llm'), false);
+  assert.ok(checks.includes('identity'));
 });

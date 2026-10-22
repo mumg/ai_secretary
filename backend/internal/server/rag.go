@@ -276,9 +276,10 @@ func (q *request) ragPutDocument(kind, id, source, folder, title, content string
 }
 
 func (s *Server) processRAG(ctx context.Context) bool {
+	var workflowID string
 	worked, err := s.job(ctx, func(q *request) bool {
 		embeddingContext := q.ragContext()
-		profile, profileErr := ragCurrentProfile(embeddingContext)
+		profile, _ := ragCurrentProfile(embeddingContext)
 		q.ragReconcile()
 		rows := q.rows(`SELECT * FROM rag_documents WHERE
           (state='PENDING' OR (state='FAILED' AND retry_at<=now()) OR (state='READY' AND $1<>'' AND profile<>$1))
@@ -289,42 +290,14 @@ func (s *Server) processRAG(ctx context.Context) bool {
 			return false
 		}
 		doc := rows[0]
-		embeddingContext = withEmbeddingTrace(embeddingContext, "embedding_index", str(doc, "title"))
-		chunks := ragSplit(str(doc, "content"))
-		// Build the lexical representation even when the embedding service is down.
-		q.exec("DELETE FROM rag_chunks WHERE document_id=$1", doc["id"])
-		for i, c := range chunks {
-			q.exec(`INSERT INTO rag_chunks(document_id,ordinal,start_offset,end_offset,content,version)
-          VALUES($1,$2,$3,$4,$5,$6)`, doc["id"], i, c.Start, c.End, c.Text, doc["version"])
-		}
-		embeddingErr := profileErr
-		for begin := 0; embeddingErr == nil && begin < len(chunks); begin += 16 {
-			end := min(begin+16, len(chunks))
-			texts := []string{}
-			for _, c := range chunks[begin:end] {
-				texts = append(texts, str(doc, "title")+"\n"+c.Text)
-			}
-			vectors, err := ragEmbedProfile(embeddingContext, texts, false, profile)
-			if err != nil {
-				embeddingErr = err
-				break
-			}
-			for i, v := range vectors {
-				q.exec("UPDATE rag_chunks SET embedding=$3,profile=$4 WHERE document_id=$1 AND ordinal=$2", doc["id"], begin+i, v, profile)
-			}
-		}
-		if embeddingErr != nil {
-			// Do not log texts, server response bodies, file paths or credentials.
-			q.exec(`UPDATE rag_documents SET state='FAILED',error=$2,attempts=attempts+1,
-                retry_at=now()+least(3600,30*power(2,least(attempts,7))) * interval '1 second' WHERE id=$1`, doc["id"], embeddingErr.Error())
-		} else {
-			q.exec("UPDATE rag_documents SET state='READY',profile=$2,error=NULL,retry_at=NULL,attempts=0 WHERE id=$1", doc["id"], profile)
-		}
-		q.ragRememberAnalysis(doc)
+		workflowID = q.workflowStartBackground("document.index_requested", "document_index", str(doc, "id"), doc)
 		return true
 	})
+	if err == nil && workflowID != "" {
+		s.drainWorkflow(ctx, workflowID)
+	}
 	if err != nil {
-		slog.Warn("RAG indexing transaction failed", "error_type", fmt.Sprintf("%T", err))
+		slog.Warn("RAG indexing workflow failed", "error_type", fmt.Sprintf("%T", err))
 	}
 	return worked
 }
@@ -333,7 +306,7 @@ func (s *Server) processRAG(ctx context.Context) bool {
 // projects are rejected; an empty selection is the common space, not all projects.
 func (q *request) ragScope(projects []string, all bool) (string, []any) {
 	projects = q.projectSubtree(projects)
-	predicate := `NOT EXISTS(SELECT 1 FROM plugin_installations p JOIN plugin_installations a ON a.id=p.adapter_id WHERE p.source_id=d.source_id AND (NOT a.enabled OR a.configuration_completed_at IS NULL))
+	predicate := `coalesce(d.metadata->>'scope_active','true')<>'false' AND NOT EXISTS(SELECT 1 FROM plugin_installations p JOIN plugin_installations a ON a.id=p.adapter_id WHERE p.source_id=d.source_id AND (NOT a.enabled OR a.configuration_completed_at IS NULL))
       AND (d.source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=d.source_id AND s.enabled))
       AND (d.folder_id IS NULL OR EXISTS(SELECT 1 FROM rag_folders f WHERE f.id=d.folder_id AND f.enabled))
       AND (d.kind<>'memory' OR EXISTS(SELECT 1 FROM memory_entries m WHERE m.id::text=d.origin_id

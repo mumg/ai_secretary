@@ -1,0 +1,8 @@
+{
+  "id": "mts-chat-timestamp-recovery",
+  "kind": "mts_chat_timestamp_recovery",
+  "condition": "A selected fictional MTS Link channel contains messages whose createdAt is Unix milliseconds; old synchronization cursors have already advanced.",
+  "reported_behavior": "No chat messages or thread summaries appear: milliseconds are multiplied as if they were seconds, invalid dates are skipped, and cursors advance past the skipped messages.",
+  "expected_behavior": "Normalize both supported date formats consistently, replay configured history once for legacy cursors, preserve chronological delivery and cutoff, and commit versioned cursors only after successful ingestion without duplicate replay.",
+  "automated_check": "plugins/mts_link/chat.test.mjs"
+}

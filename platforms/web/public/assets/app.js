@@ -74,6 +74,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     configured: false,
     views: {},
     detail: null,
+    workflowActions: [],
+    workflowActionKey: "",
+    workflowActionRevision: null,
     detailKey: "",
     chatRows: [],
     chatSessions: [],
@@ -85,6 +88,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     statusLive: false,
     statusUnavailable: false,
     forceLLMBusy: false,
+	processingPauseBusy: false,
     tokenPeriod: "day",
   };
   let listController,
@@ -191,6 +195,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       : "";
   }
   async function api(path, options = {}) {
+	await globalThis.SecretaryI18n?.ready;
     const response = await fetch(`/api/v1${path}`, {
       credentials: "same-origin",
       cache: "no-store",
@@ -221,7 +226,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       ? tr("Сервер недоступен. Проверьте соединение.")
       : err.message;
   }
-  function saveLocation(replace = false) {
+  function saveLocation(replace = false, detailBack = false) {
     const params = new URLSearchParams({ tab: state.tab });
     if (state.q) params.set("q", state.q);
     if (state.order !== "rank") params.set("order", state.order);
@@ -235,6 +240,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (location.hash !== next)
       history[replace ? "replaceState" : "pushState"](
         {
+          detailBack,
           listScroll: $("list-scroll").scrollTop,
           detailScroll: $("detail").scrollTop,
         },
@@ -403,15 +409,41 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     };
   }
   const reviewCategory = category => ({mail:tr("Исходящие письма"),task:tr("Задачи и поручения"),other:tr("Другие объекты")}[category] || tr("Другие объекты"));
-  function reviewHTML(item) {
-    const p = item.payload || {};
-    const status = {PENDING:tr("Нужно подтвердить"),APPROVED:tr("Подтверждено"),REJECTED:tr("Отклонено")}[item.status] || item.status;
-    return head(reviewCategory(item.category)) + `<h2>${e(item.title)}</h2><div class="tags">${badge(status)}</div>${item.description ? `<p class="text-body">${e(item.description)}</p>` : ""}${item.category === "mail" ? `<div class="facts">${fact(tr("Получатели"),e((p.recipients || []).join(", ")))}${fact(tr("Тема"),e(p.subject))}</div><div class="text-body">${e(p.body)}</div>` : `<pre class="text-body">${e(JSON.stringify(p,null,2))}</pre>`}${item.status === "PENDING" ? `<p class="muted">${tr("Подтверждение разрешает продолжение обработки. Статус отправки или выполнения определяется отдельно.")}</p><div class="actions"><button class="primary" data-review-decision="APPROVED">${tr("Подтвердить")}</button><button data-review-decision="REJECTED">${tr("Отклонить")}</button></div>` : ""}`;
+  function reviewFields(item) {
+    if (Array.isArray(item.fields)) return item.fields;
+    const labels={title:"Название",name:"Название",subject:"Тема",recipients:"Получатели",to:"Получатели",description:"Описание",body:"Текст",summary:"Резюме",due_at:"Срок",priority:"Приоритет",evidence:"Основание",assignee_name:"Исполнитель",assignee_email:"Email исполнителя",expected_result:"Ожидаемый результат"};
+    const result=[];
+    function visit(value,path=[]) {
+      for (const [key,label] of Object.entries(labels)) if (Object.hasOwn(value,key) && (value[key]==null || typeof value[key]==="string" || Array.isArray(value[key])))
+        result.push({path:[...path,key],label,type:["recipients","to"].includes(key)?"recipients":key==="due_at"?"datetime":key==="priority"?"priority":["description","body","summary","evidence","expected_result"].includes(key)?"multiline":"text",value:value[key],editable:false});
+      for (const key of ["task","assignment","outgoing","mail","result","review"]) if(value[key] && typeof value[key]==="object") visit(value[key],[...path,key]);
+    }
+    visit(item.payload||{});return result;
   }
+  function reviewValue(field) {
+    if (field.value==null || field.value==="") return `<span class="muted">${tr("Не указано")}</span>`;
+    if (field.type==="datetime") return e(date(field.value));
+    if (field.type==="priority") return e(priorities[field.value]||field.value);
+    if (Array.isArray(field.value)) return `<ul>${field.value.map(v=>`<li>${e(v)}</li>`).join("")}</ul>`;
+    return field.type==="multiline" ? markdown(field.value) : `<span class="text-body">${e(field.value)}</span>`;
+  }
+  function reviewHTML(item) {
+    const fields=reviewFields(item);
+    const status = item.status === "PENDING" ? tr("Нужно подтвердить") : item.status === "APPROVED" ? tr("Подтверждено") : tr("Отклонено");
+    const simulation = item.is_simulation ? `<div class="callout">${tr("Симуляция процесса. Решение влияет только на тестовый запуск.")} <a href="/admin#workflows">${tr("Вернуться к симуляции")}</a></div>` : "";
+    const attrs=(field,index)=>field.editable&&item.status==="PENDING"?` data-review-field="${index}" role="button" tabindex="0" aria-label="${e(tr("Изменить")+": "+tr(field.label))}"`:"";
+    const headingIndex=fields.findIndex(f=>["title","name","subject"].includes(f.path.at(-1)) && f.value===item.title);
+    const title=headingIndex>=0?`<h2 class="review-title"${attrs(fields[headingIndex],headingIndex)}>${e(item.title)}</h2>`:`<h2>${e(item.title)}</h2>`;
+    const sourceLink=item.source?.url?link(item.source.url,tr("Открыть источник ↗")):item.source?.id?openButton(item.source.kind,item.source.id,item.source.title||tr("Открыть полный оригинал")):"";
+    const source=sourceLink?`<section class="review-source"><h3>${tr("Первоисточник")}</h3>${sourceLink}</section>`:"";
+    const content=fields.map((field,index)=>index===headingIndex?"":`<section class="review-field"${attrs(field,index)}><h3>${e(tr(field.label))}${field.editable&&item.status==="PENDING"?`<span class="review-edit-mark" aria-hidden="true">✎</span>`:""}</h3><div class="review-value">${reviewValue(field)}</div></section>`).join("");
+    return head(reviewCategory(item.category))+simulation+title+`<div class="tags">${badge(status)}</div>${item.description?`<p class="text-body">${e(item.description)}</p>`:""}<div class="review-content">${content}${source}</div>${item.status==="PENDING"?`<div class="actions review-decisions"><button class="primary" data-review-decision="APPROVED" data-revision="${e(item.revision||'')}">${tr("Подтвердить")}</button><button data-review-decision="REJECTED" data-revision="${e(item.revision||'')}">${tr("Отклонить")}</button></div>`:""}`;
+  }
+
   function card(row) {
     const x = row.value;
     let c;
-    if (row.reviewCategory) c = {title:x.title, sub:date(x.created_at), preview:x.description, tags:badge(tr("Нужно подтвердить"))};
+    if (row.reviewCategory) c = {title:x.title, sub:date(x.created_at), preview:x.description, tags:badge(tr("Нужно подтвердить"))+(x.is_simulation?badge(tr("Симуляция")):"")};
     else if (row.kind === "task") c = taskCard(x);
     else if (row.kind === "delegation")
       c = {
@@ -705,7 +737,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function sourceHTML(s) {
     if (!s)
-      return `<p class="muted">${tr("Создана вручную. Исходное сообщение отсутствует.")}</p>`;
+      return `<p class="muted">${tr("Исходное сообщение отсутствует.")}</p>`;
     const resources = (s.external_context || []).map(item => `<li><strong>${e(item.title || item.reference)}</strong> · ${e(item.relation || "")}${item.state === "READY" ? ` · ${tr("Получено")}${item.version ? ` · ${e(item.version)}` : ""}${item.content ? `<p class="text-body">${e(item.content)}</p>` : ""}${item.analysis ? `<h5>${tr("Вывод по связанным материалам")}</h5>${markdown(item.analysis)}` : ""}${link(item.url, tr("Открыть источник ↗"))}` : ` · ${e(({WAITING: tr("Ожидание доступа"), CHECK_PENDING: tr("Проверка доступа"), CHECKING: tr("Проверка доступа"), GET_PENDING: tr("Загрузка"), GETTING: tr("Загрузка"), MISSING: tr("Источник не подключён"), DENIED: tr("Нет прав"), NOT_FOUND: tr("Ресурс не найден")})[item.state] || item.state)}${item.detail ? `: ${e(item.detail)}` : ""}`}</li>`).join("");
     return `<article class="source"><div class="eyebrow">${e(s.source_label || s.source_id || tr("Первоисточник"))}</div><h3>${e(s.subject || tr("Без темы"))}</h3><p class="muted">${e(s.author || tr("Автор не указан"))} · ${e(date(s.occurred_at))} · ${e({ INCOMING: tr("Входящее"), OUTGOING: tr("Исходящее"), INTERNAL: tr("Внутреннее") }[s.direction] || s.direction || "")}</p>${s.analysis_error ? `<p class="${s.analysis_state === "WAITING_RESOURCE" ? "muted" : "inline-error"}">${e(s.analysis_error)}</p>` : ""}${people(s.participants)}<div class="text-body">${e(s.body || tr("Текст отсутствует"))}</div>${resources && s.context_summary ? `<h4>${tr("Вывод по связанным материалам")}</h4>${markdown(s.context_summary)}` : ""}${resources ? `<h4>${tr("Связанные материалы")}</h4><ul>${resources}</ul>` : ""}${link(s.source_url, tr("Открыть в источнике ↗"))}</article>`;
   }
@@ -734,11 +766,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       ended =
         ["CANCELLED", "ENDED"].includes(data.status) ||
         Date.parse(m.ends_at) <= Date.now();
-    const sendAction = data.meeting_result_id && data.meeting_result_has_summary && !["SENT", "DRAFT", "PENDING", "SENDING", "UNKNOWN"].includes(data.meeting_result_send_status)
-      ? `<button class="primary" data-action="send-meeting-result">${tr("Отправить резюме")}</button>` : "";
     return (
       head(tr("Подготовка к встрече")) +
-      `<h2>${e(m.title)}</h2><div class="tags">${badge(label(data.status), pending ? "blue" : data.status === "FAILED" ? "error" : "green")}${data.needs_summary_send ? badge(tr("Резюме не отправлено"), "warning") : ""}</div><div class="facts">${fact(tr("Время · {0}", state.zone), e(interval(m)))}${fact(tr("Организатор"), people(m.organizer ? [m.organizer] : []))}${fact(tr("Место"), e(m.location))}${fact(tr("Подключение"), link(m.mts_link_url, tr("Открыть встречу ↗")))}</div><h3>${tr("Участники")}</h3>${m.attendees.length ? people(m.attendees) : `<p class="muted">${tr("Участники не указаны.")}</p>`}<div class="actions">${!ended ? `<button class="primary" data-action="context" ${pending ? "disabled" : ""}>${pending ? tr("Контекст готовится…") : data.summary ? tr("Обновить контекст") : tr("Создать контекст")}</button>` : ""}${sendAction}</div>${openButton("event", m.source_event_id, tr("Открыть приглашение"))}${openButton("result", data.meeting_result_id, tr("Итоги встречи"))}${data.generated_at ? `<p class="muted">${tr("Подготовлено")} ${e(date(data.generated_at))}${pending ? tr(" · показана предыдущая версия") : ""}${data.stale ? tr(" · встреча изменилась, контекст устарел") : ""}</p>` : ""}${data.error ? `<p class="inline-error">${e(data.error)}</p>` : ""}${data.summary ? markdown(data.summary) : `<div class="callout">${ended ? tr("Сохранённого контекста нет.") : pending ? tr("Подготовка продолжается на сервере. Можно выбрать другую запись.") : tr("Контекст пока не запрашивался. Нажмите «Создать контекст», чтобы подготовить материалы.")}</div>`}${references(data.references)}`
+      `<h2>${e(m.title)}</h2><div class="tags">${badge(label(data.status), pending ? "blue" : data.status === "FAILED" ? "error" : "green")}${data.needs_summary_send ? badge(tr("Резюме не отправлено"), "warning") : ""}</div><div class="facts">${fact(tr("Время · {0}", state.zone), e(interval(m)))}${fact(tr("Организатор"), people(m.organizer ? [m.organizer] : []))}${fact(tr("Место"), e(m.location))}${fact(tr("Подключение"), link(m.mts_link_url, tr("Открыть встречу ↗")))}</div><h3>${tr("Участники")}</h3>${m.attendees.length ? people(m.attendees) : `<p class="muted">${tr("Участники не указаны.")}</p>`}<div class="actions">${!ended ? `<button class="primary" data-action="context" ${pending ? "disabled" : ""}>${pending ? tr("Контекст готовится…") : data.summary ? tr("Обновить контекст") : tr("Создать контекст")}</button>` : ""}</div>${openButton("event", m.source_event_id, tr("Открыть приглашение"))}${openButton("result", data.meeting_result_id, tr("Итоги встречи"))}${data.generated_at ? `<p class="muted">${tr("Подготовлено")} ${e(date(data.generated_at))}${pending ? tr(" · показана предыдущая версия") : ""}${data.stale ? tr(" · встреча изменилась, контекст устарел") : ""}</p>` : ""}${data.error ? `<p class="inline-error">${e(data.error)}</p>` : ""}${data.summary ? markdown(data.summary) : `<div class="callout">${ended ? tr("Сохранённого контекста нет.") : pending ? tr("Подготовка продолжается на сервере. Можно выбрать другую запись.") : tr("Контекст пока не запрашивался. Нажмите «Создать контекст», чтобы подготовить материалы.")}</div>`}${references(data.references)}`
     );
   }
   function resultDelivery(x) {
@@ -749,8 +779,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     return `${delivery}${x.send_error ? `<p class="inline-error">${e(x.send_error)}</p>` : ""}${x.last_edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(x.last_edited_at)))}</p>` : ""}`;
   }
   function resultHTML(x) {
-    const topActions = `<div class="actions"><button data-action="edit-result">${tr("Редактировать результаты")}</button>${x.analysis_state === "FAILED" ? `<button data-action="reanalyze-event" data-event-id="${e(x.source_event_id)}">${tr("Обработать заново")}</button>` : ""}${x.summary && !["SENT", "DRAFT", "PENDING", "SENDING", "UNKNOWN"].includes(x.send_status) ? `<button class="primary" data-action="send-result" ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${tr("Отправить резюме")}</button>` : ""}${["email_followup", "mts_transcript"].includes(x.origin_type) ? `<button data-action="link-meeting">${tr("Связать с календарной встречей")}</button>` : ""}${diagnosticAction("result", x)}</div>${openButton("meeting", x.calendar_meeting_id, tr("Календарная встреча"))}`;
-    const originalAction = `<div class="actions">${openButton("event", x.source_event_id, tr("Открыть полный оригинал"))}</div>`;
+    const topActions = `<div class="actions"><button data-action="edit-result">${tr("Редактировать результаты")}</button>${x.analysis_state === "FAILED" ? `<button data-action="reanalyze-event" data-event-id="${e(x.source_event_id)}">${tr("Обработать заново")}</button>` : ""}${["email_followup", "mts_transcript"].includes(x.origin_type) ? `<button data-action="link-meeting">${tr("Связать с календарной встречей")}</button>` : ""}${diagnosticAction("result", x)}</div>${openButton("meeting", x.calendar_meeting_id, tr("Календарная встреча"))}`;
+    const originalAction = `<div class="actions">${openButton("event", x.source_event_id, tr("Открыть полный оригинал"))}${x.origin_type === "mts_transcript" ? `<a href="/admin/terminology?transcript=${encodeURIComponent(x.source_event_id || "")}">Проверить терминологию</a>` : ""}</div>`;
     return (
       head(tr("Итоги встречи")) +
       `<h2>${e(x.title)}</h2>${topActions}<p class="muted">${e(resultTime(x))} · ${e(x.source_label)}</p><div class="tags">${badge(label(x.analysis_state), x.analysis_state === "FAILED" ? "error" : "green")}</div>${resultDelivery(x)}<h3>${tr("Участники")}</h3>${x.participants.length ? people(x.participants) : `<p class="muted">${tr("Участники не указаны.")}</p>`}<h3>${tr("Резюме")}</h3>${x.summary ? markdown(x.summary) : `<p class="muted">${x.analysis_state === "COMPLETED" ? tr("Резюме отсутствует.") : x.analysis_state === "FAILED" ? tr("Анализ завершился ошибкой.") : tr("Анализ ещё не завершён.")}</p>`}<h3>${tr("Решения")}</h3>${x.decisions.length ? markdown(x.decisions.map((v) => `- ${v}`).join("\n")) : `<p class="muted">${tr("Решения не выделены.")}</p>`}<h3>${tr("Договорённости")}</h3>${x.agreements.length ? markdown(x.agreements.map((v) => `- ${v}`).join("\n")) : `<p class="muted">${tr("Договорённости не выделены.")}</p>`}${originalAction}${x.participant_summaries.length ? `<h3>${tr("Дополнения участников")}</h3>` : ""}${x.participant_summaries.map((p) => `<article class="source"><strong>${e(p.author || tr("Автор не указан"))}</strong><p class="muted">${e(p.source_label)} · ${e(date(p.occurred_at))}</p>${markdown(p.summary)}${p.decisions.length ? `<h4>${tr("Решения")}</h4>${markdown(p.decisions.map((v) => `- ${v}`).join("\n"))}` : ""}${p.agreements.length ? `<h4>${tr("Договорённости")}</h4>${markdown(p.agreements.map((v) => `- ${v}`).join("\n"))}` : ""}${openButton("event", p.source_event_id, tr("Открыть оригинал дополнения"))}</article>`).join("")}`
@@ -801,7 +831,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         });
     }
     // Old external components may not have a presentation declaration yet.
-    return Object.entries(metrics || {}).filter(([key]) => !["events_failed", "chat_failed", "contexts_failed"].includes(key))
+    return Object.entries(metrics || {}).filter(([key]) => !["events_failed", "chat_failed", "contexts_failed", "paused"].includes(key))
       .sort(([a], [b]) => a.localeCompare(b));
   }
   function metricsHTML(metrics, definitions) {
@@ -880,7 +910,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }).join("");
     const maxTime = Math.max(1, ...hours.map(avg));
     const points = hours.map((v,i) => v.count ? `<circle cx="${41+i*25}" cy="${150-130*avg(v)/maxTime}" r="4"><title>${e(date(v.time))}: ${avg(v).toFixed(1)} ${tr("с")}</title></circle>` : "").join("");
-    const labels = {timeout: tr("Таймауты"), token_limit: tr("Лимит ответа"), invalid_response: tr("Ошибки формата"), http_error: tr("Ошибки HTTP"), connection_error: tr("Ошибки соединения"), cancelled: tr("Отменено")};
+    const labels = {provider_error: tr("Ошибки движка модели"), timeout: tr("Таймауты"), token_limit: tr("Лимит ответа"), context_limit: tr("Лимит контекста"), invalid_response: tr("Ошибки формата"), http_error: tr("Ошибки HTTP"), connection_error: tr("Ошибки соединения"), cancelled: tr("Отменено")};
     return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Текущий час и предыдущие 23 часа. Повтор LLM считается отдельной попыткой; время ответа включает сетевые повторы, но не ожидание свободного слота. Успех означает получение ответа нужного формата, а не оценку правильности решения.")}</p>
       <div class="facts">${fact(tr("Успешных ответов"), percent(total))}${fact(tr("Попыток"), total.count)}${fact(tr("Среднее время ответа"), `${avg(total).toFixed(1)} ${tr("с")}`)}${fact(tr("Ожидание слота"), `${(total.wait / total.count / 1000).toFixed(1)} ${tr("с")}`)}${fact(tr("HTTP-запросов"), total.http)}</div>
       <h4>${tr("Ответы по часам")}</h4><p class="llm-legend"><span class="llm-good">${tr("Успешно")}: ${total.success}</span> · <span class="llm-bad">${tr("Ошибки и отмены")}: ${total.count-total.success}</span></p>
@@ -911,14 +941,31 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
 
   function llmRecentHTML(rows) {
     const title = tr("Последние обращения к LLM");
-    if (!rows?.length) return `<section class="llm-metrics"><h3>${title}</h3><p class="muted">${tr("Обращений к LLM пока нет.")}</p></section>`;
-    const outcomes = {pending: tr("Выполняется"), success: tr("Успешно"), cancelled: tr("Отменено"), timeout: tr("Таймаут"), token_limit: tr("Лимит ответа"), http_error: tr("Ошибка HTTP"), connection_error: tr("Ошибка соединения"), invalid_response: tr("Ошибка формата"), interrupted: tr("Прервано")};
+    const historyButton = `<div class="actions"><button type="button" data-llm-errors="">${tr("Ошибки LLM")}</button><button type="button" data-llm-debug>${tr("Отладка LLM")}</button></div>`;
+    if (!rows?.length) return `<section class="llm-metrics"><h3>${title}</h3>${historyButton}<p class="muted">${tr("Обращений к LLM пока нет.")}</p></section>`;
+    const outcomes = {provider_error: tr("Ошибка движка модели"), context_limit: tr("Лимит контекста"), pending: tr("Выполняется"), success: tr("Успешно"), cancelled: tr("Отменено"), timeout: tr("Таймаут"), token_limit: tr("Лимит ответа"), http_error: tr("Ошибка HTTP"), connection_error: tr("Ошибка соединения"), invalid_response: tr("Ошибка формата"), interrupted: tr("Прервано")};
+    const progressPhase = row => {
+      if(row.outcome!=="pending" || row.phase==="waiting" || row.request_type?.startsWith("embedding_")) return "";
+      if(row.input_tokens==null) return tr("Подготовка запроса");
+      return Number(row.output_tokens)>0 ? tr("Получение ответа") : tr("Ожидание ответа модели");
+    };
     const requestTypes = {embedding_index: tr("Индексация базы знаний"), embedding_search: tr("Поиск по базе знаний"), embedding_check: tr("Проверка модели эмбеддингов")};
-    return `<section class="llm-metrics"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Модель / тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Ожидание слота")}</th><th>${tr("Входные токены")}</th><th>${tr("Выходные токены")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.model || "—")} · ${e(requestTypes[row.request_type] || row.request_type)}${row.connection_label ? `<br><span class="muted">${e(row.connection_id === "default" ? tr("Модель по умолчанию") : row.connection_label)}</span>` : ""}${Number(row.cascade_step)>1 ? ` · ${tr("Попытка")} ${e(row.cascade_step)}` : ""}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${((Number(row.wait_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${tokenCount(row.input_tokens,row.input_tokens_estimated)}</td><td>${tokenCount(row.output_tokens,row.output_tokens_estimated)}</td><td>${e(row.subject || "—")}</td><td>${row.outcome === "timeout" && row.retryable ? `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${e(outcomes.timeout)}</button>` : `<span class="tag ${row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error"}">${e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome)}</span>`}</td></tr>`).join("")}</tbody></table></div></section>`;
+    const outcomeHTML = row => {
+      const label = e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome);
+      const color = row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error";
+      const retry = row.outcome === "timeout" && row.retryable;
+      if (row.has_error_exchange) {
+        return `<button type="button" class="tag ${color} llm-error-exchange" data-llm-errors="${e(row.id)}" title="${e(tr("Открыть запрос и ответ"))}">${label}</button>${retry ? `<br><button type="button" class="llm-retry" data-llm-retry="${e(row.id)}">${tr("Повторить анализ сейчас")}</button>` : ""}`;
+      }
+      if (retry) return `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${label}</button>`;
+      return `<span class="tag ${color}">${label}</span>`;
+    };
+    return `<section class="llm-metrics"><h3>${title}</h3>${historyButton}<p class="muted">${tr("Счётчики обновляются во время запроса. ≈ — оценка; данные провайдера заменяют её при получении. Полученные токены включают рассуждения модели.")}</p><div class="table-wrap"><table><thead><tr><th>${tr("Начало")}</th><th>${tr("Модель / тип запроса")}</th><th>${tr("Время выполнения")}</th><th>${tr("Ожидание слота")}</th><th>${tr("Передано токенов")}</th><th>${tr("Получено токенов")}</th><th>${tr("Тема сообщения")}</th><th>${tr("Результат")}</th></tr></thead><tbody>${rows.slice(0, 10).map(row => `<tr><td>${e(date(row.started_at))}</td><td>${e(row.model || "—")} · ${e(requestTypes[row.request_type] || row.request_type)}${row.connection_label ? `<br><span class="muted">${e(row.connection_id === "default" ? tr("Модель по умолчанию") : row.connection_label)}</span>` : ""}${Number(row.cascade_step)>1 ? ` · ${tr("Попытка")} ${e(row.cascade_step)}` : ""}</td><td>${((Number(row.duration_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${((Number(row.wait_ms) || 0) / 1000).toFixed(1)} ${tr("с")}</td><td>${tokenCount(row.input_tokens,row.input_tokens_estimated)}</td><td>${tokenCount(row.output_tokens,row.output_tokens_estimated)}</td><td>${e(row.subject || "—")}</td><td>${outcomeHTML(row)}${progressPhase(row) ? `<br><span class="muted">${e(progressPhase(row))}</span>` : ""}</td></tr>`).join("")}</tbody></table></div></section>`;
   }
 
   function processingControlsHTML() {
-    return `<div class="actions"><button type="button" class="primary" data-force-llm ${state.forceLLMBusy ? "disabled" : ""}>${state.forceLLMBusy ? tr("Запускаем обработку…") : tr("Обработать сейчас")}</button></div><p class="muted">${tr("Снимает задержки повторов и запускает ожидающие задания. Порядок обработки и лимит запросов к LLM сохраняются.")}</p>`;
+	const paused = !!state.system?.components?.find(c => c.id === "processing")?.metrics?.paused;
+	return `<div class="actions"><button type="button" data-processing-pause="${!paused}" ${state.processingPauseBusy ? "disabled" : ""}>${paused ? tr("Возобновить обработку") : tr("Приостановить обработку")}</button><button type="button" class="primary" data-force-llm ${state.forceLLMBusy || paused ? "disabled" : ""}>${state.forceLLMBusy ? tr("Запускаем обработку…") : tr("Обработать сейчас")}</button></div><p class="muted" role="status">${paused ? tr("Обработка приостановлена. Новые фоновые запросы к LLM не запускаются. Текущие запросы завершаются, чат доступен.") : tr("Пауза сохраняет очередь и освобождает LLM после завершения текущих запросов. Чат остаётся доступен.")}</p>`;
   }
 
   function systemHTML(selected) {
@@ -950,10 +997,23 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         .join("")}</tbody></table></div>`
     );
   }
+  function renderWorkflowObjectActions() {
+    const detail = $("detail"), title = detail.querySelector("h2");
+    if (!title || state.workflowActionKey !== selectionKey(state.selected) || !state.workflowActions.length || detail.querySelector("#result-edit-form,#task-edit-form")) return;
+    let toolbar = title.nextElementSibling;
+    if (!toolbar?.classList.contains("actions")) {
+      toolbar = document.createElement("div");toolbar.className = "actions";title.after(toolbar);
+    }
+    const group = document.createElement("span");group.className = "workflow-object-actions";
+    group.innerHTML = state.workflowActions.map(action => `<button ${action.primary ? 'class="primary"' : ''} ${action.disabled ? 'disabled aria-disabled="true"' : ''} data-workflow-action="${e(action.id)}" data-workflow-id="${e(action.workflow_id)}">${e(action.label || action.id)}</button>`).join("");
+    toolbar.append(group);
+  }
   function setDetail(html, refs = [], preserve = false) {
     const scroll = $("detail").scrollTop;
     $("detail").classList.remove("result-editing", "task-editing");
-    $("detail").innerHTML = html;
+    const back=state.selected?.kind==="event" && history.state?.detailBack?`<div class="actions"><button type="button" data-detail-back>← ${tr("Назад")}</button></div>`:"";
+    $("detail").innerHTML = back+html;
+    renderWorkflowObjectActions();
     C.linkifyText($("detail"));
     enhance($("detail"), refs);
     $("detail").scrollTop = preserve ? scroll : 0;
@@ -1025,7 +1085,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         state.chat
       )
         return;
-      const changed =
+      if (selected.kind === "review" && reviewEditor?.itemId===selected.id) return;
+      let changed =
         key !== state.detailKey ||
         JSON.stringify(data) !== JSON.stringify(state.detail);
       state.detail = data;
@@ -1033,6 +1094,18 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if (selected.kind === "memory" && $("memory-editor")) return;
       if (selected.kind === "result" && $("result-edit-form")?.dataset.resultId === selected.id) return;
       if (selected.kind === "task" && $("task-edit-form")?.dataset.taskId === selected.id) return;
+      if (["task","delegation","meeting","result","thread","event","knowledge"].includes(selected.kind)) {
+        const kind={delegation:"assignment",knowledge:"document"}[selected.kind]||selected.kind;
+        try {const actions=await api(`/workflow-actions?${new URLSearchParams({object_type:kind,object_id:selected.id})}`, {signal}); if (serial!==detailSerial || key!==selectionKey(state.selected)) return; const items=(actions.items||[]).map(action=>({...action,object_type:kind,object_id:selected.id,revision:actions.revision}));
+          if (selected.kind === "meeting" && data.meeting_result_id) {
+            const linked=await api(`/workflow-actions?${new URLSearchParams({object_type:"result",object_id:data.meeting_result_id})}`,{signal});
+            if(serial!==detailSerial || key!==selectionKey(state.selected))return;
+            items.push(...(linked.items||[]).filter(action=>!items.some(item=>item.workflow_id===action.workflow_id && item.id===action.id)).map(action=>({...action,object_type:"result",object_id:data.meeting_result_id,revision:linked.revision})));
+          }
+          changed = changed || JSON.stringify(items)!==JSON.stringify(state.workflowActions);state.workflowActions=items;state.workflowActionRevision=actions.revision;state.workflowActionKey=key;}
+        catch {if (serial!==detailSerial || key!==selectionKey(state.selected)) return;changed = changed || state.workflowActions.length>0;state.workflowActions=[];state.workflowActionKey=key;}
+        if (serial!==detailSerial || key!==selectionKey(state.selected)) return;
+      } else if (changed) state.workflowActions=[];
       if (changed)
         setDetail(
           (selected.kind === "review" ? reviewHTML(data) : selected.kind === "memory" ? memoryHTML(data) : selected.kind === "knowledge" ? knowledgeHTML(data) : selected.kind === "delegation"
@@ -1056,11 +1129,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         errorBox("detail-error", failText(err), "detail");
     }
   }
-  async function selectRecord(kind, id) {
+  async function selectRecord(kind, id, { back = false } = {}) {
+    const detailBack = back && kind === "event" && !!state.selected && selectionKey(state.selected) !== selectionKey({kind,id});
     storeScroll();
     state.selected = { kind, id };
     state.chat = false;
-    saveLocation();
+    saveLocation(false, detailBack);
     chrome();
     renderList();
     await loadDetail();
@@ -1155,6 +1229,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     // Status comes exclusively from WebSocket snapshots, including reconnects.
     paintHealth();
   }
+  let chatDebugWindow = null;
+  function openLLMDebug() {
+    if (chatDebugWindow && !chatDebugWindow.closed) { chatDebugWindow.focus(); return; }
+    chatDebugWindow = window.open("/app/chat-debug", "secretary-llm-debug", "popup,width=1100,height=820,resizable=yes,scrollbars=yes");
+    chatDebugWindow?.focus();
+  }
+  $("chat-debug").onclick = openLLMDebug;
   const chatStreams = new Map();
   function closeChatStreams() {
     for (const stream of chatStreams.values()) stream.close();
@@ -1349,6 +1430,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if (sendAfterSave) await api(`/meeting-results/${id}/send`, {method: "POST"});
       if (state.selected?.kind === "result" && state.selected.id === id) {
         state.detail = updated;
+        state.workflowActions = [];
         setDetail(resultHTML(updated));
       }
       toast(tr(sendAfterSave ? "Итоги сохранены и поставлены в очередь на отправку" : "Изменения сохранены"));
@@ -1434,16 +1516,110 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     saveMeetingLink(ev.submitter || $("meeting-link-form").querySelector("[type=submit]"), $("meeting-link-select").value);
   });
   $("meeting-link-remove").addEventListener("click", (ev) => saveMeetingLink(ev.currentTarget, null));
+  const reviewDialog=document.createElement("dialog");
+  reviewDialog.id="review-field-dialog";reviewDialog.setAttribute("aria-labelledby","review-field-title");
+  reviewDialog.innerHTML=`<div class="dialog-heading"><h2 id="review-field-title"></h2><button type="button" id="review-field-close" aria-label="${tr("Закрыть")}">×</button></div><div id="review-field-control"></div><p id="review-field-status" role="status" aria-live="polite"></p><p id="review-field-error" class="inline-error" role="alert" hidden></p><button type="button" id="review-field-discard" hidden>${tr("Отменить изменение")}</button><div class="actions"><button type="button" id="review-field-done" class="primary">${tr("Готово")}</button></div>`;
+  document.body.append(reviewDialog);
+  let reviewEditor=null;
+  function reviewBusy(busy) {document.querySelectorAll("[data-review-decision]").forEach(b=>b.disabled=busy);}
+  function reviewInputValue(editor) {
+    const input=$("review-field-input"),type=editor.field.type;
+    if(type==="recipients") return input.value.split(/[\n,;]+/).map(v=>v.trim()).filter(Boolean);
+    if(type==="lines") return input.value.split("\n").filter(v=>v.trim());
+    if(type==="datetime") return C.zonedISO(input.value, state.zone);
+    return input.value;
+  }
+  async function saveReviewField() {
+    const editor=reviewEditor;if(!editor)return true;
+    clearTimeout(editor.timer);
+    if(editor.saving) {await editor.saving;if(reviewEditor!==editor)return false;return saveReviewField();}
+    const rawValue=$("review-field-input").value;
+    if(rawValue===editor.rawSaved)return !editor.error;
+    const value=reviewInputValue(editor);
+    if(JSON.stringify(value)===JSON.stringify(editor.value)){editor.rawSaved=rawValue;return !editor.error;}
+    reviewBusy(true);$("review-field-status").textContent=tr("Сохранение…");$("review-field-error").hidden=true;$("review-field-discard").hidden=true;
+    editor.saving=(async()=>{
+      try {
+        const result=await api(`/review/${editor.itemId}/field`,{method:"PUT",signal:AbortSignal.timeout(15000),body:JSON.stringify({path:editor.field.path,value,revision:editor.revision})});
+        editor.revision=result.revision;editor.value=value;editor.rawSaved=rawValue;editor.result=result;editor.error=false;
+        if(state.selected?.kind==="review"&&state.selected.id===editor.itemId) {state.detail=result;document.querySelectorAll("[data-review-decision]").forEach(b=>b.dataset.revision=String(result.revision));}
+        $("review-field-status").textContent=tr("Сохранено");return true;
+      } catch(error) {editor.error=true;$("review-field-status").textContent="";errorBox("review-field-error",failText(error));$("review-field-discard").hidden=false;return false;}
+    })();
+    const ok=await editor.saving;editor.saving=null;
+    if(ok&&$("review-field-input").value!==editor.rawSaved)return saveReviewField();
+    return ok;
+  }
+  async function closeReviewField() {
+    if(!await saveReviewField())return;
+    const editor=reviewEditor;reviewEditor=null;reviewDialog.close();reviewBusy(false);
+    if(editor&&state.selected?.kind==="review"&&state.selected.id===editor.itemId) {state.detailKey="";await loadDetail();}
+  }
+  function openReviewField(index) {
+    if(state.selected?.kind!=="review"||reviewEditor)return;
+    const field=reviewFields(state.detail)[index];if(!field?.editable||state.detail.status!=="PENDING")return;
+    reviewEditor={itemId:state.selected.id,field,revision:state.detail.revision,value:field.value??(field.type==="datetime"?null:["recipients","lines"].includes(field.type)?[]:""),error:false};
+    $("review-field-title").textContent=tr(field.label);$("review-field-error").hidden=true;$("review-field-discard").hidden=true;$("review-field-status").textContent="";
+    const input=document.createElement(field.type==="priority"?"select":["multiline","recipients","lines"].includes(field.type)?"textarea":"input");
+    input.id="review-field-input";input.setAttribute("aria-labelledby","review-field-title");
+    if(field.type==="priority")for(const [value,label]of Object.entries(priorities)){const option=document.createElement("option");option.value=value;option.textContent=label;input.append(option);}
+    if(field.type==="datetime")input.type="datetime-local";
+    if(input.tagName==="TEXTAREA")input.rows=field.type==="multiline"?12:4;
+    input.value=field.type==="datetime"?dateInput(field.value):Array.isArray(field.value)?field.value.join("\n"):field.value??"";
+    reviewEditor.rawSaved=input.value;
+    $("review-field-control").replaceChildren(input);
+    input.addEventListener("input",()=>{reviewBusy(true);clearTimeout(reviewEditor.timer);reviewEditor.timer=setTimeout(()=>void saveReviewField(),400);});
+    input.addEventListener("change",()=>void saveReviewField());
+    openDialog("review-field-dialog");input.focus();
+  }
+  $("review-field-discard").addEventListener("click",async()=>{
+    if(!reviewEditor||reviewEditor.saving)return;
+    clearTimeout(reviewEditor.timer);reviewEditor=null;reviewDialog.close();reviewBusy(false);state.detailKey="";await loadDetail();
+  });
+  $("review-field-close").addEventListener("click",()=>void closeReviewField());
+  $("review-field-done").addEventListener("click",()=>void closeReviewField());
+  reviewDialog.addEventListener("cancel",event=>{event.preventDefault();void closeReviewField();});
+  $("detail").addEventListener("click",event=>{const field=event.target.closest("[data-review-field]");if(field&&!event.target.closest("a"))openReviewField(Number(field.dataset.reviewField));});
+  $("detail").addEventListener("keydown",event=>{if(["Enter"," "].includes(event.key)&&event.target.matches("[data-review-field]")){event.preventDefault();openReviewField(Number(event.target.dataset.reviewField));}});
   async function action(event) {
     const b = event.target.closest("button");
-    if (!b) return;
+    if (!b || b.disabled) return;
+	if (b.hasAttribute("data-processing-pause")) {
+	  if (state.processingPauseBusy) return;
+	  state.processingPauseBusy = true;
+	  const paused = b.dataset.processingPause === "true";
+	  renderStatusSnapshot();
+	  try {
+	    await api("/system/processing/pause", {method:"PUT", body:JSON.stringify({paused})});
+	    state.system = await api("/system/status");
+	    toast(paused ? tr("Обработка приостановлена") : tr("Обработка возобновлена"));
+	  } finally {
+	    state.processingPauseBusy = false;
+	    renderStatusSnapshot();
+	  }
+	  return;
+	}
     if (b.dataset.tokenPeriod && ["day","week","month"].includes(b.dataset.tokenPeriod)) {
       state.tokenPeriod = b.dataset.tokenPeriod;
       renderStatusSnapshot();
       return;
     }
+    if (b.dataset.workflowAction && state.selected) {
+      b.disabled=true;
+      try {
+        const action=state.workflowActions.find(item=>item.id===b.dataset.workflowAction && item.workflow_id===b.dataset.workflowId);
+        if (!action || action.disabled) return;
+        const kind=action.object_type||({delegation:"assignment",knowledge:"document"}[state.selected.kind]||state.selected.kind);
+        const result=await api(`/workflow-actions/${encodeURIComponent(b.dataset.workflowId)}/${encodeURIComponent(b.dataset.workflowAction)}`,{method:"POST",body:JSON.stringify({object_type:kind,object_id:action.object_id||state.selected.id,revision:action.revision??state.workflowActionRevision??null,request_id:crypto.randomUUID()})});
+        state.workflowRunId=result.id;
+        await loadDetail({quiet:true});
+      } finally {b.disabled=false;}
+      return;
+    }
     if (b.dataset.reviewDecision && state.selected?.kind === "review") {
-      await mutate(b, `/review/${state.selected.id}/decision`, {body:JSON.stringify({status:b.dataset.reviewDecision})});
+      const body={status:b.dataset.reviewDecision};
+      if (b.dataset.revision) body.revision=Number(b.dataset.revision);
+      await mutate(b, `/review/${state.selected.id}/decision`, {keepalive:true,body:JSON.stringify(body)});
       await loadDetail();
       return;
     }
@@ -1458,6 +1634,16 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         state.forceLLMBusy = false;
         renderStatusSnapshot();
       }
+      return;
+    }
+    if (b.hasAttribute("data-llm-debug")) {
+      openLLMDebug();
+      return;
+    }
+    if (b.hasAttribute("data-llm-errors")) {
+      const query = new URLSearchParams({errors:"1"});
+      if (b.dataset.llmErrors) query.set("request_id",b.dataset.llmErrors);
+      window.open("/app/chat-debug?"+query,"secretary-llm-errors","popup,width=1100,height=820,resizable=yes,scrollbars=yes");
       return;
     }
     if (b.dataset.llmRetry) {
@@ -1475,6 +1661,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       });
       return;
     }
+    if (b.hasAttribute("data-detail-back")) {
+      if (history.state?.detailBack) history.back();
+      return;
+    }
     if (b.dataset.openKind) {
       if (event.detail > 0 && b.closest("#list") && b.classList.contains("is-new")) {
         clearTimeout(openTimer);
@@ -1484,7 +1674,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         }, 240);
         return;
       }
-      await selectRecord(b.dataset.openKind, b.dataset.openId);
+      await selectRecord(b.dataset.openKind, b.dataset.openId, {back:!!b.closest("#detail")});
       return;
     }
     if (b.dataset.copy) {
@@ -1537,13 +1727,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       return;
     }
     if (b.dataset.action === "cancel-result-edit" && selected?.kind === "result") {
-      if (!$("result-edit-form")?.dataset.busy)
+      if (!$("result-edit-form")?.dataset.busy) {
+        state.workflowActions = [];
         setDetail(resultHTML(state.detail));
-      return;
-    }
-    if (b.dataset.action === "send-result" && selected?.kind === "result") {
-      const queued = await mutate(b, `/meeting-results/${selected.id}/send`);
-      if (queued) await loadDetail({quiet: true});
+        state.detailKey = "";
+        await loadDetail({quiet:true});
+      }
       return;
     }
     if (b.dataset.action === "link-meeting" && selected?.kind === "result") {
@@ -1595,11 +1784,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     if (b.dataset.action === "context" && selected.kind === "meeting")
       await mutate(b, `/meetings/${selected.id}/context/refresh`);
-    if (b.dataset.action === "send-meeting-result" && selected.kind === "meeting") {
-      const queued = await mutate(b, `/meeting-results/${state.detail.meeting_result_id}/send`);
-      if (queued) await loadDetail({quiet: true});
-      return;
-    }
     if (b.dataset.action === "more-events" && selected.kind === "thread") {
       b.disabled = true;
       const key = selectionKey(selected),
@@ -1917,7 +2101,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       // Only invalidate visible content. Existing renderers preserve selection,
       // scroll and drafts; defer while a mutation/form is in progress.
       if (listChanged) await loadList({ quiet: true });
-      else if (detailChanged && !state.chat) await loadDetail({ quiet: true });
+      if ((!listChanged && detailChanged || topics.has("workflows")) && !state.chat && state.selected) await loadDetail({ quiet: true });
       if (state.chat && has("chat")) await loadChat();
       await loadHealth();
     } catch (err) {

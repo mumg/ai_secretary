@@ -866,28 +866,39 @@ func TestConfluencePluginPackageMatchesServerContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Confluence package is invalid: %v", err)
 	}
-	if len(manifest.SourceCapabilities) != 2 || manifest.SourceCapabilities[1].ID != "knowledge" || manifest.SourceCapabilities[0].ID != "pages" ||
-		len(manifest.SourceCapabilities[0].AuthFlows) != 0 {
-		t.Fatal("Confluence package must use manual credentials")
+	if len(manifest.SourceCapabilities) != 1 || manifest.SourceCapabilities[0].ID != "pages" || !manifest.SourceCapabilities[0].DirectConnection || len(manifest.SourceCapabilities[0].WorkflowComponents) != 1 {
+		t.Fatal("Confluence must be one direct source")
+	}
+
+	if manifest.ConnectionCheck != "catalog.mjs" {
+		t.Fatal("Confluence package must support connection authorization checks")
+	}
+	component := manifest.SourceCapabilities[0].WorkflowComponents[0]
+	if component.ID != "publish_page" || component.Version != 2 || !slices.Contains(component.Reads, "title") || !slices.Contains(component.Reads, "context.body") ||
+		!workflowValidateSchema(component.ParametersSchema, M{"parent_page_id": "42"}) || workflowValidateSchema(component.ParametersSchema, M{}) {
+		t.Fatal("Confluence publication must expose a required node parent and read the standard envelope")
 	}
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	uploadSourcePluginPackage(t, s, data, 201)
-	adapter := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/adapters", M{"capability_id": "pages", "label": "Synthetic wiki connection"}, 201).(map[string]any)
-	endpoint := "/api/v1/admin/plugins/" + str(adapter, "id")
-	call(t, s, "PUT", endpoint+"/settings", M{"values": M{"base_url": "https://wiki.example.test", "auth_type": "pat", "personal_token": "synthetic-token"}}, 200)
-	call(t, s, "PUT", endpoint+"/settings", M{"values": M{"root_page_id": "42"}}, 422)
+	source := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/sources", M{"capability_id": "pages", "label": "Synthetic wiki source"}, 201).(map[string]any)
+	endpoint := "/api/v1/admin/plugins/" + str(source, "id")
+	call(t, s, "PUT", endpoint+"/settings", M{"values": M{"base_url": "https://wiki.example.test", "auth_type": "pat", "personal_token": "synthetic-token", "tracking_scopes": "[]"}}, 200)
 	call(t, s, "POST", endpoint+"/configure:complete", M{}, 200)
-	for _, scope := range []M{{"scope_type": "space", "space_keys": "[\"TEAM\"]"}, {"scope_type": "page", "root_page_id": "42"}} {
-		source := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/sources", M{"capability_id": "knowledge", "adapter_id": adapter["id"], "label": "Synthetic wiki data"}, 201).(map[string]any)
-		sourceEndpoint := "/api/v1/admin/plugins/" + str(source, "id")
-		call(t, s, "POST", sourceEndpoint+"/configure:complete", M{}, 422)
-		call(t, s, "PUT", sourceEndpoint+"/settings", M{"values": scope}, 200)
-		call(t, s, "POST", sourceEndpoint+"/configure:complete", M{}, 200)
-		own, err := readPluginConfig(s.pluginSettingsPath(str(source, "id")))
-		if err != nil || own["personal_token"] != "" {
-			t.Fatal("credentials copied to source", err)
+	catalog := call(t, s, "GET", "/api/v1/admin/workflow-components", nil, 200).(map[string]any)["items"].([]any)
+
+	found := false
+	for _, raw := range catalog {
+		item := raw.(map[string]any)
+		if item["id"] == str(source, "id")+":publish_page" {
+			found = true
+			if !strings.Contains(str(item, "icon"), "component=publish_page") || !workflowValidateSchema(obj(item, "parameters_schema"), M{"parent_page_id": "42"}) {
+				t.Fatal("editor component declaration missing", item)
+			}
 		}
+	}
+	if !found {
+		t.Fatal("publication component missing from editor catalogue")
 	}
 
 }

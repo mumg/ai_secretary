@@ -18,6 +18,16 @@ namespace AISecretary {
         void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int length);
         void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
         void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int length);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+        void GetHotkey(out short hotkey);
+        void SetHotkey(short hotkey);
+        void GetShowCmd(out int command);
+        void SetShowCmd(int command);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int length, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
     }
     public sealed class ShortcutInfo {
         public string FullName { get; set; }
@@ -25,6 +35,13 @@ namespace AISecretary {
         public string Arguments { get; set; }
     }
     public static class ShortcutReader {
+        public static void Create(string file, string target) {
+            object instance = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+            try {
+                ((IShellLinkW)instance).SetPath(target);
+                ((IPersistFile)instance).Save(file, true);
+            } finally { Marshal.FinalReleaseComObject(instance); }
+        }
         public static ShortcutInfo Read(string file) {
             object instance = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
             try {

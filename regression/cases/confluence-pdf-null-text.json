@@ -1,0 +1,11 @@
+{
+  "id": "confluence-pdf-null-text",
+  "kind": "confluence_pdf_null_text",
+  "condition": "A supported PDF attachment contains NUL separators in its extracted text. Confluence is reachable and returns the file successfully.",
+  "reported_behavior": "The application rejects the document with HTTP 422 Invalid document and the plugin incorrectly reports waiting for Confluence access.",
+  "expected_behavior": "Normalize NUL separators to spaces before document synchronization, preserve words and complete the scan. Document rejection and timeouts use distinct synchronization statuses without exposing extracted content.",
+  "automated_check": [
+    "plugins/confluence/knowledge.test.mjs: PDF extraction NUL separators",
+    "plugins/confluence/plugin.test.mjs: document rejection and timeouts"
+  ]
+}

@@ -105,7 +105,8 @@ func (s *Server) chatLiveRoute() {
 		ticker := time.NewTicker(250 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			row, err := store.One(ctx, s.Pool, `SELECT r.status,r.answer,r.references,r.error,
+			row, err := store.One(ctx, s.Pool, `SELECT r.status,r.answer,r.references,r.error,r.debug,
+             '[]'::jsonb AS debug_responses,
 			 coalesce(l.revision,0) AS revision,coalesce(l.stage,'queued') AS stage,
 			 coalesce(l.message,'') AS message,coalesce(l.sources,'[]'::jsonb) AS sources,
 			 coalesce(l.steps,'[]'::jsonb) AS steps,
@@ -133,7 +134,7 @@ func (s *Server) chatLiveRoute() {
 				data, e := json.Marshal(M{"type": "chat_update", "id": id, "status": status,
 					"stage": row["stage"], "message": row["message"], "sources": row["sources"], "steps": row["steps"],
 					"partial_answer": row["partial_answer"], "answer": row["answer"],
-					"references": row["references"], "error": row["error"]})
+					"references": row["references"], "error": row["error"], "debug": row["debug"], "debug_responses": row["debug_responses"]})
 				if e != nil {
 					return
 				}

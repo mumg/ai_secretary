@@ -60,6 +60,8 @@ type messageAnalysisContext struct {
 const previousThreadSummaryLimit = 4000
 
 func (q *request) messageAnalysisContext(event M) messageAnalysisContext {
+	resolved := q.enrichDirectoryEvent(event)
+	event["participants"], event["resolved_author"] = resolved["participants"], resolved["resolved_author"]
 	rows := q.rows(`SELECT id,occurred_at,author,direction,subject,body,participants,semantic_summary
 		FROM communication_events WHERE source_id=$1 AND thread_external_id=$2
 		AND (occurred_at,id)<($4,$3) AND NOT is_mailing
@@ -68,6 +70,9 @@ func (q *request) messageAnalysisContext(event M) messageAnalysisContext {
 	previousBody, summary := "", ""
 	modelContext := []M{}
 	for i, row := range rows {
+		row["source_id"] = event["source_id"]
+		rows[i] = q.enrichDirectoryEvent(row)
+		row = rows[i]
 		if i == 0 {
 			previousBody = str(row, "body")
 		}
@@ -117,5 +122,15 @@ func (q *request) messageAnalysisContext(event M) messageAnalysisContext {
 		PreviousEvents:        modelContext, ActiveTasks: active,
 		ExternalResources: resources, ExternalResourceGaps: gaps,
 	}.payload()
+	payload["resolved_author"] = event["resolved_author"]
+	if event["event_type"] == "meeting_transcript" {
+		checks := event["person_checks"]
+		if checks == nil {
+			checks = q.transcriptPersonChecks(event)
+		}
+		payload["person_directory"] = M{"policy": directoryPromptPolicy, "checks": checks}
+	} else {
+		payload["person_directory"] = M{"policy": directoryPromptPolicy}
+	}
 	return messageAnalysisContext{payload, rows, tasks, assignment, names, addresses}
 }

@@ -512,3 +512,38 @@ Electron `webRequest`, системному обработчику URL или co
 передаётся в `metric_definitions` каждого компонента `/api/v1/system/status`
 и в WebSocket-снимках. Веб-интерфейс не определяет набор метрик по типу
 источника и не содержит словаря их ключей.
+
+## Процессы в пакете
+
+Пакет с `kind: "workflow"` и разрешением `workflow.execute` может включать
+массив `workflow_definitions`: `id`, `name`, `description`, `graph`. Формат
+графа соответствует `WorkflowGraph`; схема записи — `PluginWorkflowDefinition`
+в [OpenAPI плагинов](../backend/internal/contracts/plugin-openapi.json).
+Пример поставки: [review-process.json](../plugins/mr_workflow/review-process.json).
+Правила установки, владения и базовой обработки описаны в
+[требованиях процессов](../requirements/workflow.md).
+
+
+## Документация компонента для редактора LLM
+
+Описание поведения и совместимости находится в
+[требованиях процессов](../requirements/workflow.md#инструкции-плагина-для-llm-редактора).
+В записи `workflow_components` поле `llm_instructions` содержит текст или Markdown
+рядом с `parameters_schema`, `reads`, `writes` и `outputs`; путь к отдельному
+файлу не используется. Контракт — `WorkflowPluginComponent` в
+[OpenAPI плагинов](../backend/internal/contracts/plugin-openapi.json).
+Образец реализации — [сборщик Confluence](../plugins/confluence/build_plugin.py).
+
+```json
+{
+  "id": "prepare_record",
+  "name": "Подготовить запись",
+  "llm_instructions": "Перед вызовом заполните context.proposal. Параметр mode=prepare. Единственный выход 0: Готово. Результат: context.receipt. Внешних записей нет.",
+  "outputs": ["Готово"],
+  "reads": ["context.proposal"],
+  "writes": ["context.receipt"]
+}
+```
+
+Фрагмент показывает поля документации; версия, иконка и схема параметров
+добавляются по полному контракту компонента.

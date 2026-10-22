@@ -47,12 +47,14 @@ export async function* catalogPages(provider, initial, {signal} = {}) {
 export function selectedSpaces(config) {
   let spaces;
   try { spaces = JSON.parse(config.space_keys); } catch { throw new Error('Выберите разделы Confluence'); }
-  if (!Array.isArray(spaces) || !spaces.length || spaces.length > 500 || spaces.some(key => typeof key !== 'string' || !/^[~a-zA-Z0-9_-]{1,100}$/.test(key))) throw new Error('Выберите разделы Confluence');
+  if (!Array.isArray(spaces) || !spaces.length || spaces.some(key => typeof key !== 'string' || !/^[~a-zA-Z0-9_-]{1,100}$/.test(key))) throw new Error('Выберите разделы Confluence');
   if (config.root_page_id && !/^\d+$/.test(config.root_page_id)) throw new Error('Укажите числовой ID корневой страницы');
   return [...new Set(spaces)];
 }
 
 function metadata(provider, item, id, content) {
+  // PostgreSQL text cannot contain NUL; PDF extraction can preserve this separator.
+  content = content.replace(/\u0000/g, ' ');
   if (!item.title || !item.version?.number || !item.version.when) throw new Error('Incomplete Confluence document');
   if (Buffer.byteLength(content) > TEXT_LIMIT) throw new Error('Confluence document exceeds the indexing text limit');
   return {id, title:item.title, content:content || item.title, version:format + item.version.number,
@@ -76,63 +78,81 @@ async function download(provider, attachment, signal) {
   return Buffer.concat(chunks);
 }
 
+export function configuredScopes(config) {
+ if (config.tracking_scopes !== undefined) {
+  let rows;try{rows=JSON.parse(config.tracking_scopes);}catch{throw Error('Некорректная таблица страниц и разделов');}
+  if(!Array.isArray(rows) || rows.some(row=>!row || !['page','space'].includes(row.type) || typeof row.id!=='string' || !(row.type==='page' ? /^[1-9]\d{0,19}$/.test(row.id) : /^[~a-zA-Z0-9_-]{1,100}$/.test(row.id))))throw Error('Выберите страницы и разделы Confluence');
+  return [...new Map(rows.map(row=>[row.type+':'+row.id,row])).values()];
+ }
+ if(config.scope_type==='page' || config.root_page_id && config.scope_type!=='space') {
+  if(!/^[1-9]\d{0,19}$/.test(config.root_page_id||''))throw Error('Укажите числовой ID корневой страницы');
+  return [{type:'page',id:config.root_page_id,...(config.scope_type!=='page' && config.space_keys ? {allowedSpaces:selectedSpaces(config)} : {})}];
+ }
+ return selectedSpaces(config).map(id=>({type:'space',id}));
+}
+
 export async function syncKnowledge(provider, transport, extract, {signal, progress = async()=>{}} = {}) {
-  const mode = provider.config.scope_type;
-  if (mode && !['space','page'].includes(mode)) throw new Error('Выберите область данных');
-  const root = mode === 'space' ? '' : provider.config.root_page_id;
-  if (mode === 'page' && !/^\d+$/.test(root || '')) throw new Error('Укажите числовой ID корневой страницы');
-  let spaces = mode === 'page' ? [] : selectedSpaces({...provider.config,root_page_id:root});
-  const scan_id = randomUUID();
-  const send = (action, document) => transport({action,scan_id,...(document ? {document} : {})},{signal});
-  await send('begin');
-  let documents = 0, skipped_attachments = 0;
-  if (root) {
-    const check = await provider.request(`/rest/api/content/${root}?expand=space`,{signal});
-    if (mode === 'page' && check.status === 'available') spaces = selectedSpaces({space_keys:JSON.stringify([check.data?.space?.key])});
-    if (check.status!=='available' || !spaces.includes(check.data?.space?.key)) throw new Error('Корневая страница недоступна в выбранных разделах');
+ const scopes=configuredScopes(provider.config),scan_id=randomUUID();
+ const send=(action,document)=>transport({action,scan_id,...(document?{document}:{})},{signal});
+ await send('begin');
+ const pages=new Map();
+ for(const scope of scopes) {
+  let space=scope.id,root='';
+  if(scope.type==='page') {
+   root=scope.id;const check=await provider.request(`/rest/api/content/${root}?expand=space`,{signal});
+   if(check.status!=='available' || !check.data?.space?.key)throw Error('Корневая страница недоступна');
+   space=check.data.space.key;
+   if(scope.allowedSpaces && !scope.allowedSpaces.includes(space))throw Error('Корневая страница недоступна в выбранных разделах');
   }
-  const seen = new Set();
-  for (const space of spaces) {
-    // Check the space independently: an inaccessible scope must not look like
-    // a successfully enumerated empty scope and erase its previous index.
-    const available = await provider.request(`/rest/api/space/${encodeURIComponent(space)}`,{signal});
-    if (available.status!=='available') throw new Error('Раздел Confluence недоступен: ' + available.status);
-    const cql = `${root ? "type=page" : "type in (page,blogpost)"} and space="${space}"${root ? ` and (id=${root} or ancestor=${root})` : ''}`;
-    for await (const item of catalogPages(provider, `/rest/api/content/search?${new URLSearchParams({cql,limit:'100',expand:'version,space'})}`,{signal})) {
-      if (!/^\d+$/.test(item.id || '') || !['page','blogpost'].includes(item.type) || item.space?.key!==space || !item.version?.number) throw new Error('Confluence returned a page outside the selected scope');
-      if (seen.has(item.id)) continue; seen.add(item.id);
-      const id = `${item.type}:${item.id}`, version = format + item.version.number;
-      if (!(await send('touch',{id,version})).unchanged) {
-        const full = await provider.request(`/rest/api/content/${item.id}?expand=body.storage,version,space,ancestors`,{signal});
-        if (full.status==='not_found' || full.status==='forbidden') { await send('remove',{id}); continue; }
-        if (full.status!=='available' || full.data.space?.key!==space || root && full.data.id!==root && !full.data.ancestors?.some(a=>a.id===root)) throw new Error('Confluence page unavailable or moved outside the selected scope');
-        if (typeof full.data.body?.storage?.value !== 'string') throw new Error('Confluence page body is missing');
-        await send('put',metadata(provider,full.data,id,htmlText(full.data.body.storage.value)));
-      }
-      documents++;
-      for await (const attachment of catalogPages(provider,`/rest/api/content/${item.id}/child/attachment?limit=100&expand=version`,{signal})) {
-        const suffix = attachment.title?.split('.').pop().toLowerCase();
-        const parsed = ['pdf','docx','xlsx'].includes(suffix), text = ['txt','md','csv','json','yaml','yml'].includes(suffix);
-        if (!parsed && !text) { skipped_attachments++; continue; }
-        if (!/^\d+$/.test(attachment.id || '') || !attachment.version?.number) throw new Error('Incomplete Confluence attachment');
-        const id=`attachment:${attachment.id}`, version=format+attachment.version.number;
-        if (!(await send('touch',{id,version})).unchanged) {
-          const data = await download(provider,attachment,signal);
-          let content;
-          if (parsed) {
-            const result = await extract({filename:attachment.title,data_base64:data.toString('base64')},{signal});
-            if (result.truncated) throw new Error('Confluence attachment text was truncated');
-            content = result.text;
-          } else content = new TextDecoder('utf-8',{fatal:true}).decode(data);
-          const document = metadata(provider,attachment,id,content);
-          document.url=`${provider.base.origin}${provider.base.pathname.replace(/\/$/,'')}/pages/viewpage.action?pageId=${item.id}`;
-          await send('put',document);
-        }
-        documents++;
-      }
-      await progress({documents,skipped_attachments});
-    }
+  const available=await provider.request(`/rest/api/space/${encodeURIComponent(space)}`,{signal});
+  if(available.status!=='available')throw Error('Раздел Confluence недоступен: '+available.status);
+  const cql=`${root?'type=page':'type in (page,blogpost)'} and space="${space}"${root?` and (id=${root} or ancestor=${root})`:''}`;
+  for await(const item of catalogPages(provider,`/rest/api/content/search?${new URLSearchParams({cql,limit:'100',expand:'version,space,ancestors'})}`,{signal})) {
+   if(!/^\d+$/.test(item.id||'') || !['page','blogpost'].includes(item.type) || item.space?.key!==space || !item.version?.number)throw Error('Confluence returned a page outside the selected scope');
+   const previous=pages.get(item.id);
+   if(previous)previous.scopes.push(scope);
+   else pages.set(item.id,{item,space,scopes:[scope]});
   }
-  await send('finish');
-  return {documents,skipped_attachments};
+ }
+ let documents=0,skipped_attachments=0;
+ for(const {item,space,scopes:matching} of pages.values()) {
+  const belongs=(scope,page)=>scope.type==='space' || String(page.id)===scope.id || page.ancestors?.some(a=>String(a.id)===scope.id);
+  let full=null,scopePage=item;
+  if(matching.some(scope=>scope.type==='page' && scope.id!==String(item.id)) && !Array.isArray(item.ancestors)) {
+   full=await provider.request(`/rest/api/content/${item.id}?expand=body.storage,version,space,ancestors`,{signal});
+   if(full.status==='not_found' || full.status==='forbidden'){await send('remove',{id:`${item.type}:${item.id}`});continue;}
+   if(full.status!=='available' || full.data.space?.key!==space)throw Error('Confluence page unavailable');
+   scopePage=full.data;
+  }
+  let scope_ids=matching.filter(scope=>belongs(scope,scopePage)).map(scope=>scope.type+':'+scope.id);
+  if(!scope_ids.length)throw Error('Confluence page moved outside the selected scope');
+  const id=`${item.type}:${item.id}`,version=format+(full?.data.version?.number || item.version.number);
+  if(!(await send('touch',{id,version,scope_ids})).unchanged) {
+   full ||= await provider.request(`/rest/api/content/${item.id}?expand=body.storage,version,space,ancestors`,{signal});
+   if(full.status==='not_found' || full.status==='forbidden'){await send('remove',{id});continue;}
+   if(full.status!=='available' || full.data.space?.key!==space)throw Error('Confluence page unavailable or moved outside the selected scope');
+   scope_ids=matching.filter(scope=>belongs(scope,full.data)).map(scope=>scope.type+':'+scope.id);
+   if(!scope_ids.length)throw Error('Confluence page moved outside the selected scope');
+   if(typeof full.data.body?.storage?.value!=='string')throw Error('Confluence page body is missing');
+   await send('put',{...metadata(provider,full.data,id,htmlText(full.data.body.storage.value)),scope_ids});
+  }
+  documents++;
+  for await(const attachment of catalogPages(provider,`/rest/api/content/${item.id}/child/attachment?limit=100&expand=version`,{signal})) {
+   const suffix=attachment.title?.split('.').pop().toLowerCase(),parsed=['pdf','docx','xlsx'].includes(suffix),text=['txt','md','csv','json','yaml','yml'].includes(suffix);
+   if(!parsed && !text){skipped_attachments++;continue;}
+   if(!/^\d+$/.test(attachment.id||'') || !attachment.version?.number)throw Error('Incomplete Confluence attachment');
+   const id=`attachment:${attachment.id}`,version=format+attachment.version.number;
+   if(!(await send('touch',{id,version,scope_ids})).unchanged) {
+    const data=await download(provider,attachment,signal);let content;
+    if(parsed){const result=await extract({filename:attachment.title,data_base64:data.toString('base64')},{signal});if(result.truncated)throw Error('Confluence attachment text was truncated');content=result.text;}
+    else content=new TextDecoder('utf-8',{fatal:true}).decode(data);
+    const document={...metadata(provider,attachment,id,content),scope_ids};
+    document.url=`${provider.base.origin}${provider.base.pathname.replace(/\/$/,'')}/pages/viewpage.action?pageId=${item.id}`;
+    await send('put',document);
+   }
+   documents++;
+  }
+  await progress({documents,skipped_attachments});
+ }
+ await send('finish');return {documents,skipped_attachments};
 }

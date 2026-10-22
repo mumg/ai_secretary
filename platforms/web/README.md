@@ -8,6 +8,37 @@ Go-сервер отдаёт его по `/` и `/app/`, Caddy защищает 
 Обновление Docker-образа backend включает клиент; отдельный Node-сервер на
 рабочем сервере не нужен. Пересборка assets при запуске также не требуется.
 
+## Сборка редактора workflow
+
+Исходники редактора находятся в `workflow-editor/`, производственные файлы —
+в `public/assets/workflow-editor/`. После правки исходников выполните:
+
+```sh
+npm ci --prefix platforms/web
+npm run build:workflow-editor --prefix platforms/web
+```
+
+Включайте сгенерированные JS/CSS в изменение: Docker и настольные сборки
+используют их без Node-сервера. Зависимости закреплены lock-файлом.
+Происхождение компонентов n8n и лицензия указаны в
+[NOTICE](workflow-editor/n8n/NOTICE.md). Исполнение графов обеспечивает Go-сервер.
+Требования и правила симуляции: [workflow](../../requirements/workflow.md).
+Формат переноса и проверка зависимостей: [workflow-transfer](../../requirements/workflow-transfer.md).
+Встроенные SVG-иконки лежат в `public/assets/workflow-icons/`; серверный
+каталог содержит URL каждой иконки. JavaScript исполняет встроенный в Go
+интерпретатор Goja; дополнительный Node-сервис для него не нужен.
+
+Для сквозного браузерного сценария нужен установленный Chrome/Chromium и
+изолированная PostgreSQL с pgvector и pg_trgm:
+
+```sh
+WORKFLOW_BROWSER_TEST=1 go -C backend test ./internal/server -run TestWorkflowBrowserJourney -count=1
+```
+
+Укажите `TEST_DATABASE_URL` изолированной БД и при необходимости `CHROME_BIN`.
+Сценарий использует реальные API и production CSP; снимки по желанию сохраняет
+в каталог `WORKFLOW_SCREENSHOT_DIR`, расположенный вне репозитория.
+
 ## Проверки
 
 ```sh
@@ -77,3 +108,5 @@ Preview передаёт синтетический снимок состоян�
 и каждые 5 секунд. `data` имеет тот же формат, что `GET /api/v1/system/status`.
 Таб состояний не опрашивает этот HTTP endpoint. После переподключения приходит
 новый полный снимок. Старые подписчики без `status=1` сохраняют прежний протокол.
+
+`core.optional` хранит переносимую ссылку на пакет/возможность/компонент; редактор получает варианты выбора в `optional_targets` каталога и показывает диагностику `optional_components` при импорте. Поведение описано в [требованиях workflow](../../requirements/workflow.md#опциональный-вызов-компонента).

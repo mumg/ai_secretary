@@ -1,0 +1,8 @@
+{
+  "id": "workflow-prompt-object-action-rules",
+  "kind": "workflow_prompt_object_action_rules",
+  "condition": "A synthetic meeting-result process has one action on its start event and an empty legacy graph.actions array. The user asks to show the button only when the subject contains a neutral committee name.",
+  "reported_behavior": "The editor claims no button exists and asks whether to create one, then asks the user for a technical ID and label instead of modifying applicability rules.",
+  "expected_behavior": "The model receives an explicit inventory of trigger actions and their rules. It preserves the existing action ID, label and checks, adds a title contains rule to action.checks, and requires all rules to pass. It does not insert a processing condition node or request technical IDs.",
+  "automated_check": "TestWorkflowPromptDiscoversObjectActionRules, TestWorkflowActionAppearanceAndUnavailableRules, TestWorkflowMeetingSummaryButtonUsesGenericProcess"
+}
