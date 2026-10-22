@@ -40,7 +40,7 @@ try {
   Copy-Item -LiteralPath "$Fixture/testservice.exe" -Destination $Exe
   New-Service -Name $Name -BinaryPathName ('"'+$Exe+'" --name '+$Name+' --log "'+$Events+'"') -StartupType Manual | Out-Null
   Start-Service -Name $Name
-  (Get-Service $Name).WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
+  $Controller=Get-Service $Name;try{$Controller.WaitForStatus('Running',[TimeSpan]::FromSeconds(15))}finally{$Controller.Dispose()}
  }
  . "$PSScriptRoot/shortcut-utils.ps1"
  [AISecretary.ShortcutReader]::Create($Shortcut,(Join-Path $Root 'desktop\AI Secretary.exe'))
@@ -52,6 +52,7 @@ try {
  $Plan=($Preview -join "`n")|ConvertFrom-Json
  if($Plan.program_directory -ne $Root -or $Plan.services.Count -ne 2){throw 'Auto-detection did not find the fixture'}
  if((Fingerprints $Data) -ne $Before -or -not (Test-Path "$Root/backend/improver.exe") -or (Get-Service AISecretaryWorker).Status -ne 'Running'){throw 'Preview changed installation or data'}
+ [GC]::Collect();[GC]::WaitForPendingFinalizers()
  & $Cleaner --yes --language en
  if($LASTEXITCODE -ne 0){throw 'Cleaner removal failed'}
  if(Test-Path "$Root/unins000.exe"){throw 'Corrupt uninstaller remains'}
