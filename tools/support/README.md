@@ -169,6 +169,19 @@ SUPPORT_UTILITY_ROOT=../improver go test -race ./cmd/gateway -run TestSupportWin
 This starts disposable HTTPS/socket fixtures and exercises the actual utility's
 ciphers, local synthetic device engine, public refusal and local operator calls.
 
+To verify an installed public gateway with the private operator CLI over SSH:
+
+```sh
+SUPPORT_DEPLOYMENT_SSH=service-account@gateway.example go -C platforms/windows test -race -count=1 ./internal/support -run '^TestDeployedGatewaySSHProtocol$'
+```
+
+This opt-in check registers a synthetic client through public HTTPS, refuses
+public operator access, then passes the ephemeral session code only through SSH
+stdin. It verifies encrypted capabilities/snapshot replies, denial of repairs
+without local consent, audit records and revocation. The device host is entirely
+synthetic: no installed application, user files, database or logs are inspected.
+The check is skipped by default and does not run against production in CI.
+
 ## Local audit
 
 Every received encrypted packet, complete decrypted command (base64 bytes),
