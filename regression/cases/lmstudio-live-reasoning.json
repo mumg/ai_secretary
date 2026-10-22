@@ -1,0 +1,8 @@
+{
+  "id": "lmstudio-live-reasoning",
+  "kind": "lmstudio_live_reasoning",
+  "condition": "A synthetic LM Studio-compatible model streams reasoning or reasoning_content fragments before producing a structured answer. The debug viewer may already be open or connect during reasoning.",
+  "reported_behavior": "The live debug viewer receives no model output during reasoning and appears empty when opened before the final answer begins.",
+  "expected_behavior": "Deliver each new reasoning fragment to the open viewer immediately across separate API and worker instances, without waiting for the answer or completion. Display reasoning separately and safely as text. Keep reasoning out of the structured result and normal answer. Preserve live-only behavior without replay or diagnostic persistence.",
+  "automated_check": "TestLMStudioDebugStreamsReasoningBeforeAnswer; platforms/web/tests/chat-debug.test.cjs"
+}

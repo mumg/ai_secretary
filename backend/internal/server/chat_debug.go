@@ -84,6 +84,11 @@ func (a *chatDebugAttempt) append(text string) {
 		a.emit("delta", M{"text": text})
 	}
 }
+func (a *chatDebugAttempt) reasoning(text string) {
+	if text != "" {
+		a.emit("reasoning", M{"text": text})
+	}
+}
 func (a *chatDebugAttempt) finish(err error) {
 	fields := M{"status": "COMPLETED", "completed_at": time.Now().UTC().Format(time.RFC3339Nano)}
 	if err != nil {

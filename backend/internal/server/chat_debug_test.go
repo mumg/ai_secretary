@@ -179,3 +179,103 @@ func TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t *testing.T) {
 		}
 	})
 }
+
+// The upstream deliberately withholds the answer until each reasoning fragment
+// is visible through the API/worker boundary. A buffered final response cannot
+// satisfy this test, and reasoning must never enter structured answer parsing.
+func TestLMStudioDebugStreamsReasoningBeforeAnswer(t *testing.T) {
+	for _, field := range []string{"reasoning", "reasoning_content"} {
+		t.Run(field, func(t *testing.T) {
+			s := testServer(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			advance := make(chan struct{}, 2)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var payload M
+				if json.NewDecoder(r.Body).Decode(&payload) != nil || payload["stream"] != true {
+					t.Error("LM Studio request must stream")
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				for _, text := range []string{"Synthetic reasoning ", "continues"} {
+					fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{field: text}}}}))
+					w.(http.Flusher).Flush()
+					select {
+					case <-advance:
+					case <-r.Context().Done():
+						return
+					}
+				}
+				fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": `{"reference_ids":[]}`}, "finish_reason": "stop"}}}))
+			}))
+			defer upstream.Close()
+			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "lmstudio", "base_url": upstream.URL, "model": "synthetic-debug-model"}}}, 200)
+			frontend := httptest.NewServer(s)
+			defer frontend.Close()
+			req := must(http.NewRequestWithContext(ctx, "GET", frontend.URL+"/api/v1/chat/debug/live", nil))
+			response := must(http.DefaultClient.Do(req))
+			defer response.Body.Close()
+			scanner := bufio.NewScanner(response.Body)
+			read := func() M {
+				t.Helper()
+				for scanner.Scan() {
+					if line := scanner.Text(); strings.HasPrefix(line, "data: ") {
+						var event M
+						if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event); err != nil {
+							t.Fatal(err)
+						}
+						return event
+					}
+				}
+				t.Fatal("live debug stopped before reasoning arrived", scanner.Err())
+				return nil
+			}
+			if read()["type"] != "connected" {
+				t.Fatal("viewer did not connect")
+			}
+			worker := New(s.Pool, s.Config, s.Version)
+			done := make(chan struct{})
+			var analysisErr error
+			go func() {
+				defer close(done)
+				var result M
+				_, jobErr := worker.job(ctx, func(q *request) bool {
+					result, analysisErr = q.attemptLLM(AnalysisRequest{Purpose: "archive_reference_selection", Prompt: "Synthetic prompt", Input: "Synthetic input", Schema: "RelevantReferenceSelection"}, q.llmConfig(), 0)
+					return true
+				})
+				if jobErr != nil {
+					analysisErr = jobErr
+				}
+				if analysisErr == nil && string(workflowJSON(result)) != `{"reference_ids":[]}` {
+					analysisErr = fmt.Errorf("reasoning contaminated structured answer: %v", result)
+				}
+			}()
+			defer func() { cancel(); <-done }()
+			for _, kind := range []string{"started", "request", "reasoning", "reasoning"} {
+				event := read()
+				if event["event"] != kind {
+					t.Fatalf("expected %s before the answer, got %s", kind, event["event"])
+				}
+				if kind == "reasoning" {
+					if str(obj(event, "call"), "text") == "" {
+						t.Fatal("empty reasoning fragment")
+					}
+					advance <- struct{}{}
+				}
+			}
+			if event := read(); event["event"] != "delta" || str(obj(event, "call"), "text") != `{"reference_ids":[]}` {
+				t.Fatal("answer missing or mixed with reasoning", event)
+			}
+			if event := read(); event["event"] != "finished" || str(obj(event, "call"), "status") != "COMPLETED" {
+				t.Fatal("call did not complete", event)
+			}
+			select {
+			case <-done:
+				if analysisErr != nil {
+					t.Fatal(analysisErr)
+				}
+			case <-ctx.Done():
+				t.Fatal("worker did not finish", ctx.Err())
+			}
+		})
+	}
+}
