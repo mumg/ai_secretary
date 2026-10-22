@@ -16,13 +16,21 @@ import (
 type FileAudit struct {
 	mu       sync.Mutex
 	file     *os.File
+	outputs  []io.Writer
 	sequence uint64
 	previous string
 	failed   bool
 	Path     string
 }
 
-func NewAudit(dir string) (*FileAudit, error) {
+// Optional local outputs receive the complete record after the protected file
+// has been synced. Failure of any required output stops further execution.
+func NewAudit(dir string, outputs ...io.Writer) (*FileAudit, error) {
+	for _, output := range outputs {
+		if output == nil {
+			return nil, errors.New("local audit output unavailable")
+		}
+	}
 	if err := secureDirectory(dir); err != nil {
 		return nil, err
 	}
@@ -31,7 +39,7 @@ func NewAudit(dir string) (*FileAudit, error) {
 	if e != nil {
 		return nil, e
 	}
-	return &FileAudit{file: f, Path: name}, nil
+	return &FileAudit{file: f, outputs: append([]io.Writer(nil), outputs...), Path: name}, nil
 }
 func (a *FileAudit) Append(kind string, value any) error {
 	a.mu.Lock()
@@ -66,6 +74,13 @@ func (a *FileAudit) Append(kind string, value any) error {
 		return errors.New("local audit unavailable")
 	}
 	a.previous = hex.EncodeToString(sum[:])
+	for _, output := range a.outputs {
+		n, e := output.Write(record)
+		if e != nil || n != len(record) {
+			a.failed = true
+			return errors.New("local audit output unavailable")
+		}
+	}
 	return nil
 }
 func (a *FileAudit) Close() error { return a.file.Close() }

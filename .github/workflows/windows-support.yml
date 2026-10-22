@@ -82,8 +82,24 @@ jobs:
           $exe = Get-ChildItem dist/windows/support/AI-Secretary-Support-*-windows-x64.exe | Select-Object -First 1
           & $exe.FullName --version
           if ($LASTEXITCODE -ne 0) { throw 'Version command failed' }
-          & $exe.FullName --offline
+          $offlineOutput = & $exe.FullName --offline
           if ($LASTEXITCODE -ne 0) { throw 'Offline diagnostic failed' }
+          $offlineOutput | Write-Output
+          $consoleAudit = @($offlineOutput | Where-Object { $_.StartsWith('{"record":') })
+          $parsedAudit = @($consoleAudit | ForEach-Object { $_ | ConvertFrom-Json })
+          if (@($parsedAudit | Where-Object { $_.record.kind -eq 'request' -and $_.record.data.tool -eq 'snapshot' }).Count -ne 1) {
+            throw 'Readable diagnostic request missing from console'
+          }
+          if (@($parsedAudit | Where-Object { $_.record.kind -eq 'result' }).Count -ne 1) {
+            throw 'Diagnostic result missing from console'
+          }
+          $logDirectory = Join-Path $env:LOCALAPPDATA 'AI Secretary Support/logs'
+          $log = Get-ChildItem $logDirectory -Filter '*.jsonl' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $log) { throw 'Local audit file missing' }
+          $fileAudit = @(Get-Content $log.FullName -Encoding utf8)
+          if (($consoleAudit -join "`n") -cne ($fileAudit -join "`n")) {
+            throw 'Console audit differs from the complete local file'
+          }
           python platforms/windows/build-support.py --verify --build-id $env:GITHUB_SHA.Substring(0,12)
           if ($LASTEXITCODE -ne 0) { throw 'Artifact verification failed' }
       - uses: actions/upload-artifact@v4

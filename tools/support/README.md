@@ -184,12 +184,15 @@ The check is skipped by default and does not run against production in CI.
 
 ## Local audit
 
-Every received encrypted packet, complete decrypted command (base64 bytes),
-validation decision/result and outgoing packet is fsynced before the next
-remote action. Repair intent is fsynced before touching a service. The file has
+Every received encrypted packet, complete decrypted command (original base64
+bytes plus a readable parsed JSON request), validation decision/result and
+outgoing packet is fsynced and then printed in full to the client's console
+before the next remote action. Console JSON-lines are identical to file records,
+including timestamps, sequence numbers and hashes. Repair intent is recorded in
+both outputs before touching a service. The file has
 sequence numbers and a SHA-256 chain; `support.VerifyAudit` validates it locally.
 The chain detects broken records/links; it is not an externally anchored proof
 against the local file owner rewriting the complete log. Windows DACLs restrict
-the audit directory to the user, SYSTEM and administrators. Failed audit writes
-stop the session. Access codes and encryption keys are never audit fields, and
+the audit directory to the user, SYSTEM and administrators. Failed file or console
+writes stop the session. Access codes and encryption keys are never audit fields, and
 there is no remote operation to retrieve this file.
