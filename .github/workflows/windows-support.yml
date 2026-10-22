@@ -11,7 +11,15 @@ on:
       - 'platforms/windows/build-support.py'
       - 'platforms/windows/go.*'
       - 'tools/support/**'
+      - 'scripts/publish_github_release.sh'
+      - 'tests/test_publish_release.py'
+      - 'platforms/windows/tests/test_support_build.py'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish only the Windows client, licenses and checksums'
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -31,6 +39,13 @@ jobs:
         run: |
           go -C platforms/windows vet ./...
           go -C platforms/windows test -race ./internal/support
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - name: Check publication boundaries and artifact identity
+        run: |
+          python -m unittest discover -s tests -p test_publish_release.py -v
+          python -m unittest discover -s platforms/windows/tests -p test_support_build.py -v
   build-test:
     runs-on: windows-2022
     timeout-minutes: 20
@@ -69,10 +84,38 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Version command failed' }
           & $exe.FullName --offline
           if ($LASTEXITCODE -ne 0) { throw 'Offline diagnostic failed' }
-          python platforms/windows/build-support.py --verify
+          python platforms/windows/build-support.py --verify --build-id $env:GITHUB_SHA.Substring(0,12)
           if ($LASTEXITCODE -ne 0) { throw 'Artifact verification failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-support-${{ github.sha }}
           path: dist/windows/support/*
           if-no-files-found: error
+  publish:
+    needs: [protocol-linux, build-test]
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-support-${{ github.sha }}
+          path: dist/windows/support
+      - name: Verify and publish only the tested Windows client
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < version)"
+          short="${GITHUB_SHA:0:12}"
+          python platforms/windows/build-support.py --prepare-public --build-id "$short"
+          bash scripts/publish_github_release.sh "windows-support-v${version}-${short}" \
+            "Windows Support ${version} (${short})" \
+            "Переносимая клиентская утилита диагностики AI Secretary для Windows x64: проверки компонентов без передачи пользовательского содержимого, сквозное шифрование и локальный аудит. Управление — только через SSH на gateway и приватный Unix-сокет. Для удалённой работы требуется развёрнутый маршрут поддержки на ai-secretary.co; публикация утилиты не развёртывает gateway. Клиент поддерживает автономный режим --offline. В выпуске — клиентский EXE, лицензии и SHA-256." \
+            "dist/windows/support-public/AI-Secretary-Support-${version}-${short}-windows-x64.exe" \
+            dist/windows/support-public/AI-Secretary-Support-Licenses.zip \
+            dist/windows/support-public/SHA256SUMS

@@ -13,7 +13,7 @@ external model to inspect a user's documents.
 
 ```sh
 python3 platforms/windows/build-support.py --build-id dev.UNIQUE_IDENTIFIER
-python3 platforms/windows/build-support.py --verify
+python3 platforms/windows/build-support.py --verify --build-id dev.UNIQUE_IDENTIFIER
 go -C platforms/windows test -race ./internal/support
 go -C platforms/windows vet ./...
 python3 tools/support/test-database.py
@@ -24,7 +24,15 @@ synthetic fixtures and the application's actual migrations. It never uses a
 local user's database. Native Windows tests and the portable executable's offline
 startup run in `.github/workflows/windows-support.yml`; successful artifacts are
 uploaded to the run. A separate Linux job tests the private operator Unix socket
-and rejects public operator requests. An upload is not a deployment or public release.
+and rejects public operator requests. After both jobs pass, the workflow verifies
+the source commit, version and all six file hashes again, then stages only the
+Windows client EXE and licenses in a separate public directory. Only these files
+and their SHA256SUMS are published to `mumg/ai_secretary_releases`, under the unique tag
+`windows-support-vVERSION-COMMIT`. Manual runs can disable publication with the
+`publish` input. Operator executables, the relay, their hashes, source files and
+the internal artifact manifest remain private. The publisher rejects known
+operator/relay filenames even when accidentally passed as release assets.
+A public release does not deploy the gateway.
 
 The build produces a Windows x64 client, Windows/macOS arm64/Linux operator
 CLIs, a Linux amd64 relay, an artifact manifest and SHA256SUMS. No application

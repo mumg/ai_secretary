@@ -72,10 +72,26 @@ class PublishReleaseTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_unexpected_asset_is_rejected(self):
-        with tempfile.TemporaryDirectory() as name:
-            result = self.run_publish(Path(name), None, "source.tar.gz")
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("unsupported release asset", result.stderr)
+        for asset in ("source.tar.gz", "source.zip", "artifact.json", "arbitrary-linux-binary"):
+            with self.subTest(asset=asset), tempfile.TemporaryDirectory() as name:
+                result = self.run_publish(Path(name), None, asset)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("unsupported release asset", result.stderr)
+
+    def test_only_public_support_client_and_licenses_are_accepted(self):
+        for asset in ("AI-Secretary-Support-Licenses.zip", "AI-Secretary-Support-1.2.3-test-windows-x64.exe"):
+            with self.subTest(asset=asset), tempfile.TemporaryDirectory() as name:
+                result = self.run_publish(Path(name), None, asset)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_private_support_tools_are_rejected_including_exe(self):
+        for asset in ("AI-Secretary-Diagnose-1.2.3-test-windows-x64.exe",
+                      "ai-secretary-diagnose-linux-amd64", "ai-secretary-diagnose-macos-arm64",
+                      "ai-secretary-support-relay-linux-amd64"):
+            with self.subTest(asset=asset), tempfile.TemporaryDirectory() as name:
+                result = self.run_publish(Path(name), None, asset)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Private support operator asset refused", result.stderr)
 
 
 if __name__ == "__main__":

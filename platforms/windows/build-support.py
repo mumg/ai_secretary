@@ -7,11 +7,13 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'dist/windows/support'
+PUBLIC_OUT = ROOT / 'dist/windows/support-public'
 
 def build(build_id):
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9.-]{0,79}', build_id):
@@ -49,8 +51,23 @@ def build(build_id):
     (OUT / 'artifact.json').write_text(json.dumps({'protocol': 1, 'version': version, 'source_tree_sha256': source.hexdigest(), 'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(), 'files': manifest}, indent=2) + '\n')
     print(json.dumps({'version': version, 'directory': str(OUT)}))
 
-def verify():
+def verify(build_id=None):
     artifact = json.loads((OUT / 'artifact.json').read_text())
+    if build_id is not None:
+        base = (ROOT / 'version').read_text().strip()
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        if artifact.get('protocol') != 1 or artifact.get('version') != f'{base}+support.{build_id}' or artifact.get('source_commit') != commit:
+            raise ValueError('Support artifact source or version mismatch')
+        names = {
+            f'AI-Secretary-Support-{base}-{build_id}-windows-x64.exe',
+            f'AI-Secretary-Diagnose-{base}-{build_id}-windows-x64.exe',
+            'ai-secretary-support-relay-linux-amd64',
+            'ai-secretary-diagnose-macos-arm64',
+            'ai-secretary-diagnose-linux-amd64',
+            'AI-Secretary-Support-Licenses.zip',
+        }
+        if set(artifact.get('files', {})) != names:
+            raise ValueError('Support artifact file set mismatch')
     expected = ''.join(f'{value}  {name}\n' for name, value in artifact['files'].items())
     if (OUT / 'SHA256SUMS').read_text() != expected:
         raise ValueError('Checksum manifest mismatch')
@@ -59,9 +76,32 @@ def verify():
             raise ValueError('Support artifact mismatch')
     print('Support artifacts verified')
 
+def prepare_public(build_id):
+    if build_id is None:
+        raise ValueError('Build identifier required for publication')
+    verify(build_id)
+    artifact = json.loads((OUT / 'artifact.json').read_text())
+    base = (ROOT / 'version').read_text().strip()
+    names = (f'AI-Secretary-Support-{base}-{build_id}-windows-x64.exe',
+             'AI-Secretary-Support-Licenses.zip')
+    if PUBLIC_OUT.exists() and any(PUBLIC_OUT.iterdir()):
+        raise ValueError('Public support directory must be empty')
+    PUBLIC_OUT.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        shutil.copyfile(OUT / name, PUBLIC_OUT / name)
+    (PUBLIC_OUT / 'SHA256SUMS').write_text(''.join(
+        f'{artifact["files"][name]}  {name}\n' for name in names))
+    print('Public client, licenses and checksums prepared')
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--build-id', default='dev.' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S'))
+    parser.add_argument('--build-id')
     parser.add_argument('--verify', action='store_true')
+    parser.add_argument('--prepare-public', action='store_true')
     args = parser.parse_args()
-    verify() if args.verify else build(args.build_id)
+    if args.prepare_public:
+        prepare_public(args.build_id)
+    elif args.verify:
+        verify(args.build_id)
+    else:
+        build(args.build_id or 'dev.' + datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S'))
