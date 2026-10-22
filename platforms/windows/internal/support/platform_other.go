@@ -24,3 +24,5 @@ func NativePaths() (string, string, string, error)              { return "", "",
 func processProbe(context.Context, string) Result { return Result{Status: "unsupported"} }
 
 func localPath(string) bool { return true }
+
+func installationRegistered(string) bool { return false }

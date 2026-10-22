@@ -304,3 +304,17 @@ func localPath(path string) bool {
 	kind := windows.GetDriveType(p)
 	return kind == windows.DRIVE_FIXED || kind == windows.DRIVE_REMOVABLE
 }
+
+func installationRegistered(root string) bool {
+	key, e := registry.OpenKey(registry.LOCAL_MACHINE, cleaner.UninstallKey, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if e != nil {
+		return false
+	}
+	defer key.Close()
+	for _, name := range []string{"InstallLocation", "Inno Setup: App Path"} {
+		if value, _, e := key.GetStringValue(name); e == nil && strings.EqualFold(filepath.Clean(root), filepath.Clean(value)) {
+			return true
+		}
+	}
+	return false
+}
