@@ -10,6 +10,7 @@ on:
       - 'platforms/windows/cmd/support-relay/**'
       - 'platforms/windows/build-support.py'
       - 'platforms/windows/go.*'
+      - 'tools/support/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +18,19 @@ concurrency:
   group: windows-support-${{ github.sha }}
   cancel-in-progress: false
 jobs:
+  protocol-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.0'
+          cache-dependency-path: platforms/windows/go.sum
+      - name: Test private Unix operator transport and public access refusal
+        run: |
+          go -C platforms/windows vet ./...
+          go -C platforms/windows test -race ./internal/support
   build-test:
     runs-on: windows-2022
     timeout-minutes: 20

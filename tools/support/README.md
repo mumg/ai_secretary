@@ -23,7 +23,8 @@ The last command uses and removes an isolated Docker PostgreSQL instance with
 synthetic fixtures and the application's actual migrations. It never uses a
 local user's database. Native Windows tests and the portable executable's offline
 startup run in `.github/workflows/windows-support.yml`; successful artifacts are
-uploaded to the run. An upload is not a deployment or public release.
+uploaded to the run. A separate Linux job tests the private operator Unix socket
+and rejects public operator requests. An upload is not a deployment or public release.
 
 The build produces a Windows x64 client, Windows/macOS arm64/Linux operator
 CLIs, a Linux amd64 relay, an artifact manifest and SHA256SUMS. No application
@@ -53,7 +54,17 @@ service control. Modified service commands are refused.
 ## Operator / AI interface
 
 `secretary-diagnose --list-tools` emits the static catalog and JSON argument
-schemas without a connection. To connect, start the CLI and provide the access
+schemas without a connection. To control a client, connect to the gateway by SSH
+and start the Linux CLI there, using its private Unix socket. There is no public
+operator endpoint; valid session codes and mTLS cannot authorize remote operator
+HTTP requests. For example, using a configured SSH host alias:
+
+```sh
+ssh -T secretary-gateway 'sudo -n -u aigateway /opt/ai-secretary-gateway/secretary-diagnose --socket /run/ai-secretary-gateway/support.sock'
+```
+
+SSH host key verification must remain enabled. The SSH account needs explicit
+permission to run this fixed command as the gateway service user. Provide the access
 code as the **first stdin line**, then one JSON command per line. Do not put the
 code in command arguments, URLs, scripts, source files, shell history or logs.
 The process retains cipher sequence numbers and the operator binding for that
@@ -128,9 +139,27 @@ number of sessions is bounded. No database or gateway migration is needed.
 4. Validate nginx config, start the unit, then verify
    `https://ai-secretary.co/support/v1/health` and an end-to-end synthetic session.
 
-The service accepts plaintext HTTP **only on loopback behind the HTTPS proxy**.
-The existing gateway repository is not modified; this isolated relay can be
-added without changing the existing application tunnel or CRM.
+The integrated deployment is implemented in the adjacent `ai-secretary-gateway`
+repository; see its `docs/SUPPORT.md`. Its Go TLS virtual host serves the public
+device channel directly, while the operator channel uses only
+`/run/ai-secretary-gateway/support.sock`. Enable `GATEWAY_SUPPORT_HOST=ai-secretary.co`.
+This preserves the gateway's other virtual hosts and their mTLS requirements.
+No database migration is needed. Deploying source or producing an EXE does not
+prove that the public gateway route is installed.
+
+The standalone alternative above accepts device HTTP **only on loopback behind
+the HTTPS proxy** and also requires a protected operator socket. It must not
+share the integrated relay's socket path. Install the Linux operator CLI on the
+gateway and invoke it through SSH for either deployment.
+
+An optional cross-repository contract test, from the gateway working tree:
+
+```sh
+SUPPORT_UTILITY_ROOT=../improver go test -race ./cmd/gateway -run TestSupportWindowsUtilityCompatibility -count=1
+```
+
+This starts disposable HTTPS/socket fixtures and exercises the actual utility's
+ciphers, local synthetic device engine, public refusal and local operator calls.
 
 ## Local audit
 
