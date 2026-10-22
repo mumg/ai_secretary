@@ -37,8 +37,16 @@ for asset in "$@"; do
 done
 
 source_line="Source commit: $GITHUB_SHA"
+notes="$description"$'\n\n'"$source_line"
+# Support releases identify their build in the tag and client filename. Keep
+# their public description exactly as supplied, without a technical footer.
+support_tag=false
+if [[ "$tag" =~ ^windows-support-v[0-9]+\.[0-9]+\.[0-9]+-${GITHUB_SHA:0:12}$ ]]; then
+  support_tag=true
+  notes="$description"
+fi
 if release_body="$(gh release view "$tag" --repo "$repo" --json body --jq .body 2>/dev/null)"; then
-  if ! grep -Fxq "$source_line" <<< "$release_body"; then
+  if ! grep -Fxq "$source_line" <<< "$release_body" && ! { [[ "$support_tag" == true ]] && [[ "$release_body" == "$description" ]]; }; then
     echo "Release $tag already exists for another source commit" >&2
     exit 1
   fi
@@ -48,4 +56,4 @@ fi
 
 gh release create "$tag" "$@" --repo "$repo" --target main \
   --title "$title" --latest=false \
-  --notes "$description"$'\n\n'"$source_line"
+  --notes "$notes"
