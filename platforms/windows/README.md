@@ -368,3 +368,27 @@ The `AISecretaryEmbedding` service starts before the API and worker. Its private
 API uses a separate generated key; updated models stay in the data directory.
 The port defaults to 18090 and is configurable with `--embedding-port` or the
 installer's `EMBEDDINGPORT` parameter.
+
+## Cleaner при повреждённом деинсталляторе
+
+Скачайте `AI-Secretary-Cleaner-<version>-<commit>-windows-x64.exe` из отдельного
+релиза **Windows Cleaner** в репозитории артефактов. Сохраните EXE вне папки
+установленной программы, запустите его и подтвердите права администратора.
+Проверьте показанные пути и подтвердите удаление. Затем снова запустите обычный
+установщик: данные останутся в ProgramData. [Границы удаления и сохранения](../../requirements/windows-cleaner.md).
+
+Для просмотра плана из повышенной PowerShell:
+
+```powershell
+& .\AI-Secretary-Cleaner-<version>-<commit>-windows-x64.exe --dry-run
+```
+
+Для нестандартной папки добавьте `--root "C:\Apps\AI Secretary"`;
+`--data "D:\SecretaryData"` добавляет каталог данных к сохраняемым.
+`--yes` подтверждает удаление без диалогов для автоматизации.
+
+Сборка только cleaner: `python platforms/windows/build-cleaner.py`.
+Проверки: `go -C platforms/windows test -race ./...` и на отдельном чистом Windows
+runner `platforms/windows/smoke-cleaner.ps1`. Workflow `windows-cleaner.yml`
+собирает и публикует проверенный EXE с контрольной суммой; он не требует
+полного Windows payload и не публикует исходный код.

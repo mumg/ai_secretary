@@ -3230,5 +3230,37 @@
   "Таймаут без данных, секунд": {
     "en": "Idle timeout, seconds",
     "zh": "无数据超时（秒）"
+  },
+  "Удаление AI Secretary с сохранением данных": {
+    "en": "Remove AI Secretary and keep data",
+    "zh": "卸载 AI Secretary 并保留数据"
+  },
+  "Удаление не завершено. Данные не удалялись.\n\n%s\n\nЗакройте приложение и повторите запуск cleaner.": {
+    "en": "Removal did not finish. Data was not deleted.\n\n%s\n\nClose the application and run the cleaner again.",
+    "zh": "卸载未完成。数据未被删除。\n\n%s\n\n请关闭应用程序后重新运行清理工具。"
+  },
+  "Запустите cleaner от имени администратора.": {
+    "en": "Run the cleaner as administrator.",
+    "zh": "请以管理员身份运行清理工具。"
+  },
+  "Другой установщик или cleaner уже запущен.": {
+    "en": "Another installer or cleaner is already running.",
+    "zh": "另一个安装程序或清理工具正在运行。"
+  },
+  "Установка AI Secretary не найдена. Данные не изменены.": {
+    "en": "No AI Secretary installation found. Data was not changed.",
+    "zh": "未找到 AI Secretary 安装。数据未被更改。"
+  },
+  "Удалить установленную программу AI Secretary?\n\nПапка программы: %s\n\nДанные остаются:\n%s\n\nСлужбы будут остановлены. Повреждённый деинсталлятор запускаться не будет.": {
+    "en": "Remove the installed AI Secretary application?\n\nProgram directory: %s\n\nData will be kept:\n%s\n\nServices will stop. The damaged uninstaller will not be run.",
+    "zh": "是否卸载已安装的 AI Secretary 应用程序？\n\n程序目录：%s\n\n将保留的数据：\n%s\n\n服务将停止。不会运行损坏的卸载程序。"
+  },
+  "Закрываем интерфейс и останавливаем службы…": {
+    "en": "Closing the application and stopping services…",
+    "zh": "正在关闭应用程序并停止服务…"
+  },
+  "Программа удалена. Данные сохранены:\n%s\n\nТеперь можно запустить установщик AI Secretary снова.": {
+    "en": "The application was removed. Data was kept:\n%s\n\nYou can now run the AI Secretary installer again.",
+    "zh": "应用程序已卸载。保留的数据：\n%s\n\n现在可以重新运行 AI Secretary 安装程序。"
   }
 }
