@@ -16,7 +16,7 @@ var version = "development"
 
 func run() int {
 	relay := flag.String("relay", support.DefaultRelay, "HTTPS relay address")
-	allow := flag.Bool("allow-repairs", false, "Locally allow the documented service and pause/resume repairs")
+	flag.Bool("allow-repairs", false, "Compatibility flag; every change still requires a separate local confirmation")
 	offline := flag.Bool("offline", false, "Run a local content-free snapshot without remote access")
 	showVersion := flag.Bool("version", false, "Print utility version")
 	flag.Parse()
@@ -27,6 +27,12 @@ func run() int {
 	if runtime.GOOS != "windows" {
 		fmt.Fprintln(os.Stderr, "Утилита клиента предназначена для Windows.")
 		return 1
+	}
+	if relaunched, err := support.EnsureAdministrator(); err != nil {
+		fmt.Fprintln(os.Stderr, "Права администратора не предоставлены. Диагностика не запущена.")
+		return 1
+	} else if relaunched {
+		return 0
 	}
 	root, data, logs, e := support.NativePaths()
 	if e != nil {
@@ -40,11 +46,11 @@ func run() int {
 	}
 	defer audit.Close()
 	fmt.Printf("AI Secretary Support %s\nЖурнал: %s\n", version, audit.Path)
-	if e = audit.Append("session_started", map[string]any{"protocol": support.Protocol, "repairs_allowed": *allow, "utility_version": version}); e != nil {
+	if e = audit.Append("session_started", map[string]any{"protocol": support.Protocol, "repairs_allowed": false, "repair_confirmation_required": true, "elevated": true, "utility_version": version}); e != nil {
 		return 1
 	}
 	host := support.NewLocalHost(root, data)
-	engine := &support.Engine{Host: host, Audit: audit, AllowRepairs: *allow}
+	engine := &support.Engine{Host: host, Audit: audit, ConfirmRepair: support.ConfirmLocalRepair}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	ctx, cancel := support.SessionContext(ctx)
@@ -80,11 +86,7 @@ func run() int {
 		return 1
 	}
 	fmt.Printf("\nКод доступа (действует не более 30 минут):\n%s\n\nПередайте код диагносту. Для немедленного отключения нажмите Ctrl+C.\n", credentials.Code())
-	if *allow {
-		fmt.Println("Разрешены ограниченные исправления служб и паузы обработки.")
-	} else {
-		fmt.Println("Режим только диагностики. Удалённые изменения запрещены.")
-	}
+	fmt.Println("Каждое изменение потребует отдельного подтверждения в локальном окне. Без подтверждения изменения запрещены.")
 	e = support.RunDevice(ctx, transport, credentials, engine)
 	closed := support.Result{Status: "ok"}
 	if e != nil && ctx.Err() == nil {

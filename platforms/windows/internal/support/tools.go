@@ -41,7 +41,7 @@ var catalog = []Tool{
 	{"integrity", "Fixed application binaries: PE structure and local manifest comparison. An unsigned local manifest is explicitly unauthenticated.", false, 0, metric("files_checked", "invalid_binaries", "manifest_present", "manifest_authenticated", "manifest_matches", "manifest_mismatches"), 30},
 	{"processes", "Aggregate resource usage of service processes belonging to the installed application; no process list or command lines.", false, 0, metric("processes", "working_set_mb", "private_mb", "handles", "unavailable"), 15},
 	{"compare", "Repeat the content-free snapshot and compare it to this session baseline. Status codes: 0 ok,1 warning,2 failed,3 unavailable,4 unsupported,5 permission_denied,6 denied,7 invalid_request.", false, 0, metric("changed_metrics", "improved_checks", "worsened_checks", "baseline_present"), 90},
-	{"capabilities", "Protocol, permissions and supported operations; targets are local ordinal slots, never record IDs.", false, 0, metric("protocol", "windows", "elevated", "repairs_allowed"), 10},
+	{"capabilities", "Protocol, permissions and supported operations; every change requires local confirmation.", false, 0, metric("protocol", "windows", "elevated", "repairs_allowed", "repair_confirmation_required"), 10},
 	{"system", "Windows build, architecture, memory and free disk space, without machine/user names.", false, 0, metric("windows_build", "cpu_count", "architecture_bits", "memory_total_mb", "memory_available_mb", "disk_free_mb"), 10},
 	{"installation", "Installed metadata, component presence and version consistency; no installation paths.", false, 0, metric("registered", "data_present", "metadata_valid", "version_major", "version_minor", "version_patch", "required_files", "missing_files", "unsafe_links"), 15},
 	{"services", "AI Secretary service states: target 0=all, 1=database,2=parser,3=embedding,4=api,5=worker,6=proxy.", false, 6, metric("installed", "running", "stopped", "pending", "failed", "unsafe_configuration", "automatic"), 15},
@@ -117,13 +117,13 @@ type Host interface {
 }
 type Audit interface{ Append(string, any) error }
 type Engine struct {
-	mu           sync.Mutex
-	Host         Host
-	Audit        Audit
-	AllowRepairs bool
-	last         uint64
-	previous     map[uint64]cached
-	baseline     map[string]int64
+	mu            sync.Mutex
+	Host          Host
+	Audit         Audit
+	ConfirmRepair func(context.Context, Command) bool
+	last          uint64
+	previous      map[uint64]cached
+	baseline      map[string]int64
 }
 type cached struct {
 	command  Command
@@ -179,7 +179,8 @@ func (e *Engine) Execute(ctx context.Context, data []byte) (out Response, failur
 				response.Result.Metrics = map[string]int64{}
 			}
 			response.Result.Metrics["protocol"] = Protocol
-			response.Result.Metrics["repairs_allowed"] = boolean(e.AllowRepairs)
+			response.Result.Metrics["repairs_allowed"] = 0
+			response.Result.Metrics["repair_confirmation_required"] = boolean(e.ConfirmRepair != nil)
 			response.Tools = Catalog()
 		case cmd.Tool == "snapshot" || cmd.Tool == "compare":
 			response.Result = Result{Status: "ok"}
@@ -233,15 +234,39 @@ func (e *Engine) Execute(ctx context.Context, data []byte) (out Response, failur
 				}
 			}
 		case tool.Repair:
-			response.Result = Result{Status: "ok", Metrics: map[string]int64{"plan_ready": 1, "permission_granted": boolean(e.AllowRepairs)}}
+			response.Result = Result{Status: "ok", Metrics: map[string]int64{"plan_ready": 1, "permission_granted": 0}}
 			if cmd.Arguments.Apply {
-				if !e.AllowRepairs {
+				// Human approval has its own deadline; it does not consume the
+				// service/API execution timeout. No session-wide grant exists.
+				cancel()
+				approved := false
+				if e.ConfirmRepair != nil && ctx.Err() == nil {
+					if err := e.Audit.Append("repair_confirmation_requested", cmd); err != nil {
+						return Response{}, err
+					}
+					confirmation, cancelConfirmation := context.WithTimeout(ctx, 30*time.Second)
+					approved = e.ConfirmRepair(confirmation, cmd) && confirmation.Err() == nil
+					cancelConfirmation()
+				}
+				decision := Response{ID: cmd.ID, Result: Result{Status: "denied", Metrics: map[string]int64{"permission_granted": boolean(approved)}}}
+				if approved {
+					decision.Result.Status = "ok"
+				}
+				if err := e.Audit.Append("repair_confirmation_result", decision); err != nil {
+					return Response{}, err
+				}
+				if !approved || ctx.Err() != nil {
 					response.Result.Status = "denied"
 				} else {
 					if err := e.Audit.Append("repair_started", cmd); err != nil {
 						return Response{}, err
 					}
-					response.Result = e.Host.Repair(callCtx, cmd.Tool, cmd.Arguments.Target)
+					repairCtx, cancelRepair := context.WithTimeout(ctx, time.Duration(tool.TimeoutSeconds)*time.Second)
+					defer cancelRepair()
+					if repairCtx.Err() != nil {
+						return Response{}, repairCtx.Err()
+					}
+					response.Result = e.Host.Repair(repairCtx, cmd.Tool, cmd.Arguments.Target)
 				}
 			}
 		default:

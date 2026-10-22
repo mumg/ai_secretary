@@ -92,7 +92,7 @@ func TestConsoleFailureStopsExecutionBeforeRepair(t *testing.T) {
 			t.Fatal(err)
 		}
 		host := &fakeHost{}
-		engine := &Engine{Host: host, Audit: audit, AllowRepairs: true}
+		engine := &Engine{Host: host, Audit: audit, ConfirmRepair: func(context.Context, Command) bool { return true }}
 		if _, err := engine.Execute(context.Background(), command(1, "service_restart", Arguments{Target: 5, Apply: true})); err == nil || host.repairs != 0 {
 			t.Fatal("execution continued after console failure")
 		}
