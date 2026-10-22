@@ -43,8 +43,8 @@ try {
   (Get-Service $Name).WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
  }
  $Shell = New-Object -ComObject WScript.Shell
- $Link=$Shell.CreateShortcut($Shortcut);$Link.TargetPath="$Root/desktop/AI Secretary.exe";$Link.Save()
- $Link=$Shell.CreateShortcut($OtherShortcut);$Link.TargetPath="$env:WINDIR/System32/notepad.exe";$Link.Save()
+ $Link=$Shell.CreateShortcut($Shortcut);$Link.TargetPath=(Join-Path $Root 'desktop\AI Secretary.exe');$Link.Save()
+ $Link=$Shell.CreateShortcut($OtherShortcut);$Link.TargetPath=(Join-Path $env:WINDIR 'System32\notepad.exe');$Link.Save()
  foreach($Port in @('80','443')){New-NetFirewallRule -Name "AISecretary-Cleaner-Smoke-$Port" -DisplayName "AISecretary-HTTPS-$Port" -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port | Out-Null}
  New-NetFirewallRule -Name $RuleNames[2] -DisplayName 'Fictional unrelated rule' -Direction Inbound -Action Block -Protocol TCP -LocalPort 65530 | Out-Null
  $Preview = & $Cleaner --dry-run --language en
