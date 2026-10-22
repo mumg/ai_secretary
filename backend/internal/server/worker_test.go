@@ -178,6 +178,13 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 		}
 		result := M{"summary": "Поручение подготовить отчёт", "thread_summary": "Подготовить отчёт", "categories": []string{}, "keywords": []string{"отчёт"}, "people": []string{}, "organizations": []string{}, "decisions": []string{}, "agreements": []string{}, "tasks": []M{{"title": "Подготовить отчёт", "description": nil, "priority": "NORMAL", "assignee": "user", "assignee_address": "me@example.test", "confidence": 0.99, "evidence": "Подготовь отчёт", "assignment_evidence": "Подготовь отчёт"}}, "completion_candidates": []any{}, "mailing": M{"detected": false, "confidence": 1, "kind": "not_mailing"}}
 		content := string(must(json.Marshal(result)))
+		if obj(obj(payload, "format"), "properties")["category"] != nil {
+			content = `{"category":"search"}`
+		}
+		if obj(obj(payload, "format"), "properties")["operation"] != nil {
+			content = `{"operation":"none","workflow_id":"","name":"","request":"","questions":[]}`
+		}
+
 		if obj(obj(payload, "format"), "properties")["reference_ids"] != nil {
 			content = `{"reference_ids":["E1","T2"]}`
 		}
@@ -727,14 +734,14 @@ func TestTokenExhaustionStopsEventRetriesAndExposesReason(t *testing.T) {
 	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "exhausted", "body": "hello", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any)
 	s.processEvent(context.Background())
 	result := call(t, s, "GET", "/api/v1/events/"+str(event, "id"), nil, 200).(map[string]any)
-	if result["analysis_state"] != "FAILED" || !strings.Contains(str(result, "analysis_error"), "Анализ не будет выполнен") || calls != 3 {
+	if result["analysis_state"] != "FAILED" || !strings.Contains(str(result, "analysis_error"), "лимиту токенов") || calls != 1 {
 		t.Fatal("event did not stop with visible reason", result, calls)
 	}
 	var retry *time.Time
 	if err := s.Pool.QueryRow(context.Background(), "SELECT next_analysis_at FROM communication_events WHERE id=$1", event["id"]).Scan(&retry); err != nil || retry != nil {
 		t.Fatal("failed event retained retry", retry, err)
 	}
-	if s.processEvent(context.Background()) || calls != 3 {
+	if s.processEvent(context.Background()) || calls != 1 {
 		t.Fatal("failed event retried automatically", calls)
 	}
 }

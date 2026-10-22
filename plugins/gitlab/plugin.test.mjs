@@ -558,3 +558,21 @@ test('scope snapshot precedes import and legacy selections keep source scope', a
  await syncGitLab({...config,project_ids:'{"42":"root"}'},f.client,g.api);
  assert.deepEqual(f.context.get('gitlab_project_scopes'),{'42':'root'});
 });
+
+
+test('missing optional MR workflow preserves assignments and can retry after installation', async () => {
+  const f = fixture(), g = apiFixture();
+  f.client.workflowPoll = async () => ({state: 'SKIPPED'});
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.workflows.length, 1);
+  assert.equal(f.workflows[0].optional, true);
+  const mrID = [...f.events.keys()].find(id => id.includes(':mr:'));
+  assert.ok(mrID);
+  assert.notEqual(f.events.get(mrID).assignment_active, false);
+  assert.ok(!f.states.get(mrID)?.sha);
+  f.client.workflowPoll = async () => ({state: 'COMPLETED', result: {summary: 'Synthetic resumed review'}});
+  await syncGitLab(config, f.client, g.api);
+  assert.equal(f.workflows.length, 2);
+  assert.equal(f.states.get(mrID).sha, g.mr.sha);
+  assert.equal(f.states.get(mrID).analysis, 'Synthetic resumed review');
+});

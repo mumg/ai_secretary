@@ -1,0 +1,8 @@
+{
+  "id": "identity-save-unrelated-llm-check",
+  "kind": "identity_settings_save",
+  "condition": "A fictional user edits their full name and manager while a local LLM uses a runtime-specific port. The model is unavailable and another panel contains pending key edits.",
+  "reported_behavior": "The profile save normalizes hidden LLM parameters, triggers an unrelated model probe, and shows Internal server error.",
+  "expected_behavior": "Save the user name and manager in settings and setup wizard without changing the LLM connection or key and without calling the model. Confirm the identity widget only.",
+  "automated_check": "platforms/web/tests/admin.test.cjs: identity save preserves local LLM and never verifies the model"
+}

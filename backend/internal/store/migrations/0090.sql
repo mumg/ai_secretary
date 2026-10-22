@@ -1,0 +1,2 @@
+ALTER TABLE wf_reviews ADD COLUMN source_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE review_items ADD COLUMN source_url TEXT NOT NULL DEFAULT '';

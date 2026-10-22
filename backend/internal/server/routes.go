@@ -1,9 +1,19 @@
 package server
 
 func (s *Server) routes() {
+	s.languageRoutes()
+	s.llmErrorRoutes()
+	s.personDirectoryRoutes()
+	s.terminologyRoutes()
+	s.dictionaryRoutes()
 	s.ragRoutes()
 	s.taskRoutes()
 	s.reviewRoutes()
+	s.workflowRoutes()
+	s.workflowTransferRoutes()
+	s.workflowReviewRoutes()
+	s.workflowPluginRoutes()
+	s.workflowControlRoutes()
 	s.delegationRoutes()
 	s.adminRoutes()
 	s.archiveRoutes()

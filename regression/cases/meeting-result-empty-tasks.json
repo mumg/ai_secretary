@@ -1,0 +1,8 @@
+{
+  "id": "meeting-result-empty-tasks",
+  "kind": "meeting_result_empty_tasks",
+  "condition": "Import a fictional meeting transcript while its saved meeting result has a title but no summary. Also retain queued and completed executions of the previous generic fallback graph.",
+  "reported_behavior": "Each meeting result becomes an automatic title-only task without description, evidence or source link; many unrelated empty cards enter the daily plan.",
+  "expected_behavior": "Meeting results never become fallback tasks. Transcript analysis and explicit user workflows remain available. Queued old supplier graphs create no task. An idempotent repair cancels only journal-proven, unchanged empty NEW tasks, restores an available source link, removes them from the plan and retains all original data and user work.",
+  "automated_check": "TestMeetingResultsDoNotBecomeFallbackTasks; TestQueuedMeetingFallbackDoesNotCreateTask; TestEmptyMeetingTaskMigrationPreservesUserWork; TestFallbackRetainsOriginalSourceEvent"
+}

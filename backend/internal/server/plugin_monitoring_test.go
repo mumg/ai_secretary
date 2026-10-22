@@ -25,18 +25,15 @@ func monitoredComponent(t *testing.T, s *Server, id string) M {
 	return nil
 }
 
-func TestPluginMonitoringSeparatesAdapterWorkflowAndSource(t *testing.T) {
+func TestPluginMonitoringSeparatesWorkflowAndSource(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	ctx := context.Background()
-	for _, id := range []string{"synthetic_adapter", "synthetic_workflow", "synthetic_source"} {
+	for _, id := range []string{"synthetic_workflow", "synthetic_source"} {
 		call(t, s, "POST", "/api/v1/admin/plugins", M{"id": id, "label": id, "permissions": []string{pluginTaskWrite}}, 201)
 	}
 	_, err := s.job(ctx, func(q *request) bool {
-		q.exec("UPDATE plugin_installations SET is_adapter=true,configuration_completed_at=now() WHERE id='synthetic_adapter'")
 		q.exec(`UPDATE plugin_installations SET package_manifest='{"kind":"workflow"}',runtime_state='RUNNING' WHERE id='synthetic_workflow'`)
-		q.exec("UPDATE communication_sources SET last_error='Legacy connection error' WHERE id='plugin_synthetic_adapter'")
-		q.component("plugin-synthetic_adapter", M{"label": "Legacy", "component_type": "external_loader", "status": "ERROR", "metrics": M{"source_tasks": 0}})
 		q.component("plugin-synthetic_source", M{"label": "Source", "component_type": "external_loader", "status": "OK", "metrics": M{}, "observed_at": time.Now().Add(-time.Hour), "ttl_seconds": 60})
 		for i, state := range []string{"COMPLETED", "FAILED", "RUNNING", "PENDING"} {
 			q.exec(`INSERT INTO workflow_runs(id,source_plugin_id,workflow_plugin_id,workflow_digest,external_id,revision,input,state)
@@ -50,10 +47,6 @@ func TestPluginMonitoringSeparatesAdapterWorkflowAndSource(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	adapter := monitoredComponent(t, s, "plugin-synthetic_adapter")
-	if adapter["component_type"] != "adapter" || adapter["status"] != "UNKNOWN" || len(obj(adapter, "metrics")) != 0 || len(adapter["metric_definitions"].([]any)) != 0 || adapter["message"] == "Legacy connection error" {
-		t.Fatal(adapter)
 	}
 	workflow := monitoredComponent(t, s, "plugin-synthetic_workflow")
 	m := obj(workflow, "metrics")
@@ -90,7 +83,7 @@ func TestPluginMonitoringSeparatesAdapterWorkflowAndSource(t *testing.T) {
 	}
 }
 
-func TestAdapterAuthorizationCheckDoesNotImportData(t *testing.T) {
+func TestSourceAuthorizationCheckDoesNotImportData(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("Node.js unavailable")
@@ -119,7 +112,7 @@ func TestAdapterAuthorizationCheckDoesNotImportData(t *testing.T) {
 		t.Fatal(err)
 	}
 	uploadSourcePluginPackage(t, s, packed.Bytes(), 201)
-	if _, err = s.Pool.Exec(context.Background(), "UPDATE plugin_installations SET is_adapter=true,enabled=true,configuration_completed_at=now() WHERE id='synthetic_check'"); err != nil {
+	if _, err = s.Pool.Exec(context.Background(), "UPDATE plugin_installations SET enabled=true,configuration_completed_at=now() WHERE id='synthetic_check'"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ probe, status string }{{"authorized", "OK"}, {"auth_required", "ERROR"}, {"unavailable", "DEGRADED"}, {"authorized", "OK"}} {
@@ -134,20 +127,15 @@ func TestAdapterAuthorizationCheckDoesNotImportData(t *testing.T) {
 		if got["status"] != tc.status {
 			t.Fatal(got)
 		}
-		c := monitoredComponent(t, s, "plugin-synthetic_check")
-		if c["status"] != tc.status || c["component_type"] != "adapter" || len(obj(c, "metrics")) != 0 {
-			t.Fatal(c)
+		var lastError *string
+		if err = s.Pool.QueryRow(context.Background(), "SELECT last_error FROM communication_sources WHERE id='plugin_synthetic_check'").Scan(&lastError); err != nil {
+			t.Fatal(err)
+		}
+		if (tc.status == "OK") != (lastError == nil) {
+			t.Fatal("source authorization state was not updated")
 		}
 	}
-	if _, err = s.Pool.Exec(context.Background(), "UPDATE component_statuses SET observed_at=now()-interval '1 hour' WHERE id='plugin-synthetic_check'"); err != nil {
-		t.Fatal(err)
-	}
-	if !s.checkPluginAdapters(context.Background()) {
-		t.Fatal("periodic authorization check did not run")
-	}
-	if s.checkPluginAdapters(context.Background()) {
-		t.Fatal("authorization check ignored its interval")
-	}
+
 	var events int
 	if err = s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM communication_events").Scan(&events); err != nil || events != 0 {
 		t.Fatal("authorization check imported data", events, err)

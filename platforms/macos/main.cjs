@@ -11,6 +11,7 @@ const { Services } = require('./services.cjs');
 const { WindowsServices } = require('./windows-services.cjs');
 const { LinuxServices } = require('./linux-services.cjs');
 const { PluginAuth } = require('./plugin-auth.cjs');
+const { debugWindowOptions } = require('./debug-window.cjs');
 const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 
@@ -56,8 +57,16 @@ function createWindow() {
   window.once('ready-to-show', () => window.show());
   window.on('closed', () => { window = null; });
   window.webContents.setWindowOpenHandler(({ url }) => {
+    const debug = debugWindowOptions(url, origin);
+    if (debug) return { action: 'allow', overrideBrowserWindowOptions: { ...debug, parent: window, modal: false } };
     if (internal(url)) void window.loadURL(url); else external(url);
     return { action: 'deny' };
+  });
+  window.webContents.on('did-create-window', popup => {
+    popup.webContents.setWindowOpenHandler(({ url }) => { if (!internal(url)) external(url); return { action: 'deny' }; });
+    popup.webContents.on('will-navigate', (event, url) => { if (!debugWindowOptions(url, origin)) { event.preventDefault(); if (!internal(url)) external(url); } });
+    popup.webContents.on('will-redirect', (event, url) => { if (!debugWindowOptions(url, origin)) event.preventDefault(); });
+    popup.webContents.on('will-attach-webview', event => event.preventDefault());
   });
   window.webContents.on('will-navigate', (event, url) => {
     if (!internal(url)) { event.preventDefault(); external(url); }

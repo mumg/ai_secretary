@@ -67,6 +67,9 @@ func resumeAnalysisStream(prompt string, input any, schema, purpose, draft strin
 			}
 		}
 		var failure *llmFailure
+		if errors.As(err, &failure) && failure.terminal && !failure.tokenLimit {
+			return nil, err
+		}
 		resumable := modelTimedOut(err) || errors.As(err, &failure) && failure.tokenLimit
 		if segment == "" || (!resumable && prefix == "") {
 			return nil, err

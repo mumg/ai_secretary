@@ -1,0 +1,8 @@
+{
+  "id": "workflow-unchanged-template-updates",
+  "kind": "workflow_unchanged_template_updates",
+  "condition": "A supplied process is untouched or differs only through automatic format migrations, and a new application or plugin release supplies an identical or updated graph.",
+  "reported_behavior": "Untouched processes enter merge conflict resolution, and unchanged graphs receive extra process versions when provider package pins change.",
+  "expected_behavior": "Replace provably untouched processes directly, preserve draft and published user edits, repair obsolete pending updates, and keep graph versions unchanged for identical content. New root runs resolve compatible current providers while existing and child snapshots remain immutable.",
+  "automated_check": "TestWorkflowUnmodifiedMigratedTemplateUpdatesDirectly; TestWorkflowSameTemplateKeepsVersionAndRefreshesNewRunPins; TestWorkflowIdenticalPublishDoesNotCreateVersion; TestWorkflowPendingUntouchedUpdateIsRepaired; TestWorkflowPublishedEditIsNotReplaced; TestWorkflowMetadataUpdateKeepsGraphVersion"
+}

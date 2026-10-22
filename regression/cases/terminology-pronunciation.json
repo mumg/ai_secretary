@@ -1,0 +1,8 @@
+{
+  "id": "terminology-pronunciation",
+  "kind": "terminology_pronunciation",
+  "condition": "A fictional meeting transcript contains the recognized forms «ипи» and «сап посм» for two terms; the speaker and time labels are present.",
+  "reported_behavior": "The transcript has phonetic variants of domain names instead of their canonical spellings, and an uncertain near match could be replaced without confirmation.",
+  "expected_behavior": "An explicitly confirmed ASR variant may replace «ипи» with EP in speech text only. A generated near match for SAP POSDM remains a suggestion until its exact form is confirmed for automatic replacement. Speaker and time labels stay intact; the transcript never adds terms to the dictionary.",
+  "automated_check": "TestTermCorrectionPreservesTranscriptStructure; TestGeneratedPronunciationOnlySuggestsNearMatch; TestTerminologyCorrectionDoesNotLearnFromTranscript"
+}

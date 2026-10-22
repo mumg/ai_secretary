@@ -1,0 +1,8 @@
+{
+  "id": "workflow-plugin-instructions",
+  "kind": "workflow_plugin_instructions",
+  "condition": "A plugin exports a process component requiring preparation of context and specific output bindings.",
+  "reported_behavior": "The editor receives parameter schemas but lacks author-supplied integration guidance and declared context reads and writes.",
+  "expected_behavior": "New packages require nonempty bounded llm_instructions for each component. The actual editor request includes those instructions and execution metadata, subordinate to the user goal and executable schemas. Bundled Confluence publication supplies concrete integration guidance.",
+  "automated_check": "TestWorkflowPluginInstructionsRequiredOnPackageInstall; TestWorkflowPluginInstructionsReachActualEditorModel"
+}

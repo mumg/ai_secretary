@@ -93,13 +93,13 @@ func TestAdminSourceCountMatchesVisibleSources(t *testing.T) {
 
 	sources := call(t, s, "GET", "/api/v1/admin/sources", nil, 200).([]any)
 	status := call(t, s, "GET", "/api/v1/admin/status", nil, 200).(map[string]any)
-	if len(sources) != 1 || status["sources"] != float64(len(sources)) {
+	if len(sources) != 2 || status["sources"] != float64(len(sources)) {
 		t.Fatalf("visible sources=%d, overview count=%v", len(sources), status["sources"])
 	}
 	call(t, s, "DELETE", "/api/v1/admin/sources/visible", nil, 204)
 	sources = call(t, s, "GET", "/api/v1/admin/sources", nil, 200).([]any)
 	status = call(t, s, "GET", "/api/v1/admin/status", nil, 200).(map[string]any)
-	if len(sources) != 0 || status["sources"] != float64(0) {
+	if len(sources) != 1 || status["sources"] != float64(1) {
 		t.Fatalf("empty list has %d sources but overview shows %v", len(sources), status["sources"])
 	}
 }

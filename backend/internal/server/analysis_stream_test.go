@@ -141,3 +141,15 @@ func TestStreamedJSONContinuationRecoversCompleteOrMalformedRestart(t *testing.T
 		})
 	}
 }
+
+func TestStreamedAnalysisStopsTerminalContinuation(t *testing.T) {
+	calls := 0
+	_, err := resumeAnalysisStream("Analyze", "Synthetic transcript", "", "meeting_summary", "Synthetic saved prefix", func(string) error { return nil }, func(_ string, _ any, _ string, progress func(string), _ string) (M, error) {
+		calls++
+		progress("Synthetic repetitive tail")
+		return nil, &llmFailure{message: "Генерация остановлена: модель зациклилась", terminal: true}
+	})
+	if calls != 1 || err == nil {
+		t.Fatal("terminal continuation restarted", calls, err)
+	}
+}

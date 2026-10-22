@@ -7,6 +7,7 @@ import (
 )
 
 func validateReview(b M) {
+	reviewSourceURL(b["source_url"])
 	textField(b, "category", 1, 16, true)
 	enum(b, "category", "mail", "task", "other")
 	textField(b, "title", 1, 500, true)
@@ -38,11 +39,12 @@ func validateReview(b M) {
 func (q *request) createReview(b M, runID any, step any) M {
 	validateReview(b)
 	id := newID()
-	q.exec(`INSERT INTO review_items(id,category,title,description,payload,run_id,step) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, b["category"], b["title"], str(b, "description"), must(json.Marshal(obj(b, "payload"))), runID, step)
+	q.exec(`INSERT INTO review_items(id,category,title,description,payload,run_id,step,source_url) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, id, b["category"], b["title"], str(b, "description"), must(json.Marshal(obj(b, "payload"))), runID, step, reviewSourceURL(b["source_url"]))
 	return q.one("SELECT * FROM review_items WHERE id=$1", id)
 }
 
 func (s *Server) reviewRoutes() {
+	s.reviewContentRoutes()
 	s.route("GET /api/v1/review", false, func(q *request) any {
 		offset, limit, _ := q.pagination()
 		query := clean(q.r.URL.Query().Get("q"))
@@ -50,9 +52,8 @@ func (s *Server) reviewRoutes() {
 			fail(422, "Query too long")
 		}
 		rows := q.rows(`SELECT * FROM (
-   SELECT id,'review' AS kind,category,title,description,created_at FROM review_items WHERE status='PENDING' AND (run_id IS NULL OR EXISTS (SELECT 1 FROM workflow_runs r WHERE r.id=run_id AND r.state='WAITING_REVIEW'))
-   UNION ALL SELECT id,'task','task',title,description,created_at FROM tasks WHERE status='NEEDS_CONFIRMATION'
-   UNION ALL SELECT id,'delegation','task',title,description,created_at FROM delegations WHERE status='IN_REVIEW'
+   SELECT id,'review' AS kind,category,title,description,created_at,false AS is_simulation,NULL::uuid AS workflow_run_id FROM review_items WHERE status='PENDING' AND (run_id IS NULL OR EXISTS (SELECT 1 FROM workflow_runs r WHERE r.id=run_id AND r.state='WAITING_REVIEW'))
+   UNION ALL SELECT w.id,'review',CASE WHEN r.object_type IN ('task','assignment') THEN 'task' ELSE 'other' END,CASE WHEN w.title='Подтвердите объект' THEN coalesce(nullif(w.envelope->'context'->'task'->>'title',''),nullif(w.envelope->'context'->'assignment'->>'title',''),w.title) ELSE w.title END,w.description,w.created_at,r.mode='simulation',w.run_id FROM wf_reviews w JOIN wf_runs r ON r.id=w.run_id WHERE w.state='PENDING' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED')
   ) items WHERE ($1='' OR strpos(lower(title||' '||coalesce(description,'')),lower($1))>0)
   ORDER BY CASE category WHEN 'mail' THEN 0 WHEN 'task' THEN 1 ELSE 2 END,created_at,id LIMIT $2 OFFSET $3`, query, limit+1, offset)
 		more := len(rows) > limit
@@ -67,11 +68,17 @@ func (s *Server) reviewRoutes() {
 		return item
 	})
 	s.route("GET /api/v1/review/{id}", false, func(q *request) any {
-		return q.one("SELECT * FROM review_items WHERE id=$1", q.id("id"))
+		if item := q.workflowReview(q.id("id")); item != nil {
+			return item
+		}
+		return q.publicLegacyReview(q.one("SELECT * FROM review_items WHERE id=$1", q.id("id")))
 	})
 	s.route("POST /api/v1/review/{id}/decision", true, func(q *request) any {
 		id := q.id("id")
 		b := q.body()
+		if q.workflowReview(id) != nil {
+			return q.workflowReviewDecision(id, b)
+		}
 		textField(b, "status", 1, 16, true)
 		enum(b, "status", "APPROVED", "REJECTED")
 		// Always lock the run before its review, matching the workflow producer.
@@ -85,6 +92,9 @@ func (s *Server) reviewRoutes() {
 			runState = str(run, "state")
 		}
 		item = q.one("SELECT * FROM review_items WHERE id=$1 FOR UPDATE", id)
+		if b["revision"] != nil && num(b, "revision") != num(item, "revision") {
+			fail(409, "Содержимое изменилось. Обновите рецензию.")
+		}
 		if item["status"] != "PENDING" {
 			if item["status"] == b["status"] {
 				return item
@@ -112,7 +122,7 @@ func (s *Server) reviewRoutes() {
 		existing := q.rows("SELECT * FROM review_items WHERE run_id=$1 AND step=$2", run["id"], b["step"])
 		if len(existing) > 0 {
 			item := existing[0]
-			if item["title"] != b["title"] || item["category"] != b["category"] || str(item, "description") != str(b, "description") || hash(item["payload"]) != hash(obj(b, "payload")) {
+			if str(item, "source_url") != reviewSourceURL(b["source_url"]) || item["title"] != b["title"] || item["category"] != b["category"] || str(item, "description") != str(b, "description") || hash(item["payload"]) != hash(obj(b, "payload")) {
 				fail(409, "Reviewed content changed")
 			}
 			return item

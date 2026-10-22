@@ -1,0 +1,8 @@
+{
+  "id": "llm-live-debug",
+  "kind": "llm_live_debug",
+  "condition": "The user opens one live LLM debugger window, performs several synthetic calls, closes it, and opens it again.",
+  "reported_behavior": "Debugging required a per-message flag and stored requests and replies as chat history instead of showing a single live-only exchange.",
+  "expected_behavior": "One immediately opened window receives requests, response fragments, statuses and errors from all LLM calls while subscribed. The live viewer has no replay buffer or history fetch. Failed calls are persisted separately under the llm-error-exchanges requirement. Closing unsubscribes; reopening starts with future traffic only. Slow viewers do not block the model; authorization headers are not exposed.",
+  "automated_check": "TestLLMDebugHubHasNoHistoryAndNeverBlocksModel; TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing; platforms/web/tests/chat-debug.test.cjs"
+}

@@ -95,6 +95,13 @@
       "nullable": true,
       "type": "CHAR(32)",
       "primary": false
+    },
+    "debug": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false,
+      "default": false,
+      "server_default": false
     }
   },
   "communication_sources": {
@@ -1585,6 +1592,134 @@
       "type": "DATETIME",
       "primary": false,
       "server_default": true
+    }
+  },
+  "person_directory": {
+    "id": {
+      "type": "UUID",
+      "primary": true,
+      "nullable": false
+    },
+    "display_name": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "primary_email": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "name_locked": {
+      "type": "BOOLEAN",
+      "primary": false,
+      "nullable": false
+    },
+    "created_at": {
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "primary": false,
+      "nullable": false
+    },
+    "updated_at": {
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "primary": false,
+      "nullable": false
+    }
+  },
+  "person_aliases": {
+    "id": {
+      "type": "UUID",
+      "primary": true,
+      "nullable": false
+    },
+    "person_id": {
+      "type": "UUID",
+      "primary": false,
+      "nullable": false
+    },
+    "kind": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "value": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "normalized": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "source_id": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "origin": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    }
+  },
+  "person_observations": {
+    "id": {
+      "type": "UUID",
+      "primary": true,
+      "nullable": false
+    },
+    "source_id": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "identity_key": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "name": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "login": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "email": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "external_id": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "observed_at": {
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "primary": false,
+      "nullable": false
+    }
+  },
+  "person_directory_imports": {
+    "event_id": {
+      "type": "UUID",
+      "primary": true,
+      "nullable": false
+    },
+    "fingerprint": {
+      "type": "TEXT",
+      "primary": false,
+      "nullable": false
+    },
+    "imported_at": {
+      "type": "TIMESTAMP WITH TIME ZONE",
+      "primary": false,
+      "nullable": false
     }
   }
 }

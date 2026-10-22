@@ -1,0 +1,8 @@
+{
+  "id": "review-workflow-only",
+  "kind": "review_workflow_only",
+  "condition": "A fictional task needs confirmation and a separate assignment awaits acceptance. A user process explicitly requests approval for a task.",
+  "reported_behavior": "Ordinary tasks and assignments appear in Review both by status and through implicit system confirmation processes.",
+  "expected_behavior": "Ordinary objects remain in their own sections. Review contains only explicit approval requests. Retire pending historic system confirmations without approving, rejecting or deleting business objects, and preserve explicit workflow confirmations.",
+  "automated_check": "TestReviewContainsOnlyExplicitWorkflowConfirmations; TestImplicitReviewMigrationPreservesTasksAndExplicitReviews"
+}

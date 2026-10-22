@@ -136,7 +136,7 @@ func (s *Server) ollamaContextLimit(ctx context.Context, cfg M) int {
 func chooseLLMContext(input, output, current, ceiling int) (int, error) {
 	required := input + output
 	if required > ceiling {
-		return 0, &llmFailure{terminal: true, message: fmt.Sprintf("Недостаточно контекста модели: оценка входа с запасом — %d токенов, резерв ответа — %d, доступно — %d. Увеличьте предел контекста или обработайте материал частями.", input, output, ceiling)}
+		return 0, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Недостаточно контекста модели: оценка входа с запасом — %d токенов, резерв ответа — %d, доступно — %d. Увеличьте предел контекста или обработайте материал частями.", input, output, ceiling)}
 	}
 	chosen := min(current, ceiling)
 	for chosen < required {
@@ -156,15 +156,33 @@ func (q *request) budgetLLM(ctx context.Context, cfg M, messages []M, schema jso
 	if current <= 0 {
 		current = 16384
 	}
+	// An estimate is not an authoritative tokenizer for a remote model. Never
+	// reject its request or derive a tiny generation cap from that estimate.
+	if openAICompatible(str(cfg, "provider")) && str(cfg, "provider") != "llama_cpp" {
+		effective := copyMap(cfg)
+		effective["context_length"] = current
+		effective["effective_output_tokens"] = 0
+		slog.Info("LLM token budget", "input_tokens_estimated", input, "context_tokens", current, "generation_limit", "provider_default", "count_method", "generic_tokenizer_with_margin")
+		return effective, nil
+	}
+	maximumMode := str(cfg, "context_mode") == "maximum"
+	reserve := output
+	if reserve <= 0 {
+		reserve = 1
+	}
 	ceiling := current
-	if str(cfg, "provider") == "ollama" && input+output > current {
+	provider := str(cfg, "provider")
+	if provider == "llama_cpp" && (maximumMode || input+reserve > current) {
+		ceiling = 131072
+	}
+	if provider == "ollama" && (maximumMode || input+reserve > current) {
 		maximum := int(num(cfg, "max_context_length"))
 		if maximum == 0 {
-			maximum = max(current, 65536)
+			maximum = 131072
 		}
 		ceiling = min(maximum, 131072)
-		if input+output > ceiling {
-			_, err := chooseLLMContext(input, output, current, ceiling)
+		if input+reserve > ceiling {
+			_, err := chooseLLMContext(input, reserve, current, ceiling)
 			return nil, err
 		}
 		native := q.server.ollamaContextLimit(ctx, cfg)
@@ -172,19 +190,31 @@ func (q *request) budgetLLM(ctx context.Context, cfg M, messages []M, schema jso
 			return nil, err
 		}
 		if native == 0 {
-			return nil, &llmFailure{unavailable: true, message: "Не удалось определить предел контекста модели. Проверьте доступность Ollama или задайте достаточный контекст вручную."}
+			if input+reserve > current {
+				return nil, &llmFailure{unavailable: true, message: "Не удалось определить предел контекста модели. Проверьте доступность Ollama или задайте достаточный контекст вручную."}
+			}
+			// Older gateways may not expose metadata: their configured window remains the ceiling.
+			ceiling = current
+		} else {
+			ceiling = min(ceiling, native)
 		}
-		ceiling = min(ceiling, native)
 	}
-	if maximum := int(num(cfg, "max_context_length")); maximum > 0 && str(cfg, "provider") == "ollama" {
+	if maximum := int(num(cfg, "max_context_length")); maximum > 0 && (provider == "ollama" || provider == "llama_cpp") {
 		ceiling = min(ceiling, maximum)
 	}
-	chosen, err := chooseLLMContext(input, output, current, ceiling)
+	if maximumMode {
+		current = ceiling
+	}
+	chosen, err := chooseLLMContext(input, reserve, current, ceiling)
 	if err != nil {
 		return nil, err
 	}
 	effective := copyMap(cfg)
 	effective["context_length"] = chosen
+	if output <= 0 {
+		output = chosen - input
+	}
+	effective["effective_output_tokens"] = output
 	slog.Info("LLM token budget", "input_tokens_estimated", input, "output_tokens_reserved", output, "context_tokens", chosen, "count_method", "generic_tokenizer_with_margin")
 	return effective, nil
 }

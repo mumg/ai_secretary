@@ -19,6 +19,9 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 	var threadID any
 	var attempts int
 	claim, err := s.job(ctx, func(q *request) bool {
+		if q.processingPaused() {
+			return false
+		}
 		rows := q.rows(`SELECT t.*, stats.message_count FROM conversation_threads t
 			CROSS JOIN LATERAL (SELECT count(*) AS message_count FROM communication_events e
 				WHERE e.source_id=t.source_id AND e.thread_external_id=t.thread_external_id
@@ -51,12 +54,16 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 		}
 		return false
 	}
+	var workflowID string
 	_, err = s.job(ctx, func(q *request) bool {
 		thread := q.one("SELECT * FROM conversation_threads WHERE id=$1 AND topic_summary_status='PROCESSING' FOR UPDATE", threadID)
-		result := q.analyzeThreadTopics(thread)
-		q.update("conversation_threads", threadID, M{"topics": result["topics"], "topic_changes": result["changes"], "summary": result["overview"], "summary_model": obj(q.settings(), "llm")["model"], "summarized_at": q.now(), "topic_summary_version": threadTopicsRevision, "topic_summary_event_count": thread["topic_summary_target_count"], "topic_summary_status": "READY", "topic_summary_error": nil, "topic_summary_retry_at": nil, "topic_summary_attempts": 0})
+		workflowID = q.workflowStartBackground("thread_topics.requested", "thread_topics", str(thread, "id"), thread)
 		return true
 	})
+	if err == nil && workflowID != "" {
+		s.drainWorkflow(ctx, workflowID)
+	}
+
 	if err != nil {
 		retryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()

@@ -1,0 +1,44 @@
+.dictionary-settings .intro {display:none}
+.dictionary-settings .shell {padding-top:12px}
+.dictionary-settings #dictionary.panel {padding:12px;margin-top:10px;border-radius:6px}
+[data-dictionary] {font-size:13px}
+[data-dictionary] .dictionary-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 8px}
+[data-dictionary] .dictionary-heading h2 {font-size:17px;line-height:24px;margin:0}
+[data-dictionary] .dictionary-heading>div {display:flex;gap:5px}
+[data-dictionary] button {font:inherit;font-size:12px;line-height:18px;min-height:28px;padding:4px 9px;margin:0;border-radius:4px;cursor:pointer}
+[data-dictionary] .dictionary-toolbar {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+[data-dictionary] #dictionary-add {display:flex;gap:4px;align-items:center;margin:0}
+[data-dictionary] input {box-sizing:border-box;max-width:100%;font:inherit;font-size:13px;line-height:20px;min-height:28px;margin:0;padding:3px 7px;color:var(--text,#e9edf3);background:transparent;border:1px solid var(--line,#61748b);border-radius:3px}
+[data-dictionary] #dictionary-query {width:220px}
+[data-dictionary] #dictionary-count {color:var(--muted);font-size:12px;white-space:nowrap}
+[data-dictionary] .dictionary-hint {font-size:11px;color:var(--muted);margin:5px 0}
+[data-dictionary] #dictionary-message {font-size:12px;margin:4px 0;min-height:0}
+[data-dictionary] #dictionary-message:empty {display:none}
+[data-dictionary] .dictionary-grid-scroll {max-height:calc(100vh - 250px);overflow:auto;border:1px solid var(--line,#61748b);border-radius:0;margin-top:8px}
+[data-dictionary] .dictionary-table {width:100%;min-width:640px;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:13px;counter-reset:dictionary-row}
+[data-dictionary] .dictionary-table th {position:sticky;top:0;z-index:1;background:var(--panel,#192330);padding:4px 7px;text-align:left;font-size:12px;border-bottom:1px solid var(--line,#61748b)}
+[data-dictionary] .dictionary-table th:first-child {width:30%}
+[data-dictionary] .dictionary-table td {padding:0;vertical-align:middle;height:30px;border-bottom:1px solid var(--line,#3b4a5c)}
+[data-dictionary] .dictionary-table td:first-child,[data-dictionary] .dictionary-table th:first-child {border-right:1px solid var(--line,#3b4a5c)}
+[data-dictionary] .dictionary-table td input {display:block;width:100%;height:30px;min-height:30px;padding:3px 6px;border:1px solid transparent;border-radius:0;outline:none;box-shadow:none}
+[data-dictionary] .dictionary-table td input:focus {border-color:var(--accent,#ff0032);box-shadow:inset 0 0 0 1px var(--accent,#ff0032);background:var(--bg,#111821)}
+[data-dictionary] .dictionary-table tr:hover td {background:var(--tint-neutral,#ffffff06)}
+[data-dictionary] .dictionary-phrase {display:flex;align-items:center;counter-increment:dictionary-row}
+[data-dictionary] .dictionary-phrase::before {content:counter(dictionary-row);font-size:10px;color:var(--muted);min-width:28px;text-align:right;padding-right:5px}
+[data-dictionary] .dictionary-pronunciation-head,[data-dictionary] .dictionary-readings {display:grid;grid-template-columns:1fr 1fr;min-width:0}
+[data-dictionary] .dictionary-pronunciation-head {font-size:10px;font-weight:400;color:var(--muted)}
+[data-dictionary] .dictionary-readings input+input {border-left-color:var(--line,#3b4a5c)}
+[data-dictionary] .dictionary-remove {font-size:17px;padding:0 4px;min-height:24px;line-height:22px;border:0;background:none;color:var(--muted);opacity:0}
+[data-dictionary] tr:hover .dictionary-remove,[data-dictionary] tr:focus-within .dictionary-remove {opacity:1}
+[data-dictionary] .dictionary-dirty .dictionary-phrase::before {color:var(--accent,#ff0032);font-weight:bold}
+[data-dictionary] .danger {color:var(--danger,#e97474)}
+[data-dictionary] #dictionary-more {margin-top:7px}
+[data-dictionary] dialog {max-width:32rem;padding:20px;background:var(--panel,#192330);color:var(--text,#e9edf3);border:1px solid var(--line,#61748b);border-radius:8px}
+[data-dictionary] dialog::backdrop {background:#0008}
+.dictionary-page {font:13px/1.4 system-ui;background:var(--bg,#111821);color:var(--text,#e9edf3);margin:0}
+.dictionary-page header {display:flex;align-items:center;gap:20px;padding:8px 16px}
+.dictionary-page header h1 {font-size:18px;margin:0}
+.dictionary-page main {padding:8px 16px}
+@media(max-width:600px){[data-dictionary] .dictionary-grid-scroll {max-height:70vh}[data-dictionary] .dictionary-toolbar{gap:5px}[data-dictionary] #dictionary-query{width:160px}}
+
+[data-dictionary] .dictionary-phrase input {flex:1;min-width:0}

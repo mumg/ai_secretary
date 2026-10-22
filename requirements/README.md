@@ -16,24 +16,29 @@
 | --- | --- |
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Веб-интерфейс | [WEB_UI_REQUIREMENTS.md](WEB_UI_REQUIREMENTS.md) |
+| Общий справочник персон и проверка транскрипций | [person-directory.md](person-directory.md) |
+| Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
 | Переписки и объединение писем | [EMAIL_THREADS.md](EMAIL_THREADS.md) |
-| Коррекция терминов в ASR-транскриптах | [asr-term-correction.md](asr-term-correction.md) |
+| Ручной терминологический словарь и коррекция ASR-транскриптов, включая МТС Линк | [terminology-dictionary-service.md](terminology-dictionary-service.md) |
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
+| Удаление Windows-установки с сохранением данных | [windows-cleaner.md](windows-cleaner.md) |
 | Локальные обновления macOS и Linux | [local-updates.md](local-updates.md) |
 | Ускорение общего сервиса llama.cpp | [local-model-acceleration.md](local-model-acceleration.md) |
 | Предварительная конфигурация | [PRECONFIGURATION.md](PRECONFIGURATION.md) |
 | Совместимость мобильного API | [mobile-api-compatibility.md](mobile-api-compatibility.md) |
 | Отчёты об ошибках анализа | [diagnostic-reporting.md](diagnostic-reporting.md) |
+| Сохранение запросов и ответов при ошибках LLM | [llm-error-exchanges.md](llm-error-exchanges.md) |
 | Статистика потребления токенов | [llm-token-usage.md](llm-token-usage.md) |
 | Автоматический бюджет токенов | [llm-token-budget.md](llm-token-budget.md) |
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
-| Плагины, подключения и источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
-| Очередь подтверждений «Рецензия» | [review.md](review.md) |
-| Workflow-плагины и дозагрузка контекста | [workflow.md](workflow.md) |
+| Плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
+| Асинхронные подтверждения и редактирование контекста в Review | [review.md](review.md) |
+| Событийный конвейер, workflow, редактор n8n, симуляция, пакетные процессы, базовая обработка объектов, опциональные вызовы, JS, отправка писем и изменение графа по промпту | [workflow.md](workflow.md) |
+| Формат переноса workflow, проверка плагинов и сопоставление источников | [workflow-transfer.md](workflow-transfer.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |

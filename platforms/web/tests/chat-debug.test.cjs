@@ -1,0 +1,60 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { JSDOM } = require('jsdom');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../public');
+test('one live-only viewer receives multiple model calls without fetching or replaying history', t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), { url: 'http://localhost/app/chat-debug', runScripts: 'outside-only' });
+  const w = dom.window, d = w.document, streams = [], closeNative = w.close.bind(w);
+  t.after(closeNative);
+  let closed = 0; w.close = () => { closed++; };
+  w.fetch = () => { throw Error('live debugger must not request history'); };
+  w.EventSource = class {
+    constructor(url) { this.url = url; streams.push(this); }
+    close() { this.closed = true; }
+    message(value) { this.onmessage({ data: JSON.stringify(value) }); }
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  assert.equal(streams.length, 1); assert.equal(streams[0].url, '/api/v1/chat/debug/live');
+  const stream = streams[0]; stream.message({ type: 'connected' });
+  const request = { model: 'synthetic', stream: true, messages: [{ role: 'system', content: 'Synthetic prompt' }, { role: 'user', content: '<img src=x onerror=alert(1)>' }] };
+  for (const id of ['first', 'second']) {
+    const call = { id, purpose: 'synthetic', model: 'synthetic', status: 'RUNNING' };
+    for (const [event, extra] of [['started', {}], ['request', { request }], ['delta', { text: 'Part ' }], ['delta', { text: 'two' }], ['finished', { status: 'COMPLETED' }]]) stream.message({ type: 'llm_debug', event, call: { ...call, ...extra } });
+  }
+  assert.equal(d.querySelectorAll('.debug-call').length, 2);
+  assert.deepEqual(JSON.parse(d.querySelector('.debug-request').textContent), request);
+  assert.equal(d.querySelector('.debug-request img'), null);
+  assert.ok([...d.querySelectorAll('.debug-response')].every(node => node.textContent === 'Part two'));
+  assert.equal(stream.closed, undefined, 'finishing a call must keep the shared window subscribed');
+  d.querySelector('#debug-clear').click(); assert.equal(d.querySelectorAll('.debug-call').length, 0);
+  stream.message({ type: 'llm_debug', event: 'delta', call: { id: 'mid-call', text: 'Only a new fragment' } });
+  assert.match(d.querySelector('.debug-request').textContent, /до открытия/);
+  stream.message({ type: 'connected' }); assert.equal(d.querySelectorAll('.debug-call').length, 0, 'reconnect must not replay old calls');
+  d.querySelector('#debug-close').click(); assert.equal(stream.closed, true); assert.equal(closed, 1);
+});
+
+test('saved errors load on demand without starting live debug and render response safely', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root,'chat-debug.html'),'utf8'),{url:'http://localhost/app/chat-debug?errors=1&request_id=42',runScripts:'outside-only'});
+  const w=dom.window,d=w.document,requests=[];
+  t.after(()=>w.close());
+  w.EventSource=class {constructor(){throw Error('error history must not subscribe to live traffic');}};
+  w.fetch=async url=>{
+    requests.push(String(url));
+    return {ok:true,json:async()=>String(url).includes('/llm-errors/7')
+      ? {id:7,exchange:{request_sent:true,request:{messages:[{content:'Synthetic source <script>alert(1)</script>'}]},response:'Synthetic partial <img src=x onerror=alert(1)>',output:'Synthetic reply',http_status:200,http_attempt:1,app_version:'0.0.0-test',generation_complete:false,response_complete:true}}
+      : {items:[{id:7,model:'synthetic-model',request_type:'message_analysis',created_at:'2026-01-01T00:00:00Z',error:'Synthetic format error'}],has_more:false}};
+  };
+  w.eval(fs.readFileSync(path.join(root,'assets/chat-debug.js'),'utf8'));
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(requests.length,1);assert.match(requests[0],/request_id=42/);
+  assert.equal(d.querySelector('pre'),null,'large exchange is not fetched with the list');
+  [...d.querySelectorAll('button')].find(b=>b.textContent==='Открыть запрос и ответ').click();
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(requests.length,2);
+  assert.match(d.querySelector('pre').textContent,/Synthetic source/);
+  assert.match(d.getElementById('debug-calls').textContent,/Получен фрагмент ответа/);
+  assert.equal(d.querySelector('pre script,pre img'),null);
+  assert.equal(d.getElementById('debug-clear').textContent,'Обновить');
+});

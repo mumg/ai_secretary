@@ -1,0 +1,8 @@
+{
+  "id": "workflow-user-process-deletion",
+  "kind": "workflow_user_process_deletion",
+  "condition": "A synthetic user-created process has a completed or cancelled run; base processes are also installed.",
+  "reported_behavior": "The user cannot delete their own process.",
+  "expected_behavior": "Allow deletion after active runs end, preserve history, exclude the deleted process from routing, and reject deletion of base processes.",
+  "automated_check": "TestWorkflowDeleteUserProcessAndProtectBase"
+}

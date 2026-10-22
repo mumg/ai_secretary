@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Отладка LLM</title>
+  <script src="/app/assets/theme.js"></script>
+  <link rel="stylesheet" href="/app/assets/mts.css">
+  <link rel="stylesheet" href="/app/assets/chat-debug.css">
+  <script src="/app/assets/chat-debug.js" defer></script>
+</head>
+<body>
+  <header><h1>Отладка LLM</h1><span id="debug-status" role="status">Подключение…</span><button id="debug-clear" type="button">Очистить</button><button id="debug-close" type="button">Закрыть окно</button></header>
+  <main><p id="debug-error" role="alert" hidden></p><div id="debug-calls"></div></main>
+</body>
+</html>

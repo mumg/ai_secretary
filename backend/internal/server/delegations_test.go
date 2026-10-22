@@ -240,6 +240,9 @@ func TestMeetingResultDelegationsAndReplay(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			s := testServer(t)
 			call(t, s, "POST", "/api/v1/admin/sources", M{"id": "meeting", "label": "Meeting", "source_type": "imap", "enabled": false, "settings": M{"username": "me@example.test"}}, 201)
+			// Keep the fixed meeting inside the source's initial import window,
+			// independently of the wall clock used to run this replay test.
+			policySQL(t, s, "UPDATE communication_sources SET created_at='2026-09-20T09:00:00Z' WHERE id='meeting'")
 			quote := "Иван Петров, подготовь отчёт к 25 сентября."
 			body := "00:00:01 · Алексей Примеров\n" + quote + "\n00:01:00 · Анна Иванова\nПётр, подготовь презентацию."
 			if kind == "email" {

@@ -1,0 +1,8 @@
+{
+  "id": "workflow-saved-confirmation",
+  "kind": "workflow_saved_confirmation",
+  "condition": "A main-chat request adds publication of synthetic meeting results to a wiki after the existing summary email step. The model describes its graph proposal in future tense.",
+  "reported_behavior": "After the valid graph was saved and published, the final response still appended the model proposal, saying that it proposed adding a step and would create a page. The editor confirmation also omitted the name of the process that had been changed.",
+  "expected_behavior": "After successful persistence, describe changes in past tense using the actual graph difference. Do not append the model proposal to a completed confirmation. The settings editor uses the same confirmation only after its draft save succeeds; failed saves do not claim success. Always include the actual saved process name in editor and main-chat confirmations.",
+  "automated_check": "TestChatWorkflowSummaryPublicationRoutesBeforeArchive; TestWorkflowBrowserJourney (explicit local browser run)"
+}

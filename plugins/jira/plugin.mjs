@@ -274,16 +274,23 @@ function assignedTask(issue, base) {
     ...(fields.duedate ? { due_at: `${fields.duedate}T00:00:00Z` } : {}), status: 'NEW' };
 }
 
+export function configuredProjects(config) {
+ if(config.project_mappings === undefined)return null;
+ let mapping;try{mapping=JSON.parse(config.project_mappings);}catch{throw Error('Некорректная таблица проектов Jira');}
+ if(!mapping || typeof mapping!=='object' || Array.isArray(mapping) || Object.entries(mapping).some(([key,project])=>!/^[A-Za-z][A-Za-z0-9_]*$/.test(key) || typeof project!=='string' || !project))throw Error('Некорректная таблица проектов Jira');
+ return mapping;
+}
 export async function syncAssignments(provider, taskTransport, { signal, since, recent = {},
   allowedIDs, now = new Date(), resume = null, onCheckpoint } = {}) {
   const statuses = configuredStatuses(provider.config);
+  const projects=configuredProjects(provider.config);
   const full = !since;
   const updatedRecent = { ...(resume?.recent || {}) };
   const overlapStart = since ? Date.parse(since) - 2 * 60 * 1000 : 0;
   let resolvedIDs = resume?.allowedIDs || allowedIDs;
   const activeIDs = [...(resume?.activeIDs || [])];
   let count = resume?.count || 0;
-  if (statuses.length && !resume?.done) {
+  if (statuses.length && (projects===null || Object.keys(projects).length) && !resume?.done) {
     if (!Array.isArray(resolvedIDs) || !resolvedIDs.length) {
       const available = await provider.request(`/rest/api/${provider.api}/status`, { signal });
       if (available.status !== 'available' || !Array.isArray(available.data))
@@ -298,14 +305,15 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
     const self = await provider.request(`/rest/api/${provider.api}/myself`, { signal });
     if (self.status !== 'available') throw new Error('Jira user identity is unavailable');
     const minutes = Math.max(2, Math.ceil((now.getTime() - overlapStart) / 60000));
-    const jql = full ? `assignee = currentUser() AND status in (${resolvedIDs.join(',')}) ORDER BY updated DESC` :
-      `assignee = currentUser() AND updated >= "-${minutes}m" ORDER BY updated DESC`;
+    const projectFilter=projects===null ? "" : ` AND project in (${Object.keys(projects).map(key=>JSON.stringify(key)).join(",")})`;
+    const jql = full ? `assignee = currentUser() AND status in (${resolvedIDs.join(',')})${projectFilter} ORDER BY updated DESC` :
+      `assignee = currentUser() AND updated >= "-${minutes}m"${projectFilter} ORDER BY updated DESC`;
     pluginLog('Jira assignment search started', 'INFO', { full, jql, allowed_status_ids: resolvedIDs });
     const allowed = new Set(resolvedIDs);
     let nextToken = resume?.nextToken || '', startAt = resume?.startAt || 0;
     for (let page = resume?.page || 0; page < Math.ceil(MAX_ASSIGNED_ISSUES / ASSIGNMENT_PAGE_SIZE); page++) {
       const params = new URLSearchParams({ jql, maxResults: String(ASSIGNMENT_PAGE_SIZE),
-        fields: 'summary,description,status,assignee,duedate,updated' });
+        fields: 'summary,description,status,assignee,duedate,updated,project' });
       if (provider.api === '3' && nextToken) params.set('nextPageToken', nextToken);
       if (provider.api === '2') params.set('startAt', String(startAt));
       const path = provider.api === '3' ? '/rest/api/3/search/jql' : '/rest/api/2/search';
@@ -318,6 +326,8 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
       const seen = new Set();
       for (const issue of reply.data.issues) {
         if (!sameJiraUser(issue.fields?.assignee, self.data)) continue;
+        const key=issue.fields?.project?.key || String(issue.key||'').replace(/-\d+$/,'');
+        if(projects!==null && !Object.hasOwn(projects,key))continue;
         const task = assignedTask(issue, provider.base);
         if (!task || seen.has(task.external_id)) continue;
         seen.add(task.external_id);
@@ -401,7 +411,7 @@ async function main() {
         const signal = AbortSignal.timeout(120000);
         const saved = await client.getContext('jira_assignment_sync', { signal });
         const state = saved.found && saved.value && typeof saved.value === 'object' ? saved.value : {};
-        const signature = JSON.stringify(configuredStatuses(config).map(value => value.toLocaleLowerCase()).sort());
+        const signature = JSON.stringify([configuredStatuses(config).map(value => value.toLocaleLowerCase()).sort(),configuredProjects(config)]);
         const progress = await loadAssignmentProgress(client, signature, state.last_sync, signal);
         const now = progress ? new Date(progress.now) : new Date();
         if (Number.isNaN(now.getTime())) throw new Error('Invalid Jira assignment checkpoint time');

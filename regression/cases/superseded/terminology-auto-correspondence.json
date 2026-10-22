@@ -1,0 +1,9 @@
+{
+  "id": "terminology-auto-correspondence",
+  "kind": "terminology_auto_correspondence",
+  "condition": "A fictional mailbox and chat contain original messages about ZephyrDB and EP. Analysis may still be pending or failed; generated summaries and transcripts are also present.",
+  "reported_behavior": "The dictionary remains empty because only manually selected RAG documents can populate it.",
+  "expected_behavior": "Automatically backfill and process original correspondence as trusted vocabulary without manual approval or successful LLM analysis. Preserve message/version/project evidence, idempotency and explicit exclusions. Retract outdated or inaccessible evidence; never learn from transcripts or generated summaries.",
+  "automated_check": "TestTerminologyCorrespondenceBackfillIsAutomaticAndIdempotent; TestTerminologyCorrespondenceRejectsGeneratedMaterialAndKeepsExclusions; TestTerminologyCorrespondenceEvidenceTracksSourceChangesAndProjectScope; platforms/web/tests/terminology.test.cjs",
+  "status": "superseded by terminology-manual-dictionary on 2026-10-22"
+}

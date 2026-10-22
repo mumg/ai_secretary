@@ -30,13 +30,14 @@ type AnalysisScope struct {
 }
 
 type AnalysisRequest struct {
-	Purpose AnalysisPurpose
-	Prompt  string
-	Input   any
-	Schema  string
-	Stream  AnalysisStream
-	Scope   *AnalysisScope
-	Retry   AnalysisRetry
+	Language string // Resolved once; retries and checkpoints keep the same language.
+	Purpose  AnalysisPurpose
+	Prompt   string
+	Input    any
+	Schema   string
+	Stream   AnalysisStream
+	Scope    *AnalysisScope
+	Retry    AnalysisRetry
 }
 
 // Only non-secret, effective model settings may cross the analysis boundary
@@ -74,6 +75,10 @@ func (m AnalysisModel) settings(fallback M) M {
 }
 
 func (q *request) analyze(call AnalysisRequest) (AnalysisResponse, error) {
+	if err := q.Context.Err(); err != nil {
+		return AnalysisResponse{}, err
+	}
+	call.Language = q.responseLanguage()
 	if call.Scope == nil {
 		return q.runLLMCascade(call)
 	}

@@ -22,30 +22,59 @@ var pluginVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
-	SourceMode                 string                    `json:"source_mode,omitempty"`
-	ConnectionCheck            string                    `json:"connection_check,omitempty"`
-	Kind                       string                    `json:"kind,omitempty"`
-	StatusMetrics              []sourceMetricDefinition  `json:"status_metrics,omitzero"`
-	ID                         string                    `json:"id"`
-	Label                      string                    `json:"label"`
-	Version                    string                    `json:"version"`
-	APIVersion                 string                    `json:"api_version"`
-	Permissions                []string                  `json:"permissions"`
-	Runtime                    string                    `json:"runtime"`
-	Entrypoint                 string                    `json:"entrypoint"`
-	AdoptSourceID              string                    `json:"adopt_source_id,omitempty"`
-	AuthFlows                  []pluginAuthFlow          `json:"auth_flows,omitempty"`
-	SettingsFields             []pluginSettingsField     `json:"settings_fields,omitempty"`
-	ConfigurationSteps         []pluginConfigurationStep `json:"configuration_steps,omitempty"`
-	ResourceRules              []pluginResourceRule      `json:"resource_rules,omitempty"`
-	SHA256                     map[string]string         `json:"sha256"`
-	Icon                       string                    `json:"icon,omitempty"`
-	SourceCapabilities         []pluginSourceCapability  `json:"source_capabilities,omitempty"`
-	DeleteImportedDataOnDelete bool                      `json:"delete_imported_data_on_delete,omitempty"`
-	AnalysisTypes              []pluginAnalysisType      `json:"analysis_types,omitempty"`
+	SourceMode                 string                     `json:"source_mode,omitempty"`
+	ConnectionCheck            string                     `json:"connection_check,omitempty"`
+	Kind                       string                     `json:"kind,omitempty"`
+	StatusMetrics              []sourceMetricDefinition   `json:"status_metrics,omitzero"`
+	ID                         string                     `json:"id"`
+	Label                      string                     `json:"label"`
+	Version                    string                     `json:"version"`
+	APIVersion                 string                     `json:"api_version"`
+	Permissions                []string                   `json:"permissions"`
+	Runtime                    string                     `json:"runtime"`
+	Entrypoint                 string                     `json:"entrypoint"`
+	AdoptSourceID              string                     `json:"adopt_source_id,omitempty"`
+	AuthFlows                  []pluginAuthFlow           `json:"auth_flows,omitempty"`
+	SettingsFields             []pluginSettingsField      `json:"settings_fields,omitempty"`
+	ConfigurationSteps         []pluginConfigurationStep  `json:"configuration_steps,omitempty"`
+	ResourceRules              []pluginResourceRule       `json:"resource_rules,omitempty"`
+	SHA256                     map[string]string          `json:"sha256"`
+	Icon                       string                     `json:"icon,omitempty"`
+	SourceCapabilities         []pluginSourceCapability   `json:"source_capabilities,omitempty"`
+	DeleteImportedDataOnDelete bool                       `json:"delete_imported_data_on_delete,omitempty"`
+	AnalysisTypes              []pluginAnalysisType       `json:"analysis_types,omitempty"`
+	WorkflowComponents         []workflowPluginComponent  `json:"workflow_components,omitempty"`
+	WorkflowDefinitions        []pluginWorkflowDefinition `json:"workflow_definitions,omitempty"`
+}
+
+type pluginWorkflowDefinition struct {
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	Description string        `json:"description,omitempty"`
+	Graph       workflowGraph `json:"graph"`
+}
+
+type workflowPluginComponent struct {
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Description      string   `json:"description,omitempty"`
+	LLMInstructions  string   `json:"llm_instructions"`
+	Category         string   `json:"category,omitempty"`
+	Version          int      `json:"version"`
+	Icon             string   `json:"icon"`
+	Outputs          []string `json:"outputs"`
+	ParametersSchema M        `json:"parameters_schema"`
+	ContextSchema    M        `json:"context_schema,omitempty"`
+	Reads            []string `json:"reads,omitempty"`
+	Writes           []string `json:"writes,omitempty"`
+	Capabilities     []string `json:"capabilities,omitempty"`
+	SideEffects      bool     `json:"side_effects,omitempty"`
+	SimulationSafe   bool     `json:"simulation_safe,omitempty"`
+	Idempotent       bool     `json:"idempotent,omitempty"`
 }
 
 type pluginSourceCapability struct {
+	WorkflowComponents         []workflowPluginComponent `json:"workflow_components,omitempty"`
 	DirectConnection           bool                      `json:"direct_connection,omitempty"`
 	SourceMode                 string                    `json:"source_mode,omitempty"`
 	ConnectionCheck            string                    `json:"connection_check,omitempty"`
@@ -284,20 +313,22 @@ type pluginConfigurationStep struct {
 }
 
 type pluginSettingsField struct {
-	ProjectMapping bool                    `json:"project_mapping,omitempty"`
-	Scope          string                  `json:"scope,omitempty"`
-	Options        []pluginSettingOption   `json:"options,omitempty"`
-	When           *pluginSettingCondition `json:"when,omitempty"`
-	ID             string                  `json:"id"`
-	Label          string                  `json:"label"`
-	CatalogHandler string                  `json:"catalog_handler,omitempty"`
-	IntegerMin     int                     `json:"integer_min,omitempty"`
-	IntegerMax     int                     `json:"integer_max,omitempty"`
-	Secret         bool                    `json:"secret"`
-	Required       bool                    `json:"required,omitempty"`
-	Multiline      bool                    `json:"multiline,omitempty"`
-	Table          bool                    `json:"table,omitempty"`
-	Hidden         bool                    `json:"hidden,omitempty"`
+	ProjectMapping     bool                    `json:"project_mapping,omitempty"`
+	Scope              string                  `json:"scope,omitempty"`
+	Options            []pluginSettingOption   `json:"options,omitempty"`
+	When               *pluginSettingCondition `json:"when,omitempty"`
+	ID                 string                  `json:"id"`
+	Label              string                  `json:"label"`
+	CatalogHandler     string                  `json:"catalog_handler,omitempty"`
+	CatalogSearch      bool                    `json:"catalog_search,omitempty"`
+	CatalogPlaceholder string                  `json:"catalog_placeholder,omitempty"`
+	IntegerMin         int                     `json:"integer_min,omitempty"`
+	IntegerMax         int                     `json:"integer_max,omitempty"`
+	Secret             bool                    `json:"secret"`
+	Required           bool                    `json:"required,omitempty"`
+	Multiline          bool                    `json:"multiline,omitempty"`
+	Table              bool                    `json:"table,omitempty"`
+	Hidden             bool                    `json:"hidden,omitempty"`
 }
 
 func nativePluginFile(name string, prefix []byte) bool {
@@ -389,7 +420,20 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	if len(manifest.AnalysisTypes) > 64 || len(manifest.AnalysisTypes) > 0 && !seen[pluginLLMAnalyze] {
 		return manifest, "", invalid
 	}
+	if len(manifest.WorkflowDefinitions) > 16 || len(manifest.WorkflowDefinitions) > 0 && (!seen[pluginWorkflowExecute] || manifest.Kind != "workflow") {
+		return manifest, "", invalid
+	}
+	processIDs := map[string]bool{}
+	for _, process := range manifest.WorkflowDefinitions {
+		if !sourceID.MatchString(process.ID) || len(process.ID) > 64 || processIDs[process.ID] || clean(process.Name) == "" || len([]rune(process.Name)) > 200 || len([]rune(process.Description)) > 2000 || len(process.Graph.Nodes) == 0 || len(process.Graph.Nodes) > 200 || len(workflowJSON(process.Graph)) > 2<<20 {
+			return manifest, "", invalid
+		}
+		processIDs[process.ID] = true
+	}
 	analysisIDs := map[string]bool{}
+	if !validWorkflowComponents(manifest.WorkflowComponents, seen, files) {
+		return manifest, "", invalid
+	}
 	for _, analysis := range manifest.AnalysisTypes {
 		if !pluginMetricName.MatchString(analysis.ID) || analysisIDs[analysis.ID] ||
 			clean(analysis.Label) == "" || len([]rune(analysis.Label)) > 255 ||
@@ -426,7 +470,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	for _, field := range manifest.SettingsFields {
 		if !sourceID.MatchString(field.ID) || len(field.ID) > 64 ||
 			fieldIDs[field.ID] || clean(field.Label) == "" || len([]rune(field.Label)) > 100 ||
-			field.CatalogHandler != "" && (!field.Table || files[field.CatalogHandler] == nil || !strings.HasSuffix(field.CatalogHandler, ".mjs")) {
+			field.CatalogHandler != "" && (!field.Table && !field.CatalogSearch || files[field.CatalogHandler] == nil || !strings.HasSuffix(field.CatalogHandler, ".mjs")) {
 			return manifest, "", invalid
 		}
 		fieldIDs[field.ID] = true
@@ -478,7 +522,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 			}
 			capPermissions[permission] = true
 		}
-		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginMeetingWrite] && !capPermissions[pluginResourceRead] && !capPermissions[pluginLLMAnalyze] && !capPermissions[pluginDocumentWrite] ||
+		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginMeetingWrite] && !capPermissions[pluginResourceRead] && !capPermissions[pluginLLMAnalyze] && !capPermissions[pluginDocumentWrite] && !capPermissions[pluginWorkflowExecute] ||
 			len(capability.AuthFlows) > 0 && !capPermissions["auth.interactive"] ||
 			len(capability.ResourceRules) > 0 && !capPermissions[pluginResourceRead] {
 			return manifest, "", invalid
@@ -489,11 +533,14 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		if capability.ConnectionCheck != "" && (files[capability.ConnectionCheck] == nil || !strings.HasSuffix(capability.ConnectionCheck, ".mjs")) {
 			return manifest, "", invalid
 		}
+		if !validWorkflowComponents(capability.WorkflowComponents, capPermissions, files) {
+			return manifest, "", invalid
+		}
 		capFields := map[string]pluginSettingsField{}
 		for _, field := range capability.SettingsFields {
 			if !sourceID.MatchString(field.ID) || len(field.ID) > 64 || capFields[field.ID].ID != "" ||
 				clean(field.Label) == "" || len([]rune(field.Label)) > 100 ||
-				field.CatalogHandler != "" && (!field.Table || files[field.CatalogHandler] == nil || !strings.HasSuffix(field.CatalogHandler, ".mjs")) {
+				field.CatalogHandler != "" && (!field.Table && !field.CatalogSearch || files[field.CatalogHandler] == nil || !strings.HasSuffix(field.CatalogHandler, ".mjs")) {
 				return manifest, "", invalid
 			}
 			capFields[field.ID] = field
@@ -542,4 +589,29 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	digest := sha256.Sum256(raw)
 	return manifest, hex.EncodeToString(digest[:]), nil
+}
+
+func validWorkflowComponents(components []workflowPluginComponent, permissions map[string]bool, files map[string]*zip.File) bool {
+	if len(components) > 64 || len(components) > 0 && !permissions[pluginWorkflowExecute] {
+		return false
+	}
+	ids := map[string]bool{}
+	for _, c := range components {
+		if clean(c.LLMInstructions) == "" || len([]rune(c.LLMInstructions)) > 16000 || strings.ContainsRune(c.LLMInstructions, 0) {
+			return false
+		}
+		if !pluginMetricName.MatchString(c.ID) || ids[c.ID] || clean(c.Name) == "" || len([]rune(c.Name)) > 255 || (c.Version < 1 || c.Version > 1000) || c.Icon == "" || !validPluginIcon(c.Icon, files) || len(c.Outputs) < 1 || len(c.Outputs) > 16 || c.ParametersSchema == nil || c.SideEffects && len(c.Reads) == 0 {
+			return false
+		}
+		if _, err := workflowCompileSchema(c.ParametersSchema); err != nil {
+			return false
+		}
+		if c.ContextSchema != nil {
+			if _, err := workflowCompileSchema(c.ContextSchema); err != nil {
+				return false
+			}
+		}
+		ids[c.ID] = true
+	}
+	return true
 }
