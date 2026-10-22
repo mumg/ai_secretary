@@ -123,7 +123,7 @@ func TestEngineRejectsUntrustedInputsAndFailClosesBeforeRepair(t *testing.T) {
 	if e != nil || r.Result.Status != "denied" || host.repairs != 0 {
 		t.Fatal("repair allowed without permission")
 	}
-	engine.AllowRepairs = true
+	engine.ConfirmRepair = func(context.Context, Command) bool { return true }
 	audit.fail = true
 	if _, e = engine.Execute(context.Background(), command(8, "service_restart", Arguments{Target: 1, Apply: true})); e == nil || host.repairs != 0 {
 		t.Fatal("repair ran without audit")

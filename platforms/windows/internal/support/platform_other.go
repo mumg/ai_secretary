@@ -20,6 +20,8 @@ func systemMetrics(string) map[string]int64                     { return map[str
 func serviceProbe(context.Context, string, int) Result          { return Result{Status: "unsupported"} }
 func repairService(context.Context, string, string, int) Result { return Result{Status: "unsupported"} }
 func NativePaths() (string, string, string, error)              { return "", "", "", ErrUnavailable }
+func EnsureAdministrator() (bool, error)                        { return false, ErrUnavailable }
+func ConfirmLocalRepair(context.Context, Command) bool          { return false }
 
 func processProbe(context.Context, string) Result { return Result{Status: "unsupported"} }
 

@@ -36,9 +36,9 @@ A public release does not deploy the gateway.
 
 The build produces a Windows x64 client, Windows/macOS arm64/Linux operator
 CLIs, a Linux amd64 relay, an artifact manifest and SHA256SUMS. No application
-installation or Python runtime is required on the client. Run the portable EXE
-from a normal user session. Read-only checks work without elevation; service
-queries or protected storage may return `permission_denied`.
+installation or Python runtime is required on the client. Start the portable EXE
+normally: it requests Windows UAC elevation before diagnostics and session creation.
+Refusing UAC stops startup. Version/help do not request elevation.
 
 ## Client operation
 
@@ -52,12 +52,15 @@ A missing public route is reported as unavailable. Offline use:
 .\AI-Secretary-Support-VERSION-BUILD-windows-x64.exe --offline
 ```
 
-Remote writes are disabled unless the user locally starts with
-`--allow-repairs`. They are limited to starting/restarting known services and
-pausing/resuming processing. Administrative actions still need an already
-elevated process; there is no automatic UAC prompt or elevation through the
-remote protocol. Service configuration and paths are verified locally before
-service control. Modified service commands are refused.
+Every remote write needs a separate native confirmation on the client's computer.
+The dialog describes the fixed operation, defaults to No, and expires after 30
+seconds. Rejection, cancellation, timeout or session shutdown prevents execution;
+late approval cannot start an expired operation. Approval is logged before action
+and is never reused for another command. Read-only probes and repair plans do not
+prompt. `--allow-repairs` remains accepted for compatibility and cannot bypass
+confirmation. Writes are limited to known service start/restart and processing
+pause/resume. Service configuration and paths are verified locally before service
+control. Modified service commands are refused.
 
 ## Operator / AI interface
 
@@ -90,7 +93,7 @@ session; use one process for all commands.
 ```
 
 The first restart command is a plan; `apply:true` requests execution and is
-rejected unless the user enabled repairs locally. Service target slots: 1
+executed only after the user approves that particular operation locally. Service target slots: 1
 PostgreSQL, 2 parser, 3 embedding, 4 API, 5 worker, 6 proxy. A model probe uses
 slot 0 for the configured default or ordinal enabled-connection slots 1..63;
 connection IDs, names, addresses and credentials never leave the client.
