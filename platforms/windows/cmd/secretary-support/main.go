@@ -75,6 +75,10 @@ func run() int {
 		defer cancel()
 		transport.Close(closeCtx)
 	}()
+	if audit.Append("session_registered", map[string]any{"session_id": credentials.ID, "protocol": support.Protocol}) != nil {
+		fmt.Fprintln(os.Stderr, "Ошибка записи аудита. Сессия остановлена.")
+		return 1
+	}
 	fmt.Printf("\nКод доступа (действует не более 30 минут):\n%s\n\nПередайте код диагносту. Для немедленного отключения нажмите Ctrl+C.\n", credentials.Code())
 	if *allow {
 		fmt.Println("Разрешены ограниченные исправления служб и паузы обработки.")
