@@ -82,7 +82,11 @@ func run() int {
 		fmt.Println("Режим только диагностики. Удалённые изменения запрещены.")
 	}
 	e = support.RunDevice(ctx, transport, credentials, engine)
-	audit.Append("session_closed", support.Result{Status: "ok"})
+	closed := support.Result{Status: "ok"}
+	if e != nil && ctx.Err() == nil {
+		closed.Status = "failed"
+	}
+	audit.Append("session_closed", closed)
 	if ctx.Err() != nil {
 		return 0
 	}

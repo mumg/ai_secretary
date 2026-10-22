@@ -157,7 +157,7 @@ func (h *LocalHost) Probe(ctx context.Context, name string, target int) Result {
 		m["architecture_bits"] = int64(strconv.IntSize)
 		return report(m)
 	case "installation":
-		m := map[string]int64{"registered": boolean(h.Root != ""), "data_present": present(h.Data, ".")}
+		m := map[string]int64{"registered": boolean(installationRegistered(h.Root)), "data_present": present(h.Data, ".")}
 		b, e := readLocal(h.Data, "installed.json", 64<<10)
 		var installed struct {
 			Version string `json:"version"`
