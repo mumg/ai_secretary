@@ -180,6 +180,40 @@ test('source addition opens wizard; package management has no configuration; com
   assert.equal(saved.src_1.token,'example-token');
 });
 
+test('existing MTS authorization permits Next without a desktop bridge or repeat login', async t => {
+  const {w,items,add,submit} = await harness(t);
+  await add('Synthetic existing meetings source');
+  const plugin = items[1];
+  plugin.package_id = 'mts_link_meetings';
+  plugin.settings_values = {base_url:'https://gw.mts-link.ru'};
+  plugin.settings_fields = [{id:'base_url',label:'Gateway',required:true}];
+  plugin.configuration_steps = [
+    {id:'connection',label:'Connection',fields:['base_url']},
+    {id:'corporate_sso',label:'Корпоративный вход',auth_flow:'corporate_sso'},
+    {id:'chats',label:'Чаты и каналы',fields:[]},
+  ];
+  plugin.auth_flows = [{id:'corporate_sso',label:'Войти через SSO',handler:'auth.mjs',identity_label:'Email'}];
+  plugin.auth_configured = true;
+  await w.openPluginSourceWizard(plugin.id);
+  await submit();
+  const el = id => w.document.getElementById(id);
+  assert.match(el('pluginSourceWizardProgress').textContent,/Корпоративный вход/);
+  assert.equal(el('pluginSourceWizardNext').disabled,false);
+  assert.match(el('pluginSourceWizardFields').textContent,/Вход в источник выполнен/);
+  assert.doesNotMatch(el('pluginSourceWizardFields').textContent,/Для SSO откройте/);
+  await submit();
+  assert.match(el('pluginSourceWizardProgress').textContent,/Чаты и каналы/);
+  // Losing credentials must block reuse even if the desktop bridge is ready.
+  plugin.auth_configured = false;
+  el('pluginSourceWizardBack').click();
+  w.dispatchEvent(new w.MessageEvent('message',{source:w,origin:w.location.origin,
+    data:{channel:'improver-plugin-auth-v1',from:'desktop',transport:'desktop',action:'ready'}}));
+  assert.equal(el('pluginSourceWizardNext').disabled,true);
+  await submit();
+  assert.match(el('pluginSourceWizardProgress').textContent,/Корпоративный вход/);
+  assert.equal(plugin.configuration_complete,false);
+});
+
 test('SSO wizard requires desktop bridge and captured authorization before completing', async t => {
   const {w,items,add,submit} = await harness(t);
   await add('Wiki SSO');

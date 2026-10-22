@@ -58,3 +58,30 @@ test('saved errors load on demand without starting live debug and render respons
   assert.equal(d.querySelector('pre script,pre img'),null);
   assert.equal(d.getElementById('debug-clear').textContent,'Обновить');
 });
+
+test('live reasoning appears before the answer and stays separate, including a viewer opened mid-call', t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), { url: 'http://localhost/app/chat-debug', runScripts: 'outside-only' });
+  const w = dom.window, d = w.document;
+  t.after(() => w.close());
+  let stream;
+  w.EventSource = class {
+    constructor() { stream = this; }
+    close() {}
+    message(event, text) { this.onmessage({ data: JSON.stringify({ type: 'llm_debug', event, call: { id: 'synthetic-live', model: 'synthetic-model', text } }) }); }
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  stream.message('reasoning', 'Synthetic reasoning ');
+  assert.equal(d.querySelector('.debug-reasoning').hidden, false);
+  assert.equal(d.querySelector('.debug-reasoning-title').hidden, false);
+  assert.equal(d.querySelector('.debug-reasoning').textContent, 'Synthetic reasoning ');
+  assert.equal(d.querySelector('.debug-response').textContent, '');
+  assert.match(d.querySelector('.debug-request').textContent, /до открытия/);
+  stream.message('reasoning', '<img src=x onerror=alert(1)>');
+  assert.equal(d.querySelector('.debug-reasoning').textContent, 'Synthetic reasoning <img src=x onerror=alert(1)>');
+  assert.equal(d.querySelector('.debug-reasoning img'), null);
+  stream.message('delta', '{"reference_ids":[]}');
+  assert.equal(d.querySelector('.debug-response').textContent, '{"reference_ids":[]}');
+  assert.equal(d.querySelector('.debug-call').querySelectorAll('.debug-reasoning').length, 1);
+  d.querySelector('#debug-clear').click();
+  assert.equal(d.querySelector('.debug-call'), null);
+});

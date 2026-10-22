@@ -292,18 +292,19 @@ function renderPluginSourceWizard() {
     if (field.options?.length === 2 && field.options[0].value === "yes" && field.options[1].value === "no")
       return `<div><label class="plugin-checkbox-label">${input}<span>${escapeText(tr(field.label))}</span></label></div>`;
     return `<div><label>${escapeText(tr(field.label))}${input}</label>${link}</div>`;
-  }).join("") + (step.auth_flow ? (pluginAuthAvailable && flow
+  }).join("") + (step.auth_flow ? `<p data-plugin-auth-status>${plugin.auth_configured ? tr("Вход в источник выполнен") : tr("Для работы источника выполните вход")}</p>` + (pluginAuthAvailable && flow
     ? flow.handler
-      ? `<p>${plugin.auth_configured ? tr("Вход в источник выполнен") : tr("Для работы источника выполните вход")}</p>
-        <label>${escapeText(tr(flow.identity_label))}<input type="email" data-plugin-auth-identity value="${escapeAttr(state.authIdentity)}" autocomplete="off"></label>
+      ? `<label>${escapeText(tr(flow.identity_label))}<input type="email" data-plugin-auth-identity value="${escapeAttr(state.authIdentity)}" autocomplete="off"></label>
         <button type="button" data-plugin-auth-discover>${tr("Найти организацию")}</button>
         ${state.authChoices.length ? `<label>${tr("Организация")}<select data-plugin-auth-choice>${state.authChoices.map(choice => `<option value="${escapeAttr(choice.id)}" ${choice.id === state.authChoice ? "selected" : ""}>${escapeText(choice.label)}</option>`).join("")}</select></label><button type="button" data-plugin-auth-prepare>${escapeText(flow.label)}</button>` : ""}`
-      : `<p>${plugin.auth_configured ? tr("Вход в плагин выполнен") : tr("Для работы плагина выполните вход")}</p><button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(state.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`
-    : `<p>${tr(flow ? "Для SSO откройте настройки в настольном приложении macOS или Windows." :
+      : `<button type="button" data-plugin-action="plugin-auth" data-id="${escapeAttr(state.id)}" data-flow-id="${escapeAttr(flow.id)}">${escapeText(flow.label)}</button>`
+    : plugin.auth_configured ? "" : `<p>${tr(flow ? "Для SSO откройте настройки в настольном приложении macOS или Windows." :
       "Сценарий SSO недоступен. Проверьте HTTPS-адрес источника на первом шаге.")}</p>`) : "");
   $("pluginSourceWizardBack").hidden = state.index === 0;
   $("pluginSourceWizardNext").textContent = state.index === steps.length - 1 ? tr("Сохранить настройки") : tr("Далее");
-  $("pluginSourceWizardNext").disabled = Boolean(step.auth_flow && (!pluginAuthAvailable || !flow || !plugin.auth_configured));
+  // The bridge is needed to perform a new login, not to reuse credentials
+  // already confirmed by the server while editing an existing source.
+  $("pluginSourceWizardNext").disabled = Boolean(step.auth_flow && !plugin.auth_configured);
   $("pluginSourceWizardError").hidden = true;
   if (state.busy) $("pluginSourceWizardDialog").querySelectorAll("button").forEach(button => { button.disabled = true; });
 }

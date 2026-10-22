@@ -11,7 +11,8 @@ SCRIPT = ROOT / "scripts" / "publish_github_release.sh"
 
 
 class PublishReleaseTests(unittest.TestCase):
-    def run_publish(self, directory: Path, body: str | None, asset_name: str = "sample.dmg") -> subprocess.CompletedProcess[str]:
+    def run_publish(self, directory: Path, body: str | None, asset_name: str = "sample.dmg",
+                    tag: str = "macos-v0.7.83") -> subprocess.CompletedProcess[str]:
         gh = directory / "gh"
         gh.write_text(
             "#!/usr/bin/env python3\n"
@@ -34,7 +35,7 @@ class PublishReleaseTests(unittest.TestCase):
             GITHUB_SHA="a" * 40,
         )
         return subprocess.run(
-            ["bash", str(SCRIPT), "macos-v0.7.83", "macOS 0.7.83", "Описание", str(asset)],
+            ["bash", str(SCRIPT), tag, "macOS 0.7.83", "Описание", str(asset)],
             env=env,
             text=True,
             capture_output=True,
@@ -65,6 +66,23 @@ class PublishReleaseTests(unittest.TestCase):
             calls = [json.loads(line) for line in (directory / "calls.jsonl").read_text().splitlines()]
             self.assertTrue(all(call[:2] == ["release", "view"] for call in calls))
 
+    def test_support_notes_contain_only_supplied_description(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            result = self.run_publish(directory, None, tag="windows-support-v1.2.3-" + "a" * 12)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            create = json.loads((directory / "calls.jsonl").read_text().splitlines()[-1])
+            self.assertEqual(create[create.index("--notes") + 1], "Описание")
+
+    def test_support_without_footer_is_reused_only_when_tag_binds_source(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            same = self.run_publish(directory, "Описание", tag="windows-support-v1.2.3-" + "a" * 12)
+            self.assertEqual(same.returncode, 0, same.stderr)
+            other = self.run_publish(directory, "Описание", tag="windows-support-v1.2.3-" + "b" * 12)
+            self.assertNotEqual(other.returncode, 0)
+            self.assertIn("another source commit", other.stderr)
+
     def test_linux_packages_are_accepted_for_release(self):
         for extension in ("AppImage", "deb", "rpm"):
             with self.subTest(extension=extension), tempfile.TemporaryDirectory() as name:
@@ -72,10 +90,26 @@ class PublishReleaseTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_unexpected_asset_is_rejected(self):
-        with tempfile.TemporaryDirectory() as name:
-            result = self.run_publish(Path(name), None, "source.tar.gz")
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("unsupported release asset", result.stderr)
+        for asset in ("source.tar.gz", "source.zip", "artifact.json", "arbitrary-linux-binary"):
+            with self.subTest(asset=asset), tempfile.TemporaryDirectory() as name:
+                result = self.run_publish(Path(name), None, asset)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("unsupported release asset", result.stderr)
+
+    def test_only_public_support_client_and_licenses_are_accepted(self):
+        for asset in ("AI-Secretary-Support-Licenses.zip", "AI-Secretary-Support-1.2.3-test-windows-x64.exe"):
+            with self.subTest(asset=asset), tempfile.TemporaryDirectory() as name:
+                result = self.run_publish(Path(name), None, asset)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_private_support_tools_are_rejected_including_exe(self):
+        for asset in ("AI-Secretary-Diagnose-1.2.3-test-windows-x64.exe",
+                      "ai-secretary-diagnose-linux-amd64", "ai-secretary-diagnose-macos-arm64",
+                      "ai-secretary-support-relay-linux-amd64"):
+            with self.subTest(asset=asset), tempfile.TemporaryDirectory() as name:
+                result = self.run_publish(Path(name), None, asset)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Private support operator asset refused", result.stderr)
 
 
 if __name__ == "__main__":

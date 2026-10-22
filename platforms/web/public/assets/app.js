@@ -955,7 +955,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const color = row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error";
       const retry = row.outcome === "timeout" && row.retryable;
       if (row.has_error_exchange) {
-        return `<button type="button" class="tag ${color} llm-error-exchange" data-llm-errors="${e(row.id)}" title="${e(tr("Открыть запрос и ответ"))}">${label}</button>${retry ? `<br><button type="button" class="llm-retry" data-llm-retry="${e(row.id)}">${tr("Повторить анализ сейчас")}</button>` : ""}`;
+        const badge = `<button type="button" class="tag ${color} llm-error-exchange" data-llm-errors="${e(row.id)}" title="${e(tr("Открыть запрос и ответ"))}">${label}</button>`;
+        return retry ? `<span class="llm-outcome-actions"><button type="button" class="llm-retry llm-retry-icon" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}" aria-label="${e(tr("Повторить анализ сейчас"))}"><span aria-hidden="true">↻</span></button>${badge}</span>` : badge;
       }
       if (retry) return `<button type="button" class="tag error llm-retry" data-llm-retry="${e(row.id)}" title="${e(tr("Повторить анализ сейчас"))}">${label}</button>`;
       return `<span class="tag ${color}">${label}</span>`;

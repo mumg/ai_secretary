@@ -392,3 +392,7 @@ installer's `EMBEDDINGPORT` parameter.
 runner `platforms/windows/smoke-cleaner.ps1`. Workflow `windows-cleaner.yml`
 собирает и публикует проверенный EXE с контрольной суммой; он не требует
 полного Windows payload и не публикует исходный код.
+
+## Удалённая поддержка
+
+Требования: [support.md](../../requirements/support.md). Сборка отдельной утилиты: `python3 platforms/windows/build-support.py`. Протокол, каталог, работа диагноста и развёртывание ретранслятора описаны в [технической инструкции](../../tools/support/README.md).

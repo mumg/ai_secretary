@@ -22,6 +22,7 @@ var pluginVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
+	Diagnostics                *pluginDiagnostics         `json:"diagnostics,omitempty"`
 	SourceMode                 string                     `json:"source_mode,omitempty"`
 	ConnectionCheck            string                     `json:"connection_check,omitempty"`
 	Kind                       string                     `json:"kind,omitempty"`
@@ -74,6 +75,7 @@ type workflowPluginComponent struct {
 }
 
 type pluginSourceCapability struct {
+	Diagnostics                *pluginDiagnostics        `json:"diagnostics,omitempty"`
 	WorkflowComponents         []workflowPluginComponent `json:"workflow_components,omitempty"`
 	DirectConnection           bool                      `json:"direct_connection,omitempty"`
 	SourceMode                 string                    `json:"source_mode,omitempty"`
@@ -404,7 +406,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		return manifest, "", invalid
 	}
 	manifest.Label = clean(manifest.Label)
-	if !validMetricDefinitions(manifest.StatusMetrics) {
+	if !validMetricDefinitions(manifest.StatusMetrics) || !validPluginDiagnostics(manifest.Diagnostics, manifest.ID) {
 		return manifest, "", invalid
 	}
 	seen := map[string]bool{}
@@ -507,7 +509,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		if capability.AdapterType != "" && (!sourceID.MatchString(capability.AdapterType) || len(capability.AdapterType) > 64) {
 			return manifest, "", invalid
 		}
-		if !validMetricDefinitions(capability.StatusMetrics) || !sourceID.MatchString(capability.ID) || len(capability.ID) > 64 || capabilityIDs[capability.ID] ||
+		if !validMetricDefinitions(capability.StatusMetrics) || !validPluginDiagnostics(capability.Diagnostics, manifest.ID) || !sourceID.MatchString(capability.ID) || len(capability.ID) > 64 || capabilityIDs[capability.ID] ||
 			clean(capability.Label) == "" || len([]rune(capability.Label)) > 100 ||
 			len(capability.Permissions) == 0 || len(capability.Permissions) > len(manifest.Permissions) ||
 			len(capability.SettingsFields) > 16 || len(capability.AuthFlows) > 4 ||

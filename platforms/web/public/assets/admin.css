@@ -27,6 +27,7 @@ body.setup-mode .shell > :not(#setupWizard), body.setup-mode .copyright { displa
 body.setup-mode .shell { width: min(900px, calc(100% - 28px)); margin: min(9vh, 80px) auto 72px; }
 body.setup-mode .setup-wizard { margin-top: 0; }
 body.setup-mode:has(dialog[open]) .shell { visibility: hidden; }
+body.setup-mode :is(#closeDialog, #cancelDialog, #pluginSourceWizardClose, #folderSourceCancel, #closeDataSourceDialog, #cancelDataSourceDialog) { display: none !important; }
 body.setup-mode.setup-model #setupWizard #analysisConfig { display: block !important; margin: 20px 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 body.setup-mode.setup-identity #setupWizard #analysis { display: block !important; margin: 20px 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 body.setup-mode.setup-model #analysisConfig .section-heading,

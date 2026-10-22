@@ -654,6 +654,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 					}
 				}
 			}
+			debug.reasoning(thinking)
 			debug.append(delta)
 			measurement.generated.WriteString(thinking)
 			measurement.generated.WriteString(delta)
@@ -710,9 +711,16 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 				}
 			}
 		}
+		thinking := str(message, "thinking")
+		if openai {
+			thinking = str(message, "reasoning_content")
+			if thinking == "" {
+				thinking = str(message, "reasoning")
+			}
+		}
+		debug.reasoning(thinking)
 		debug.append(str(message, "content"))
-		measurement.generated.WriteString(str(message, "thinking"))
-		measurement.generated.WriteString(str(message, "reasoning_content"))
+		measurement.generated.WriteString(thinking)
 		measurement.generated.WriteString(str(message, "content"))
 		if !openai && str(result, "done_reason") == "length" {
 			return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}

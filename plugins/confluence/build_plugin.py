@@ -19,7 +19,7 @@ STATUS_METRICS = [{'key': 'source_events', 'label': 'Записей', 'format': 
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.23"
+VERSION = "1.2.24"
 
 
 def build(output: Path) -> None:
@@ -37,7 +37,7 @@ def build(output: Path) -> None:
         "assets/NOTICE.md": (HERE / "assets/NOTICE.md").read_bytes(),
     }
     manifest = {
-        "id": "confluence_resources",
+        "id": "confluence_resources", "diagnostics": json.loads((ROOT / "plugin-sdk/diagnostics.json").read_text(encoding="utf-8"))["confluence_resources"],
         "label": "Confluence",
         "version": VERSION,
         "icon": "assets/icon.png",
