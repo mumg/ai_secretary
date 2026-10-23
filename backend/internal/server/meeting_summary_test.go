@@ -49,7 +49,7 @@ func TestMeetingSummaryDoesNotInferParticipantRoles(t *testing.T) {
 	if calls != 1 || str(result, "summary") != expected {
 		t.Fatal("names or explicit action ownership were lost")
 	}
-	for _, key := range []string{"analyze", "meeting_summary_facts", "meeting_summary"} {
+	for _, key := range []string{"analyze", "meeting_summary_direct"} {
 		if !strings.Contains(str(obj(llmDefinitions, "prompts"), key), "Не определяй и не указывай роли") {
 			t.Fatalf("meeting analysis stage %s lacks participant policy", key)
 		}

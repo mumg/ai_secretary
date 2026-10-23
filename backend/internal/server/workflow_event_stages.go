@@ -104,7 +104,7 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 		payload["external_resources"] = readyResources
 		payload["external_resource_gaps"] = resourceGaps
 		prompt := q.mailMemoryPrompt(event, payload, "message_analysis", str(obj(llmDefinitions, "prompts"), "analyze")) + "\n\n" + directoryPromptPolicy
-		response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: "message_analysis", Prompt: prompt, Schema: "AnalysisResult", Input: payload}))
+		response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: "message_analysis", Prompt: prompt, Schema: "AnalysisResult", Input: compactLLMInput(payload)}))
 		analysis := response.Value
 		llm = response.Model.settings(llm)
 		analysis["external_context"] = M{"resources": readyResources, "gaps": resourceGaps}

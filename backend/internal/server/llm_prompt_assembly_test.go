@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mumg/ai_secretary/backend/internal/store"
 )
@@ -110,5 +111,40 @@ func TestFitRecordsHonoursObservedTokenRatio(t *testing.T) {
 	packed := fitRecords(records, 1000, heavy)
 	if len(packed) != 1 || heavy(packed) > 1000 {
 		t.Fatalf("custom token measure was ignored: %d", heavy(packed))
+	}
+}
+
+func TestCompactLLMInputDropsOnlyEmptyFields(t *testing.T) {
+	input := M{"body": "Synthetic body", "summary": " ", "resources": []M{}, "gaps": []any{}, "author": nil,
+		"flag": false, "count": 0, "existing": []M{}, "nested": M{"keep": []any{}}}
+	got := compactLLMInput(input, "existing")
+	for _, key := range []string{"body", "flag", "count", "existing", "nested"} {
+		if _, ok := got[key]; !ok {
+			t.Fatalf("%s was dropped: %v", key, got)
+		}
+	}
+	for _, key := range []string{"summary", "resources", "gaps", "author"} {
+		if _, ok := got[key]; ok {
+			t.Fatalf("empty %s was kept: %v", key, got)
+		}
+	}
+	if len(input) != 9 {
+		t.Fatal("compaction changed the stored analysis input")
+	}
+}
+
+func TestAnalysisWorkdayKeepsDeadlineFacts(t *testing.T) {
+	now := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
+	calendar := M{"country": "RU", "workday_start": "10:00", "workday_end": "17:00", "daily_plan_time": "08:00", "auto_update": true,
+		"weekend_due_policy": "previous_workday", "working_dates": []any{"2025-01-11", "2026-11-01"}, "non_working_dates": []any{"2027-05-01"}}
+	got := analysisWorkday(calendar, now)
+	if got["workday_end"] != "17:00" || got["country"] != "RU" || got["weekend_due_policy"] != "previous_workday" {
+		t.Fatalf("deadline facts lost: %v", got)
+	}
+	if got["daily_plan_time"] != nil || got["auto_update"] != nil || got["non_working_dates"] != nil {
+		t.Fatalf("irrelevant calendar fields kept: %v", got)
+	}
+	if dates, _ := got["working_dates"].([]string); len(dates) != 1 || dates[0] != "2026-11-01" {
+		t.Fatalf("near exceptions not kept: %v", got["working_dates"])
 	}
 }

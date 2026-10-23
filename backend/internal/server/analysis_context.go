@@ -2,6 +2,8 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -114,7 +116,7 @@ func (q *request) messageAnalysisContext(event M) messageAnalysisContext {
 	payload := messageAnalysisInput{
 		CurrentDatetime: q.now(), Timezone: str(obj(settings, "server"), "timezone"),
 		UserIdentity: analysisIdentity{names, addresses}, AssignmentSignals: assignment,
-		Workday: obj(settings, "calendar"), Relationships: settings["relationships"], WorkRole: settings["work_role"],
+		Workday: analysisWorkday(obj(settings, "calendar"), q.now()), Relationships: settings["relationships"], WorkRole: settings["work_role"],
 		SourceType: str(event, "source_type"), EventType: str(event, "event_type"), Direction: str(event, "direction"),
 		Subject: event["subject"], Author: event["author"], Participants: event["participants"],
 		Body: body, AttachmentsText: q.attachmentTexts(event),
@@ -128,9 +130,60 @@ func (q *request) messageAnalysisContext(event M) messageAnalysisContext {
 		if checks == nil {
 			checks = q.transcriptPersonChecks(event)
 		}
-		payload["person_directory"] = M{"policy": directoryPromptPolicy, "checks": checks}
-	} else {
-		payload["person_directory"] = M{"policy": directoryPromptPolicy}
+		// The policy itself is part of each system prompt; the input carries facts.
+		payload["person_directory"] = M{"checks": checks}
 	}
 	return messageAnalysisContext{payload, rows, tasks, assignment, names, addresses}
+}
+
+// analysisWorkday keeps the calendar facts deadlines depend on. Holidays follow
+// from country; only near manual exceptions can affect a relative deadline.
+func analysisWorkday(calendar M, now time.Time) M {
+	workday := pick(calendar, "country", "workday_start", "workday_end", "weekend_due_policy")
+	first, last := now.Format("2006-01-02"), now.AddDate(0, 0, 60).Format("2006-01-02")
+	for _, key := range []string{"working_dates", "non_working_dates"} {
+		dates := []string{}
+		for _, date := range stringsArray(calendar[key]) {
+			if date >= first && date <= last {
+				dates = append(dates, date)
+			}
+		}
+		if len(dates) > 0 {
+			workday[key] = dates
+		}
+	}
+	return workday
+}
+
+// compactLLMInput drops empty top-level fields. For the model an absent field
+// and an empty one mean the same, while empty envelopes cost tokens per call.
+// Fields named in keep stay even when empty because a prompt relies on them.
+func compactLLMInput(input M, keep ...string) M {
+	out := M{}
+	for key, value := range input {
+		if !emptyLLMValue(value) || slices.Contains(keep, key) {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+func emptyLLMValue(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return true
+	case string:
+		return strings.TrimSpace(v) == ""
+	case []any:
+		return len(v) == 0
+	case []M:
+		return len(v) == 0
+	case []string:
+		return len(v) == 0
+	case M:
+		return len(v) == 0
+	case map[string]any:
+		return len(v) == 0
+	}
+	return false
 }

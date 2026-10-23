@@ -346,8 +346,8 @@ func (q *request) analyzeDelegations(event, payload M) {
 	if meeting {
 		purpose = "meeting_delegations"
 	}
-	prompt := q.mailMemoryPrompt(event, input, purpose, str(obj(llmDefinitions, "prompts"), "delegations"))
-	result := must(q.analysisValue(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: AnalysisPurpose(purpose), Prompt: prompt, Schema: schema, Input: input}))
+	prompt := q.mailMemoryPrompt(event, input, purpose, str(obj(llmDefinitions, "prompts"), "delegations")) + "\n\n" + directoryPromptPolicy
+	result := must(q.analysisValue(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: AnalysisPurpose(purpose), Prompt: prompt, Schema: schema, Input: compactLLMInput(input, "existing_delegations", "relationships")}))
 	q.applyDelegationAnalysis(event, result, existing, str(payload, "body"))
 }
 func (q *request) applyDelegationAnalysis(event, result M, existing []M, body string) {
