@@ -474,7 +474,6 @@ function populateSettings(data) {
   $("llmKeyState").textContent = data.llm_api_key_configured ? tr("Ключ сохранён") : tr("Ключ не настроен");
   setSelectedModel(s.llm.model);
   scheduleLLMModels(0);
-  setValue("contextLength", s.llm.context_length);
   setValue("temperature", s.llm.temperature);
   setValue("autoConfidence", s.llm.auto_create_confidence);
   setValue("completionConfidence", s.llm.possible_completion_confidence);
@@ -547,7 +546,6 @@ async function saveSettings(event) {
       s.llm.provider = provider;
       s.llm.model = ($("llmManualModel").checked ? $("llmCustomModel").value : $("llmModel").value).trim();
       if (!s.llm.model) throw Error(tr("Выберите модель"));
-      s.llm.context_length = Number($("contextLength").value);
       s.llm.temperature = Number($("temperature").value);
       s.llm.auto_create_confidence = Number($("autoConfidence").value);
       s.llm.possible_completion_confidence = Number($("completionConfidence").value);

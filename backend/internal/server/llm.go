@@ -39,12 +39,16 @@ func acquireLLMSlot(ctx context.Context, tx pgx.Tx, capacity int) error {
 }
 
 func acquireLLMConnectionSlot(ctx context.Context, tx pgx.Tx, capacity int, id string) error {
+	return acquireLLMSlotAt(ctx, tx, capacity, llmConnectionLockBase(id))
+}
+
+func llmConnectionLockBase(id string) int64 {
 	base := int64(llmLockBase)
 	if id != "" && id != "default" {
 		sum := sha256.Sum256([]byte("llm-connection:" + id))
 		base = int64(binary.BigEndian.Uint64(sum[:8])&((1<<58)-1))*16 + (1 << 40)
 	}
-	return acquireLLMSlotAt(ctx, tx, capacity, base)
+	return base
 }
 
 func acquireLLMSlotAt(ctx context.Context, tx pgx.Tx, capacity int, base int64) error {
@@ -262,7 +266,7 @@ func correctedLLMPrompt(system string, corrections M, purpose string) string {
 }
 
 // runLLMCascade owns retry cursors and buffers output until an attempt succeeds.
-func (q *request) runLLMCascade(call AnalysisRequest) (AnalysisResponse, error) {
+func (q *request) runLLMCascadeSnapshot(call AnalysisRequest) (AnalysisResponse, error) {
 	if err := q.Context.Err(); err != nil {
 		return AnalysisResponse{}, err
 	}
@@ -272,6 +276,7 @@ func (q *request) runLLMCascade(call AnalysisRequest) (AnalysisResponse, error) 
 	system, user, schema := call.Prompt, call.Input, call.Schema
 	requestPurpose := string(call.Purpose)
 	cascade, explicit := q.llmCascade(requestPurpose)
+	call.routing.signature = hash(llmStableCascade(cascade))
 	// Remember a waiting step outside the processing transaction. A retry must
 	// not restart earlier models when a later model is temporarily unavailable.
 	cursorKey := llmCascadeRequestKey(languagePrompt(system, call.Language), user, schema, requestPurpose, cascade)
@@ -294,7 +299,7 @@ func (q *request) runLLMCascade(call AnalysisRequest) (AnalysisResponse, error) 
 	}
 	return executeAnalysisCascade(q.Context, call, analysisCascade{
 		Steps: cascade, Start: start, Explicit: explicit,
-		Attempt: q.configuredLLM, Wait: waitAt, Clear: clearWait,
+		Attempt: q.queuedConfiguredLLM, Wait: waitAt, Clear: clearWait,
 	})
 }
 
@@ -385,7 +390,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		return &llmFailure{message: "Ошибка генерации на стороне модели", providerError: true, unavailable: true}
 	}
-	recentID := q.server.startLLMRecent(schema, purpose, user, string(call.Retry.Kind), call.Retry.ID)
+	recentID := q.attemptRecent(call)
 	q.server.annotateLLMRecent(recentID, cfg)
 	capture := &llmErrorCapture{server: q.server, call: call, cfg: cfg, recentID: recentID, length: -1,
 		request: M{"system": system, "input": user, "schema": schema}}
@@ -427,8 +432,8 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}()
 	timeout := time.Duration(num(cfg, "request_timeout_seconds")) * time.Second
 	// The transaction-scoped lock cannot leak through connection pool reuse.
-	waitStarted := time.Now()
-	tx, e := q.acquireAnalysisSlot(q.Context, cfg, call)
+	waitStarted := q.attemptWaitStarted(call)
+	tx, e := q.attemptSlot(call, cfg)
 	if e != nil {
 		return nil, e
 	}

@@ -57,8 +57,8 @@ func (s *Server) startLLMRecent(schema, purpose string, user any, retryKind stri
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	var id int64
-	if err := s.Pool.QueryRow(ctx, `INSERT INTO llm_recent_requests(request_type,subject,phase,retry_kind,retry_id,lease_until)
- VALUES($1,$2,'waiting',$3,$4,now()+interval '45 seconds') RETURNING id`, requestType, llmSubject(user), retryKind, retryID).Scan(&id); err != nil {
+	if err := s.Pool.QueryRow(ctx, `INSERT INTO llm_recent_requests(request_type,subject,phase,retry_kind,retry_id,lease_until,connection_id)
+ VALUES($1,$2,'waiting',$3,$4,now()+interval '45 seconds','') RETURNING id`, requestType, llmSubject(user), retryKind, retryID).Scan(&id); err != nil {
 		slog.Warn("LLM recent request could not be started")
 	}
 	if id != 0 {

@@ -1,0 +1,14 @@
+{
+  "id": "llm-queue-current-model",
+  "kind": "llm_queue_current_model",
+  "status": "implemented",
+  "condition": "A synthetic request waits for LLM capacity or a processing pause. The selected default model or analysis cascade changes before that request starts.",
+  "reported_behavior": "The request is pinned to a model chosen when it entered the queue and later executes with obsolete model settings.",
+  "expected_behavior": "Keep queued work unbound, resolve the current route, connection, credentials and prompt settings at admission, retain a single waiting history record and accurate actual-model metadata. Key completed checkpoints by the route actually used, so changing back to an old default cannot return another model's cached result. Do not interrupt an already running request. Paused and cancelled work must not occupy a model slot.",
+  "automated_check": [
+    "TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest",
+    "TestPausedLLMResolvesModelAfterResume",
+    "TestQueuedLLMUsesCurrentCascadeWithoutWaitingForRemovedConnection",
+    "TestQueuedLLMCancellationLeavesNoModelOrSlot"
+  ]
+}

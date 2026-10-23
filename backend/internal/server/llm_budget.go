@@ -101,7 +101,7 @@ func chooseLLMContext(input, output, current, ceiling int) (int, error) {
 	chosen := min(current, ceiling)
 	required := input + output
 	if required > chosen {
-		return 0, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Недостаточно общего контекста модели: оценка входа с запасом — %d токенов, резерв ответа — %d, настроено — %d. Документ будет обработан частями; контекст встроенной модели меняется только в общих настройках.", input, output, chosen)}
+		return 0, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Недостаточно общего контекста модели: оценка входа с запасом — %d токенов, резерв ответа — %d, настроено — %d. Документ будет обработан частями; контекст встроенной модели задаётся конфигурацией сервера.", input, output, chosen)}
 	}
 	return chosen, nil
 }
