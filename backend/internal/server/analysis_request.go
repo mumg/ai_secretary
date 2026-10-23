@@ -30,15 +30,18 @@ type AnalysisScope struct {
 }
 
 type AnalysisRequest struct {
-	Language    string // Resolved once; retries and checkpoints keep the same language.
-	Purpose     AnalysisPurpose
-	Prompt      string
-	Input       any
-	Schema      string
-	schemaInput any // Original input for domain-specific reference constraints during synthesis.
-	Stream      AnalysisStream
-	Scope       *AnalysisScope
-	Retry       AnalysisRetry
+	Language        string // Resolved once; retries and checkpoints keep the same language.
+	Purpose         AnalysisPurpose
+	Prompt          string
+	Input           any
+	Schema          string
+	schemaInput     any // Original input for domain-specific reference constraints during synthesis.
+	routingSelected func(string) error
+	routing         *llmRoutingAdmission
+	reservation     *llmReservedSlot
+	Stream          AnalysisStream
+	Scope           *AnalysisScope
+	Retry           AnalysisRetry
 }
 
 // Only non-secret, effective model settings may cross the analysis boundary

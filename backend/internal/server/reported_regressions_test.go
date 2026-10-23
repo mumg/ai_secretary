@@ -303,6 +303,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMContextLimitOutcome(t)
 				return
 			}
+			if tc.Kind == "llm_queue_current_model" {
+				t.Run("default", TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest)
+				t.Run("pause", TestPausedLLMResolvesModelAfterResume)
+				t.Run("cascade", TestQueuedLLMUsesCurrentCascadeWithoutWaitingForRemovedConnection)
+				t.Run("cancel", TestQueuedLLMCancellationLeavesNoModelOrSlot)
+				return
+			}
 			if tc.Kind == "llm_document_context_overflow" {
 				t.Run("boundary", TestDocumentOverflowCrossBoundaryDecision)
 				t.Run("overlap", TestDocumentOverflowOverlapAtBoundary)

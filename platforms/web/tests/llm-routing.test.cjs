@@ -130,6 +130,7 @@ test('changing the inherited default attempt saves an explicit model assignment'
 test('context allocation cannot be overridden by analysis type or step',async t=>{
  const {w,el,writes}=fixture(t);await wait(()=>el('llmAnalysisTypeList').children.length===2);
  w.document.querySelector('[data-cascade-edit="message_analysis"]').click();
+ assert.equal(el("contextLength"),null);
  for(const name of ["context_mode","context_length","max_context_length"]) {
  assert.equal(el("llmTypeDefaults").querySelector(`[data-llm-parameter="${name}"]`),null);
  assert.equal(el("llmCascadeSteps").querySelector(`[data-llm-parameter="${name}"]`),null);

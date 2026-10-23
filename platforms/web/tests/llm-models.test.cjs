@@ -17,7 +17,7 @@ test('LLM dropdown discovers automatically, saves selection and ignores stale co
   w.structuredClone = structuredClone;
   const el = id => w.document.getElementById(id);
   let state = {settings:{
-    llm:{provider:'openai',base_url:'https://llm.example.test/v1',model:'saved',context_length:16384,temperature:0.1,auto_create_confidence:0.85,possible_completion_confidence:0.8,request_timeout_seconds:60},
+    llm:{provider:'openai',base_url:'https://llm.example.test/v1',model:'saved',context_length:32768,temperature:0.1,auto_create_confidence:0.85,possible_completion_confidence:0.8,request_timeout_seconds:60},
     identity:{},server:{timezone:'UTC'},calendar:{},communication_sources:{},worker:{},notifications:{},document_parser:{}
   },llm_api_key_configured:true};
   const requests = [], writes = [];
@@ -39,12 +39,14 @@ test('LLM dropdown discovers automatically, saves selection and ignores stale co
   };
   w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8'));
   await waitFor(() => el('llmModel').options.length === 3);
+  assert.equal(el('contextLength'),null);
   assert.equal(el('llmModel').tagName,'SELECT');
   assert.equal(el('llmModel').value,'saved');
   assert.deepEqual(requests[0],{provider:'openai',base_url:'https://llm.example.test/v1',api_key:'',clear_api_key:false});
   el('llmModel').value='other';
   await w.saveSettings();
   assert.equal(writes[0].settings.llm.model,'other');
+  assert.equal(writes[0].settings.llm.context_length,32768);
   await waitFor(() => el('llmModel').options.length === 3);
   mode='pending';
   el('llmUrl').value='https://slow.example.test/v1';

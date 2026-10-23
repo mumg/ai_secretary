@@ -34,6 +34,7 @@
 | Отчёты об ошибках анализа | [diagnostic-reporting.md](diagnostic-reporting.md) |
 | Сохранение запросов и ответов при ошибках LLM | [llm-error-exchanges.md](llm-error-exchanges.md) |
 | Статистика потребления токенов | [llm-token-usage.md](llm-token-usage.md) |
+| Очередь LLM и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
 | Контекст LLM и обработка длинных документов | [llm-token-budget.md](llm-token-budget.md) |
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |

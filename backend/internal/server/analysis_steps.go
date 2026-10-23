@@ -75,31 +75,17 @@ func (q *request) runAnalysisStep(call AnalysisRequest) (AnalysisResponse, error
 	prompt, input, schema := call.Prompt, call.Input, call.Schema
 	routing := q.llmRoutingSignature(purpose)
 	languagePolicy := languagePrompt("", call.Language)
-	encoded, err := json.Marshal([]any{prompt, input, schema, routing, languagePolicy})
+	hash, draftHash, err := analysisStepHashes(prompt, input, schema, routing, languagePolicy)
 	if err != nil {
 		return AnalysisResponse{}, err
 	}
-	digest := sha256.Sum256(encoded)
-	hash := hex.EncodeToString(digest[:])
-	// A retry advances the clock even when the source did not change. Match
-	// drafts without this volatile field, then restore their exact saved input.
-	// Completed results still require the full input hash.
-	stableInput := input
-	if fields, ok := input.(M); ok {
-		copy := M{}
-		for field, value := range fields {
-			if field != "current_datetime" {
-				copy[field] = value
-			}
+	selectedRouting := func(signature string) error {
+		nextHash, nextDraft, hashErr := analysisStepHashes(prompt, input, schema, signature, languagePolicy)
+		if hashErr == nil {
+			hash, draftHash = nextHash, nextDraft
 		}
-		stableInput = copy
+		return hashErr
 	}
-	stableEncoded, err := json.Marshal([]any{prompt, stableInput, schema, routing, languagePolicy})
-	if err != nil {
-		return AnalysisResponse{}, err
-	}
-	stableDigest := sha256.Sum256(stableEncoded)
-	draftHash := hex.EncodeToString(stableDigest[:])
 	var cached []byte
 	draft := ""
 	err = q.server.Pool.QueryRow(q.Context, `SELECT result FROM llm_analysis_steps
@@ -153,6 +139,7 @@ func (q *request) runAnalysisStep(call AnalysisRequest) (AnalysisResponse, error
 			attemptCall := call
 			attemptCall.Prompt, attemptCall.Input, attemptCall.Schema = prompt, input, schema
 			attemptCall.Stream = AnalysisStream{Progress: progress}
+			attemptCall.routingSelected = selectedRouting
 			response, callErr := q.runLLMCascade(attemptCall)
 			if callErr == nil {
 				model = response.Model
@@ -172,4 +159,33 @@ func (q *request) runAnalysisStep(call AnalysisRequest) (AnalysisResponse, error
 		q.analysisRunState(scopeID, purpose, analysisPhase(purpose), key, "running", "")
 	}
 	return AnalysisResponse{Value: result, Model: model}, err
+}
+
+func analysisStepHashes(prompt string, input any, schema, routing, languagePolicy string) (string, string, error) {
+	encoded, err := json.Marshal([]any{prompt, input, schema, routing, languagePolicy})
+	if err != nil {
+		return "", "", err
+	}
+	digest := sha256.Sum256(encoded)
+	hash := hex.EncodeToString(digest[:])
+	// A retry advances the clock even when the source did not change. Match
+	// drafts without this volatile field, then restore their exact saved input.
+	// Completed results still require the full input hash.
+	stableInput := input
+	if fields, ok := input.(M); ok {
+		copy := M{}
+		for field, value := range fields {
+			if field != "current_datetime" {
+				copy[field] = value
+			}
+		}
+		stableInput = copy
+	}
+	stableEncoded, err := json.Marshal([]any{prompt, stableInput, schema, routing, languagePolicy})
+	if err != nil {
+		return "", "", err
+	}
+	stableDigest := sha256.Sum256(stableEncoded)
+	draftHash := hex.EncodeToString(stableDigest[:])
+	return hash, draftHash, nil
 }
