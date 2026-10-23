@@ -249,7 +249,7 @@ class OllamaManager extends EventEmitter {
     try {
       const result = await boundedJSON(await this.fetcher(`${endpoint}/api/generate`, { method: 'POST', redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: selected.model, prompt: 'OK', stream: false, keep_alive: 0, options: { num_ctx: selected.contextLength, num_predict: 1, num_gpu: -1 } }),
+        body: JSON.stringify({ model: selected.model, prompt: 'OK', stream: false, keep_alive: -1, truncate: false, shift: false, options: { num_predict: 1, num_gpu: -1 } }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(10*60*1000)]) }));
       if (result.done!==true || result.error) throw Error('model_test');
     } catch { signal.throwIfAborted();throw Error('model_test'); }

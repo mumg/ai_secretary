@@ -133,7 +133,7 @@ func TestCascadeReusesConnectionsAndOnlyOverridesModelSettings(t *testing.T) {
 				t.Errorf("inherited cascade did not follow default connection: %v", inherited)
 			}
 			selected, isExplicit := q.llmCascade("archive_answer")
-			if !isExplicit || len(selected) != 1 || str(selected[0], "model") != "explicit-model" || str(selected[0], "base_url") != "https://explicit.example.test/v1" || str(selected[0], "api_key") != "explicit-key" || num(selected[0], "context_length") != 4096 || num(selected[0], "temperature") != 0.2 {
+			if !isExplicit || len(selected) != 1 || str(selected[0], "model") != "explicit-model" || str(selected[0], "base_url") != "https://explicit.example.test/v1" || str(selected[0], "api_key") != "explicit-key" || num(selected[0], "context_length") != 16384 || num(selected[0], "temperature") != 0.2 {
 				t.Errorf("cascade changed connection or ignored model overrides: %v", selected)
 			}
 			return false

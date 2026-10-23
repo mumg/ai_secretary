@@ -1,4 +1,5 @@
 import json
+import io
 import hashlib
 import tempfile
 import threading
@@ -16,6 +17,20 @@ EXAMPLES = Path(__file__).resolve().parent / "examples"
 
 
 class RegressionTests(unittest.TestCase):
+    def test_standalone_ollama_keeps_server_context(self):
+        config = {"provider": "ollama", "base_url": "http://127.0.0.1:11434",
+                  "model": "synthetic", "temperature": 0.1, "context_length": 32768,
+                  "request_timeout_seconds": 30}
+        response = io.BytesIO(json.dumps({"message": {"content": "{}"}}).encode())
+        with patch("engine.request.urlopen", return_value=response) as opener:
+            engine.ask("Synthetic task", {"body": "Synthetic document"}, "Result",
+                       {"schemas": {"Result": {"type": "object"}}}, config, "")
+        payload = json.loads(opener.call_args.args[0].data)
+        self.assertNotIn("num_ctx", payload["options"])
+        self.assertFalse(payload["truncate"])
+        self.assertFalse(payload["shift"])
+        self.assertEqual(payload["keep_alive"], -1)
+
     def test_reviewed_result_marks_changed_decisions_and_filter_counts(self):
         def saved(run_id, tasks, delegations, review=None):
             result = {"run_id": run_id, "input_sha256": "same-input", "review": review,

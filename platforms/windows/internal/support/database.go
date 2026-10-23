@@ -169,9 +169,27 @@ func (h *LocalHost) llmProbe(ctx context.Context, target int) Result {
 			return Result{Status: "permission_denied"}
 		}
 	}
-	return h.syntheticLLM(ctx, provider, strings.TrimRight(base, "/"), model, key)
+	contextLength, parallel := 0, 1
+	if provider == "llama_cpp" {
+		// The core merges adjacent preconfiguration and saved global settings.
+		// Never guess the bundled engine's allocation and resize a resident runner.
+		state, status, err := h.http(ctx, "GET", h.api()+"/api/v1/admin/settings", nil, "")
+		if err != nil || status != 200 {
+			return Result{Status: "unavailable"}
+		}
+		settings, _ := state["settings"].(map[string]any)
+		llm, _ := settings["llm"].(map[string]any)
+		contextLength = int(number(llm, "context_length"))
+		if contextLength < 4096 || contextLength > 131072 {
+			return Result{Status: "unavailable"}
+		}
+		if n := int(number(llm, "max_parallel_requests")); n >= 1 && n <= 16 {
+			parallel = n
+		}
+	}
+	return h.syntheticLLM(ctx, provider, strings.TrimRight(base, "/"), model, key, contextLength, parallel)
 }
-func (h *LocalHost) syntheticLLM(ctx context.Context, provider, base, model, key string) Result {
+func (h *LocalHost) syntheticLLM(ctx context.Context, provider, base, model, key string, contextLength, parallel int) Result {
 	schema := map[string]any{"type": "object", "properties": map[string]any{"support_ok": map[string]any{"type": "boolean"}}, "required": []string{"support_ok"}, "additionalProperties": false}
 	payload := map[string]any{"model": model, "stream": true, "messages": []map[string]string{{"role": "user", "content": "Synthetic support test. Return exactly {\"support_ok\":true}."}}}
 	endpoint := base + "/api/chat"
@@ -182,11 +200,19 @@ func (h *LocalHost) syntheticLLM(ctx context.Context, provider, base, model, key
 		}
 		endpoint = base + "/chat/completions"
 		payload["max_tokens"] = 256
+		if provider == "llama_cpp" {
+			if contextLength < 4096 || contextLength > 131072 {
+				return Result{Status: "unavailable"}
+			}
+			payload["local_context_length"], payload["local_parallel"] = contextLength, parallel
+		}
 		payload["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "support_probe", "schema": schema}}
 	} else {
 		payload["think"] = false
 		payload["format"] = schema
-		payload["options"] = map[string]any{"num_predict": 256}
+		payload["truncate"], payload["shift"] = false, false
+		payload["options"] = map[string]any{"num_predict": 256, "num_gpu": -1}
+		payload["keep_alive"] = -1
 	}
 	b, _ := json.Marshal(payload)
 	req, _ := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(b))

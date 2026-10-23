@@ -3290,5 +3290,13 @@
   "Отладка LLM": {
     "en": "LLM debugging",
     "zh": "LLM 调试"
+  },
+  "Контекст встроенной модели, токенов": {
+    "en": "Built-in model context, tokens",
+    "zh": "内置模型上下文，词元"
+  },
+  "Для встроенной модели — один размер во всех запросах. У Ollama и внешних LLM контекст задаётся на сервере модели. При переполнении документ обрабатывается частями.": {
+    "en": "The built-in model uses one size for all requests. Ollama and external LLM context is configured on the model server. Documents that exceed it are processed in parts.",
+    "zh": "内置模型的所有请求使用相同的上下文大小。Ollama 和外部 LLM 的上下文在模型服务器上配置。超出限制的文档将分段处理。"
   }
 }

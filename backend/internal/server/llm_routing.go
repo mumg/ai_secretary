@@ -108,6 +108,7 @@ func (q *request) llmConnection(id string) (M, error) {
 	}
 	row := rows[0]
 	cfg := copyMap(obj(q.settings(), "llm"))
+	contextLength := sharedLLMContext(cfg)
 	for k, v := range obj(row, "settings") {
 		cfg[k] = v
 	}
@@ -122,7 +123,7 @@ func (q *request) llmConnection(id string) (M, error) {
 	if !boolean(row, "enabled") {
 		return cfg, fmt.Errorf("Подключение модели выключено")
 	}
-	cfg = localLLMConfig(cfg)
+	cfg = localLLMConfig(withSharedLLMContext(cfg, contextLength))
 	if message := str(cfg, "connection_error"); message != "" {
 		return cfg, fmt.Errorf("%s", message)
 	}
@@ -133,9 +134,6 @@ func (q *request) llmAnalysisTypes() []M {
 	types := []M{}
 	for id, definition := range builtinAnalysisDefinitions {
 		defaults := M{}
-		if id == "meeting_summary" || id == "meeting_summary_facts" || id == "meeting_delegations" {
-			defaults["context_mode"] = "maximum"
-		}
 		types = append(types, M{"id": string(id), "label": definition.Label, "owner": "system", "default_settings": defaults})
 	}
 	for _, row := range q.rows(`SELECT DISTINCT ON (package_id) package_id,package_manifest FROM plugin_installations
@@ -213,6 +211,9 @@ func (q *request) llmCascade(purpose string) ([]M, bool) {
 		}
 		for _, layer := range []M{obj(declaration, "default_settings"), overrides, obj(step, "settings")} {
 			for k, v := range layer {
+				if isLLMContextSetting(k) {
+					continue
+				}
 				cfg[k] = v
 			}
 		}
@@ -234,7 +235,6 @@ func (s *Server) llmRoutingRoutes() {
 			}
 		}
 		defaults["max_output_tokens"] = 0
-		defaults["max_context_length"] = 131072
 		items := []M{}
 		for _, row := range q.rows("SELECT * FROM llm_connections ORDER BY created_at,id") {
 			item := llmPublicConnection(row)

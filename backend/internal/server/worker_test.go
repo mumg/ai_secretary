@@ -821,10 +821,10 @@ func TestProviderRejectionStopsEventRetries(t *testing.T) {
 			event := M(call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "rejected", "body": "Synthetic input", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any))
 			s.processEvent(context.Background())
 			result := M(call(t, s, "GET", "/api/v1/events/"+str(event, "id"), nil, 200).(map[string]any))
-			if result["analysis_state"] != "FAILED" || calls != 1 || strings.Contains(str(result, "analysis_error"), "fictional-private-input") {
+			if result["analysis_state"] != "FAILED" || calls != 2 || strings.Contains(str(result, "analysis_error"), "fictional-private-input") {
 				t.Fatal("rejected request was retried or leaked input", calls, result["analysis_state"])
 			}
-			if s.processEvent(context.Background()) || calls != 1 {
+			if s.processEvent(context.Background()) || calls != 2 {
 				t.Fatal("terminal event retried")
 			}
 		})

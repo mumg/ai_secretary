@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,8 +16,16 @@ func TestLMStudioContextErrorInSuccessfulHTTPStream(t *testing.T) {
 		t.Run(fmt.Sprint(streaming), func(t *testing.T) {
 			s := testServer(t)
 			calls := 0
+			seenInputs := map[string]bool{}
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
+				var payload M
+				check(json.NewDecoder(r.Body).Decode(&payload))
+				fingerprint := hash(payload["messages"])
+				if seenInputs[fingerprint] {
+					t.Error("identical rejected request repeated")
+				}
+				seenInputs[fingerprint] = true
 				errorBody := M{"error": M{"message": "The number of tokens to keep from the initial prompt is greater than the context length. Try to load the model with a larger context length. synthetic-private-value"}}
 				if streaming {
 					w.Header().Set("Content-Type", "text/event-stream")
@@ -32,7 +41,7 @@ func TestLMStudioContextErrorInSuccessfulHTTPStream(t *testing.T) {
 				return true
 			})
 			var failure *llmFailure
-			if !errors.As(err, &failure) || !failure.contextLimit || !failure.terminal || llmOutcome(err) != "context_limit" || calls != 1 {
+			if !errors.As(err, &failure) || !failure.contextLimit || !failure.terminal || llmOutcome(err) != "context_limit" || calls != 2 {
 				t.Fatal("provider context refusal was lost or retried", calls, err)
 			}
 			if strings.Contains(err.Error(), "synthetic-private-value") {
