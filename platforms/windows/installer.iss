@@ -1,6 +1,9 @@
 #ifndef AppVersion
   #define AppVersion "0.8.53"
 #endif
+#ifndef InstallerSuffix
+  #define InstallerSuffix ""
+#endif
 #ifndef PayloadDir
   #define PayloadDir "..\..\dist\windows\payload"
 #endif
@@ -21,7 +24,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.14393
 OutputDir=..\..\dist\windows
-OutputBaseFilename=AI-Secretary-Setup-{#AppVersion}-windows-x64
+OutputBaseFilename=AI-Secretary-Setup-{#AppVersion}-windows-x64{#InstallerSuffix}
 Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern

@@ -125,7 +125,7 @@ def desktop_copy(destination):
         raise RuntimeError('Electron executable is missing')
 
 
-def build(cross=False):
+def build(cross=False, include_embedding_model=False):
     if os.name != 'nt' and not cross:
         raise RuntimeError('Build on Windows, or explicitly use --cross for packaging without Windows runtime validation.')
     if sys.version_info < (3, 11):
@@ -146,7 +146,7 @@ def build(cross=False):
     extract(vendors["node"], payload / "bin", "node-v24.14.0-win-x64/", ("node.exe", "LICENSE"))
     if not (payload / "bin/node.exe").is_file():
         raise RuntimeError("Node.js runtime is missing from the Windows installer")
-    embedding_payload.bundle(ROOT, OUT, payload, vendors, verified_download)
+    embedding_payload.bundle(ROOT, OUT, payload, vendors, verified_download, include_model=include_embedding_model)
     (payload / "vendor").mkdir()
     for name in ("winsw", "vcredist"):
         shutil.copyfile(vendors[name], payload / "vendor" / entries[name]["filename"])
@@ -167,8 +167,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cross', action='store_true')
     parser.add_argument('--check-version', action='store_true', help='Validate release metadata without building')
+    parser.add_argument('--with-embedding-model', action='store_true', help='Include pinned EmbeddingGemma 2 BF16 weights')
     args = parser.parse_args()
     if args.check_version:
         print('Release versions consistent:', validate_version())
     else:
-        build(args.cross)
+        build(args.cross, args.with_embedding_model)

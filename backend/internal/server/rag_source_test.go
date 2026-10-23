@@ -153,7 +153,15 @@ func TestEmbeddingVariantActivationSelectsBuiltinSource(t *testing.T) {
 	t.Setenv("RAG_EMBEDDING_MANAGED_URL", local.URL)
 	t.Setenv("RAG_EMBEDDING_URL", local.URL+"/v1/embeddings")
 	t.Setenv("RAG_EMBEDDING_KEY_FILE", keyFile)
+	missing := call(t, s, "GET", "/api/v1/rag/embedding", nil, 200).(map[string]any)
+	if missing["configuration_error"] != "embedding_model_missing" {
+		t.Fatal("missing builtin model has no configuration error", missing)
+	}
 	call(t, s, "PUT", "/api/v1/rag/embedding", M{"settings": M{"source": "external", "url": "https://embedding.example.test/v1/embeddings", "model": "synthetic", "revision": "1"}}, 200)
+	external := call(t, s, "GET", "/api/v1/rag/embedding", nil, 200).(map[string]any)
+	if external["configuration_error"] != nil {
+		t.Fatal("unused builtin model invalidated external embedding configuration")
+	}
 	call(t, s, "POST", "/api/v1/rag/embedding/models/embeddinggemma-2-q8-0/activate", M{}, 200)
 	state := call(t, s, "GET", "/api/v1/rag/embedding", nil, 200).(map[string]any)
 	if str(M(state), "source") != "builtin" || str(obj(M(state), "local"), "selected_model") != "embeddinggemma-2-q8-0" {

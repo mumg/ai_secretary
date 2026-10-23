@@ -3,7 +3,8 @@
 #requires -RunAsAdministrator
 param(
     [string]$InstallerPath = '',
-    [int]$ExpectedWindowsBuild = 0
+    [int]$ExpectedWindowsBuild = 0,
+    [switch]$WithEmbeddingGemma
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -17,7 +18,8 @@ if ($InstallerPath) {
     $Installer = (Resolve-Path $InstallerPath).Path
 } else {
     $Version = (Get-Content "$Root/version" -Raw).Trim()
-    $Installer = "$Root\dist\windows\AI-Secretary-Setup-$Version-windows-x64.exe"
+    $Suffix = if ($WithEmbeddingGemma) { '-with-embeddinggemma-2' } else { '' }
+    $Installer = "$Root\dist\windows\AI-Secretary-Setup-$Version-windows-x64$Suffix.exe"
 }
 $InstallRoot = "$env:ProgramFiles\AI Secretary CI"
 $DataRoot = "$env:ProgramData\AI Secretary"
@@ -40,7 +42,20 @@ function Run-Installer([switch]$ExpectRemoval) {
     if (-not (Invoke-RestMethod 'http://127.0.0.1:18000/api/v1/rag/status' -TimeoutSec 15).vector_available) { throw 'pgvector was not activated in the application database' }
     $Embedding = Invoke-RestMethod 'http://127.0.0.1:18000/api/v1/rag/embedding' -TimeoutSec 15
     if (-not $Embedding.managed -or $Embedding.local.models.Count -lt 2) { throw 'Embedding model catalog is unavailable' }
-    if (Test-Path "$InstallRoot\embedding\model.gguf") { throw 'Installer unexpectedly contains embedding weights' }
+    if ($WithEmbeddingGemma) {
+        $Manifest = Get-Content "$InstallRoot\embedding\model.json" -Raw | ConvertFrom-Json
+        $Model = "$InstallRoot\embedding\model.gguf"
+        if (-not (Test-Path $Model) -or (Get-FileHash $Model -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Manifest.sha256) { throw 'Bundled embedding weights missing or corrupt' }
+        $Deadline = [DateTime]::UtcNow.AddSeconds(120)
+        while ($Embedding.state -eq 'starting') {
+            if ([DateTime]::UtcNow -ge $Deadline) { throw 'Bundled model was not initialized' }
+            Start-Sleep -Seconds 1
+            $Embedding = Invoke-RestMethod 'http://127.0.0.1:18000/api/v1/rag/embedding' -TimeoutSec 15
+        }
+        if ($Embedding.state -notin @('idle','ready') -or -not ($Embedding.local.models | Where-Object { $_.id -eq 'embeddinggemma-2-bf16' }).installed) { throw 'Bundled model was not installed offline' }
+        if ((Get-FileHash "$DataRoot\embedding\$($Manifest.sha256).gguf" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Manifest.sha256) { throw 'Persistent embedding weights differ from the bundled model' }
+    } elseif (Test-Path "$InstallRoot\embedding\model.gguf") { throw 'Standard installer unexpectedly contains embedding weights' }
+    if (-not $WithEmbeddingGemma -and $Embedding.state -eq 'missing' -and $Embedding.configuration_error -ne 'embedding_model_missing') { throw 'Missing model did not produce a configuration error' }
     if ($Embedding.ready -or $Embedding.state -eq 'idle') {
         $EmbeddingHeaders = @{ Authorization = 'Bearer ' + (Get-Content "$DataRoot\secrets\embedding-key" -Raw).Trim() }
         $EmbeddingBody = @{ model = 'google/embeddinggemma-2'; input = @('task: search result | query: Synthetic test'); dimensions = 768 } | ConvertTo-Json -Compress

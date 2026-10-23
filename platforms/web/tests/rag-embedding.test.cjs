@@ -105,3 +105,25 @@ test('embedding variants show download states and activation selects the search 
   assert.ok($('#embeddingModelsList article:last-child [data-embedding-action="delete"]'));
   assert.equal(actions.length,3);
 });
+
+test('missing selected embedding model shows a configuration error until installed', async t => {
+  const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());const w=dom.window;
+  let state={managed:true,state:'missing',ready:false,settings:{source:'builtin'},
+    configuration_error:'embedding_model_missing',configuration_message:'Ошибка настройки: скачайте выбранную модель EmbeddingGemma 2 в «Локальных моделях» или выберите внешний источник эмбеддингов.',
+    selected_model:'embeddinggemma-2-bf16',models:[{id:'embeddinggemma-2-bf16',label:'EmbeddingGemma 2 · BF16',bytes:10,installed:false}]};
+  w.fetch=async url=>({ok:true,json:async()=>url.includes('/rag/embedding')?state:{}});
+  w.eval(fs.readFileSync(path.join(root,'assets/rag-settings.js'),'utf8'));await settle();
+  const $=id=>w.document.getElementById(id);
+  assert.match($('rag-embedding-error').textContent,/Ошибка настройки.*скачайте/);
+  assert.equal($('rag-embedding-source-status').getAttribute('role'),'alert');
+  assert.match($('rag-embedding-source-status').textContent,/Ошибка настройки/);
+  assert.ok(w.document.querySelector('[data-embedding-action="download"]'));
+  state={...state,state:'idle',configuration_error:undefined,configuration_message:undefined,models:[{...state.models[0],installed:true}]};
+  w.document.querySelector('[data-panel="analysisConfig"]').click();await settle();
+  assert.equal($('rag-embedding-error').textContent,'');
+  assert.equal($('rag-embedding-source-status').getAttribute('role'),'status');
+  state={...state,state:'missing',settings:{source:'external'}};
+  w.document.querySelector('[data-panel="analysisConfig"]').click();await settle();
+  assert.equal($('rag-embedding-error').textContent,'');
+});
