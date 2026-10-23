@@ -133,6 +133,7 @@ const missingDefaultLLM = "Выберите модель по умолчанию
 func (q *request) llmConfig() M {
 	settings := q.settings()
 	cfg := obj(settings, "llm")
+	contextLength := sharedLLMContext(cfg)
 	cfg["api_key"] = q.fileLLMKey()
 	chosen := false
 	for _, key := range []string{"provider", "base_url", "model"} {
@@ -194,18 +195,19 @@ func (q *request) llmConfig() M {
 		}
 	}
 	cfg["prompt_corrections"] = corrections
-	return localLLMConfig(cfg)
+	return localLLMConfig(withSharedLLMContext(cfg, contextLength))
 }
 
 // llmFailure contains only application-generated diagnostics, never provider
 // response bodies, credentials, prompts or transport URLs.
 type llmFailure struct {
-	message       string
-	providerError bool
-	contextLimit  bool
-	tokenLimit    bool
-	terminal      bool
-	unavailable   bool
+	message         string
+	providerError   bool
+	contextLimit    bool
+	documentInvalid bool
+	tokenLimit      bool
+	terminal        bool
+	unavailable     bool
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -262,17 +264,6 @@ func (q *request) runLLMCascade(call AnalysisRequest) (AnalysisResponse, error) 
 	system, user, schema := call.Prompt, call.Input, call.Schema
 	requestPurpose := string(call.Purpose)
 	cascade, explicit := q.llmCascade(requestPurpose)
-	meetingInput := obj(M{"input": user}, "input")
-	for depth := 0; depth < 4 && str(meetingInput, "event_type") == ""; depth++ {
-		meetingInput = obj(meetingInput, "original_input")
-	}
-	if str(meetingInput, "event_type") == "meeting_transcript" {
-		for _, cfg := range cascade {
-			if str(cfg, "context_mode") == "" {
-				cfg["context_mode"] = "maximum"
-			}
-		}
-	}
 	// Remember a waiting step outside the processing transaction. A retry must
 	// not restart earlier models when a later model is temporarily unavailable.
 	cursorKey := llmCascadeRequestKey(languagePrompt(system, call.Language), user, schema, requestPurpose, cascade)
@@ -338,6 +329,18 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M, _ bool) (M, error) 
 	attemptCall.Stream = AnalysisStream{Emit: collect}
 	answer, err := q.attemptLLM(attemptCall, cfg, tokens)
 	var failure *llmFailure
+	if errors.As(err, &failure) && failure.contextLimit {
+		chunks = nil
+		draft.Reset()
+		answer, err = q.documentOverflow(attemptCall, cfg)
+		if err == nil && collect != nil {
+			if attemptCall.Schema == "" {
+				collect(str(answer, "answer"))
+			} else {
+				collect(string(workflowJSON(answer)))
+			}
+		}
+	}
 	if tokens <= 0 && errors.As(err, &failure) && failure.tokenLimit {
 		failure.message = "Ответ модели обрезан по лимиту токенов; автоматические повторы с начала остановлены"
 		failure.terminal = true
@@ -352,8 +355,12 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M, _ bool) (M, error) 
 
 func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (answer M, err error) {
 	system, user, schema := call.Prompt, call.Input, call.Schema
+	schemaUser := user
+	if call.schemaInput != nil {
+		schemaUser = call.schemaInput
+	}
 	purpose, emit := string(call.Purpose), call.Stream.Emit
-	cfg = localLLMConfig(copyMap(cfg))
+	cfg = localLLMConfig(withSharedLLMContext(cfg, sharedLLMContext(obj(q.settings(), "llm"))))
 	if message := str(cfg, "connection_error"); message != "" {
 		return nil, &llmFailure{message: message, unavailable: true}
 	}
@@ -440,7 +447,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	var wireSchema json.RawMessage
 	if schema != "" {
-		wireSchema = generationSchema(schema, user)
+		wireSchema = generationSchema(schema, schemaUser)
 	}
 	effectiveConfig, budgetErr := q.budgetLLM(ctx, cfg, messages, wireSchema, outputTokens)
 	if budgetErr != nil {
@@ -457,14 +464,14 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	// Transport streaming must not depend on a UI/progress subscriber. Even a
 	// connection probe or a plugin awaiting one final value must let the upstream
 	// flush generated tokens instead of buffering behind a gateway deadline.
-	payload := M{"model": cfg["model"], "messages": messages, "stream": true, "think": false, "options": M{"temperature": cfg["temperature"], "num_ctx": cfg["context_length"], "num_predict": -1, "num_gpu": -1}, "keep_alive": -1}
+	payload := M{"model": cfg["model"], "messages": messages, "stream": true, "think": false, "truncate": false, "shift": false, "options": M{"temperature": cfg["temperature"], "num_predict": -1, "num_gpu": -1}, "keep_alive": -1}
 	for _, key := range []string{"top_p", "top_k", "repeat_penalty", "seed"} {
 		if value, ok := cfg[key]; ok {
 			obj(payload, "options")[key] = value
 		}
 	}
 	if schema != "" {
-		payload["format"] = generationSchema(schema, user)
+		payload["format"] = generationSchema(schema, schemaUser)
 	}
 	base := strings.TrimRight(str(cfg, "base_url"), "/")
 	endpoint := base + "/api/chat"
@@ -476,7 +483,8 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		endpoint = base + "/chat/completions"
 		payload = M{"model": cfg["model"], "messages": messages, "stream": true, "temperature": cfg["temperature"], "stream_options": M{"include_usage": true}}
 		if str(cfg, "provider") == "llama_cpp" {
-			payload["local_context_length"], payload["local_parallel"] = cfg["context_length"], cfg["max_parallel_requests"]
+			payload["local_context_length"] = cfg["context_length"]
+			payload["local_parallel"] = obj(q.settings(), "llm")["max_parallel_requests"]
 			payload["chat_template_kwargs"] = M{"enable_thinking": false}
 			for _, key := range []string{"top_k", "repeat_penalty"} {
 				if value, ok := cfg[key]; ok {
@@ -490,7 +498,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 		}
 		if schema != "" {
-			payload["response_format"] = M{"type": "json_schema", "json_schema": M{"name": "response", "schema": generationSchema(schema, user)}}
+			payload["response_format"] = M{"type": "json_schema", "json_schema": M{"name": "response", "schema": generationSchema(schema, schemaUser)}}
 		}
 	}
 	encoded, e := json.Marshal(payload)

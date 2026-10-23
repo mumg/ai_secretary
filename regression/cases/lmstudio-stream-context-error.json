@@ -3,6 +3,6 @@
   "kind": "lmstudio_stream_context_error",
   "condition": "A fictional transcript exceeds the loaded LM Studio context. The server replies HTTP 200 with an SSE error event or a JSON error object. A separate short structured-output request triggers a fatal generation backend exception.",
   "reported_behavior": "The client discards the provider error cause, displays a format error and schedules futile repeated analysis.",
-  "expected_behavior": "Recognize the actual context-limit cause inside the successful HTTP response, record context_limit in statistics, stop unchanged deterministic retries and expose only a fixed safe diagnostic. Distinguish a fatal model engine error as provider_error and stop retrying it unchanged.",
+  "expected_behavior": "Recognize the actual context-limit cause inside the successful HTTP response, record context_limit in statistics, attempt bounded document recovery with a different request and stop unchanged deterministic retries and expose only a fixed safe diagnostic. Distinguish a fatal model engine error as provider_error and stop retrying it unchanged.",
   "automated_check": "TestLMStudioContextErrorInSuccessfulHTTPStream; TestLMStudioBackendFailureIsNotFormatError"
 }

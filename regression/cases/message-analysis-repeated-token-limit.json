@@ -3,7 +3,7 @@
   "kind": "llm_context_budget",
   "status": "implemented",
   "condition": "A synthetic long message about migrating an internal service to a replacement API produces an AnalysisResult request of approximately 85 KB. The Ollama connection uses a 16384-token context and an automatic initial 8192-token output budget.",
-  "reported_behavior": "Repeated attempts return token_limit with only approximately 300–430 output bytes. The durable analysis has no completed result. Retrying the unchanged input has not resolved the failure.",
+  "reported_behavior": "Repeated attempts return token_limit with only approximately 300\u2013430 output bytes. The durable analysis has no completed result. Retrying the unchanged input has not resolved the failure.",
   "expected_behavior": "The analysis either finishes with a schema-valid result using bounded context and resumable generation, or stops repeated ineffective retries with an actionable explanation. Partial or truncated content must not be accepted as a completed analysis.",
   "technical_cause": "Confirmed in a controlled provider comparison: with a 16384-token context and a 16384-token output limit, prompt_eval_count was 16322, eval_count was 60 and done_reason was length. With the same input and output limit but a 32768-token context, prompt_eval_count remained 16322, eval_count was 1407 and done_reason was stop; the output was valid JSON with all required fields.",
   "reproduction": [
@@ -12,5 +12,5 @@
     "Verify the full structured result, retry behavior and preservation of meaningful input before marking this case resolved."
   ],
   "automated_check": "TestLLMAutoContextLongMessage",
-  "implementation": "A model-independent generic token counter estimates the complete messages and structured schema with a margin. Ollama context grows within model metadata and a configured ceiling; impossible requests stop with a terminal diagnostic."
+  "implementation": "Superseded automatic context growth on 2026-10-23: keep server-owned allocation and unlimited ordinary output; process rejected full documents through overlapping facts, global reconciliation and joint original-evidence verification. Never accept truncated partial results."
 }

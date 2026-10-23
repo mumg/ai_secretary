@@ -7,6 +7,8 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Контекст задаётся сервером; полный документ при переполнении проходит перекрывающиеся части, общее сопоставление и совместную проверку оригиналов: `cases/llm-document-context-overflow.json` (`TestDocumentOverflow*`). Проверяются удалённая отмена первоначального предложения, полное покрытие исходного текста, защита цитат и ссылок, иерархическое объединение и восстановление checkpoints. Новое требование заменяет автоматическое расширение окна из прежних случаев.
+
 Имена разных авторов у служебного ящика не создают ложную неоднозначность с личным адресом: `cases/person-directory-shared-mailbox.json` (`TestPersonDirectorySharedMailboxDoesNotIdentifyAuthors`). Сохраняются настоящие однофамильцы, исходные сведения и ручные подтверждения.
 
 Сопоставленная по почте запись и неоднозначная запись с тем же именем показывают основания и кандидатов без автоматического объединения персон: `cases/person-directory-resolution-details.json` (`platforms/web/tests/persons.test.cjs`).
@@ -147,7 +149,7 @@ LLM остаётся отдельной проверкой качества мо
 `TestOnDemandSourceNeverExpiresFromInactivity` и `plugins/gitlab/monitoring.test.mjs`.
 
 Автоматический бюджет длинного сообщения: `cases/message-analysis-repeated-token-limit.json`
-(`TestLLMAutoContextLongMessage`). Проверяются резерв ответа, расширение
+(`TestLLMAutoContextLongMessage`). Проверяются отсутствие выходного ограничения, сохранение серверного
 контекста Ollama и передача полного исходного текста.
 
 Прогресс очереди с окончательными ошибками: `cases/processing-progress-terminal-errors.json`
@@ -279,9 +281,9 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 Нулевые разделители в тексте PDF Confluence и неверный статус доступа:
 `cases/confluence-pdf-null-text.json` (`knowledge.test.mjs`, `plugin.test.mjs`).
 
-Полный остаток контекста для ответа и максимальное окно анализа встреч:
+Ответ без ограничения приложения и стабильное окно анализа встреч:
 `cases/llm-maximum-meeting-budget.json`; проверки бюджета, ограничения
-провайдера, явных настроек и остановки повторяющейся генерации.
+провайдера, игнорирования прежних переопределений контекста и остановки повторяющейся генерации.
 
 `cases/chat-analytics.json`: полный подсчёт, фильтр отправителя, даты, проекты и отсутствие дубликатов встреч (`TestChatAnalyticsFullCountsAndSenderFilters`, `TestChatAnalyticsMeetingDeduplicationAndRouting`).
 

@@ -152,7 +152,6 @@ func (q *request) runAnalysisStep(call AnalysisRequest) (AnalysisResponse, error
 		func(prompt string, input any, schema string, progress func(string), purpose string) (M, error) {
 			attemptCall := call
 			attemptCall.Prompt, attemptCall.Input, attemptCall.Schema = prompt, input, schema
-			attemptCall.Scope = nil
 			attemptCall.Stream = AnalysisStream{Progress: progress}
 			response, callErr := q.runLLMCascade(attemptCall)
 			if callErr == nil {

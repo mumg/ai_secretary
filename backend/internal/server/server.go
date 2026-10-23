@@ -38,7 +38,6 @@ type Server struct {
 	push           notificationTransport
 	processingWake processingWake
 	supportDiag    supportDiagnosticCatalogState
-	llmModelLimits sync.Map // provider/model metadata; no prompts
 	llmTokenRatios sync.Map // conservative observed token/byte ratios
 	llmDebug       llmDebugHub
 	recentActive   sync.Map // request IDs owned by this server process

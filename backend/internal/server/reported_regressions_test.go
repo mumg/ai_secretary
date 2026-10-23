@@ -187,8 +187,8 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "llm_maximum_meeting_budget" {
-				t.Run("output", TestLLMAutomaticOutputAndMaximumContext)
-				t.Run("meeting", TestLLMMeetingDefaultsToMaximumContext)
+				t.Run("output", TestLLMServerOwnedContextAndUnlimitedOutput)
+				t.Run("meeting", TestLLMMeetingPreservesServerContext)
 				t.Run("no_restart", TestLLMAutomaticTokenLimitDoesNotRestartGeneration)
 				t.Run("repetition", TestLLMRepetitiveStreamStopsBeforeSuccess)
 				t.Run("continuation", TestStreamedAnalysisStopsTerminalContinuation)
@@ -301,6 +301,17 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "llm_context_limit_status" {
 				TestLLMContextLimitOutcome(t)
+				return
+			}
+			if tc.Kind == "llm_document_context_overflow" {
+				t.Run("boundary", TestDocumentOverflowCrossBoundaryDecision)
+				t.Run("overlap", TestDocumentOverflowOverlapAtBoundary)
+				t.Run("references", TestDocumentOverflowPreservesDomainReferences)
+				t.Run("attachments", TestDocumentSourcesIncludesAttachmentsAndPreservesMetadata)
+				t.Run("capacity", TestDocumentFactsAtCapacityAreSplit)
+				t.Run("guards", TestDocumentOverflowEvidenceAndCoverageGuards)
+				t.Run("hierarchy", TestDocumentOverflowHierarchicalNotes)
+				t.Run("checkpoint", TestDocumentOverflowProviderAndCheckpoint)
 				return
 			}
 			if tc.Kind == "llm_context_budget" {

@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -80,6 +81,41 @@ func TestDiagnosticQueriesAgainstSyntheticDatabase(t *testing.T) {
 	b, _ := json.Marshal(r)
 	if r.Status != "ok" || r.Metrics["structured_valid"] != 1 || r.Metrics["reasoning_fragments"] != 1 || strings.Contains(string(b), secret) {
 		t.Fatal("synthetic model privacy/protocol probe failed", r)
+	}
+	modelCalls := 0
+	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+		if r.URL.Path != "/api/chat" {
+			t.Errorf("unexpected probe endpoint: %s", r.URL.Path)
+			return
+		}
+		modelCalls++
+		var payload map[string]any
+		json.NewDecoder(r.Body).Decode(&payload)
+		options, _ := payload["options"].(map[string]any)
+		if options["num_ctx"] != nil || payload["keep_alive"] != float64(-1) || payload["truncate"] != false || payload["shift"] != false {
+			t.Error("probe resized or expired the configured runner", options)
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		fmt.Fprintln(w, `{"message":{"content":"{\"support_ok\":true}"},"done":true,"done_reason":"stop"}`)
+	}))
+	defer ollama.Close()
+	u, _ := url.Parse(ollama.URL)
+	h.Options.APIPort, _ = strconv.Atoi(u.Port())
+	cfg, _ = json.Marshal(map[string]any{"llm": map[string]any{"provider": "ollama", "base_url": ollama.URL, "model": "synthetic-model"}})
+	if _, e = conn.Exec(ctx, "UPDATE system_settings SET payload=$1 WHERE id=1", cfg); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = conn.Exec(ctx, `INSERT INTO llm_connections(id,label,provider,base_url,model,enabled,settings) VALUES('synthetic-probe-connection','Synthetic Probe','ollama',$1,'synthetic-model',true,'{"context_length":4096}')`, ollama.URL); e != nil {
+		t.Fatal(e)
+	}
+	for _, target := range []int{0, 1} {
+		if r := h.Probe(ctx, "llm_probe", target); r.Status != "ok" {
+			t.Fatal("fixed-context probe failed", r)
+		}
+	}
+	if modelCalls != 2 {
+		t.Fatal("unexpected model probes", modelCalls)
 	}
 }
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
