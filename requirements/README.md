@@ -26,6 +26,7 @@
 | Удалённая диагностика Windows без передачи пользовательских данных | [support.md](support.md) |
 | Каталог диагностических функций плагинов и инструкции для LLM | [plugins/diagnostics.md](plugins/diagnostics.md) |
 | Удаление Windows-установки с сохранением данных | [windows-cleaner.md](windows-cleaner.md) |
+| Варианты Windows-установщика, включая EmbeddingGemma 2 | [windows-packaging.md](windows-packaging.md) |
 | Локальные обновления macOS и Linux | [local-updates.md](local-updates.md) |
 | Ускорение общего сервиса llama.cpp | [local-model-acceleration.md](local-model-acceleration.md) |
 | Предварительная конфигурация | [PRECONFIGURATION.md](PRECONFIGURATION.md) |

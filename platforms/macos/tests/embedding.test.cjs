@@ -16,6 +16,7 @@ async function fixture(t, options = {}) {
   const meta = { ...base, bytes: 3, sha256: digest('old') };
   await fs.writeFile(path.join(root, 'model.json'), JSON.stringify(meta));
   await fs.mkdir(path.join(root, 'data'));
+  if (options.bundledModel) await fs.writeFile(path.join(root, 'model.gguf'), options.bundledModel);
   if (!options.startEmpty) await fs.writeFile(path.join(root, 'data', meta.sha256 + '.gguf'), 'old');
   await fs.writeFile(path.join(root, 'key'), 'k'.repeat(48));
   const engines = [];
@@ -27,6 +28,27 @@ async function fixture(t, options = {}) {
     fetchModel: async (meta, file, progress) => { await fs.writeFile(file, meta.sha256===digest('old')?'old':'new'); progress(3, 3); }, ...options });
   t.after(() => manager.close()); await manager.init(options.initOptions); return { manager, root, engines, catalog };
 }
+test('bundled embedding weights install offline once and do not restore an explicitly deleted model', async t => {
+  const {manager,root,engines}=await fixture(t,{startEmpty:true,bundledModel:'old',initOptions:{lazy:true}});
+  assert.equal(manager.status().state,'idle');assert.equal(manager.status().models[0].installed,true);
+  assert.equal(engines.length,0);
+  await manager.removeVariant('embeddinggemma-2-bf16');
+  await manager.init({lazy:true});
+  assert.equal(manager.status().state,'missing');
+  assert.equal(await fs.readFile(path.join(root,'model.gguf'),'utf8'),'old');
+});
+test('bundled embedding installation preserves selected Q8 model and disabled state', async t => {
+  const {manager,root,catalog}=await fixture(t,{startEmpty:true,bundledModel:'old',initOptions:{lazy:true}});
+  await fs.writeFile(path.join(root,'data',catalog[1].sha256+'.gguf'),'new');
+  await fs.writeFile(path.join(root,'data','active.json'),JSON.stringify(catalog[1]));
+  await fs.writeFile(path.join(root,'data','runtime.json'),JSON.stringify({enabled:false}));
+  await manager.init({lazy:true});
+  assert.equal(manager.status().selected_model,'embeddinggemma-2-q8-0');
+  assert.equal(manager.status().state,'disabled');
+});
+test('corrupt bundled weights never become an installed embedding model', async t => {
+  await assert.rejects(fixture(t,{startEmpty:true,bundledModel:'bad',initOptions:{lazy:true}}),/Bundled model checksum mismatch/);
+});
 test('periodic GPU recovery waits for an embedding boundary and preserves the index profile', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { manager, engines } = await fixture(t);

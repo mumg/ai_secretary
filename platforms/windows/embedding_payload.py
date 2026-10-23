@@ -1,12 +1,13 @@
 """Bundle the shared Windows CPU engine and model catalogs without weights."""
 import json
+import hashlib
 from pathlib import Path
 import shutil
 import tarfile
 import zipfile
 
 
-def bundle(root, out, payload, vendors, download):
+def bundle(root, out, payload, vendors, download, include_model=False):
     destination = payload / 'embedding'
     engine = destination / 'engine'
     engine.mkdir(parents=True)
@@ -41,3 +42,17 @@ def bundle(root, out, payload, vendors, download):
         (engine / 'LICENSE').write_bytes(archive.extractfile('llama.cpp-b11609/LICENSE').read())
     for name in ['desktop.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'embedding-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
         shutil.copy2(root / 'embedding-service' / name, destination / name)
+    if include_model:
+        bundle_model(destination, out / 'vendor', download)
+
+
+def bundle_model(destination, cache, download):
+    model = json.loads((destination / 'model.json').read_text(encoding='utf-8'))
+    source = download({**model, 'url': f"https://huggingface.co/{model['repo']}/resolve/{model['revision']}/{model['filename']}"}, cache)
+    target = destination / 'model.gguf'
+    shutil.copy2(source, target)
+    with target.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if target.stat().st_size != model['bytes'] or digest != model['sha256']:
+        target.unlink()
+        raise ValueError('Bundled embedding model size or checksum mismatch')

@@ -3,4 +3,5 @@ Original model: Google, https://huggingface.co/google/embeddinggemma-2
 GGUF conversion: ggml-org, https://huggingface.co/ggml-org/embeddinggemma-2-GGUF
 License: Apache License, Version 2.0 (MODEL-LICENSE).
 Pinned BF16 and Q8_0 revisions and file digests are recorded in embedding-models.json.
-Model weights are downloaded by the user and are not included in application packages.
+Model weights are downloaded explicitly by the user. The Windows installer
+variant with EmbeddingGemma 2 also includes the pinned BF16 weights for offline installation.
