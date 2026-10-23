@@ -1,5 +1,6 @@
 // Package support implements a content-blind remote support protocol. Never put
 // application content, error strings, paths or credentials in a Result.
+// LogEntry is a separate, locally projected schema with sanitized URLs.
 package support
 
 import (
