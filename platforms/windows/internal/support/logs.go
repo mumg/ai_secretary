@@ -11,7 +11,7 @@ import (
 func (h *LocalHost) logProbe(ctx context.Context) Result {
 	m := map[string]int64{}
 	signatures := map[string][]string{"timeouts": {"context deadline exceeded", "request timed out", "Превышено время ожидания"}, "connection_errors": {"connection refused", "connection reset"}, "permissions": {"permission denied", "Access is denied"}, "disk_full": {"no space left on device", "not enough space on the disk"}, "context_errors": {"context_limit", "context length", "Лимит контекста"}, "format_errors": {"invalid_response", "не соответствует схеме", "не является JSON"}, "crashes": {"panic:", "fatal exception", "ACCESS_VIOLATION"}}
-	for _, name := range []string{"AISecretaryApi.out.log", "AISecretaryApi.err.log", "AISecretaryWorker.out.log", "AISecretaryWorker.err.log", "AISecretaryDatabase.out.log", "AISecretaryParser.out.log", "AISecretaryEmbedding.out.log", "api.log", "worker.log", "database.log", "parser.log", "embedding.log", "setup.log"} {
+	for _, name := range knownLogFiles() {
 		if ctx.Err() != nil {
 			return Result{Status: "unavailable", Metrics: m}
 		}
