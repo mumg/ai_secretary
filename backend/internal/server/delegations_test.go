@@ -167,7 +167,7 @@ func TestDelegationModelContract(t *testing.T) {
 			t.Error(err)
 		}
 		if input["direction"] == "INCOMING" {
-			if strings.Contains(str(input, "body"), "quoted old request") || input["previous_events_in_thread"] != nil {
+			if strings.Contains(str(input, "body"), "quoted old request") || input["previous_events_in_thread"] != nil || input["previous_thread_summary"] != nil {
 				t.Error("incoming reply included unrelated thread history")
 			}
 			active, _ := input["existing_delegations"].([]any)
@@ -177,13 +177,16 @@ func TestDelegationModelContract(t *testing.T) {
 			writeJSON(w, 200, M{"message": M{"content": `{"items":[]}`}})
 			return
 		}
+		if str(input, "previous_thread_summary") != "Synthetic earlier agreement" || input["previous_events_in_thread"] == nil {
+			t.Error("outgoing delegation analysis lost the thread context")
+		}
 		candidate := M{"delegation_id": "", "is_new": true, "title": "Подготовить отчёт", "description": "Отчёт", "expected_result": "Отчёт", "assignee_name": "Иван", "assignee_email": "ivan@example.test", "due_at": nil, "evidence": event["body"], "confidence": 0.99, "status": "ASSIGNED"}
 		writeJSON(w, 200, M{"message": M{"content": string(must(json.Marshal(M{"items": []M{candidate}})))}})
 	}))
 	defer upstream.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": upstream.URL}}}, 200)
 	_, err := s.job(context.Background(), func(q *request) bool {
-		q.analyzeDelegations(event, M{"direction": "OUTGOING", "body": event["body"], "relationships": M{"reports": []M{{"name": "Иван", "emails": []string{"ivan@example.test"}}}}})
+		q.analyzeDelegations(event, M{"direction": "OUTGOING", "body": event["body"], "previous_thread_summary": "Synthetic earlier agreement", "previous_events_in_thread": []M{{"body": "Synthetic earlier message"}}, "relationships": M{"reports": []M{{"name": "Иван", "emails": []string{"ivan@example.test"}}}}})
 		return true
 	})
 	if err != nil {
@@ -194,7 +197,7 @@ func TestDelegationModelContract(t *testing.T) {
 	}
 	reply := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "reply-model", "event_type": "email", "direction": "INCOMING", "thread_external_id": "thread", "author": "ivan@example.test", "body": "Георгий выполнит работу.\nFrom: me@example.test\nquoted old request", "occurred_at": base.Add(time.Hour).Format(time.RFC3339)}, 202).(map[string]any)
 	_, err = s.job(context.Background(), func(q *request) bool {
-		q.analyzeDelegations(reply, M{"direction": "INCOMING", "body": reply["body"], "previous_events_in_thread": []M{{"body": strings.Repeat("quoted old request", 1000)}}, "relationships": M{}})
+		q.analyzeDelegations(reply, M{"direction": "INCOMING", "body": reply["body"], "previous_thread_summary": "Synthetic earlier agreement", "previous_events_in_thread": []M{{"body": strings.Repeat("quoted old request", 1000)}}, "relationships": M{}})
 		return true
 	})
 	if err != nil {

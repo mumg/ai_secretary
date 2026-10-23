@@ -107,7 +107,8 @@ func (q *request) llmConnection(id string) (M, error) {
 		return nil, fmt.Errorf("Подключение модели недоступно")
 	}
 	row := rows[0]
-	cfg := copyMap(obj(q.settings(), "llm"))
+	settings := q.settings()
+	cfg := copyMap(obj(settings, "llm"))
 	contextLength := sharedLLMContext(cfg)
 	for k, v := range obj(row, "settings") {
 		cfg[k] = v
@@ -120,6 +121,7 @@ func (q *request) llmConnection(id string) (M, error) {
 	if key := str(row, "api_key_encrypted"); key != "" {
 		cfg["api_key"] = must(q.server.Config.Decrypt(key))
 	}
+	cfg["prompt_corrections"] = q.connectionPromptCorrections(settings, str(cfg, "model"))
 	if !boolean(row, "enabled") {
 		return cfg, fmt.Errorf("Подключение модели выключено")
 	}

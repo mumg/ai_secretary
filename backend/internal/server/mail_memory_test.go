@@ -239,10 +239,10 @@ func TestMailMemoryBudgetPreservesProvenanceAndStoredContent(t *testing.T) {
 		input := M{}
 		q.mailMemoryPrompt(M{"event_type": "email", "source_id": "no_source"}, input, "message_analysis", "Synthetic prompt")
 		memory, ok := input["accepted_memory"].([]M)
-		if !ok || len(memory) != 1 || jsonSize(memory) > 4096/3 {
+		if !ok || len(memory) != 1 || llmTokenSize(memory) > 4096/3 {
 			t.Fatal("memory did not respect the model context budget")
 		}
-		if memory[0]["id"] != entry["id"] || num(memory[0], "revision") != 1 || len([]rune(str(memory[0], "content"))) >= 1500 {
+		if memory[0]["id"] != entry["id"] || num(memory[0], "revision") != 1 || len([]rune(str(memory[0], "content"))) >= len([]rune(strings.TrimSpace(content))) {
 			t.Fatal("bounded memory lost provenance or was not bounded")
 		}
 		if str(q.memoryGet(str(entry, "id")), "content") != strings.TrimSpace(content) {
