@@ -61,7 +61,8 @@ func TestReportedChatUsesFullSelectedMeetingDecision(t *testing.T) {
 		writeJSON(w, 200, M{"message": M{"content": answer}, "done": true, "done_reason": "stop"})
 	}))
 	defer model.Close()
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "synthetic-model", "context_length": 8192}}}, 200)
+	// The token budget must shorten all candidates but keep one selected record whole.
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "synthetic-model", "context_length": 4096}}}, 200)
 	t.Setenv("RAG_EMBEDDING_URL", "")
 	t.Setenv("RAG_EMBEDDING_MANAGED_URL", "")
 	for i := 0; i < 7; i++ {

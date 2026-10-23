@@ -308,7 +308,8 @@ func (q *request) analyzeDelegations(event, payload M) {
 	for _, d := range existing {
 		delete(d, "search_vector")
 	}
-	input := pick(payload, "current_datetime", "timezone", "workday", "user_identity", "direction", "subject", "author", "participants", "body", "attachments_text", "active_tasks_in_thread", "relationships")
+	input := pick(payload, "current_datetime", "timezone", "workday", "user_identity", "direction", "subject", "author", "participants", "body", "attachments_text", "active_tasks_in_thread", "relationships",
+		"previous_thread_summary", "previous_events_in_thread", "resolved_author", "person_directory")
 	known := make([]M, 0, len(existing))
 	for _, delegation := range existing {
 		known = append(known, pick(delegation, "id", "title", "expected_result", "assignee_name", "assignee_email", "status"))
@@ -328,6 +329,7 @@ func (q *request) analyzeDelegations(event, payload M) {
 		// carry the assignment context needed to identify the work being updated.
 		input["body"] = cleanEmail(str(payload, "body"))
 		delete(input, "previous_events_in_thread")
+		delete(input, "previous_thread_summary")
 		active := make([]M, 0, len(existing))
 		for _, delegation := range existing {
 			if delegation["status"] != "COMPLETED" && delegation["status"] != "CANCELLED" {
