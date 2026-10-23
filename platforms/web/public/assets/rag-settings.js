@@ -24,6 +24,12 @@
       $('rag-embedding-key-status').textContent=state.api_key_configured?t('Ключ сохранён'):t('Ключ не задан');
       sourceLoaded=true;sourceVisibility();
     }
+    const status=$('rag-embedding-source-status');
+    if(!sourceDirty&&state.configuration_error){
+      status.textContent=t(state.configuration_message);status.dataset.configurationError='true';status.classList.add('error');status.setAttribute('role','alert');
+    }else if(status.dataset.configurationError){
+      status.textContent='';delete status.dataset.configurationError;status.classList.remove('error');status.setAttribute('role','status');
+    }
   }
   $('rag-embedding-source').onsubmit=async event=>{
     event.preventDefault();if(embeddingBusy)return;embeddingBusy=true;$('rag-embedding-save').disabled=true;
@@ -34,7 +40,7 @@
       const state=await api('/rag/embedding',{method:'PUT',body:JSON.stringify({settings,embedding_api_key:external?$('rag-embedding-key').value:'',clear_embedding_api_key:external&&$('rag-embedding-clear-key').checked})});
       sourceDirty=false;$('rag-embedding-key').value='';$('rag-embedding-clear-key').checked=false;
       renderSource(state);renderEmbedding(state);
-      $('rag-embedding-source-status').textContent=state.runtime_warning?t(state.runtime_warning):t('Источник эмбеддингов сохранён');
+      $('rag-embedding-source-status').textContent=state.configuration_error?t(state.configuration_message):state.runtime_warning?t(state.runtime_warning):t('Источник эмбеддингов сохранён');
       await load();
     }catch(err){$('rag-embedding-source-status').textContent=err.message;}
     finally{embeddingBusy=false;$('rag-embedding-save').disabled=false;}
@@ -89,7 +95,8 @@
     const available=local.ready||local.state==='idle';
     $('rag-embedding-check').disabled=embeddingBusy||local.busy||!available;
     $('rag-embedding-update').disabled=embeddingBusy||local.busy||!local.candidate||!available;
-    $('rag-embedding-error').textContent=local.error?t('Операция с моделью не выполнена. Сохранена предыдущая рабочая модель. Проверьте подключение и повторите попытку.'):'';
+    const missing=state.settings?.source!=='external'&&local.state==='missing';
+    $('rag-embedding-error').textContent=missing?t('Ошибка настройки: скачайте выбранную модель EmbeddingGemma 2 в «Локальных моделях» или выберите внешний источник эмбеддингов.'):local.error?t('Операция с моделью не выполнена. Сохранена предыдущая рабочая модель. Проверьте подключение и повторите попытку.'):'';
   }
   $('embeddingModelsList').onclick=async event=>{
     const button=event.target.closest('button[data-embedding-model]');if(!button||embeddingBusy)return;

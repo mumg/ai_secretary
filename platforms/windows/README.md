@@ -363,7 +363,11 @@ Building the installer requires Visual Studio x64 C++ tools on the build host;
 they are not needed on the user's computer. Cross-packaging on another OS cannot
 produce or validate this DLL: use the native Windows build and smoke test.
 
-The llama.cpp CPU engine is included. EmbeddingGemma 2 weights are downloaded explicitly from the Local Models settings.
+The llama.cpp engine is included. The standard installer downloads EmbeddingGemma 2 weights explicitly from Local Models settings.
+The `-with-embeddinggemma-2.exe` variant includes pinned BF16 weights and initializes their local cache without a network download.
+Both variants are built and installation-tested by `windows.yml` and published together with one checksum file.
+Build the bundled variant locally with `./platforms/windows/build.ps1 -WithEmbeddingGemma`.
+Behavior and preservation requirements: [Windows packaging](../../requirements/windows-packaging.md).
 The `AISecretaryEmbedding` service starts before the API and worker. Its private
 API uses a separate generated key; updated models stay in the data directory.
 The port defaults to 18090 and is configurable with `--embedding-port` or the

@@ -281,6 +281,18 @@ func TestEmbeddingModelHasIndependentDeclaredStatus(t *testing.T) {
 			w.WriteHeader(503)
 			return
 		}
+		if mode.Load() == 3 {
+			writeJSON(w, 200, M{"ready": false, "state": "missing"})
+			return
+		}
+		if mode.Load() == 4 {
+			writeJSON(w, 200, M{"ready": false, "state": "idle"})
+			return
+		}
+		if mode.Load() == 5 {
+			writeJSON(w, 200, M{"ready": false, "state": "disabled"})
+			return
+		}
 		writeJSON(w, 200, M{"ready": true, "state": "ready", "active_requests": 2, "bytes": 1024 * 1024, "profile": "google/embeddinggemma-2:sample"})
 	}))
 	defer remote.Close()
@@ -293,11 +305,14 @@ func TestEmbeddingModelHasIndependentDeclaredStatus(t *testing.T) {
 	for _, tc := range []struct {
 		mode   int64
 		status string
-	}{{0, "OK"}, {1, "BUSY"}, {2, "ERROR"}} {
+	}{{0, "OK"}, {1, "BUSY"}, {2, "ERROR"}, {3, "ERROR"}, {4, "OK"}, {5, "DISABLED"}} {
 		mode.Store(tc.mode)
 		component := embeddingComponent(context.Background())
 		if component["status"] != tc.status || component["model"] != "google/embeddinggemma-2" {
 			t.Fatal(component)
+		}
+		if tc.mode == 3 && (component["configuration_error"] != "embedding_model_missing" || component["message"] != embeddingMissingMessage) {
+			t.Fatal("missing model was not reported as a configuration error", component)
 		}
 		if len(component["metric_definitions"].([]sourceMetricDefinition)) != 5 {
 			t.Fatal("embedding model metrics missing")

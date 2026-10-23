@@ -13,7 +13,10 @@ Python runtime и пакеты Python не включены. Исходники 
 https://github.com/mumg/ai_secretary
 
 Установка Microsoft Visual C++ Redistributable выполняется при необходимости.
-Ollama и файлы моделей в установщик не включены и настраиваются отдельно.
+Ollama не включена и настраивается отдельно.
+Вариант with-embeddinggemma-2 включает EmbeddingGemma 2 BF16: Apache License 2.0,
+полный текст и сведения о модели находятся в embedding/MODEL-LICENSE и embedding/MODEL-NOTICE.
+Обычный установщик содержит движок llama.cpp без весов моделей.
 
 Go и зависимости сервера: лицензии в third_party, версии в go-modules.txt.
 Календарные данные получены из holidays 0.104; лицензия MIT в third_party.

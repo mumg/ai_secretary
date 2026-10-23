@@ -38,6 +38,8 @@ type LocalHost struct {
 	Client                *http.Client
 	pluginDiagnosticMu    sync.RWMutex
 	pluginDiagnosticCache *pluginDiagnosticCatalog
+	logMu                 sync.Mutex
+	logSnapshots          map[int]*logSnapshot
 }
 
 func NewLocalHost(root, data string) *LocalHost {

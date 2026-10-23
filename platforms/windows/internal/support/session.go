@@ -107,6 +107,9 @@ func (d *Doctor) Call(ctx context.Context, tool string, args Arguments) (Respons
 	if strict(data, &r) != nil || r.ID != d.sequence {
 		return Response{}, ErrProtocol
 	}
+	if (tool != "log_read" && len(r.Logs) != 0) || !validLogPage(r.Logs) {
+		return Response{}, ErrProtocol
+	}
 	d.ack = p.Sequence
 	return r, nil
 }
