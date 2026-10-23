@@ -145,7 +145,7 @@ func TestPersonDirectoryBackfillAndTranscriptChecks(t *testing.T) {
 			t.Fatal(enriched)
 		}
 		context := q.messageAnalysisContext(transcript)
-		if obj(context.Payload, "person_directory")["checks"] == nil || !strings.Contains(str(obj(context.Payload, "person_directory"), "policy"), "ambiguous") {
+		if obj(context.Payload, "person_directory")["checks"] == nil || obj(context.Payload, "person_directory")["policy"] != nil {
 			t.Fatal(context.Payload)
 		}
 		original := q.get("communication_events", transcript["id"])
