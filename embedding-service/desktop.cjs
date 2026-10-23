@@ -115,6 +115,7 @@ class Manager {
     this.token = (await fs.readFile(this.keyFile, 'utf8')).trim(); if (this.token.length < 32) throw Error('Missing local service key');
     this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), this.keyFile, this.token);
     await fs.mkdir(this.data, { recursive: true, mode: 0o700 });
+    await this.seedBundledModel();
     for (const model of this.variants) {
       try { if ((await fs.stat(this.variantFile(model))).size === model.bytes) this.installedVariants.add(model.id); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -145,6 +146,34 @@ class Manager {
     return this.active && this.variantID(this.active) === id && this.active.sha256 !== model.sha256 ? this.active : model;
   }
   variantFile(model) { return path.join(this.data, model.sha256 + '.gguf'); }
+  async seedBundledModel() {
+    const bundled = path.join(this.bundle, 'model.gguf');
+    let info;
+    try { info = await fs.lstat(bundled); }
+    catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    if (!info.isFile() || info.isSymbolicLink() || info.size !== this.manifest.bytes) throw Error('Invalid bundled embedding model');
+    const marker = path.join(this.data, 'bundled-' + this.manifest.sha256 + '.json');
+    try { await fs.access(marker); return; }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const destination = this.variantFile(this.manifest);
+    try {
+      await fs.access(destination);
+      // A cached/updated model and explicit activation/deactivation remain the
+      // user's choice. Never overwrite them on an application upgrade.
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      const temporary = destination + '.' + crypto.randomUUID() + '.tmp';
+      try {
+        await fs.copyFile(bundled, temporary);
+        if ((await fs.stat(temporary)).size !== this.manifest.bytes || await hash(temporary) !== this.manifest.sha256) throw Error('Bundled model checksum mismatch');
+        await fs.chmod(temporary, 0o600);
+        await fs.rename(temporary, destination);
+      } finally { await fs.rm(temporary, { force: true }); }
+    }
+    // Deleting the model later must survive a restart, even when weights are
+    // still present in the installed application's bundle.
+    await atomic(marker, { sha256: this.manifest.sha256 });
+  }
   async load() {
     const meta = this.active, file = this.file;
     this.state.state = 'starting';

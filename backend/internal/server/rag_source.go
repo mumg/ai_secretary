@@ -14,6 +14,9 @@ type embeddingSpec struct {
 	managed                        bool
 	err                            error
 }
+
+const embeddingMissingMessage = "Ошибка настройки: скачайте выбранную модель EmbeddingGemma 2 в «Локальных моделях» или выберите внешний источник эмбеддингов."
+
 type embeddingContextKey struct{}
 type embeddingTraceKey struct{}
 type embeddingTrace struct {
@@ -168,6 +171,9 @@ func (q *request) embeddingState() M {
 			state[key] = value
 		}
 		state["local"] = managed
+		if str(managed, "state") == "missing" {
+			state["configuration_error"], state["configuration_message"] = "embedding_model_missing", embeddingMissingMessage
+		}
 	}
 	return state
 }

@@ -49,6 +49,10 @@ jobs:
     needs: prepare
     runs-on: windows-2022
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [standard, embeddinggemma-2]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -129,7 +133,9 @@ jobs:
           if ($Install.ExitCode -notin @(0, 3010)) { throw 'Inno Setup installation failed' }
       - name: Build offline EXE
         shell: pwsh
-        run: ./platforms/windows/build.ps1
+        run: |
+          $WithModel = '${{ matrix.variant }}' -eq 'embeddinggemma-2'
+          ./platforms/windows/build.ps1 -WithEmbeddingGemma:$WithModel
       - name: Reserve clean installation test paths
         shell: pwsh
         run: |
@@ -139,7 +145,9 @@ jobs:
           New-Item -ItemType File -Path "$env:RUNNER_TEMP\ai-secretary-smoke-owned" -Force | Out-Null
       - name: Verify installation, services, shortcuts and data preservation (Server 2022)
         shell: pwsh
-        run: ./platforms/windows/smoke-test.ps1
+        run: |
+          $WithModel = '${{ matrix.variant }}' -eq 'embeddinggemma-2'
+          ./platforms/windows/smoke-test.ps1 -WithEmbeddingGemma:$WithModel
       - name: Clean disposable installation test data
         if: always()
         shell: pwsh
@@ -161,25 +169,43 @@ jobs:
       - name: Record tested installer provenance
         shell: pwsh
         run: |
-          python platforms/windows/artifact.py create --sha $env:GITHUB_SHA
+          python platforms/windows/artifact.py create --sha $env:GITHUB_SHA --variant ${{ matrix.variant }}
           if ($LASTEXITCODE -ne 0) { throw 'Installer provenance creation failed' }
-      - name: Verify commit, version and installer checksum
-        if: needs.prepare.outputs.publish == 'true'
-        shell: bash
-        run: python platforms/windows/artifact.py verify --sha "$GITHUB_SHA"
-      - name: Install GitHub CLI for release publishing
-        if: needs.prepare.outputs.publish == 'true'
-        shell: pwsh
-        run: ./platforms/windows/install-gh.ps1
-      - name: Publish tested installer
-        if: needs.prepare.outputs.publish == 'true'
-        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-${{ github.sha }}-${{ matrix.variant }}
+          path: |
+            dist/windows/AI-Secretary-Setup-*.exe
+            dist/windows/SHA256SUMS
+            dist/windows/artifact.json
+          if-no-files-found: error
+  publish:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer-${{ github.sha }}-standard
+          path: dist/windows/artifacts/standard
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer-${{ github.sha }}-embeddinggemma-2
+          path: dist/windows/artifacts/embeddinggemma-2
+      - name: Verify both tested installers and prepare public checksums
+        run: python platforms/windows/artifact.py prepare-public --sha "$GITHUB_SHA"
+      - name: Publish both tested installers in one release
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           set -euo pipefail
-          version="$(cat version | tr -d '\r\n')"
-          tag="windows-v$version"
-          bash scripts/publish_github_release.sh "$tag" "Windows $version" \
-            "AI Секретарь для Windows x64. Первоначальная настройка выполняется в приложении." \
-            "dist/windows/AI-Secretary-Setup-$version-windows-x64.exe" dist/windows/SHA256SUMS
+          version="$(tr -d '\r\n' < version)"
+          bash scripts/publish_github_release.sh "windows-v$version" "Windows $version" \
+            "AI Секретарь для Windows x64. Обычный установщик и вариант with-embeddinggemma-2 со встроенной моделью EmbeddingGemma 2 BF16 для работы без скачивания весов." \
+            "dist/windows/public/AI-Secretary-Setup-$version-windows-x64.exe" \
+            "dist/windows/public/AI-Secretary-Setup-$version-windows-x64-with-embeddinggemma-2.exe" \
+            dist/windows/public/SHA256SUMS

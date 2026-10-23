@@ -172,7 +172,8 @@ func embeddingComponent(ctx context.Context) M {
 		}
 		switch {
 		case str(state, "state") == "missing":
-			status, message = "DISABLED", "Модель эмбеддингов не скачана"
+			status, message = "ERROR", embeddingMissingMessage
+			component["configuration_error"] = "embedding_model_missing"
 		case str(state, "state") == "idle":
 			status, message = "OK", "Модель будет загружена в память при первом запросе"
 		case str(state, "state") == "disabled":
