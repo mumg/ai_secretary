@@ -16,7 +16,7 @@
 | --- | --- |
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Веб-интерфейс | [WEB_UI_REQUIREMENTS.md](WEB_UI_REQUIREMENTS.md) |
-| Общий справочник персон и проверка транскрипций | [person-directory.md](person-directory.md) |
+| Вкладка «Персоны», общий справочник и проверка транскрипций | [person-directory.md](person-directory.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
@@ -34,7 +34,7 @@
 | Отчёты об ошибках анализа | [diagnostic-reporting.md](diagnostic-reporting.md) |
 | Сохранение запросов и ответов при ошибках LLM | [llm-error-exchanges.md](llm-error-exchanges.md) |
 | Статистика потребления токенов | [llm-token-usage.md](llm-token-usage.md) |
-| Очередь LLM и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
+| Очередь LLM, приоритет чата и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
 | Контекст LLM и обработка длинных документов | [llm-token-budget.md](llm-token-budget.md) |
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |

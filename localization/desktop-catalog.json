@@ -3298,5 +3298,157 @@
   "Для встроенной модели — один размер во всех запросах. У Ollama и внешних LLM контекст задаётся на сервере модели. При переполнении документ обрабатывается частями.": {
     "en": "The built-in model uses one size for all requests. Ollama and external LLM context is configured on the model server. Documents that exceed it are processed in parts.",
     "zh": "内置模型的所有请求使用相同的上下文大小。Ollama 和外部 LLM 的上下文在模型服务器上配置。超出限制的文档将分段处理。"
+  },
+  "Персоны": {
+    "en": "People",
+    "zh": "人员"
+  },
+  "Персона": {
+    "en": "Person",
+    "zh": "人员"
+  },
+  "Сопоставлено": {
+    "en": "Matched",
+    "zh": "已匹配"
+  },
+  "Неоднозначно": {
+    "en": "Ambiguous",
+    "zh": "不明确"
+  },
+  "Не найдено": {
+    "en": "Not found",
+    "zh": "未找到"
+  },
+  "ID источника": {
+    "en": "Source ID",
+    "zh": "来源 ID"
+  },
+  "Учётная запись источника": {
+    "en": "Source account",
+    "zh": "来源账户"
+  },
+  "Логин": {
+    "en": "Login",
+    "zh": "登录名"
+  },
+  "Имя и фамилия": {
+    "en": "Full name",
+    "zh": "姓名"
+  },
+  "Имя не указано": {
+    "en": "Name not provided",
+    "zh": "未提供姓名"
+  },
+  "Изменить имя или добавить соответствие": {
+    "en": "Edit name or add an alias",
+    "zh": "修改姓名或添加别名"
+  },
+  "Сохранить имя": {
+    "en": "Save name",
+    "zh": "保存姓名"
+  },
+  "Вид соответствия": {
+    "en": "Alias type",
+    "zh": "别名类型"
+  },
+  "Вариант имени": {
+    "en": "Name variant",
+    "zh": "姓名变体"
+  },
+  "Дополнительная почта": {
+    "en": "Additional email",
+    "zh": "其他邮箱"
+  },
+  "ID в источнике": {
+    "en": "ID in source",
+    "zh": "来源中的 ID"
+  },
+  "Значение": {
+    "en": "Value",
+    "zh": "值"
+  },
+  "ID источника (для внешнего ID)": {
+    "en": "Source ID (for external ID)",
+    "zh": "来源 ID（用于外部 ID）"
+  },
+  "Добавить соответствие": {
+    "en": "Add alias",
+    "zh": "添加别名"
+  },
+  "Персон: {0} · Записей источников: {1} · Ожидают включения: {2}": {
+    "en": "People: {0} · Source records: {1} · Awaiting import: {2}",
+    "zh": "人员：{0} · 来源记录：{1} · 待导入：{2}"
+  },
+  "Логины и варианты имени": {
+    "en": "Logins and name variants",
+    "zh": "登录名和姓名变体"
+  },
+  "Персоны не найдены. Справочник пополняется из загруженных сообщений и встреч.": {
+    "en": "No people found. The directory is populated from imported messages and meetings.",
+    "zh": "未找到人员。通讯录根据导入的消息和会议填充。"
+  },
+  "Исходные сведения": {
+    "en": "Source details",
+    "zh": "原始信息"
+  },
+  "Сопоставление": {
+    "en": "Match",
+    "zh": "匹配"
+  },
+  "Ручное добавление": {
+    "en": "Manual entry",
+    "zh": "手动添加"
+  },
+  "В транскрипции": {
+    "en": "In transcript",
+    "zh": "转录中的信息"
+  },
+  "(упоминание)": {
+    "en": "(mention)",
+    "zh": "（提及）"
+  },
+  "(имя требует проверки)": {
+    "en": "(name needs review)",
+    "zh": "（姓名需要核实）"
+  },
+  "(варианты для проверки)": {
+    "en": "(candidates to review)",
+    "zh": "（待核实候选）"
+  },
+  "Имена, логины и почта из разных источников. Адрес подставляется по имени или логину только при однозначном совпадении. Исходные сообщения и транскрипции сохраняются.": {
+    "en": "Names, logins and email addresses from different sources. An address is filled in by name or login only when the match is unambiguous. Original messages and transcripts are preserved.",
+    "zh": "来自不同来源的姓名、登录名和邮箱。仅在匹配明确时按姓名或登录名填入地址。保留原始消息和转录。"
+  },
+  "Справочник": {
+    "en": "Directory",
+    "zh": "通讯录"
+  },
+  "Поиск персоны": {
+    "en": "Search people",
+    "zh": "搜索人员"
+  },
+  "Имя, фамилия, почта или логин": {
+    "en": "Name, email or login",
+    "zh": "姓名、邮箱或登录名"
+  },
+  "Добавить персону": {
+    "en": "Add person",
+    "zh": "添加人员"
+  },
+  "Сведения из источников": {
+    "en": "Source records",
+    "zh": "来源记录"
+  },
+  "Последние 50 записей по текущему поиску. Для каждой записи показано основание сопоставления. «Неоднозначно» означает, что найдено несколько персон: кандидаты перечислены в строке, адрес автоматически не подставляется.": {
+    "en": "The latest 50 records for the current search, including the basis for each match. Ambiguous means several people were found: candidates are listed in the row and no address is filled in automatically.",
+    "zh": "当前搜索的最新 50 条记录及其匹配依据。不明确表示找到了多个人员：候选人列在行中，不会自动填入地址。"
+  },
+  "Проверка персон в транскрипции": {
+    "en": "Check people in a transcript",
+    "zh": "核查转录中的人员"
+  },
+  "ID транскрипции": {
+    "en": "Transcript ID",
+    "zh": "转录 ID"
   }
 }

@@ -310,7 +310,7 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 	})
 	s.mux.HandleFunc("GET /admin/persons", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFile(w, r, filepath.Join(c.WebDir, "persons.html"))
+		http.Redirect(w, r, "/admin#persons", http.StatusTemporaryRedirect)
 	})
 	s.mux.HandleFunc("GET /admin/terminology", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")

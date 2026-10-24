@@ -303,6 +303,22 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMContextLimitOutcome(t)
 				return
 			}
+			if tc.Kind == "ai_chat_priority" {
+				t.Run("admission", TestChatLLMPriorityAcrossProcessesAndDocumentStages)
+				t.Run("dispatch", TestChatWorkflowPriorityAndPauseExemption)
+				t.Run("stale", TestExpiredOrCancelledChatDoesNotBlockBackgroundLLM)
+				return
+			}
+			if tc.Kind == "mts_personal_chat_titles" {
+				t.Run("metadata", TestPluginConversationTitlesPreserveContentSourceAndAnalysis)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", filepath.Join("..", "..", "..", "plugins", "mts_link", "chat.test.mjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("plugin conversation title regression: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "llm_queue_current_model" {
 				t.Run("default", TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest)
 				t.Run("pause", TestPausedLLMResolvesModelAfterResume)

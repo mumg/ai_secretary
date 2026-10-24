@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -82,7 +83,6 @@ func (q *request) finishPendingLLM(pending *llmPendingRequest, err error) {
 // Resolve routing on a fresh connection: a workflow transaction or a previous
 // cascade attempt must not pin settings while this work waits for capacity.
 func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, error) {
-	interactive := q.interactiveAnalysis(call)
 	waiting := false
 	defer func() {
 		if waiting {
@@ -93,11 +93,11 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 		if err := q.Context.Err(); err != nil {
 			return nil, nil, err
 		}
-		paused, err := q.server.processingPaused(q.Context)
+		allowed, err := q.llmAdmissionAllowed(q.server.Pool, call)
 		if err != nil {
 			return nil, nil, err
 		}
-		if !paused || interactive {
+		if allowed {
 			current, e := q.currentLLMCascadeOn(q.server.Pool, string(call.Purpose))
 			if e != nil {
 				return nil, nil, e
@@ -139,16 +139,15 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 					_ = tx.Rollback(context.Background())
 					return nil, nil, errLLMRoutingChanged
 				}
-				if !interactive {
-					paused, e = q.server.processingPausedOn(q.Context, tx)
-					if e != nil {
-						_ = tx.Rollback(context.Background())
-						return nil, nil, e
-					}
-					if paused {
-						break
-					}
+				allowed, e = q.llmAdmissionAllowed(tx, call)
+				if e != nil {
+					_ = tx.Rollback(context.Background())
+					return nil, nil, e
 				}
+				if !allowed {
+					break
+				}
+
 				return current[step-1], tx, nil
 			}
 			_ = tx.Rollback(context.Background())
@@ -169,7 +168,7 @@ func (q *request) queuedConfiguredLLM(call AnalysisRequest, cfg M, explicit bool
 	pending := &call.routing.pending
 	if !pending.active {
 		pending.started = time.Now()
-		pending.id = q.server.startLLMRecent(call.Schema, string(call.Purpose), call.Input, string(call.Retry.Kind), call.Retry.ID)
+		pending.id = q.server.startLLMRecent(call.Schema, string(call.Purpose), call.Input, string(call.Retry.Kind), call.Retry.ID, q.llmQueuePriority(call))
 		pending.active = true
 	}
 	selected, tx, err := q.reserveCurrentLLM(call, int(num(cfg, "cascade_step")))
@@ -207,7 +206,7 @@ func (q *request) attemptRecent(call AnalysisRequest) int64 {
 	if lease := call.reservation; lease != nil && !lease.used {
 		return lease.pending.id
 	}
-	return q.server.startLLMRecent(call.Schema, string(call.Purpose), call.Input, string(call.Retry.Kind), call.Retry.ID)
+	return q.server.startLLMRecent(call.Schema, string(call.Purpose), call.Input, string(call.Retry.Kind), call.Retry.ID, q.llmQueuePriority(call))
 }
 func (q *request) attemptWaitStarted(call AnalysisRequest) time.Time {
 	if lease := call.reservation; lease != nil && !lease.used {
@@ -245,4 +244,83 @@ func (q *request) currentLLMCascadeOn(db store.DB, purpose string) (steps []M, e
 	reader.db = db
 	steps, _ = reader.llmCascade(purpose)
 	return steps, nil
+}
+
+// Priority belongs to the requesting operation, not its selected provider.
+// Archive answers also run in background meeting-context workflows, so their
+// purpose alone must not promote them to chat priority.
+func (q *request) llmQueuePriority(call AnalysisRequest) int {
+	if str(q.workflowRun, "object_type") == "chat" ||
+		(q.r != nil && strings.HasPrefix(q.r.URL.Path, "/api/v1/chat/")) {
+		return 100
+	}
+	switch call.Purpose {
+	case "chat_conversation", "chat_intent", "chat_analytics":
+		return 100
+	}
+	return 0
+}
+
+func (q *request) llmAdmissionAllowed(db store.DB, call AnalysisRequest) (bool, error) {
+	if !q.interactiveAnalysis(call) {
+		paused, err := q.server.processingPausedOn(q.Context, db)
+		if err != nil || paused {
+			return false, err
+		}
+	}
+	var higher bool
+	err := db.QueryRow(q.Context, `SELECT EXISTS(SELECT 1 FROM llm_recent_requests
+        WHERE outcome='pending' AND phase='waiting' AND lease_until>clock_timestamp() AND priority>$1)`,
+		q.llmQueuePriority(call)).Scan(&higher)
+	return !higher, err
+}
+
+// Internal document stages keep their selected model but yield to chat between
+// requests. Try-lock polling avoids PostgreSQL's FIFO lock queue admitting an
+// older background waiter before a later interactive question.
+func (q *request) reserveFixedLLM(call AnalysisRequest, cfg M) (pgx.Tx, error) {
+	llmWaiting.Add(1)
+	defer llmWaiting.Add(-1)
+	for {
+		if err := q.Context.Err(); err != nil {
+			return nil, err
+		}
+		allowed, err := q.llmAdmissionAllowed(q.server.Pool, call)
+		if err != nil {
+			return nil, err
+		}
+		if allowed {
+			tx, err := q.server.Pool.Begin(q.Context)
+			if err != nil {
+				return nil, err
+			}
+			base := llmConnectionLockBase(str(cfg, "connection_id"))
+			for slot := 0; slot < max(1, int(num(cfg, "max_parallel_requests"))); slot++ {
+				var acquired bool
+				err = tx.QueryRow(q.Context, "SELECT pg_try_advisory_xact_lock($1)", base+int64(slot)).Scan(&acquired)
+				if err != nil {
+					_ = tx.Rollback(context.Background())
+					return nil, err
+				}
+				if !acquired {
+					continue
+				}
+				allowed, err = q.llmAdmissionAllowed(tx, call)
+				if err != nil {
+					_ = tx.Rollback(context.Background())
+					return nil, err
+				}
+				if allowed {
+					return tx, nil
+				}
+				break
+			}
+			_ = tx.Rollback(context.Background())
+		}
+		select {
+		case <-q.Context.Done():
+			return nil, q.Context.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }

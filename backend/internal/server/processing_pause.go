@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/mumg/ai_secretary/backend/internal/config"
@@ -37,43 +36,9 @@ func (q *request) interactiveAnalysis(call AnalysisRequest) bool {
 
 // A pause never occupies a model slot or consumes a model timeout/retry.
 func (q *request) acquireAnalysisSlot(ctx context.Context, cfg M, call AnalysisRequest) (pgx.Tx, error) {
-	interactive := q.interactiveAnalysis(call)
-	for {
-		if !interactive {
-			for {
-				paused, err := q.server.processingPaused(ctx)
-				if err != nil {
-					return nil, err
-				}
-				if !paused {
-					break
-				}
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				case <-time.After(500 * time.Millisecond):
-				}
-			}
-		}
-		tx, err := q.server.Pool.Begin(ctx)
-		if err != nil {
-			return nil, err
-		}
-		err = acquireLLMConnectionSlot(ctx, tx, int(num(cfg, "max_parallel_requests")), str(cfg, "connection_id"))
-		if err == nil && !interactive {
-			var paused bool
-			paused, err = q.server.processingPausedOn(ctx, tx)
-			if err == nil && paused {
-				_ = tx.Rollback(context.Background())
-				continue // It was paused while this request waited for a slot.
-			}
-		}
-		if err != nil {
-			_ = tx.Rollback(context.Background())
-			return nil, err
-		}
-		return tx, nil
-	}
+	reader := *q
+	reader.Context = ctx
+	return reader.reserveFixedLLM(call, cfg)
 }
 
 func (q *request) setProcessingPaused() M {

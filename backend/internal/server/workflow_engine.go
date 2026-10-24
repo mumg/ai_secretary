@@ -296,13 +296,11 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 	var step, run M
 	var token string
 	worked, err := s.job(ctx, func(q *request) bool {
-		if q.processingPaused() {
-			return false
-		}
+		paused := q.processingPaused()
 		q.workflowSeed()
-		q.wfExec(`UPDATE wf_steps SET state='WAITING_EFFECT',error='Исход внешнего действия неизвестен; требуется сверка',updated_at=now() WHERE state='WAITING_PLUGIN' AND lease_until<now() AND operation->>'side_effects'='true' AND coalesce(operation->>'idempotent','false')<>'true'`)
-		q.wfExec(`UPDATE wf_steps SET state='PENDING',updated_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN') AND next_at<=now()`)
-		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ($1='' OR r.id::text=$1) AND r.state NOT IN ('COMPLETED','REJECTED','CANCELLED','FAILED') AND ((s.state IN ('PENDING','RETRY') AND s.next_at<=now()) OR (s.state='RUNNING' AND s.lease_until<now())) ORDER BY s.next_at,s.created_at FOR UPDATE OF s SKIP LOCKED LIMIT 1`, runID)
+		q.wfExec(`UPDATE wf_steps SET state='WAITING_EFFECT',error='Исход внешнего действия неизвестен; требуется сверка',updated_at=now() WHERE state='WAITING_PLUGIN' AND lease_until<now() AND operation->>'side_effects'='true' AND coalesce(operation->>'idempotent','false')<>'true' AND (NOT $1::boolean OR run_id IN(SELECT id FROM wf_runs WHERE object_type='chat'))`, paused)
+		q.wfExec(`UPDATE wf_steps SET state='PENDING',updated_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN') AND next_at<=now() AND (NOT $1::boolean OR run_id IN(SELECT id FROM wf_runs WHERE object_type='chat'))`, paused)
+		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ($1='' OR r.id::text=$1) AND (NOT $2::boolean OR r.object_type='chat') AND r.state NOT IN ('COMPLETED','REJECTED','CANCELLED','FAILED') AND ((s.state IN ('PENDING','RETRY') AND s.next_at<=now()) OR (s.state='RUNNING' AND s.lease_until<now())) ORDER BY (r.object_type='chat') DESC,s.next_at,s.created_at FOR UPDATE OF s SKIP LOCKED LIMIT 1`, runID, paused)
 		if len(rows) == 0 {
 			return false
 		}

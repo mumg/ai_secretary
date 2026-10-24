@@ -1536,7 +1536,7 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
   if (tab.dataset.panel === "logs") startLogs();
   else stopLogs();
 }));
-const openDictionaryTab=()=>{if(location.hash==="#dictionary")document.querySelector('.tab[data-panel="dictionary"]')?.click();};
+const openDictionaryTab=()=>{if(["#dictionary","#persons"].includes(location.hash))document.querySelector(`.tab[data-panel="${location.hash.slice(1)}"]`)?.click();};
 window.addEventListener("hashchange",openDictionaryTab);openDictionaryTab();
 $("pluginUploadForm").addEventListener("submit", uploadPlugin);
 $("pluginList").addEventListener("click", pluginAction);

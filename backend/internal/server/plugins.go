@@ -1011,6 +1011,9 @@ func (s *Server) pluginRoutes() {
 		}
 		seen := map[string]bool{}
 		result := M{"source_id": source, "created": 0, "updated": 0, "unchanged": 0}
+		if body["titles"] != nil {
+			result["renamed"] = q.pluginConversationTitles(source, body["titles"])
+		}
 		for _, value := range items {
 			message, ok := value.(map[string]any)
 			if !ok {
