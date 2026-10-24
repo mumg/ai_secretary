@@ -564,7 +564,7 @@ func TestLLMFailureIsRetriedWithoutLosingEvent(t *testing.T) {
 	defer upstream.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": upstream.URL}}}, 200)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
-	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "retry", "body": "hello", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any)
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "retry", "event_type": "email", "body": "hello", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any)
 	s.processEvent(context.Background())
 	row := must(s.Pool.Query(context.Background(), "SELECT analysis_state,analysis_attempts,analysis_error,next_analysis_at FROM communication_events WHERE id=$1", event["id"]))
 	defer row.Close()
@@ -609,7 +609,7 @@ func TestEventQueueAlternatesMailAndMeetingTranscripts(t *testing.T) {
 func TestAbandonedEventClaimRecovered(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
-	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "abandoned", "body": "hello", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any)
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "abandoned", "event_type": "email", "body": "hello", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any)
 	_, err := s.Pool.Exec(context.Background(), "UPDATE communication_events SET analysis_state='PROCESSING',analysis_attempts=2,updated_at=now()-interval '16 minutes',raw_headers=$2 WHERE id=$1", event["id"], `{"Auto-Submitted":"auto-replied"}`)
 	if err != nil {
 		t.Fatal(err)
@@ -731,7 +731,7 @@ func TestTokenExhaustionStopsEventRetriesAndExposesReason(t *testing.T) {
 	defer upstream.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": upstream.URL}}}, 200)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
-	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "exhausted", "body": "hello", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any)
+	event := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "exhausted", "event_type": "email", "body": "hello", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any)
 	s.processEvent(context.Background())
 	result := call(t, s, "GET", "/api/v1/events/"+str(event, "id"), nil, 200).(map[string]any)
 	if result["analysis_state"] != "FAILED" || !strings.Contains(str(result, "analysis_error"), "лимиту токенов") || calls != 1 {
@@ -818,7 +818,7 @@ func TestProviderRejectionStopsEventRetries(t *testing.T) {
 			defer upstream.Close()
 			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": upstream.URL}}}, 200)
 			call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Synthetic mail", "source_type": "imap", "enabled": false}, 201)
-			event := M(call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "rejected", "body": "Synthetic input", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any))
+			event := M(call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "rejected", "event_type": "email", "body": "Synthetic input", "occurred_at": time.Now().Format(time.RFC3339)}, 202).(map[string]any))
 			s.processEvent(context.Background())
 			result := M(call(t, s, "GET", "/api/v1/events/"+str(event, "id"), nil, 200).(map[string]any))
 			if result["analysis_state"] != "FAILED" || calls != 2 || strings.Contains(str(result, "analysis_error"), "fictional-private-input") {

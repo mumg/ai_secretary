@@ -9,6 +9,14 @@ data class ReminderDto(
     val enabled: Boolean,
 )
 
+data class SourceMessageDto(
+    @SerializedName("event_id") val eventId: String,
+    @SerializedName("message_id") val messageId: String,
+    val author: String?,
+    @SerializedName("occurred_at") val occurredAt: String,
+    val evidence: String,
+)
+
 data class TaskDto(
     val id: String,
     val title: String,
@@ -24,6 +32,7 @@ data class TaskDto(
     val reminders: List<ReminderDto>,
     @SerializedName("updated_at") val updatedAt: String,
     @SerializedName("viewed_at") val viewedAt: String? = null,
+    @SerializedName("source_messages") val sourceMessages: List<SourceMessageDto>? = null,
 )
 
 data class TaskSourceDto(

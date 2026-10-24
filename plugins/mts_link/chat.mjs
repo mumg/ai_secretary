@@ -188,7 +188,7 @@ export function chatMessageRecord(chat, message, profiles, selfID = '') {
   return {
     external_id: `mts-chat:${message.id}`, thread_external_id: `mts-chat:${chat.chatId}`,
     subject: String(chat.name || (['dialog', 'personal'].includes(chat.kind) ? 'Личная переписка МТС Линк' : 'Канал МТС Линк')).slice(0, 2000),
-    author: authorName.slice(0, 512), participants: [...profiles.values()].map(profile => ({...chatPersonRecord(profile), ...(profile.userId===message.authorId ? {role:'from'} : {})})), body: body.slice(0, 8 << 20), occurred_at: when.toISOString(),
+    author: authorName.slice(0, 512), sender:chatPersonRecord(author || {userId:message.authorId,displayName:authorName}), participants: [...profiles.values()].map(profile => ({...chatPersonRecord(profile), ...(profile.userId===message.authorId ? {role:'from'} : {})})), body: body.slice(0, 8 << 20), occurred_at: when.toISOString(),
     direction: selfID ? (message.authorId === selfID ? 'OUTGOING' : 'INCOMING') : 'INTERNAL',
     source_url: `https://my.mts-link.ru/chats/${chat.kind === 'channel' ? 'channel' : 'dialog'}/${chat.chatId}`,
   };

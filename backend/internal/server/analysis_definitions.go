@@ -17,6 +17,7 @@ var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
 	"meeting_delegations":               {Label: "Поручения из встреч", Retry: RetryEvent},
 	"meeting_summary_facts":             {Label: "Факты встречи", Retry: RetryEvent, Workflow: "meeting_summary"},
 	"meeting_summary":                   {Label: "Резюме встречи", Retry: RetryEvent},
+	"conversation_summary":              {Label: "Резюме чата", Retry: RetryThreadTopics},
 	"thread_topics":                     {Label: "Темы переписки", Retry: RetryThreadTopics},
 	"email_thread_match":                {Label: "Сопоставление писем", Retry: RetryEvent},
 	"meeting_topic_match":               {Label: "Сопоставление встречи", Retry: RetryEvent},

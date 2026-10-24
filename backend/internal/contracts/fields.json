@@ -42,7 +42,8 @@
     "created_at",
     "updated_at",
     "edited_at",
-    "viewed_at"
+    "viewed_at",
+    "source_messages"
   ],
   "TaskSourceRead": [
     "id",

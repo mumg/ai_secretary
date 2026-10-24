@@ -6,8 +6,9 @@ const NONCE = /^[A-Za-z0-9_-]{16,128}$/;
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const MESSAGE_FIELDS = new Set([
   'external_id', 'thread_external_id', 'body', 'occurred_at',
-  'subject', 'author', 'direction', 'source_url', 'participants',
+  'subject', 'author', 'direction', 'source_url', 'participants', 'sender',
 ]);
+const SENDER_FIELDS = new Map(Object.entries({name:512,external_id:200,login:320,address:320}));
 const TASK_FIELDS = new Set([
   'external_id', 'title', 'description', 'status', 'priority', 'due_at',
   'source_url', 'evidence', 'occurred_at', 'source_updated_at',
@@ -57,10 +58,16 @@ function normalizeMessage(message) {
   if (result.direction !== undefined && !['INCOMING', 'OUTGOING', 'INTERNAL'].includes(result.direction)) {
     throw new TypeError('direction must be INCOMING, OUTGOING or INTERNAL');
   }
+  if (result.sender !== undefined) {
+    if (!result.sender || typeof result.sender !== 'object' || Array.isArray(result.sender) ||
+        !Object.values(result.sender).some(value=>typeof value==='string' && value.trim()) ||
+        Object.entries(result.sender).some(([key,value])=>!SENDER_FIELDS.has(key) || typeof value!=='string' || value.length>SENDER_FIELDS.get(key))) throw new TypeError('sender must contain source identity fields');
+    result.sender={...result.sender};
+  }
   if (result.participants !== undefined) {
     if (!Array.isArray(result.participants) || result.participants.some(person =>
       !person || typeof person !== 'object' || Array.isArray(person) ||
-      Object.keys(person).some(key => !['name', 'address', 'role'].includes(key)) ||
+      Object.keys(person).some(key => !['name', 'address', 'role', 'external_id', 'login'].includes(key)) ||
       Object.values(person).some(value => typeof value !== 'string'))) {
       throw new TypeError('participants must be an array of {name, address, role} objects');
     }
@@ -130,6 +137,15 @@ export class PluginClient {
     this.resourceTransport = resourceTransport;
     this.contextTransport = contextTransport;
     this.llmTransport = llmTransport;
+  }
+
+  async sendChatBatch(chatId, messages, options = {}) {
+    requireString(chatId, 'thread_external_id', 512);
+    if (!Array.isArray(messages)) throw new TypeError('messages must be an array');
+    return this.sendConversations(messages.map(message=>{
+      if (message.thread_external_id && message.thread_external_id!==chatId) throw new TypeError('message belongs to another conversation');
+      return {...message,thread_external_id:chatId};
+    }),options);
   }
 
   async sendConversations(messages, { signal } = {}) {

@@ -3450,5 +3450,9 @@
   "ID транскрипции": {
     "en": "Transcript ID",
     "zh": "转录 ID"
+  },
+  "Резюме переписки подготавливается": {
+    "en": "Conversation summary is being prepared",
+    "zh": "正在生成对话摘要"
   }
 }

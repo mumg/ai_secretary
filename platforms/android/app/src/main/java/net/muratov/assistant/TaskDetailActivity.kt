@@ -164,6 +164,7 @@ private fun TaskDetailContent(
 ) {
     val source = detail.source
     val uriHandler = LocalUriHandler.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val canCancel = detail.task.status in setOf("NEW", "IN_PROGRESS", "POSSIBLY_COMPLETED", "NEEDS_CONFIRMATION")
     Column(
         modifier
@@ -217,6 +218,14 @@ private fun TaskDetailContent(
 
         DetailField(tr("Краткая выжимка"), briefSummary(detail))
 
+        if (!detail.task.sourceMessages.isNullOrEmpty()) {
+            Text(tr("Исходные сообщения"), style = MaterialTheme.typography.titleMedium)
+            detail.task.sourceMessages.forEach { message ->
+                Text(message.author ?: tr("Автор не указан"))
+                Text(message.evidence)
+                TextButton(onClick = { context.startActivity(EventDetailActivity.intent(context, message.eventId, null)) }) { Text(tr("Открыть сообщение")) }
+            }
+        }
         source?.let {
             DetailField(tr("Тип"), sourceTypeLabel(it.sourceType, it.eventType))
             it.author?.takeIf(String::isNotBlank)?.let { author ->

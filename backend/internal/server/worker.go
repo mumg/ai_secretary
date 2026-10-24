@@ -205,7 +205,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		}
 		// A permanently failing oldest mail must not hold every later mail in
 		// the source behind its retry timer forever.
-		retired := q.rows(`SELECT id FROM communication_events WHERE analysis_state='PENDING'
+		retired := q.rows(`SELECT id FROM communication_events WHERE analysis_state='PENDING' AND event_type<>'message'
 			AND analysis_attempts>=$1 ORDER BY occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`, maxEventAnalysisAttempts)
 		if len(retired) > 0 {
 			q.exec(`UPDATE communication_events SET analysis_state='FAILED',
@@ -462,9 +462,9 @@ func (q *request) analyzeEvent(event M) {
 	}
 }
 
-func (q *request) taskCandidate(event, candidate, assignment M, addresses, names []string, llm M, previous ...M) {
+func (q *request) taskCandidate(event, candidate, assignment M, addresses, names []string, llm M, previous ...M) M {
 	if candidate["assignee"] == "other" {
-		return
+		return nil
 	}
 	address := strings.ToLower(str(candidate, "assignee_address"))
 	if address != "" {
@@ -473,7 +473,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 			found = found || a == address
 		}
 		if !found {
-			return
+			return nil
 		}
 	}
 	validateTask(candidate, true)
@@ -482,7 +482,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 		quote := normalizedQuote(evidence)
 		current := currentEmailText(event, str(event, "body"))
 		if len([]rune(quote)) < 8 || !strings.Contains(strings.ToLower(clean(current)), strings.ToLower(evidence)) {
-			return
+			return nil
 		}
 		mentions := regexp.MustCompile(`(?:^|[\s(«"'])@([\pL][\pL-]*)`)
 		for _, line := range append(strings.Split(current, "\n"), evidence) {
@@ -491,7 +491,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 			}
 			for _, mention := range mentions.FindAllStringSubmatch(line, -1) {
 				if ownerIdentity(mention[1], names, addresses, assignmentRoster(event, previous)) != "user" {
-					return
+					return nil
 				}
 			}
 		}
@@ -499,12 +499,12 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 	assignmentEvidence := clean(str(candidate, "assignment_evidence"))
 	owner := taskOwner(event, evidence, names, addresses, previous...)
 	if owner == "other" || owner == "stale" {
-		return
+		return nil
 	}
 	if event["event_type"] == "meeting_transcript" {
 		owner = transcriptOwner(event, assignmentEvidence, evidence, names, addresses)
 		if owner == "other" || owner == "unproven" {
-			return
+			return nil
 		}
 	}
 	for _, match := range regexp.MustCompile(`[\pL\pN._%+\-]+@[\pL\pN.\-]+`).FindAllString(assignmentEvidence, -1) {
@@ -513,7 +513,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 			own = own || strings.EqualFold(match, a)
 		}
 		if !own {
-			return
+			return nil
 		}
 	}
 	duplicate := q.rows("SELECT t.* FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE lower(coalesce(t.analysis_title,t.title))=lower($1) AND e.source_id=$2 AND (($3::text IS NOT NULL AND e.thread_external_id=$3) OR ($3::text IS NULL AND t.source_event_id=$4)) AND (t.status NOT IN ('CANCELLED','COMPLETED') OR t.source_event_id=$4) ORDER BY t.created_at,t.id LIMIT 1", candidate["title"], event["source_id"], event["thread_external_id"], event["id"])
@@ -533,10 +533,10 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 				q.updateTask(task["id"], update)
 			}
 		}
-		return
+		return task
 	}
 	if !q.initialAssignmentAllowed(event) {
-		return
+		return nil
 	}
 	auto := owner != "uncertain" && candidate["assignee"] == "user" && !boolean(assignment, "name_ambiguous") && num(candidate, "confidence") >= num(llm, "auto_create_confidence")
 	status := "NEEDS_CONFIRMATION"
@@ -553,7 +553,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 		priority = "HIGH"
 		prioritySource = "SOURCE"
 	}
-	q.createTask(M{"title": candidate["title"], "description": candidate["description"], "status": status, "priority": priority, "priority_source": prioritySource, "due_at": q.normalizeDue(candidate["due_at"]), "source_event_id": event["id"], "evidence": candidate["evidence"], "confidence": candidate["confidence"], "manually_created": false})
+	return q.createTask(M{"title": candidate["title"], "description": candidate["description"], "status": status, "priority": priority, "priority_source": prioritySource, "due_at": q.normalizeDue(candidate["due_at"]), "source_event_id": event["id"], "evidence": candidate["evidence"], "confidence": candidate["confidence"], "manually_created": false})
 }
 func (q *request) rebuildThread(event, analysis M) {
 	rows := q.rows("SELECT * FROM communication_events e WHERE source_id=$1 AND thread_external_id=$2 AND "+visibleEvent+" ORDER BY occurred_at,id", event["source_id"], event["thread_external_id"])

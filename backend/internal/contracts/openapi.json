@@ -11213,6 +11213,40 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "source_messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "event_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "message_id": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "evidence": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event_id",
+                "message_id",
+                "occurred_at",
+                "evidence"
+              ]
+            }
           }
         },
         "type": "object",
@@ -11597,6 +11631,40 @@
             "type": "array",
             "items": {
               "type": "object"
+            }
+          },
+          "source_messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "event_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "message_id": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "evidence": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event_id",
+                "message_id",
+                "occurred_at",
+                "evidence"
+              ]
             }
           }
         },

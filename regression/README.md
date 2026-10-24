@@ -7,6 +7,10 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Общий батч МТС Линк и других провайдеров с отправителями и проверенными ID всех сообщений-оснований для задач и поручений: `cases/chat-batch-message-sources.json` (`TestConversationBatchesKeepSendersAndAllTaskAssignmentSources`, `TestConversationSenderUsesSourceIdentityWithoutMergingNamesakes`, проверки SDK и переходов к исходникам в веб-интерфейсе). ID из старого контекста и неизвестные ID не создают новых результатов.
+
+Целое резюме чата и backfill до добавления источника без процессов отдельных сообщений: `cases/chat-conversation-backfill.json` (`TestChatHistoryBackfill*`, `TestNewChatMessageDuringSummary*`, `TestWholeChat*`, отображение в `platforms/web/tests/ui.test.cjs`). Проверяются 160 сообщений одним запросом, ошибка незавершённой загрузки, новые и поздние сообщения, отсутствие повторов на релизе и переименовании, источники задач, фильтры и переход со старых процессов.
+
 Чат с AI получает следующий свободный слот раньше фона, включая внутренние этапы длинного документа и отдельные процессы API/worker: `cases/ai-chat-priority.json` (`TestChatLLMPriorityAcrossProcessesAndDocumentStages`, `TestChatWorkflowPriorityAndPauseExemption`, `TestExpiredOrCancelledChatDoesNotBlockBackgroundLLM`). Выполняющийся запрос сохраняется, пауза фона не останавливает чат.
 
 Личные переписки МТС Линк получают готовое название от плагина по человеческому имени: `cases/mts-personal-chat-titles.json` (`plugins/mts_link/chat.test.mjs`, `TestPluginConversationTitlesPreserveContentSourceAndAnalysis`). Проверяются логин и ID в метаданных, неизменность групп, обновление заголовка без повторной загрузки и анализа, изоляция источников.
