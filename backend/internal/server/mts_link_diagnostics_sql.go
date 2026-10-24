@@ -19,9 +19,11 @@ const mtsCoreDiagnosticSQL = `SELECT * FROM (WITH sources AS (
  SELECT source_id,thread_external_id,count(*) AS messages,count(*) FILTER (WHERE eligible) AS eligible FROM events GROUP BY source_id,thread_external_id
 ), threads AS (
  SELECT t.id,t.source_id,t.thread_external_id,t.topic_summary_status,t.topic_summary_attempts,t.topic_summary_retry_at,t.updated_at,
-  t.topic_summary_target_version,t.topic_summary_target_count,coalesce(c.eligible,0) AS eligible,
+  t.topic_summary_target_version,t.topic_summary_target_count,coalesce(c.eligible,0) AS eligible,stats.message_count AS summary_messages,stats.expected_version,stats.pending_messages,
+  NOT source.sync_in_progress AS sync_ready,
   btrim(coalesce(t.summary,''))<>'' AS has_summary
- FROM conversation_threads t JOIN sources s ON s.id=t.source_id
+ FROM conversation_threads t JOIN sources s ON s.id=t.source_id JOIN communication_sources source ON source.id=t.source_id
+ CROSS JOIN LATERAL (` + threadSummaryStatisticsSQL + `) stats
  LEFT JOIN counts c ON c.source_id=t.source_id AND c.thread_external_id=t.thread_external_id
  WHERE t.thread_external_id LIKE 'mts-chat:%'
  AND ($1::integer=0 OR EXISTS (SELECT 1 FROM tracked c WHERE c.source_id=t.source_id AND c.thread_external_id=t.thread_external_id))
@@ -53,12 +55,13 @@ SELECT
  (SELECT count(*) FROM threads WHERE topic_summary_status='FAILED'),
  (SELECT count(*) FROM threads WHERE topic_summary_status='FAILED' AND topic_summary_attempts>=3),
  (SELECT count(*) FROM threads WHERE topic_summary_status='PROCESSING' AND updated_at<now()-interval '30 minutes'),
- (SELECT count(*) FROM threads WHERE eligible>0 AND
-  (topic_summary_target_version IS DISTINCT FROM 'thread-topics-v1' OR topic_summary_target_count IS DISTINCT FROM eligible OR
+ (SELECT count(*) FROM threads WHERE summary_messages>0 AND sync_ready AND
+  (topic_summary_target_version IS DISTINCT FROM expected_version OR topic_summary_target_count IS DISTINCT FROM summary_messages OR
+   (topic_summary_status='READY' AND pending_messages) OR
    (topic_summary_status IN ('PENDING','FAILED') AND topic_summary_attempts<3 AND (topic_summary_retry_at IS NULL OR topic_summary_retry_at<=now())) OR
    (topic_summary_status='PROCESSING' AND updated_at<now()-interval '30 minutes'))
   AND (topic_summary_status<>'PROCESSING' OR updated_at<now()-interval '30 minutes')),
  (SELECT count(*) FROM runs WHERE state IN ('PENDING','RUNNING')),
  (SELECT count(*) FROM runs WHERE state='FAILED'),
- (SELECT count(*) FROM wf_definitions WHERE id='builtin.thread_topics' AND enabled AND deleted_at IS NULL AND published_version>0),
+ 1::bigint,
  (SELECT count(*) FROM system_settings WHERE id=1 AND payload::jsonb->'worker'->>'processing_paused'='true')) AS diagnostic_counts(sources,enabled_sources,source_errors,enabled_plugins,tracked_chats,chats_with_messages,messages,messages_pending,messages_processing,messages_failed,messages_completed,eligible_messages,threads,missing_threads,threads_without_summary,threads_with_completed_messages,threads_without_completed_messages,topics_ready,topics_pending,topics_processing,topics_failed,topics_exhausted,topics_stale,topics_due,topic_workflows_active,topic_workflows_failed,builtin_summary_enabled,paused)`

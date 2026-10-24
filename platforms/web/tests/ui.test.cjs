@@ -1495,3 +1495,31 @@ test('status pauses and resumes processing with server-confirmed state', async t
   assert.equal(api.data.system.components.find(c=>c.id==='processing').metrics.paused,0);
   assert.equal(d.querySelector('[data-force-llm]').disabled,false);
 });
+
+test('chat conversation displays one summary without topic chains or change histories',async t=>{
+ const api=createAPI(),thread=api.data.threads[0];
+ thread.summary='Единое резюме вымышленной переписки.';
+ thread.topic_summary_status='READY';thread.topic_summary_version='chat-summary-v1:synthetic-snapshot';
+ thread.topics=[{title:'Legacy topic',current_state:'Legacy state',decisions:[],open_questions:[],next_steps:[]}];
+ thread.topic_changes=[{topic:'Legacy topic',text:'Legacy change',event_id:'event1'}];
+ const {d}=setup(t,api,'#tab=threads&kind=thread&id=thread1');await settle();
+ const text=d.querySelector('#detail').textContent;
+ assert.match(text,/Единое резюме вымышленной переписки/);
+ assert.equal(d.querySelectorAll('.thread-topic').length,0);
+ assert.doesNotMatch(text,/Темы переписки|История изменений|Другие изменения|Legacy/);
+ assert.match(text,/Сообщения/);
+});
+
+test('chat action sources expose every cited message without rendering source HTML',async t=>{
+ const api=createAPI();api.data.tasks[0].source_messages=[
+  {event_id:'event1',message_id:'synthetic-m1',author:'Вымышленный отправитель',occurred_at:'2026-10-20T10:00:00Z',evidence:'Первая вымышленная цитата <img src=x onerror=alert(1)>'},
+  {event_id:'event2',message_id:'synthetic-m2',author:'Вымышленный собеседник',occurred_at:'2026-10-20T10:01:00Z',evidence:'Вторая вымышленная цитата'}
+ ];
+ const {d}=setup(t,api,'#tab=tasks&kind=task&id=task1');await settle();
+ const detail=d.querySelector('#detail');
+ assert.match(detail.textContent,/Исходные сообщения/);assert.match(detail.textContent,/Первая вымышленная цитата/);assert.match(detail.textContent,/Вторая вымышленная цитата/);
+ assert.equal(detail.querySelector('.source img'),null);
+ const links=[...detail.querySelectorAll('button[data-open-id]')].filter(button=>button.textContent==='Открыть сообщение');
+ assert.deepEqual(links.map(button=>button.dataset.openId),['event1','event2']);links[0].click();await settle();
+ assert.ok(api.calls.some(call=>call.path==='/events/event1'&&call.method==='GET'));
+});

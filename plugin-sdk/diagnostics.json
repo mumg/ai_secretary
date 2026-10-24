@@ -18,7 +18,7 @@
         "id": "groups",
         "name": "Выбранные группы и каналы",
         "operation": "mts_link_groups",
-        "llm_instructions": "При tracked_chats=0 сначала завершите выбор групп и проектов. Если messages=0, резюмировать нечего. После импорта проверяйте messages_completed, topics_due, topics_failed и paused. Возобновление общей очереди не доказывает появление резюме."
+        "llm_instructions": "При tracked_chats=0 сначала завершите выбор групп и проектов. Если messages=0, резюмировать нечего. Дождитесь успешного завершения синхронизации: незавершённый backfill не передаётся в LLM. Резюме чата строится целиком без процессов отдельных сообщений; отсутствие topic_workflows_active нормально. Проверяйте topics_due, topics_failed, topics_ready и paused. После общего анализа сообщения snapshot отмечаются COMPLETED. Возобновление очереди не доказывает появление резюме."
       },
       {
         "id": "chats",

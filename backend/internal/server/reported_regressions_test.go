@@ -303,6 +303,31 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMContextLimitOutcome(t)
 				return
 			}
+			if tc.Kind == "chat_batch_message_sources" {
+				t.Run("providers", TestConversationBatchesKeepSendersAndAllTaskAssignmentSources)
+				t.Run("sender", TestConversationSenderUsesSourceIdentityWithoutMergingNamesakes)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=chat action sources|shared plugin SDK", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"), filepath.Join("..", "..", "..", "platforms", "web", "tests", "plugin-chat-batch.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("chat batch source UI/SDK regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_conversation_backfill" {
+				t.Run("backfill", TestChatHistoryBackfillIsOneWholeConversationBeforeLiveArrivals)
+				t.Run("arrival", TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass)
+				t.Run("event_api", TestRawAPIChatMessageGetsConversationWithoutIndividualWorkflow)
+				t.Run("evidence", TestWholeChatSummaryTasksKeepVerifiedSourceAndFilters)
+				t.Run("migration", TestWholeChatMigrationRetiresOldGraphsWithoutChangingTasksOrMail)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=chat conversation displays", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("whole chat summary UI regression: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "ai_chat_priority" {
 				t.Run("admission", TestChatLLMPriorityAcrossProcessesAndDocumentStages)
 				t.Run("dispatch", TestChatWorkflowPriorityAndPauseExemption)

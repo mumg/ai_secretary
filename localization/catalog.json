@@ -5058,5 +5058,17 @@
   "Ошибка настройки: скачайте выбранную модель EmbeddingGemma 2 в «Локальных моделях» или выберите внешний источник эмбеддингов.": {
     "en": "Configuration error: download the selected EmbeddingGemma 2 model in Local Models or choose an external embedding source.",
     "zh": "配置错误：请在“本地模型”中下载选定的 EmbeddingGemma 2 模型，或选择外部嵌入来源。"
+  },
+  "Резюме переписки обновляется": {
+    "en": "Conversation summary is being updated",
+    "zh": "正在更新对话摘要"
+  },
+  "Резюме чата": {
+    "en": "Chat summary",
+    "zh": "聊天摘要"
+  },
+  "Исходные сообщения": {
+    "en": "Source messages",
+    "zh": "依据消息"
   }
 }

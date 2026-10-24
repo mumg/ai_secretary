@@ -580,6 +580,28 @@
                               }
                             }
                           }
+                        },
+                        "sender": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "maxLength": 512
+                            },
+                            "external_id": {
+                              "type": "string",
+                              "maxLength": 200
+                            },
+                            "login": {
+                              "type": "string",
+                              "maxLength": 320
+                            },
+                            "address": {
+                              "type": "string",
+                              "maxLength": 320
+                            }
+                          }
                         }
                       }
                     }

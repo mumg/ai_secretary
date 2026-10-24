@@ -711,21 +711,17 @@ func (q *request) processingStatus() M {
 	metrics["task_checks_retry_waiting"] = focused["retry_waiting"]
 	queued += num(focused, "pending")
 	topics := q.one(`WITH topic_work AS (
-		SELECT t.topic_summary_status AS status,t.topic_summary_target_version AS target_version,
-			t.topic_summary_target_count AS target_count,t.topic_summary_attempts AS attempts,
-			t.topic_summary_retry_at AS retry_at,t.updated_at,
-			(SELECT count(*) FROM communication_events e WHERE e.source_id=t.source_id
-				AND e.thread_external_id=t.thread_external_id AND e.event_type IN ('email','message')
-				AND e.analysis_state='COMPLETED' AND NOT e.is_mailing
-				AND upper(coalesce(e.raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY') AS message_count
-		FROM conversation_threads t)
-		SELECT count(*) FILTER (WHERE status='PROCESSING' AND message_count>0) AS processing,
-		count(*) FILTER (WHERE status<>'PROCESSING' AND message_count>0 AND
-			(target_version IS DISTINCT FROM $1 OR target_count IS DISTINCT FROM message_count OR
-			(status IN ('PENDING','FAILED') AND attempts<3))) AS pending,
-		count(*) FILTER (WHERE status='FAILED' AND retry_at>now() AND attempts<3 AND message_count>0) AS retry_waiting,
-		count(*) FILTER (WHERE status='PROCESSING' AND updated_at<now()-interval '30 minutes') AS stuck
-		FROM topic_work`, threadTopicsRevision)
+        SELECT t.*,stats.message_count,stats.expected_version,stats.is_chat,stats.pending_messages,
+          NOT stats.is_chat OR NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress) AS ready
+        FROM conversation_threads t CROSS JOIN LATERAL (` + threadSummaryStatisticsSQL + `) stats)
+        SELECT count(*) FILTER(WHERE topic_summary_status='PROCESSING' AND message_count>0) AS processing,
+          count(*) FILTER(WHERE ready AND topic_summary_status<>'PROCESSING' AND message_count>0 AND
+           (topic_summary_target_version IS DISTINCT FROM expected_version OR topic_summary_target_count IS DISTINCT FROM message_count OR
+            (topic_summary_status='READY' AND pending_messages) OR
+            (topic_summary_status IN ('PENDING','FAILED') AND topic_summary_attempts<3 AND (topic_summary_retry_at IS NULL OR topic_summary_retry_at<=now())))) AS pending,
+          count(*) FILTER(WHERE ready AND topic_summary_status='FAILED' AND topic_summary_retry_at>now() AND topic_summary_attempts<3 AND message_count>0) AS retry_waiting,
+          count(*) FILTER(WHERE topic_summary_status='PROCESSING' AND updated_at<now()-interval '30 minutes') AS stuck FROM topic_work`)
+
 	metrics["topics_pending"] = topics["pending"]
 	metrics["topics_processing"] = topics["processing"]
 	metrics["topics_retry_waiting"] = topics["retry_waiting"]

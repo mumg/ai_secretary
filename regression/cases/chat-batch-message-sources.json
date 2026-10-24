@@ -1,0 +1,14 @@
+{
+  "id": "chat-batch-message-sources",
+  "kind": "chat_batch_message_sources",
+  "status": "implemented",
+  "condition": "A synthetic MTS source and a generic chat source send the same conversation batch with distinct explicit senders. One task and one outgoing assignment each need two source messages. A later batch has one new message and the previous conversation only as context.",
+  "reported_behavior": "Individual messages lose sender attribution, actions have only a vague or missing source, or the model can cite arbitrary IDs or old context as sources for a new batch.",
+  "expected_behavior": "Use the same batch processor for both providers and for history/live updates. Require source message_ids and exact per-message quotations for every task or assignment, validate all IDs against the current batch and preserve all links. Keep primary source compatibility and expose every original in the UI. Do not infer the sender from recipients or merge namesakes. Ignore unknown/context IDs and duplicate deliveries; process changed source revisions.",
+  "automated_check": [
+    "TestConversationBatchesKeepSendersAndAllTaskAssignmentSources",
+    "TestConversationSenderUsesSourceIdentityWithoutMergingNamesakes",
+    "platforms/web/tests/plugin-chat-batch.test.cjs",
+    "platforms/web/tests/ui.test.cjs"
+  ]
+}

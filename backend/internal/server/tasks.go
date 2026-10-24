@@ -37,6 +37,7 @@ func (q *request) normalizeDue(v any) any {
 	return must(domain.NormalizeDue(*due, loc, str(cal, "country"), stringsArray(cal["working_dates"]), stringsArray(cal["non_working_dates"])))
 }
 func (q *request) taskRead(task M) M {
+	task["source_messages"] = q.conversationActionSources("task", task["id"])
 	task["reminders"] = []M{}
 	for _, r := range q.rows("SELECT * FROM reminders WHERE task_id=$1 ORDER BY remind_at,id", task["id"]) {
 		task["reminders"] = append(task["reminders"].([]M), project("ReminderRead", r))
@@ -340,6 +341,13 @@ func (s *Server) taskRoutes() {
 		digest := sha256.Sum256([]byte(strings.Join([]string{str(m, "source_id"), str(m, "external_id"), str(m, "author"), pythonTimestamp(m["occurred_at"]), str(m, "body")}, "\x00")))
 		v["content_hash"] = fmt.Sprintf("%x", digest)
 		q.status = 202
-		return project("EventRead", q.createEvent(v))
+		if v["event_type"] == "message" && str(v, "thread_external_id") == "" {
+			v["thread_external_id"] = v["external_id"]
+		}
+		event := q.createEvent(v)
+		if event["event_type"] == "message" {
+			q.rebuildThread(event, M{})
+		}
+		return project("EventRead", event)
 	})
 }

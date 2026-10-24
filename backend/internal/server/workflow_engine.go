@@ -101,6 +101,9 @@ func (q *request) workflowEmit(kind string, object M) {
 
 }
 func (q *request) workflowStartEvent(event M) string {
+	if event["event_type"] == "message" {
+		return ""
+	}
 	q.workflowSeed()
 	if validUUID(str(event, "wf_run_id")) {
 		r := q.wfRows(`SELECT * FROM wf_runs WHERE definition_id IN (SELECT id FROM wf_definitions WHERE deleted_at IS NULL) AND object_type='event' AND object_id=$2 AND event_key=(SELECT event_key FROM wf_runs WHERE id=$1) AND state NOT IN ('COMPLETED','CANCELLED','REJECTED') ORDER BY created_at,id`, event["wf_run_id"], event["id"])

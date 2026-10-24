@@ -11,6 +11,7 @@ data class DelegationDto(
     @SerializedName("source_event_id") val sourceEventId: String?,
     val evidence: String, val history: List<DelegationChange>? = null,
     @SerializedName("viewed_at") val viewedAt: String? = null,
+    @SerializedName("source_messages") val sourceMessages: List<SourceMessageDto>? = null,
 )
 data class DelegationChange(val id: String, @SerializedName("old_status") val oldStatus: String?, @SerializedName("new_status") val newStatus: String, val actor: String, val explanation: String, @SerializedName("created_at") val createdAt: String, @SerializedName("source_event_id") val sourceEventId: String?, @SerializedName("old_assignee_name") val oldAssigneeName: String? = null, @SerializedName("old_assignee_email") val oldAssigneeEmail: String? = null, @SerializedName("new_assignee_name") val newAssigneeName: String? = null, @SerializedName("new_assignee_email") val newAssigneeEmail: String? = null)
 data class DelegationRecipient(@SerializedName("assignee_name") val name: String, @SerializedName("assignee_email") val email: String) { val key: String get() = email.ifBlank { name } }

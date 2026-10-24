@@ -1,0 +1,16 @@
+{
+  "id": "chat-conversation-backfill",
+  "kind": "chat_conversation_backfill",
+  "status": "implemented",
+  "condition": "A synthetic source imports 160 short historical chat messages in several network packets, fails and resumes the initial sync, then has a message after source creation and a late arrival during analysis.",
+  "reported_behavior": "Each small chat message enters its own workflow and LLM processing chain; partial topic summaries and change histories repeatedly analyze the initial archive.",
+  "expected_behavior": "Wait for complete synchronization, summarize each full historical conversation through source creation in one model request, and subsequently reconsider the full conversation only for new message IDs. Preserve original text and order, source-bound task evidence, filters, existing tasks and mail processing; cancel obsolete chat graphs. A release, title change or duplicate delivery must not call the model again.",
+  "automated_check": [
+    "TestChatHistoryBackfillIsOneWholeConversationBeforeLiveArrivals",
+    "TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass",
+    "TestWholeChatSummaryTasksKeepVerifiedSourceAndFilters",
+    "TestWholeChatMigrationRetiresOldGraphsWithoutChangingTasksOrMail",
+    "platforms/web/tests/ui.test.cjs",
+    "TestRawAPIChatMessageGetsConversationWithoutIndividualWorkflow"
+  ]
+}
