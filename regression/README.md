@@ -7,6 +7,10 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Чат с AI получает следующий свободный слот раньше фона, включая внутренние этапы длинного документа и отдельные процессы API/worker: `cases/ai-chat-priority.json` (`TestChatLLMPriorityAcrossProcessesAndDocumentStages`, `TestChatWorkflowPriorityAndPauseExemption`, `TestExpiredOrCancelledChatDoesNotBlockBackgroundLLM`). Выполняющийся запрос сохраняется, пауза фона не останавливает чат.
+
+Личные переписки МТС Линк получают готовое название от плагина по человеческому имени: `cases/mts-personal-chat-titles.json` (`plugins/mts_link/chat.test.mjs`, `TestPluginConversationTitlesPreserveContentSourceAndAnalysis`). Проверяются логин и ID в метаданных, неизменность групп, обновление заголовка без повторной загрузки и анализа, изоляция источников.
+
 Очередь выбирает текущую модель при запуске, включая смену модели и каскада во время ожидания и паузы: `cases/llm-queue-current-model.json` (`TestQueuedLLM*`, `TestPausedLLMResolvesModelAfterResume`). Выполняющийся запрос не прерывается; отмена ожидания не оставляет занятого слота.
 
 Контекст задаётся сервером; полный документ при переполнении проходит перекрывающиеся части, общее сопоставление и совместную проверку оригиналов: `cases/llm-document-context-overflow.json` (`TestDocumentOverflow*`). Проверяются удалённая отмена первоначального предложения, полное покрытие исходного текста, защита цитат и ссылок, иерархическое объединение и восстановление checkpoints. Новое требование заменяет автоматическое расширение окна из прежних случаев.

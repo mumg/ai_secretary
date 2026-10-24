@@ -1,1 +1,15 @@
-body{margin:0;padding:24px;max-width:1600px;margin-inline:auto}header{display:flex;align-items:center;gap:24px}h1{margin:12px 0}main{display:grid;gap:16px}section{padding:20px;border:1px solid var(--border,#dfe3ea);border-radius:20px;min-width:0}section h2{margin-top:0}form,.pager{display:flex;gap:10px;align-items:center;flex-wrap:wrap}form input{flex:1;min-width:160px}form button,.pager button{width:auto;white-space:nowrap}table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid var(--border,#dfe3ea);padding:12px;vertical-align:top;overflow-wrap:anywhere}details{margin:8px 0}details form{margin-top:10px}small{display:block;opacity:.75}.scroll-table{overflow-x:auto}.pager{margin-top:16px}#message{color:var(--text-secondary,#626d7a)}.ambiguous{color:#d44915}@media(max-width:700px){body{padding:12px}section{padding:14px}header{gap:12px}form input{min-width:120px}td,th{padding:8px}}
+[data-person-directory] > section{padding:20px;border:1px solid var(--border,#dfe3ea);border-radius:16px;margin-top:16px;min-width:0}
+[data-person-directory] h2{margin-top:0}
+[data-person-directory] form,[data-person-directory] .pager{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+[data-person-directory] form input{flex:1;min-width:160px}
+[data-person-directory] form button,[data-person-directory] .pager button{width:auto;white-space:nowrap}
+[data-person-directory] table{width:100%;border-collapse:collapse}
+[data-person-directory] td,[data-person-directory] th{text-align:left;border-bottom:1px solid var(--border,#dfe3ea);padding:12px;vertical-align:top;overflow-wrap:anywhere}
+[data-person-directory] details{margin:8px 0}
+[data-person-directory] details form{margin-top:10px}
+[data-person-directory] small{display:block;opacity:.75}
+[data-person-directory] .scroll-table{overflow-x:auto}
+[data-person-directory] .pager{margin-top:16px}
+#directory-message{color:var(--text-secondary,#626d7a)}
+[data-person-directory] .ambiguous{color:#d44915}
+@media(max-width:700px){[data-person-directory] > section{padding:14px}[data-person-directory] form input{min-width:120px}[data-person-directory] td,[data-person-directory] th{padding:8px}}

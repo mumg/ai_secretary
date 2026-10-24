@@ -243,3 +243,12 @@ func TestPersonDirectoryFillsAssigneeOnlyForUniqueIdentity(t *testing.T) {
 		}
 	})
 }
+
+func TestPersonDirectoryLegacyPageRedirectsToSettings(t *testing.T) {
+	s := testServer(t)
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/admin/persons", nil))
+	if response.Code != http.StatusTemporaryRedirect || response.Header().Get("Location") != "/admin#persons" {
+		t.Fatal("old directory link did not open settings", response.Code, response.Header())
+	}
+}

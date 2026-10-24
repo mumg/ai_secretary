@@ -583,6 +583,30 @@
                         }
                       }
                     }
+                  },
+                  "titles": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "thread_external_id",
+                        "title"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "thread_external_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -613,6 +637,9 @@
                       "type": "integer"
                     },
                     "unchanged": {
+                      "type": "integer"
+                    },
+                    "renamed": {
                       "type": "integer"
                     }
                   }

@@ -1135,6 +1135,7 @@ func (s *Server) llmRoutes() {
 		q.status = 202
 		row := q.insert("chat_requests", pick(m, "query", "history", "tag_ids", "all_projects", "session_id", "debug"))
 		q.exec("INSERT INTO chat_request_live(request_id) VALUES($1)", row["id"])
+		q.exec("SELECT pg_notify('improver_processing_wake','')")
 		return q.chatRequestRead(row)
 	})
 	s.route("GET /api/v1/chat/requests", false, func(q *request) any {

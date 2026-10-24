@@ -1,0 +1,13 @@
+{
+  "id": "ai-chat-priority",
+  "kind": "ai_chat_priority",
+  "status": "implemented",
+  "condition": "A synthetic background model request is running; another background request or the next document stage is waiting before a chat question arrives.",
+  "reported_behavior": "Chat waits behind background work or is stopped by the background processing pause.",
+  "expected_behavior": "At the next free model slot admit chat first, across API and worker processes. Preserve the running request, yield between document stages and prioritize ready chat workflow steps. Expired or cancelled waiting tickets do not block background work.",
+  "automated_check": [
+    "TestChatLLMPriorityAcrossProcessesAndDocumentStages",
+    "TestChatWorkflowPriorityAndPauseExemption",
+    "TestExpiredOrCancelledChatDoesNotBlockBackgroundLLM"
+  ]
+}

@@ -46,7 +46,7 @@ func llmSubject(user any) string {
 	return subject
 }
 
-func (s *Server) startLLMRecent(schema, purpose string, user any, retryKind string, retryID any) int64 {
+func (s *Server) startLLMRecent(schema, purpose string, user any, retryKind string, retryID any, priorities ...int) int64 {
 	requestType := purpose
 	if requestType == "" {
 		requestType = schema
@@ -56,9 +56,13 @@ func (s *Server) startLLMRecent(schema, purpose string, user any, retryKind stri
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
+	priority := 0
+	if len(priorities) > 0 {
+		priority = priorities[0]
+	}
 	var id int64
-	if err := s.Pool.QueryRow(ctx, `INSERT INTO llm_recent_requests(request_type,subject,phase,retry_kind,retry_id,lease_until,connection_id)
- VALUES($1,$2,'waiting',$3,$4,now()+interval '45 seconds','') RETURNING id`, requestType, llmSubject(user), retryKind, retryID).Scan(&id); err != nil {
+	if err := s.Pool.QueryRow(ctx, `INSERT INTO llm_recent_requests(request_type,subject,phase,retry_kind,retry_id,lease_until,connection_id,priority)
+ VALUES($1,$2,'waiting',$3,$4,now()+interval '45 seconds','',$5) RETURNING id`, requestType, llmSubject(user), retryKind, retryID, priority).Scan(&id); err != nil {
 		slog.Warn("LLM recent request could not be started")
 	}
 	if id != 0 {
