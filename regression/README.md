@@ -7,6 +7,8 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Ожидает исправления: склонение несклоняемых фамилий в заголовках личных чатов — `cases/pending/personal-chat-surname-inflection.json`. Текущий плагин применяет общие окончания ко всем словам ФИО; требуется различать имя и фамилию, учитывать грамматический род и сохранять неопределённые формы. Это ещё не пройденная регрессия.
+
 Независимые очереди провайдеров без глобальной блокировки ожидающим чатом: `cases/llm-provider-queues.json` (`TestProviderQueuesDoNotBlockOtherProviders`, `TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest`, `TestChatLLMPriorityAcrossProcessesAndDocumentStages`). Проверяются одинаковые и разные протоколы, отдельные процессы, этапы документа и общий лимит явного подключения с его псевдонимом по умолчанию.
 
 Отказ Ollama с `exceeds the available context size` и другие конверты ошибок провайдеров: `cases/llm-provider-context-refusal.json` (`TestProviderContextErrorEnvelopes`, `TestProviderContextRefusalRecoversWholeDocument`). Проверяются точные коды, HTTP 400/413/422/500, JSON/NDJSON/SSE HTTP 200, переход к обработке полного документа и отсутствие повторов исходного отказавшего запроса; квоты, память, обрезанный выход и отражённый вход не должны запускать разбиение.
