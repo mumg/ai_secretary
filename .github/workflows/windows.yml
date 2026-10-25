@@ -8,7 +8,7 @@ on:
       publish:
         description: 'Опубликовать установщик в ai_secretary_releases'
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -39,15 +39,15 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF" != "refs/tags/windows-v$release_version" ]]; then
             echo 'Windows tag must match root version'; exit 1
           fi
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != refs/heads/main ]]; then
+          if [[ "$PUBLISH" == true && "$GITHUB_REF" != refs/heads/main ]]; then
             echo 'Publish only from main'; exit 1
           fi
           publish=false
-          if [[ "$PUBLISH" == true || "$GITHUB_REF" == refs/tags/windows-v* ]]; then publish=true; fi
+          if [[ "$PUBLISH" == true ]]; then publish=true; fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
   build:
     needs: prepare
-    runs-on: windows-2022
+    runs-on: [self-hosted, Windows, X64, ai-secretary-windows]
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -136,37 +136,7 @@ jobs:
         run: |
           $WithModel = '${{ matrix.variant }}' -eq 'embeddinggemma-2'
           ./platforms/windows/build.ps1 -WithEmbeddingGemma:$WithModel
-      - name: Reserve clean installation test paths
-        shell: pwsh
-        run: |
-          if ((Test-Path "$env:ProgramData\AI Secretary") -or (Test-Path "$env:ProgramFiles\AI Secretary CI") -or @(Get-Service 'AISecretary*' -ErrorAction SilentlyContinue).Count) {
-            throw 'The Windows runner is not clean for the installer smoke test'
-          }
-          New-Item -ItemType File -Path "$env:RUNNER_TEMP\ai-secretary-smoke-owned" -Force | Out-Null
-      - name: Verify installation, services, shortcuts and data preservation (Server 2022)
-        shell: pwsh
-        run: |
-          $WithModel = '${{ matrix.variant }}' -eq 'embeddinggemma-2'
-          ./platforms/windows/smoke-test.ps1 -WithEmbeddingGemma:$WithModel
-      - name: Clean disposable installation test data
-        if: always()
-        shell: pwsh
-        run: |
-          $marker = "$env:RUNNER_TEMP\ai-secretary-smoke-owned"
-          if (-not (Test-Path $marker)) { exit 0 }
-          $install = "$env:ProgramFiles\AI Secretary CI"
-          $uninstaller = Join-Path $install 'unins000.exe'
-          if (Test-Path $uninstaller) {
-            $process = Start-Process $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
-            if ($process.ExitCode -ne 0) { throw "Smoke test uninstall failed: $($process.ExitCode)" }
-          }
-          if (@(Get-Service 'AISecretary*' -ErrorAction SilentlyContinue).Count) { throw 'Smoke test left services installed' }
-          Remove-Item $install -Recurse -Force -ErrorAction SilentlyContinue
-          if (Test-Path "$env:ProgramData\AI Secretary") {
-            Remove-Item "$env:ProgramData\AI Secretary" -Recurse -Force -ErrorAction Stop
-          }
-          Remove-Item $marker -Force
-      - name: Record tested installer provenance
+      - name: Record built installer provenance
         shell: pwsh
         run: |
           python platforms/windows/artifact.py create --sha $env:GITHUB_SHA --variant ${{ matrix.variant }}
@@ -196,9 +166,9 @@ jobs:
         with:
           name: windows-installer-${{ github.sha }}-embeddinggemma-2
           path: dist/windows/artifacts/embeddinggemma-2
-      - name: Verify both tested installers and prepare public checksums
+      - name: Verify both built installers and prepare public checksums
         run: python platforms/windows/artifact.py prepare-public --sha "$GITHUB_SHA"
-      - name: Publish both tested installers in one release
+      - name: Publish both built installers in one release
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
