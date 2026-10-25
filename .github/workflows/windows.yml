@@ -56,6 +56,12 @@ jobs:
         variant: [standard, embeddinggemma-2]
     steps:
       - uses: actions/checkout@v5
+      - name: Expose Git archive tools
+        shell: pwsh
+        run: |
+          $Tools = Join-Path $env:ProgramFiles 'Git\usr\bin'
+          if (-not (Test-Path (Join-Path $Tools 'gzip.exe'))) { throw 'Git gzip is required for Actions cache' }
+          Add-Content -Path $env:GITHUB_PATH -Value $Tools
       - uses: actions/cache@v4
         with:
           path: dist/windows/vendor
