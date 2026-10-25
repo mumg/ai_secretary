@@ -91,6 +91,32 @@ checkpoints. Повтор использует их только при совп
 
 ## Ошибки и наблюдаемость
 
+Во всех поддерживаемых режимах (`ollama`, `openai`, `lmstudio`, `llama_cpp`,
+`openai_compatible`) действует единая нормализация отказа до запуска обработки
+частями. Сначала проверяются точные структурированные `code`, `type` и
+`error_type` в конверте ошибки, затем известные текстовые признаки. Коды
+`context_length_exceeded`, `exceed_context_size_error`,
+`context_window_exceeded`, `context_limit_exceeded` означают переполнение.
+Числовой HTTP-код или общий тип `invalid_request_error`/`validation` сам по
+себе этого не означает. Поля произвольных метаданных и отражённого запроса
+не участвуют в распознавании.
+
+Поддерживаются строковый `error`, объект `error.message`, верхнеуровневые
+коды, вложенный `detail` и обычный текстовый отказ. В частности, формулировка
+Ollama/llama.cpp `exceeds the available context size` должна запускать обработку
+частями. Для TGI проверяются ограничения длины входа и суммы входных/выходных
+токенов; ограничение только выходной генерации не является переполнением входа.
+
+Ошибка может прийти через HTTP 400/413/422, JSON HTTP 200, NDJSON Ollama или
+SSE OpenAI-совместимого сервера. Явное переполнение внутри HTTP 5xx также
+запускает восстановление без повторной отправки неизменённого полного входа.
+HTTP 401/403/429, коды квот/частоты/авторизации, нехватка памяти и произвольный
+HTTP 413 без признаков переполнения не запускают этот механизм. Неизвестный
+ответ остаётся ошибкой; не допускается выдавать обработку части за полный итог.
+`finish_reason=length`/`done_reason=length` обозначают обрезанный ответ и
+обрабатываются отдельно. Классификатор ограничивает объём разбора 64 КиБ;
+превышенный, обрезанный или HTML-ответ не анализируется как текст документа.
+
 Переполнение отражается как `context_limit`, включая HTTP-ошибки и ошибки
 внутри SSE/JSON HTTP 200; сырое сообщение провайдера не входит в пользовательскую
 ошибку. Каскад вправе перейти к следующей модели после неудачного восстановления.
@@ -101,3 +127,23 @@ checkpoints. Повтор использует их только при совп
 Технические журналы содержат безопасные счётчики, не текст документа, ответа,
 адрес провайдера или секреты. Обмены ошибок сохраняются локально по отдельному
 контракту [llm-error-exchanges.md](llm-error-exchanges.md).
+
+### Исследованные форматы провайдеров
+
+Проверено по документации/исходникам 2026-10-25; это проверка протокола, а не
+подтверждение доступа к каждому реальному серверу или версии его движка.
+
+| Режим | Основание для распознавания |
+| --- | --- |
+| Ollama | Строковый JSON `error`; при начатом потоке — NDJSON с прежним HTTP-статусом. [Контракт ошибок](https://docs.ollama.com/api/errors), [проверка длины входа](https://github.com/ollama/ollama/blob/main/server/routes.go). |
+| OpenAI | Точный код `context_length_exceeded` и запасная проверка текста ошибки. [Официальный справочник кодов](https://developers.openai.com/api/docs/guides/agents-api/errors). |
+| LM Studio | OpenAI-совместимый конверт, сообщение о превышении контекста и `n_keep`/`n_ctx`; ошибки внутри успешного потока проверяются отдельно. [Совместимость API](https://lmstudio.ai/docs/developer/openai-compat). Точная историческая формулировка потока закреплена регрессией `lmstudio-stream-context-error`. |
+| llama.cpp | Тип `exceed_context_size_error`, числовой код 400 и сообщение о доступном размере контекста. [Конверт ошибки](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-common.cpp), [проверка входа](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-context.cpp). |
+| OpenAI-совместимые серверы | Для vLLM — сообщение о максимальном контексте ([валидатор](https://docs.vllm.ai/en/latest/api/vllm/renderers/params/)); SGLang — превышение длины входа/суммы токенов ([валидатор](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/managers/tokenizer_manager.py)); TGI — `error_type=validation` вместе с конкретным ограничением входа ([валидатор](https://github.com/huggingface/text-generation-inference/blob/main/router/src/validation.rs)). Общий тип валидации не считается достаточным признаком. |
+
+Регрессия: `regression/cases/llm-provider-context-refusal.json`.
+Исполняемые проверки: `TestProviderContextErrorEnvelopes`,
+`TestProviderContextRefusalRecoversWholeDocument` и существующие проверки
+длинных документов, потока LM Studio и обрезанного выхода.
+`TestProviderNonContextRefusalsNeverSplit` отдельно проверяет отказы,
+которые не должны запускать обработку частями.

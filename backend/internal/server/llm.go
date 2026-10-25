@@ -224,39 +224,6 @@ type llmFailure struct {
 
 func (e *llmFailure) Error() string { return e.message }
 
-// llmProviderError reads a bounded provider error body and classifies it into
-// a fixed Russian phrase. The raw body never enters llmFailure (see the type
-// comment): only fixed classification labels may enter logs.
-func llmProviderError(body io.Reader) (diagnostic string, message string) {
-	raw, _ := io.ReadAll(io.LimitReader(body, 2048))
-	text := strings.ToValidUTF8(string(raw), " ")
-	var parsed M
-	if json.Unmarshal(raw, &parsed) == nil {
-		if m := str(obj(parsed, "error"), "message"); m != "" {
-			text = m
-		} else if m := str(parsed, "error"); m != "" {
-			text = m
-		}
-	}
-	if strings.TrimSpace(text) == "" {
-		return "", ""
-	}
-	lower := strings.ToLower(text)
-	switch {
-	case strings.Contains(lower, "fatal exception") || strings.Contains(lower, "backend generation thread"):
-		return "generation_backend_failure", "ошибка движка генерации на стороне модели"
-	case strings.Contains(lower, "context length") || strings.Contains(lower, "context window") ||
-		strings.Contains(lower, "maximum context") || strings.Contains(lower, "num_ctx") ||
-		strings.Contains(lower, "prompt is too long") || strings.Contains(lower, "too many tokens") ||
-		strings.Contains(lower, "input too large"):
-		return "context_limit", "запрос превышает ограничения модели"
-	case strings.Contains(lower, "response_format") || strings.Contains(lower, "json_schema") ||
-		strings.Contains(lower, "json schema"):
-		return "unsupported_response_schema", "модель не поддерживает схему структурированного ответа"
-	}
-	return "request_rejected", ""
-}
-
 func correctedLLMPrompt(system string, corrections M, purpose string) string {
 	correction := strings.TrimSpace(str(corrections, purpose))
 	if correction == "" {
@@ -384,13 +351,13 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	var providerDetail string
 	providerStreamError := func(item M) error {
 		var classified string
-		providerDetail, classified = llmProviderError(bytes.NewReader(workflowJSON(M{"error": item["error"]})))
+		providerDetail, classified = llmProviderError(bytes.NewReader(workflowJSON(item)))
 		if classified != "" {
 			return &llmFailure{message: "Модель отклонила запрос: " + classified, providerError: providerDetail == "generation_backend_failure", contextLimit: providerDetail == "context_limit", terminal: true}
 		}
 		return &llmFailure{message: "Ошибка генерации на стороне модели", providerError: true, unavailable: true}
 	}
-	recentID := q.attemptRecent(call)
+	recentID := q.attemptRecent(call, cfg)
 	q.server.annotateLLMRecent(recentID, cfg)
 	capture := &llmErrorCapture{server: q.server, call: call, cfg: cfg, recentID: recentID, length: -1,
 		request: M{"system": system, "input": user, "schema": schema}}
@@ -571,6 +538,12 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		response.Body = &llmErrorBody{ReadCloser: &llmIdleBody{ReadCloser: response.Body, idle: idleTimeout}, capture: capture, cancel: cancelAttempt}
 		if response.StatusCode >= 500 {
 			capture.readHTTPError(response, cancelAttempt)
+			// Local servers/proxies can wrap a deterministic context refusal
+			// in HTTP 500; repeating the same full input cannot resolve it.
+			if kind, classified := llmProviderError(bytes.NewReader(capture.body.Bytes())); kind == "context_limit" {
+				providerDetail = kind
+				return nil, &llmFailure{message: "Модель отклонила запрос: " + classified, contextLimit: true, terminal: true}
+			}
 			e = &llmFailure{message: fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode), unavailable: response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusUnprocessableEntity && response.StatusCode != http.StatusRequestEntityTooLarge}
 			capture.save(llmOutcome(e), e.Error(), "")
 			// A gateway timeout already consumed the upstream deadline. Repeating
@@ -603,9 +576,13 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		// 4xx — детерминированный отказ: повтор того же запроса не изменит
 		// результат, поэтому событие не уходит в цикл из восьми повторов.
 		permanent := response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity || response.StatusCode == http.StatusRequestEntityTooLarge
+		providerDiagnostic, classified := llmProviderError(bytes.NewReader(capture.body.Bytes()))
+		// Explicit context refusals can use other error statuses, but
+		// authentication/rate-limit statuses must keep their meaning.
+		contextRefusal := providerDiagnostic == "context_limit" && response.StatusCode != http.StatusUnauthorized && response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusTooManyRequests
+		permanent = permanent || contextRefusal
 		message := fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)
 		if permanent {
-			providerDiagnostic, classified := llmProviderError(bytes.NewReader(capture.body.Bytes()))
 			providerDetail = providerDiagnostic
 			if classified != "" {
 				message += ": " + classified
@@ -671,6 +648,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			debug.reasoning(thinking)
 			debug.append(delta)
+			if thinking != "" || delta != "" {
+				measurement.generationChunk(time.Now())
+			}
 			measurement.generated.WriteString(thinking)
 			measurement.generated.WriteString(delta)
 			if measurement.generated.Len()-checkedBytes >= 256 {

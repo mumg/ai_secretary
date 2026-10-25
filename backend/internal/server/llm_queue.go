@@ -93,22 +93,22 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 		if err := q.Context.Err(); err != nil {
 			return nil, nil, err
 		}
-		allowed, err := q.llmAdmissionAllowed(q.server.Pool, call)
+		current, err := q.currentLLMCascadeOn(q.server.Pool, string(call.Purpose))
+		if err != nil {
+			return nil, nil, err
+		}
+		if hash(llmStableCascade(current)) != call.routing.signature || step < 1 || step > len(current) {
+			return nil, nil, errLLMRoutingChanged
+		}
+		cfg := current[step-1]
+		if err = q.server.setLLMQueueHint(call.routing.pending.id, cfg); err != nil {
+			return nil, nil, err
+		}
+		allowed, err := q.llmAdmissionAllowed(q.server.Pool, call, cfg)
 		if err != nil {
 			return nil, nil, err
 		}
 		if allowed {
-			current, e := q.currentLLMCascadeOn(q.server.Pool, string(call.Purpose))
-			if e != nil {
-				return nil, nil, e
-			}
-			if hash(llmStableCascade(current)) != call.routing.signature {
-				return nil, nil, errLLMRoutingChanged
-			}
-			if step < 1 || step > len(current) {
-				return nil, nil, errLLMRoutingChanged
-			}
-			cfg := current[step-1]
 			if message := str(cfg, "connection_error"); message != "" {
 				return nil, nil, &llmFailure{message: message, unavailable: true}
 			}
@@ -117,7 +117,7 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 				return nil, nil, e
 			}
 			capacity := max(1, int(num(cfg, "max_parallel_requests")))
-			base := llmConnectionLockBase(str(cfg, "connection_id"))
+			base := llmConnectionLockBase(telemetryConnectionID(cfg))
 			for slot := 0; slot < capacity; slot++ {
 				var acquired bool
 				e = tx.QueryRow(q.Context, "SELECT pg_try_advisory_xact_lock($1)", base+int64(slot)).Scan(&acquired)
@@ -139,7 +139,7 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 					_ = tx.Rollback(context.Background())
 					return nil, nil, errLLMRoutingChanged
 				}
-				allowed, e = q.llmAdmissionAllowed(tx, call)
+				allowed, e = q.llmAdmissionAllowed(tx, call, current[step-1])
 				if e != nil {
 					_ = tx.Rollback(context.Background())
 					return nil, nil, e
@@ -168,7 +168,7 @@ func (q *request) queuedConfiguredLLM(call AnalysisRequest, cfg M, explicit bool
 	pending := &call.routing.pending
 	if !pending.active {
 		pending.started = time.Now()
-		pending.id = q.server.startLLMRecent(call.Schema, string(call.Purpose), call.Input, string(call.Retry.Kind), call.Retry.ID, q.llmQueuePriority(call))
+		pending.id = q.server.startLLMRecentOnQueue(call.Schema, string(call.Purpose), call.Input, string(call.Retry.Kind), call.Retry.ID, q.llmQueuePriority(call), telemetryConnectionID(cfg))
 		pending.active = true
 	}
 	selected, tx, err := q.reserveCurrentLLM(call, int(num(cfg, "cascade_step")))
@@ -202,11 +202,11 @@ func (q *request) queuedConfiguredLLM(call AnalysisRequest, cfg M, explicit bool
 	return answer, err
 }
 
-func (q *request) attemptRecent(call AnalysisRequest) int64 {
+func (q *request) attemptRecent(call AnalysisRequest, cfg M) int64 {
 	if lease := call.reservation; lease != nil && !lease.used {
 		return lease.pending.id
 	}
-	return q.server.startLLMRecent(call.Schema, string(call.Purpose), call.Input, string(call.Retry.Kind), call.Retry.ID, q.llmQueuePriority(call))
+	return q.server.startLLMRecentOnQueue(call.Schema, string(call.Purpose), call.Input, string(call.Retry.Kind), call.Retry.ID, q.llmQueuePriority(call), telemetryConnectionID(cfg))
 }
 func (q *request) attemptWaitStarted(call AnalysisRequest) time.Time {
 	if lease := call.reservation; lease != nil && !lease.used {
@@ -261,7 +261,14 @@ func (q *request) llmQueuePriority(call AnalysisRequest) int {
 	return 0
 }
 
-func (q *request) llmAdmissionAllowed(db store.DB, call AnalysisRequest) (bool, error) {
+func (s *Server) setLLMQueueHint(id int64, cfg M) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET queue_key=$2 WHERE id=$1 AND outcome='pending' AND queue_key IS DISTINCT FROM $2`, id, telemetryConnectionID(cfg))
+	return err
+}
+
+func (q *request) llmAdmissionAllowed(db store.DB, call AnalysisRequest, cfg M) (bool, error) {
 	if !q.interactiveAnalysis(call) {
 		paused, err := q.server.processingPausedOn(q.Context, db)
 		if err != nil || paused {
@@ -270,8 +277,8 @@ func (q *request) llmAdmissionAllowed(db store.DB, call AnalysisRequest) (bool, 
 	}
 	var higher bool
 	err := db.QueryRow(q.Context, `SELECT EXISTS(SELECT 1 FROM llm_recent_requests
-        WHERE outcome='pending' AND phase='waiting' AND lease_until>clock_timestamp() AND priority>$1)`,
-		q.llmQueuePriority(call)).Scan(&higher)
+        WHERE outcome='pending' AND phase='waiting' AND lease_until>clock_timestamp() AND priority>$1 AND queue_key=$2)`,
+		q.llmQueuePriority(call), telemetryConnectionID(cfg)).Scan(&higher)
 	return !higher, err
 }
 
@@ -285,7 +292,7 @@ func (q *request) reserveFixedLLM(call AnalysisRequest, cfg M) (pgx.Tx, error) {
 		if err := q.Context.Err(); err != nil {
 			return nil, err
 		}
-		allowed, err := q.llmAdmissionAllowed(q.server.Pool, call)
+		allowed, err := q.llmAdmissionAllowed(q.server.Pool, call, cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -294,7 +301,7 @@ func (q *request) reserveFixedLLM(call AnalysisRequest, cfg M) (pgx.Tx, error) {
 			if err != nil {
 				return nil, err
 			}
-			base := llmConnectionLockBase(str(cfg, "connection_id"))
+			base := llmConnectionLockBase(telemetryConnectionID(cfg))
 			for slot := 0; slot < max(1, int(num(cfg, "max_parallel_requests"))); slot++ {
 				var acquired bool
 				err = tx.QueryRow(q.Context, "SELECT pg_try_advisory_xact_lock($1)", base+int64(slot)).Scan(&acquired)
@@ -305,7 +312,7 @@ func (q *request) reserveFixedLLM(call AnalysisRequest, cfg M) (pgx.Tx, error) {
 				if !acquired {
 					continue
 				}
-				allowed, err = q.llmAdmissionAllowed(tx, call)
+				allowed, err = q.llmAdmissionAllowed(tx, call, cfg)
 				if err != nil {
 					_ = tx.Rollback(context.Background())
 					return nil, err

@@ -756,10 +756,25 @@ func (q *request) semaphoreStatus() M {
 	if capacity < 1 {
 		capacity = 1
 	}
-	metrics := q.one("SELECT count(*) FILTER(WHERE granted) AS in_use,count(*) FILTER(WHERE NOT granted) AS waiting FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid BETWEEN $1 AND $2", llmLockBase, llmLockBase+15)
-	if capacity > 1 {
-		metrics["waiting"] = llmWaiting.Load()
+	queues := map[string]int{telemetryConnectionID(q.llmConfig()): capacity}
+	for _, row := range q.rows("SELECT id FROM llm_connections WHERE enabled") {
+		cfg, err := q.llmConnection(str(row, "id"))
+		if err == nil {
+			queues[str(row, "id")] = max(1, int(num(cfg, "max_parallel_requests")))
+		}
 	}
+	bases, capacities := []int64{}, []int64{}
+	capacity = 0
+	for id, slots := range queues {
+		bases = append(bases, llmConnectionLockBase(id))
+		capacities = append(capacities, int64(slots))
+		capacity += slots
+	}
+	metrics := q.one(`SELECT count(*) FILTER(WHERE granted) AS in_use FROM pg_locks l
+ WHERE locktype='advisory' AND objsubid=1 AND EXISTS(
+ SELECT 1 FROM unnest($1::bigint[],$2::bigint[]) AS queue(base,slots)
+ WHERE l.classid::bigint::numeric*4294967296+l.objid::bigint BETWEEN queue.base AND queue.base+queue.slots-1)`, bases, capacities)
+	metrics["waiting"] = q.one("SELECT count(*) AS n FROM llm_recent_requests WHERE outcome='pending' AND phase='waiting' AND lease_until>clock_timestamp()")["n"]
 	metrics["capacity"] = capacity
 	metrics["interactive_ready"] = q.one("SELECT count(*) AS n FROM chat_requests WHERE status='PENDING' AND (next_attempt_at IS NULL OR next_attempt_at<=now())")["n"]
 	status := "OK"
@@ -816,6 +831,19 @@ func (q *request) modelStatuses() []M {
 		go func() { defer wg.Done(); results[len(probes)] = embeddingComponent(embeddingContext) }()
 	}
 	wg.Wait()
+	speeds := q.llmGenerationSpeeds()
+	for _, component := range results {
+		if component["component_type"] == "llm" {
+			metrics := obj(component, "metrics")
+			if speed := speeds[llmGenerationKey(component)]; speed != nil {
+				metrics["avg_tokens_per_second"] = speed["avg_tokens_per_second"]
+				metrics["avg_tokens_per_second_estimated"] = 0
+				if boolean(speed, "avg_tokens_per_second_estimated") {
+					metrics["avg_tokens_per_second_estimated"] = 1
+				}
+			}
+		}
+	}
 	return results
 }
 
@@ -826,6 +854,7 @@ func (s *Server) llmConnectionStatus(parent context.Context, cfg M, label string
 		componentID = "ollama"
 	}
 	definitions := []sourceMetricDefinition{
+		{Key: "avg_tokens_per_second", Label: "Средняя скорость (24 ч)", Format: "number", Unit: "токенов/с", Summary: true, ShowUnknown: true},
 		{Key: "latency_ms", Label: "Задержка API", Format: "integer", Unit: "мс", Summary: true},
 		{Key: "model_count", Label: "Моделей в API", Format: "integer", Summary: true},
 		{Key: "consecutive_failures", Label: "Ошибок подряд", Format: "integer", Summary: true},

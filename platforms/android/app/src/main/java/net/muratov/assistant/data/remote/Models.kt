@@ -320,6 +320,14 @@ data class ConversationTopicChangeDto(
     @SerializedName("occurred_at") val occurredAt: String?,
 )
 
+data class MetricDefinitionDto(
+    val key: String,
+    val label: String,
+    val format: String? = null,
+    val unit: String? = null,
+    @SerializedName("show_unknown") val showUnknown: Boolean = false,
+)
+
 data class ComponentStatusDto(
     val id: String,
     val label: String,
@@ -329,6 +337,7 @@ data class ComponentStatusDto(
     val metrics: Map<String, Double>,
     @SerializedName("observed_at") val observedAt: String,
     @SerializedName("expires_at") val expiresAt: String?,
+    @SerializedName("metric_definitions") val metricDefinitions: List<MetricDefinitionDto>? = null,
 )
 
 data class SystemStatusDto(

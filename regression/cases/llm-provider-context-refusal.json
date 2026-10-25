@@ -1,0 +1,13 @@
+{
+  "id": "llm-provider-context-refusal",
+  "kind": "llm_provider_context_refusal",
+  "status": "implemented",
+  "condition": "A synthetic complete document is rejected by Ollama with an available-context-size message, or by another supported provider with a structured code or a different error envelope.",
+  "reported_behavior": "The refusal is not classified as context_limit; whole-document recovery is skipped and an unchanged request may fail again.",
+  "expected_behavior": "Normalize known context codes and scoped error text across all supported provider modes, HTTP errors and successful JSON/NDJSON/SSE envelopes. Start the existing complete-document recovery without retrying the unchanged rejected request. Preserve server-owned allocation and distinguish quota, authentication, memory, output truncation and request-body-size errors. Never classify echoed document or arbitrary metadata as a provider error.",
+  "automated_check": [
+    "TestProviderContextErrorEnvelopes",
+    "TestProviderContextRefusalRecoversWholeDocument",
+    "TestProviderNonContextRefusalsNeverSplit"
+  ]
+}

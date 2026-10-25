@@ -7,6 +7,10 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Независимые очереди провайдеров без глобальной блокировки ожидающим чатом: `cases/llm-provider-queues.json` (`TestProviderQueuesDoNotBlockOtherProviders`, `TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest`, `TestChatLLMPriorityAcrossProcessesAndDocumentStages`). Проверяются одинаковые и разные протоколы, отдельные процессы, этапы документа и общий лимит явного подключения с его псевдонимом по умолчанию.
+
+Отказ Ollama с `exceeds the available context size` и другие конверты ошибок провайдеров: `cases/llm-provider-context-refusal.json` (`TestProviderContextErrorEnvelopes`, `TestProviderContextRefusalRecoversWholeDocument`). Проверяются точные коды, HTTP 400/413/422/500, JSON/NDJSON/SSE HTTP 200, переход к обработке полного документа и отсутствие повторов исходного отказавшего запроса; квоты, память, обрезанный выход и отражённый вход не должны запускать разбиение.
+
 Общий батч МТС Линк и других провайдеров с отправителями и проверенными ID всех сообщений-оснований для задач и поручений: `cases/chat-batch-message-sources.json` (`TestConversationBatchesKeepSendersAndAllTaskAssignmentSources`, `TestConversationSenderUsesSourceIdentityWithoutMergingNamesakes`, проверки SDK и переходов к исходникам в веб-интерфейсе). ID из старого контекста и неизвестные ID не создают новых результатов.
 
 Целое резюме чата и backfill до добавления источника без процессов отдельных сообщений: `cases/chat-conversation-backfill.json` (`TestChatHistoryBackfill*`, `TestNewChatMessageDuringSummary*`, `TestWholeChat*`, отображение в `platforms/web/tests/ui.test.cjs`). Проверяются 160 сообщений одним запросом, ошибка незавершённой загрузки, новые и поздние сообщения, отсутствие повторов на релизе и переименовании, источники задач, фильтры и переход со старых процессов.
