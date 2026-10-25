@@ -1,6 +1,47 @@
 package server
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
+
+// A provider can repeat the full chat membership on every message. Intern exact
+// records across both history and the new batch so that document fragments do
+// not inherit an oversized, unsplittable metadata envelope. Roles and directory
+// matches are part of the record: namesakes and different roles stay distinct.
+// Input lists are the typed records assembled by summarizeChatThread. Avoid a
+// JSON round trip here: numeric identifiers must retain their exact values.
+// The archive and caller-owned messages are never modified.
+func compactConversationParticipants(input M) M {
+	result := copyMap(input)
+	people, refs := M{}, map[string]string{}
+	for _, field := range []string{"messages", "context_messages"} {
+		messages := []M{}
+		for _, original := range input[field].([]M) {
+			message := copyMap(original)
+			if original["participants"] != nil {
+				ids := []string{}
+				for _, person := range original["participants"].([]M) {
+					key := hash(person)
+					id := refs[key]
+					if id == "" {
+						id = fmt.Sprintf("P%d", len(people)+1)
+						refs[key], people[id] = id, person
+					}
+					ids = append(ids, id)
+				}
+				delete(message, "participants")
+				message["participant_refs"] = ids
+			}
+			messages = append(messages, message)
+		}
+		result[field] = messages
+	}
+	if len(people) > 0 {
+		result["participants_by_ref"] = people
+	}
+	return result
+}
 
 // Senders are source facts. An explicitly supplied sender takes precedence over
 // any legacy from-role; recipients must never become inferred message authors.
