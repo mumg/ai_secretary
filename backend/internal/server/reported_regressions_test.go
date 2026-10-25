@@ -334,11 +334,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				t.Run("stale", TestExpiredOrCancelledChatDoesNotBlockBackgroundLLM)
 				return
 			}
-			if tc.Kind == "mts_personal_chat_titles" {
+			if tc.Kind == "mts_personal_chat_titles" || tc.Kind == "personal_chat_surname_inflection" {
 				t.Run("metadata", TestPluginConversationTitlesPreserveContentSourceAndAnalysis)
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
-				cmd := exec.CommandContext(ctx, "node", "--test", filepath.Join("..", "..", "..", "plugins", "mts_link", "chat.test.mjs"))
+				args := []string{"--test", filepath.Join("..", "..", "..", "plugins", "mts_link", "chat.test.mjs")}
+				if tc.Kind == "personal_chat_surname_inflection" {
+					args = append(args, filepath.Join("..", "..", "..", "platforms", "web", "tests", "plugin-person-names.test.cjs"))
+				}
+				cmd := exec.CommandContext(ctx, "node", args...)
 				if output, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("plugin conversation title regression: %v\n%s", err, output)
 				}
