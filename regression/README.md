@@ -7,6 +7,8 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Переполнение группового чата из-за повторяющихся списков участников: `cases/chat-context-repeated-participants.json` (`TestConversationContextPreservesParticipantsWithoutRepeatedEnvelope`, `TestConversationContextOverflowSplitsAndResolvesAcrossMessages`). Проверяются точное восстановление участников и ролей, исходные отправители и ID, отказ сервера, адаптивное разбиение, полное покрытие сообщений, совместная проверка удалённой отмены и завершение очереди без ложной задачи.
+
 Склонение несклоняемых фамилий в заголовках личных чатов: `cases/personal-chat-surname-inflection.json` (`platforms/web/tests/plugin-person-names.test.cjs`, `plugins/mts_link/chat.test.mjs`, `TestPluginConversationTitlesPreserveContentSourceAndAnalysis`). Проверяются роли частей ФИО, женские фамилии на согласную, русские окончания `-ых`/`-их`, составные фамилии, неизвестный грамматический класс, упаковка правил SDK и исправление старых заголовков без повторного анализа сообщений.
 
 Независимые очереди провайдеров без глобальной блокировки ожидающим чатом: `cases/llm-provider-queues.json` (`TestProviderQueuesDoNotBlockOtherProviders`, `TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest`, `TestChatLLMPriorityAcrossProcessesAndDocumentStages`). Проверяются одинаковые и разные протоколы, отдельные процессы, этапы документа и общий лимит явного подключения с его псевдонимом по умолчанию.

@@ -1,0 +1,12 @@
+{
+  "id": "chat-context-repeated-participants",
+  "kind": "chat_context_repeated_participants",
+  "status": "implemented",
+  "condition": "A synthetic group conversation contains hundreds of messages repeating the same full participant records, including roles and directory matches. The server rejects the full context. A proposal at the beginning is cancelled at the end.",
+  "reported_behavior": "Text fragments are retried with the entire duplicated membership metadata, so even minimal fragments exceed the server window. Three failures exhaust retries and leave the conversation messages pending while the LLM is idle.",
+  "expected_behavior": "Intern exact participant records across the batch and history without changing sender, identities, roles, message IDs or original archive. A classified context refusal invokes adaptive fragments, scans every message, reconciles and verifies the distant proposal and cancellation together, and saves only a complete whole-chat summary without a task from the cancelled proposal.",
+  "checks": [
+    "TestConversationContextPreservesParticipantsWithoutRepeatedEnvelope",
+    "TestConversationContextOverflowSplitsAndResolvesAcrossMessages"
+  ]
+}

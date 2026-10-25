@@ -355,6 +355,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				t.Run("cancel", TestQueuedLLMCancellationLeavesNoModelOrSlot)
 				return
 			}
+			if tc.Kind == "chat_context_repeated_participants" {
+				t.Run("participants", TestConversationContextPreservesParticipantsWithoutRepeatedEnvelope)
+				t.Run("splitting", TestConversationContextOverflowSplitsAndResolvesAcrossMessages)
+				return
+			}
 			if tc.Kind == "llm_document_context_overflow" {
 				t.Run("boundary", TestDocumentOverflowCrossBoundaryDecision)
 				t.Run("overlap", TestDocumentOverflowOverlapAtBoundary)
