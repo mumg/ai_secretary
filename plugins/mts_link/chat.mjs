@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { instrumentalPersonName } from './sdk/person-names.mjs';
 
 const chatID = value => typeof value === 'string' && /^[a-f0-9-]{16,64}$/i.test(value);
 const items = result => result?.value?.items || [];
@@ -157,15 +158,10 @@ export function personalChatTitle(profile, fallback = '') {
   const name = String(profileName(profile) || fallback).trim();
   if (!/^[\p{L}\p{M}][\p{L}\p{M} .’'-]*$/u.test(name) ||
       /^[a-zA-Z][a-zA-Z0-9._@-]*$/.test(name) || name === 'Участник') return 'Личный чат МТС Линк';
-  const irregular = {Павел:'Павлом',Лев:'Львом',Петр:'Петром',Пётр:'Петром',Яков:'Яковом',Илья:'Ильёй',Любовь:'Любовью',Нинель:'Нинелью'};
-  const rules = [['ская','ской'],['цкая','цкой'],['ский','ским'],['цкий','цким'],['стой','стым'],['ова','овой'],['ева','евой'],['ина','иной'],['ына','ыной'],['ов','овым'],['ев','евым'],['ин','иным'],['ын','ыным'],['ая','ой'],['ый','ым'],['ия','ией'],['ья','ьей'],['ий','ием'],['ей','еем'],['ич','ичем'],['а','ой'],['я','ей'],['ь','ем'],['й','ем']];
-  const inflect = word => {
-    if (irregular[word]) return irregular[word];
-    if (!/^[А-Яа-яЁё]+$/.test(word)) return word;
-    for (const [ending,replacement] of rules) if (word.toLowerCase().endsWith(ending)) return word.slice(0,-ending.length)+replacement;
-    return /[бвгджзклмнпрстфхцчшщ]$/i.test(word) ? word+'ом' : word;
-  };
-  return ('Чат с '+name.split(/\s+/).map(part=>part.split('-').map(inflect).join('-')).join(' ')).slice(0,2000);
+  return ('Чат с ' + instrumentalPersonName({
+    firstName: profile?.firstName, middleName: profile?.middleName, lastName: profile?.lastName,
+    displayName: name,
+  })).slice(0,2000);
 }
 
 export function chatPersonRecord(profile) {

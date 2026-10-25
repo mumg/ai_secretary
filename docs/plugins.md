@@ -7,6 +7,19 @@
 Для JavaScript-плагинов доступен отдельный [Node.js SDK](https://github.com/mumg/ai_secretary_plugin_sdk)
 без внешних зависимостей и нативных модулей.
 
+Общий форматтер имён доступен как необязательный модуль SDK:
+
+```js
+import { instrumentalPersonName } from './sdk/person-names.mjs';
+const name = instrumentalPersonName({ firstName, lastName });
+```
+
+Включите в пакет `person-names.mjs`, `person-name-rules.json`,
+`person-name-gender.json`, `person-name-rules.LICENSE` и
+`person-name-rules.NOTICE.md` из канонического `plugin-sdk/`.
+Готовый заголовок формирует сам плагин. Контракт и ограничения описаны в
+[требованиях к форматированию имён](../requirements/person-name-formatting.md).
+
 Каждый источник, включая экземпляр плагина, отображается в мониторинге со
 счётчиками сохранённых записей, задач, переписок и результатов встреч. Плагин
 может дополнить их статистикой последнего опроса через подписанный

@@ -26,12 +26,14 @@ STATUS_METRICS = [{'key': 'transcripts_created',
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.16"
+VERSION = "1.2.17"
 
 
 def build(output: Path) -> None:
     files = {name: ((ROOT / "plugin-sdk" / Path(name).name) if name.startswith("sdk/") else (HERE / name)).read_bytes() for name in (
         "plugin.mjs", "auth.mjs", "chat.mjs", "sdk/index.mjs", "sdk/LICENSE",
+        "sdk/person-names.mjs", "sdk/person-name-rules.json", "sdk/person-name-gender.json",
+        "sdk/person-name-rules.LICENSE", "sdk/person-name-rules.NOTICE.md",
         "assets/icon.png", "assets/NOTICE.md",
     )}
     manifest = {

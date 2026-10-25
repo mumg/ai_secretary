@@ -1,0 +1,13 @@
+{
+  "id": "personal-chat-surname-inflection",
+  "status": "implemented",
+  "condition": "Synthetic personal-chat profiles include grammatically feminine given names with surnames ending in -янц, -их and -ых, and a masculine given name with a Russian surname ending in -ых. The source supplies separate firstName and lastName fields.",
+  "reported_behavior": "The plugin applies the same suffix substitution to every word and appends an instrumental ending to surnames that must remain unchanged.",
+  "expected_behavior": "Format given name, patronymic and surname by their roles. Preserve indeclinable Russian surnames ending in -ых/-их and feminine consonant-final surnames. Do not make all -янц surnames indeclinable regardless of grammatical gender. Preserve canonical source names and uncertain forms; keep ready chat-title generation in the plugin, with reusable linguistic rules shared through the plugin SDK. Existing titles can refresh without replaying messages or triggering LLM analysis.",
+  "kind": "personal_chat_surname_inflection",
+  "automated_check": [
+    "platforms/web/tests/plugin-person-names.test.cjs",
+    "plugins/mts_link/chat.test.mjs",
+    "TestPluginConversationTitlesPreserveContentSourceAndAnalysis"
+  ]
+}

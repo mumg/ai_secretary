@@ -7,7 +7,7 @@
 
 ## Случаи, о которых сообщил пользователь
 
-Ожидает исправления: склонение несклоняемых фамилий в заголовках личных чатов — `cases/pending/personal-chat-surname-inflection.json`. Текущий плагин применяет общие окончания ко всем словам ФИО; требуется различать имя и фамилию, учитывать грамматический род и сохранять неопределённые формы. Это ещё не пройденная регрессия.
+Склонение несклоняемых фамилий в заголовках личных чатов: `cases/personal-chat-surname-inflection.json` (`platforms/web/tests/plugin-person-names.test.cjs`, `plugins/mts_link/chat.test.mjs`, `TestPluginConversationTitlesPreserveContentSourceAndAnalysis`). Проверяются роли частей ФИО, женские фамилии на согласную, русские окончания `-ых`/`-их`, составные фамилии, неизвестный грамматический класс, упаковка правил SDK и исправление старых заголовков без повторного анализа сообщений.
 
 Независимые очереди провайдеров без глобальной блокировки ожидающим чатом: `cases/llm-provider-queues.json` (`TestProviderQueuesDoNotBlockOtherProviders`, `TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest`, `TestChatLLMPriorityAcrossProcessesAndDocumentStages`). Проверяются одинаковые и разные протоколы, отдельные процессы, этапы документа и общий лимит явного подключения с его псевдонимом по умолчанию.
 

@@ -191,3 +191,23 @@ test('plugin refreshes existing personal titles without replaying messages or re
  assert.deepEqual(packets,[{messages:[],titles:[{thread_external_id:`mts-chat:${id}`,title:'Чат с Павлом Тестовым'}]}]);
  assert.deepEqual([...values].filter(([key])=>key.startsWith('mts_chat_cursors_')).map(([key,value])=>[key,JSON.stringify(value)]),before);
 });
+
+test('indeclinable surname title refresh keeps original sender and does not replay messages',async()=>{
+ const id='11111111-1111-4111-8111-111111111111';
+ const profile={userId:'synthetic-peer',displayName:'synthetic.peer',firstName:'Ирина',lastName:'Тестянц'};
+ const catalog={items:[{type:'DialogListItem',value:{chatId:id,name:'synthetic.peer',interlocutorId:profile.userId}}],memberProfiles:[profile]};
+ const packets=[],values=new Map(),now=new Date('2026-10-20T12:00:00Z');
+ const context={get:async key=>({found:values.has(key),value:values.get(key)}),put:async(key,value)=>values.set(key,value)};
+ const socket={call:async method=>{if(method==='Chat.GetMyChannelsV3')return {value:{items:[]}};if(method==='Chat.GetMyDialogsAndGroupChatsV3')return {value:catalog};return {value:{messages:[{id:'22222222-2222-4222-8222-222222222222',authorId:profile.userId,text:'Synthetic message',createdAt:now.getTime()}]}}}};
+ const send=async packet=>{packets.push(packet);return {created:packet.messages.length}};
+ const config={monitorPersonal:true,chatProjects:{},days:7};
+ await syncChats(socket,context,send,config,now);
+ assert.equal(packets[0].titles[0].title,'Чат с Ириной Тестянц');
+ assert.equal(packets[1].messages[0].author,'Ирина Тестянц');
+ assert.equal(profile.lastName,'Тестянц');
+ const cursors=JSON.stringify([...values]);
+ packets.length=0;
+ await syncChats(socket,context,send,config,now);
+ assert.deepEqual(packets,[{messages:[],titles:[{thread_external_id:`mts-chat:${id}`,title:'Чат с Ириной Тестянц'}]}]);
+ assert.equal(JSON.stringify([...values]),cursors);
+});
