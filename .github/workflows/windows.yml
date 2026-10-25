@@ -56,6 +56,10 @@ jobs:
         variant: [standard, embeddinggemma-2]
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: dist/windows/vendor
+          key: windows-vendor-${{ runner.os }}-${{ hashFiles('platforms/windows/vendor.json') }}
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.0'
@@ -122,13 +126,14 @@ jobs:
               Remove-Item $temporary -Force -ErrorAction SilentlyContinue
             }
           }
-      - name: Install compiler
+      - name: Verify compiler on build host
         shell: pwsh
         run: |
-          python -c "import sys,json; from pathlib import Path; sys.path.insert(0,'platforms/windows'); import build; build.verified_download(json.loads(Path('platforms/windows/vendor.json').read_text(encoding='utf-8'))['innosetup'],Path('dist/windows/vendor'))"
-          if ($LASTEXITCODE -ne 0) { throw 'Compiler checksum verification failed' }
-          $Install = Start-Process -FilePath dist/windows/vendor/innosetup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS' -Wait -PassThru
-          if ($Install.ExitCode -notin @(0, 3010)) { throw 'Inno Setup installation failed' }
+          $Compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $Compiler)) { throw 'Inno Setup 6.7.3 is required on the build host' }
+          $Installed = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like 'Inno Setup*' -and $_.DisplayVersion -eq '6.7.3' }
+          if (-not $Installed) { throw 'Expected Inno Setup 6.7.3 on the build host' }
       - name: Build offline EXE
         shell: pwsh
         run: |
