@@ -826,10 +826,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function statusMetrics(metrics, definitions, summary = false) {
     if (Array.isArray(definitions)) {
-      return definitions.filter(d => (!summary || d.summary) && typeof metrics?.[d.key] === "number")
+      return definitions.filter(d => (!summary || d.summary) && (typeof metrics?.[d.key] === "number" || d.show_unknown))
         .map(d => {
           const options = { maximumFractionDigits: d.format === "integer" ? 0 : 2 };
-          let value = Number(metrics[d.key]).toLocaleString(globalThis.SecretaryI18n?.locale || "ru-RU", options);
+          const known = typeof metrics?.[d.key] === "number";
+          let value = !known ? "—" : Number(metrics[d.key]).toLocaleString(globalThis.SecretaryI18n?.locale || "ru-RU", options);
+          if (known && metrics[`${d.key}_estimated`]) value = "≈ " + value;
           if (d.format === "percent") value += "%";
           if (d.unit) value += " " + tr(d.unit);
           return [tr(d.label), value];

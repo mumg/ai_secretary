@@ -208,8 +208,16 @@ func TestLLMLiveTokenCountersBeforeCompletion(t *testing.T) {
 	waitCounters(1, true)
 	frames <- "data: {\"choices\":[{\"delta\":{\"content\":\"ello\"}}]}\n\n"
 	waitCounters(2, true) // Timer flushes the latest fragment even without another frame.
+	var generation float64
+	if err := s.Pool.QueryRow(context.Background(), `SELECT generation_ms FROM llm_recent_requests ORDER BY id DESC LIMIT 1`).Scan(&generation); err != nil || generation <= 0 {
+		t.Fatal("live generation timing missing", generation, err)
+	}
 	frames <- "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":55,\"completion_tokens\":7}}\n\n"
 	waitCounters(7, false)
+	var afterUsage float64
+	if err := s.Pool.QueryRow(context.Background(), `SELECT generation_ms FROM llm_recent_requests ORDER BY id DESC LIMIT 1`).Scan(&afterUsage); err != nil || afterUsage != generation {
+		t.Fatal("usage-only tail changed decoding speed", generation, afterUsage, err)
+	}
 	frames <- "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":55,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n"
 	// End the handler while keeping deferred close safe on failure.
 	select {

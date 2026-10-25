@@ -160,8 +160,9 @@ func TestExpiredOrCancelledChatDoesNotBlockBackgroundLLM(t *testing.T) {
 	s := testServer(t)
 	ctx := t.Context()
 	id := s.startLLMRecent("", "archive_answer", nil, "", nil, 100)
+	check(s.setLLMQueueHint(id, M{}))
 	policyJob(t, s, func(q *request) {
-		allowed, err := q.llmAdmissionAllowed(s.Pool, AnalysisRequest{Purpose: "message_analysis"})
+		allowed, err := q.llmAdmissionAllowed(s.Pool, AnalysisRequest{Purpose: "message_analysis"}, M{})
 		if err != nil || allowed {
 			t.Fatal("live waiting chat did not block background", err)
 		}
@@ -173,7 +174,7 @@ func TestExpiredOrCancelledChatDoesNotBlockBackgroundLLM(t *testing.T) {
 	})
 	checkRows := func() {
 		policyJob(t, s, func(q *request) {
-			allowed, err := q.llmAdmissionAllowed(s.Pool, AnalysisRequest{Purpose: "message_analysis"})
+			allowed, err := q.llmAdmissionAllowed(s.Pool, AnalysisRequest{Purpose: "message_analysis"}, M{})
 			if err != nil || !allowed {
 				t.Fatal("stale chat blocks queue", err)
 			}

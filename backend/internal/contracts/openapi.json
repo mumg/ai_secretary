@@ -10864,6 +10864,21 @@
                 },
                 "provider": {
                   "type": "string"
+                },
+                "generation_ms": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Decoding duration only, excluding slot/prompt waiting and trailing usage frames; unknown historical timings stay null."
+                },
+                "generation_ms_estimated": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -11749,6 +11764,10 @@
           },
           "summary": {
             "type": "boolean"
+          },
+          "show_unknown": {
+            "type": "boolean",
+            "description": "Render an unknown measurement as a dash when its numeric value is absent."
           }
         },
         "required": [

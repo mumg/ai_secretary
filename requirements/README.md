@@ -33,10 +33,10 @@
 | Совместимость мобильного API | [mobile-api-compatibility.md](mobile-api-compatibility.md) |
 | Отчёты об ошибках анализа | [diagnostic-reporting.md](diagnostic-reporting.md) |
 | Сохранение запросов и ответов при ошибках LLM | [llm-error-exchanges.md](llm-error-exchanges.md) |
-| Статистика потребления токенов | [llm-token-usage.md](llm-token-usage.md) |
+| Статистика токенов и скорость генерации провайдеров | [llm-token-usage.md](llm-token-usage.md) |
 | Батчи чатов, резюме и ссылки на исходные сообщения | [chat-conversation-summary.md](chat-conversation-summary.md) |
-| Очередь LLM, приоритет чата и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
-| Контекст LLM и обработка длинных документов | [llm-token-budget.md](llm-token-budget.md) |
+| Очереди провайдеров LLM, приоритет чата и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
+| Контекст LLM, ошибки провайдеров и обработка длинных документов | [llm-token-budget.md](llm-token-budget.md) |
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |

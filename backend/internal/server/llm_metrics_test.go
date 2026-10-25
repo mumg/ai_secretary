@@ -71,7 +71,8 @@ func TestLLMRecentShowsPendingAndCompletedRequest(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"message":{"content":"Test answer"}}`))
 	}))
-	defer upstream.Close()
+	// The regular defer releases this handler before test cleanups close it.
+	t.Cleanup(upstream.Close)
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": upstream.URL, "model": "test-model"}}}, 200)
 	finished := make(chan error, 1)
 	go func() {

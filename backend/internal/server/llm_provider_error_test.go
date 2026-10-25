@@ -60,3 +60,51 @@ func TestLLMProviderErrorDoesNotExposeResponseData(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderContextErrorEnvelopes(t *testing.T) {
+	positive := map[string]string{
+		"ollama-available-context": `{"error":"request (428070 tokens) exceeds the available context size (262144 tokens), try increasing it"}`,
+		"ollama-input-length":      `{"error":"the input length exceeds the context length"}`,
+		"openai-code":              `{"error":{"code":"context_length_exceeded","type":"invalid_request_error","message":"Synthetic localized refusal"}}`,
+		"llama-cpp-type":           `{"error":{"code":400,"type":"exceed_context_size_error","message":"Synthetic localized refusal"}}`,
+		"lmstudio-n-keep":          `{"error":{"message":"The number of tokens to keep from the initial prompt is greater than the context length (n_keep: 9000 >= n_ctx: 4096)."}}`,
+		"vllm":                     `{"error":{"type":"BadRequestError","code":400,"message":"This model's maximum context length is 8192 tokens; the prompt exceeds this limit."}}`,
+		"sglang":                   `{"error":{"message":"The input (9000 tokens) is longer than the model's context length (4096 tokens)."}}`,
+		"tgi-input":                "{\"error\":\"`inputs` must have less than 4096 tokens. Given: 9000\",\"error_type\":\"validation\"}",
+		"tgi-total":                "{\"error\":\"`inputs` tokens + `max_new_tokens` must be <= 4096. Given: 9000 `inputs` tokens and 256 `max_new_tokens`\",\"error_type\":\"validation\"}",
+		"proxy-detail":             `{"detail":{"error":{"type":"exceed_context_size_error","message":"Synthetic refusal"}}}`,
+		"top-level-stream-code":    `{"error":"Synthetic localized refusal","code":"context_length_exceeded"}`,
+		"plain-text":               "Prompt is too long for this model",
+		"long-message-before-code": `{"error":{"message":"` + strings.Repeat("x", 4096) + `","code":"context_length_exceeded"}}`,
+	}
+	for name, body := range positive {
+		t.Run(name, func(t *testing.T) {
+			kind, message := llmProviderError(strings.NewReader(body))
+			if kind != "context_limit" || message != "запрос превышает ограничения модели" {
+				t.Fatalf("context refusal not normalized: %s %s", kind, message)
+			}
+		})
+	}
+	negative := map[string]string{
+		"quota-code":       `{"error":{"code":"insufficient_quota","message":"Too many tokens; context length exceeded"}}`,
+		"rate-type":        `{"error":{"type":"rate_limit_error","message":"Input too large for tokens per minute quota"}}`,
+		"rate-text":        `{"error":"Too many tokens per minute; context length is 8192"}`,
+		"memory":           `{"error":"CUDA out of memory while allocating context length 262144"}`,
+		"body-size":        `{"error":"Request body too large"}`,
+		"output-limit":     `{"error":{"message":"max_tokens must be at most 4096","param":"max_tokens"}}`,
+		"truncated-output": `{"choices":[{"finish_reason":"length"}]}`,
+		"echoed-input":     `{"error":{"message":"Invalid temperature"},"request":{"body":"maximum context length exceeded"}}`,
+		"echoed-metadata":  `{"error":{"message":"Invalid temperature","metadata":{"code":"context_length_exceeded"}}}`,
+		"invalid-schema":   `{"error":"json_schema contains an unsupported property context_length"}`,
+		"html-proxy":       `<html><body>Unavailable; echoed prompt: context length exceeded</body></html>`,
+		"oversized-json":   `{"error":"` + strings.Repeat("x", llmProviderErrorLimit) + ` context length exceeded"}`,
+	}
+	for name, body := range negative {
+		t.Run(name, func(t *testing.T) {
+			kind, _ := llmProviderError(strings.NewReader(body))
+			if kind == "context_limit" {
+				t.Fatal("unrelated error triggered document splitting")
+			}
+		})
+	}
+}

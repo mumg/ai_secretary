@@ -362,6 +362,18 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				t.Run("checkpoint", TestDocumentOverflowProviderAndCheckpoint)
 				return
 			}
+			if tc.Kind == "llm_provider_context_refusal" {
+				TestProviderContextErrorEnvelopes(t)
+				TestProviderContextRefusalRecoversWholeDocument(t)
+				TestProviderNonContextRefusalsNeverSplit(t)
+				return
+			}
+			if tc.Kind == "llm_provider_queues" {
+				TestProviderQueuesDoNotBlockOtherProviders(t)
+				TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest(t)
+				TestChatLLMPriorityAcrossProcessesAndDocumentStages(t)
+				return
+			}
 			if tc.Kind == "llm_context_budget" {
 				TestLLMAutoContextLongMessage(t)
 				return

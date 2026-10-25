@@ -129,9 +129,10 @@ func TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest(t *testing
 	queued := startScopedQueuedAnalysis(worker, ctx, "archive_answer", scope)
 	id := waitUnboundLLM(t, s, ctx)
 	call(t, s, "POST", "/api/v1/admin/llm/connections/"+str(current, "id")+"/default", nil, 200)
+	// A new provider has its own slot; the old request remains running.
+	queuedResult(t, ctx, queued, "synthetic-current")
 	close(release)
 	queuedResult(t, ctx, running, "synthetic-old")
-	queuedResult(t, ctx, queued, "synthetic-current")
 	if oldCalls.Load() != 1 || currentCalls.Load() != 1 || cancelled.Load() != 0 {
 		t.Fatal("running work was interrupted or pending work replayed", oldCalls.Load(), currentCalls.Load(), cancelled.Load())
 	}

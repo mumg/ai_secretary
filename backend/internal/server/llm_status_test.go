@@ -63,7 +63,7 @@ func TestLLMStatusIncludesEveryConnection(t *testing.T) {
 		if !strings.Contains(str(c, "label"), str(c, "model")) {
 			t.Fatal("model identity missing")
 		}
-		if len(c["metric_definitions"].([]any)) != 3 {
+		if len(c["metric_definitions"].([]any)) != 4 {
 			t.Fatal("LLM metrics not declared")
 		}
 	}

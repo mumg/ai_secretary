@@ -1174,6 +1174,22 @@ test('status renders each configured model as its own selectable component',asyn
  const second=rows.find(r=>r.textContent.includes('sample-two'));second.querySelector('button').click();await settle();assert.match(d.querySelector('#detail h2').textContent,/sample-two/);assert.match(d.querySelector('#detail').textContent,/LLM недоступен/);
 });
 
+test('status updates provider generation speed live and marks missing or estimated measurements',async t=>{
+ const api=createAPI(), definition={key:'avg_tokens_per_second',label:'Средняя скорость (24 ч)',format:'number',unit:'токенов/с',summary:true,show_unknown:true};
+ api.data.system.components.push(
+  {id:'llm-speed-a',label:'Synthetic speed A',component_type:'llm',status:'OK',metrics:{avg_tokens_per_second:40,avg_tokens_per_second_estimated:1},metric_definitions:[definition]},
+  {id:'llm-speed-b',label:'Synthetic speed B',component_type:'llm',status:'OK',metrics:{},metric_definitions:[definition]});
+ const {d,sockets}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const row=name=>[...d.querySelectorAll('#detail tbody tr')].find(r=>r.textContent.includes(name));
+ assert.match(row('Synthetic speed A').textContent,/Средняя скорость \(24 ч\): ≈ 40 токенов\/с/);
+ assert.match(row('Synthetic speed B').textContent,/— токенов\/с/);
+ const next=structuredClone(api.data.system);next.components.find(c=>c.id==='llm-speed-a').metrics={avg_tokens_per_second:55.5,avg_tokens_per_second_estimated:0};
+ sockets.at(-1).message({type:'status',data:next});await settle();
+ assert.match(row('Synthetic speed A').textContent,/55,5 токенов\/с/);assert.doesNotMatch(row('Synthetic speed A').textContent,/≈/);
+ assert.match(row('Synthetic speed B').textContent,/— токенов\/с/);
+ row('Synthetic speed A').querySelector('button').click();await settle();assert.match(d.querySelector('#detail').textContent,/55,5 токенов\/с/);
+});
+
 test('chat URL restores selected conversation and conversation drafts stay separate',async t=>{
  const api=createAPI();api.data.chatSessions=[{id:'session1',title:'First synthetic chat',tag_ids:[]},{id:'session2',title:'Second synthetic chat',tag_ids:[]}];
  api.data.chat=[{id:'first',session_id:'session1',query:'First conversation question',answer:'First answer',status:'COMPLETED',created_at:'2026-01-01T00:00:00Z',references:[],tag_ids:[]},{id:'second',session_id:'session2',query:'Second conversation question',answer:'Second answer',status:'COMPLETED',created_at:'2026-01-02T00:00:00Z',references:[],tag_ids:[]}];
