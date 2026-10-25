@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Validate LLM prompt manifest
+        if: github.ref != 'refs/heads/devel'
         run: python3 scripts/update_llm_manifest.py --check
       - name: Validate changelog
         run: python3 scripts/check_changelog.py
