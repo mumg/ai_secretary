@@ -7,6 +7,8 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Пустая LLM и очередь писем за прерванным завершающим шагом: `cases/workflow-abandoned-claim.json` (`TestWorkflowAbandonedClaimRecoversWithoutRepeatingCompletedSteps`, `TestWorkflowActiveTransactionPreventsLeaseRecovery`, `TestWorkflowFreshClaimBoundedAndFormerOwnerCannotRecordFailure`). Проверяются короткие новые аренды, восстановление старой получасовой или отсутствующей аренды, сохранение завершённых результатов, защита живого исполнителя блокировкой строки и отсечение ошибок прежнего владельца.
+
 Застрявший баннер «Нет соединения» при живой статистике после возврата в окно: `cases/realtime-offline-banner.json` (`platforms/web/tests/ui.test.cjs`: `fresh status after returning`, `initial page checks status`, `brief reconnects`, `suspending a hidden page`). Свежий статус текущего сокета синхронно восстанавливает индикатор и скрывает баннер; устаревшие кадры и посторонние REST-ответы не маскируют настоящий обрыв.
 
 Ожидание LLM после сна компьютера: `cases/llm-wake-timeout.json` (`TestLLMIdleTimeoutAfterSleep`, `TestLLMWakeTimeoutReleasesProviderSlot`, существующие проверки активного потока и отмены). Моделируется прошедшее время сна при будущем монотонном дедлайне: зависший HTTP-запрос отменяется, следующий запрос того же провайдера выполняется без перезапуска; поздние данные и перевод часов назад не продлевают ожидание.

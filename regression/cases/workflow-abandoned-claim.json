@@ -1,0 +1,13 @@
+{
+  "id": "workflow-abandoned-claim",
+  "kind": "workflow_abandoned_claim",
+  "status": "implemented",
+  "condition": "A synthetic event has saved its analysis and completed all preceding workflow stages. The executor stops after committing a RUNNING claim for core.finish, leaving a 30-minute lease. Later mail waits behind this oldest event while the LLM has no active request.",
+  "reported_behavior": "The abandoned local finalization blocks the event and source queue until the long lease expires although no executor owns the step.",
+  "expected_behavior": "Bound new and abandoned legacy claims to 30 seconds, recover the unfinished step without repeating completed stages or LLM calls, preserve row-locked active executions even after lease expiry, and fence error recording from a former owner after token replacement. External-effect reconciliation keeps its separate rules.",
+  "checks": [
+    "TestWorkflowAbandonedClaimRecoversWithoutRepeatingCompletedSteps",
+    "TestWorkflowActiveTransactionPreventsLeaseRecovery",
+    "TestWorkflowFreshClaimBoundedAndFormerOwnerCannotRecordFailure"
+  ]
+}

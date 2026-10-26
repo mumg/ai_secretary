@@ -98,6 +98,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestEndlessRoomImportsTranscriptListWithoutActivitySession(t)
 				return
 			}
+			if tc.Kind == "workflow_abandoned_claim" {
+				TestWorkflowAbandonedClaimRecoversWithoutRepeatingCompletedSteps(t)
+				TestWorkflowActiveTransactionPreventsLeaseRecovery(t)
+				TestWorkflowFreshClaimBoundedAndFormerOwnerCannotRecordFailure(t)
+				return
+			}
 			if tc.Kind == "realtime_offline_banner" {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
