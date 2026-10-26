@@ -46,7 +46,8 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 
 /* Segmented control: grey track with an elevated active segment. */
 .tabs { border: 0; max-width: 100%; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; width: 100%; background: var(--tint-neutral); border-radius: var(--radius-m); }
-.shell > .tabs { margin-top: 16px; }
+.shell > .tabs { margin-top: 16px; flex-wrap: nowrap; align-items: stretch; overflow-x: auto; }
+.shell > .tabs > .tab { flex: 1 1 0; min-width: min-content; padding-inline: 10px; white-space: normal; }
 .tab { padding: 8px 14px; border: 0; border-radius: var(--radius-s); color: var(--muted); background: transparent; font-weight: 650; }
 .tab.active { color: var(--accent); background: var(--panel); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.14); }
 .panel { display: none; margin-top: 16px; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); box-shadow: none; }
