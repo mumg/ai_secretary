@@ -83,6 +83,8 @@ func (q *request) finishPendingLLM(pending *llmPendingRequest, err error) {
 // Resolve routing on a fresh connection: a workflow transaction or a previous
 // cascade attempt must not pin settings while this work waits for capacity.
 func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, error) {
+	restore := workerPhase(q.Context, "waiting_llm", "", workerSilenceLimit)
+	defer restore()
 	waiting := false
 	defer func() {
 		if waiting {
@@ -93,6 +95,7 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 		if err := q.Context.Err(); err != nil {
 			return nil, nil, err
 		}
+		workerProgress(q.Context)
 		current, err := q.currentLLMCascadeOn(q.server.Pool, string(call.Purpose))
 		if err != nil {
 			return nil, nil, err
@@ -101,9 +104,15 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 			return nil, nil, errLLMRoutingChanged
 		}
 		cfg := current[step-1]
+		if w := workerSpan(q.Context); w != nil {
+			w.mu.Lock()
+			w.connection = telemetryConnectionID(cfg)
+			w.mu.Unlock()
+		}
 		if err = q.server.setLLMQueueHint(call.routing.pending.id, cfg); err != nil {
 			return nil, nil, err
 		}
+		workerProgress(q.Context)
 		allowed, err := q.llmAdmissionAllowed(q.server.Pool, call, cfg)
 		if err != nil {
 			return nil, nil, err
@@ -272,8 +281,22 @@ func (q *request) llmAdmissionAllowed(db store.DB, call AnalysisRequest, cfg M) 
 	if !q.interactiveAnalysis(call) {
 		paused, err := q.server.processingPausedOn(q.Context, db)
 		if err != nil || paused {
+			if paused {
+				if w := workerSpan(q.Context); w != nil {
+					w.mu.Lock()
+					w.phase = "paused"
+					w.mu.Unlock()
+				}
+			}
 			return false, err
 		}
+	}
+	if w := workerSpan(q.Context); w != nil {
+		w.mu.Lock()
+		if w.phase == "paused" {
+			w.phase = "waiting_llm"
+		}
+		w.mu.Unlock()
 	}
 	var higher bool
 	err := db.QueryRow(q.Context, `SELECT EXISTS(SELECT 1 FROM llm_recent_requests
@@ -286,12 +309,15 @@ func (q *request) llmAdmissionAllowed(db store.DB, call AnalysisRequest, cfg M) 
 // requests. Try-lock polling avoids PostgreSQL's FIFO lock queue admitting an
 // older background waiter before a later interactive question.
 func (q *request) reserveFixedLLM(call AnalysisRequest, cfg M) (pgx.Tx, error) {
+	restore := workerPhase(q.Context, "waiting_llm", telemetryConnectionID(cfg), workerSilenceLimit)
+	defer restore()
 	llmWaiting.Add(1)
 	defer llmWaiting.Add(-1)
 	for {
 		if err := q.Context.Err(); err != nil {
 			return nil, err
 		}
+		workerProgress(q.Context)
 		allowed, err := q.llmAdmissionAllowed(q.server.Pool, call, cfg)
 		if err != nil {
 			return nil, err

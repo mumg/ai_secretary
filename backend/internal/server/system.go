@@ -495,6 +495,9 @@ func (q *request) systemStatus() M {
 			"observed_at":        r["updated_at"], "expires_at": nil})
 	}
 	out = append(out, q.processingStatus(), q.semaphoreStatus())
+	if watchdog := q.workerWatchdogComponent(); watchdog != nil {
+		out = append(out, watchdog)
+	}
 	out = append(out, q.modelStatuses()...)
 	if gateway := q.server.gatewayComponent(); gateway != nil {
 		out = append(out, gateway)

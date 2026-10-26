@@ -39,6 +39,7 @@
 | Очереди провайдеров LLM, приоритет чата и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
 | Контекст LLM, ошибки провайдеров и обработка длинных документов | [llm-token-budget.md](llm-token-budget.md) |
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
+| Watchdog обработчиков и очереди | [worker-watchdog.md](worker-watchdog.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
 | Плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |

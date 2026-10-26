@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -457,12 +458,12 @@ func (q *request) workflowExecutionScope(run M) func() {
 
 func (s *Server) workflowExecutor(ctx context.Context) {
 	var wg sync.WaitGroup
-	for _, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.refreshWorkflowEventStates} {
+	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.refreshWorkflowEventStates} {
 		wg.Add(1)
 		go func(process func(context.Context) bool) {
 			defer wg.Done()
 			for ctx.Err() == nil {
-				worked := process(ctx)
+				worked := s.runWorkerCall(ctx, fmt.Sprintf("workflow-%d", index), process)
 				delay := time.Second
 				if worked {
 					delay = 25 * time.Millisecond

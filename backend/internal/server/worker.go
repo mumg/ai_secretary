@@ -42,6 +42,7 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 		q.enqueueNotifications()
 		check(tx.Commit(ctx))
 		q.notifications = nil
+		workerProgress(ctx)
 		tx = must(s.Pool.Begin(ctx))
 		q.db = tx
 		q.exec("SELECT pg_advisory_xact_lock(hashtext($1))", "source:"+sourceID)
@@ -49,9 +50,14 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 	worked = fn(q)
 	q.enqueueNotifications()
 	check(tx.Commit(ctx))
+	if worked {
+		workerProgress(ctx)
+	}
 	return worked, nil
 }
 func (s *Server) Worker(ctx context.Context) {
+	stopWatchdog := s.startWorkerWatchdog(ctx)
+	defer stopWatchdog()
 	go s.maintainLLMRecent(ctx)
 	workflowDone := make(chan struct{})
 	go func() { defer close(workflowDone); s.workflowExecutor(ctx) }()
@@ -79,6 +85,9 @@ func (s *Server) Worker(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	s.watchdog.mu.Lock()
+	s.watchdog.ready = true
+	s.watchdog.mu.Unlock()
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() { defer wg.Done(); s.listenProcessingWake(ctx) }()
@@ -91,7 +100,7 @@ func (s *Server) Worker(ctx context.Context) {
 				if name == "thread-topics" || name == "chat" || name == "task-extraction" || name == "contexts" || name == "analysis-filters" {
 					wake = s.processingWake.snapshot()
 				}
-				worked := fn(ctx)
+				worked := s.runWorkerCall(ctx, name, fn)
 				delay := idle
 				if worked {
 					delay = 100 * time.Millisecond
@@ -128,6 +137,7 @@ func (s *Server) Worker(ctx context.Context) {
 // current event before exiting, so reducing the limit never cancels analysis.
 func (s *Server) eventWorkers(ctx context.Context) {
 	var workers []chan struct{}
+	sequence := 0
 	var wg sync.WaitGroup
 	defer func() {
 		for _, stop := range workers {
@@ -156,10 +166,13 @@ func (s *Server) eventWorkers(ctx context.Context) {
 		}
 		for len(workers) < capacity {
 			stop := make(chan struct{})
+			name := fmt.Sprintf("events-%d", sequence)
+			sequence++
 			workers = append(workers, stop)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				defer func() { s.watchdog.mu.Lock(); delete(s.watchdog.workers, name); s.watchdog.mu.Unlock() }()
 				for ctx.Err() == nil {
 					wake := s.processingWake.snapshot()
 					select {
@@ -168,7 +181,7 @@ func (s *Server) eventWorkers(ctx context.Context) {
 					default:
 					}
 					delay := 2 * time.Second
-					if s.processEvent(ctx) {
+					if s.runWorkerCall(ctx, name, s.processEvent) {
 						delay = 100 * time.Millisecond
 					}
 					select {

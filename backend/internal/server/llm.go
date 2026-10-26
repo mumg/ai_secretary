@@ -408,6 +408,8 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	measurement.wait = time.Since(waitStarted)
 	measurement.started = time.Now()
 	// Queueing for a model slot must not consume the upstream request budget.
+	restoreWatchPhase := workerPhase(q.Context, "llm_running", telemetryConnectionID(cfg), timeout+15*time.Second)
+	defer restoreWatchPhase()
 	ctx, idleTimeout := newLLMIdleTimeout(q.Context, timeout)
 	defer idleTimeout.stop()
 	q.server.setLLMRecentRunning(recentID, measurement.wait)
@@ -535,7 +537,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		idleTimeout.received()
 		capture.status, capture.length = response.StatusCode, response.ContentLength
-		response.Body = &llmErrorBody{ReadCloser: &llmIdleBody{ReadCloser: response.Body, idle: idleTimeout}, capture: capture, cancel: cancelAttempt}
+		response.Body = &llmErrorBody{ReadCloser: &llmIdleBody{ReadCloser: response.Body, idle: idleTimeout, progress: func() { workerProgress(q.Context) }}, capture: capture, cancel: cancelAttempt}
 		if response.StatusCode >= 500 {
 			capture.readHTTPError(response, cancelAttempt)
 			// Local servers/proxies can wrap a deterministic context refusal

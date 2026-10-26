@@ -15,15 +15,7 @@ const threadTopicsRevision = "thread-topics-v1"
 // Topic summaries are rebuilt from the original messages, independently of
 // task extraction. A changed algorithm revision or analyzed message count
 // invalidates the prior summary once.
-func (s *Server) processThreadTopics(ctx context.Context) bool {
-	var threadID any
-	var attempts int
-	var chat bool
-	claim, err := s.job(ctx, func(q *request) bool {
-		if q.processingPaused() {
-			return false
-		}
-		rows := q.rows(`SELECT t.*, stats.message_count,stats.is_chat,stats.expected_version FROM conversation_threads t
+const threadTopicsClaimSQL = `SELECT t.*, stats.message_count,stats.is_chat,stats.expected_version FROM conversation_threads t
             CROSS JOIN LATERAL (` + threadSummaryStatisticsSQL + `) stats
             WHERE stats.message_count>0 AND
                 (t.topic_summary_target_version IS DISTINCT FROM stats.expected_version OR
@@ -34,7 +26,17 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
                  (t.topic_summary_status='PROCESSING' AND t.updated_at<now()-interval '30 minutes'))
                 AND (t.topic_summary_status<>'PROCESSING' OR t.updated_at<now()-interval '30 minutes')
                 AND (NOT stats.is_chat OR NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress))
-            ORDER BY t.last_event_at DESC FOR UPDATE OF t SKIP LOCKED LIMIT 1`)
+            ORDER BY t.last_event_at DESC FOR UPDATE OF t SKIP LOCKED LIMIT 1`
+
+func (s *Server) processThreadTopics(ctx context.Context) bool {
+	var threadID any
+	var attempts int
+	var chat bool
+	claim, err := s.job(ctx, func(q *request) bool {
+		if q.processingPaused() {
+			return false
+		}
+		rows := q.rows(threadTopicsClaimSQL)
 		if len(rows) == 0 {
 			return false
 		}
