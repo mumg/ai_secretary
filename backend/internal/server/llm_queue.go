@@ -12,6 +12,14 @@ import (
 
 var errLLMRoutingChanged = errors.New("LLM routing changed while queued")
 
+type llmQueueObserverKey struct{}
+
+func notifyLLMQueue(ctx context.Context, waiting bool) {
+	if observer, ok := ctx.Value(llmQueueObserverKey{}).(func(bool)); ok {
+		observer(waiting)
+	}
+}
+
 // A queued request contains work and a routing purpose, never a frozen model.
 // One pending history row survives changes of settings while it waits.
 type llmPendingRequest struct {
@@ -89,6 +97,7 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 	defer func() {
 		if waiting {
 			llmWaiting.Add(-1)
+			notifyLLMQueue(q.Context, false)
 		}
 	}()
 	for {
@@ -164,6 +173,7 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 		if !waiting {
 			llmWaiting.Add(1)
 			waiting = true
+			notifyLLMQueue(q.Context, true)
 		}
 		select {
 		case <-q.Context.Done():
@@ -313,6 +323,12 @@ func (q *request) reserveFixedLLM(call AnalysisRequest, cfg M) (pgx.Tx, error) {
 	defer restore()
 	llmWaiting.Add(1)
 	defer llmWaiting.Add(-1)
+	waiting := false
+	defer func() {
+		if waiting {
+			notifyLLMQueue(q.Context, false)
+		}
+	}()
 	for {
 		if err := q.Context.Err(); err != nil {
 			return nil, err
@@ -349,6 +365,10 @@ func (q *request) reserveFixedLLM(call AnalysisRequest, cfg M) (pgx.Tx, error) {
 				break
 			}
 			_ = tx.Rollback(context.Background())
+		}
+		if !waiting {
+			waiting = true
+			notifyLLMQueue(q.Context, true)
 		}
 		select {
 		case <-q.Context.Done():

@@ -834,11 +834,27 @@ func (q *request) discardInvalidChatHistory(m M) {
 	}
 }
 func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpdate)) M {
-	publish := func(update chatUpdate) {
+	send := func(update chatUpdate) {
 		if len(updates) > 0 && updates[0] != nil {
 			updates[0](update)
 		}
 	}
+	var current chatUpdate
+	publish := func(update chatUpdate) {
+		current = update
+		send(update)
+	}
+	// Queue admission belongs to the engine, while the stage to resume belongs
+	// to this chat. The context covers nested analysis and document stages too.
+	parentContext := q.Context
+	defer func() { q.Context = parentContext }()
+	q.Context = context.WithValue(q.Context, llmQueueObserverKey{}, func(waiting bool) {
+		if waiting {
+			send(chatUpdate{Stage: "waiting_llm", Message: "Ожидаю свободный слот LLM"})
+		} else if current.Stage != "" {
+			send(current)
+		}
+	})
 	var progress func(string)
 	if len(updates) > 0 {
 		progress = func(answer string) {

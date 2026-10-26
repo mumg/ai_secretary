@@ -7,6 +7,8 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Застрявшее на вид определение категории AI-чата при занятом провайдере: `cases/chat-intent-provider-wait.json` (`TestChatIntentReportsProviderQueueAndResumes`, `TestFixedLLMQueueObserverStopsOnCancellation`, `TestChatLLMPriorityAcrossProcessesAndDocumentStages`). Проверяются явное ожидание слота, восстановление этапа при допуске, завершение ответа, приоритет и отмена.
+
 Контроль зависших обработчиков и готовой очереди: `cases/worker-watchdog-recovery.json` (`TestWorkerWatchdog*`, `TestWorkerSupervisor*`, браузерная проверка `watchdog status`). Проверяются восстановление без повтора готового анализа, отдельный пул БД, защищённые строки, пауза, внешние эффекты, активная LLM, независимость провайдеров, отмена и замена не отвечающего дочернего процесса.
 
 Пустая LLM и очередь писем за прерванным завершающим шагом: `cases/workflow-abandoned-claim.json` (`TestWorkflowAbandonedClaimRecoversWithoutRepeatingCompletedSteps`, `TestWorkflowActiveTransactionPreventsLeaseRecovery`, `TestWorkflowFreshClaimBoundedAndFormerOwnerCannotRecordFailure`). Проверяются короткие новые аренды, восстановление старой получасовой или отсутствующей аренды, сохранение завершённых результатов, защита живого исполнителя блокировкой строки и отсечение ошибок прежнего владельца.
