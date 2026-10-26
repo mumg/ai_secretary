@@ -39,7 +39,6 @@ test('model connections are independent sources; new connection can select an Ol
   await wait(()=>el('llmConnectionList').children.length===1);
   assert.doesNotMatch(el('llmConnectionList').textContent,/Локальная модель/);
   assert.equal(el('llmDefaultHint').hidden,false);
-  assert.equal(el('metricModels').textContent,'1');
   el('llmConnectionAdd').click();assert.equal(el('llmConnectionForm').hidden,false);
   el('llmConnectionLabel').value='Synthetic second model';
   el('llmConnectionDiscover').click();await wait(()=>el('llmConnectionModels').options.length===3);

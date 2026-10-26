@@ -42,20 +42,11 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .source-wizard-context strong { display: block; font-size: 16px; }
 .source-wizard-context p:not(.eyebrow) { margin: 8px 0; white-space: pre-line; }
 .copyright { padding: 0 20px 24px; display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; text-align: center; color: var(--muted); font-size: 12px; }
-.intro { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; padding: 28px 0 24px; align-items: end; }
-.intro h1 { margin: 4px 0 10px; font-family: var(--font-wide); font-size: 26px; line-height: 34px; font-weight: 500; }
-.intro p:not(.eyebrow) { max-width: 680px; color: var(--muted); line-height: 1.6; margin: 0; }
 .eyebrow { margin: 0 0 7px; font-family: var(--font-wide); font-size: 10px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
-.metrics { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; background: var(--panel); }
-.metrics.local-web { grid-template-columns: repeat(3, 1fr); }
-.metrics article { padding: 14px 12px; border-right: 1px solid var(--line); }
-.metrics article:last-child { border: 0; }
-.metrics strong, .metrics span { display: block; }
-.metrics strong { font-family: var(--font-wide); font-weight: 500; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.metrics span { margin-top: 3px; font-size: 11px; color: var(--muted); }
 
 /* Segmented control: grey track with an elevated active segment. */
 .tabs { border: 0; max-width: 100%; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; width: 100%; background: var(--tint-neutral); border-radius: var(--radius-m); }
+.shell > .tabs { margin-top: 16px; }
 .tab { padding: 8px 14px; border: 0; border-radius: var(--radius-s); color: var(--muted); background: transparent; font-weight: 650; }
 .tab.active { color: var(--accent); background: var(--panel); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.14); }
 .panel { display: none; margin-top: 16px; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); box-shadow: none; }
@@ -249,7 +240,6 @@ dialog::backdrop { background: var(--backdrop); }
 #toast.show { opacity: 1; transform: translateY(0); }
 
 @media (max-width: 820px) {
-  .intro { grid-template-columns: 1fr; gap: 24px; }
   .source-grid, .settings-grid { grid-template-columns: 1fr; }
   fieldset.wide { grid-column: auto; }
   .four-columns { grid-template-columns: 1fr 1fr; }
@@ -262,10 +252,6 @@ dialog::backdrop { background: var(--backdrop); }
   #pluginSourceWizardForm { padding: 20px; }
   .shell { width: calc(100% - 22px); }
   .topbar { padding: 0 14px; }
-  .intro { padding-top: 32px; }
-  .metrics { grid-template-columns: 1fr 1fr; }
-  .metrics article:nth-child(2) { border-right: 0; }
-  .metrics article:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
   .tabs { width: 100%; overflow-x: auto; }
   .tab { flex: 0 0 auto; }
   .panel { padding: 20px 15px; border-radius: var(--radius-m); }
@@ -319,7 +305,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 .appearance-settings { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .topbar-actions [data-theme-settings] label { display: inline-flex; align-items: center; gap: 10px; margin: 0; white-space: nowrap; }
 .topbar-actions [data-theme-settings] select { width: auto; margin: 0; padding: 8px 12px; }
-.metrics article, .intro > div, .source-card-header > div { min-width: 0; }
+.source-card-header > div { min-width: 0; }
 .source-card-header { flex-wrap: wrap; }
 .source-card h3, .tag-name, .server-state { overflow-wrap: anywhere; }
 .icon-button { color: var(--text); }
@@ -333,11 +319,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   .brand { font-size: 18px; }
   .topbar { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .topbar-actions { width: 100%; justify-content: space-between; gap: 12px; }
-  .intro { padding-top: 20px; }
-  .metrics.local-web { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .metrics.local-web article { border-bottom: 0; border-right: 1px solid var(--line); }
-  .metrics.local-web article:last-child { border-right: 0; }
-  .metrics strong { font-size: 17px; }
   #sourceForm, #mtsSsoForm { padding: 20px 16px; }
   #toast { left: 12px; right: 12px; bottom: 12px; max-width: none; }
 }
