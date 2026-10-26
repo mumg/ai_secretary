@@ -7,6 +7,8 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Ожидание LLM после сна компьютера: `cases/llm-wake-timeout.json` (`TestLLMIdleTimeoutAfterSleep`, `TestLLMWakeTimeoutReleasesProviderSlot`, существующие проверки активного потока и отмены). Моделируется прошедшее время сна при будущем монотонном дедлайне: зависший HTTP-запрос отменяется, следующий запрос того же провайдера выполняется без перезапуска; поздние данные и перевод часов назад не продлевают ожидание.
+
 Переполнение группового чата из-за повторяющихся списков участников: `cases/chat-context-repeated-participants.json` (`TestConversationContextPreservesParticipantsWithoutRepeatedEnvelope`, `TestConversationContextOverflowSplitsAndResolvesAcrossMessages`). Проверяются точное восстановление участников и ролей, исходные отправители и ID, отказ сервера, адаптивное разбиение, полное покрытие сообщений, совместная проверка удалённой отмены и завершение очереди без ложной задачи.
 
 Склонение несклоняемых фамилий в заголовках личных чатов: `cases/personal-chat-surname-inflection.json` (`platforms/web/tests/plugin-person-names.test.cjs`, `plugins/mts_link/chat.test.mjs`, `TestPluginConversationTitlesPreserveContentSourceAndAnalysis`). Проверяются роли частей ФИО, женские фамилии на согласную, русские окончания `-ых`/`-их`, составные фамилии, неизвестный грамматический класс, упаковка правил SDK и исправление старых заголовков без повторного анализа сообщений.

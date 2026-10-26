@@ -294,6 +294,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestWorkflowMRProcessInstalledWithPackageAndFallbackAfterRemoval(t)
 				return
 			}
+			if tc.Kind == "llm_wake_timeout" {
+				TestLLMIdleTimeoutAfterSleep(t)
+				TestLLMWakeTimeoutReleasesProviderSlot(t)
+				TestLLMGenerationUsesInactivityTimeout(t)
+				TestLLMIdleTimeoutPreservesParentCancellation(t)
+				return
+			}
 			if tc.Kind == "llm_stream_idle_timeout" {
 				TestLLMGenerationUsesInactivityTimeout(t)
 				TestLLMIdleTimeoutPreservesParentCancellation(t)
