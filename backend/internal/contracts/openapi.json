@@ -7243,6 +7243,136 @@
           }
         ]
       }
+    },
+    "/api/v1/address-book/search": {
+      "get": {
+        "operationId": "search_address_book",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 320
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressBookSearchResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/address-book/providers": {
+      "get": {
+        "operationId": "address_book_providers",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label",
+                          "type"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/address-book/contacts": {
+      "post": {
+        "operationId": "import_address_book_contact",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "provider_id",
+                  "email"
+                ],
+                "properties": {
+                  "provider_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "email": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 320
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "display_name",
+                    "primary_email"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12317,6 +12447,119 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DirectoryPerson"
+            }
+          }
+        }
+      },
+      "AddressBookContact": {
+        "type": "object",
+        "required": [
+          "name",
+          "email",
+          "provider_id",
+          "provider_label"
+        ],
+        "properties": {
+          "external_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "department": {
+            "type": "string"
+          },
+          "job_title": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "provider_label": {
+            "type": "string"
+          },
+          "person_id": {
+            "type": "string"
+          },
+          "phones": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": [
+                "label",
+                "value"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AddressBookSearchResult": {
+        "type": "object",
+        "required": [
+          "items",
+          "origin",
+          "complete",
+          "truncated",
+          "errors"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddressBookContact"
+            }
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "persons",
+              "address_books"
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "provider_id",
+                "provider_label",
+                "code"
+              ],
+              "properties": {
+                "provider_id": {
+                  "type": "string"
+                },
+                "provider_label": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              }
             }
           }
         }

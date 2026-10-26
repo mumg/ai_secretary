@@ -7,6 +7,8 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Поиск адресатов через Exchange и плагины: `cases/address-book-recipients.json` (`TestAddressBook*`, `TestPluginAddressBook*`). Проверяются локальный приоритет, все источники, тёзки, неполные результаты, ручные имена, приватный обработчик SDK и поиск контактов AI-чатом без генерации почты.
+
 Застрявшее на вид определение категории AI-чата при занятом провайдере: `cases/chat-intent-provider-wait.json` (`TestChatIntentReportsProviderQueueAndResumes`, `TestFixedLLMQueueObserverStopsOnCancellation`, `TestChatLLMPriorityAcrossProcessesAndDocumentStages`). Проверяются явное ожидание слота, восстановление этапа при допуске, завершение ответа, приоритет и отмена.
 
 Контроль зависших обработчиков и готовой очереди: `cases/worker-watchdog-recovery.json` (`TestWorkerWatchdog*`, `TestWorkerSupervisor*`, браузерная проверка `watchdog status`). Проверяются восстановление без повтора готового анализа, отдельный пул БД, защищённые строки, пауза, внешние эффекты, активная LLM, независимость провайдеров, отмена и замена не отвечающего дочернего процесса.

@@ -274,7 +274,7 @@ func (q *request) llmQueuePriority(call AnalysisRequest) int {
 		return 100
 	}
 	switch call.Purpose {
-	case "chat_conversation", "chat_intent", "chat_analytics":
+	case "chat_conversation", "chat_intent", "chat_analytics", "chat_address_book":
 		return 100
 	}
 	return 0

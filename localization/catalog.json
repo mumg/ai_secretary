@@ -5186,5 +5186,85 @@
   "Ожидаю свободный слот LLM": {
     "en": "Waiting for a free LLM slot",
     "zh": "正在等待可用的 LLM 槽位"
+  },
+  "Адресные книги": {
+    "en": "Address books",
+    "zh": "地址簿"
+  },
+  "Ищу контакты в адресных книгах…": {
+    "en": "Searching address books…",
+    "zh": "正在搜索地址簿…"
+  },
+  "Ответ адресных книг неполный. Уточните запрос или повторите поиск после восстановления источников.": {
+    "en": "Address book results are incomplete. Refine the query or try again when the sources are available.",
+    "zh": "地址簿结果不完整。请细化查询，或在来源恢复后重试。"
+  },
+  "Найдено контактов: {0}": {
+    "en": "Contacts found: {0}",
+    "zh": "找到的联系人：{0}"
+  },
+  "Контакты в адресных книгах не найдены.": {
+    "en": "No contacts found in address books.",
+    "zh": "地址簿中未找到联系人。"
+  },
+  "Недоступен источник: {0}": {
+    "en": "Source unavailable: {0}",
+    "zh": "来源不可用：{0}"
+  },
+  "Контакт": {
+    "en": "Contact",
+    "zh": "联系人"
+  },
+  "Сведения": {
+    "en": "Details",
+    "zh": "详细信息"
+  },
+  "Действие": {
+    "en": "Action",
+    "zh": "操作"
+  },
+  "В справочнике": {
+    "en": "In directory",
+    "zh": "已在通讯录中"
+  },
+  "Добавить в справочник": {
+    "en": "Add to directory",
+    "zh": "添加到通讯录"
+  },
+  "Адресная книга недоступна": {
+    "en": "Address book unavailable",
+    "zh": "地址簿不可用"
+  },
+  "Контакт не найден": {
+    "en": "Contact not found",
+    "zh": "未找到联系人"
+  },
+  "Адресная книга не найдена": {
+    "en": "Address book not found",
+    "zh": "未找到地址簿"
+  },
+  "Поиск адресатов в адресной книге": {
+    "en": "Recipient lookup in address books",
+    "zh": "在地址簿中查找收件人"
+  },
+  "Найти адресатов": {
+    "en": "Find recipients",
+    "zh": "查找收件人"
+  },
+  "Имя, почта или логин адресата": {
+    "en": "Recipient name, email or login",
+    "zh": "收件人姓名、邮箱或登录名"
+  },
+  "Рабочий телефон": {
+    "en": "Work phone",
+    "zh": "工作电话"
+  },
+  "Мобильный телефон": {
+    "en": "Mobile phone",
+    "zh": "手机"
+  },
+  "Домашний телефон": {
+    "en": "Home phone",
+    "zh": "家庭电话"
   }
 }

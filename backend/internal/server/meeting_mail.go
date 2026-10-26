@@ -132,7 +132,7 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 		}
 	}
 	source := q.meetingMailSource(meeting)
-	recipients := meetingRecipients(q.enrichDirectoryMeeting(meeting), source)
+	recipients := meetingRecipients(q.enrichLocalDirectoryMeeting(meeting), source)
 	if len(recipients) == 0 {
 		if !automatic {
 			fail(409, "У встречи нет адресатов, кроме отправителя")
