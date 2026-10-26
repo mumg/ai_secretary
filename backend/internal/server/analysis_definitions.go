@@ -23,6 +23,7 @@ var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
 	"meeting_topic_match":               {Label: "Сопоставление встречи", Retry: RetryEvent},
 	"chat_analytics":                    {Label: "Аналитический запрос к архиву"},
 	"chat_intent":                       {Label: "Определение категории запроса чата"},
+	"chat_tools":                        {Label: "Выбор и выполнение инструментов"},
 	"chat_address_book":                 {Label: "Поиск адресатов в адресной книге"},
 	"archive_reference_selection":       {Label: "Выбор источников архива"},
 	"archive_answer":                    {Label: "Ответ по архиву"},

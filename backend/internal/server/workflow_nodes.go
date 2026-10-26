@@ -64,6 +64,18 @@ func workflowParameter(v any, env M) any {
 	return v
 }
 func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string, []int) {
+	if n.Type == "builtin.chat.answer" {
+		return q.workflowChatAnswer(n, env, step, run)
+	}
+	if n.Type == "core.workflow.save" {
+		return q.workflowSaveFunction(n, env, step, run)
+	}
+	if strings.HasPrefix(n.Type, "function:") {
+		return q.workflowCallFunction(n, env, step, run)
+	}
+	if strings.HasPrefix(n.Type, "core.calendar.") {
+		return q.executeCalendarTool(n, env, step, run)
+	}
 	c := obj(env, "context")
 	p := n.Parameters
 	if q.workflowBackgroundNode(n, env) {
@@ -175,7 +187,8 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 			title = str(env, "title")
 		}
 		sourceURL := reviewSourceURL(workflowParameter(p["source_url"], env))
-		q.wfExec(`INSERT INTO wf_reviews(id,run_id,step_id,title,description,envelope,source_url) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(step_id) DO NOTHING`, newID(), run["id"], step["id"], title, str(p, "description"), workflowJSON(env), sourceURL)
+		choice := reviewChoice(p, env)
+		q.wfExec(`INSERT INTO wf_reviews(id,run_id,step_id,title,description,envelope,source_url,choice) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(step_id) DO NOTHING`, newID(), run["id"], step["id"], title, str(p, "description"), workflowJSON(env), sourceURL, workflowJSON(choice))
 		return "WAITING_REVIEW", []int{}
 	case "core.wait":
 		if !boolean(obj(step, "operation"), "timer_set") {
@@ -340,6 +353,14 @@ func (q *request) workflowPluginNode(n workflowNode, env, step, run M, component
 	}
 	if run["mode"] == "simulation" && !boolean(component, "simulation_safe") {
 		fail(422, "Component does not declare simulation support")
+	}
+	if boolean(component, "tool") {
+		for k, v := range p {
+			p[k] = workflowParameter(v, env)
+		}
+		if !workflowValidateSchema(obj(component, "parameters_schema"), p) {
+			fail(422, "Tool arguments do not match its schema")
+		}
 	}
 	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"plugin_id": component["plugin_id"], "component": component["id"], "digest": component["digest"], "parameters": p, "mode": run["mode"], "side_effects": component["side_effects"], "idempotent": component["idempotent"]}))
 	return "WAITING_PLUGIN", []int{}

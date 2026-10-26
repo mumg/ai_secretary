@@ -1189,7 +1189,8 @@
             "workflow_change",
             "application_change",
             "analytics",
-            "address_book"
+            "address_book",
+            "tools"
           ]
         }
       }
@@ -1657,6 +1658,36 @@
         "question": {
           "type": "string",
           "maxLength": 1000
+        }
+      }
+    },
+    "ChatToolDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "search",
+            "call",
+            "answer"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "tool_id": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "object"
+        },
+        "answer": {
+          "type": "string"
         }
       }
     }

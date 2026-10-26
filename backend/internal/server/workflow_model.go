@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -107,7 +108,17 @@ func workflowComponent(id, label string, outputs ...string) M {
 	case "core.address_book.search":
 		properties = M{"query": text("Имя, почта или логин адресата")}
 	}
+	if id == "core.review" {
+		properties["answer_mode"] = M{"type": "string", "enum": []string{"confirmation", "single", "multiple", "text"}, "title": "Способ ответа"}
+		properties["options"] = M{"type": []string{"array", "string"}, "title": "Варианты ответа или =context.options", "items": M{"type": "object", "required": []string{"id", "label", "value"}, "properties": M{"id": M{"type": "string"}, "label": M{"type": "string"}, "description": M{"type": "string"}, "value": M{}}}}
+		properties["allow_text"] = M{"type": "boolean", "title": "Разрешить свободный ответ"}
+	}
 	component := M{"id": id, "name": label, "version": 1, "icon": "/admin/assets/workflow-icons/" + id + ".svg", "outputs": outputs, "parameters_schema": M{"type": "object", "properties": properties}, "builtin": true}
+	if id == "core.review" {
+		component["tool"] = true
+		component["output_schema"] = toolResultSchema(id)
+		component["llm_instructions"] = "Запрашивает решение пользователя без занятого воркера. answer_mode: confirmation, single, multiple или text. options: массив {id,label,description,value} либо =context.options. Результат context.review_answer содержит selected_ids, values, labels, text. Выход 0 — ответ, выход 1 — отмена; ветвление по значению делай core.condition. При единственном подходящем календаре не спрашивай выбор. Не считай решение подтверждением любых последующих действий."
+	}
 	if id == "core.trigger" {
 		obj(component, "parameters_schema")["required"] = []string{"object_type"}
 	}
@@ -131,7 +142,10 @@ func workflowComponent(id, label string, outputs ...string) M {
 		component["writes"] = []string{"context.mail", "context.mail_delivery", "context.simulated_action"}
 	}
 	if id == "core.address_book.search" {
-		component["llm_instructions"] = "Используй для поиска адресатов по просьбе пользователя перед подготовкой письма. query — имя, логин или явно заданная почта, допускается =context.recipient_name. Результат в context.address_book: items содержат проверенные email и сведения источников, complete и truncated обозначают полноту. При нескольких разных адресах, неполном ответе или сомнении запроси подтверждение через core.review. Не выдумывай email и не отправляй письмо только на основании имени."
+		component["tool"] = true
+		component["idempotent"] = true
+		component["output_schema"] = toolResultSchema(id)
+		component["llm_instructions"] = "Используй для поиска адресатов по просьбе пользователя перед подготовкой письма. query — имя, логин или явно заданная почта, допускается =context.recipient_name. Результат в context.address_book: items содержат проверенные email и сведения источников, complete и truncated обозначают полноту. Если задан preferred_person_id и запрос соответствует имени и фамилии, приоритет у этой подтверждённой персоны ближнего круга. Явный email пользователя не заменяй. При нескольких равнозначных адресах, неполном ответе или сомнении запроси выбор через core.review. Не выдумывай email и не отправляй письмо только на основании имени."
 		component["writes"] = []string{"context.address_book"}
 		obj(component, "parameters_schema")["required"] = []string{"query"}
 	}
@@ -140,6 +154,8 @@ func workflowComponent(id, label string, outputs ...string) M {
 func workflowBuiltinComponents() []M {
 	c := []M{workflowComponent("core.optional", "Опциональный вызов", "Далее", "Пропущено"), workflowComponent("core.javascript", "Выполнить JavaScript"), workflowComponent("core.send_mail", "Отправить письмо"), workflowComponent("core.trigger", "Стартовое событие"), workflowComponent("core.set", "Изменить контекст"), workflowComponent("core.condition", "Условие", "Да", "Нет"), workflowComponent("core.loop", "Цикл с ограничением"), workflowComponent("core.await_children", "Дождаться дочерних процессов"), workflowComponent("core.merge", "Объединение веток"), workflowComponent("core.review", "Подтверждение пользователем", "Согласен", "Отклонено"), workflowComponent("core.wait", "Ожидание"), workflowComponent("core.finish", "Завершение"), workflowComponent("core.create_task", "Создать задачу"), workflowComponent("core.create_assignment", "Создать поручение"), workflowComponent("core.task.confirm", "Подтвердить задачу"), workflowComponent("core.task.reject", "Отклонить задачу"), workflowComponent("core.assignment.confirm", "Подтвердить поручение"), workflowComponent("core.assignment.reject", "Отклонить поручение"), workflowComponent("core.plan", "Пересчитать план"), workflowComponent("core.llm", "Анализ LM"), workflowComponent("core.publish", "Внешнее действие"), workflowComponent("core.confluence.publish", "Сохранить в Confluence")}
 	c = append(c, workflowComponent("core.address_book.search", "Найти адресатов"))
+	c = append(c, calendarToolComponents()...)
+	c = append(c, workflowSaveTool())
 	for _, stage := range []struct{ id, name string }{{"prepare", "Подготовка события и источников"}, {"analyze", "Анализ сообщения"}, {"tasks", "Выделение задач"}, {"meeting_summary", "Итоги встречи"}, {"save", "Сохранение результата"}, {"delegations", "Выделение поручений"}, {"plan", "Обновление плана"}} {
 		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))
 	}
@@ -220,15 +236,19 @@ func (q *request) workflowSeed() {
 }
 func (q *request) workflowCatalog() []M {
 	items := workflowBuiltinComponents()
-	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.source_id,s.label FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND package_manifest->'workflow_components' IS NOT NULL AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT s.configuration_deleted AND NOT p.is_adapter`) {
-		for _, raw := range workflowRecords(obj(p, "package_manifest")["workflow_components"]) {
+	items = append(items, q.workflowFunctionComponents()...)
+	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.source_id,s.label FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND (package_manifest->'workflow_components' IS NOT NULL OR package_manifest->'tools' IS NOT NULL) AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT s.configuration_deleted AND NOT p.is_adapter`) {
+		for _, raw := range pluginToolComponents(obj(p, "package_manifest")) {
 			c := workflowClone(raw)
 			c["id"] = str(p, "id") + ":" + str(c, "id")
 			c["plugin_id"], c["digest"] = p["id"], p["package_sha256"]
 			c["package_id"], c["capability_id"] = p["package_id"], p["capability_id"]
 			c["source_label"], c["source_id"] = p["label"], p["source_id"]
 			c["hidden"] = p["package_id"] == "confluence_resources" && raw["id"] == "publish_page"
-			c["icon"] = "/api/v1/admin/plugin-icons/" + str(p, "id") + "?component=" + str(raw, "id")
+			c["icon"] = "/api/v1/admin/plugin-icons/" + str(p, "id")
+			if !boolean(c, "tool") {
+				c["icon"] = str(c, "icon") + "?component=" + str(raw, "id")
+			}
 			items = append(items, c)
 		}
 	}
@@ -274,7 +294,11 @@ func (q *request) validateWorkflowDepth(g workflowGraph, depth int) {
 		if n.Type == "core.loop" {
 			q.validateWorkflowDepth(workflowDecode(n.Parameters["body"]), depth+1)
 		}
-		if !workflowValidateSchema(obj(catalog[n.Type], "parameters_schema"), workflowNodeParameters(n)) {
+		validParameters := workflowValidateSchema(obj(catalog[n.Type], "parameters_schema"), workflowNodeParameters(n))
+		if boolean(catalog[n.Type], "tool") {
+			validParameters = workflowValidateToolParameters(obj(catalog[n.Type], "parameters_schema"), workflowNodeParameters(n))
+		}
+		if !validParameters {
 			fail(422, "Component parameters do not match its schema")
 		}
 		if n.Type == "core.confluence.publish" {
@@ -452,6 +476,24 @@ func workflowPath(e M, path string) any {
 			v = m[key]
 		case map[string]any:
 			v = m[key]
+		case []any:
+			index, err := strconv.Atoi(key)
+			if err != nil || index < 0 || index >= len(m) {
+				return nil
+			}
+			v = m[index]
+		case []M:
+			index, err := strconv.Atoi(key)
+			if err != nil || index < 0 || index >= len(m) {
+				return nil
+			}
+			v = m[index]
+		case []string:
+			index, err := strconv.Atoi(key)
+			if err != nil || index < 0 || index >= len(m) {
+				return nil
+			}
+			v = m[index]
 		default:
 			return nil
 		}

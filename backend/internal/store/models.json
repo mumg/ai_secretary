@@ -1624,6 +1624,11 @@
       "type": "TIMESTAMP WITH TIME ZONE",
       "primary": false,
       "nullable": false
+    },
+    "close_circle_pinned": {
+      "type": "BOOLEAN",
+      "primary": false,
+      "nullable": false
     }
   },
   "person_aliases": {

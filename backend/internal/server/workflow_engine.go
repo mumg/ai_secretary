@@ -458,7 +458,7 @@ func (q *request) workflowExecutionScope(run M) func() {
 
 func (s *Server) workflowExecutor(ctx context.Context) {
 	var wg sync.WaitGroup
-	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.refreshWorkflowEventStates} {
+	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.dispatchWorkflowCalendar, s.refreshWorkflowEventStates, s.indexToolCatalog} {
 		wg.Add(1)
 		go func(process func(context.Context) bool) {
 			defer wg.Done()

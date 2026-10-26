@@ -134,7 +134,7 @@ func (q *request) workflowBackgroundNode(n workflowNode, env M) bool {
 	return true
 }
 func (q *request) workflowDomainFailure(run M, state, detail string, attempt float64) {
-	if run["mode"] != "live" {
+	if run["mode"] != "live" || run["parent_id"] != nil && run["object_type"] == "chat" {
 		return
 	}
 	switch str(run, "object_type") {

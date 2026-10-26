@@ -5266,5 +5266,85 @@
   "Домашний телефон": {
     "en": "Home phone",
     "zh": "家庭电话"
+  },
+  "Ближний круг": {
+    "en": "Close contacts",
+    "zh": "常用联系人"
+  },
+  "В ближний круг": {
+    "en": "Pin as close contact",
+    "zh": "设为常用联系人"
+  },
+  "Варианты ответа или =context.options": {
+    "en": "Answer options or =context.options",
+    "zh": "答案选项或 =context.options"
+  },
+  "Ваш ответ": {
+    "en": "Your answer",
+    "zh": "您的回答"
+  },
+  "Выберите вариант ответа": {
+    "en": "Select an answer",
+    "zh": "请选择一个答案"
+  },
+  "Выбираю следующий инструмент": {
+    "en": "Choosing the next tool",
+    "zh": "选择下一个工具"
+  },
+  "Выбор и выполнение инструментов": {
+    "en": "Tool selection and execution",
+    "zh": "工具选择与执行"
+  },
+  "Найти календари": {
+    "en": "Find calendars",
+    "zh": "查找日历"
+  },
+  "Найти общие свободные окна": {
+    "en": "Find common free slots",
+    "zh": "查找共同空闲时间"
+  },
+  "Нужен ваш ответ в разделе «Рецензия»": {
+    "en": "Your answer is needed in Review",
+    "zh": "请在审核中作答"
+  },
+  "Нужен ответ": {
+    "en": "Answer needed",
+    "zh": "需要回答"
+  },
+  "Ожидаю результат инструмента": {
+    "en": "Waiting for the tool result",
+    "zh": "等待工具结果"
+  },
+  "Ответ получен": {
+    "en": "Answer received",
+    "zh": "已收到回答"
+  },
+  "Ответить": {
+    "en": "Answer",
+    "zh": "回答"
+  },
+  "Проверить занятость участников": {
+    "en": "Check participant availability",
+    "zh": "检查参与者空闲时间"
+  },
+  "Разрешить свободный ответ": {
+    "en": "Allow a free-text answer",
+    "zh": "允许自由文本回答"
+  },
+  "Создать событие и календарные приглашения": {
+    "en": "Create event and calendar invitations",
+    "zh": "创建事件和日历邀请"
+  },
+  "Сохранить повторяемую функцию": {
+    "en": "Save a reusable function",
+    "zh": "保存可复用功能"
+  },
+  "Способ ответа": {
+    "en": "Answer mode",
+    "zh": "回答方式"
+  },
+  "Убрать закрепление": {
+    "en": "Unpin contact",
+    "zh": "取消固定联系人"
   }
 }

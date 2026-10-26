@@ -88,3 +88,8 @@ LLM выделяет до пяти поисковых строк из запро
 или секретов. Все тесты и примеры обезличены и используют `example.test`.
 
 Протокол Exchange: [Microsoft EWS ResolveNames](https://learn.microsoft.com/en-us/exchange/client-developer/web-service-reference/resolvenames).
+
+## Ближний круг общения
+
+Подтверждённые контакты ближнего круга имеют приоритет при совпадении имён.
+Правила неоднозначности и управления списком: [каталог инструментов](tool-catalog.md#ближний-круг).

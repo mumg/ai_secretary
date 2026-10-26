@@ -5,7 +5,7 @@ func (q *request) workflowPublicReview(item, run M) M {
 	if run["object_type"] == "task" || run["object_type"] == "assignment" {
 		category = "task"
 	}
-	return M{"id": item["id"], "kind": "review", "category": category, "title": reviewContentTitle(str(item, "title"), obj(obj(item, "envelope"), "context")), "fields": reviewContentFields(obj(obj(item, "envelope"), "context"), item["state"] == "PENDING"), "description": item["description"], "payload": obj(item, "envelope")["context"], "status": item["state"], "created_at": item["created_at"], "revision": item["revision"], "workflow_run_id": item["run_id"], "is_simulation": run["mode"] == "simulation", "workflow_id": run["definition_id"], "source_url": item["source_url"], "source": q.reviewSource(item, run)}
+	return M{"id": item["id"], "kind": "review", "category": category, "title": reviewContentTitle(str(item, "title"), obj(obj(item, "envelope"), "context")), "fields": reviewContentFields(obj(obj(item, "envelope"), "context"), item["state"] == "PENDING"), "description": item["description"], "payload": obj(item, "envelope")["context"], "status": item["state"], "created_at": item["created_at"], "revision": item["revision"], "workflow_run_id": item["run_id"], "is_simulation": run["mode"] == "simulation", "workflow_id": run["definition_id"], "source_url": item["source_url"], "source": q.reviewSource(item, run), "choice": item["choice"], "answer": item["answer"]}
 }
 func (q *request) workflowReview(id string) M {
 	items := q.wfRows(`SELECT * FROM wf_reviews WHERE id=$1`, id)
@@ -20,8 +20,9 @@ func (q *request) workflowReviewDecision(id string, b M) M {
 	item = q.wfOne(`SELECT * FROM wf_reviews WHERE id=$1 FOR UPDATE`, id)
 	textField(b, "status", 1, 16, true)
 	enum(b, "status", "APPROVED", "REJECTED")
+	answer := reviewChoiceAnswer(obj(item, "choice"), b)
 	if item["state"] != "PENDING" {
-		if item["state"] == b["status"] && num(b, "revision") == num(item, "decision_revision") {
+		if item["state"] == b["status"] && num(b, "revision") == num(item, "decision_revision") && hash(answer) == hash(obj(item, "answer")) {
 			return q.workflowPublicReview(item, run)
 		}
 		fail(409, "Review already decided")
@@ -37,8 +38,11 @@ func (q *request) workflowReviewDecision(id string, b M) M {
 	if b["status"] == "REJECTED" {
 		port = 1
 	}
-	env := obj(item, "envelope")
-	q.wfExec(`UPDATE wf_reviews SET state=$2,decision_revision=revision,updated_at=now() WHERE id=$1`, id, b["status"])
+	env := workflowClone(obj(item, "envelope"))
+	if len(obj(item, "choice")) > 0 {
+		obj(env, "context")["review_answer"] = answer
+	}
+	q.wfExec(`UPDATE wf_reviews SET state=$2,answer=$3,envelope=$4,decision_revision=revision,updated_at=now() WHERE id=$1`, id, b["status"], workflowJSON(answer), workflowJSON(env))
 	if item["kind"] == "gate" && port == 0 {
 		q.wfExec(`UPDATE wf_steps SET state='PENDING',input=$2,output=$2,next_at=now(),updated_at=now() WHERE id=$1`, step["id"], workflowJSON(env))
 	} else {
@@ -70,6 +74,9 @@ func (s *Server) workflowReviewRoutes() {
 		value, ok := b["context"].(map[string]any)
 		if !ok {
 			fail(422, "Context must be an object")
+		}
+		if len(obj(item, "choice")) > 0 {
+			fail(422, "Answer choices cannot be edited; submit a decision")
 		}
 		before := obj(item, "envelope")
 		env := workflowClone(before)

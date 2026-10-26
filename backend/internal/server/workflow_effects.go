@@ -20,7 +20,7 @@ func (q *request) workflowEffectApproved(n workflowNode, env, step, run, compone
 		}
 	}
 	visit(n.ID)
-	reviews := q.wfRows(`SELECT w.*,s.node_id FROM wf_reviews w JOIN wf_steps s ON s.id=w.step_id WHERE w.run_id=$1 AND w.state='APPROVED' ORDER BY w.updated_at DESC`, run["id"])
+	reviews := q.wfRows(`SELECT w.*,s.node_id FROM wf_reviews w JOIN wf_steps s ON s.id=w.step_id WHERE w.run_id=$1 AND w.state='APPROVED' AND w.choice='{}'::jsonb ORDER BY w.updated_at DESC`, run["id"])
 	var approved M
 	for _, review := range reviews {
 		if ancestors[str(review, "node_id")] {

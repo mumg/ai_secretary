@@ -1193,3 +1193,10 @@ dialog select {
 @media(max-width:600px){.review-field{padding:16px}.review-content{gap:12px}}
 
 .review-edit-mark {float:right;color:var(--muted);font-size:17px;}
+
+.review-choice { border: 0; padding: 0; min-width: 0; }
+.review-choice legend { font-weight: 600; margin-bottom: .75rem; }
+.review-choice-option { display: flex; align-items: flex-start; gap: .75rem; padding: .75rem; border: 1px solid var(--border); border-radius: .5rem; margin-bottom: .5rem; cursor: pointer; }
+.review-choice-option input { flex: 0 0 auto; width: auto; margin-top: .25rem; }
+.review-choice-option small { display: block; opacity: .75; margin-top: .25rem; }
+.review-choice textarea { width: 100%; min-height: 6rem; }
