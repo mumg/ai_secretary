@@ -104,6 +104,8 @@ func workflowComponent(id, label string, outputs ...string) M {
 		properties = M{"title": text("Название поручения"), "description": text("Описание"), "expected_result": text("Ожидаемый результат"), "assignee_name": text("Исполнитель"), "assignee_email": text("Адрес исполнителя")}
 	case "core.llm":
 		properties = M{"purpose": text("Назначение анализа"), "prompt": text("Промпт"), "schema": text("Схема результата")}
+	case "core.address_book.search":
+		properties = M{"query": text("Имя, почта или логин адресата")}
 	}
 	component := M{"id": id, "name": label, "version": 1, "icon": "/admin/assets/workflow-icons/" + id + ".svg", "outputs": outputs, "parameters_schema": M{"type": "object", "properties": properties}, "builtin": true}
 	if id == "core.trigger" {
@@ -128,10 +130,16 @@ func workflowComponent(id, label string, outputs ...string) M {
 		component["reads"] = []string{"context.mail"}
 		component["writes"] = []string{"context.mail", "context.mail_delivery", "context.simulated_action"}
 	}
+	if id == "core.address_book.search" {
+		component["llm_instructions"] = "Используй для поиска адресатов по просьбе пользователя перед подготовкой письма. query — имя, логин или явно заданная почта, допускается =context.recipient_name. Результат в context.address_book: items содержат проверенные email и сведения источников, complete и truncated обозначают полноту. При нескольких разных адресах, неполном ответе или сомнении запроси подтверждение через core.review. Не выдумывай email и не отправляй письмо только на основании имени."
+		component["writes"] = []string{"context.address_book"}
+		obj(component, "parameters_schema")["required"] = []string{"query"}
+	}
 	return component
 }
 func workflowBuiltinComponents() []M {
 	c := []M{workflowComponent("core.optional", "Опциональный вызов", "Далее", "Пропущено"), workflowComponent("core.javascript", "Выполнить JavaScript"), workflowComponent("core.send_mail", "Отправить письмо"), workflowComponent("core.trigger", "Стартовое событие"), workflowComponent("core.set", "Изменить контекст"), workflowComponent("core.condition", "Условие", "Да", "Нет"), workflowComponent("core.loop", "Цикл с ограничением"), workflowComponent("core.await_children", "Дождаться дочерних процессов"), workflowComponent("core.merge", "Объединение веток"), workflowComponent("core.review", "Подтверждение пользователем", "Согласен", "Отклонено"), workflowComponent("core.wait", "Ожидание"), workflowComponent("core.finish", "Завершение"), workflowComponent("core.create_task", "Создать задачу"), workflowComponent("core.create_assignment", "Создать поручение"), workflowComponent("core.task.confirm", "Подтвердить задачу"), workflowComponent("core.task.reject", "Отклонить задачу"), workflowComponent("core.assignment.confirm", "Подтвердить поручение"), workflowComponent("core.assignment.reject", "Отклонить поручение"), workflowComponent("core.plan", "Пересчитать план"), workflowComponent("core.llm", "Анализ LM"), workflowComponent("core.publish", "Внешнее действие"), workflowComponent("core.confluence.publish", "Сохранить в Confluence")}
+	c = append(c, workflowComponent("core.address_book.search", "Найти адресатов"))
 	for _, stage := range []struct{ id, name string }{{"prepare", "Подготовка события и источников"}, {"analyze", "Анализ сообщения"}, {"tasks", "Выделение задач"}, {"meeting_summary", "Итоги встречи"}, {"save", "Сохранение результата"}, {"delegations", "Выделение поручений"}, {"plan", "Обновление плана"}} {
 		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))
 	}

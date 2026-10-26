@@ -93,3 +93,32 @@ test('settings people tab loads on demand, supports deep links and localizes onl
   assert.equal(d.querySelector('.panel.active').id,'dictionary');
  }
 });
+
+test('address book search ignores stale results, keeps contact data inert and imports only on click',async t=>{
+ const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin#persons',runScripts:'outside-only'});t.after(()=>dom.window.close());
+ const w=dom.window,d=w.document,calls=[];let release,imported=false;
+ const contact={name:'Вымышленная Персона <img src=x>',email:'second@example.test',provider_id:'synthetic_exchange',provider_label:'Synthetic Exchange',phones:[{label:'BusinessPhone',value:'+10000000001'}]};
+ w.fetch=async(url,options={})=>{
+  calls.push({url,options});let result;
+  if(url.includes('/address-book/search')){
+   if(url.includes('First'))return new Promise(resolve=>{release=()=>resolve({ok:true,json:async()=>({items:[{...contact,name:'Stale contact',email:'first@example.test'}],complete:true,errors:[]})});});
+   result={items:[contact],complete:false,truncated:true,errors:[{provider_label:'Synthetic unavailable'}]};
+  }else if(url.endsWith('/address-book/contacts')){imported=true;result={saved:true};}
+  else if(url.includes('/observations'))result={items:[]};
+  else if(url.endsWith('/status'))result={persons:0,observations:0,pending_events:0};
+  else result={items:imported?[{id:'11111111-1111-4111-8111-111111111111',display_name:'Вымышленная Персона',primary_email:contact.email,aliases:[]}]:[],has_more:false};
+  return {ok:true,json:async()=>result};
+ };
+ d.querySelector('[data-person-directory]').classList.add('active');w.eval(fs.readFileSync(path.join(root,'assets/persons.js'),'utf8'));await settle();
+ const form=d.getElementById('person-search');
+ form.elements.query.value='First';form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+ form.elements.query.value='Second';form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+ assert.match(d.getElementById('address-book-contacts').textContent,/second@example.test/);
+ assert.match(d.getElementById('address-book-message').textContent,/неполный/);
+ assert.equal(d.querySelector('#address-book-contacts img'),null);
+ release();await settle();assert.doesNotMatch(d.getElementById('address-book-contacts').textContent,/first@example.test|Stale contact/);
+ assert.equal(calls.filter(c=>c.options.method==='POST').length,0);
+ d.querySelector('#address-book-contacts button').click();await settle();await settle();
+ const write=calls.find(c=>c.options.method==='POST');assert.deepEqual(JSON.parse(write.options.body),{provider_id:'synthetic_exchange',email:'second@example.test'});
+ assert.equal(d.getElementById('address-book-results').hidden,true);assert.match(d.getElementById('directory-persons').textContent,/second@example.test/);
+});

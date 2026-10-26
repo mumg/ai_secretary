@@ -38,6 +38,7 @@ type Server struct {
 	push           notificationTransport
 	processingWake processingWake
 	watchdog       workerWatchState
+	addressBook    addressBookState
 	supportDiag    supportDiagnosticCatalogState
 	llmTokenRatios sync.Map // conservative observed token/byte ratios
 	llmDebug       llmDebugHub
@@ -63,6 +64,8 @@ type request struct {
 	workflowRoot            string
 	workflowRun             M
 	directorySeen           map[string]bool
+	addressBookPrepared     bool
+	addressBookPlans        []addressBookProvider
 	workflowSeeding         bool
 }
 type apiError struct {

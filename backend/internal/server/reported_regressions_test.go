@@ -134,6 +134,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatLLMPriorityAcrossProcessesAndDocumentStages(t)
 				return
 			}
+			if tc.Kind == "address_book_recipients" {
+				TestAddressBookLocalFirstAndExchangeImport(t)
+				TestAddressBookChecksEveryProviderAndPreservesAmbiguity(t)
+				TestAddressBookFailuresAndTruncationCannotCreateFalseUniquePerson(t)
+				TestAddressBookExplicitEmailCannotBeReplacedByName(t)
+				TestAddressBookChatFindsRealRecipientsWithoutInventedEmail(t)
+				TestPluginAddressBookRunsVerifiedScopedSDKAndImportsContact(t)
+				TestAddressBookWorkflowToolIsReadOnlyAndSimulationDoesNotSearch(t)
+				return
+			}
 			if tc.Kind == "realtime_offline_banner" {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()

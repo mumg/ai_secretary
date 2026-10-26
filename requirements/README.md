@@ -17,6 +17,7 @@
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Веб-интерфейс | [WEB_UI_REQUIREMENTS.md](WEB_UI_REQUIREMENTS.md) |
 | Вкладка «Персоны», общий справочник и проверка транскрипций | [person-directory.md](person-directory.md) |
+| Адресная книга Exchange и плагинов | [address-book.md](address-book.md) |
 | Склонение имён и фамилий для заголовков | [person-name-formatting.md](person-name-formatting.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |

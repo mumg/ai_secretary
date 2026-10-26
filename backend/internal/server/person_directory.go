@@ -176,7 +176,7 @@ func (q *request) directoryCandidates(kind, value, source string) []M {
 	}
 	return q.rows(`SELECT DISTINCT d.id,d.display_name,d.primary_email FROM person_aliases a JOIN person_directory d ON d.id=a.person_id WHERE a.kind=$1 AND `+match+scope+` ORDER BY d.primary_email LIMIT 51`, args...)
 }
-func (q *request) resolveDirectoryPerson(source string, p M) M {
+func (q *request) resolveLocalDirectoryPerson(source string, p M) M {
 	name, login, email, external := directoryIdentity(p)
 	finish := func(rows []M, basis string) M {
 		if len(rows) == 1 {
@@ -196,7 +196,7 @@ func (q *request) resolveDirectoryPerson(source string, p M) M {
 		}
 		candidates := map[string]M{}
 		for _, observation := range q.rows(`SELECT name,login,email FROM person_observations WHERE source_id=$1 AND external_id=$2 LIMIT 100`, source, external) {
-			resolved := q.resolveDirectoryPerson(source, observation)
+			resolved := q.resolveLocalDirectoryPerson(source, observation)
 			if resolved["status"] == "matched" {
 				person := obj(resolved, "person")
 				candidates[str(person, "id")] = person
@@ -224,8 +224,13 @@ func (q *request) resolveDirectoryPerson(source string, p M) M {
 	return finish(nil, "")
 }
 func (q *request) enrichDirectoryPerson(source string, p M) M {
+	return directoryPersonWithMatch(p, q.resolveDirectoryPerson(source, p))
+}
+func (q *request) enrichLocalDirectoryPerson(source string, p M) M {
+	return directoryPersonWithMatch(p, q.resolveLocalDirectoryPerson(source, p))
+}
+func directoryPersonWithMatch(p, match M) M {
 	out := copyMap(p)
-	match := q.resolveDirectoryPerson(source, p)
 	if match["status"] == "matched" {
 		person := obj(match, "person")
 		out["person_id"] = person["id"]
@@ -260,14 +265,23 @@ func (q *request) enrichDirectoryEvent(event M) M {
 	return out
 }
 func (q *request) enrichDirectoryMeeting(meeting M) M {
+	return enrichDirectoryMeetingWith(meeting, q.enrichDirectoryPerson)
+}
+
+// Mail previews and delivery reuse authoritative addresses and local facts;
+// external address-book lookup is an explicit workflow step, not a preview effect.
+func (q *request) enrichLocalDirectoryMeeting(meeting M) M {
+	return enrichDirectoryMeetingWith(meeting, q.enrichLocalDirectoryPerson)
+}
+func enrichDirectoryMeetingWith(meeting M, enrich func(string, M) M) M {
 	out := copyMap(meeting)
 	source := str(meeting, "source_id")
 	if p := meetingPerson(meeting["organizer"]); len(p) > 0 {
-		out["organizer"] = q.enrichDirectoryPerson(source, p)
+		out["organizer"] = enrich(source, p)
 	}
 	attendees := []any{}
 	for _, v := range meetingAttendees(meeting["attendees"]) {
-		attendees = append(attendees, q.enrichDirectoryPerson(source, meetingPerson(v)))
+		attendees = append(attendees, enrich(source, meetingPerson(v)))
 	}
 	out["attendees"] = attendees
 	return out

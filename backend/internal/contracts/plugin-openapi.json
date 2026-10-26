@@ -295,7 +295,8 @@
                         "documents.extract",
                         "workflow.submit",
                         "workflow.execute",
-                        "documents.write"
+                        "documents.write",
+                        "address_book.search"
                       ]
                     }
                   }
@@ -4099,7 +4100,8 @@
                 "documents.extract",
                 "workflow.submit",
                 "workflow.execute",
-                "documents.write"
+                "documents.write",
+                "address_book.search"
               ]
             }
           },
@@ -4226,6 +4228,9 @@
             "type": "boolean",
             "default": false,
             "description": "Configure connection, authentication and source scope together, without a separate adapter."
+          },
+          "address_book": {
+            "$ref": "#/components/schemas/PluginAddressBook"
           }
         }
       },
@@ -4650,6 +4655,27 @@
           },
           "simulation_safe": {
             "type": "boolean"
+          }
+        }
+      },
+      "PluginAddressBook": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "handler"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "handler": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
           }
         }
       }

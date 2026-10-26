@@ -5,7 +5,9 @@ import "strings"
 func (s *Server) personDirectoryRoutes() {
 	s.route("GET /api/v1/persons", false, func(q *request) any {
 		offset, limit, query := q.pagination()
-		return page(q.rows(`SELECT d.*,coalesce((SELECT jsonb_agg(to_jsonb(a)) FROM person_aliases a WHERE a.person_id=d.id),'[]') AS aliases FROM person_directory d WHERE $1='' OR strpos(lower(d.display_name||' '||d.primary_email),lower($1))>0 OR EXISTS(SELECT 1 FROM person_aliases a WHERE a.person_id=d.id AND strpos(lower(a.value),lower($1))>0) ORDER BY d.display_name,d.primary_email OFFSET $2 LIMIT $3`, query, offset, limit+1), offset, limit)
+		return page(q.rows(`SELECT d.*,coalesce((SELECT jsonb_agg(to_jsonb(a)) FROM person_aliases a WHERE a.person_id=d.id),'[]') AS aliases,
+coalesce((SELECT jsonb_agg(o.contact_details ORDER BY o.observed_at DESC) FROM person_observations o WHERE o.email=d.primary_email AND o.contact_details<>'{}'::jsonb),'[]') AS contact_details
+FROM person_directory d WHERE $1='' OR strpos(lower(d.display_name||' '||d.primary_email),lower($1))>0 OR EXISTS(SELECT 1 FROM person_aliases a WHERE a.person_id=d.id AND strpos(lower(a.value),lower($1))>0) ORDER BY d.display_name,d.primary_email OFFSET $2 LIMIT $3`, query, offset, limit+1), offset, limit)
 	})
 	s.route("POST /api/v1/persons/resolve", false, func(q *request) any {
 		body := q.body()
@@ -63,7 +65,7 @@ func (s *Server) personDirectoryRoutes() {
 		offset, limit, query := q.pagination()
 		rows := q.rows(`SELECT o.*,coalesce(s.label,o.source_id) AS source_label FROM person_observations o LEFT JOIN communication_sources s ON s.id=o.source_id WHERE $1='' OR strpos(lower(o.name||' '||o.login||' '||o.email),lower($1))>0 ORDER BY o.observed_at DESC,o.id OFFSET $2 LIMIT $3`, query, offset, limit+1)
 		for _, row := range rows {
-			row["resolution"] = q.resolveDirectoryPerson(str(row, "source_id"), row)
+			row["resolution"] = q.resolveLocalDirectoryPerson(str(row, "source_id"), row)
 		}
 		return page(rows, offset, limit)
 	})

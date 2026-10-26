@@ -1188,7 +1188,8 @@
             "search",
             "workflow_change",
             "application_change",
-            "analytics"
+            "analytics",
+            "address_book"
           ]
         }
       }
@@ -1633,6 +1634,29 @@
             "CRITICAL"
           ],
           "type": "string"
+        }
+      }
+    },
+    "AddressBookSearchPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "queries",
+        "question"
+      ],
+      "properties": {
+        "queries": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 320
+          }
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 1000
         }
       }
     }

@@ -12,6 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PluginSDKTests(unittest.TestCase):
+    def test_address_book_provider_sdk(self):
+        subprocess.run(["node", "--test", str(ROOT / "plugin-sdk/address-book.test.mjs")], check=True, capture_output=True)
+
     def test_all_source_packages_embed_the_canonical_sdk(self):
         canonical = (ROOT / "plugin-sdk/index.mjs").read_bytes()
         license_text = (ROOT / "plugin-sdk/LICENSE").read_bytes()

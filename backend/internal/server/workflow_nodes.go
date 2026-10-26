@@ -274,6 +274,14 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 		c["assignment"] = row
 	case "core.plan":
 		q.rebuildPlan()
+	case "core.address_book.search":
+		query, _ := workflowParameter(p["query"], env).(string)
+		textField(M{"query": query}, "query", 2, 320, true)
+		if run["mode"] != "live" {
+			c["address_book"] = M{"items": []M{}, "complete": false, "truncated": false, "simulated": true}
+		} else {
+			c["address_book"] = q.searchAddressBook(query, 100)
+		}
 	case "core.llm":
 		purpose := str(p, "purpose")
 		if purpose == "" {
