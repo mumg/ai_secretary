@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -107,5 +108,86 @@ func TestLLMIdleTimeoutPreservesParentCancellation(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("parent cancellation ignored")
+	}
+}
+
+// Model system suspension without putting the test machine to sleep: elapsed
+// wall time crosses the limit while the monotonic deadline remains in future.
+func TestLLMIdleTimeoutAfterSleep(t *testing.T) {
+	for _, mode := range []string{"watchdog", "late-packet", "clock-rollback"} {
+		t.Run(mode, func(t *testing.T) {
+			duration := time.Hour
+			if mode == "clock-rollback" {
+				duration = 80 * time.Millisecond
+			}
+			ctx, idle := newLLMIdleTimeout(t.Context(), duration)
+			defer idle.stop()
+			idle.mu.Lock()
+			idle.wallDeadline = time.Now().Round(0).Add(-2 * time.Hour)
+			if mode == "clock-rollback" {
+				idle.wallDeadline = time.Now().Round(0).Add(2 * time.Hour)
+			}
+			idle.mu.Unlock()
+			if mode == "late-packet" {
+				idle.received()
+			}
+			select {
+			case <-ctx.Done():
+				if !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+					t.Fatal("lost timeout cause", context.Cause(ctx))
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("sleep or clock change kept a stale model request alive")
+			}
+		})
+	}
+}
+
+func TestLLMWakeTimeoutReleasesProviderSlot(t *testing.T) {
+	s := testServer(t)
+	entered, stop := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if calls.Add(1) == 1 {
+			close(entered)
+			select {
+			case <-r.Context().Done():
+			case <-stop:
+			}
+			return
+		}
+		writeJSON(w, 200, M{"message": M{"content": "Synthetic recovered answer"}, "done": true})
+	}))
+	defer func() { close(stop); upstream.Close() }()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": upstream.URL, "model": "synthetic-wake"}}}, 200)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	sleeping, idle := newLLMIdleTimeout(ctx, time.Hour)
+	defer idle.stop()
+	stalled := startQueuedAnalysis(s, sleeping, "archive_reference_selection")
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("synthetic stalled call did not start")
+	}
+	queued := startQueuedAnalysis(s, ctx, "message_analysis")
+	waitUnboundLLM(t, s, ctx)
+	// Wake after the inactivity interval. The network call must be canceled and
+	// its provider admission lock released without restarting the worker.
+	idle.mu.Lock()
+	idle.wallDeadline = time.Now().Round(0).Add(-2 * time.Hour)
+	idle.mu.Unlock()
+	select {
+	case result := <-stalled:
+		if result.err == nil {
+			t.Fatal("stale request succeeded")
+		}
+	case <-ctx.Done():
+		t.Fatal("stale connection survived wake")
+	}
+	queuedResult(t, ctx, queued, "synthetic-wake")
+	if calls.Load() != 2 {
+		t.Fatal("stale input repeated or queue not resumed", calls.Load())
 	}
 }
