@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import tls from 'node:tls';
 import { createSignedTransport } from './sdk/index.mjs';
+import { runToolWorker } from './sdk/tools.mjs';
+import { conferenceTools } from './tools.mjs';
 import { MTSChatSocket, selectedChatProjects, syncChats } from './chat.mjs';
 
 if (['darwin', 'win32'].includes(process.platform) &&
@@ -313,6 +315,12 @@ async function main() {
   const send = createSignedTransport({ ...common, resource: 'meetings' });
   const sendConversations = createSignedTransport({ ...common, resource: 'conversations' });
   const status = createSignedTransport({ ...common, resource: 'status' });
+  const toolHandler = id => async (args, execution) => {
+    const provider = new MTSLink(loadConfig(await readFile(configFile,'utf8')),context);
+    await provider.init();
+    return conferenceTools(provider,preciseJSON)[id](args,execution);
+  };
+  void runToolWorker({transport:common,handlers:{conference_create:toolHandler('conference_create'),conference_get:toolHandler('conference_get')},onError:()=>log('MTS Link tool execution failed','ERROR')});
   for (;;) {
     let delay = 30000;
     try {

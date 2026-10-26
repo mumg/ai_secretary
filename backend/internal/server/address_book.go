@@ -26,9 +26,11 @@ type addressBookContactData struct {
 }
 type addressBookContact struct {
 	addressBookContactData
-	ProviderID    string `json:"provider_id"`
-	ProviderLabel string `json:"provider_label"`
-	PersonID      string `json:"person_id,omitempty"`
+	ProviderID       string  `json:"provider_id"`
+	ProviderLabel    string  `json:"provider_label"`
+	PersonID         string  `json:"person_id,omitempty"`
+	CloseCircle      bool    `json:"close_circle"`
+	CloseCircleScore float64 `json:"close_circle_score"`
 }
 type addressBookReply struct {
 	Items     []addressBookContactData
@@ -239,8 +241,9 @@ func (q *request) resolveDirectoryPerson(source string, p M) M {
 
 func (q *request) localAddressBookSearch(query string, limit int) []addressBookContact {
 	contacts := []addressBookContact{}
-	for _, p := range q.rows(`SELECT d.* FROM person_directory d WHERE NOT EXISTS(SELECT 1 FROM regexp_split_to_table(lower(trim($1)), '\s+') token WHERE strpos(lower(d.display_name||' '||d.primary_email),token)=0 AND NOT EXISTS(SELECT 1 FROM person_aliases a WHERE a.person_id=d.id AND strpos(lower(a.value),token)>0)) ORDER BY d.display_name,d.primary_email LIMIT $2`, query, limit) {
-		c := addressBookContact{addressBookContactData: addressBookContactData{Name: str(p, "display_name"), Email: str(p, "primary_email")}, PersonID: str(p, "id")}
+	people := q.rows(`SELECT d.* FROM person_directory d WHERE NOT EXISTS(SELECT 1 FROM regexp_split_to_table(lower(trim($1)), '\s+') token WHERE strpos(lower(d.display_name||' '||d.primary_email),token)=0 AND NOT EXISTS(SELECT 1 FROM person_aliases a WHERE a.person_id=d.id AND strpos(lower(a.value),token)>0)) ORDER BY d.display_name,d.primary_email LIMIT $2`, query, limit)
+	for _, p := range q.rankCircle(people) {
+		c := addressBookContact{addressBookContactData: addressBookContactData{Name: str(p, "display_name"), Email: str(p, "primary_email")}, PersonID: str(p, "id"), CloseCircle: boolean(p, "close_circle"), CloseCircleScore: num(p, "close_circle_score")}
 		for _, row := range q.rows(`SELECT contact_details FROM person_observations WHERE email=$1 AND contact_details<>'{}'::jsonb ORDER BY observed_at DESC LIMIT 20`, c.Email) {
 			var data addressBookContactData
 			if json.Unmarshal(workflowJSON(row["contact_details"]), &data) == nil {
@@ -263,7 +266,11 @@ func (q *request) searchAddressBook(query string, limit int) M {
 		if more {
 			local = local[:limit]
 		}
-		return M{"items": local, "origin": "persons", "complete": true, "truncated": more, "errors": []M{}}
+		result := M{"items": local, "origin": "persons", "complete": true, "truncated": more, "errors": []M{}}
+		if !more && len(nameWords(query)) >= 2 && local[0].CloseCircle && (len(local) == 1 || local[1].CloseCircleScore == 0 || local[0].CloseCircleScore >= 2*local[1].CloseCircleScore) {
+			result["preferred_person_id"] = local[0].PersonID
+		}
+		return result
 	}
 	items, failures, complete := q.externalAddressBookSearch(query)
 	more := len(items) > limit

@@ -26,12 +26,12 @@ STATUS_METRICS = [{'key': 'transcripts_created',
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.17"
+VERSION = "1.2.18"
 
 
 def build(output: Path) -> None:
     files = {name: ((ROOT / "plugin-sdk" / Path(name).name) if name.startswith("sdk/") else (HERE / name)).read_bytes() for name in (
-        "plugin.mjs", "auth.mjs", "chat.mjs", "sdk/index.mjs", "sdk/LICENSE",
+        "plugin.mjs", "auth.mjs", "chat.mjs", "tools.mjs", "tools.json", "sdk/tools.mjs", "sdk/index.mjs", "sdk/LICENSE",
         "sdk/person-names.mjs", "sdk/person-name-rules.json", "sdk/person-name-gender.json",
         "sdk/person-name-rules.LICENSE", "sdk/person-name-rules.NOTICE.md",
         "assets/icon.png", "assets/NOTICE.md",
@@ -41,12 +41,13 @@ def build(output: Path) -> None:
         "icon": "assets/icon.png",
         "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "plugin.mjs",
         "diagnostics": json.loads((ROOT / "plugin-sdk/diagnostics.json").read_text(encoding="utf-8"))["mts_link_meetings"],
-        "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
+        "permissions": ["meetings.write", "conversations.write", "auth.interactive", "workflow.execute"],
         "source_capabilities": [{
             "direct_connection": True,
+            "tools": json.loads((HERE / "tools.json").read_text(encoding="utf-8")),
             "status_metrics": STATUS_METRICS,
             "id": "transcripts", "label": "Встречи и чаты",
-            "permissions": ["meetings.write", "conversations.write", "auth.interactive"],
+            "permissions": ["meetings.write", "conversations.write", "auth.interactive", "workflow.execute"],
             "settings_fields": [
                 {"id": "base_url", "label": "URL шлюза МТС Линк", "required": True},
                 {"id": "access_token", "label": "Access token", "required": True, "secret": True, "hidden": True},

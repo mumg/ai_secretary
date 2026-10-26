@@ -3554,7 +3554,8 @@
           "422": {
             "description": "Invalid component output"
           }
-        }
+        },
+        "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol."
       }
     },
     "/api/v1/plugins/{plugin}/workflow:component-complete": {
@@ -4231,6 +4232,13 @@
           },
           "address_book": {
             "$ref": "#/components/schemas/PluginAddressBook"
+          },
+          "tools": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/PluginTool"
+            }
           }
         }
       },
@@ -4676,6 +4684,87 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 512
+          }
+        }
+      },
+      "PluginTool": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "version",
+          "instructions",
+          "input_schema",
+          "output_schema",
+          "side_effects",
+          "idempotent"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "instructions": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000
+          },
+          "input_schema": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "object"
+              }
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "object"
+              }
+            }
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "arguments"
+              ],
+              "properties": {
+                "arguments": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "side_effects": {
+            "type": "boolean"
+          },
+          "idempotent": {
+            "type": "boolean"
           }
         }
       }

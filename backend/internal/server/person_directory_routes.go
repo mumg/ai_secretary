@@ -3,6 +3,7 @@ package server
 import "strings"
 
 func (s *Server) personDirectoryRoutes() {
+	s.personCircleRoutes()
 	s.route("GET /api/v1/persons", false, func(q *request) any {
 		offset, limit, query := q.pagination()
 		return page(q.rows(`SELECT d.*,coalesce((SELECT jsonb_agg(to_jsonb(a)) FROM person_aliases a WHERE a.person_id=d.id),'[]') AS aliases,

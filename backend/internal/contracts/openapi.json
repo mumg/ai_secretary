@@ -4989,6 +4989,19 @@
                   "revision": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "selected_ids": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 8000
                   }
                 }
               }
@@ -7367,6 +7380,117 @@
                     "display_name",
                     "primary_email"
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tools": {
+      "get": {
+        "operationId": "list_tools",
+        "summary": "Enabled core and plugin tools, also usable by workflow",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tools/search": {
+      "get": {
+        "operationId": "search_tools",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/persons/close-circle": {
+      "get": {
+        "operationId": "list_close_circle",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/persons/{id}/close-circle": {
+      "put": {
+        "operationId": "pin_close_contact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "pinned"
+                ],
+                "properties": {
+                  "pinned": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -12410,6 +12534,9 @@
           },
           "primary_email": {
             "type": "string"
+          },
+          "close_circle_pinned": {
+            "type": "boolean"
           }
         }
       },
@@ -12508,6 +12635,12 @@
                 }
               }
             }
+          },
+          "close_circle": {
+            "type": "boolean"
+          },
+          "close_circle_score": {
+            "type": "number"
           }
         }
       },

@@ -134,7 +134,7 @@ func (q *request) observeDirectoryPerson(source string, p M) {
 
 func (q *request) observeDirectoryEvent(event M) {
 	if validUUID(str(event, "id")) {
-		event = q.one(`SELECT source_id,author,participants,raw_headers FROM communication_events WHERE id=$1`, event["id"])
+		event = q.one(`SELECT id,source_id,author,participants,raw_headers,event_type,occurred_at,direction FROM communication_events WHERE id=$1`, event["id"])
 	}
 	source := str(event, "source_id")
 	for _, p := range append(roster(event), authorPeople(str(event, "author"))...) {
@@ -147,6 +147,7 @@ func (q *request) observeDirectoryEvent(event M) {
 	for _, p := range meetingAttendees(calendar["attendees"]) {
 		q.observeDirectoryPerson(source, meetingPerson(p))
 	}
+	q.observePersonCommunications(event)
 }
 
 // A notification mailbox can use several people's display names. Keep these
@@ -183,6 +184,12 @@ func (q *request) resolveLocalDirectoryPerson(source string, p M) M {
 			return M{"status": "matched", "basis": basis, "person": rows[0], "candidates": []M{}}
 		}
 		if len(rows) > 1 {
+			if basis == "name" {
+				rows = q.rankCircle(rows)
+				if circlePreferred(rows) {
+					return M{"status": "matched", "basis": "close_circle", "person": rows[0], "candidates": rows[1:]}
+				}
+			}
 			return M{"status": "ambiguous", "basis": basis, "person": nil, "candidates": rows}
 		}
 		return M{"status": "unmatched", "basis": "", "person": nil, "candidates": []M{}}
@@ -287,7 +294,7 @@ func enrichDirectoryMeetingWith(meeting M, enrich func(string, M) M) M {
 	return out
 }
 
-const directoryFingerprint = `md5(coalesce(e.author,'')||e.participants::text||coalesce(e.raw_headers::jsonb->'Calendar-Event','{}'::jsonb)::text)`
+const directoryFingerprint = `md5('circle-v1'||coalesce(e.author,'')||e.participants::text||coalesce(e.raw_headers::jsonb->'Calendar-Event','{}'::jsonb)::text)`
 
 func (s *Server) processPersonDirectory(ctx context.Context) bool {
 	worked, err := s.job(ctx, func(q *request) bool {

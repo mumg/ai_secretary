@@ -6,7 +6,7 @@
   const t = (source,...args) => window.SecretaryI18n?.t(source,...args) ?? source.replace(/\{(\d+)\}/g,(_,i)=>String(args[i] ?? ""));
   const state = { offset: 0, query: "", more: false, revision: 0, bookAbort: null };
   const labels = { matched: t("Сопоставлено"), ambiguous: t("Неоднозначно"), unmatched: t("Не найдено") };
-  const basis = { email: t("Почта"), source_id: t("ID источника"), source_login: t("Учётная запись источника"), login: t("Логин"), name: t("Имя и фамилия") };
+  const basis = { email: t("Почта"), source_id: t("ID источника"), source_login: t("Учётная запись источника"), login: t("Логин"), name: t("Имя и фамилия"), close_circle:t("Ближний круг") };
   function el(tag, text = "") { const n = document.createElement(tag); n.textContent = text; return n; }
   function phoneText(phone) {const labels={BusinessPhone:"Рабочий телефон",BusinessPhone2:"Рабочий телефон",MobilePhone:"Мобильный телефон",HomePhone:"Домашний телефон",HomePhone2:"Домашний телефон"};return [labels[phone.label]?t(labels[phone.label]):phone.label,phone.value].filter(Boolean).join(": ");}
   async function api(path, method = "GET", body) {
@@ -55,7 +55,9 @@
     return result;
   }
   function personCell(p) {
-    const cell = el("div"); cell.append(el("strong", p.display_name || t("Имя не указано")));
+    const cell = el("div");
+    const pin=el("button",t(p.close_circle_pinned?"Убрать закрепление":"В ближний круг"));pin.type="button";pin.addEventListener("click",run(async()=>{await api("/"+p.id+"/close-circle","PUT",{pinned:!p.close_circle_pinned});await load();}));cell.append(pin);
+    cell.append(el("strong", p.display_name || t("Имя не указано")));
     const contactDetails=[...new Set((p.contact_details||[]).flatMap(c=>[c.company,c.department,c.job_title,...(c.phones||[]).map(phoneText)]).filter(Boolean))];
     if(contactDetails.length)cell.append(el("small",contactDetails.join(" · ")));
     const details = el("details"); details.append(el("summary",t("Изменить имя или добавить соответствие")));
@@ -71,8 +73,10 @@
     const revision=++state.revision,searchQuery=state.query,offset=state.offset;
     state.bookAbort?.abort();$("address-book-results").hidden=true;
     const query = "?limit=50&offset=" + state.offset + "&q=" + encodeURIComponent(state.query);
-    const [people, observations, status] = await Promise.all([api(query), api("/observations?limit=50&q=" + encodeURIComponent(state.query)), api("/status")]);
+    const [people, observations, status, circle] = await Promise.all([api(query), api("/observations?limit=50&q=" + encodeURIComponent(state.query)), api("/status"),api("/close-circle")]);
     if(revision!==state.revision)return;
+    let circleRoot=$("directory-close-circle");if(!circleRoot){circleRoot=el("details");circleRoot.id="directory-close-circle";$("directory-persons").before(circleRoot);}
+    circleRoot.replaceChildren(el("summary",t("Ближний круг")+" · "+(circle.items||[]).length),table(["Персона","Почта"],(circle.items||[]).map(p=>[personCell(p),p.primary_email])));
     state.more = people.has_more; $("directory-previous").disabled = state.offset === 0; $("directory-next").disabled = !state.more;
     $("directory-status").textContent = t("Персон: {0} · Записей источников: {1} · Ожидают включения: {2}",status.persons,status.observations,status.pending_events);
     $("directory-persons").replaceChildren(people.items.length ? table(["Персона", "Почта", "Логины и варианты имени"], people.items.map(p => [personCell(p), p.primary_email, p.aliases.filter(a => ["login", "name"].includes(a.kind)).map(a => a.value).join(" · ")])) : el("p",t("Персоны не найдены. Справочник пополняется из загруженных сообщений и встреч.")));

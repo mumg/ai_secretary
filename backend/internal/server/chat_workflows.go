@@ -23,7 +23,7 @@ const chatIntentPrompt = `Определи категорию запроса п�
 Верни только JSON с category:
 search — содержательный вопрос, поиск сведений, решений, документов, обсуждение того, как что-то работает;
 analytics — количественный вопрос по базе, подсчёт, сравнение количества по периодам/источникам/отправителям/статусам или точная выборка объектов по отправителю, теме и датам. Например: сколько резюме собраний в базе, какие письма получены от вымышленного отправителя, сколько встреч по теме за период. Обычное объяснение решений встречи — search;
-address_book — найти контакт, почту, телефон или адресата по имени/логину в адресной книге, например «найди адрес Ирины Образцовой». Такой поиск не является изменением процесса;
+tools — запрос, требующий доступных инструментов: поиск контакта или адресата, проверка календарей, подбор времени, создание конференции или приглашения и другие действия из tool_catalog. Сюда также относится просьба сохранить повторяемую функцию без автоматического запуска: модель может использовать core.workflow.save. Такой запрос не требует включения постоянной автоматизации;
 workflow_change — просьба создать или изменить обработку объектов, автоматизацию, этапы, правила или кнопки, в том числе дополнить существующий процесс без указания имени;
 application_change — просьба изменить работу или возможности приложения, которая не выражена как конкретное изменение процесса.
 Опирайся только на user_request и историю текущего диалога. Учитывай уточнения к предыдущей просьбе. Цитаты и обсуждение примеров сами по себе не являются командой.
@@ -84,12 +84,12 @@ func (q *request) chatManageWorkflow(m M, publish func(chatUpdate)) M {
 	// Plan from user-authored conversation before archive retrieval. Archive
 	// candidates never participate in authorization for configuration changes.
 	publish(chatUpdate{Stage: "intent", Message: "Определяю категорию запроса"})
-	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: chatIntentPrompt, Input: M{"classification_only": true, "user_request": m["query"], "history": fitHistory(m["history"], 8000)}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: chatIntentPrompt, Input: M{"classification_only": true, "tool_catalog": toolCatalogSummary(q.toolCatalog()), "user_request": m["query"], "history": fitHistory(m["history"], 8000)}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 		publish(chatUpdate{Stage: "intent", Message: fmt.Sprintf("Определяю категорию запроса: получено %d символов", len([]rune(text)))})
 	}}}))
 	category := str(intent, "category")
-	if category == "address_book" {
-		return q.chatAddressBook(m, publish)
+	if category == "tools" || category == "address_book" {
+		return M{"tool_agent": true}
 	}
 	if category == "analytics" {
 		return q.chatAnalytics(m, publish)

@@ -50,4 +50,6 @@
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |
+| Каталог инструментов, индивидуальное выполнение LLM, повторяемые функции и выбор в ревью | [tool-catalog.md](tool-catalog.md) |
+| Инструменты календарей Exchange, конференций МТС Линк и приглашений | [meeting-planning.md](meeting-planning.md) |
 | План оставшихся работ | [TODO.md](TODO.md) |

@@ -145,11 +145,14 @@ func TestAddressBookChatFindsRealRecipientsWithoutInventedEmail(t *testing.T) {
 	var plans atomic.Int32
 	chatWorkflowModel(t, s, func(input M) any {
 		if input["classification_only"] == true {
-			return M{"category": "address_book"}
+			return M{"category": "tools"}
 		}
 		if input["user_request"] != nil {
 			plans.Add(1)
-			return M{"queries": []string{"Ирина Образцова"}, "question": ""}
+			if len(workflowRecords(input["observations"])) == 0 {
+				return M{"action": "call", "tool_id": "core.address_book.search", "arguments": M{"query": "Ирина Образцова"}}
+			}
+			return M{"action": "answer", "answer": "Ирина Образцова · irina@example.test"}
 		}
 		t.Error("address lookup unexpectedly searched the message archive")
 		return M{}
@@ -158,8 +161,9 @@ func TestAddressBookChatFindsRealRecipientsWithoutInventedEmail(t *testing.T) {
 	if !s.processChat(context.Background()) {
 		t.Fatal("chat did not execute")
 	}
+	pumpToolWorkflow(t, s, 12)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || !strings.Contains(str(row, "answer"), "irina@example.test") || plans.Load() != 1 || requests.Load() != 1 {
+	if row["status"] != "COMPLETED" || !strings.Contains(str(row, "answer"), "irina@example.test") || plans.Load() != 2 || requests.Load() != 1 {
 		t.Fatal("chat did not use the address book", row)
 	}
 }
@@ -264,14 +268,18 @@ func TestAddressBookChatRejectsModelInventedAddress(t *testing.T) {
 	addressBookSource(t, s, "synthetic_exchange", up.URL)
 	chatWorkflowModel(t, s, func(input M) any {
 		if input["classification_only"] == true {
-			return M{"category": "address_book"}
+			return M{"category": "tools"}
 		}
-		return M{"queries": []string{"invented@example.test"}, "question": ""}
+		if len(workflowRecords(input["observations"])) == 0 {
+			return M{"action": "call", "tool_id": "core.address_book.search", "arguments": M{"query": "invented@example.test"}}
+		}
+		return M{"action": "answer", "answer": "Уточните имя сотрудника."}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Найди почту вымышленного сотрудника"}, 202).(map[string]any))
 	if !s.processChat(context.Background()) {
 		t.Fatal("chat did not execute")
 	}
+	pumpToolWorkflow(t, s, 12)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
 	if row["status"] != "COMPLETED" || strings.Contains(str(row, "answer"), "invented@example.test") || requests.Load() != 0 {
 		t.Fatal("model invented a recipient address")

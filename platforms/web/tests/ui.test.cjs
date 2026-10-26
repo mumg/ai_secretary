@@ -1597,3 +1597,18 @@ test('chat distinguishes waiting for a provider slot from intent classification 
   });
  }
 });
+
+test('review offers choices, escapes labels and sends only selected IDs',async t=>{
+ const api=createAPI(),base=api.handle,decisions=[];
+ const item={id:'choice-review',kind:'review',category:'other',title:'Synthetic calendar choice',status:'PENDING',revision:1,fields:[],choice:{mode:'single',options:[{id:'a',label:'Synthetic A <img src=x>',value:{calendar_id:'a'}},{id:'b',label:'Synthetic B',description:'Another calendar',value:{calendar_id:'b'}}],allow_text:false}};
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');let body;
+ if(u.pathname==='/api/v1/review')body={items:[item],has_more:false};
+ else if(u.pathname==='/api/v1/review/choice-review/decision'){decisions.push(JSON.parse(options.body));item.status='APPROVED';item.answer={selected_ids:['b'],labels:['Synthetic B'],values:[{calendar_id:'b'}],text:''};body=item;}
+ else if(u.pathname==='/api/v1/review/choice-review')body=item;else return base(url,options);
+ return {ok:true,status:200,json:async()=>structuredClone(body)};
+ };
+ const {d}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="choice-review"]');await settle();
+ assert.equal(d.querySelectorAll('[name="review-choice"]').length,2);assert.equal(d.querySelector('.review-choice img'),null);
+ click(d,'[name="review-choice"][value="b"]');click(d,'[data-review-decision="APPROVED"]');await settle();
+ assert.deepEqual(decisions,[{status:'APPROVED',selected_ids:['b'],text:'',revision:1}]);assert.match(d.querySelector('.review-answer').textContent,/Synthetic B/);
+});
