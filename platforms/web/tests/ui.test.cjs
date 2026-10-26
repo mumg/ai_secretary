@@ -1563,3 +1563,19 @@ test('chat action sources expose every cited message without rendering source HT
  assert.deepEqual(links.map(button=>button.dataset.openId),['event1','event2']);links[0].click();await settle();
  assert.ok(api.calls.some(call=>call.path==='/events/event1'&&call.method==='GET'));
 });
+
+
+test('watchdog status shows worker progress and updates recovery live',async t=>{
+ const api=createAPI();api.data.system.components.push({id:'worker-watchdog',label:'Контроль обработчиков и очереди',component_type:'worker',status:'OK',message:'Контроль обработки работает',metrics:{recoveries:2},metric_definitions:[{key:'recoveries',label:'Восстановлено заданий и циклов',format:'integer',summary:true}],workers:[{name:'workflow-0',phase:'llm_running',progress_age_seconds:2},{name:'events-0',phase:'idle',progress_age_seconds:4}]});
+ const {d,sockets}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const row=[...d.querySelectorAll('#detail tbody tr')].find(r=>r.textContent.includes('Контроль обработчиков и очереди'));
+ assert.match(row.textContent,/Восстановлено заданий и циклов: 2/);row.querySelector('button').click();await settle();
+ assert.match(d.querySelector('#detail').textContent,/workflow-0.*Ответ LLM.*2/);
+ assert.match(d.querySelector('#detail').textContent,/events-0.*Свободен.*4/);
+ const next=structuredClone(api.data.system),comp=next.components.find(c=>c.id==='worker-watchdog');
+ comp.status='BUSY';comp.message='Watchdog восстанавливает обработку';comp.metrics.recoveries=3;comp.workers[0].phase='cancelling';
+ sockets.at(-1).message({type:'status',data:next});await settle();
+ assert.match(d.querySelector('#detail').textContent,/Watchdog восстанавливает обработку/);
+ assert.match(d.querySelector('#detail').textContent,/workflow-0.*Восстановление/);
+ assert.doesNotMatch(d.querySelector('#detail').innerHTML,/<script>/);
+});

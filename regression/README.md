@@ -7,6 +7,8 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Контроль зависших обработчиков и готовой очереди: `cases/worker-watchdog-recovery.json` (`TestWorkerWatchdog*`, `TestWorkerSupervisor*`, браузерная проверка `watchdog status`). Проверяются восстановление без повтора готового анализа, отдельный пул БД, защищённые строки, пауза, внешние эффекты, активная LLM, независимость провайдеров, отмена и замена не отвечающего дочернего процесса.
+
 Пустая LLM и очередь писем за прерванным завершающим шагом: `cases/workflow-abandoned-claim.json` (`TestWorkflowAbandonedClaimRecoversWithoutRepeatingCompletedSteps`, `TestWorkflowActiveTransactionPreventsLeaseRecovery`, `TestWorkflowFreshClaimBoundedAndFormerOwnerCannotRecordFailure`). Проверяются короткие новые аренды, восстановление старой получасовой или отсутствующей аренды, сохранение завершённых результатов, защита живого исполнителя блокировкой строки и отсечение ошибок прежнего владельца.
 
 Застрявший баннер «Нет соединения» при живой статистике после возврата в окно: `cases/realtime-offline-banner.json` (`platforms/web/tests/ui.test.cjs`: `fresh status after returning`, `initial page checks status`, `brief reconnects`, `suspending a hidden page`). Свежий статус текущего сокета синхронно восстанавливает индикатор и скрывает баннер; устаревшие кадры и посторонние REST-ответы не маскируют настоящий обрыв.

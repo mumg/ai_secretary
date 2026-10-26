@@ -79,13 +79,17 @@ func (idle *llmIdleTimeout) stop() {
 
 type llmIdleBody struct {
 	io.ReadCloser
-	idle *llmIdleTimeout
+	idle     *llmIdleTimeout
+	progress func()
 }
 
 func (body *llmIdleBody) Read(p []byte) (int, error) {
 	n, err := body.ReadCloser.Read(p)
 	if n > 0 {
 		body.idle.received()
+		if body.progress != nil {
+			body.progress()
+		}
 	}
 	return n, err
 }

@@ -1,0 +1,20 @@
+{
+  "id": "worker-watchdog-recovery",
+  "kind": "worker_watchdog_recovery",
+  "status": "implemented",
+  "condition": "A synthetic ready mail queue has no LLM activity after a finalization executor is lost. Other faults include pool exhaustion, an unresponsive call and a silent worker process.",
+  "reported_behavior": "Ready work waits indefinitely while the UI reports healthy components and the LLM is idle.",
+  "expected_behavior": "Independent watchdog monitoring recovers abandoned claims without repeating saved analysis, cancels unresponsive calls, fences and replaces a silent process, preserves active locks, pause and external-effect reconciliation, and exposes fresh recovery status.",
+  "checks": [
+    "TestWorkerWatchdogRecoversAbandonedFinalizationAndMailQueue",
+    "TestWorkerWatchdogNeverReclaimsLockedActiveWork",
+    "TestWorkerWatchdogHonorsPauseAndUnknownExternalEffects",
+    "TestWorkerWatchdogIndependentPoolSurvivesWorkerPoolExhaustion",
+    "TestWorkerWatchdogCancelsUnresponsiveCallAndKeepsLongLLM",
+    "TestWorkerWatchdogRequestsProcessRestartForNonCooperativeCall",
+    "TestWorkerWatchdogQueueIdleIsBoundedAndExpectedWaitIsHealthy",
+    "TestWorkerWatchdogProviderIsolationAndIntentionalWait",
+    "TestWorkerWatchdogPanicEscalationAndRestartLatch",
+    "TestWorkerSupervisorRestartsDeadSilentAndUnresponsiveChildren"
+  ]
+}

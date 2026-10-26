@@ -37,6 +37,7 @@ type Server struct {
 	gateway        gatewayState
 	push           notificationTransport
 	processingWake processingWake
+	watchdog       workerWatchState
 	supportDiag    supportDiagnosticCatalogState
 	llmTokenRatios sync.Map // conservative observed token/byte ratios
 	llmDebug       llmDebugHub

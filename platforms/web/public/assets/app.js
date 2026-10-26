@@ -124,7 +124,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const selectionKey = (s) => (s ? `${s.kind}:${s.id}` : "");
   const badge = (text, cls = "") =>
     `<span class="tag ${e(cls)}">${e(text)}</span>`;
-  const componentName = c => ({ processing: tr("Обработка"), "ollama-semaphore": tr("Семафор LLM"), "worker-main": tr("Фоновая обработка"), gateway: tr("Подключение через шлюз") }[c.id] || c.label);
+  const componentName = c => ({ processing: tr("Обработка"), "worker-watchdog": tr("Контроль обработчиков и очереди"), "ollama-semaphore": tr("Семафор LLM"), "worker-main": tr("Фоновая обработка"), gateway: tr("Подключение через шлюз") }[c.id] || c.label);
   const label = (s) => statuses[s] || s || tr("Не указано");
   const delegationLabel = (s) => ({ COMPLETED: tr("Выполнено"), CANCELLED: tr("Отменено") }[s] || label(s));
   const closed = (t) => ["COMPLETED", "CANCELLED"].includes(t.status);
@@ -976,6 +976,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
 	return `<div class="actions"><button type="button" data-processing-pause="${!paused}" ${state.processingPauseBusy ? "disabled" : ""}>${paused ? tr("Возобновить обработку") : tr("Приостановить обработку")}</button><button type="button" class="primary" data-force-llm ${state.forceLLMBusy || paused ? "disabled" : ""}>${state.forceLLMBusy ? tr("Запускаем обработку…") : tr("Обработать сейчас")}</button></div><p class="muted" role="status">${paused ? tr("Обработка приостановлена. Новые фоновые запросы к LLM не запускаются. Текущие запросы завершаются, чат доступен.") : tr("Пауза сохраняет очередь и освобождает LLM после завершения текущих запросов. Чат остаётся доступен.")}</p>`;
   }
 
+  function workerWatchdogHTML(comp) {
+    if (comp.id !== "worker-watchdog" || !comp.workers?.length) return "";
+    const phases = {idle: "Свободен", working: "Выполняется", llm_running: "Ответ LLM", waiting_llm: "Ожидает слота LLM", paused: "Приостановлен", cancelling: "Восстановление", faulted: "Сбой цикла"};
+    return `<h3>${tr("Обработчики")}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Обработчик")}</th><th>${tr("Состояние")}</th><th>${tr("Без прогресса, с")}</th></tr></thead><tbody>${comp.workers.map(w => `<tr><td>${e(w.name)}</td><td>${e(tr(phases[w.phase] || w.phase))}</td><td>${e(formatMetric(Math.round(Number(w.progress_age_seconds) || 0)))}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+
   function systemHTML(selected) {
     const system = state.system;
     if (!system) return `<p class="empty">${tr("Состояние загружается…")}</p>`;
@@ -989,7 +995,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (comp)
       return (
         head(tr("Состояние компонента")) +
-		`<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? processingControlsHTML() + queueHTML(comp.metrics) : ""}${statusMetrics(comp.metrics, comp.metric_definitions).length ? `<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics, comp.metric_definitions)}` : ""}`
+		`<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? processingControlsHTML() + queueHTML(comp.metrics) : ""}${statusMetrics(comp.metrics, comp.metric_definitions).length ? `<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics, comp.metric_definitions)}` : ""}${workerWatchdogHTML(comp)}`
       );
     return (
       head(tr("Мониторинг")) +

@@ -104,6 +104,30 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestWorkflowFreshClaimBoundedAndFormerOwnerCannotRecordFailure(t)
 				return
 			}
+			if tc.Kind == "worker_watchdog_recovery" {
+				TestWorkerWatchdogRecoversAbandonedFinalizationAndMailQueue(t)
+				TestWorkerWatchdogNeverReclaimsLockedActiveWork(t)
+				TestWorkerWatchdogHonorsPauseAndUnknownExternalEffects(t)
+				TestWorkerWatchdogIndependentPoolSurvivesWorkerPoolExhaustion(t)
+				TestWorkerWatchdogCancelsUnresponsiveCallAndKeepsLongLLM(t)
+				TestWorkerWatchdogRequestsProcessRestartForNonCooperativeCall(t)
+				TestWorkerWatchdogQueueIdleIsBoundedAndExpectedWaitIsHealthy(t)
+				TestWorkerWatchdogProviderIsolationAndIntentionalWait(t)
+				TestWorkerWatchdogPanicEscalationAndRestartLatch(t)
+				TestWorkerWatchdogStatusDoesNotReportMissingHeartbeatHealthy(t)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "go", "test", "-race", "./cmd/improver", "-run", "^TestWorkerSupervisor", "-count=1")
+				cmd.Dir = filepath.Join("..", "..")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("worker supervisor recovery: %v\n%s", err, output)
+				}
+				cmd = exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=watchdog status", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("watchdog status: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "realtime_offline_banner" {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()

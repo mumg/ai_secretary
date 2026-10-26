@@ -5078,5 +5078,109 @@
   "токенов/с": {
     "en": "tokens/s",
     "zh": "令牌/秒"
+  },
+  "Watchdog восстанавливает обработку": {
+    "en": "Watchdog is recovering processing",
+    "zh": "监控正在恢复处理"
+  },
+  "Watchdog перезапускает обработчик": {
+    "en": "Watchdog is restarting the worker",
+    "zh": "监控正在重启处理器"
+  },
+  "Watchdog повторяет проверку очереди в БД": {
+    "en": "Watchdog is retrying the database queue check",
+    "zh": "监控正在重试数据库队列检查"
+  },
+  "Автовосстановление обработчика не завершилось; нужна диагностика": {
+    "en": "Worker recovery has not completed; diagnostics are needed",
+    "zh": "处理器自动恢复尚未完成，需要诊断"
+  },
+  "Автоматических перезапусков": {
+    "en": "Automatic restarts",
+    "zh": "自动重启次数"
+  },
+  "Без прогресса, с": {
+    "en": "Seconds without progress",
+    "zh": "无进度秒数"
+  },
+  "Восстановление": {
+    "en": "Recovery",
+    "zh": "恢复中"
+  },
+  "Восстановлено заданий и циклов": {
+    "en": "Jobs and loops recovered",
+    "zh": "已恢复的任务和循环"
+  },
+  "Выполняется": {
+    "en": "Running",
+    "zh": "正在运行"
+  },
+  "Контроль обработки работает": {
+    "en": "Worker monitoring is active",
+    "zh": "处理监控正在运行"
+  },
+  "Контроль обработчиков и очереди": {
+    "en": "Worker and queue watchdog",
+    "zh": "处理器和队列监控"
+  },
+  "Обработчик недоступен после попыток восстановления; нужна диагностика": {
+    "en": "Worker remains unavailable after recovery attempts; diagnostics are needed",
+    "zh": "恢复尝试后处理器仍不可用，需要诊断"
+  },
+  "Обработчики": {
+    "en": "Workers",
+    "zh": "处理器"
+  },
+  "Обработчиков восстанавливаются": {
+    "en": "Workers recovering",
+    "zh": "正在恢复的处理器"
+  },
+  "Обработчиков выполняются": {
+    "en": "Workers running",
+    "zh": "正在运行的处理器"
+  },
+  "Обработчиков ожидают LLM": {
+    "en": "Workers waiting for LLM",
+    "zh": "等待 LLM 的处理器"
+  },
+  "Обработчиков свободно": {
+    "en": "Workers idle",
+    "zh": "空闲处理器"
+  },
+  "Ожидается восстановление обработчика": {
+    "en": "Waiting for worker recovery",
+    "zh": "正在等待处理器恢复"
+  },
+  "Ответ LLM": {
+    "en": "LLM response",
+    "zh": "LLM 响应"
+  },
+  "Перехвачено сбоев цикла": {
+    "en": "Loop failures caught",
+    "zh": "已捕获的循环故障"
+  },
+  "Повторные сбои обработчика; автовосстановление продолжается": {
+    "en": "Repeated worker failures; automatic recovery continues",
+    "zh": "处理器反复故障，自动恢复仍在继续"
+  },
+  "Приостановлен": {
+    "en": "Paused",
+    "zh": "已暂停"
+  },
+  "Процессов обработчика доступно": {
+    "en": "Worker processes available",
+    "zh": "可用处理器进程"
+  },
+  "Сбой цикла": {
+    "en": "Loop failure",
+    "zh": "循环故障"
+  },
+  "Свободен": {
+    "en": "Idle",
+    "zh": "空闲"
+  },
+  "Сигналов пробуждения очереди": {
+    "en": "Queue wake-up signals",
+    "zh": "队列唤醒信号"
   }
 }
