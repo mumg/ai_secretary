@@ -98,6 +98,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestEndlessRoomImportsTranscriptListWithoutActivitySession(t)
 				return
 			}
+			if tc.Kind == "realtime_offline_banner" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=fresh status after returning|initial page checks status|brief reconnects|suspending a hidden", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("realtime connectivity banner: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "stalled_processing_diagnostic" {
 				TestStalledProcessingRemainsDiagnostic(t)
 				return
