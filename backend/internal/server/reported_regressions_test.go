@@ -128,6 +128,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				}
 				return
 			}
+			if tc.Kind == "chat_intent_provider_wait" {
+				TestChatIntentReportsProviderQueueAndResumes(t)
+				TestFixedLLMQueueObserverStopsOnCancellation(t)
+				TestChatLLMPriorityAcrossProcessesAndDocumentStages(t)
+				return
+			}
 			if tc.Kind == "realtime_offline_banner" {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()

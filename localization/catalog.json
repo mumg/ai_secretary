@@ -5182,5 +5182,9 @@
   "Сигналов пробуждения очереди": {
     "en": "Queue wake-up signals",
     "zh": "队列唤醒信号"
+  },
+  "Ожидаю свободный слот LLM": {
+    "en": "Waiting for a free LLM slot",
+    "zh": "正在等待可用的 LLM 槽位"
   }
 }

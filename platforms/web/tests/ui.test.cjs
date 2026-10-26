@@ -1579,3 +1579,21 @@ test('watchdog status shows worker progress and updates recovery live',async t=>
  assert.match(d.querySelector('#detail').textContent,/workflow-0.*Восстановление/);
  assert.doesNotMatch(d.querySelector('#detail').innerHTML,/<script>/);
 });
+
+test('chat distinguishes waiting for a provider slot from intent classification in every UI language',async t=>{
+ for(const [language,message] of [['ru','Ожидаю свободный слот LLM'],['en','Waiting for a free LLM slot'],['zh','正在等待可用的 LLM 槽位']]){
+  await t.test(language,async t=>{
+   const {w,d,api,chatStreams}=setup(t,createAPI(),'',language,{chatStreams:true});await settle();
+   click(d,'#chat-toggle');await settle();d.querySelector('#message').value='Synthetic question';
+   d.querySelector('#chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
+   const row=api.data.chat.at(-1),stream=chatStreams.at(-1);
+   stream.message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'waiting_llm',message:'Ожидаю свободный слот LLM',sources:[],partial_answer:''});
+   assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress-title`).textContent,message);
+   stream.message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'intent',message:'Synthetic intent classification',sources:[],partial_answer:''});
+   assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress-title`).textContent,'Synthetic intent classification');
+   stream.message({type:'chat_update',id:row.id,status:'COMPLETED',stage:'complete',answer:'Synthetic answer',sources:[],references:[]});
+   assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`),null);
+   await settle();
+  });
+ }
+});
