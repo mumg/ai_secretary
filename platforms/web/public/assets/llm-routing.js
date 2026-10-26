@@ -52,7 +52,6 @@
     const [models, registry] = await Promise.all([api('/connections'), api('/analysis-types')]);
     connections = models.items || []; defaults = models.default_settings || {}; types = registry.items || [];
     render();
-    if ($('metricModels')) $('metricModels').textContent = connections.length;
   }
   function editConnection(id) {
     editingConnection = connections.find(c => c.id === id) || null;

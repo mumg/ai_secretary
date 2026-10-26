@@ -437,11 +437,6 @@ function populateSettings(data) {
   $("directUnavailable").hidden = !localWeb;
   $("saveDirectSettings").disabled = localWeb;
   $("createMobileIdentity").disabled = localWeb;
-  $("deploymentHint").textContent = localWeb
-    ? tr("Локальная установка. Мобильный доступ через шлюз настраивается в разделе «Удалённое подключение».")
-    : tr("Подключайте источники переписки и управляйте анализом прямо здесь. Доступ к панели защищён клиентским сертификатом.");
-  $("devicesMetric").hidden = localWeb;
-  $("statusMetrics").classList.toggle("local-web", localWeb);
   $("firebaseSettings").hidden = localWeb;
   $("localWebNotice").hidden = !localWeb;
   $("notificationsEyebrow").textContent = localWeb ? "WEB" : "FCM";
@@ -1332,9 +1327,8 @@ async function sourceAction(event) {
 
 async function loadStatus() {
   try {
-    const status = await request("/status");
+    await request("/status");
     $("healthDot").classList.add("ok"); $("healthText").textContent = tr("Сервер работает");
-    $("metricSources").textContent = status.sources; $("metricTasks").textContent = status.tasks; $("metricDevices").textContent = status.devices; $("metricModels").textContent = status.llm_connections ?? "—";
   } catch (_) { $("healthText").textContent = tr("Сервер недоступен"); }
 }
 
