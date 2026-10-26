@@ -1178,6 +1178,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     await loadList();
   }
   function paintHealth(error = state.statusUnavailable) {
+    // The banner and health badge share one connectivity state. An OS offline
+    // event can outlive a hidden window's socket; a fresh status clears both.
+    $("connection").hidden = !error;
+    if (error) $("connection").textContent =
+      tr("Нет соединения. Показаны последние полученные данные.");
     const value = error ? "UNKNOWN" : state.system?.overall_status || "UNKNOWN";
     $("health").className = `health ${!error && !state.system ? "unknown" : C.healthClass(value, true)}`;
     const text = error
@@ -2141,9 +2146,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     statusTimer = null;
     state.statusUnavailable = true;
     paintHealth();
-    $("connection").textContent =
-      tr("Нет соединения. Показаны последние полученные данные.");
-    $("connection").hidden = false;
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();

@@ -586,6 +586,28 @@ test("busy global indicator stays green; missing connection is a problem", async
   assert.match(d.querySelector("#health").className, /warning/);
   assert.equal(d.querySelector("#connection").hidden, false);
 });
+test("fresh status after returning to an offline window clears the connection banner", async (t) => {
+  const { w, d, api, sockets } = setup(t, createAPI(), "#tab=status", "ru", { autoStatus: false });
+  await settle();
+  sockets[0].message({ type: "status", data: api.data.system });
+  Object.defineProperty(d, "hidden", { value: true, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  w.dispatchEvent(new w.Event("offline"));
+  assert.equal(d.querySelector("#connection").hidden, false);
+  Object.defineProperty(d, "hidden", { value: false, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  await settle();
+  // Successful unrelated REST requests and obsolete socket frames cannot
+  // substitute for confirmation from the new status connection.
+  sockets[0].message({ type: "status", data: api.data.system });
+  assert.equal(d.querySelector("#connection").hidden, false);
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  api.data.system.components.find(component => component.id === "processing").metrics.pending = 17;
+  sockets.at(-1).message({ type: "status", data: api.data.system });
+  assert.equal(d.querySelector("#connection").hidden, true);
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  assert.match(d.querySelector("#detail").textContent, /pending: 17/);
+});
 test("initial page checks status; missing snapshots time out and a new snapshot restores health", async (t) => {
   const { d, api, sockets, statusTimers } = setup(t, createAPI(), "", "ru", { autoStatus: false });
   await settle();
@@ -594,11 +616,13 @@ test("initial page checks status; missing snapshots time out and a new snapshot 
   assert.equal(statusTimers.size, 1);
   [...statusTimers.values()][0]();
   assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  assert.equal(d.querySelector("#connection").hidden, false);
   click(d, '[data-tab="status"]');
   await settle();
   assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
   sockets[0].message({ type: "status", data: api.data.system });
   assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  assert.equal(d.querySelector("#connection").hidden, true);
   assert.equal(statusTimers.size, 0);
 });
 test("brief reconnects preserve confirmed health across tabs without extending the failure deadline", async (t) => {
