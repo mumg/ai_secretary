@@ -131,7 +131,8 @@ func (s *Server) chatLiveRoute() {
 					w.Header().Set("X-Accel-Buffering", "no")
 					started = true
 				}
-				data, e := json.Marshal(M{"type": "chat_update", "id": id, "status": status,
+				q := &request{Context: ctx, db: s.Pool, server: s}
+				data, e := json.Marshal(M{"messages": q.chatDialogue(id), "suggestions": q.chatSuggestions(id), "type": "chat_update", "id": id, "status": status,
 					"stage": row["stage"], "message": row["message"], "sources": row["sources"], "steps": row["steps"],
 					"partial_answer": row["partial_answer"], "answer": row["answer"],
 					"references": row["references"], "error": row["error"], "debug": row["debug"], "debug_responses": row["debug_responses"]})

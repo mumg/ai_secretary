@@ -369,16 +369,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   $("create-memory").onclick=()=>memoryEditor();
   for(const id of ["memory-project","memory-status","memory-kind"]) $(id).onchange=()=>{detailSerial++;detailController?.abort();state.selected=null;state.detail=null;state.detailKey="";view().rows=[];setDetail(`<p>${tr("Выберите запись слева.")}</p>`);void loadList();};
-  $("suggest-project").onclick=async()=>{
-    const query=$("message").value.trim(); if(!query)return;
-    const button=$("suggest-project"), output=$("project-suggestions");button.disabled=true;
-    try {
-      await loadMemoryProjects();
-      const result=await api("/rag/projects/suggest",{method:"POST",body:JSON.stringify({query})});
-      output.innerHTML=(result.items||[]).length ? `<p>${tr("Возможные проекты: выберите подходящий или оставьте текущую область.")}</p>`+(result.items||[]).map(p=>`<details><summary>${e(p.name)}</summary>${(p.evidence||[]).slice(0,2).map(x=>`<p><strong>${e(x.title)}</strong> · ${e(x.content.slice(0,300))}</p>`).join("")}<button type="button" data-choose-project="${e(p.project_id)}">${tr("Выбрать проект")}</button></details>`).join("") : `<p>${tr("Недостаточно данных для предложения проекта.")}</p>`;
-    }catch(err){output.textContent=failText(err);}finally{button.disabled=false;}
-  };
-  $("project-suggestions").onclick=ev=>{const choice=ev.target.closest("[data-choose-project]");if(!choice)return;const draft=$("message").value;$("chat-project").value=choice.dataset.chooseProject;$("chat-project").onchange();state.pendingChatDraft={scope:choice.dataset.chooseProject,value:draft};$("message").value=draft;$("project-suggestions").replaceChildren();};
   $("chat-project").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=null;state.chatScope=$("chat-project").value;state.chatRows=[];state.chatSessions=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
   $("detail").addEventListener("click",async ev=>{
     const button=ev.target.closest("button");if(!button)return;
@@ -1288,6 +1278,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         const current = state.chatRows.find(item => item.id === row.id);
         if (!current) return;
         current.live = update;
+        if (Array.isArray(update.messages)) current.messages = update.messages;
+        if (Array.isArray(update.suggestions)) current.suggestions = update.suggestions;
         if (update.status === "COMPLETED" || update.status === "FAILED") {
           current.status = update.status;
           current.answer = update.answer;
@@ -1312,9 +1304,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
         100,
       scroll = scroller.scrollTop;
-    const executionPanels = [...$("chat-messages").querySelectorAll("[data-execution-request]")];
-    const executionFocus = document.activeElement;
-    const executionSelection = executionFocus?.matches("input,textarea") ? [executionFocus.selectionStart, executionFocus.selectionEnd] : null;
     $("chat-messages").innerHTML = state.chatRows.length
       ? state.chatRows
           .map(
@@ -1326,7 +1315,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
               const progressMessage = update => update.stage === "waiting_llm" ? tr("Ожидаю свободный слот LLM") : update.message || "";
               const progress = live ? `<div class="chat-progress" role="status">${steps.length > 1 ? `<div class="chat-progress-steps">${steps.slice(0,-1).map(step => `<div>${e(progressMessage(step))}</div>`).join("")}</div>` : ""}<div class="chat-progress-title">${e(progressMessage(live) || tr("Ответ готовится на сервере…"))}</div>${sources.length ? `<div class="chat-progress-sources">${sources.map(source => `<div>${e(source.key || "")} · ${e(source.source_label || tr("База знаний"))} · ${e(source.title || tr("Без названия"))}</div>`).join("")}</div>` : ""}</div>` : "";
               const shownStatus = live && live.stage !== "queued" && live.stage !== "retrying" ? "PROCESSING" : r.status;
-              return `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${progress}<div data-execution-request="${e(r.id)}"></div><div class="answer">${r.answer ? markdown(r.answer) : partial ? markdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
+              return `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${window.SecretaryObjectChat?.dialogueHTML(r.messages)||""}${progress}<div class="answer">${r.answer ? markdown(r.answer) : partial ? markdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
             },
           )
           .join("")
@@ -1334,12 +1323,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     $("chat-messages")
       .querySelectorAll(".chat-turn")
       .forEach((el, i) => enhance(el, state.chatRows[i].references));
-    for (const panel of executionPanels) $("chat-messages").querySelector(`[data-execution-request="${panel.dataset.executionRequest}"]`)?.replaceWith(panel);
-    if (executionFocus?.isConnected && executionPanels.some(panel => panel.contains(executionFocus))) {
-      executionFocus.focus({preventScroll:true});
-      if (executionSelection && executionSelection[0] !== null) executionFocus.setSelectionRange(...executionSelection);
-    }
-    window.SecretaryObjectChat?.mountExecutions($("chat-messages"));
+    const activeReply = [...state.chatRows].reverse().find(row => !["COMPLETED","FAILED"].includes(row.status));
+    $("chat-quick-replies").innerHTML = window.SecretaryObjectChat?.suggestionsHTML($("send").disabled ? [] : activeReply?.suggestions) || "";
     if (atBottom) scroller.scrollTop = scroller.scrollHeight;
     else {
       scroller.scrollTop = scroll;
@@ -1375,7 +1360,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const rows=session ? (await api(`/chat/requests?limit=100&session_id=${encodeURIComponent(session)}&scope=${chatScopeQuery()}`)).filter(chatInScope) : [];
       if(revision!==chatRevision||session!==state.chatSession)return;
       const initial=!state.chatRows.length;
-      const byId=new Map(state.chatRows.map(row=>[row.id,row]));rows.forEach(row=>byId.set(row.id,{...row,live:row.status==="COMPLETED"||row.status==="FAILED"?undefined:byId.get(row.id)?.live}));
+      const byId=new Map(state.chatRows.map(row=>[row.id,row]));rows.forEach(row=>byId.set(row.id,{...row,live:row.status==="COMPLETED"||row.status==="FAILED"?undefined:(byId.get(row.id)?.live||row.live)}));
       const merged=[...byId.values()].sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
       if(initial)$("older-chat").hidden=rows.length<100;
       if(JSON.stringify(merged)!==JSON.stringify(state.chatRows)){state.chatRows=merged;renderChat();}else if(!rows.length)renderChat();
@@ -1990,11 +1975,19 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       button.disabled = false;
     }
   };
+  $("chat-quick-replies").onclick = event => {
+    const button = event.target.closest('[data-quick-reply]');
+    if (!button || $("send").disabled) return;
+    $("message").value = button.dataset.quickReply;
+    saveChatDraft();
+    $("chat-form").requestSubmit();
+  };
   $("chat-form").onsubmit = async (ev) => {
     ev.preventDefault();
     const query = $("message").value.trim();
     if (!query || $("send").disabled) return;
     $("send").disabled = true;
+    $("chat-quick-replies").replaceChildren();
     state.pendingChatDraft=null;
     errorBox("chat-error", "");
     try {

@@ -1,26 +1,90 @@
 (() => {
   'use strict';
-  const tr=window.SecretaryI18n?.t||window.I18n?.t||(s=>s);
-  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  async function api(path,body){const r=await fetch('/api/v1'+path,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});const v=await r.json();if(!r.ok)throw Error(v.detail||r.status);return v;}
-  const drafts=new Map(), executionCache=new Map();
-  const stateName=s=>tr(({PENDING:'В очереди',RUNNING:'Выполняется',PROCESSING:'Выполняется',WAITING_CHILDREN:'Ожидание этапов',WAITING_TIME:'Ожидание ответа или срока',WAITING_REVIEW:'Нужно ваше решение',WAITING_MAIL:'Отправка письма',WAITING_PLUGIN:'Ожидание инструмента',WAITING_TOOL:'Ожидание инструмента',WAITING_EFFECT:'Требуется проверить результат',COMPLETED:'Завершено',FAILED:'Ошибка',CANCELLED:'Отменено',PAUSED:'На паузе'})[s]||s);
-  function reviewHTML(r){const choice=r.choice||{},draft=drafts.get(r.id)||{};return `<form data-execution-review="${esc(r.id)}" data-revision="${r.revision}"><h4>${esc(r.title)}</h4><p>${esc(r.description)}</p>${(choice.options||[]).map(o=>`<label class="execution-option"><input name="selected_ids" type="${choice.mode==='multiple'?'checkbox':'radio'}" value="${esc(o.id)}" ${(draft.selected_ids||[]).includes(o.id)?'checked':''}> ${esc(o.label)} <small>${esc(o.description)}</small></label>`).join('')}${choice.mode==='text'||choice.allow_text?`<textarea name="text" aria-label="${esc(tr('Ответ'))}" maxlength="8000">${esc(draft.text||'')}</textarea>`:''}<button name="decision" value="APPROVED">${esc(tr(choice.mode?'Ответить':'Подтвердить'))}</button> <button name="decision" value="REJECTED">${esc(tr('Отменить'))}</button></form>`;}
-  function executionHTML(x,id){const active=x.status!=='COMPLETED'&&x.status!=='FAILED';return `<section class="execution-panel" aria-label="${esc(tr('Ход выполнения'))}"><h4>${esc(tr('Ход выполнения'))} · ${esc(stateName(x.control_state==='RUNNING'?x.status:x.control_state))}</h4>${(x.plan||[]).length?`<ol>${x.plan.map(p=>`<li>${esc(p)}</li>`).join('')}</ol>`:''}<div role="status">${(x.active||[]).map(a=>`<div class="execution-step"><strong>${esc(a.title||a.tool_id)}</strong> · ${esc(stateName(a.state))}${a.waiting?`<p>${esc(tr('Ожидают ответа'))}: ${(a.waiting.missing||[]).map(esc).join(', ')}</p><p>${esc(tr('Получено ответов'))}: ${(a.waiting.replies||[]).length} · ${esc(tr('Срок'))}: ${esc(a.waiting.deadline||'')}</p>`:''}</div>`).join('')}</div><details><summary>${esc(tr('История выполнения'))} (${(x.activity||[]).length})</summary><ol>${(x.activity||[]).map(a=>`<li>${a.kind==='decision'?esc(tr('Комментарий AI'))+': ':''}${esc(a.title)} <small>${esc(new Date(a.created_at).toLocaleString())}</small>${Object.keys(a.details||{}).length?`<details><summary>${esc(tr('Данные этапа'))}</summary><pre>${esc(JSON.stringify(a.details,null,2))}</pre></details>`:''}</li>`).join('')}</ol></details>${(x.reviews||[]).map(reviewHTML).join('')}${active?`<div class="actions"><button data-execution-control="${x.control_state==='PAUSED'?'resume':'pause'}">${esc(tr(x.control_state==='PAUSED'?'Продолжить':'Приостановить'))}</button><button data-execution-control="cancel">${esc(tr('Отменить выполнение'))}</button></div><form data-execution-update><label>${esc(tr('Уточнить условия'))}<textarea name="text" maxlength="16000">${esc(drafts.get('update:'+id)||'')}</textarea></label><button>${esc(tr('Передать уточнение'))}</button></form>`:''}<p class="execution-error" role="alert"></p></section>`;}
-  function bindExecution(host,id){
-    host.addEventListener('input',e=>{const form=e.target.closest('form');if(!form)return;if(form.dataset.executionReview){const d=new FormData(form);drafts.set(form.dataset.executionReview,{text:d.get('text')||'',selected_ids:d.getAll('selected_ids')});}else if(form.hasAttribute('data-execution-update'))drafts.set('update:'+id,form.elements.text.value);});
-    host.addEventListener('click',async e=>{const b=e.target.closest('[data-execution-control]');if(!b)return;b.disabled=true;try{await api(`/chat/requests/${id}/control`,{action:b.dataset.executionControl});executionCache.delete(id);await updateExecution(host,id);}catch(err){host.querySelector('.execution-error').textContent=err.message;}finally{b.disabled=false;}});
-    host.addEventListener('submit',async e=>{const f=e.target;if(!f.matches('[data-execution-review],[data-execution-update]'))return;e.preventDefault();const buttons=[...f.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);try{const d=new FormData(f);if(f.dataset.executionReview){await api(`/review/${f.dataset.executionReview}/decision`,{revision:Number(f.dataset.revision),status:e.submitter?.value||'APPROVED',selected_ids:d.getAll('selected_ids'),text:d.get('text')||''});drafts.delete(f.dataset.executionReview);}else{await api(`/chat/requests/${id}/control`,{action:'update',text:d.get('text')});drafts.delete('update:'+id);f.reset();}executionCache.delete(id);await updateExecution(host,id);}catch(err){host.querySelector('.execution-error').textContent=err.message;}finally{buttons.forEach(b=>b.disabled=false);}});
+  const tr = window.SecretaryI18n?.t || (s => s);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  async function api(path, body) {
+    const response = await fetch('/api/v1' + path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
+    const value = await response.json();
+    if (!response.ok) throw Error(value.detail || response.status);
+    return value;
   }
-  async function updateExecution(host,id){if(!host.isConnected||host.busy)return;const cached=executionCache.get(id);if(cached&&['COMPLETED','FAILED'].includes(cached.status)){if(!host.dataset.value){host.innerHTML=executionHTML(cached,id);host.dataset.value=JSON.stringify(cached);}return;}host.busy=true;try{const value=await api(`/chat/requests/${id}/execution`);if(!host.isConnected)return;const key=JSON.stringify(value);if(host.dataset.value===key)return;if(host.contains(document.activeElement)&&document.activeElement.matches('input,textarea'))return;host.dataset.value=key;host.innerHTML=executionHTML(value,id);executionCache.set(id,value);}catch(err){host.textContent=tr('Не удалось загрузить ход выполнения')+': '+err.message;}finally{host.busy=false;}}
-  function mountExecutions(container){container.querySelectorAll('[data-execution-request]').forEach(host=>{const id=host.dataset.executionRequest;if(!host.dataset.bound){host.dataset.bound='1';bindExecution(host,id);}void updateExecution(host,id);});}
-  const objectStates=new Map();let current=null;
-  function attach(container,selection){if(!selection||!['result','task','delegation','review'].includes(selection.kind)){current=null;return;}const key=selection.kind+':'+selection.id;if(current?.key!==key&&objectStates.has(key))current=objectStates.get(key);if(current?.key!==key){const host=document.createElement('section');host.className='object-chat';host.innerHTML=`<details><summary>${esc(tr('Чат с AI по объекту'))}</summary><div class="object-chat-messages"></div><form><label>${esc(tr('Поручение или вопрос по объекту'))}<textarea name="query" maxlength="8000" required></textarea></label><button>${esc(tr('Отправить'))}</button></form><p class="object-chat-error" role="alert"></p></details>`;current={key,host,selection,session:null,busy:false};objectStates.set(key,current);const state=current;
-      host.querySelector('details').addEventListener('toggle',()=>{if(host.querySelector('details').open)void refreshObject(state);});
-      host.querySelector('form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=form.querySelector('button'),query=form.elements.query.value.trim();if(!query||button.disabled)return;button.disabled=true;try{await ensureSession(state);await api('/chat/requests',{session_id:state.session,query});form.reset();await refreshObject(state);}catch(err){host.querySelector('.object-chat-error').textContent=err.message;}finally{button.disabled=false;}};
-    }container.append(current.host);}
-  async function ensureSession(state){if(state.session)return;const q=`context_type=${state.selection.kind}&context_id=${encodeURIComponent(state.selection.id)}`;const sessions=await api('/chat/sessions?'+q);state.session=sessions[0]?.id;if(!state.session){const s=await api('/chat/sessions',{context_type:state.selection.kind,context_id:state.selection.id,title:tr('Чат по объекту')});state.session=s.id;}}
-  async function refreshObject(state){if(state.busy||!state.host.isConnected||!state.host.querySelector('details').open)return;state.busy=true;try{await ensureSession(state);const rows=await api(`/chat/requests?session_id=${state.session}&limit=100`);if(!state.host.isConnected)return;const box=state.host.querySelector('.object-chat-messages');const key=JSON.stringify(rows);if(box.dataset.value!==key){const saved=[...box.querySelectorAll('[data-execution-request]')];box.innerHTML=rows.map(r=>`<article class="chat-turn"><p class="question">${esc(r.query)}</p><p>${esc(stateName(r.status))}</p><div data-execution-request="${esc(r.id)}"></div><div class="object-chat-answer">${esc(r.answer||r.error||'')}</div></article>`).join('');for(const old of saved){const replacement=box.querySelector(`[data-execution-request="${old.dataset.executionRequest}"]`);replacement?.replaceWith(old);}box.dataset.value=key;}mountExecutions(box);state.host.querySelector('.object-chat-error').textContent='';}catch(err){state.host.querySelector('.object-chat-error').textContent=err.message;}finally{state.busy=false;}}
-  setInterval(()=>{if(document.hidden)return;if(current)void refreshObject(current);mountExecutions(document);},3000);
-  window.SecretaryObjectChat={attach,mountExecutions};
+  function dialogueHTML(messages) {
+    return (Array.isArray(messages) ? messages : []).map(message => `<div class="chat-dialogue-message ${message.role === 'user' ? 'question' : 'answer'}">${esc(message.content)}</div>`).join('');
+  }
+  function suggestionsHTML(suggestions) {
+    return (Array.isArray(suggestions) ? suggestions : []).map(choice => `<button type="button" data-quick-reply="${esc(choice.text)}">${esc(choice.label)}</button>`).join('');
+  }
+  function progressHTML(row) {
+    if (['COMPLETED','FAILED'].includes(row.status)) return '';
+    const live = row.live || {}, steps = Array.isArray(live.steps) ? live.steps : [];
+    const message = item => item.stage === 'waiting_llm' ? tr('Ожидаю свободный слот LLM') : item.message || tr('Ответ готовится на сервере…');
+    return `<div class="chat-progress" role="status">${steps.length > 1 ? `<div class="chat-progress-steps">${steps.slice(0,-1).map(step => `<div>${esc(message(step))}</div>`).join('')}</div>` : ''}<div class="chat-progress-title">${esc(message(live))}</div></div>`;
+  }
+  const states = new Map();
+  let current = null;
+  function attach(container, selection) {
+    if (!selection || !['result','task','delegation','review','thread'].includes(selection.kind)) { current = null; return; }
+    const key = selection.kind + ':' + selection.id;
+    current = states.get(key);
+    if (!current) {
+      const host = document.createElement('section');
+      host.className = 'object-chat';
+      host.innerHTML = `<details><summary>${esc(tr('Чат с AI по объекту'))}</summary><div class="object-chat-messages"></div><form><div class="chat-quick-replies" aria-live="polite"></div><label>${esc(tr('Поручение или вопрос по объекту'))}<textarea name="query" maxlength="8000" required></textarea></label><button>${esc(tr('Отправить'))}</button></form><p class="object-chat-error" role="alert"></p></details>`;
+      current = {key, host, selection, session:null, busy:false};
+      states.set(key, current);
+      const state = current;
+      host.querySelector('details').addEventListener('toggle', () => { if (host.querySelector('details').open) void refresh(state); });
+      host.querySelector('.chat-quick-replies').onclick = event => {
+        const button = event.target.closest('[data-quick-reply]');
+        if (!button || state.sending) return;
+        const form = host.querySelector('form');
+        form.elements.query.value = button.dataset.quickReply;
+        form.requestSubmit();
+      };
+      host.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const form = event.target, button = form.querySelector('button:not([data-quick-reply])'), query = form.elements.query.value.trim();
+        if (!query || button.disabled) return;
+        button.disabled = true;
+        state.sending = true;
+        host.querySelector('.chat-quick-replies').replaceChildren();
+        try {
+          await ensureSession(state);
+          await api('/chat/requests', {session_id:state.session, query});
+          if (form.elements.query.value.trim() === query) form.reset();
+          await refresh(state);
+        } catch (error) { host.querySelector('.object-chat-error').textContent = error.message; }
+        finally { button.disabled = false; state.sending = false; }
+      };
+    }
+    container.append(current.host);
+  }
+  async function ensureSession(state) {
+    if (state.session) return;
+    const sessions = await api(`/chat/sessions?context_type=${state.selection.kind}&context_id=${encodeURIComponent(state.selection.id)}`);
+    state.session = sessions[0]?.id;
+    if (!state.session) state.session = (await api('/chat/sessions', {context_type:state.selection.kind, context_id:state.selection.id, title:tr('Чат по объекту')})).id;
+  }
+  async function refresh(state) {
+    if (state.busy || !state.host.isConnected || !state.host.querySelector('details').open) return;
+    state.busy = true;
+    try {
+      await ensureSession(state);
+      const rows = await api(`/chat/requests?session_id=${state.session}&limit=100`);
+      if (!state.host.isConnected) return;
+      const box = state.host.querySelector('.object-chat-messages'), key = JSON.stringify(rows);
+      if (box.dataset.value !== key) {
+        const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80, scroll = box.scrollTop;
+        box.innerHTML = rows.map(row => `<article class="chat-turn"><div class="question">${esc(row.query)}</div>${dialogueHTML(row.messages)}${progressHTML(row)}<div class="object-chat-answer">${esc(row.answer || row.error || row.live?.partial_answer || '')}</div></article>`).join('');
+        box.dataset.value = key;
+        box.scrollTop = atBottom ? box.scrollHeight : scroll;
+      }
+      const active = [...rows].reverse().find(row => !['COMPLETED','FAILED'].includes(row.status));
+      state.host.querySelector('.chat-quick-replies').innerHTML = suggestionsHTML(state.sending ? [] : active?.suggestions);
+      state.host.querySelector('.object-chat-error').textContent = '';
+    } catch (error) { state.host.querySelector('.object-chat-error').textContent = error.message; }
+    finally { state.busy = false; }
+  }
+  setInterval(() => { if (!document.hidden && current) void refresh(current); }, 3000);
+  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML};
 })();

@@ -1128,15 +1128,12 @@ func (s *Server) llmRoutes() {
 				title = bounded(str(m, "query"), 80)
 			}
 			q.update("chat_sessions", session["id"], M{"title": title})
-			// A message in the same conversation can steer a durable passive
-			// wait instead of sitting in the queue behind that very wait.
-			for _, active := range q.rows(`SELECT * FROM chat_requests WHERE session_id=$1 AND status='PROCESSING' AND control_state='RUNNING' ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, session["id"]) {
-				if len(q.chatActiveWaits(str(active, "id"))) > 0 {
-					q.chatUpdate(str(active, "id"), str(m, "query"))
-					q.chatActivity(active["id"], newID(), "control", "Уточнение пользователя", M{"text": m["query"]})
-					q.status = 202
-					return q.chatRequestRead(active)
-				}
+			// The single composer also carries corrections and decisions for an
+			// unfinished process, including a paused one.
+			for _, active := range q.rows(`SELECT * FROM chat_requests WHERE session_id=$1 AND (status='PROCESSING' OR (status='PENDING' AND control_state IN ('PAUSED','INPUT_PENDING'))) ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, session["id"]) {
+				q.chatMessage(str(active, "id"), str(m, "query"))
+				q.status = 202
+				return q.chatRequestRead(q.get("chat_requests", str(active, "id")))
 			}
 
 		} else {

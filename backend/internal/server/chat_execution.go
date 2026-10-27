@@ -4,13 +4,17 @@ import "strings"
 
 // Object context is loaded server-side. Client content cannot impersonate an object.
 func (q *request) chatObject(kind, id string) M {
+	return q.chatObjectPage(kind, id, 0, 30)
+}
+
+func (q *request) chatObjectPage(kind, id string, offset, limit int) M {
 	if kind == "" {
 		return M{}
 	}
 	if !validUUID(id) {
 		fail(422, "Invalid object ID")
 	}
-	tables := map[string]string{"result": "meeting_results", "task": "tasks", "delegation": "delegations", "review": "wf_reviews"}
+	tables := map[string]string{"result": "meeting_results", "task": "tasks", "delegation": "delegations", "review": "wf_reviews", "thread": "conversation_threads"}
 	table := tables[kind]
 	if table == "" {
 		fail(422, "Unsupported chat object")
@@ -27,6 +31,28 @@ func (q *request) chatObject(kind, id string) M {
 		row = q.get(table, id)
 	}
 	data := pick(row, "id", "title", "subject", "description", "summary", "content", "decisions", "agreements", "starts_at", "ends_at", "meeting_url", "calendar_meeting_id", "tasks", "participants", "attendees", "organizer", "assignee_name", "assignee_email", "expected_result", "status", "state", "due_at", "source_event_id", "updated_at", "choice", "answer")
+
+	if kind == "thread" {
+		data = pick(row, "id", "title", "summary", "participants", "topics", "topic_changes", "topic_summary_status", "summarized_at", "first_event_at", "last_event_at", "updated_at", "source_id", "source_type")
+		condition := "e.source_id=$1 AND e.thread_external_id=$2 AND " + visibleEvent
+		events := q.rows("SELECT id,external_id,source_id,source_type,subject,author,participants,body,direction,event_type,occurred_at,source_url FROM communication_events e WHERE "+condition+" ORDER BY e.occurred_at DESC,e.id DESC OFFSET $3 LIMIT $4", row["source_id"], row["thread_external_id"], offset, limit)
+		for _, event := range events {
+			people := []M{}
+			for _, person := range roster(event) {
+				people = append(people, q.enrichLocalDirectoryPerson(str(event, "source_id"), person))
+			}
+			event["participants"] = people
+			event["sender"] = conversationSender(str(event, "author"), people)
+		}
+		total := q.one("SELECT count(*) AS n FROM communication_events e WHERE "+condition, row["source_id"], row["thread_external_id"])["n"]
+		data["events"], data["event_count"], data["events_offset"], data["events_limit"] = events, total, offset, limit
+		data["has_more_events"] = num(M{"n": total}, "n") > float64(offset+len(events))
+		data["next_offset"] = nil
+		if boolean(data, "has_more_events") {
+			data["next_offset"] = offset + len(events)
+		}
+		data["history_instruction"] = "Сообщения идут от новых к старым. Для продолжения истории вызови core.context.refresh с events_offset=next_offset и events_limit (1–100). Резюме может отставать от сообщений: учитывай topic_summary_status и summarized_at."
+	}
 	if kind == "review" {
 		data["context"] = obj(obj(row, "envelope"), "context")
 		if row["payload"] != nil {
@@ -50,7 +76,9 @@ func (q *request) chatActivity(id any, key, kind, title string, details M) {
 		return
 	}
 	if len(workflowJSON(details)) > 32000 {
-		details = M{"summary": "Результат сохранён в процессе", "bytes": len(workflowJSON(details))}
+		size := len(workflowJSON(details))
+		details = pick(details, "review_id", "revision")
+		details["summary"], details["bytes"] = "Результат сохранён в процессе", size
 	}
 	q.exec(`INSERT INTO chat_activity(request_id,event_key,kind,title,details) SELECT $1,$2,$3,$4,$5 WHERE EXISTS(SELECT 1 FROM chat_requests WHERE id=$1) ON CONFLICT(request_id,event_key) DO NOTHING`, id, key, kind, title, workflowJSON(details))
 }

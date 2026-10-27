@@ -332,7 +332,11 @@
     "context_valid",
     "session_id",
     "debug",
-    "debug_responses"
+    "debug_responses",
+    "messages",
+    "live",
+    "control_state",
+    "suggestions"
   ],
   "AdminSettingsWrite": [
     "settings",
