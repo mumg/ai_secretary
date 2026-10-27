@@ -50,3 +50,27 @@ test('work state distinguishes pause, queue and human waiting and handles missin
  assert.equal(w.SecretaryObjectChat.workStateHTML({status:'COMPLETED'}),'');
  assert.equal(w.SecretaryObjectChat.workStateHTML({status:'FAILED'}),'');
 });
+
+test('progress stays compact with long history and preserves expanded details on updates',async t=>{
+ const w=setup(t,()=>[]),host=w.document.getElementById('detail');
+ const full='Received calendar results\nChecking the full synthetic meeting goal with all conditions';
+ const row={id:'compact-turn',status:'PROCESSING',work_state:'working',created_at:new Date().toISOString(),live:{message:full,steps:[{message:'Reading calendars'},{message:'Reading calendars'},{message:full}],sources:[{title:'Synthetic source <img src=x>'}]}};
+ host.innerHTML=w.SecretaryObjectChat.progressHTML(row);
+ const status=host.querySelector('[role="status"]'),panel=host.querySelector('details');
+ assert.equal(status.querySelector('.chat-progress-title').textContent,'Received calendar results');
+ assert.doesNotMatch(status.textContent,/synthetic meeting goal|Reading calendars|Synthetic source/);
+ assert.ok(status.querySelector('time'));assert.equal(panel.open,false);
+ assert.equal(panel.querySelectorAll('.chat-progress-steps > div').length,2);
+ assert.match(panel.textContent,/full synthetic meeting goal|Synthetic source/);assert.equal(host.querySelector('img'),null);
+ panel.open=true;await wait();
+ row.live.message='Preparing the next action';
+ host.innerHTML=w.SecretaryObjectChat.progressHTML(row);
+ assert.equal(host.querySelector('details').open,true);
+ host.querySelector('details').open=false;await wait();
+ host.innerHTML=w.SecretaryObjectChat.progressHTML(row);assert.equal(host.querySelector('details').open,false);
+ row.live={message:'Synthetic action '.repeat(30),steps:[]};
+ host.innerHTML=w.SecretaryObjectChat.progressHTML(row);
+ assert.ok(host.querySelector('.chat-progress-title').textContent.length<=160);
+ assert.equal(host.querySelector('details').open,false);
+ assert.match(host.querySelector('details').textContent,/Synthetic action/);
+});

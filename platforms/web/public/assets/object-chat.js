@@ -39,11 +39,26 @@
       if (Number.isFinite(start)) clock.textContent = elapsedText(start);
     }
   }
+  const expandedProgress = new Set();
+  document.addEventListener('toggle', event => {
+    const panel = event.target;
+    if (!panel.matches?.('details[data-chat-progress-id]') || !panel.isConnected) return;
+    if (panel.open) expandedProgress.add(panel.dataset.chatProgressId);
+    else expandedProgress.delete(panel.dataset.chatProgressId);
+  }, true);
   function progressHTML(row) {
     if (['COMPLETED','FAILED'].includes(row.status)) return '';
     const live = row.live || {}, steps = Array.isArray(live.steps) ? live.steps : [];
     const message = item => item.stage === 'waiting_llm' ? tr('Ожидаю свободный слот LLM') : item.message || tr('Ответ готовится на сервере…');
-    return `<div class="chat-progress" role="status">${workStateHTML(row)}<div class="chat-progress-title">${esc(message(live))}</div>${steps.length > 1 ? `<div class="chat-progress-steps">${steps.slice(0,-1).map(step => `<div>${esc(message(step))}</div>`).join('')}</div>` : ''}</div>`;
+    const full = message(live).trim(), firstLine = full.split(/\r?\n/)[0];
+    const title = firstLine.length > 160 ? firstLine.slice(0, 157).trimEnd() + '…' : firstLine;
+    const history = steps.map(message).filter((text, i, all) => text && text !== all[i - 1]);
+    if (history.at(-1) === full) history.pop();
+    if (title !== full) history.push(full);
+    const sources = Array.isArray(live.sources) ? live.sources : [];
+    const id = String(row.id || '');
+    const details = history.length || sources.length ? `<details class="chat-progress-details" data-chat-progress-id="${esc(id)}"${id && expandedProgress.has(id) ? ' open' : ''}><summary>${esc(tr('Подробности'))}</summary><div class="chat-progress-detail-body">${history.length ? `<div class="chat-progress-steps">${history.map(text => `<div>${esc(text)}</div>`).join('')}</div>` : ''}${sources.length ? `<div class="chat-progress-sources">${sources.map(source => `<div>${esc(source.key || '')} · ${esc(source.source_label || tr('База знаний'))} · ${esc(source.title || tr('Без названия'))}</div>`).join('')}</div>` : ''}</div></details>` : '';
+    return `<div class="chat-progress"><div role="status">${workStateHTML(row)}<div class="chat-progress-title">${esc(title)}</div></div>${details}</div>`;
   }
   const states = new Map();
   let current = null;
@@ -112,5 +127,5 @@
   }
   setInterval(() => { if (!document.hidden && current) void refresh(current); }, 3000);
   setInterval(tickElapsed, 1000);
-  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed};
+  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed, progressHTML};
 })();

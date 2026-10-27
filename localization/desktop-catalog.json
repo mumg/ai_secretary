@@ -3490,5 +3490,9 @@
   "Письма приложения сохраняются в папке «Черновики» почтового ящика без отправки адресатам.": {
     "en": "App emails are saved in the mailbox Drafts folder without being sent to recipients.",
     "zh": "应用邮件保存在邮箱的草稿文件夹中，不发送给收件人。"
+  },
+  "Подробности": {
+    "en": "Details",
+    "zh": "详情"
   }
 }
