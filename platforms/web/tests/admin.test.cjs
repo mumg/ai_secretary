@@ -112,7 +112,8 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(el('notificationQuiet').checked, false);
   assert.equal(el('notificationDaily').checked, true);
   assert.equal(el('meetingAutomation').value, 'none');
-  assert.equal(el('outgoingDrafts'), null);
+  assert.equal(el('outgoingDrafts').checked, false);
+  assert.match(el('outgoingDrafts').closest('fieldset').querySelector('legend').textContent, /Автоматизация/);
   assert.equal(el('meetingSignature').textContent, '');
   assert.equal(el('timezone').tagName, 'SELECT');
   assert.equal(el('timezone').value, 'UTC');
@@ -131,6 +132,7 @@ test('model settings save, preserve and remove API key without echoing it', asyn
 
   state.settings.analysis_filters.excluded_addresses = ['new@example.test'];
   el('meetingAutomation').value = 'draft';
+  el('outgoingDrafts').checked = true;
   await w.saveSettings({currentTarget: el('analysis').querySelector('.save-settings')});
   assert.equal(writes[1].settings.analysis_filters, undefined);
   assert.deepEqual(state.settings.analysis_filters.excluded_addresses, ['new@example.test']);
@@ -146,6 +148,9 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(writes[2].settings.llm.provider, 'openai');
   assert.equal(writes[2].settings.llm.max_parallel_requests, 4);
   assert.deepEqual(writes[2].settings.meeting_results, {automation: 'draft'});
+  assert.deepEqual(writes[2].settings.automation, {outgoing_mail_to_drafts: true});
+  w.populateSettings(structuredClone(state));
+  assert.equal(el('outgoingDrafts').checked, true);
   assert.equal(writes[2].settings.mail_delivery, undefined);
   assert.deepEqual(writes[2].settings.mail_signature, {text: 'Best regards', images: []});
   assert.deepEqual(writes[2].settings.notifications, {

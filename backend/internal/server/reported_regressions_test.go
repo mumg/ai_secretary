@@ -143,6 +143,14 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatProgressShowsConcreteToolDetails(t)
 				TestDynamicChatLiveDetailsSurviveWriterRestart(t)
 				TestQueuedChatStreamsProgressAndModelAnswer(t)
+				TestChatWorkStateAndElapsedAnchorStreamWithoutNewProgress(t)
+				TestChatWorkStateWaitsForUserInsteadOfClaimingWork(t)
+				return
+			}
+			if tc.Kind == "outgoing_mail_draft_rule" {
+				TestOutgoingMailDraftPolicyOverridesWorkflowAndQueuedSend(t)
+				TestOutgoingPeopleDraftDoesNotStartReplyWait(t)
+				TestOutgoingDraftRuleCoversMeetingSummaryWithoutEnablingAutomation(t)
 				return
 			}
 			if tc.Kind == "calendar_working_hours_and_status_filter" {

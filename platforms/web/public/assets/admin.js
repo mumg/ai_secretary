@@ -458,6 +458,7 @@ function populateSettings(data) {
   setValue("nonWorkingDates", (s.calendar.non_working_dates || []).join(", "));
   setValue("workingDates", (s.calendar.working_dates || []).join(", "));
   setValue("meetingAutomation", s.meeting_results?.automation ?? "none");
+  $("outgoingDrafts").checked = !!s.automation?.outgoing_mail_to_drafts;
   signatureImages = structuredClone(s.mail_signature?.images || []);
   renderSignature(s.mail_signature?.text || "");
   setValue("llmUrl", s.llm.base_url);
@@ -532,6 +533,7 @@ async function saveSettings(event) {
     if ($("meetingSignature").querySelector("[data-pending-signature-image]")) throw Error(tr("Выберите изображение подписи или удалите его заглушку"));
     if (signature.length > 4000) throw Error(tr("Подпись слишком длинная"));
     s.meeting_results = { automation: $("meetingAutomation").value };
+    s.automation = { ...s.automation, outgoing_mail_to_drafts: $("outgoingDrafts").checked };
     delete s.mail_delivery;
     s.mail_signature = { text: signature, images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
     s.communication_sources.initial_sync_days = Number($("initialDays").value);

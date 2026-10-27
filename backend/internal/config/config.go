@@ -112,6 +112,7 @@ func (c Config) Defaults() Object {
 		"notifications":          Object{"due_soon_minutes": float64(60), "overdue_repeat_hour": float64(10), "mode": "immediate", "quiet_hours_enabled": false, "quiet_start": "22:00", "quiet_end": "08:00", "daily_summary": true},
 		"document_parser":        Object{"timeout_seconds": float64(30), "max_bytes": float64(26214400), "max_characters": float64(100000)},
 		"meeting_results":        Object{"automation": "none"},
+		"automation":             Object{"outgoing_mail_to_drafts": false},
 		"mail_signature":         Object{"text": "", "images": []any{}},
 		"communication_sources":  Object{"initial_sync_days": float64(30)}, "identity": Object{"names": []any{}}, "relationships": Object{"managers": []any{}, "reports": []any{}}, "analysis_filters": Object{"stop_words": []any{}, "excluded_addresses": []any{}},
 		"work_role": Object{"title": "", "criteria": []any{}},
@@ -247,6 +248,9 @@ func Validate(p Object) error {
 		return e
 	}
 	meetingResults := Section(p, "meeting_results")
+	if _, ok := Section(p, "automation")["outgoing_mail_to_drafts"].(bool); !ok {
+		return errors.New("invalid automation.outgoing_mail_to_drafts")
+	}
 	if mode := Text(meetingResults, "automation"); mode != "none" && mode != "send" && mode != "draft" {
 		return errors.New("meeting_results.automation must be none, send, or draft")
 	}

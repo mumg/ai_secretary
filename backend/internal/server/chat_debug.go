@@ -106,5 +106,6 @@ func (q *request) chatRequestRead(row M) M {
 	if live := q.rows(`SELECT stage,message,sources,steps,partial_answer FROM chat_request_live WHERE request_id=$1`, row["id"]); len(live) > 0 {
 		row["live"] = live[0]
 	}
+	row["work_state"] = q.chatWorkState(row)
 	return project("ChatRequestRead", row)
 }
