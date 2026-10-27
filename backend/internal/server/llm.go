@@ -91,9 +91,25 @@ func acquireLLMSlotAt(ctx context.Context, tx pgx.Tx, capacity int, base int64) 
 
 // Restrict references to supplied records; new assignments have no database ID yet.
 var delegationIDProperty = regexp.MustCompile(`"delegation_id"\s*:\s*\{[^{}]*\}`)
+var chatToolIDProperty = regexp.MustCompile(`"tool_id"\s*:\s*\{[^{}]*\}`)
 
 func generationSchema(name string, user any) json.RawMessage {
 	base := llmWireSchemas[name]
+	if name == "ChatToolStart" || name == "ChatToolDecision" {
+		if input, ok := user.(M); ok {
+			ids, seen := []string{}, map[string]bool{}
+			for _, tool := range workflowRecords(input["tools"]) {
+				if id := str(tool, "id"); id != "" && !seen[id] {
+					ids, seen[id] = append(ids, id), true
+				}
+			}
+			if len(ids) > 0 {
+				property := must(json.Marshal(M{"type": "string", "enum": ids}))
+				return chatToolIDProperty.ReplaceAllLiteral(base, append([]byte(`"tool_id":`), property...))
+			}
+		}
+		return base
+	}
 	if name != "DelegationAnalysis" && name != "MeetingDelegationAnalysis" {
 		return base
 	}
