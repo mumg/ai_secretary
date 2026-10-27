@@ -55,6 +55,7 @@ func (q *request) workflowStart(def M, g workflowGraph, entry string, input M, k
 		g = q.workflowPin(g)
 	}
 	input = workflowClone(input)
+	input["timezone"] = q.now().Location().String()
 	validateWorkflowEnvelope(input)
 	if _, ok := g.node(entry); !ok {
 		fail(422, "Unknown start node")

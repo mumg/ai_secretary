@@ -63,7 +63,16 @@ func workflowParameter(v any, env M) any {
 	}
 	return v
 }
-func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string, []int) {
+func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (state string, ports []int) {
+	defer func() {
+		if state == "COMPLETED" {
+			q.toolTimeContext(env)
+		}
+	}()
+	return q.workflowExecuteNodeBody(n, env, step, run)
+}
+
+func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (string, []int) {
 	if n.Type == "builtin.chat.answer" {
 		return q.workflowChatAnswer(n, env, step, run)
 	}

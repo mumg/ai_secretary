@@ -117,6 +117,14 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatOldPageRetainsOriginalCursor(t)
 				return
 			}
+			if tc.Kind == "tool_results_timezone" {
+				TestToolResultsUseConfiguredTimezoneAcrossCatalog(t)
+				TestDynamicChatToolTimezoneNeedsNoModelConversion(t)
+				TestToolResultPagesLocalizeBeforePagination(t)
+				TestToolCatalogPluginContractAndOutputValidation(t)
+				TestDynamicChatReadsLargeUnicodeResultPages(t)
+				return
+			}
 			if tc.Kind == "calendar_working_hours_and_status_filter" {
 				TestCalendarSlotsExcludeReportedEveningWindow(t)
 				TestCalendarSlotsIntersectSchedulesTimezonesAndBreaks(t)

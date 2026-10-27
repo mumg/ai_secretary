@@ -224,7 +224,7 @@ func TestExchangeAvailabilityPartialUnknownAndDeterministicSlots(t *testing.T) {
 	}
 }
 func TestToolCatalogPluginContractAndOutputValidation(t *testing.T) {
-	tool := pluginTool{ID: "synthetic_lookup", Name: "Synthetic lookup", Instructions: "Read a synthetic record", Version: 1, InputSchema: toolObject(M{"key": M{"type": "string"}}, "key"), OutputSchema: toolObject(M{"value": M{"type": "string"}}, "value"), Idempotent: true}
+	tool := pluginTool{ID: "synthetic_lookup", Name: "Synthetic lookup", Instructions: "Read a synthetic record", Version: 1, InputSchema: toolObject(M{"key": M{"type": "string"}}, "key"), OutputSchema: toolObject(M{"value": M{"type": "string"}, "starts_at": M{"type": "string", "format": "date-time"}}, "value"), Idempotent: true}
 	if validPluginTools([]pluginTool{tool}, nil, map[string]bool{}, nil) {
 		t.Fatal("tool accepted without execute permission")
 	}
@@ -232,6 +232,7 @@ func TestToolCatalogPluginContractAndOutputValidation(t *testing.T) {
 		t.Fatal("valid tool rejected")
 	}
 	s := testServer(t)
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"server": M{"timezone": "Europe/Moscow"}}}, 200)
 	plugin := M(call(t, s, "POST", "/api/v1/admin/plugins", M{"id": "synthetic_tools", "label": "Synthetic tools", "permissions": []string{pluginWorkflowExecute}}, 201).(map[string]any))
 	policySQL(t, s, `UPDATE plugin_installations SET package_manifest=$1,package_sha256=$2 WHERE id='synthetic_tools'`, workflowJSON(M{"tools": []pluginTool{tool}}), strings.Repeat("b", 64))
 	call(t, s, "POST", "/api/v1/admin/plugins/synthetic_tools/enable", M{}, 200)
@@ -256,17 +257,24 @@ func TestToolCatalogPluginContractAndOutputValidation(t *testing.T) {
 	if step["component"] != "synthetic_tools:synthetic_lookup" {
 		t.Fatal("tool not executable through workflow", step)
 	}
+	if obj(step, "input")["timezone"] != "Europe/Moscow" {
+		t.Error("plugin did not receive the configured timezone")
+	}
 	out := workflowClone(obj(step, "input"))
 	obj(out, "context")["tool_result"] = M{"value": 3}
 	body := M{"step_id": step["id"], "lease_token": step["lease_token"], "output": out}
 	invoke("complete", body, 422)
 	obj(out, "context")["tool_result"] = M{"value": "synthetic-result"}
+	obj(obj(out, "context"), "tool_result")["starts_at"] = "2026-11-05T12:30:00Z"
 	invoke("complete", body, 200)
 	invoke("complete", body, 200)
 	s.drainWorkflow(context.Background(), runID)
 	run := M(call(t, s, "GET", "/api/v1/admin/workflow-runs/"+runID, nil, 200).(map[string]any))
 	if run["state"] != "COMPLETED" {
 		t.Fatal("tool result not resumed")
+	}
+	if obj(obj(obj(run, "output"), "context"), "tool_result")["starts_at"] != "2026-11-05T15:30:00+03:00" {
+		t.Fatal("plugin result bypassed central timezone conversion", run["output"])
 	}
 	call(t, s, "POST", "/api/v1/admin/plugins/synthetic_tools/disable", M{}, 200)
 	catalog = M(call(t, s, "GET", "/api/v1/tools", nil, 200).(map[string]any))
