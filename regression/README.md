@@ -7,6 +7,8 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Ответ об отсутствии доступа к календарям из устаревшей установленной сборки: `cases/chat-calendar-access.json` (`TestChatCalendarAvailabilityUsesToolsWithoutInvitations`, `TestExchangeAvailabilityPartialUnknownAndDeterministicSlots`). Проверяются обнаружение инструментов, определение владельца календаря, чтение занятости трёх участников, расчёт общих окон и отсутствие записи событий и приглашений. Версию запущенного приложения и наличие каталога проверяют после установки.
+
 Поиск адресатов через Exchange и плагины: `cases/address-book-recipients.json` (`TestAddressBook*`, `TestPluginAddressBook*`). Проверяются локальный приоритет, все источники, тёзки, неполные результаты, ручные имена, приватный обработчик SDK и поиск контактов AI-чатом без генерации почты.
 
 Застрявшее на вид определение категории AI-чата при занятом провайдере: `cases/chat-intent-provider-wait.json` (`TestChatIntentReportsProviderQueueAndResumes`, `TestFixedLLMQueueObserverStopsOnCancellation`, `TestChatLLMPriorityAcrossProcessesAndDocumentStages`). Проверяются явное ожидание слота, восстановление этапа при допуске, завершение ответа, приоритет и отмена.
