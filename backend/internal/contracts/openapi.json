@@ -7726,6 +7726,57 @@
           }
         ]
       }
+    },
+    "/api/v1/chat/sessions/reset": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Сбросить чат текущего объекта",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "context_type",
+                  "context_id"
+                ],
+                "properties": {
+                  "context_type": {
+                    "type": "string",
+                    "enum": [
+                      "result",
+                      "task",
+                      "delegation",
+                      "review",
+                      "thread"
+                    ]
+                  },
+                  "context_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Новая пустая сессия объекта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSessionRead"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
