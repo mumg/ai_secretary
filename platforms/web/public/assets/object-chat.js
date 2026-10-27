@@ -69,10 +69,31 @@
     if (!current) {
       const host = document.createElement('section');
       host.className = 'object-chat';
-      host.innerHTML = `<details><summary>${esc(tr('Чат с AI по объекту'))}</summary><div class="object-chat-messages"></div><form><div class="chat-quick-replies" aria-live="polite"></div><label>${esc(tr('Поручение или вопрос по объекту'))}<textarea name="query" maxlength="8000" required></textarea></label><button>${esc(tr('Отправить'))}</button></form><p class="object-chat-error" role="alert"></p></details>`;
-      current = {key, host, selection, session:null, busy:false};
+      host.innerHTML = `<details><summary>${esc(tr('Чат с AI по объекту'))}</summary><div class="object-chat-messages"></div><form><div class="chat-quick-replies" aria-live="polite"></div><label>${esc(tr('Поручение или вопрос по объекту'))}<textarea name="query" maxlength="8000" required></textarea></label><div class="object-chat-actions"><button type="submit">${esc(tr('Отправить'))}</button><button type="button" data-object-chat-reset>${esc(tr('Сбросить'))}</button></div></form><p class="object-chat-error" role="alert"></p></details>`;
+      current = {key, host, selection, session:null, pollRevision:null, revision:0};
       states.set(key, current);
       const state = current;
+      const reset = host.querySelector('[data-object-chat-reset]'), send = host.querySelector('button[type="submit"]');
+      reset.onclick = async () => {
+        if (state.resetting || state.sending) return;
+        state.resetting = true;
+        state.revision++;
+        reset.disabled = send.disabled = true;
+        try {
+          if (state.sessionPromise) await state.sessionPromise.catch(() => {});
+          const session = await api('/chat/sessions/reset', {context_type:state.selection.kind, context_id:state.selection.id});
+          state.session = session.id;
+          const box = host.querySelector('.object-chat-messages');
+          for (const panel of box.querySelectorAll('[data-chat-progress-id]')) expandedProgress.delete(panel.dataset.chatProgressId);
+          box.replaceChildren();
+          delete box.dataset.value;
+          host.querySelector('.chat-quick-replies').replaceChildren();
+          host.querySelector('form').reset();
+          host.querySelector('.object-chat-error').textContent = '';
+          host.querySelector('textarea').focus({preventScroll:true});
+        } catch (error) { host.querySelector('.object-chat-error').textContent = error.message; }
+        finally { state.resetting = false; reset.disabled = send.disabled = false; }
+      };
       host.querySelector('details').addEventListener('toggle', () => { if (host.querySelector('details').open) void refresh(state); });
       host.querySelector('.chat-quick-replies').onclick = event => {
         const button = event.target.closest('[data-quick-reply]');
@@ -84,9 +105,10 @@
       host.querySelector('form').onsubmit = async event => {
         event.preventDefault();
         const form = event.target, button = form.querySelector('button:not([data-quick-reply])'), query = form.elements.query.value.trim();
-        if (!query || button.disabled) return;
+        if (!query || button.disabled || state.resetting || state.sending) return;
         button.disabled = true;
         state.sending = true;
+        reset.disabled = true;
         host.querySelector('.chat-quick-replies').replaceChildren();
         try {
           await ensureSession(state);
@@ -94,24 +116,32 @@
           if (form.elements.query.value.trim() === query) form.reset();
           await refresh(state);
         } catch (error) { host.querySelector('.object-chat-error').textContent = error.message; }
-        finally { button.disabled = false; state.sending = false; }
+        finally { button.disabled = false; state.sending = false; reset.disabled = false; }
       };
     }
     container.append(current.host);
   }
   async function ensureSession(state) {
     if (state.session) return;
-    const sessions = await api(`/chat/sessions?context_type=${state.selection.kind}&context_id=${encodeURIComponent(state.selection.id)}`);
-    state.session = sessions[0]?.id;
-    if (!state.session) state.session = (await api('/chat/sessions', {context_type:state.selection.kind, context_id:state.selection.id, title:tr('Чат по объекту')})).id;
+    if (state.sessionPromise) return state.sessionPromise;
+    const revision = state.revision;
+    state.sessionPromise = (async () => {
+      const sessions = await api(`/chat/sessions?context_type=${state.selection.kind}&context_id=${encodeURIComponent(state.selection.id)}`);
+      if (revision !== state.revision) return;
+      const session = sessions[0] || await api('/chat/sessions', {context_type:state.selection.kind, context_id:state.selection.id, title:tr('Чат по объекту')});
+      if (revision === state.revision) state.session = session.id;
+    })();
+    try { await state.sessionPromise; } finally { state.sessionPromise = null; }
   }
   async function refresh(state) {
-    if (state.busy || !state.host.isConnected || !state.host.querySelector('details').open) return;
-    state.busy = true;
+    if (state.pollRevision === state.revision || state.resetting || !state.host.isConnected || !state.host.querySelector('details').open) return;
+    const revision = state.revision;
+    state.pollRevision = revision;
     try {
       await ensureSession(state);
+      if (revision !== state.revision) return;
       const rows = await api(`/chat/requests?session_id=${state.session}&limit=100`);
-      if (!state.host.isConnected) return;
+      if (!state.host.isConnected || revision !== state.revision) return;
       const box = state.host.querySelector('.object-chat-messages'), key = JSON.stringify(rows);
       if (box.dataset.value !== key) {
         const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80, scroll = box.scrollTop;
@@ -122,8 +152,8 @@
       const active = [...rows].reverse().find(row => !['COMPLETED','FAILED'].includes(row.status));
       state.host.querySelector('.chat-quick-replies').innerHTML = suggestionsHTML(state.sending ? [] : active?.suggestions);
       state.host.querySelector('.object-chat-error').textContent = '';
-    } catch (error) { state.host.querySelector('.object-chat-error').textContent = error.message; }
-    finally { state.busy = false; }
+    } catch (error) { if (revision === state.revision) state.host.querySelector('.object-chat-error').textContent = error.message; }
+    finally { if (state.pollRevision === revision) state.pollRevision = null; }
   }
   setInterval(() => { if (!document.hidden && current) void refresh(current); }, 3000);
   setInterval(tickElapsed, 1000);

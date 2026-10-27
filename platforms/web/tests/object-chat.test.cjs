@@ -74,3 +74,40 @@ test('progress stays compact with long history and preserves expanded details on
  assert.equal(host.querySelector('details').open,false);
  assert.match(host.querySelector('details').textContent,/Synthetic action/);
 });
+
+test('object reset clears conversation and draft, ignores stale polls and sends into the fresh session',async t=>{
+ const sent=[],resets=[];let session='old-session',poll=0,finishPoll,freshRows=[];
+ const oldRows=[{id:'old-turn',query:'Synthetic old request',answer:'Synthetic old answer',status:'PROCESSING',suggestions:[{label:'Old variant',text:'Synthetic old variant'}]}];
+ const w=setup(t,(url,o)=>{
+  if(url.endsWith('/chat/sessions/reset')){resets.push(JSON.parse(o.body));session='fresh-session';return {id:session};}
+  if(url.includes('/chat/sessions'))return [{id:session}];
+  if(o.method){sent.push(JSON.parse(o.body));freshRows=[{id:'new-turn',status:'COMPLETED',query:'Synthetic fresh request',answer:'Synthetic fresh answer'}];return {id:'new-turn'};}
+  if(url.includes('old-session')){if(++poll===2)return new Promise(resolve=>{finishPoll=resolve});return oldRows;}
+  return freshRows;
+ });
+ const host=w.document.getElementById('detail');w.SecretaryObjectChat.attach(host,{kind:'task',id:'synthetic-object'});
+ const outer=host.querySelector('details');outer.open=true;await wait();
+ const input=host.querySelector('textarea');input.value='Synthetic draft';
+ outer.open=false;await wait();outer.open=true;await wait();assert.ok(finishPoll);
+ host.querySelector('[data-object-chat-reset]').click();await wait();
+ assert.deepEqual(resets,[{context_type:'task',context_id:'synthetic-object'}]);
+ assert.equal(input.value,'');assert.equal(host.querySelector('.object-chat-messages').textContent,'');assert.equal(host.querySelector('[data-quick-reply]'),null);assert.equal(outer.open,true);
+ input.value='Synthetic fresh request';host.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await wait();
+ assert.deepEqual(sent,[{session_id:'fresh-session',query:'Synthetic fresh request'}]);
+ assert.match(host.textContent,/Synthetic fresh answer/);
+ finishPoll(oldRows);await wait();assert.doesNotMatch(host.textContent,/Synthetic old/);assert.match(host.textContent,/Synthetic fresh answer/);
+});
+
+test('failed reset preserves the conversation and draft and prevents duplicate reset requests',async t=>{
+ let rejectReset,calls=0;
+ const w=setup(t,(url,o)=>{
+  if(url.endsWith('/chat/sessions/reset')){calls++;return new Promise((resolve,reject)=>{rejectReset=reject});}
+  if(url.includes('/chat/sessions'))return [{id:'session'}];
+  return [{id:'turn',status:'COMPLETED',query:'Synthetic retained question',answer:'Synthetic retained answer'}];
+ });
+ const host=w.document.getElementById('detail');w.SecretaryObjectChat.attach(host,{kind:'thread',id:'synthetic-thread'});host.querySelector('details').open=true;await wait();
+ const input=host.querySelector('textarea'),button=host.querySelector('[data-object-chat-reset]');input.value='Synthetic retained draft';
+ button.click();button.click();await wait();assert.equal(calls,1);assert.equal(button.disabled,true);assert.equal(host.querySelector('[type="submit"]').disabled,true);
+ rejectReset(Error('Synthetic reset error'));await wait();
+ assert.match(host.textContent,/Synthetic retained answer/);assert.equal(input.value,'Synthetic retained draft');assert.match(host.querySelector('.object-chat-error').textContent,/Synthetic reset error/);assert.equal(button.disabled,false);
+});
