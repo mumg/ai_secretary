@@ -27,6 +27,9 @@ func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 			step = nil
 			return true
 		}
+		op := obj(step, "operation")
+		op["payload"] = q.calendarDeliveryArgs(obj(op, "payload"))
+		q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(op))
 		q.wfExec(`UPDATE wf_steps SET lease_token=$2,lease_until=now()+interval '5 minutes',operation=jsonb_set(operation,'{status}','"SENDING"') WHERE id=$1`, step["id"], token)
 		q.wfHistory(run["id"], step["id"], str(step, "node_id"), "calendar_dispatching", M{"operation_id": step["id"]})
 		return true
@@ -36,13 +39,19 @@ func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 	}
 	attempted := false
 	result := M{}
+	var usedArgs M
 	_, err = s.job(ctx, func(q *request) bool {
 		// A claimed operation is already in flight; pause only blocks new claims.
 		current := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.id=$1 AND s.lease_token=$2 AND s.state='WAITING_TOOL' AND r.state NOT IN ('CANCELLED','REJECTED')`, step["id"], token)
 		if len(current) == 0 {
 			return false
 		}
-		args := obj(obj(current[0], "operation"), "payload")
+		args := q.calendarDeliveryArgs(obj(obj(current[0], "operation"), "payload"))
+		usedArgs = args
+		if str(args, "exchange_timezone") == "" {
+			result = M{"status": "unavailable", "reason": "unsupported_timezone", "timezone": args["timezone"], "invitations_sent": false}
+			return true
+		}
 		source := q.calendarSource(str(args, "source_id"))
 		start, end := calendarRange(args)
 		emails := workflowMailAddresses(args["attendees"])
@@ -81,13 +90,19 @@ func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 			result = M{"status": "forbidden"}
 			return true
 		}
+		args = q.calendarDeliveryArgs(args)
+		usedArgs = args
 		attempted = true
 		response := q.ews(source, calendarCreateXML(args))
 		item := response.First("ItemId")
 		if item.Attr["Id"] == "" {
 			panic(fmt.Errorf("Exchange did not return a calendar event ID"))
 		}
-		result = M{"status": "created", "event_id": item.Attr["Id"], "change_key": item.Attr["ChangeKey"], "source_id": source["id"], "invitations_sent": boolean(args, "send_invitations"), "start": args["start"], "end": args["end"]}
+		status := "created"
+		if boolean(args, "draft_only") {
+			status = "draft"
+		}
+		result = M{"status": status, "event_id": item.Attr["Id"], "change_key": item.Attr["ChangeKey"], "source_id": source["id"], "calendar_id": args["calendar_id"], "calendar_saved": true, "draft_only": boolean(args, "draft_only"), "invitations_sent": boolean(args, "send_invitations"), "start": args["start"], "end": args["end"], "timezone": args["timezone"]}
 		return true
 	})
 	_, saveErr := s.job(context.WithoutCancel(ctx), func(q *request) bool {
@@ -97,6 +112,11 @@ func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 			return false
 		}
 		current := rows[0]
+		if usedArgs != nil {
+			op := obj(current, "operation")
+			op["payload"] = usedArgs
+			q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(op))
+		}
 		cancelled := locked["state"] == "CANCELLED" || locked["state"] == "REJECTED"
 		if err != nil {
 			state := "FAILED"
@@ -112,6 +132,9 @@ func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 			q.wfHistory(run["id"], step["id"], str(step, "node_id"), "calendar_error", M{"outcome_unknown": attempted, "message": message})
 		} else if len(result) > 0 {
 			output := workflowClone(obj(current, "input"))
+			if usedArgs != nil {
+				obj(output, "context")["proposed_calendar_event"] = usedArgs
+			}
 			obj(output, "context")["tool_result"] = result
 			if cancelled {
 				q.wfExec(`UPDATE wf_steps SET output=$2 WHERE id=$1`, step["id"], workflowJSON(output))

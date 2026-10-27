@@ -98,6 +98,10 @@ func (q *request) chatExecution(id string) M {
 		item := pick(step, "id", "state", "next_at")
 		item["title"] = node.Name
 		item["tool_id"] = node.Type
+		if node.Type == "core.calendar.find_time" {
+			op := q.wfOne(`SELECT operation FROM wf_steps WHERE id=$1`, step["id"])
+			item["progress"] = obj(op, "operation")["progress"]
+		}
 		if node.Type == "core.people.wait" {
 			if op := q.wfOne(`SELECT operation FROM wf_steps WHERE id=$1`, step["id"]); len(obj(op, "operation")) > 0 {
 				item["waiting"] = obj(op, "operation")["waiting"]

@@ -35,7 +35,12 @@ func (q *request) workflowEffectApproved(n workflowNode, env, step, run, compone
 	if approved != nil {
 		same := true
 		for _, path := range fields {
-			same = same && string(workflowJSON(workflowPath(obj(approved, "envelope"), path))) == string(workflowJSON(workflowPath(env, path)))
+			before, after := workflowPath(obj(approved, "envelope"), path), workflowPath(env, path)
+			if n.Type == "core.calendar.event_create" && path == "context.proposed_calendar_event" {
+				before = q.calendarDeliveryArgs(obj(M{"value": before}, "value"))
+				after = q.calendarDeliveryArgs(obj(M{"value": after}, "value"))
+			}
+			same = same && string(workflowJSON(before)) == string(workflowJSON(after))
 		}
 		if same {
 			return true

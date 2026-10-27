@@ -22,6 +22,9 @@ func (q *request) calendarReviewEnvelope(item, run M) (M, bool) {
 		}
 		obj(env, "context")["proposed_calendar_event"] = args
 	}
+	if item["state"] == "PENDING" {
+		obj(env, "context")["proposed_calendar_event"] = q.calendarDeliveryArgs(obj(obj(env, "context"), "proposed_calendar_event"))
+	}
 	return env, true
 }
 
@@ -41,6 +44,9 @@ func (q *request) calendarReviewFields(event M) []M {
 		add("body", "Описание", "multiline", event["body"])
 	}
 	add("send_invitations", "Отправить приглашения", "boolean", boolean(event, "send_invitations"))
+	if boolean(event, "draft_only") {
+		add("draft_only", "Сохранить встречу без отправки", "boolean", true)
+	}
 	if boolean(event, "allow_conflicts") {
 		add("allow_conflicts", "Разрешён конфликт занятости", "boolean", true)
 	}

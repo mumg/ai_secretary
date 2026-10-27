@@ -9,6 +9,10 @@ func toolResultSchema(id string) M {
 	list := func(item M) M { return M{"type": "array", "items": item} }
 	props := M{}
 	switch id {
+	case "core.calendar.find_time":
+		count := M{"type": "integer", "minimum": 0}
+		slot := M{"type": "object", "properties": M{"start": stamp, "end": stamp, "free_count": count, "busy_count": count, "tentative_count": count, "unknown_count": count, "total_participants": count, "fully_free": flag, "free_percent": M{"type": "number"}, "busy_participants": list(M{"type": "object", "properties": M{"email": text, "status": M{"enum": []string{"busy", "tentative", "oof", "unknown"}}}})}}
+		props = M{"status": text, "slots": list(slot), "complete": flag, "fully_free_found": flag, "stopped_early": flag, "total_participants": count, "checked_days": count, "skipped_days": count, "total_candidates": count, "working_hours_unknown": list(text), "checked_through": text, "checked_at": stamp, "timezone": text, "truncated": flag}
 	case "core.review":
 		props = M{"status": M{"type": "string", "enum": []string{"APPROVED", "REJECTED"}}, "selected_ids": list(text), "labels": list(text), "values": M{"type": "array"}, "text": text}
 	case "core.address_book.search":
@@ -20,7 +24,7 @@ func toolResultSchema(id string) M {
 	case "core.calendar.common_slots":
 		props = M{"slots": list(interval), "statuses": list(text), "complete": flag, "truncated": flag, "checked_at": stamp, "working_hours_complete": flag, "working_hours_unknown": list(text)}
 	case "core.calendar.event_create":
-		props = M{"status": M{"enum": []string{"created", "conflict", "unavailable", "forbidden", "simulated", "choice_required"}}, "event_id": text, "source_id": text, "invitations_sent": flag, "start": stamp, "end": stamp, "availability": object}
+		props = M{"status": M{"enum": []string{"created", "draft", "conflict", "unavailable", "forbidden", "simulated", "choice_required"}}, "event_id": text, "source_id": text, "calendar_id": text, "calendar_saved": flag, "draft_only": flag, "timezone": text, "invitations_sent": flag, "start": stamp, "end": stamp, "availability": object}
 	default:
 		return object
 	}

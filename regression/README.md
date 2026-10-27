@@ -7,6 +7,19 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Приглашения обходят правило черновиков и получают неявную зону UTC:
+`cases/calendar-drafts-timezone.json`
+(`TestCalendarDraftRuleOverridesInvitationsAtEveryStage`,
+`TestWindowsTimeZoneUsesCLDRAndAliases` в пакете адаптера). Проверяются подготовка,
+согласование, очередь, изменение настройки перед записью и корректный XML зоны.
+
+Сводный подбор времени для 50 участников:
+`cases/calendar-ranked-daily-search.json`
+(`TestCalendarBestDayUsesExactBoundariesAndReportsBlockers`,
+`TestCalendarFindTimeRanksFiftyPeopleAndResumesWithoutRawCalendars`). Проверяются
+точные границы, ранжирование, список занятых, ранняя остановка, перезапуск,
+лимит ответа и отсутствие полной сетки календарей в результате.
+
 Пустое подтверждение создания встречи: `cases/calendar-approval-details.json`
 (`TestCalendarApprovalShowsEffectiveParametersAndBindsExecution`,
 `TestDynamicChatCalendarGatePresentsDetailsInDialogue`, проверка карточки в
