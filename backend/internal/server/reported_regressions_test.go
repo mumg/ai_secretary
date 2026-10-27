@@ -161,6 +161,21 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestCalendarDraftRuleOverridesInvitationsAtEveryStage(t)
 				return
 			}
+			if tc.Kind == "calendar_markdown_body" {
+				TestCalendarEventMarkdownSurvivesEWS(t)
+				TestCalendarEventPlainAndEmptyBodyRemainReadable(t)
+				return
+			}
+			if tc.Kind == "meeting_summary_organizer_recipient" {
+				TestMeetingSummaryRecipientsIncludeOrganizerExceptSender(t)
+				TestMeetingSummaryManualMailSendsRegardlessOfAutomation(t)
+				return
+			}
+			if tc.Kind == "chat_followup_meeting_efficiency" {
+				TestChatFollowupReviewContextsRetainGroundingWithoutTranscript(t)
+				TestChatCompactMeetingSourceRemainsReadableOnDemand(t)
+				return
+			}
 			if tc.Kind == "calendar_ranked_daily_search" {
 				TestCalendarBestDayUsesExactBoundariesAndReportsBlockers(t)
 				TestCalendarFindTimeRanksFiftyPeopleAndResumesWithoutRawCalendars(t)

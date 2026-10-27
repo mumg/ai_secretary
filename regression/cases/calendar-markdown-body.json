@@ -1,0 +1,9 @@
+{
+  "id": "calendar-markdown-body",
+  "kind": "calendar_markdown_body",
+  "status": "implemented",
+  "condition": "A synthetic event description contains paragraphs, headings, numbered and nested lists, emphasis, links and a table. Both invitation delivery modes are supported.",
+  "reported_behavior": "The calendar creation tool sends a text body and the agenda is displayed as a poorly formatted continuous block.",
+  "expected_behavior": "Render Markdown into safe HTML inside the XML-escaped Exchange body, preserving readable structure and literal text while excluding raw HTML and unsafe links. Preserve event times, recipients and delivery mode. Plain and empty descriptions remain valid.",
+  "checks": ["TestCalendarEventMarkdownSurvivesEWS", "TestCalendarEventPlainAndEmptyBodyRemainReadable", "TestCalendarDraftRuleOverridesInvitationsAtEveryStage"]
+}

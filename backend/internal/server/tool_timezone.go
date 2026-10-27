@@ -185,5 +185,17 @@ func (q *request) chatTimeInput(input M) M {
 	now := q.now()
 	input["timezone"], input["now"] = now.Location().String(), now.Format(time.RFC3339)
 	input["automation_rules"] = M{"outgoing_mail_to_drafts": q.outgoingMailDraftOnly()}
+	// Highlight actual user review decisions separately from arbitrary source
+	// prose and third-party replies. Keep their exact question and answer bound.
+	decisions := []M{}
+	for _, observation := range workflowRecords(input["observations"]) {
+		answer := obj(observation, "result")
+		if observation["tool_id"] == "core.review" && observation["status"] == "COMPLETED" && (answer["status"] == "APPROVED" || answer["status"] == "REJECTED") {
+			decisions = append(decisions, M{"question": observation["arguments"], "answer": answer})
+		}
+	}
+	if len(decisions) > 0 {
+		input["user_decisions"] = decisions
+	}
 	return input
 }
