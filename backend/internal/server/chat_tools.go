@@ -41,6 +41,19 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	}
 	chatRefreshGoalReview(agent)
 	observations := workflowRecords(agent["observations"])
+	if q.chatRestoreReviewResults(observations) {
+		agent["stalled_turns"] = 0
+		delete(agent, "last_problem")
+		delete(agent, "progress_warning")
+		delete(agent, "completion_review")
+		filtered := []M{}
+		for _, observation := range observations {
+			if observation["status"] != "invalid_completion" {
+				filtered = append(filtered, observation)
+			}
+		}
+		observations, agent["observations"] = filtered, filtered
+	}
 	children := workflowRecords(agent["children"])
 	// Resume frames saved by earlier versions without repeating their operation.
 	if id := str(agent, "child_id"); id != "" {
@@ -67,7 +80,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		}
 		switch str(frame, "tool_id") {
 		case "core.review":
-			value = result["review_answer"]
+			value = q.chatReviewResult(childID, result["review_answer"])
+			if obj(M{"value": value}, "value")["status"] == "REJECTED" {
+				state = "REJECTED"
+			}
 		case "core.address_book.search":
 			value = result["address_book"]
 		case "core.create_task":

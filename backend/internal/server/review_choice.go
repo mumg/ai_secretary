@@ -2,6 +2,20 @@ package server
 
 import "strings"
 
+func reviewDecisionResult(answer M, status string) M {
+	result := workflowClone(answer)
+	result["status"] = status
+	for _, field := range []string{"selected_ids", "values", "labels"} {
+		if result[field] == nil {
+			result[field] = []any{}
+		}
+	}
+	if result["text"] == nil {
+		result["text"] = ""
+	}
+	return result
+}
+
 // Options are frozen when the review is created, never supplied by the client
 // when deciding. Only IDs cross the decision boundary; values come from storage.
 func reviewChoice(parameters, env M) M {

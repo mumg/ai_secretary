@@ -146,6 +146,11 @@ func exchangeAvailability(ctx context.Context, cfg exchangeclient.Config, emails
 						p["status"] = "unknown"
 						break
 					}
+					// Exchange can include adjacent events. Calendar ranges are
+					// half-open: ending at the requested start is not a conflict.
+					if !a.Before(end) || !b.After(start) {
+						continue
+					}
 					switch state {
 					case "free", "tentative", "busy", "oof":
 					default:

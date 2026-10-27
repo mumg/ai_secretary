@@ -1,0 +1,12 @@
+{
+  "id": "calendar-boundary-confirmation-loop",
+  "kind": "calendar_boundary_confirmation_loop",
+  "status": "implemented",
+  "condition": "A synthetic meeting occupies 08:30–09:30. A user chooses 09:30–10:00 and later answers a simple confirmation without options.",
+  "reported_behavior": "Exchange returns the adjacent event, creation falsely reports conflict, and the simple approval returns null to the chat agent. Repeated unsupported completion answers cause a no-progress pause.",
+  "expected_behavior": "Use half-open intervals consistently for availability and creation. Touching boundaries do not conflict; real overlap, tentative, out-of-office and unknown availability remain protected. Return APPROVED or REJECTED for every review, preserve choices, restore earlier missing outputs only from saved decisions, and stop on rejection without another model action.",
+  "checks": [
+    "TestCalendarCreationIgnoresAdjacentEventsButBlocksOverlap",
+    "TestChatConfirmationReturnsExplicitDecisionAcrossRestart"
+  ]
+}

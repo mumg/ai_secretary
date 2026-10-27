@@ -147,6 +147,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatWorkStateWaitsForUserInsteadOfClaimingWork(t)
 				return
 			}
+			if tc.Kind == "calendar_boundary_confirmation_loop" {
+				TestCalendarCreationIgnoresAdjacentEventsButBlocksOverlap(t)
+				TestChatConfirmationReturnsExplicitDecisionAcrossRestart(t)
+				return
+			}
 			if tc.Kind == "outgoing_mail_draft_rule" {
 				TestOutgoingMailDraftPolicyOverridesWorkflowAndQueuedSend(t)
 				TestOutgoingPeopleDraftDoesNotStartReplyWait(t)

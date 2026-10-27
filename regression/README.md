@@ -7,6 +7,14 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Ложный конфликт соседних встреч и потеря обычного подтверждения:
+`cases/calendar-boundary-confirmation-loop.json`
+(`TestCalendarCreationIgnoresAdjacentEventsButBlocksOverlap`,
+`TestChatConfirmationReturnsExplicitDecisionAcrossRestart`). Соседние события
+не мешают записи; фактическое пересечение и неизвестная занятость блокируют её.
+Подтверждение и отказ возвращаются явно; старый пустой результат восстанавливается
+только из сохранённого решения, без повторного согласования и отправки.
+
 Неполные вызовы без `tool_id` и скрытая причина блокировки:
 `cases/chat-tool-call-contract-and-blocked-reason.json`
 (`TestDynamicChatPlanRequiresExecutableAction`,

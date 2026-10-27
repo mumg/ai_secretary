@@ -39,9 +39,7 @@ func (q *request) workflowReviewDecision(id string, b M) M {
 		port = 1
 	}
 	env := workflowClone(obj(item, "envelope"))
-	if len(obj(item, "choice")) > 0 {
-		obj(env, "context")["review_answer"] = answer
-	}
+	obj(env, "context")["review_answer"] = reviewDecisionResult(answer, str(b, "status"))
 	q.wfExec(`UPDATE wf_reviews SET state=$2,answer=$3,envelope=$4,decision_revision=revision,updated_at=now() WHERE id=$1`, id, b["status"], workflowJSON(answer), workflowJSON(env))
 	if item["kind"] == "gate" && port == 0 {
 		q.wfExec(`UPDATE wf_steps SET state='PENDING',input=$2,output=$2,next_at=now(),updated_at=now() WHERE id=$1`, step["id"], workflowJSON(env))
