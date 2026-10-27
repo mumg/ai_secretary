@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,13 @@ func TestDynamicChatPlanRequiresExecutableAction(t *testing.T) {
 	}
 	if _, err := parseLLMContent(`{"action":"call","tool_id":"core.context.refresh","arguments":{}}`, "ChatToolStart"); err == nil {
 		t.Fatal("first action can bypass model interpretation")
+	}
+	var schema M
+	if err := json.Unmarshal(generationSchema("ChatToolDecision", M{"tools": []M{{"id": "core.tools.search"}}}), &schema); err != nil {
+		t.Fatal(err)
+	}
+	if !workflowValidateSchema(schema, M{"action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "synthetic"}}) || workflowValidateSchema(schema, M{"action": "call", "tool_id": "invented.tool", "arguments": M{}}) {
+		t.Fatal("generation schema does not restrict calls to the actual available tool identifiers")
 	}
 }
 
@@ -65,27 +73,25 @@ func TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart(t *testing.T) {
 }
 
 func TestDynamicChatRequiresModelCompletionAssessment(t *testing.T) {
-	s := testServer(t)
-	task := M(call(t, s, "POST", "/api/v1/tasks", M{"title": "Synthetic answer"}, 201).(map[string]any))
-	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{"context_type": "task", "context_id": task["id"]}, 201).(map[string]any))
-	var calls atomic.Int64
-	chatWorkflowModel(t, s, func(input M) any {
-		if calls.Add(1) == 1 {
-			// Raw response deliberately bypasses fixture defaults.
-			return string(workflowJSON(M{"action": "answer", "answer": "Premature answer", "understanding": M{"goal": "Read the current title", "completion_criteria": []string{"Title is read"}, "scope": []string{"Read only"}}, "plan": []string{}, "current_step": "Read title"}))
+	invalid := []string{
+		`{"action":"call","arguments":{"query":"synthetic directory"}}`,
+		`{"action":"call","tool_id":"core.tools.search"}`,
+		`{"action":"call","tool_id":"","arguments":{}}`,
+		`{"action":"answer","answer":"Premature completion"}`,
+		`{"action":"call","tool_id":"core.tools.search","arguments":{"query":"synthetic"},"completion":{"status":"blocked","basis":"Not actually blocked"}}`,
+	}
+	for _, raw := range invalid {
+		if _, err := parseLLMContent(raw, "ChatToolDecision"); err == nil {
+			t.Fatalf("incomplete or contradictory action is accepted: %s", raw)
 		}
-		obs := workflowRecords(input["observations"])
-		if len(obs) != 1 || obs[0]["status"] != "invalid_answer" {
-			t.Error("missing completion assessment was accepted")
+	}
+	for _, raw := range []string{
+		`{"action":"call","tool_id":"core.tools.search","arguments":{"query":"synthetic directory"}}`,
+		`{"action":"answer","answer":"Synthetic result","completion":{"status":"achieved","basis":"Actual tool result"}}`,
+	} {
+		if _, err := parseLLMContent(raw, "ChatToolDecision"); err != nil {
+			t.Fatalf("valid action rejected: %v", err)
 		}
-		return M{"action": "answer", "answer": "Synthetic answer", "completion": M{"status": "achieved", "basis": "Title is in the trusted object context"}}
-	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Прочитай название"}, 202).(map[string]any))
-	s.processChat(context.Background())
-	pumpToolWorkflow(t, s, 12)
-	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || row["answer"] != "Synthetic answer" || calls.Load() != 2 {
-		t.Fatal("completion assessment was not required", row["status"], calls.Load())
 	}
 }
 

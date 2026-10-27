@@ -8,6 +8,7 @@ func (q *request) chatAgentProgress(id, stepID any, agent M, progressed bool, li
 	if progressed {
 		agent["stalled_turns"] = 0
 		delete(agent, "progress_warning")
+		delete(agent, "last_problem")
 		return
 	}
 	count := int(num(agent, "stalled_turns")) + 1
@@ -21,7 +22,11 @@ func (q *request) chatAgentProgress(id, stepID any, agent M, progressed bool, li
 	agent["stalled_turns"] = 0
 	q.exec(`UPDATE chat_requests SET control_state='PAUSED' WHERE id=$1`, id)
 	message := q.contactText("Выполнение приостановлено: AI повторяет шаги без продвижения. Напишите уточнение или попросите продолжить в чате.", "Execution paused: AI is repeating steps without progress. Clarify or ask to continue in the chat.", "执行已暂停：AI 重复步骤但未取得进展。请在聊天中补充说明或要求继续。")
-	q.chatActivity(id, toString(stepID)+":stalled:"+fmt.Sprint(agent["turn"]), "assistant", message, M{})
+	reason := bounded(str(agent, "last_problem"), 2000)
+	if reason != "" {
+		message += "\n\n" + q.contactText("Причина: ", "Reason: ", "原因：") + reason
+	}
+	q.chatActivity(id, toString(stepID)+":stalled:"+fmt.Sprint(agent["turn"]), "assistant", message, M{"reason": reason})
 	live.publish(chatUpdate{Stage: "tools", Message: message})
 	live.flush() // A pause has no later polling step to flush a throttled update.
 }

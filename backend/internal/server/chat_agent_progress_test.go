@@ -61,6 +61,9 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			if len(messages) != 1 || !strings.Contains(str(messages[0], "content"), "приостановлено") || !strings.Contains(str(obj(row, "live"), "message"), "приостановлено") {
 				t.Fatal("pause is not visible in the ordinary dialogue and compact progress")
 			}
+			if mode == "invalid_calls" && (!strings.Contains(str(messages[0], "content"), "Инструмент недоступен") || !strings.Contains(str(obj(row, "live"), "message"), "Инструмент недоступен")) {
+				t.Fatal("protective pause hides the actual tool error")
+			}
 			before := calls.Load()
 			pumpToolWorkflow(t, restarted, 10)
 			if calls.Load() != before {

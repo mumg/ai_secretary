@@ -105,6 +105,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatDiscoversAddressBookOutsideToolSubset(t)
 				return
 			}
+			if tc.Kind == "chat_tool_call_contract" {
+				TestDynamicChatPlanRequiresExecutableAction(t)
+				TestDynamicChatRequiresModelCompletionAssessment(t)
+				TestDynamicChatBlockedShowsBasis(t)
+				TestDynamicChatNoProgressPausesAcrossRestart(t)
+				return
+			}
 			if tc.Kind == "meeting_result_empty_tasks" {
 				TestMeetingResultsDoNotBecomeFallbackTasks(t)
 				TestQueuedMeetingFallbackDoesNotCreateTask(t)

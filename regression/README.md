@@ -7,6 +7,14 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Неполные вызовы без `tool_id` и скрытая причина блокировки:
+`cases/chat-tool-call-contract-and-blocked-reason.json`
+(`TestDynamicChatPlanRequiresExecutableAction`,
+`TestDynamicChatRequiresModelCompletionAssessment`,
+`TestDynamicChatBlockedShowsBasis`, `TestDynamicChatNoProgressPausesAcrossRestart`).
+Проверяются отдельные формы действий, доступные идентификаторы, пояснение `basis`
+в ответе и фактическая ошибка в сообщении защитной паузы.
+
 Ложное отсутствие адресной книги при сокращённой выборке инструментов:
 `cases/chat-tool-discovery-subset.json`
 (`TestDynamicChatDiscoversAddressBookOutsideToolSubset`). Проверяются постоянно

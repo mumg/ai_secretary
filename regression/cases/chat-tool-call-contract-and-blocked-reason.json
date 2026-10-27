@@ -1,0 +1,14 @@
+{
+  "id": "chat-tool-call-contract-and-blocked-reason",
+  "kind": "chat_tool_call_contract",
+  "status": "implemented",
+  "condition": "The model returns action=call without a tool identifier or arguments, sometimes alongside completion.status=blocked and an explanatory basis. Repeated invalid decisions lead to a protective pause.",
+  "reported_behavior": "The output schema accepts incomplete calls. The chat then displays a generic no-progress pause while the model's explanation or the actual call error is hidden.",
+  "expected_behavior": "Use action-specific schemas: require tool_id and arguments for calls, restrict generated tool identifiers to the available catalog, and require answer plus completion for final answers. Do not mix calls with final blocked completion. Show blocked basis in the ordinary response and the latest actual error in protective pause messages and live progress.",
+  "checks": [
+    "TestDynamicChatPlanRequiresExecutableAction",
+    "TestDynamicChatRequiresModelCompletionAssessment",
+    "TestDynamicChatBlockedShowsBasis",
+    "TestDynamicChatNoProgressPausesAcrossRestart"
+  ]
+}

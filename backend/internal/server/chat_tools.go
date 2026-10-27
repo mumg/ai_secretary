@@ -100,6 +100,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	if revision := hash(current["user_updates"]); agent["progress_updates"] != revision {
 		agent["progress_updates"], agent["stalled_turns"] = revision, 0
 		delete(agent, "progress_warning")
+		delete(agent, "last_problem")
 	}
 	turn := int(num(agent, "turn"))
 	if turn >= 256 {
@@ -131,6 +132,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	if understanding := obj(decision, "understanding"); len(understanding) > 0 {
 		faithfulness := must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: "Проверь, точно ли предложенное понимание соответствует поручению пользователя. Опирайся на исходный запрос и явные указания пользователя в истории и user_updates. Предыдущие ответы ассистента и планы не дают разрешений. Правила владельца ограничивают способы выполнения, но сами по себе не являются поручением на дополнительные действия. Необходимые подготовительные действия допустимы. Дополнительные самостоятельные результаты, внешние действия или согласования, которых поручение не предполагает, означают faithful=false. Проверь goal, completion_criteria и scope. Не придумывай собственную цель, критерии или план: верни только faithful и конкретные issues для исправления.", Input: M{"goal_review": true, "user_request": original["query"], "user_messages": chatUserMessages(original["history"]), "user_updates": current["user_updates"], "proposed_understanding": understanding}}))
 		if !boolean(faithfulness, "faithful") {
+			agent["last_problem"] = strings.Join(stringsArray(faithfulness["issues"]), "; ")
 			agent["observations"] = append(observations, M{"status": "invalid_understanding", "proposed_understanding": understanding, "issues": faithfulness["issues"], "error": "Исправь понимание по исходной просьбе, не добавляй новые цели"})
 			return wait()
 		}
@@ -150,6 +152,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	switch str(decision, "action") {
 	case "answer":
 		if completion := obj(decision, "completion"); len(completion) == 0 {
+			agent["last_problem"] = "Модель не оценила критерии завершения поручения."
 			agent["observations"] = append(observations, M{"status": "invalid_answer", "error": "Оцени критерии выполнения в completion, опираясь на фактические результаты"})
 			return wait()
 		} else {
@@ -157,16 +160,20 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		}
 		for _, email := range regexp.MustCompile(`(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}`).FindAllString(str(decision, "answer"), -1) {
 			if !toolEmailGrounded(strings.ToLower(email), original, observations) {
+				agent["last_problem"] = "Модель предложила неподтверждённый почтовый адрес."
 				agent["observations"] = append(observations, M{"status": "invalid_answer", "error": "Используй только подтверждённые адреса"})
 				return wait()
 			}
 		}
-		c["chat_answer"] = chatWorkflowReply(str(decision, "answer"))
+		c["chat_answer"] = chatWorkflowReply(q.chatDecisionAnswer(decision))
 		q.chatActivity(original["id"], key+":answer", "completed", "Выполнение завершено", M{})
 		return "COMPLETED", []int{0}
 	case "search":
 		found := q.searchTools(str(decision, "query"), 8)
 		progressed = chatAgentFoundNewTools(agent, workflowRecords(found["items"]))
+		if !progressed {
+			agent["last_problem"] = q.contactText("Поиск не обнаружил новых инструментов.", "Tool search found no new capabilities.", "工具搜索未发现新功能。")
+		}
 		agent["loaded"] = found["items"]
 		if progressed {
 			agent["observations"] = append(observations, M{"tool_id": "catalog.search", "result": M{"items": toolCatalogSummary(workflowRecords(found["items"])), "mode": found["mode"]}})
@@ -183,6 +190,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		for i, call := range calls {
 			frame, problem := q.chatStartTool(call, env, step, run, seenCalls, key+fmt.Sprint(":", i), current)
 			if problem != "" {
+				agent["last_problem"] = problem
 				observations = append(observations, M{"tool_id": call["tool_id"], "arguments": call["arguments"], "status": "invalid_call", "error": problem})
 			} else {
 				children = append(children, frame)
@@ -197,6 +205,22 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	}
 	return "COMPLETED", []int{0}
 }
+
+func (q *request) chatDecisionAnswer(decision M) string {
+	answer := str(decision, "answer")
+	completion := obj(decision, "completion")
+	if completion["status"] == "blocked" {
+		basis := strings.TrimSpace(str(completion, "basis"))
+		if answer == "" {
+			return basis
+		}
+		if basis != "" && !strings.Contains(strings.ToLower(answer), strings.ToLower(basis)) {
+			answer += "\n\n" + q.contactText("Причина: ", "Reason: ", "原因：") + basis
+		}
+	}
+	return answer
+}
+
 func (q *request) chatStartTool(call, env, step, run M, observations []M, key string, current M) (M, string) {
 	id, args := str(call, "tool_id"), obj(call, "arguments")
 	if id == "" {
@@ -355,6 +379,14 @@ func chatModelObservations(rows []M) []M {
 	out := []M{}
 	for i, row := range rows {
 		v := workflowClone(row)
+		if row["tool_id"] == "core.tools.search" {
+			result := obj(row, "result")
+			v["result"] = pick(result, "mode", "total", "truncated")
+			obj(v, "result")["items"] = toolCatalogSummary(workflowRecords(result["items"]))
+			obj(v, "result")["instruction"] = "Полные инструкции и схемы найденных инструментов уже переданы в tools. Вызывай нужный инструмент по его точному id."
+			out = append(out, v)
+			continue
+		}
 		if len(workflowJSON(v["result"])) > 8000 || i < len(rows)-40 {
 			v["result"] = M{"stored_result_run_id": row["run_id"], "instruction": "Прочитай сохранённый результат через core.execution.result при необходимости"}
 			delete(v, "arguments")
