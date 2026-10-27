@@ -119,7 +119,8 @@ func (q *request) workflowExecutionTool(n workflowNode, env, step, run M) (strin
 		if len(rows) != 1 {
 			fail(404, "Результат этого поручения не найден")
 		}
-		value := []rune(string(workflowJSON(q.toolTimeOutput(obj(obj(rows[0], "output"), "context")))))
+		stored := q.toolTimeOutput(obj(obj(rows[0], "output"), "context"))
+		value := []rune(string(workflowJSON(stored)))
 		offset, limit := int(num(n.Parameters, "offset")), int(num(n.Parameters, "limit"))
 		if limit == 0 {
 			limit = 8000
@@ -131,7 +132,7 @@ func (q *request) workflowExecutionTool(n workflowNode, env, step, run M) (strin
 		if end > len(value) {
 			end = len(value)
 		}
-		result := M{"text": string(value[offset:end]), "total": len(value), "next_offset": nil, "timezone": q.now().Location().String()}
+		result := M{"text": string(value[offset:end]), "total": len(value), "next_offset": nil, "timezone": q.now().Location().String(), "calendar_dates": toolCalendarDates(stored, q.now().Location(), q.responseLanguage())}
 		if end < len(value) {
 			result["next_offset"] = end
 		}

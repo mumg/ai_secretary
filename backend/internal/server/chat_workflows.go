@@ -83,9 +83,9 @@ func (q *request) chatManageWorkflow(m M, publish func(chatUpdate)) M {
 	}
 	// Plan from user-authored conversation before archive retrieval. Archive
 	// candidates never participate in authorization for configuration changes.
-	publish(chatUpdate{Stage: "intent", Message: "Определяю категорию запроса"})
+	publish(chatUpdate{Stage: "intent", Message: "Определяю способ выполнения: " + bounded(str(m, "query"), 180)})
 	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: chatIntentPrompt, Input: M{"object_context": m["object_context"], "classification_only": true, "tool_catalog": toolCatalogSummary(q.toolCatalog()), "user_request": m["query"], "history": fitHistory(m["history"], 8000)}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
-		publish(chatUpdate{Stage: "intent", Message: fmt.Sprintf("Определяю категорию запроса: получено %d символов", len([]rune(text)))})
+		publish(chatUpdate{Stage: "intent", Message: "Определяю способ выполнения: " + bounded(str(m, "query"), 180)})
 	}}}))
 	category := str(intent, "category")
 	if category == "tools" || category == "address_book" {
@@ -100,7 +100,7 @@ func (q *request) chatManageWorkflow(m M, publish func(chatUpdate)) M {
 	publish(chatUpdate{Stage: "workflow", Message: "Подбираю способ изменить обработку приложения"})
 	inventory, currentDefinitions := q.chatWorkflowInventory()
 	command := must(q.analysisValue(AnalysisRequest{Purpose: "workflow_edit", Schema: "ChatWorkflowPlan", Prompt: chatWorkflowSelectionPrompt + "\nСейчас ты планируешь изменение без источников архива. Верни сам объект плана (operation, workflow_id, name, request, questions). Для request_category=application_change оцени, можно ли выполнить просьбу доступными компонентами процессов: если можно, выбери create/update; если требуется изменение кода, operation=none. Для других запросов, не требующих изменения обработки, operation=none. Не принимай прежние утверждения ассистента о выполненных действиях за поручение пользователя.", Input: M{"user_request": m["query"], "history": fitHistory(m["history"], 8000), "workflow_inventory": inventory, "request_category": category}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
-		publish(chatUpdate{Stage: "workflow", Message: fmt.Sprintf("Определяю изменение процесса: получено %d символов", len([]rune(text)))})
+		publish(chatUpdate{Stage: "workflow", Message: "Подбираю изменение процесса: " + bounded(str(m, "query"), 180)})
 	}}}))
 	if command["operation"] == "none" {
 		if category == "application_change" {

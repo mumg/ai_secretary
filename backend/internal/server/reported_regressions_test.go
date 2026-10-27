@@ -125,6 +125,26 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatReadsLargeUnicodeResultPages(t)
 				return
 			}
+			if tc.Kind == "chat_current_request_scope" {
+				TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t)
+				TestDynamicChatHistoryReferencesAreExplicitAndBounded(t)
+				TestDynamicChatOldGoalReviewFeedbackIsRetiredOnce(t)
+				return
+			}
+			if tc.Kind == "chat_current_completion_evidence" {
+				TestDynamicChatRejectsHistoryAnswerWithoutCurrentEvidence(t)
+				TestDynamicChatCompletionReviewChecksCurrentSlotFacts(t)
+				TestDynamicChatUnverifiedCompletionHasBoundedRetries(t)
+				TestDynamicChatCatalogLookupCanCompleteWithSearchEvidence(t)
+				TestToolCalendarDatesAreComputedWithoutModelArithmetic(t)
+				return
+			}
+			if tc.Kind == "chat_detailed_progress" {
+				TestDynamicChatProgressShowsConcreteToolDetails(t)
+				TestDynamicChatLiveDetailsSurviveWriterRestart(t)
+				TestQueuedChatStreamsProgressAndModelAnswer(t)
+				return
+			}
 			if tc.Kind == "calendar_working_hours_and_status_filter" {
 				TestCalendarSlotsExcludeReportedEveningWindow(t)
 				TestCalendarSlotsIntersectSchedulesTimezonesAndBreaks(t)

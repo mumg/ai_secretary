@@ -1704,6 +1704,16 @@
                     "type": "string",
                     "maxLength": 2000
                   }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
                 }
               }
             },
@@ -1778,6 +1788,16 @@
                   "items": {
                     "type": "string",
                     "maxLength": 2000
+                  }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
                   }
                 }
               }
@@ -1869,6 +1889,16 @@
                     "type": "string",
                     "maxLength": 2000
                   }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
                 }
               }
             },
@@ -1939,6 +1969,16 @@
                   "items": {
                     "type": "string",
                     "maxLength": 2000
+                  }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
                   }
                 }
               }
@@ -2124,6 +2164,16 @@
                     "type": "string",
                     "maxLength": 2000
                   }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
                 }
               }
             },
@@ -2201,6 +2251,16 @@
                   "items": {
                     "type": "string",
                     "maxLength": 2000
+                  }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
                   }
                 }
               }
@@ -2295,6 +2355,16 @@
                     "type": "string",
                     "maxLength": 2000
                   }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
                 }
               }
             },
@@ -2369,6 +2439,16 @@
                     "type": "string",
                     "maxLength": 2000
                   }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
                 }
               }
             },
@@ -2421,6 +2501,27 @@
           }
         }
       ]
+    },
+    "ChatCompletionReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "valid",
+        "issues"
+      ],
+      "properties": {
+        "valid": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
     },
     "ChatGoalReview": {
       "type": "object",

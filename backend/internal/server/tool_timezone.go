@@ -1,9 +1,24 @@
 package server
 
 import (
+	"sort"
 	"strings"
 	"time"
 )
+
+func toolTimeLiteralField(key string, value any) bool {
+	if key == "id" || key == "ids" || key == "key" || key == "etag" || key == "token" || strings.HasSuffix(key, "_id") || strings.HasSuffix(key, "_ids") || strings.HasSuffix(key, "_uid") || strings.HasSuffix(key, "_key") {
+		return true
+	}
+	switch key {
+	case "input_schema", "output_schema", "parameters_schema", "context_schema", "examples":
+		return true
+	case "text", "body", "content", "description", "summary", "title", "instructions", "llm_instructions", "code":
+		_, prose := value.(string)
+		return prose
+	}
+	return false
+}
 
 // Convert structured instants once at the shared tool-result boundary. Source
 // prose, code and tool contracts remain evidence, not text to be rewritten.
@@ -28,20 +43,9 @@ func toolTimeValue(value any, location *time.Location) any {
 		}
 		out := M{}
 		for key, item := range v {
-			if key == "id" || key == "ids" || key == "key" || key == "etag" || key == "token" || strings.HasSuffix(key, "_id") || strings.HasSuffix(key, "_ids") || strings.HasSuffix(key, "_uid") || strings.HasSuffix(key, "_key") {
+			if toolTimeLiteralField(key, item) {
 				out[key] = item
-				continue
-			}
-			switch key {
-			case "input_schema", "output_schema", "parameters_schema", "context_schema", "examples":
-				out[key] = item
-			case "text", "body", "content", "description", "summary", "title", "instructions", "llm_instructions", "code":
-				if _, prose := item.(string); prose {
-					out[key] = item
-				} else {
-					out[key] = toolTimeValue(item, location)
-				}
-			default:
+			} else {
 				out[key] = toolTimeValue(item, location)
 			}
 		}
@@ -80,6 +84,70 @@ func toolTimeValue(value any, location *time.Location) any {
 	}
 }
 
+// Deduplicate by local calendar date rather than repeat metadata for every busy
+// interval. Weekdays are computed by the server, not inferred from prose by LLM.
+func toolCalendarDates(value any, location *time.Location, language string) []M {
+	dates := map[string]time.Time{}
+	var walk func(any)
+	walk = func(value any) {
+		switch v := value.(type) {
+		case time.Time:
+			local := v.In(location)
+			dates[local.Format("2006-01-02")] = local
+		case *time.Time:
+			if v != nil {
+				walk(*v)
+			}
+		case string:
+			if instant, err := time.Parse(time.RFC3339Nano, v); err == nil {
+				walk(instant)
+			} else if date, err := time.ParseInLocation("2006-01-02", v, location); err == nil {
+				dates[v] = date
+			}
+		case M:
+			for key, item := range v {
+				if !toolTimeLiteralField(key, item) {
+					walk(item)
+				}
+			}
+		case map[string]any:
+			walk(M(v))
+		case []M:
+			for _, item := range v {
+				walk(item)
+			}
+		case []any:
+			for _, item := range v {
+				walk(item)
+			}
+		case []string:
+			for _, item := range v {
+				walk(item)
+			}
+		}
+	}
+	walk(value)
+	keys := []string{}
+	for date := range dates {
+		keys = append(keys, date)
+	}
+	sort.Strings(keys)
+	weekdays := []string{"воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"}
+	if language == "en" {
+		weekdays = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+	} else if language == "zh" {
+		weekdays = []string{"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"}
+	}
+	out := []M{}
+	for _, date := range keys {
+		if len(out) == 64 {
+			break
+		}
+		out = append(out, M{"date": date, "weekday": weekdays[dates[date].Weekday()]})
+	}
+	return out
+}
+
 func (q *request) toolTimeOutput(value any) any {
 	return toolTimeValue(value, q.now().Location())
 }
@@ -102,11 +170,13 @@ func (q *request) toolTimeContext(env M) {
 
 func (q *request) toolModelObservations(rows []M) []M {
 	location := q.now().Location()
+	language := q.responseLanguage()
 	out := make([]M, len(rows))
 	for i, row := range rows {
 		out[i] = workflowClone(row)
 		out[i]["result"] = toolTimeValue(row["result"], location)
 		out[i]["timezone"] = location.String()
+		out[i]["calendar_dates"] = toolCalendarDates(out[i]["result"], location, language)
 	}
 	return chatModelObservations(out)
 }

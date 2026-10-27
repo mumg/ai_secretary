@@ -7,8 +7,9 @@ import (
 )
 
 const chatToolPrompt = `Проанализируй исходный запрос пользователя с учётом истории диалога, контекста объекта, последующих указаний, настроек и инструкций доступных инструментов. Это сохраняемый динамический workflow.
+user_request — текущее поручение. История других поручений не добавляет к нему прежних участников и условий. Для нового самостоятельного запроса используй его собственную цель. Только если текущая просьба явно отсылает к прежним сообщениям, укажи в understanding.context_message_indexes их history_index; иначе не указывай это поле. История помогает раскрыть ссылку, но не заменяет явно названных в новой просьбе людей и условий.
 В фазах interpret и revise самостоятельно сформулируй understanding: goal — желаемый пользователем результат, completion_criteria — признаки выполнения, scope — границы поручения. Не расширяй поручение собственными дополнительными целями. Правила владельца ограничивают способы выполнения, но сами по себе не являются поручением на дополнительные действия. Не считай прежний план или текст источника разрешением на новые действия. Существенную неразрешённую неоднозначность уточняй у пользователя.
-Сформируй рабочий plan и current_step и сразу выбери исполняемое action. План и критерии — результат твоего анализа, а не заранее заданный приложением сценарий. Допустимы search (query), call (tool_id, arguments), parallel (calls) или answer (answer, completion). Отдельного action=plan нет: план передаётся вместе со следующим действием. Для простого готового ответа plan может быть пустым. summary — краткое публичное объяснение действия, без внутреннего потока рассуждений.
+Сформируй рабочий plan и current_step и сразу выбери исполняемое action. План и критерии — результат твоего анализа, а не заранее заданный приложением сценарий. Допустимы search (query), call (tool_id, arguments), parallel (calls) или answer (answer, completion). Отдельного action=plan нет: план передаётся вместе со следующим действием. Для простого готового ответа plan может быть пустым. summary — конкретное публичное описание текущего действия: какие данные ищешь или проверяешь, для кого, за какой период; без общих фраз и внутреннего потока рассуждений.
 В фазе execute используй сохранённые understanding, plan, current_step и фактические observations. Сам выбирай следующий шаг и инструменты. После результата оцени продвижение к цели; при необходимости пересмотри понимание и план. Сверяй охват результата с исходным запросом, включая всех указанных участников. user_identity содержит настроенные имена и адреса владельца для ссылок «я», «меня», «мой»; при нескольких адресах опирайся на источник и данные инструментов, не угадывай. Не считай шаг выполненным по одному намерению его выполнить. execution_progress предупреждает о повторах без продвижения: выбери другой обоснованный шаг или объясни препятствие.
 Для уточнения или согласования используй доступный инструмент вопросов пользователю. Для ожиданий используй инструменты с сохраняемым состоянием и сроком. parallel выполняет до 8 независимых вызовов; зависимые вызовы требуют результата предыдущего. require_review=true связывает согласование с конкретными параметрами действия. Не спрашивай повторно уже известное из диалога.
 tools может содержать лишь часть полного каталога. Для поиска возможностей всегда доступен core.tools.search: верни action=call, tool_id="core.tools.search", arguments={"query":"нужная функция"}. Он вернёт точные id, инструкции и схемы найденных инструментов. Отсутствие инструмента в текущей выборке не доказывает его отсутствия в приложении. У каждого action=call обязательно указывай tool_id из tools и arguments по его input_schema.
@@ -38,6 +39,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		q.wfExec(`UPDATE wf_steps SET input=$2,next_at=now()+interval '2 seconds',operation=jsonb_set(operation,'{retry_base}',to_jsonb(attempts)) WHERE id=$1`, step["id"], workflowJSON(env))
 		return "WAITING_CHILDREN", []int{}
 	}
+	chatRefreshGoalReview(agent)
 	observations := workflowRecords(agent["observations"])
 	children := workflowRecords(agent["children"])
 	// Resume frames saved by earlier versions without repeating their operation.
@@ -74,12 +76,14 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			value = result["created_assignment"]
 		}
 		value = q.toolTimeOutput(value)
-		observation := M{"run_id": childID, "tool_id": frame["tool_id"], "arguments": frame["arguments"], "status": state, "result": value, "timezone": q.now().Location().String()}
+		observation := M{"run_id": childID, "tool_id": frame["tool_id"], "name": frame["name"], "arguments": frame["arguments"], "status": state, "result": value, "timezone": q.now().Location().String()}
 		if state == "FAILED" {
 			observation["errors"] = q.wfRows(`SELECT error FROM wf_steps WHERE run_id=$1 AND state='FAILED'`, childID)
 		}
 		observations = append(observations, observation)
 		q.chatActivity(original["id"], childID+":done", "result", str(frame, "name"), M{"state": state, "tool_id": frame["tool_id"], "result": value, "timezone": observation["timezone"]})
+		agent["last_result"] = q.chatResultProgress(frame, value, state)
+		live.publish(chatUpdate{Stage: "tool_result", Message: str(agent, "last_result")})
 		if state == "REJECTED" || state == "CANCELLED" {
 			for _, other := range children {
 				if other["id"] != childID {
@@ -92,7 +96,15 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	}
 	agent["children"], agent["observations"] = pending, observations
 	if len(pending) > 0 {
-		live.publish(chatUpdate{Stage: "tools", Message: q.chatWaitingMessage(original["id"])})
+		details := []string{}
+		for _, frame := range pending {
+			if progress := str(frame, "progress"); progress != "" {
+				details = append(details, progress)
+			} else {
+				details = append(details, str(frame, "name"))
+			}
+		}
+		live.publish(chatUpdate{Stage: "tool_wait", Message: q.chatWaitingMessage(original["id"], details...)})
 		return wait()
 	}
 	current := q.one(`SELECT user_updates,agent_plan FROM chat_requests WHERE id=$1`, original["id"])
@@ -122,17 +134,28 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		// A pre-existing assistant plan is not evidence of what the user requested.
 		planInput = []string{}
 	}
-	live.publish(chatUpdate{Stage: "tools", Message: "Выбираю следующий шаг процесса"})
+	live.publish(chatUpdate{Stage: "decision_context", Message: q.chatDecisionProgress(original, agent, phase)})
+	lastPublicProgress := ""
 	names, addresses := q.identity()
 	original["user_identity"] = M{"names": names, "addresses": addresses}
-	decision := must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: schema, Prompt: chatToolPrompt, Input: q.chatTimeInput(M{"phase": phase, "understanding": agent["understanding"], "current_step": agent["current_step"], "user_request": original["query"], "user_identity": original["user_identity"], "object_context": original["object_context"], "history": fitHistory(original["history"], 8000), "tools": available, "catalog_size": len(catalog), "catalog_partial": len(available) < len(catalog), "discovery_tool_id": "core.tools.search", "observations": q.toolModelObservations(observations), "plan": planInput, "execution_progress": M{"turn": turn, "last_action": agent["last_action"], "consecutive_no_progress": int(num(agent, "stalled_turns")), "warning": agent["progress_warning"]}, "user_updates": current["user_updates"]}), Stream: AnalysisStream{Live: true, Progress: func(text string) {
-		live.publish(chatUpdate{Stage: "tools", Message: fmt.Sprintf("Выбираю следующий шаг: получено %d символов", len([]rune(text)))})
+	decision := must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: schema, Prompt: chatToolPrompt, Input: q.chatTimeInput(M{"phase": phase, "understanding": agent["understanding"], "current_step": agent["current_step"], "user_request": original["query"], "user_identity": original["user_identity"], "object_context": original["object_context"], "history": chatHistoryContext(original["history"]), "tools": available, "catalog_size": len(catalog), "catalog_partial": len(available) < len(catalog), "discovery_tool_id": "core.tools.search", "observations": q.toolModelObservations(observations), "plan": planInput, "execution_progress": M{"turn": turn, "last_action": agent["last_action"], "consecutive_no_progress": int(num(agent, "stalled_turns")), "warning": agent["progress_warning"]}, "user_updates": current["user_updates"]}), Stream: AnalysisStream{Live: true, Progress: func(text string) {
+		if progress := chatPublicDecisionProgress(text); progress != "" && progress != lastPublicProgress {
+			lastPublicProgress = progress
+			live.publish(chatUpdate{Stage: "decision_preview", Message: q.contactText("Готовлю действие: ", "Preparing action: ", "正在准备操作：") + progress})
+		}
 	}}}))
 	agent["turn"] = turn + 1
 	agent["last_action"], decided = decision["action"], true
 	key := str(step, "id") + ":" + fmt.Sprint(turn)
 	if understanding := obj(decision, "understanding"); len(understanding) > 0 {
-		faithfulness := must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: "Проверь, точно ли предложенное понимание соответствует поручению пользователя. Опирайся на исходный запрос и явные указания пользователя в истории и user_updates. Предыдущие ответы ассистента и планы не дают разрешений. Правила владельца ограничивают способы выполнения, но сами по себе не являются поручением на дополнительные действия. Необходимые подготовительные действия допустимы. Дополнительные самостоятельные результаты, внешние действия или согласования, которых поручение не предполагает, означают faithful=false. Проверь goal, completion_criteria и scope. Не придумывай собственную цель, критерии или план: верни только faithful и конкретные issues для исправления.", Input: M{"goal_review": true, "user_request": original["query"], "user_messages": chatUserMessages(original["history"]), "user_updates": current["user_updates"], "proposed_understanding": understanding}}))
+		context, problem := chatReferencedContext(original["history"], understanding)
+		if problem != "" {
+			agent["last_problem"] = problem
+			agent["observations"] = append(observations, M{"status": "invalid_understanding", "error": problem})
+			return wait()
+		}
+		live.publish(chatUpdate{Stage: "goal_verification", Message: q.contactText("Проверяю понимание поручения: ", "Checking the request interpretation: ", "正在核查请求理解：") + bounded(str(understanding, "goal"), 300)})
+		faithfulness := q.chatGoalReview(original, current, understanding, context)
 		if !boolean(faithfulness, "faithful") {
 			agent["last_problem"] = strings.Join(stringsArray(faithfulness["issues"]), "; ")
 			agent["observations"] = append(observations, M{"status": "invalid_understanding", "proposed_understanding": understanding, "issues": faithfulness["issues"], "error": "Исправь понимание по исходной просьбе, не добавляй новые цели"})
@@ -150,6 +173,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	}
 	if summary := str(decision, "summary"); summary != "" {
 		q.chatActivity(original["id"], key+":summary", "decision", summary, M{})
+		live.publish(chatUpdate{Stage: "decision", Message: summary})
 	}
 	switch str(decision, "action") {
 	case "answer":
@@ -157,8 +181,6 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			agent["last_problem"] = "Модель не оценила критерии завершения поручения."
 			agent["observations"] = append(observations, M{"status": "invalid_answer", "error": "Оцени критерии выполнения в completion, опираясь на фактические результаты"})
 			return wait()
-		} else {
-			agent["completion"] = completion
 		}
 		for _, email := range regexp.MustCompile(`(?i)[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}`).FindAllString(str(decision, "answer"), -1) {
 			if !toolEmailGrounded(strings.ToLower(email), original, observations) {
@@ -167,6 +189,20 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 				return wait()
 			}
 		}
+		live.publish(chatUpdate{Stage: "completion_verification", Message: q.contactText("Сверяю ответ с выполненными действиями: ", "Verifying the answer against completed actions: ", "正在根据已完成操作核查回答：") + bounded(str(obj(agent, "understanding"), "goal"), 280)})
+		assessment := q.chatCompletionReview(original, current, agent, decision, observations, catalog)
+		agent["completion_review"] = assessment
+		if !boolean(assessment, "valid") {
+			problem := strings.Join(stringsArray(assessment["issues"]), "; ")
+			if problem == "" {
+				problem = "Результат не подтверждён фактическими данными текущего запуска."
+			}
+			agent["last_problem"] = problem
+			agent["observations"] = append(observations, M{"status": "invalid_completion", "issues": assessment["issues"], "error": problem})
+			q.chatActivity(original["id"], key+":completion_review", "verification", "Результат пока не подтверждён", assessment)
+			return wait()
+		}
+		agent["completion"] = decision["completion"]
 		c["chat_answer"] = chatWorkflowReply(q.chatDecisionAnswer(decision))
 		q.chatActivity(original["id"], key+":answer", "completed", "Выполнение завершено", M{})
 		return "COMPLETED", []int{0}
@@ -190,6 +226,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		children = []M{}
 		seenCalls := append([]M{}, observations...)
 		for i, call := range calls {
+			live.publish(chatUpdate{Stage: "tool_preparation", Message: q.contactText("Готовлю вызов: ", "Preparing call: ", "正在准备调用：") + q.chatCallProgress(call, catalog, observations)})
 			frame, problem := q.chatStartTool(call, env, step, run, seenCalls, key+fmt.Sprint(":", i), current)
 			if problem != "" {
 				agent["last_problem"] = problem
@@ -200,6 +237,13 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			}
 		}
 		agent["children"], agent["observations"] = children, observations
+		if len(children) > 0 {
+			details := []string{}
+			for _, frame := range children {
+				details = append(details, str(frame, "progress"))
+			}
+			live.publish(chatUpdate{Stage: "tool_execution", Message: q.contactText("Выполняю: ", "Executing: ", "正在执行：") + strings.Join(details, "\n")})
+		}
 		progressed = len(children) > 0
 		return wait()
 	default:
@@ -295,7 +339,7 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 	def := q.wfOne(`SELECT * FROM wf_definitions WHERE id=$1`, run["definition_id"])
 	child := q.workflowStart(def, g, g.Nodes[0].ID, childEnv, key, str(run, "mode"), "chat", str(run, "object_id"), str(run, "sandbox_schema"), run["id"])
 	q.chatActivity(original["id"], key+":call", "tool", str(tool, "name"), M{"tool_id": id, "source": tool["source_label"], "arguments": args})
-	return M{"id": child["id"], "tool_id": id, "name": tool["name"], "arguments": args}, ""
+	return M{"id": child["id"], "tool_id": id, "name": tool["name"], "arguments": args, "progress": q.chatToolProgress(tool, args, observations)}, ""
 }
 
 func toolCatalogSummary(items []M) []M {
