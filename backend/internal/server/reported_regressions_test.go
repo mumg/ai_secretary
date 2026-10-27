@@ -85,6 +85,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestExchangeAvailabilityPartialUnknownAndDeterministicSlots(t)
 				return
 			}
+			if tc.Kind == "chat_agent_no_progress" {
+				TestDynamicChatNoProgressPausesAcrossRestart(t)
+				TestDynamicChatProgressWarningRecoversWithTool(t)
+				TestDynamicChatAwaitsCorrelatedRepliesAcrossRestart(t)
+				return
+			}
 			if tc.Kind == "meeting_result_empty_tasks" {
 				TestMeetingResultsDoNotBecomeFallbackTasks(t)
 				TestQueuedMeetingFallbackDoesNotCreateTask(t)
