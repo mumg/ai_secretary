@@ -1460,6 +1460,34 @@ test('automatic task without a message is not described as manually created', as
   assert.doesNotMatch(d.querySelector('#detail').textContent, /Создана вручную/);
 });
 
+test('calendar approval shows local meeting details and invitation mode without editable system fields',async t=>{
+ const api=createAPI(),base=api.handle,decisions=[];
+ const item={id:'calendar-review',kind:'review',category:'other',title:'Подтвердите действие: Создать событие и календарные приглашения',status:'PENDING',revision:1,payload:{source_id:'private-source-id',calendar_id:'private-calendar-id'},fields:[
+  {path:['proposed_calendar_event','subject'],label:'Тема',type:'text',value:'Вымышленное обсуждение',editable:false},
+  {path:['proposed_calendar_event','start'],label:'Начало встречи',type:'datetime',value:'2026-11-05T12:30:00Z',editable:false},
+  {path:['proposed_calendar_event','end'],label:'Окончание встречи',type:'datetime',value:'2026-11-05T13:00:00Z',editable:false},
+  {path:['proposed_calendar_event','timezone'],label:'Часовой пояс',type:'text',value:'Europe/Moscow',editable:false},
+  {path:['proposed_calendar_event','attendees'],label:'Участники',type:'recipients',value:['first@example.test','second@example.test'],editable:false},
+  {path:['proposed_calendar_event','location'],label:'Место или ссылка',type:'text',value:'https://conference.example.test/meeting',editable:false},
+  {path:['proposed_calendar_event','send_invitations'],label:'Отправить приглашения',type:'boolean',value:false,editable:false},
+  {path:['proposed_calendar_event','allow_conflicts'],label:'Разрешён конфликт занятости',type:'boolean',value:true,editable:false}
+ ]};
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');let body;
+  if(u.pathname==='/api/v1/review')body={items:[item],has_more:false};
+  else if(u.pathname==='/api/v1/review/calendar-review')body=item;
+  else if(u.pathname==='/api/v1/review/calendar-review/decision'){decisions.push(JSON.parse(options.body));item.status='APPROVED';body=item;}
+  else return base(url,options);
+  return {ok:true,status:200,json:async()=>structuredClone(body)};
+ };
+ const {d}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="calendar-review"]');await settle();
+ const detail=d.querySelector('#detail'),section=label=>[...detail.querySelectorAll('.review-field')].find(node=>node.querySelector('h3').textContent===label);
+ for(const text of ['Вымышленное обсуждение','15:30','16:00','Europe/Moscow','first@example.test','second@example.test','https://conference.example.test/meeting'])assert.ok(detail.textContent.includes(text),text);
+ assert.equal(section('Отправить приглашения').querySelector('.review-value').textContent,'Нет');
+ assert.equal(section('Разрешён конфликт занятости').querySelector('.review-value').textContent,'Да');
+ assert.equal(detail.querySelector('[data-review-field],.review-content pre'),null);assert.doesNotMatch(detail.textContent,/private-source-id|private-calendar-id|true|false/);
+ click(d,'[data-review-decision="APPROVED"]');await settle();assert.deepEqual(decisions,[{status:'APPROVED',revision:1}]);
+});
+
 test('review displays semantic fields and autosaves a popup edit before approval',async t=>{
  const api=createAPI(),base=api.handle,writes=[],decisions=[];
  const item={source:{kind:'event',id:'event1',title:'Synthetic source message'},id:'semantic-review',kind:'review',category:'task',title:'Проверить вымышленный каталог',status:'PENDING',revision:1,workflow_run_id:'run1',created_at:"2026-01-01T10:00:00Z",payload:{task:{id:'secret-task-id',title:'Проверить вымышленный каталог',confidence:0.6,analysis_model:'technical-model',created_at:'2026-01-01',description:'**Сверить** записи.'}},fields:[

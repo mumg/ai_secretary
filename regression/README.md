@@ -7,6 +7,13 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Пустое подтверждение создания встречи: `cases/calendar-approval-details.json`
+(`TestCalendarApprovalShowsEffectiveParametersAndBindsExecution`,
+`TestDynamicChatCalendarGatePresentsDetailsInDialogue`, проверка карточки в
+`platforms/web/tests/ui.test.cjs`). Проверяются серверные параметры, местное
+время, приглашения, старые карточки, сохранение выбранного времени и отказ от
+исполнения изменённых после согласования параметров.
+
 Отказ до исполнения ошибочно запрещает повтор после согласия, а `blocked`
 отклоняется из-за недостижения цели: `cases/chat-preflight-retry-blocked.json`
 (`TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot`,

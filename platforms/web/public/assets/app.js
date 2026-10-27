@@ -412,6 +412,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function reviewValue(field) {
     if (field.value==null || field.value==="") return `<span class="muted">${tr("Не указано")}</span>`;
+    if (field.type==="boolean") return e(tr(field.value ? "Да" : "Нет"));
     if (field.type==="datetime") return e(date(field.value));
     if (field.type==="priority") return e(priorities[field.value]||field.value);
     if (Array.isArray(field.value)) return `<ul>${field.value.map(v=>`<li>${e(v)}</li>`).join("")}</ul>`;
