@@ -111,6 +111,9 @@ func (q *request) publicLegacyReview(item M) M {
 	return item
 }
 func reviewFieldValue(payload M, path []string, value any) M {
+	if len(path) > 0 && path[0] == "proposed_calendar_event" {
+		fail(422, "Параметры встречи задаются действием и не редактируются в подтверждении")
+	}
 	found := M{}
 	for _, field := range reviewContentFields(payload, true) {
 		if hash(field["path"]) == hash(path) {

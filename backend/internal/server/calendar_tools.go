@@ -33,6 +33,9 @@ func calendarToolComponents() []M {
 	out := []M{}
 	for _, d := range defs {
 		out = append(out, M{"id": d.id, "name": d.name, "version": 1, "builtin": true, "tool": true, "llm_instructions": d.instructions, "parameters_schema": d.input, "output_schema": toolResultSchema(d.id), "outputs": []string{"Далее"}, "side_effects": d.effect, "idempotent": !d.effect, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.address_book.search.svg"})
+		if d.id == "core.calendar.event_create" {
+			out[len(out)-1]["reads"] = []string{"context.proposed_calendar_event"}
+		}
 	}
 	return out
 }
@@ -421,12 +424,13 @@ func (q *request) executeCalendarTool(n workflowNode, env, step, run M) (string,
 			if !q.workflowActionFresh(run) {
 				fail(409, "Объект действия изменился")
 			}
-			if !q.workflowEffectApproved(n, env, step, run, descriptor) {
-				return "WAITING_REVIEW", []int{}
-			}
 			start, end := calendarRange(args)
 			if end.Sub(start) > 24*time.Hour {
 				fail(422, "Длительность события превышает сутки")
+			}
+			obj(env, "context")["proposed_calendar_event"] = workflowClone(args)
+			if !q.workflowEffectApproved(n, env, step, run, descriptor) {
+				return "WAITING_REVIEW", []int{}
 			}
 			source := q.calendarSource(str(args, "source_id"))
 			args["source_id"] = source["id"]

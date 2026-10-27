@@ -152,6 +152,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatConfirmationReturnsExplicitDecisionAcrossRestart(t)
 				return
 			}
+			if tc.Kind == "calendar_approval_details" {
+				TestCalendarApprovalShowsEffectiveParametersAndBindsExecution(t)
+				TestDynamicChatCalendarGatePresentsDetailsInDialogue(t)
+				return
+			}
 			if tc.Kind == "chat_preflight_retry_blocked" {
 				TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot(t)
 				TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement(t)

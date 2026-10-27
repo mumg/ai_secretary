@@ -141,9 +141,16 @@ func (q *request) chatWaitingMessage(id any, details ...string) string {
 	reviews := workflowRecords(execution["reviews"])
 	for _, review := range reviews {
 		item := q.wfOne(`SELECT * FROM wf_reviews WHERE id=$1`, review["id"])
-		text := str(review, "title") + "\n" + str(review, "description")
-		for _, field := range reviewContentFields(obj(obj(item, "envelope"), "context"), false) {
+		public := q.workflowPublicReview(item, q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, item["run_id"]))
+		text := str(public, "title") + "\n" + str(public, "description")
+		for _, field := range workflowRecords(public["fields"]) {
 			value := str(field, "value")
+			if field["type"] == "boolean" {
+				value = q.contactText("Нет", "No", "否")
+				if boolean(field, "value") {
+					value = q.contactText("Да", "Yes", "是")
+				}
+			}
 			if value == "" && field["value"] != nil {
 				value = string(workflowJSON(field["value"]))
 			}

@@ -5,7 +5,15 @@ func (q *request) workflowPublicReview(item, run M) M {
 	if run["object_type"] == "task" || run["object_type"] == "assignment" {
 		category = "task"
 	}
-	return M{"id": item["id"], "kind": "review", "category": category, "title": reviewContentTitle(str(item, "title"), obj(obj(item, "envelope"), "context")), "fields": reviewContentFields(obj(obj(item, "envelope"), "context"), item["state"] == "PENDING"), "description": item["description"], "payload": obj(item, "envelope")["context"], "status": item["state"], "created_at": item["created_at"], "revision": item["revision"], "workflow_run_id": item["run_id"], "is_simulation": run["mode"] == "simulation", "workflow_id": run["definition_id"], "source_url": item["source_url"], "source": q.reviewSource(item, run), "choice": item["choice"], "answer": item["answer"]}
+	env, calendar := q.calendarReviewEnvelope(item, run)
+	payload := obj(env, "context")
+	fields := reviewContentFields(payload, item["state"] == "PENDING")
+	description := item["description"]
+	if calendar {
+		fields = q.calendarReviewFields(obj(payload, "proposed_calendar_event"))
+		description = q.contactText("Проверьте параметры встречи перед созданием события.", "Check the meeting details before creating the event.", "创建日程前请核对会议详情。")
+	}
+	return M{"id": item["id"], "kind": "review", "category": category, "title": reviewContentTitle(str(item, "title"), payload), "fields": fields, "description": description, "payload": payload, "status": item["state"], "created_at": item["created_at"], "revision": item["revision"], "workflow_run_id": item["run_id"], "is_simulation": run["mode"] == "simulation", "workflow_id": run["definition_id"], "source_url": item["source_url"], "source": q.reviewSource(item, run), "choice": item["choice"], "answer": item["answer"]}
 }
 func (q *request) workflowReview(id string) M {
 	items := q.wfRows(`SELECT * FROM wf_reviews WHERE id=$1`, id)
@@ -38,8 +46,10 @@ func (q *request) workflowReviewDecision(id string, b M) M {
 	if b["status"] == "REJECTED" {
 		port = 1
 	}
-	env := workflowClone(obj(item, "envelope"))
-	obj(env, "context")["review_answer"] = reviewDecisionResult(answer, str(b, "status"))
+	env, _ := q.calendarReviewEnvelope(item, run)
+	if item["kind"] != "gate" {
+		obj(env, "context")["review_answer"] = reviewDecisionResult(answer, str(b, "status"))
+	}
 	q.wfExec(`UPDATE wf_reviews SET state=$2,answer=$3,envelope=$4,decision_revision=revision,updated_at=now() WHERE id=$1`, id, b["status"], workflowJSON(answer), workflowJSON(env))
 	if item["kind"] == "gate" && port == 0 {
 		q.wfExec(`UPDATE wf_steps SET state='PENDING',input=$2,output=$2,next_at=now(),updated_at=now() WHERE id=$1`, step["id"], workflowJSON(env))
