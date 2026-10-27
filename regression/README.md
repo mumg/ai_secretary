@@ -379,3 +379,7 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 Внешний нерешённый случай: `cases/pending/lmstudio-mlx-structured-backend-failure.json` — фатальное исключение MLX при коротком структурированном запросе. Клиентская диагностика исправлена (`TestLMStudioBackendFailureIsNotFormatError`), но восстановление и корректная генерация внешнего движка не подтверждены.
 
 `cases/llm-response-language.json`: выбор русского, английского и упрощённого китайского передаётся в системную инструкцию для Ollama и OpenAI-совместимых серверов; настройка сохраняется без потери остальных параметров, смена языка исключает повторное использование ответа на прежнем языке (`TestLLMUsesSelectedResponseLanguage`, `TestLLMLanguageChangeInvalidatesCheckpoint`, `platforms/web/tests/i18n.test.cjs`).
+
+`cases/chat-result-pages.json`: чтение больших результатов по страницам Unicode без рекурсивных ссылок; сохранение исходного курсора старых страниц (`TestDynamicChatReadsLargeUnicodeResultPages`, `TestDynamicChatOldPageRetainsOriginalCursor`).
+
+Нерешённый случай: `cases/pending/chat-participant-coverage-and-ambiguity.json` — выбор среди равнозначных адресов и полный охват участников живой моделью. Контекст владельца добавлен и проверен интеграционно; весь сценарий пока не считается пройденным.

@@ -112,6 +112,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatNoProgressPausesAcrossRestart(t)
 				return
 			}
+			if tc.Kind == "chat_result_pages" {
+				TestDynamicChatReadsLargeUnicodeResultPages(t)
+				TestDynamicChatOldPageRetainsOriginalCursor(t)
+				return
+			}
 			if tc.Kind == "meeting_result_empty_tasks" {
 				TestMeetingResultsDoNotBecomeFallbackTasks(t)
 				TestQueuedMeetingFallbackDoesNotCreateTask(t)
