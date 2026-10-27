@@ -3518,5 +3518,9 @@
   "Разрешена неизвестная занятость": {
     "en": "Unknown availability allowed",
     "zh": "允许未知的忙闲状态"
+  },
+  "Сохранить встречу без отправки": {
+    "en": "Save meeting without sending",
+    "zh": "保存会议但不发送邀请"
   }
 }

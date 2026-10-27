@@ -1470,6 +1470,7 @@ test('calendar approval shows local meeting details and invitation mode without 
   {path:['proposed_calendar_event','attendees'],label:'Участники',type:'recipients',value:['first@example.test','second@example.test'],editable:false},
   {path:['proposed_calendar_event','location'],label:'Место или ссылка',type:'text',value:'https://conference.example.test/meeting',editable:false},
   {path:['proposed_calendar_event','send_invitations'],label:'Отправить приглашения',type:'boolean',value:false,editable:false},
+  {path:['proposed_calendar_event','draft_only'],label:'Сохранить встречу без отправки',type:'boolean',value:true,editable:false},
   {path:['proposed_calendar_event','allow_conflicts'],label:'Разрешён конфликт занятости',type:'boolean',value:true,editable:false}
  ]};
  api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');let body;
@@ -1483,6 +1484,7 @@ test('calendar approval shows local meeting details and invitation mode without 
  const detail=d.querySelector('#detail'),section=label=>[...detail.querySelectorAll('.review-field')].find(node=>node.querySelector('h3').textContent===label);
  for(const text of ['Вымышленное обсуждение','15:30','16:00','Europe/Moscow','first@example.test','second@example.test','https://conference.example.test/meeting'])assert.ok(detail.textContent.includes(text),text);
  assert.equal(section('Отправить приглашения').querySelector('.review-value').textContent,'Нет');
+ assert.equal(section('Сохранить встречу без отправки').querySelector('.review-value').textContent,'Да');
  assert.equal(section('Разрешён конфликт занятости').querySelector('.review-value').textContent,'Да');
  assert.equal(detail.querySelector('[data-review-field],.review-content pre'),null);assert.doesNotMatch(detail.textContent,/private-source-id|private-calendar-id|true|false/);
  click(d,'[data-review-decision="APPROVED"]');await settle();assert.deepEqual(decisions,[{status:'APPROVED',revision:1}]);

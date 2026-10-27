@@ -171,6 +171,9 @@ func (q *request) chatWaitingMessage(id any, details ...string) string {
 		return q.contactText("Ожидаю вашего ответа: ", "Waiting for your reply: ", "等待您的回复：") + str(reviews[0], "title")
 	}
 	for _, active := range workflowRecords(execution["active"]) {
+		if progress := str(active, "progress"); progress != "" {
+			return progress
+		}
 		waiting := obj(active, "waiting")
 		if len(waiting) > 0 {
 			local := obj(M{"waiting": q.toolTimeOutput(waiting)}, "waiting")

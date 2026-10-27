@@ -157,6 +157,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatCalendarGatePresentsDetailsInDialogue(t)
 				return
 			}
+			if tc.Kind == "calendar_drafts_timezone" {
+				TestCalendarDraftRuleOverridesInvitationsAtEveryStage(t)
+				return
+			}
+			if tc.Kind == "calendar_ranked_daily_search" {
+				TestCalendarBestDayUsesExactBoundariesAndReportsBlockers(t)
+				TestCalendarFindTimeRanksFiftyPeopleAndResumesWithoutRawCalendars(t)
+				return
+			}
 			if tc.Kind == "chat_preflight_retry_blocked" {
 				TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot(t)
 				TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement(t)

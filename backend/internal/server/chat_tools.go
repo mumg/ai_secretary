@@ -311,7 +311,7 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 	}
 	field := ""
 	switch id {
-	case "core.calendar.availability":
+	case "core.calendar.availability", "core.calendar.find_time":
 		field = "emails"
 	case "core.calendar.event_create":
 		field = "attendees"

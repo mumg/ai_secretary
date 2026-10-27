@@ -1,0 +1,12 @@
+{
+  "id": "calendar-drafts-timezone",
+  "kind": "calendar_drafts_timezone",
+  "status": "implemented",
+  "condition": "Global outgoing draft mode is enabled while a synthetic calendar action requests invitation sending, including changes after approval or queueing. The profile uses Europe/Moscow.",
+  "reported_behavior": "Calendar invitations bypass the mail draft rule and are sent. The event has no explicit creation timezone and invitations display UTC.",
+  "expected_behavior": "Always suppress sending under the global rule, save one unsent calendar item, expose draft status and actual invitation flags, and preserve unsent state when the rule is later disabled. Include Windows start/end timezone definitions derived from the profile using CLDR while preserving absolute event times.",
+  "checks": [
+    "TestCalendarDraftRuleOverridesInvitationsAtEveryStage",
+    "TestWindowsTimeZoneUsesCLDRAndAliases"
+  ]
+}
