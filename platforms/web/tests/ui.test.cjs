@@ -495,6 +495,19 @@ test("chat shows live search sources and streamed draft, then replaces it on ret
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer`).textContent, /Готовый ответ/);
   await settle();
 });
+test("chat work indicator keeps elapsed time across live state changes", async t => {
+  const {w,d,api,chatStreams}=setup(t,createAPI(),"","ru",{chatStreams:true});
+  await settle();click(d,'#chat-toggle');await settle();
+  d.querySelector('#message').value='Synthetic elapsed request';d.querySelector('#chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
+  const row=api.data.chat.at(-1),stream=chatStreams.at(-1),start=Date.parse('2026-11-05T09:00:00Z');let now=start+125000;w.Date.now=()=>now;
+  const update={type:'chat_update',id:row.id,status:'PROCESSING',control_state:'RUNNING',work_state:'working',created_at:'2026-11-05T09:00:00Z',stage:'tool_execution',message:'Synthetic current action',sources:[]};
+  stream.message(update);const progress=()=>d.querySelector(`[data-request-id="${row.id}"] .chat-progress`);
+  assert.match(progress().querySelector('.chat-work-state').textContent,/Работаю…/);assert.equal(progress().querySelector('time').textContent,'02:05');assert.equal(progress().querySelector('.chat-progress-title').textContent,'Synthetic current action');
+  now+=1000;w.SecretaryObjectChat.tickElapsed();assert.equal(progress().querySelector('time').textContent,'02:06');
+  stream.message({...update,control_state:'PAUSED',work_state:'paused'});assert.match(progress().querySelector('.chat-work-state').textContent,/Приостановлено/);assert.equal(progress().querySelector('time').textContent,'02:06');
+  stream.message({...update,work_state:'waiting_user',stage:'tool_wait'});assert.match(progress().querySelector('.chat-work-state').textContent,/Ожидаю вашего ответа/);assert.doesNotMatch(progress().querySelector('.chat-work-state').textContent,/Работаю/);
+  row.status='COMPLETED';row.answer='Synthetic result';stream.message({...update,status:'COMPLETED',work_state:'complete',answer:row.answer,references:[]});assert.equal(progress(),null);await settle();assert.equal(progress(),null);
+});
 test("chat and status debug buttons immediately open and reuse one live debugger window", async (t) => {
   const testAPI=createAPI();testAPI.data.system.llm_recent=[];
   const { w, d, api } = setup(t, testAPI);

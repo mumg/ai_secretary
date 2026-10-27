@@ -155,7 +155,7 @@ func (q *request) toolTimeOutput(value any) any {
 func (q *request) toolTimeContext(env M) {
 	context := obj(env, "context")
 	var location *time.Location
-	for _, key := range []string{"tool_result", "address_book", "created_task", "created_assignment", "review_answer"} {
+	for _, key := range []string{"tool_result", "address_book", "created_task", "created_assignment", "review_answer", "mail_delivery"} {
 		if value, exists := context[key]; exists {
 			if location == nil {
 				location = q.now().Location()
@@ -184,5 +184,6 @@ func (q *request) toolModelObservations(rows []M) []M {
 func (q *request) chatTimeInput(input M) M {
 	now := q.now()
 	input["timezone"], input["now"] = now.Location().String(), now.Format(time.RFC3339)
+	input["automation_rules"] = M{"outgoing_mail_to_drafts": q.outgoingMailDraftOnly()}
 	return input
 }

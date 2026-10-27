@@ -3454,5 +3454,41 @@
   "Резюме переписки подготавливается": {
     "en": "Conversation summary is being prepared",
     "zh": "正在生成对话摘要"
+  },
+  "Работаю…": {
+    "en": "Working…",
+    "zh": "正在处理…"
+  },
+  "Приостановлено": {
+    "en": "Paused",
+    "zh": "已暂停"
+  },
+  "Ожидаю вашего ответа": {
+    "en": "Waiting for your reply",
+    "zh": "等待您的回复"
+  },
+  "Ожидаю модель…": {
+    "en": "Waiting for the model…",
+    "zh": "等待模型…"
+  },
+  "Ожидаю…": {
+    "en": "Waiting…",
+    "zh": "正在等待…"
+  },
+  "Время с начала запроса": {
+    "en": "Elapsed time since the request was sent",
+    "zh": "自发送请求起经过的时间"
+  },
+  "Автоматизация": {
+    "en": "Automation",
+    "zh": "自动化"
+  },
+  "Помещать исходящие письма в черновики": {
+    "en": "Save outgoing emails as drafts",
+    "zh": "将发出的邮件保存为草稿"
+  },
+  "Письма приложения сохраняются в папке «Черновики» почтового ящика без отправки адресатам.": {
+    "en": "App emails are saved in the mailbox Drafts folder without being sent to recipients.",
+    "zh": "应用邮件保存在邮箱的草稿文件夹中，不发送给收件人。"
   }
 }

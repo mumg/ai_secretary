@@ -1,0 +1,9 @@
+{
+  "id": "outgoing-mail-draft-rule",
+  "kind": "outgoing_mail_draft_rule",
+  "status": "implemented",
+  "condition": "The user enables the global outgoing-mail draft rule in Automation settings. An ordinary workflow explicitly requests sending, or a message is already queued. AI tools may request and wait for an external reply.",
+  "reported_behavior": "Only per-workflow draft flags exist. There is no common settings control, and a draft returned by the people-request path can be mislabeled as sent and followed by a reply wait.",
+  "expected_behavior": "Persist a server-enforced global draft rule, apply it during preparation and dispatch, preserve signatures and inline images, create only one draft and never send it. Cover manual meeting summaries without enabling automation on its own. Return DRAFT/draft and sent=false, omit sent_at and do not wait for a reply to an unsent draft.",
+  "checks": ["TestOutgoingMailDraftPolicyOverridesWorkflowAndQueuedSend", "TestOutgoingPeopleDraftDoesNotStartReplyWait", "TestOutgoingDraftRuleCoversMeetingSummaryWithoutEnablingAutomation", "TestOutgoingMailDraftAutomationIsExplicitAndPreserved", "platforms/web/tests/admin.test.cjs"]
+}

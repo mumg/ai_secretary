@@ -869,8 +869,15 @@ td button {
   font-size: 12px;
 }
 .chat-progress-title { font-weight: 600; }
+.chat-work-state { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-weight: 600; color: var(--muted); }
+.chat-work-state[data-chat-work-state="working"] { color: var(--accent); }
+.chat-work-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.chat-work-state[data-chat-work-state="working"] .chat-work-dot { animation: chat-working-pulse 1.4s ease-in-out infinite; }
+.chat-elapsed { font-variant-numeric: tabular-nums; font-weight: 500; }
+@keyframes chat-working-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .chat-work-state[data-chat-work-state="working"] .chat-work-dot { animation: none; } }
 .chat-progress-title, .chat-progress-steps > div { white-space: pre-line; overflow-wrap: anywhere; }
-.chat-progress-steps { color: var(--muted); margin-bottom: 6px; }
+.chat-progress-steps { color: var(--muted); margin-top: 6px; }
 .chat-progress-steps > div { margin: 2px 0; }
 .chat-progress-sources { margin-top: 5px; color: var(--muted); }
 .chat-progress-sources > div { margin-top: 3px; overflow-wrap: anywhere; }

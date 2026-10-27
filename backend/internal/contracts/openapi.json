@@ -8377,6 +8377,21 @@
             "items": {
               "type": "object"
             }
+          },
+          "work_state": {
+            "type": "string",
+            "enum": [
+              "working",
+              "queued",
+              "paused",
+              "waiting_user",
+              "waiting_model",
+              "waiting",
+              "complete",
+              "failed",
+              "cancelled"
+            ],
+            "description": "Current execution state, distinguishing active work from queues, pauses and waiting for a user."
           }
         },
         "type": "object",

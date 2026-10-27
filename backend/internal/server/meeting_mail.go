@@ -148,7 +148,7 @@ func (q *request) queueMeetingMail(result M, automatic bool) M {
 		}
 	}
 	id := newID()
-	q.exec("INSERT INTO meeting_result_mailings(id,result_id,revision,source_id,recipients,subject,body,inline_images,draft_only) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", id, result["id"], result["edit_revision"], source["id"], must(json.Marshal(recipients)), subject, body, must(json.Marshal(images)), automatic && mode == "draft")
+	q.exec("INSERT INTO meeting_result_mailings(id,result_id,revision,source_id,recipients,subject,body,inline_images,draft_only) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", id, result["id"], result["edit_revision"], source["id"], must(json.Marshal(recipients)), subject, body, must(json.Marshal(images)), automatic && mode == "draft" || q.outgoingMailDraftOnly())
 	mailing := q.one("SELECT * FROM meeting_result_mailings WHERE id=$1", id)
 	q.workflowEmit("meeting_mail.created", mailing)
 	return mailing

@@ -25,3 +25,28 @@ test('reply suggestions send ordinary messages and disappear after any answer',a
  const form=host.querySelector('form');form.elements.query.value='Another day, please';form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await wait();assert.equal(sent[1].query,'Another day, please');assert.equal(host.querySelector('[data-quick-reply]'),null);
  panel.open=false;await wait();panel.open=true;await wait();assert.equal(host.querySelector('[data-quick-reply]'),null);
 });
+
+test('work indicator ticks from request creation without replacing the composer or resetting on render',t=>{
+ const calls=[],w=setup(t,(url)=>{calls.push(url);return [];});
+ Object.defineProperty(w.document,'hidden',{value:false,configurable:true});
+ const start=Date.parse('2026-11-05T09:00:00Z');let now=start+61000;w.Date.now=()=>now;
+ const row={status:'PROCESSING',control_state:'RUNNING',work_state:'working',created_at:'2026-11-05T12:00:00+03:00'};
+ const host=w.document.getElementById('detail');host.innerHTML=w.SecretaryObjectChat.workStateHTML(row)+'<textarea>Synthetic draft</textarea>';
+ const clock=host.querySelector('time'),input=host.querySelector('textarea');input.focus();input.setSelectionRange(3,3);
+ assert.match(host.textContent,/Работаю…/);assert.equal(clock.textContent,'01:01');
+ now+=65000;w.SecretaryObjectChat.tickElapsed();
+ assert.equal(clock.textContent,'02:06');assert.equal(host.querySelector('time'),clock);assert.equal(w.document.activeElement,input);assert.equal(input.selectionStart,3);assert.equal(input.value,'Synthetic draft');assert.equal(calls.length,0);
+ host.innerHTML=w.SecretaryObjectChat.workStateHTML(row);assert.equal(host.querySelector('time').textContent,'02:06');
+ now=start+3601000;w.SecretaryObjectChat.tickElapsed();assert.equal(host.querySelector('time').textContent,'01:00:01');
+});
+
+test('work state distinguishes pause, queue and human waiting and handles missing timestamps',t=>{
+ const w=setup(t,()=>[]),render=row=>{const host=w.document.getElementById('detail');host.innerHTML=w.SecretaryObjectChat.workStateHTML(row);return host;};
+ let host=render({status:'PROCESSING',work_state:'working',control_state:'PAUSED'});
+ assert.match(host.textContent,/Приостановлено/);assert.equal(host.querySelector('[data-chat-work-state]').dataset.chatWorkState,'paused');assert.doesNotMatch(host.textContent,/Работаю/);
+ host=render({status:'PROCESSING',work_state:'waiting_user'});assert.match(host.textContent,/Ожидаю вашего ответа/);assert.doesNotMatch(host.textContent,/Работаю/);
+ host=render({status:'PENDING'});assert.match(host.textContent,/В очереди/);
+ host=render({status:'PROCESSING',created_at:'invalid'});assert.match(host.textContent,/Работаю/);assert.equal(host.querySelector('time'),null);assert.doesNotMatch(host.textContent,/NaN/);
+ assert.equal(w.SecretaryObjectChat.workStateHTML({status:'COMPLETED'}),'');
+ assert.equal(w.SecretaryObjectChat.workStateHTML({status:'FAILED'}),'');
+});

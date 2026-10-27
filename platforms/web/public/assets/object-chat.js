@@ -14,11 +14,36 @@
   function suggestionsHTML(suggestions) {
     return (Array.isArray(suggestions) ? suggestions : []).map(choice => `<button type="button" data-quick-reply="${esc(choice.text)}">${esc(choice.label)}</button>`).join('');
   }
+  function elapsedText(start, now = Date.now()) {
+    const seconds = Math.max(0, Math.floor((now - start) / 1000));
+    const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60), rest = seconds % 60;
+    return (hours ? String(hours).padStart(2, '0') + ':' : '') + String(minutes).padStart(2, '0') + ':' + String(rest).padStart(2, '0');
+  }
+  function workStateHTML(row) {
+    if (['COMPLETED', 'FAILED'].includes(row.status)) return '';
+    const live = row.live || {};
+    let state = row.work_state || live.work_state;
+    if (row.control_state === 'PAUSED') state = 'paused';
+    else if (row.control_state === 'INPUT_PENDING') state = 'working';
+    if (!state) state = live.stage === 'waiting_llm' ? 'waiting_model' : row.status === 'PENDING' ? 'queued' : 'working';
+    const labels = {working:tr('Работаю…'), queued:tr('В очереди…'), paused:tr('Приостановлено'), waiting_user:tr('Ожидаю вашего ответа'), waiting_model:tr('Ожидаю модель…'), waiting:tr('Ожидаю…')};
+    if (!labels[state]) state = 'working';
+    const start = Date.parse(row.created_at || live.created_at || '');
+    const clock = Number.isFinite(start) ? `<span aria-hidden="true">·</span><time class="chat-elapsed" data-chat-elapsed-start="${start}" aria-live="off" title="${esc(tr('Время с начала запроса'))}">${elapsedText(start)}</time>` : '';
+    return `<div class="chat-work-state" data-chat-work-state="${state}"><span class="chat-work-dot" aria-hidden="true"></span><span>${esc(labels[state])}</span>${clock}</div>`;
+  }
+  function tickElapsed() {
+    if (document.hidden) return;
+    for (const clock of document.querySelectorAll('[data-chat-elapsed-start]')) {
+      const start = Number(clock.dataset.chatElapsedStart);
+      if (Number.isFinite(start)) clock.textContent = elapsedText(start);
+    }
+  }
   function progressHTML(row) {
     if (['COMPLETED','FAILED'].includes(row.status)) return '';
     const live = row.live || {}, steps = Array.isArray(live.steps) ? live.steps : [];
     const message = item => item.stage === 'waiting_llm' ? tr('Ожидаю свободный слот LLM') : item.message || tr('Ответ готовится на сервере…');
-    return `<div class="chat-progress" role="status">${steps.length > 1 ? `<div class="chat-progress-steps">${steps.slice(0,-1).map(step => `<div>${esc(message(step))}</div>`).join('')}</div>` : ''}<div class="chat-progress-title">${esc(message(live))}</div></div>`;
+    return `<div class="chat-progress" role="status">${workStateHTML(row)}<div class="chat-progress-title">${esc(message(live))}</div>${steps.length > 1 ? `<div class="chat-progress-steps">${steps.slice(0,-1).map(step => `<div>${esc(message(step))}</div>`).join('')}</div>` : ''}</div>`;
   }
   const states = new Map();
   let current = null;
@@ -86,5 +111,6 @@
     finally { state.busy = false; }
   }
   setInterval(() => { if (!document.hidden && current) void refresh(current); }, 3000);
-  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML};
+  setInterval(tickElapsed, 1000);
+  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed};
 })();

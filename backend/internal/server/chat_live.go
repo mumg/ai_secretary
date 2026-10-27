@@ -117,11 +117,12 @@ func (s *Server) chatLiveRoute() {
 		var started bool
 		var revision int64 = -1
 		lastStatus := ""
+		lastControl := ""
 		lastWrite := time.Now()
 		ticker := time.NewTicker(250 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			row, err := store.One(ctx, s.Pool, `SELECT r.status,r.answer,r.references,r.error,r.debug,
+			row, err := store.One(ctx, s.Pool, `SELECT r.id,r.status,r.control_state,r.created_at,r.answer,r.references,r.error,r.debug,
              '[]'::jsonb AS debug_responses,
 			 coalesce(l.revision,0) AS revision,coalesce(l.stage,'queued') AS stage,
 			 coalesce(l.message,'') AS message,coalesce(l.sources,'[]'::jsonb) AS sources,
@@ -140,7 +141,7 @@ func (s *Server) chatLiveRoute() {
 			}
 			status := str(row, "status")
 			current := int64(num(row, "revision"))
-			if current != revision || status != lastStatus {
+			if current != revision || status != lastStatus || str(row, "control_state") != lastControl {
 				if !started {
 					w.Header().Set("Content-Type", "text/event-stream")
 					w.Header().Set("Cache-Control", "no-cache")
@@ -148,7 +149,7 @@ func (s *Server) chatLiveRoute() {
 					started = true
 				}
 				q := &request{Context: ctx, db: s.Pool, server: s}
-				data, e := json.Marshal(M{"messages": q.chatDialogue(id), "suggestions": q.chatSuggestions(id), "type": "chat_update", "id": id, "status": status,
+				data, e := json.Marshal(M{"messages": q.chatDialogue(id), "suggestions": q.chatSuggestions(id), "type": "chat_update", "id": id, "status": status, "control_state": row["control_state"], "work_state": q.chatWorkState(row), "created_at": row["created_at"],
 					"stage": row["stage"], "message": row["message"], "sources": row["sources"], "steps": row["steps"],
 					"partial_answer": row["partial_answer"], "answer": row["answer"],
 					"references": row["references"], "error": row["error"], "debug": row["debug"], "debug_responses": row["debug_responses"]})
@@ -162,6 +163,7 @@ func (s *Server) chatLiveRoute() {
 					return
 				}
 				revision, lastStatus = current, status
+				lastControl = str(row, "control_state")
 				lastWrite = time.Now()
 			} else if started && time.Since(lastWrite) >= 15*time.Second {
 				if _, e := fmt.Fprint(w, ": ping\n\n"); e != nil {

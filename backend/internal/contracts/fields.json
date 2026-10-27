@@ -336,7 +336,8 @@
     "messages",
     "live",
     "control_state",
-    "suggestions"
+    "suggestions",
+    "work_state"
   ],
   "AdminSettingsWrite": [
     "settings",

@@ -4,6 +4,14 @@
   "status": "implemented",
   "condition": "A durable chat executes searches, calendar reads and slot filtering across multiple worker polls and streamed decisions.",
   "reported_behavior": "The status only says the next step is being selected or displays generated character counts. It does not explain actual work; stage descriptions can be stale or reset on the next poll.",
-  "expected_behavior": "Show concrete current steps and safe arguments: contact query, participant count, local date range, duration, filter, result counts and incompleteness. Stream only complete public root fields. Preserve history across writer restarts and update same-stage descriptions. Hide technical identifiers and secrets.",
-  "checks": ["TestDynamicChatProgressShowsConcreteToolDetails", "TestDynamicChatLiveDetailsSurviveWriterRestart", "TestQueuedChatStreamsProgressAndModelAnswer"]
+  "expected_behavior": "Show concrete current steps and safe arguments: contact query, participant count, local date range, duration, filter, result counts and incompleteness. Stream only complete public root fields. Preserve history across writer restarts and update same-stage descriptions. Hide technical identifiers and secrets. Show explicit work, queue, pause and waiting states with elapsed time anchored to request creation; update the clock locally without resetting it or replacing the composer, and propagate control-state changes over SSE without requiring a new progress revision.",
+  "checks": [
+    "TestDynamicChatProgressShowsConcreteToolDetails",
+    "TestDynamicChatLiveDetailsSurviveWriterRestart",
+    "TestQueuedChatStreamsProgressAndModelAnswer",
+    "TestChatWorkStateAndElapsedAnchorStreamWithoutNewProgress",
+    "TestChatWorkStateWaitsForUserInsteadOfClaimingWork",
+    "platforms/web/tests/object-chat.test.cjs",
+    "platforms/web/tests/ui.test.cjs"
+  ]
 }
