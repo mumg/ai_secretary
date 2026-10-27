@@ -93,6 +93,10 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 			}
 			return M{"category": "tools"}
 		}
+		identity := obj(input, "user_identity")
+		if len(stringsArray(identity["addresses"])) != 1 || stringsArray(identity["addresses"])[0] != "owner@example.test" {
+			t.Error("model cannot identify the owner from configured identity")
+		}
 		observations := workflowRecords(input["observations"])
 		switch len(observations) {
 		case 0:
@@ -102,7 +106,7 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 			if len(calendars) != 1 {
 				t.Fatal("calendar discovery failed")
 			}
-			return M{"action": "call", "tool_id": "core.calendar.availability", "arguments": M{"emails": []string{str(calendars[0], "owner_email"), "first@example.test", "second@example.test"}, "start": "2026-01-02T09:00:00Z", "end": "2026-01-02T10:00:00Z"}}
+			return M{"action": "call", "tool_id": "core.calendar.availability", "arguments": M{"emails": []string{stringsArray(identity["addresses"])[0], "first@example.test", "second@example.test"}, "start": "2026-01-02T09:00:00Z", "end": "2026-01-02T10:00:00Z"}}
 		case 2:
 			return M{"action": "call", "tool_id": "core.calendar.common_slots", "arguments": M{"availability_id": obj(observations[1], "result")["availability_id"], "duration_minutes": 30}}
 		default:
