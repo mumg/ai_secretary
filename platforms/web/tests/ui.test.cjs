@@ -483,6 +483,12 @@ test("chat shows live search sources and streamed draft, then replaces it on ret
     sources: [{ key: "E1", source_label: "База знаний", title: "Пример документа" }], partial_answer: "" });
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Пример документа/);
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Проверяю архив/);
+  const compactProgress = d.querySelector(`[data-request-id="${row.id}"] .chat-progress`);
+  assert.equal(compactProgress.querySelector('details').open, false);
+  assert.doesNotMatch(compactProgress.querySelector('[role="status"]').textContent, /Проверяю архив|Пример документа/);
+  compactProgress.querySelector('details').open = true; await settle();
+  stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "selected", message: "Отобрано материалов: 2", steps: [{message: "Проверяю архив"}] });
+  assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress details`).open, true);
   stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "answer",
     message: "Модель формирует ответ", sources: [], partial_answer: "**Часть ответа**" });
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer strong`).textContent, /Часть ответа/);

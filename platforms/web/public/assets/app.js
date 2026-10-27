@@ -1312,10 +1312,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
             (r) => {
               const live = r.status === "COMPLETED" || r.status === "FAILED" ? null : r.live;
               const partial = live?.partial_answer || "";
-              const sources = Array.isArray(live?.sources) ? live.sources : [];
-              const steps = Array.isArray(live?.steps) ? live.steps : [];
-              const progressMessage = update => update.stage === "waiting_llm" ? tr("Ожидаю свободный слот LLM") : update.message || "";
-              const progress = live ? `<div class="chat-progress" role="status">${window.SecretaryObjectChat?.workStateHTML?.(r) || ""}<div class="chat-progress-title">${e(progressMessage(live) || tr("Ответ готовится на сервере…"))}</div>${steps.length > 1 ? `<div class="chat-progress-steps">${steps.slice(0,-1).map(step => `<div>${e(progressMessage(step))}</div>`).join("")}</div>` : ""}${sources.length ? `<div class="chat-progress-sources">${sources.map(source => `<div>${e(source.key || "")} · ${e(source.source_label || tr("База знаний"))} · ${e(source.title || tr("Без названия"))}</div>`).join("")}</div>` : ""}</div>` : "";
+              const progress = live ? window.SecretaryObjectChat?.progressHTML(r) || "" : "";
               const shownStatus = live && live.stage !== "queued" && live.stage !== "retrying" ? "PROCESSING" : r.status;
               return `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${window.SecretaryObjectChat?.dialogueHTML(r.messages)||""}${progress}<div class="answer">${r.answer ? markdown(r.answer) : partial ? markdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
             },
