@@ -152,6 +152,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatConfirmationReturnsExplicitDecisionAcrossRestart(t)
 				return
 			}
+			if tc.Kind == "chat_preflight_retry_blocked" {
+				TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot(t)
+				TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement(t)
+				TestChatCompletionFeedbackRevisionRetiresOldIssuesOnce(t)
+				TestChatCompletionRevisionRetiresOnlyUnstartedDuplicateErrors(t)
+				return
+			}
 			if tc.Kind == "outgoing_mail_draft_rule" {
 				TestOutgoingMailDraftPolicyOverridesWorkflowAndQueuedSend(t)
 				TestOutgoingPeopleDraftDoesNotStartReplyWait(t)
