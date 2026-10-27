@@ -176,6 +176,9 @@ func workflowMailReceipt(step M, reconciled bool) M {
 func (q *request) workflowFinishMail(run, step M, reconciled bool) {
 	output := workflowClone(obj(step, "output"))
 	obj(output, "context")["mail_delivery"] = workflowMailReceipt(step, reconciled)
+	if node, _ := workflowDecode(run["graph"]).node(str(step, "node_id")); node.Type == "core.people.request" {
+		obj(output, "context")["tool_result"] = M{"request_id": step["id"], "status": "sent", "to": obj(obj(step, "operation"), "mail")["to"]}
+	}
 	op := obj(step, "operation")
 	op["status"] = workflowMailReceipt(step, reconciled)["status"]
 	q.workflowMeetingMailStatus(run, str(op, "status"), "")
@@ -206,7 +209,7 @@ func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 			q.wfHistory(e["run_id"], e["id"], "", "mail_unknown", M{})
 			q.workflowRunState(q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, e["run_id"]))
 		}
-		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_MAIL' AND s.operation->>'kind'='send_mail' AND s.operation->>'status'='PENDING' AND r.mode='live' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
+		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_MAIL' AND s.operation->>'kind'='send_mail' AND s.operation->>'status'='PENDING' AND r.mode='live' AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
 		if len(rows) == 0 {
 			return false
 		}

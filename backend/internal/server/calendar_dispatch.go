@@ -15,12 +15,18 @@ func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 			q.wfExec(`UPDATE wf_steps SET state='WAITING_EFFECT',error='Исход создания события неизвестен; проверьте календарь перед повтором',operation=jsonb_set(operation,'{status}','"UNKNOWN"') WHERE id=$1`, stale["id"])
 			q.workflowRunState(q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, stale["run_id"]))
 		}
-		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_TOOL' AND s.operation->>'kind'='calendar_create' AND s.operation->>'status'='PENDING' AND r.mode='live' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
+		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_TOOL' AND s.operation->>'kind'='calendar_create' AND s.operation->>'status'='PENDING' AND r.mode='live' AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
 		if len(rows) == 0 {
 			return false
 		}
 		step = rows[0]
 		run = q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, step["run_id"])
+		if !q.workflowActionFresh(run) {
+			q.wfExec(`UPDATE wf_steps SET state='FAILED',error='Условия действия изменились' WHERE id=$1`, step["id"])
+			q.workflowRunState(run)
+			step = nil
+			return true
+		}
 		q.wfExec(`UPDATE wf_steps SET lease_token=$2,lease_until=now()+interval '5 minutes',operation=jsonb_set(operation,'{status}','"SENDING"') WHERE id=$1`, step["id"], token)
 		q.wfHistory(run["id"], step["id"], str(step, "node_id"), "calendar_dispatching", M{"operation_id": step["id"]})
 		return true
@@ -31,6 +37,7 @@ func (s *Server) dispatchWorkflowCalendar(ctx context.Context) bool {
 	attempted := false
 	result := M{}
 	_, err = s.job(ctx, func(q *request) bool {
+		// A claimed operation is already in flight; pause only blocks new claims.
 		current := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.id=$1 AND s.lease_token=$2 AND s.state='WAITING_TOOL' AND r.state NOT IN ('CANCELLED','REJECTED')`, step["id"], token)
 		if len(current) == 0 {
 			return false

@@ -1612,3 +1612,15 @@ test('review offers choices, escapes labels and sends only selected IDs',async t
  click(d,'[name="review-choice"][value="b"]');click(d,'[data-review-decision="APPROVED"]');await settle();
  assert.deepEqual(decisions,[{status:'APPROVED',selected_ids:['b'],text:'',revision:1}]);assert.match(d.querySelector('.review-answer').textContent,/Synthetic B/);
 });
+
+test('navigation badges show all unread objects and hide zero without moving selection',async t=>{
+ const {d,sockets,api}=setup(t);await settle();
+ sockets[0].message({type:'status',data:{...api.data.system,new_counts:{review:3,tasks:1200,delegations:0}}});await settle();
+ assert.equal(d.querySelector('[data-new-count="review"]').textContent,'3');
+ assert.equal(d.querySelector('[data-new-count="tasks"]').textContent,'999+');
+ assert.match(d.querySelector('[data-new-count="tasks"]').title,/1200/);
+ assert.equal(d.querySelector('[data-new-count="delegations"]').hidden,true);
+ sockets[0].message({type:'status',data:{...api.data.system,new_counts:{review:0,tasks:0,delegations:2}}});await settle();
+ assert.equal(d.querySelector('[data-new-count="review"]').hidden,true);
+ assert.equal(d.querySelector('[data-new-count="delegations"]').textContent,'2');
+});

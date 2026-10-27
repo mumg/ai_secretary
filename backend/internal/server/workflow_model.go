@@ -114,6 +114,11 @@ func workflowComponent(id, label string, outputs ...string) M {
 		properties["allow_text"] = M{"type": "boolean", "title": "Разрешить свободный ответ"}
 	}
 	component := M{"id": id, "name": label, "version": 1, "icon": "/admin/assets/workflow-icons/" + id + ".svg", "outputs": outputs, "parameters_schema": M{"type": "object", "properties": properties}, "builtin": true}
+	if id == "core.create_task" || id == "core.create_assignment" {
+		component["tool"], component["side_effects"], component["idempotent"] = true, true, false
+		component["output_schema"] = M{"type": "object"}
+		component["llm_instructions"] = "Создаёт задачу или поручение по явному запросу пользователя. Используй фактический контекст объекта и подтверждённые адреса. Результат — созданная запись. Не считай создание поручения отправкой сообщения исполнителю: для связи нужен отдельный инструмент. При необходимости согласования задай require_review."
+	}
 	if id == "core.review" {
 		component["tool"] = true
 		component["output_schema"] = toolResultSchema(id)
@@ -155,6 +160,7 @@ func workflowBuiltinComponents() []M {
 	c := []M{workflowComponent("core.optional", "Опциональный вызов", "Далее", "Пропущено"), workflowComponent("core.javascript", "Выполнить JavaScript"), workflowComponent("core.send_mail", "Отправить письмо"), workflowComponent("core.trigger", "Стартовое событие"), workflowComponent("core.set", "Изменить контекст"), workflowComponent("core.condition", "Условие", "Да", "Нет"), workflowComponent("core.loop", "Цикл с ограничением"), workflowComponent("core.await_children", "Дождаться дочерних процессов"), workflowComponent("core.merge", "Объединение веток"), workflowComponent("core.review", "Подтверждение пользователем", "Согласен", "Отклонено"), workflowComponent("core.wait", "Ожидание"), workflowComponent("core.finish", "Завершение"), workflowComponent("core.create_task", "Создать задачу"), workflowComponent("core.create_assignment", "Создать поручение"), workflowComponent("core.task.confirm", "Подтвердить задачу"), workflowComponent("core.task.reject", "Отклонить задачу"), workflowComponent("core.assignment.confirm", "Подтвердить поручение"), workflowComponent("core.assignment.reject", "Отклонить поручение"), workflowComponent("core.plan", "Пересчитать план"), workflowComponent("core.llm", "Анализ LM"), workflowComponent("core.publish", "Внешнее действие"), workflowComponent("core.confluence.publish", "Сохранить в Confluence")}
 	c = append(c, workflowComponent("core.address_book.search", "Найти адресатов"))
 	c = append(c, calendarToolComponents()...)
+	c = append(c, peopleToolComponents()...)
 	c = append(c, workflowSaveTool())
 	for _, stage := range []struct{ id, name string }{{"prepare", "Подготовка события и источников"}, {"analyze", "Анализ сообщения"}, {"tasks", "Выделение задач"}, {"meeting_summary", "Итоги встречи"}, {"save", "Сохранение результата"}, {"delegations", "Выделение поручений"}, {"plan", "Обновление плана"}} {
 		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))

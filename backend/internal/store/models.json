@@ -102,6 +102,30 @@
       "primary": false,
       "default": false,
       "server_default": false
+    },
+    "object_context": {
+      "nullable": false,
+      "type": "JSON",
+      "primary": false,
+      "default": {}
+    },
+    "control_state": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false,
+      "default": "RUNNING"
+    },
+    "agent_plan": {
+      "nullable": false,
+      "type": "JSON",
+      "primary": false,
+      "default": []
+    },
+    "user_updates": {
+      "nullable": false,
+      "type": "JSON",
+      "primary": false,
+      "default": []
     }
   },
   "communication_sources": {
@@ -1592,6 +1616,17 @@
       "type": "DATETIME",
       "primary": false,
       "server_default": true
+    },
+    "context_type": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false,
+      "default": ""
+    },
+    "context_id": {
+      "nullable": true,
+      "type": "CHAR(32)",
+      "primary": false
     }
   },
   "person_directory": {

@@ -1032,6 +1032,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     renderWorkflowObjectActions();
     C.linkifyText($("detail"));
     enhance($("detail"), refs);
+    window.SecretaryObjectChat?.attach($("detail"),state.selected);
     $("detail").scrollTop = preserve ? scroll : 0;
   }
   const diagnosticKinds = {
@@ -1155,12 +1156,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     renderList();
     await loadDetail();
     if (kind === "task" || kind === "delegation") await acknowledge(kind, id);
+ if(kind==="review"&&state.detail?.id===id){paintNewCounts(await api(`/review/${id}/viewed`,{method:"PUT"}));}
   }
   async function acknowledge(kind, id) {
     const row = view().rows.find((item) => item.kind === kind && item.value.id === id);
     if (!row || !Object.prototype.hasOwnProperty.call(row.value, "viewed_at") || row.value.viewed_at) return;
     const response = await api(`/${kind === "task" ? "tasks" : "delegations"}/${id}/viewed`, { method: "PUT" });
     row.value.viewed_at = response.viewed_at;
+    void loadNewCounts();
     if (state.selected?.kind === kind && state.selected.id === id && state.detail) {
       if (kind === "task") state.detail.task.viewed_at = response.viewed_at;
       else state.detail.viewed_at = response.viewed_at;
@@ -1221,7 +1224,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       else if (!state.selected) renderSystem();
     }
   }
+  function paintNewCounts(counts) {
+    for (const tab of ["review","tasks","delegations"]) {const badge=document.querySelector(`[data-new-count="${tab}"]`);if(!badge)continue;const count=Math.max(0,Number(counts?.[tab])||0);badge.hidden=count===0;badge.textContent=count>999?"999+":String(count);badge.title=tr("Новых объектов: {0}",count);badge.setAttribute("aria-label",badge.title);}
+  }
+  async function loadNewCounts(){try{paintNewCounts(await api("/ui/new-counts"));}catch{/* Retain last known counts during a disconnect. */}}
+  void loadNewCounts();
   function receiveStatus(system) {
+    if(system.new_counts)paintNewCounts(system.new_counts);
     state.system = system;
     statusConnection(true, true);
   }
@@ -1303,6 +1312,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
         100,
       scroll = scroller.scrollTop;
+    const executionPanels = [...$("chat-messages").querySelectorAll("[data-execution-request]")];
+    const executionFocus = document.activeElement;
+    const executionSelection = executionFocus?.matches("input,textarea") ? [executionFocus.selectionStart, executionFocus.selectionEnd] : null;
     $("chat-messages").innerHTML = state.chatRows.length
       ? state.chatRows
           .map(
@@ -1314,7 +1326,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
               const progressMessage = update => update.stage === "waiting_llm" ? tr("Ожидаю свободный слот LLM") : update.message || "";
               const progress = live ? `<div class="chat-progress" role="status">${steps.length > 1 ? `<div class="chat-progress-steps">${steps.slice(0,-1).map(step => `<div>${e(progressMessage(step))}</div>`).join("")}</div>` : ""}<div class="chat-progress-title">${e(progressMessage(live) || tr("Ответ готовится на сервере…"))}</div>${sources.length ? `<div class="chat-progress-sources">${sources.map(source => `<div>${e(source.key || "")} · ${e(source.source_label || tr("База знаний"))} · ${e(source.title || tr("Без названия"))}</div>`).join("")}</div>` : ""}</div>` : "";
               const shownStatus = live && live.stage !== "queued" && live.stage !== "retrying" ? "PROCESSING" : r.status;
-              return `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${progress}<div class="answer">${r.answer ? markdown(r.answer) : partial ? markdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
+              return `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${progress}<div data-execution-request="${e(r.id)}"></div><div class="answer">${r.answer ? markdown(r.answer) : partial ? markdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
             },
           )
           .join("")
@@ -1322,6 +1334,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     $("chat-messages")
       .querySelectorAll(".chat-turn")
       .forEach((el, i) => enhance(el, state.chatRows[i].references));
+    for (const panel of executionPanels) $("chat-messages").querySelector(`[data-execution-request="${panel.dataset.executionRequest}"]`)?.replaceWith(panel);
+    if (executionFocus?.isConnected && executionPanels.some(panel => panel.contains(executionFocus))) {
+      executionFocus.focus({preventScroll:true});
+      if (executionSelection && executionSelection[0] !== null) executionFocus.setSelectionRange(...executionSelection);
+    }
+    window.SecretaryObjectChat?.mountExecutions($("chat-messages"));
     if (atBottom) scroller.scrollTop = scroller.scrollHeight;
     else {
       scroller.scrollTop = scroll;

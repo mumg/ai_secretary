@@ -1,0 +1,135 @@
+package server
+
+import "strings"
+
+// Object context is loaded server-side. Client content cannot impersonate an object.
+func (q *request) chatObject(kind, id string) M {
+	if kind == "" {
+		return M{}
+	}
+	if !validUUID(id) {
+		fail(422, "Invalid object ID")
+	}
+	tables := map[string]string{"result": "meeting_results", "task": "tasks", "delegation": "delegations", "review": "wf_reviews"}
+	table := tables[kind]
+	if table == "" {
+		fail(422, "Unsupported chat object")
+	}
+	var row M
+	if kind == "review" {
+		rows := q.wfRows(`SELECT * FROM wf_reviews WHERE id=$1`, id)
+		if len(rows) > 0 {
+			row = rows[0]
+		} else {
+			row = q.one(`SELECT * FROM review_items WHERE id=$1`, id)
+		}
+	} else {
+		row = q.get(table, id)
+	}
+	data := pick(row, "id", "title", "subject", "description", "summary", "content", "decisions", "agreements", "starts_at", "ends_at", "meeting_url", "calendar_meeting_id", "tasks", "participants", "attendees", "organizer", "assignee_name", "assignee_email", "expected_result", "status", "state", "due_at", "source_event_id", "updated_at", "choice", "answer")
+	if kind == "review" {
+		data["context"] = obj(obj(row, "envelope"), "context")
+		if row["payload"] != nil {
+			data["context"] = row["payload"]
+		}
+	}
+	if eventID := str(row, "source_event_id"); validUUID(eventID) {
+		events := q.rows(`SELECT id,subject,author,participants,body,raw_headers,updated_at FROM communication_events WHERE id=$1`, eventID)
+		if len(events) > 0 {
+			events[0]["body"] = bounded(str(events[0], "body"), 32000)
+			data["source"] = events[0]
+		}
+	}
+	if meetingID := str(row, "calendar_meeting_id"); validUUID(meetingID) {
+		data["meeting"] = pick(q.get("meetings", meetingID), "id", "title", "participants", "attendees", "organizer", "starts_at", "ends_at", "location", "meeting_url")
+	}
+	return M{"type": kind, "id": id, "data": data}
+}
+func (q *request) chatActivity(id any, key, kind, title string, details M) {
+	if !validUUID(toString(id)) {
+		return
+	}
+	if len(workflowJSON(details)) > 32000 {
+		details = M{"summary": "Результат сохранён в процессе", "bytes": len(workflowJSON(details))}
+	}
+	q.exec(`INSERT INTO chat_activity(request_id,event_key,kind,title,details) SELECT $1,$2,$3,$4,$5 WHERE EXISTS(SELECT 1 FROM chat_requests WHERE id=$1) ON CONFLICT(request_id,event_key) DO NOTHING`, id, key, kind, title, workflowJSON(details))
+}
+func toString(v any) string { s, _ := v.(string); return s }
+func (q *request) chatExecution(id string) M {
+	row := q.get("chat_requests", id)
+	steps := q.wfRows(`SELECT s.id,s.node_id,s.state,s.next_at,s.operation->>'kind' AS operation_kind,r.graph,r.id AS run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE r.object_type='chat' AND r.object_id=$1 ORDER BY s.created_at,s.id`, id)
+	active := []M{}
+	for _, step := range steps {
+		if step["state"] == "COMPLETED" || step["state"] == "SKIPPED" {
+			continue
+		}
+		node, _ := workflowDecode(step["graph"]).node(str(step, "node_id"))
+		if node.Type == "builtin.chat.answer" || node.Type == "core.finish" || node.Type == "core.trigger" {
+			continue
+		}
+		item := pick(step, "id", "state", "next_at")
+		item["title"] = node.Name
+		item["tool_id"] = node.Type
+		if node.Type == "core.people.wait" {
+			if op := q.wfOne(`SELECT operation FROM wf_steps WHERE id=$1`, step["id"]); len(obj(op, "operation")) > 0 {
+				item["waiting"] = obj(op, "operation")["waiting"]
+			}
+		}
+		active = append(active, item)
+	}
+	reviews := q.wfRows(`SELECT w.id,w.title,w.description,w.choice,w.revision,w.state FROM wf_reviews w JOIN wf_runs r ON r.id=w.run_id WHERE r.object_type='chat' AND r.object_id=$1 AND w.state='PENDING' ORDER BY w.created_at`, id)
+	return M{"control_state": row["control_state"], "status": row["status"], "plan": row["agent_plan"], "activity": q.rows(`SELECT id,kind,title,details,created_at FROM chat_activity WHERE request_id=$1 ORDER BY id`, id), "active": active, "reviews": reviews, "updates": row["user_updates"]}
+}
+func (s *Server) chatExecutionRoutes() {
+	s.route("GET /api/v1/chat/requests/{id}/execution", false, func(q *request) any { return q.chatExecution(q.id("id")) })
+	s.route("POST /api/v1/chat/requests/{id}/control", true, func(q *request) any {
+		id := q.id("id")
+		row := q.one(`SELECT * FROM chat_requests WHERE id=$1 FOR UPDATE`, id)
+		b := q.body()
+		action := str(b, "action")
+		if row["status"] == "COMPLETED" || row["status"] == "FAILED" {
+			fail(409, "Execution has finished")
+		}
+		switch action {
+		case "pause", "resume":
+			value := "PAUSED"
+			if action == "resume" {
+				value = "RUNNING"
+			}
+			q.exec(`UPDATE chat_requests SET control_state=$2,updated_at=now() WHERE id=$1`, id, value)
+		case "cancel":
+			for _, r := range q.wfRows(`SELECT * FROM wf_runs WHERE object_type='chat' AND object_id=$1 AND parent_id IS NULL`, id) {
+				q.workflowCancel(r, true)
+			}
+			q.exec(`UPDATE chat_requests SET control_state='CANCELLED',status='FAILED',error='Выполнение отменено пользователем',updated_at=now() WHERE id=$1`, id)
+		case "update":
+			text := strings.TrimSpace(str(b, "text"))
+			if text == "" || len(text) > 16000 {
+				fail(422, "Invalid clarification")
+			}
+			q.chatUpdate(id, text)
+		default:
+			fail(422, "Unknown execution control")
+		}
+		q.chatActivity(id, newID(), "control", action, pick(b, "text"))
+		return q.chatExecution(id)
+	})
+	s.route("GET /api/v1/admin/ai-instructions", false, func(q *request) any { return M{"text": str(q.settings(), "ai_instructions")} })
+	s.route("PUT /api/v1/admin/ai-instructions", true, func(q *request) any {
+		b := q.body()
+		textField(b, "text", 0, 32000, true)
+		// Use the same persisted settings document as the settings editor.
+		q.saveAIInstructions(str(b, "text"))
+		return M{"text": b["text"]}
+	})
+}
+
+func (q *request) saveAIInstructions(text string) {
+	q.exec(`INSERT INTO system_settings(id,payload) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET payload=system_settings.payload::jsonb || $1::jsonb,updated_at=now()`, workflowJSON(M{"ai_instructions": text}))
+}
+
+func (q *request) chatUpdate(id, text string) {
+	q.exec(`UPDATE chat_requests SET user_updates=user_updates || $2::jsonb,updated_at=now() WHERE id=$1`, id, workflowJSON([]M{{"text": text, "at": workflowDate()}}))
+	q.wfExec(`UPDATE wf_steps SET next_at=now() WHERE state='WAITING_CHILDREN' AND run_id IN (SELECT id FROM wf_runs WHERE object_type='chat' AND object_id=$1)`, id)
+	q.exec("SELECT pg_notify('improver_processing_wake','')")
+}
