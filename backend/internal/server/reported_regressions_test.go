@@ -92,12 +92,17 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_model_understanding" {
+				TestDynamicChatRejectsExpandedGoalBeforeExecuting(t)
 				TestDynamicChatPlanRequiresExecutableAction(t)
 				TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart(t)
 				TestDynamicChatRequiresModelCompletionAssessment(t)
 				TestDynamicChatCorrectionRevisesModelUnderstanding(t)
 				TestDynamicChatChecksActionScopeWithoutOwnerRules(t)
 				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
+				return
+			}
+			if tc.Kind == "chat_tool_discovery_subset" {
+				TestDynamicChatDiscoversAddressBookOutsideToolSubset(t)
 				return
 			}
 			if tc.Kind == "meeting_result_empty_tasks" {

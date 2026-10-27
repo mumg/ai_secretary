@@ -119,7 +119,7 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 		return q.workflowSendMail(n, env, step, run)
 	case "core.confluence.publish":
 		return q.workflowConfluencePublish(n, env, step, run)
-	case "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result":
+	case "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result":
 		return q.workflowExecutionTool(n, env, step, run)
 	case "core.send_mail":
 		return q.workflowSendMail(n, env, step, run)

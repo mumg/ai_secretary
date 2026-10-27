@@ -7,6 +7,7 @@
   "expected_behavior": "Preserve the raw request and let the model define and persist understanding. Return a plan with an executable action, retain understanding across restart, require a completion assessment, and independently check external actions against the original request even when owner rules are empty. Do not encode a fixed business scenario.",
   "checks": [
     "TestDynamicChatPlanRequiresExecutableAction",
+    "TestDynamicChatRejectsExpandedGoalBeforeExecuting",
     "TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart",
     "TestDynamicChatRequiresModelCompletionAssessment",
     "TestDynamicChatCorrectionRevisesModelUnderstanding",
