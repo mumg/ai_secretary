@@ -1,0 +1,19 @@
+{
+  "id": "chat-followup-meeting-efficiency",
+  "kind": "chat_followup_meeting_efficiency",
+  "status": "pending",
+  "condition": "The user requests a follow-up meeting with previous results in its agenda. The object contains verified participants, a meeting summary, a long transcript and an existing conference URL. Owner rules require URL reuse and outgoing draft mode is enabled.",
+  "reported_behavior": "The planner proposes creating a new conference despite the reuse rule; policy rejects this before execution. It then saves one calendar draft using the existing URL. The final answer tells the user to check drafts without identifying the calendar item, and the completion reviewer accepts this wording. Every execution decision, policy check and completion review receives the long source transcript again. Goal review has no object context for checking participant and meeting claims.",
+  "expected_behavior": "Reuse the existing conference URL immediately, include previous outcomes and open questions in the calendar agenda, save one unsent calendar item and explain that invitations were not sent and the item is opened from the calendar. Reviewers must receive sufficient grounded object facts. Supply relevant compact evidence to each stage while retaining access to the complete original when needed; measure latency and token usage without removing authorization or completion checks.",
+  "observed_metrics": {
+    "model_calls": 9,
+    "elapsed_seconds": 257.278,
+    "input_tokens": 140264,
+    "output_tokens": 2154,
+    "model_duration_seconds": 240.517,
+    "queue_wait_seconds": 0.188,
+    "generation_seconds": 39.095,
+    "rejected_branch_model_seconds": 60.885
+  },
+  "progress": "Read-only audit of an observed run and prompt builders. Combined time search returned compact ranked slots, all participants were included, and the server enforced draft mode despite send_invitations=true. No new model replay, calendar mutation or executable semantic regression has been performed. The planner and completion wording issues remain unresolved."
+}
