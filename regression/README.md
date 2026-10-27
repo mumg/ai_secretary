@@ -7,6 +7,17 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Модель расширяет запрос дополнительным действием, а ядро заранее определяет
+предметные критерии вместо анализа моделью: `cases/chat-model-defined-objective.json`
+(`TestDynamicChatPlanRequiresExecutableAction`,
+`TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart`,
+`TestDynamicChatRequiresModelCompletionAssessment`,
+`TestDynamicChatCorrectionRevisesModelUnderstanding`,
+`TestDynamicChatChecksActionScopeWithoutOwnerRules`,
+`TestChatCalendarAvailabilityUsesToolsWithoutInvitations`). Проверяются исходный
+запрос, определяемые моделью критерии, первый исполняемый шаг, восстановление,
+оценка завершения и отклонение незаказанных внешних действий.
+
 AI-чат бесконечно повторяет план вместо выполнения инструментов:
 `cases/chat-agent-planning-loop.json` (`TestDynamicChatNoProgressPausesAcrossRestart`,
 `TestDynamicChatProgressWarningRecoversWithTool`, `TestDynamicChatAwaitsCorrelatedRepliesAcrossRestart`).

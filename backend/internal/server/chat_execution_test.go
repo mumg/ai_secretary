@@ -122,10 +122,7 @@ func TestDynamicChatParallelReviewPauseAndClarification(t *testing.T) {
 		}
 		n := calls.Add(1)
 		if n == 1 {
-			return M{"action": "plan", "plan": []string{"Collect two decisions", "Combine answers"}}
-		}
-		if n == 2 {
-			return M{"action": "parallel", "calls": []M{{"tool_id": "core.review", "arguments": M{"title": "Synthetic first", "answer_mode": "text"}}, {"tool_id": "core.review", "arguments": M{"title": "Synthetic second", "answer_mode": "text"}}}}
+			return M{"action": "parallel", "plan": []string{"Collect two decisions", "Combine answers"}, "calls": []M{{"tool_id": "core.review", "arguments": M{"title": "Synthetic first", "answer_mode": "text"}}, {"tool_id": "core.review", "arguments": M{"title": "Synthetic second", "answer_mode": "text"}}}}
 		}
 		if len(workflowRecords(input["user_updates"])) != 1 {
 			t.Error("clarification absent")
