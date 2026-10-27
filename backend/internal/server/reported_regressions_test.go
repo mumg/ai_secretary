@@ -117,6 +117,17 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatOldPageRetainsOriginalCursor(t)
 				return
 			}
+			if tc.Kind == "calendar_working_hours_and_status_filter" {
+				TestCalendarSlotsExcludeReportedEveningWindow(t)
+				TestCalendarSlotsIntersectSchedulesTimezonesAndBreaks(t)
+				TestCalendarSlotsUnknownWorkingHoursAreIncomplete(t)
+				TestCalendarSlotsHandleDaylightSavingAndOvernightWork(t)
+				TestCalendarSlotsExplicitStatusFilters(t)
+				TestCalendarSlotsLegacyWorkflowStatusDefaults(t)
+				TestExchangeAvailabilityPartialUnknownAndDeterministicSlots(t)
+				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
+				return
+			}
 			if tc.Kind == "meeting_result_empty_tasks" {
 				TestMeetingResultsDoNotBecomeFallbackTasks(t)
 				TestQueuedMeetingFallbackDoesNotCreateTask(t)

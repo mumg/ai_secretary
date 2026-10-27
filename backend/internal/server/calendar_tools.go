@@ -27,7 +27,7 @@ func calendarToolComponents() []M {
 	}{
 		{"core.calendar.list", "Найти календари", "Возвращает календари включённых Exchange-подключений, их источник и права. Если подходит только один календарь, используй его без уточнений. При нескольких учти явно указанный источник или запроси выбор через core.review. Занятость по email относится к основному календарю почтового ящика; дополнительные папки не подменяют его.", toolObject(M{}), false},
 		{"core.calendar.availability", "Проверить занятость участников", "Независимая операция чтения. Укажи SMTP email из справочника и период с часовым поясом. source_id можно опустить при единственном подключении. Возвращает busy, tentative, oof, unknown; complete=false не означает свободно. Не создаёт события. working_hours — данные сервера, они не всегда доступны.", toolObject(M{"source_id": text, "emails": emails, "start": stamp, "end": stamp}, "emails", "start", "end"), false},
-		{"core.calendar.common_slots", "Найти общие свободные окна", "Передай availability_id из результата проверки занятости, duration_minutes и при необходимости windows — допустимые интервалы с учётом рабочего дня и часовых поясов. При неизвестной занятости результат неполный, свободные окна не выдумываются. По умолчанию tentative блокирует окно; allow_tentative разрешает вернуть такие окна с пометкой tentative. После выбора пользователя обнови занятость.", toolObject(M{"availability_id": M{"type": "string", "format": "uuid"}, "duration_minutes": M{"type": "integer", "minimum": 5, "maximum": 480}, "allow_tentative": M{"type": "boolean"}, "windows": M{"type": "array", "maxItems": 100, "items": toolObject(M{"start": stamp, "end": stamp}, "start", "end")}}, "availability_id", "duration_minutes"), false},
+		{"core.calendar.common_slots", "Найти окна по статусу занятости", "Передай availability_id из результата проверки занятости, duration_minutes и при необходимости windows — дополнительные ограничения времени. Инструмент всегда пересекает окна с рабочими часами всех участников из Exchange с учётом дней недели, часовых поясов и сезонного перевода часов. windows не разрешает нерабочее время. Если рабочие часы отсутствуют или некорректны, complete=false, working_hours_unknown содержит участников без достоверного расписания; свободные рабочие окна не выдумываются. При неизвестной занятости результат неполный, свободные окна не выдумываются. Обязательно укажи statuses — непустой массив из free, busy, tentative; несколько статусов означают ИЛИ (free | tentative передаётся как [\"free\",\"tentative\"]). Итоговый статус учитывает всех участников: busy при занятости хотя бы одного, иначе tentative при предварительной занятости хотя бы одного, иначе free. Каждый интервал возвращается с фактическим статусом. oof и unknown не подменяются этими статусами. allow_tentative оставлен только для старых workflow; в новых вызовах используй statuses. После выбора пользователя обнови занятость.", toolObject(M{"availability_id": M{"type": "string", "format": "uuid"}, "duration_minutes": M{"type": "integer", "minimum": 5, "maximum": 480}, "statuses": M{"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true, "items": M{"type": "string", "enum": []string{"free", "busy", "tentative"}}}, "allow_tentative": M{"type": "boolean", "description": "Для совместимости старых workflow; statuses имеет приоритет"}, "windows": M{"type": "array", "maxItems": 100, "items": toolObject(M{"start": stamp, "end": stamp}, "start", "end")}}, "availability_id", "duration_minutes", "statuses"), false},
 		{"core.calendar.event_create", "Создать событие и календарные приглашения", "Создаёт событие Exchange; send_invitations=true отправляет приглашения, false только сохраняет событие. Применяй только по соответствующему поручению пользователя. Участники должны иметь проверенные email, ссылка конференции берётся из результата инструмента плагина. Если календарь единственный, source_id/calendar_id можно опустить. Перед записью занятость проверяется заново. allow_conflicts и allow_unknown разрешены только если пользователь явно согласился на конфликт/неизвестную занятость. Не повторяй вызов с неизвестным исходом.", toolObject(M{"source_id": text, "calendar_id": text, "subject": M{"type": "string", "minLength": 1, "maxLength": 998}, "body": M{"type": "string", "maxLength": 20000}, "location": M{"type": "string", "maxLength": 4000}, "attendees": emails, "start": stamp, "end": stamp, "send_invitations": M{"type": "boolean"}, "allow_conflicts": M{"type": "boolean"}, "allow_unknown": M{"type": "boolean"}}, "subject", "attendees", "start", "end", "send_invitations"), true},
 	}
 	out := []M{}
@@ -166,7 +166,7 @@ func exchangeAvailability(ctx context.Context, cfg exchangeclient.Config, emails
 					for _, key := range []string{"StandardTime", "DaylightTime"} {
 						node := zone.First(key)
 						value := M{}
-						for _, field := range []string{"Bias", "Time", "DayOrder", "Month", "DayOfWeek"} {
+						for _, field := range []string{"Bias", "Time", "DayOrder", "Month", "DayOfWeek", "Year"} {
 							value[field] = node.First(field).Text
 						}
 						zoneValue[key] = value
@@ -191,14 +191,21 @@ func commonCalendarSlots(args M) M {
 		fail(422, "Недопустимая длительность")
 	}
 	people := workflowRecords(availability["participants"])
-	result := M{"slots": []M{}, "complete": boolean(availability, "complete"), "checked_at": availability["checked_at"]}
+	statuses := calendarSlotStatuses(args)
+	applied := []string{}
+	for _, state := range []string{"free", "busy", "tentative"} {
+		if statuses[state] {
+			applied = append(applied, state)
+		}
+	}
+	result := M{"slots": []M{}, "statuses": applied, "complete": boolean(availability, "complete"), "checked_at": availability["checked_at"], "working_hours_complete": false, "working_hours_unknown": []string{}}
 	if !boolean(availability, "complete") || len(people) == 0 {
 		result["complete"] = false
 		return result
 	}
 	type interval struct {
-		a, b      time.Time
-		tentative bool
+		a, b  time.Time
+		state string
 	}
 	blocked := []interval{}
 	for _, p := range people {
@@ -216,16 +223,50 @@ func commonCalendarSlots(args M) M {
 				result["complete"] = false
 				return result
 			}
-			blocked = append(blocked, interval{a, b, state == "tentative"})
+			blocked = append(blocked, interval{a, b, state})
 		}
 	}
-	windows := workflowRecords(args["windows"])
-	if len(windows) == 0 {
-		windows = []M{{"start": start.Format(time.RFC3339), "end": end.Format(time.RFC3339)}}
+	working, unknown := calendarWorkingWindows(people, start, end)
+	result["working_hours_unknown"] = unknown
+	if len(unknown) > 0 {
+		result["complete"] = false
+		return result
+	}
+	result["working_hours_complete"] = true
+	requested := workflowRecords(args["windows"])
+	if len(requested) == 0 {
+		requested = []M{{"start": start.Format(time.RFC3339), "end": end.Format(time.RFC3339)}}
+	}
+	// A model-supplied window only narrows the permitted working time. Merge
+	// overlapping windows so arbitrary input order cannot change the nearest slot.
+	allowed := []interval{}
+	for _, window := range requested {
+		a, b := calendarRange(window)
+		for _, hours := range working {
+			c, d := calendarRange(hours)
+			if a.After(c) {
+				c = a
+			}
+			if b.Before(d) {
+				d = b
+			}
+			if d.After(c) {
+				allowed = append(allowed, interval{a: c, b: d})
+			}
+		}
+	}
+	sort.Slice(allowed, func(i, j int) bool { return allowed[i].a.Before(allowed[j].a) })
+	merged := []interval{}
+	for _, window := range allowed {
+		if len(merged) == 0 || window.a.After(merged[len(merged)-1].b) {
+			merged = append(merged, window)
+		} else if window.b.After(merged[len(merged)-1].b) {
+			merged[len(merged)-1].b = window.b
+		}
 	}
 	slots := []M{}
-	for _, window := range windows {
-		a, b := calendarRange(window)
+	for _, window := range merged {
+		a, b := window.a, window.b
 		if a.Before(start) {
 			a = start
 		}
@@ -245,43 +286,41 @@ func commonCalendarSlots(args M) M {
 			}
 		}
 		sort.Slice(cuts, func(i, j int) bool { return cuts[i].Before(cuts[j]) })
-		var freeStart time.Time
-		tentative := false
+		var slotStart time.Time
+		slotStatus := ""
 		flush := func(until time.Time) {
-			if !freeStart.IsZero() && until.Sub(freeStart) >= duration && len(slots) < 100 {
-				state := "free"
-				if tentative {
-					state = "tentative"
-				}
-				slots = append(slots, M{"start": freeStart.Format(time.RFC3339), "end": until.Format(time.RFC3339), "status": state})
+			if !slotStart.IsZero() && until.Sub(slotStart) >= duration && len(slots) < 100 {
+				slots = append(slots, M{"start": slotStart.Format(time.RFC3339), "end": until.Format(time.RFC3339), "status": slotStatus})
 			}
-			freeStart = time.Time{}
-			tentative = false
+			slotStart = time.Time{}
+			slotStatus = ""
 		}
 		for i := 0; i+1 < len(cuts); i++ {
 			if !cuts[i+1].After(cuts[i]) {
 				continue
 			}
-			busy, maybe := false, false
+			state := "free"
 			for _, block := range blocked {
 				if block.a.Before(cuts[i+1]) && block.b.After(cuts[i]) {
-					if block.tentative && boolean(args, "allow_tentative") {
-						maybe = true
-					} else {
-						busy = true
+					if block.state == "oof" {
+						state = "oof"
+						break
+					}
+					if block.state == "busy" || state == "free" {
+						state = block.state
 					}
 				}
 			}
-			if busy {
+			if !statuses[state] {
 				flush(cuts[i])
 				continue
 			}
-			if !freeStart.IsZero() && maybe != tentative {
+			if !slotStart.IsZero() && state != slotStatus {
 				flush(cuts[i])
 			}
-			if freeStart.IsZero() {
-				freeStart = cuts[i]
-				tentative = maybe
+			if slotStart.IsZero() {
+				slotStart = cuts[i]
+				slotStatus = state
 			}
 		}
 		flush(b)
@@ -290,10 +329,39 @@ func commonCalendarSlots(args M) M {
 	result["truncated"] = len(slots) == 100
 	return result
 }
+
+func calendarSlotStatuses(args M) map[string]bool {
+	values := stringsArray(args["statuses"])
+	if _, explicit := args["statuses"]; !explicit {
+		// Saved workflows from before the explicit status filter retain their meaning.
+		values = []string{"free"}
+		if boolean(args, "allow_tentative") {
+			values = append(values, "tentative")
+		}
+	}
+	if len(values) == 0 {
+		fail(422, "Укажите хотя бы один статус: free, busy, tentative")
+	}
+	statuses := map[string]bool{}
+	for _, value := range values {
+		if value != "free" && value != "busy" && value != "tentative" {
+			fail(422, "Недопустимый фильтр статуса")
+		}
+		statuses[value] = true
+	}
+	return statuses
+}
+
 func (q *request) executeCalendarTool(n workflowNode, env, step, run M) (string, []int) {
 	args := workflowNodeParameters(n)
 	for k, v := range args {
 		args[k] = workflowParameter(v, env)
+	}
+	if n.Type == "core.calendar.common_slots" && args["statuses"] == nil {
+		args["statuses"] = []string{"free"}
+		if boolean(args, "allow_tentative") {
+			args["statuses"] = []string{"free", "tentative"}
+		}
 	}
 	var descriptor M
 	for _, c := range calendarToolComponents() {
