@@ -1,0 +1,9 @@
+{
+  "id": "chat-detailed-progress",
+  "kind": "chat_detailed_progress",
+  "status": "implemented",
+  "condition": "A durable chat executes searches, calendar reads and slot filtering across multiple worker polls and streamed decisions.",
+  "reported_behavior": "The status only says the next step is being selected or displays generated character counts. It does not explain actual work; stage descriptions can be stale or reset on the next poll.",
+  "expected_behavior": "Show concrete current steps and safe arguments: contact query, participant count, local date range, duration, filter, result counts and incompleteness. Stream only complete public root fields. Preserve history across writer restarts and update same-stage descriptions. Hide technical identifiers and secrets.",
+  "checks": ["TestDynamicChatProgressShowsConcreteToolDetails", "TestDynamicChatLiveDetailsSurviveWriterRestart", "TestQueuedChatStreamsProgressAndModelAnswer"]
+}

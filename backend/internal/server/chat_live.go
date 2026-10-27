@@ -28,9 +28,19 @@ type chatLiveWriter struct {
 	update chatUpdate
 	steps  []M
 	last   time.Time
+	loaded bool
 }
 
 func (w *chatLiveWriter) publish(update chatUpdate) {
+	if !w.loaded {
+		w.loaded = true
+		var sources, steps []byte
+		err := w.server.Pool.QueryRow(w.ctx, `SELECT coalesce(stage,''),coalesce(message,''),sources,steps,coalesce(partial_answer,'') FROM chat_request_live WHERE request_id=$1`, w.id).Scan(&w.update.Stage, &w.update.Message, &sources, &steps, &w.update.Answer)
+		if err == nil {
+			_ = json.Unmarshal(sources, &w.update.Sources)
+			_ = json.Unmarshal(steps, &w.steps)
+		}
+	}
 	stageChanged := update.Stage != "" && update.Stage != w.update.Stage
 	if update.Stage == "starting" && stageChanged {
 		w.steps = nil
@@ -42,6 +52,12 @@ func (w *chatLiveWriter) publish(update chatUpdate) {
 		w.steps = append(w.steps, M{"stage": update.Stage, "message": update.Message})
 		if len(w.steps) > 16 {
 			w.steps = w.steps[len(w.steps)-16:]
+		}
+	} else if update.Stage != "" {
+		if len(w.steps) == 0 {
+			w.steps = append(w.steps, M{"stage": update.Stage, "message": update.Message})
+		} else {
+			w.steps[len(w.steps)-1] = M{"stage": update.Stage, "message": update.Message}
 		}
 	}
 	if update.Sources != nil {

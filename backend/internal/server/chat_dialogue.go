@@ -136,7 +136,7 @@ func (s *Server) processChatControls(ctx context.Context) bool {
 	return worked && err == nil
 }
 
-func (q *request) chatWaitingMessage(id any) string {
+func (q *request) chatWaitingMessage(id any, details ...string) string {
 	execution := q.chatExecution(toString(id))
 	reviews := workflowRecords(execution["reviews"])
 	for _, review := range reviews {
@@ -161,13 +161,17 @@ func (q *request) chatWaitingMessage(id any) string {
 		q.chatActivity(id, "review-question:"+str(review, "id")+":"+fmt.Sprint(review["revision"]), "assistant", text, q.chatReviewSuggestions(review))
 	}
 	if len(reviews) > 0 {
-		return q.contactText("Ожидаю вашего ответа в чате", "Waiting for your reply in the chat", "等待您在聊天中回复")
+		return q.contactText("Ожидаю вашего ответа: ", "Waiting for your reply: ", "等待您的回复：") + str(reviews[0], "title")
 	}
 	for _, active := range workflowRecords(execution["active"]) {
 		waiting := obj(active, "waiting")
 		if len(waiting) > 0 {
-			return q.contactText("Ожидаю ответа: ", "Waiting for replies: ", "等待回复：") + strings.Join(stringsArray(waiting["missing"]), ", ") + q.contactText(". Срок: ", ". Deadline: ", "。截止时间：") + str(waiting, "deadline")
+			local := obj(M{"waiting": q.toolTimeOutput(waiting)}, "waiting")
+			return q.contactText("Ожидаю ответа: ", "Waiting for replies: ", "等待回复：") + strings.Join(stringsArray(waiting["missing"]), ", ") + q.contactText(". Срок: ", ". Deadline: ", "。截止时间：") + str(local, "deadline")
 		}
+	}
+	if len(details) > 0 {
+		return q.contactText("Выполняю: ", "Executing: ", "正在执行：") + strings.Join(details, "\n")
 	}
 	return q.contactText("Ожидаю завершения этапов процесса", "Waiting for the current steps to finish", "等待当前步骤完成")
 }
