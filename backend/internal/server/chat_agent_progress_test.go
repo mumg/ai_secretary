@@ -1,0 +1,121 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
+	for _, mode := range []string{"same_plan", "changing_plan", "repeated_search", "invalid_calls"} {
+		t.Run(mode, func(t *testing.T) {
+			s := testServer(t)
+			var calls atomic.Int64
+			var recover atomic.Bool
+			chatWorkflowModel(t, s, func(input M) any {
+				if boolean(input, "classification_only") {
+					return M{"category": "tools"}
+				}
+				if boolean(input, "execution_control") {
+					return M{"action": "resume", "reply": "Продолжаю."}
+				}
+				n := calls.Add(1)
+				if n > 1 && obj(input, "execution_progress")["last_action"] == nil {
+					t.Error("previous decision absent from next model input")
+				}
+				if recover.Load() {
+					if str(obj(input, "execution_progress"), "warning") == "" {
+						t.Error("resuming forgot the progress warning")
+					}
+					return M{"action": "answer", "answer": "Проверка завершена без внешних действий."}
+				}
+				if mode == "invalid_calls" {
+					return M{"action": "call", "tool_id": "unavailable.synthetic", "arguments": M{}}
+				}
+				if mode == "repeated_search" {
+					return M{"action": "search", "query": "адресная книга"}
+				}
+				plan := "Read the synthetic object"
+				if mode == "changing_plan" {
+					plan += fmt.Sprint(n)
+				}
+				return M{"action": "plan", "plan": []string{plan}}
+			})
+			session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Check a synthetic process"}, 202).(map[string]any))
+			id := str(turn, "id")
+			s.processChat(context.Background())
+			// Persist some decisions, then replace the worker before the guard fires.
+			for i := 0; calls.Load() < 2 && i < 12; i++ {
+				pumpToolWorkflow(t, s, 1)
+			}
+			restarted := New(s.Pool, s.Config, s.Version)
+			pumpToolWorkflow(t, restarted, 30)
+			row := M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
+			if row["control_state"] != "PAUSED" || row["status"] != "PROCESSING" || calls.Load() > 4 {
+				t.Fatalf("no-progress execution was not bounded: state=%v status=%v calls=%d", row["control_state"], row["status"], calls.Load())
+			}
+			messages := workflowRecords(row["messages"])
+			if len(messages) != 1 || !strings.Contains(str(messages[0], "content"), "приостановлено") || !strings.Contains(str(obj(row, "live"), "message"), "приостановлено") {
+				t.Fatal("pause is not visible in the ordinary dialogue and compact progress")
+			}
+			before := calls.Load()
+			pumpToolWorkflow(t, restarted, 10)
+			if calls.Load() != before {
+				t.Fatal("paused execution consumed LLM calls")
+			}
+			if mode == "same_plan" {
+				policyJob(t, s, func(q *request) {
+					if num(q.one(`SELECT count(*) AS n FROM chat_activity WHERE request_id=$1 AND kind='plan'`, id), "n") != 1 {
+						t.Error("identical plans filled the activity history")
+					}
+				})
+			}
+			recover.Store(true)
+			call(t, restarted, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Продолжи"}, 202)
+			if !restarted.processChatControls(context.Background()) {
+				t.Fatal("ordinary chat continuation was not interpreted")
+			}
+			pumpToolWorkflow(t, restarted, 12)
+			row = M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
+			if row["status"] != "COMPLETED" || calls.Load() != before+1 {
+				t.Fatal("bounded execution could not resume and finish", row["status"], calls.Load())
+			}
+		})
+	}
+}
+
+func TestDynamicChatProgressWarningRecoversWithTool(t *testing.T) {
+	s := testServer(t)
+	task := M(call(t, s, "POST", "/api/v1/tasks", M{"title": "Synthetic progress"}, 201).(map[string]any))
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{"context_type": "task", "context_id": task["id"]}, 201).(map[string]any))
+	var calls atomic.Int64
+	chatWorkflowModel(t, s, func(input M) any {
+		n := calls.Add(1)
+		if n <= 2 {
+			if n == 2 && !boolean(input, "plan_published") {
+				t.Error("model cannot distinguish publishing a plan from executing it")
+			}
+			return M{"action": "plan", "plan": []string{"Refresh the synthetic context"}}
+		}
+		if n == 3 {
+			if str(obj(input, "execution_progress"), "warning") == "" {
+				t.Error("repeated decision did not produce corrective feedback")
+			}
+			return M{"action": "call", "tool_id": "core.context.refresh", "arguments": M{}}
+		}
+		if len(workflowRecords(input["observations"])) != 1 || num(obj(input, "execution_progress"), "consecutive_no_progress") != 0 {
+			t.Error("successful tool did not reset no-progress counter")
+		}
+		return M{"action": "answer", "answer": "Контекст обновлён."}
+	})
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Обнови контекст"}, 202).(map[string]any))
+	s.processChat(context.Background())
+	pumpToolWorkflow(t, s, 30)
+	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if row["status"] != "COMPLETED" || calls.Load() != 4 {
+		t.Fatal("model did not recover through a real tool result", row["status"], calls.Load())
+	}
+}

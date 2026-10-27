@@ -7,6 +7,13 @@
 
 ## Случаи, о которых сообщил пользователь
 
+AI-чат бесконечно повторяет план вместо выполнения инструментов:
+`cases/chat-agent-planning-loop.json` (`TestDynamicChatNoProgressPausesAcrossRestart`,
+`TestDynamicChatProgressWarningRecoversWithTool`, `TestDynamicChatAwaitsCorrelatedRepliesAcrossRestart`).
+Проверяются одинаковые и меняющиеся планы, повторный поиск и недопустимые вызовы,
+обратная связь модели, защитная пауза, восстановление после перезапуска и продолжение
+через единое поле чата; ожидания не расходуют лимит решений без продвижения.
+
 Ответ об отсутствии доступа к календарям из устаревшей установленной сборки: `cases/chat-calendar-access.json` (`TestChatCalendarAvailabilityUsesToolsWithoutInvitations`, `TestExchangeAvailabilityPartialUnknownAndDeterministicSlots`). Проверяются обнаружение инструментов, определение владельца календаря, чтение занятости трёх участников, расчёт общих окон и отсутствие записи событий и приглашений. Версию запущенного приложения и наличие каталога проверяют после установки.
 
 Поиск адресатов через Exchange и плагины: `cases/address-book-recipients.json` (`TestAddressBook*`, `TestPluginAddressBook*`). Проверяются локальный приоритет, все источники, тёзки, неполные результаты, ручные имена, приватный обработчик SDK и поиск контактов AI-чатом без генерации почты.
