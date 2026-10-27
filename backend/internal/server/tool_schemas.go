@@ -10,7 +10,7 @@ func toolResultSchema(id string) M {
 	props := M{}
 	switch id {
 	case "core.review":
-		props = M{"selected_ids": list(text), "labels": list(text), "values": M{"type": "array"}, "text": text}
+		props = M{"status": M{"type": "string", "enum": []string{"APPROVED", "REJECTED"}}, "selected_ids": list(text), "labels": list(text), "values": M{"type": "array"}, "text": text}
 	case "core.address_book.search":
 		props = M{"items": list(M{"type": "object", "properties": M{"name": text, "email": text, "person_id": text, "provider_id": text, "provider_label": text, "close_circle": flag, "close_circle_score": M{"type": "number"}, "phones": list(object)}}), "complete": flag, "truncated": flag, "errors": list(object), "preferred_person_id": text}
 	case "core.calendar.list":

@@ -122,7 +122,7 @@ func workflowComponent(id, label string, outputs ...string) M {
 	if id == "core.review" {
 		component["tool"] = true
 		component["output_schema"] = toolResultSchema(id)
-		component["llm_instructions"] = "Запрашивает решение пользователя без занятого воркера. answer_mode: confirmation, single, multiple или text. options: массив {id,label,description,value} либо =context.options. Результат context.review_answer содержит selected_ids, values, labels, text. Выход 0 — ответ, выход 1 — отмена; ветвление по значению делай core.condition. При единственном подходящем календаре не спрашивай выбор. Не считай решение подтверждением любых последующих действий."
+		component["llm_instructions"] = "Запрашивает решение пользователя без занятого воркера. answer_mode: confirmation, single, multiple или text. options: массив {id,label,description,value} либо =context.options. Результат context.review_answer всегда содержит status=APPROVED или REJECTED, включая простое подтверждение без вариантов, а также selected_ids, values, labels, text. Выход 0 — ответ, выход 1 — отмена; ветвление по значению делай core.condition. При единственном подходящем календаре не спрашивай выбор. Не считай решение подтверждением любых последующих действий."
 	}
 	if id == "core.trigger" {
 		obj(component, "parameters_schema")["required"] = []string{"object_type"}
