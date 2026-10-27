@@ -1,0 +1,9 @@
+{
+  "id": "chat-calendar-access",
+  "kind": "chat_calendar_access",
+  "status": "implemented",
+  "condition": "A user asks for a common free slot for themselves and two colleagues while an Exchange connection is configured. The installed application predates the tool catalog implementation.",
+  "reported_behavior": "The chat claims it has no calendar access and asks the user to copy schedules manually. The running build has no tools API, although tool support is present in the development sources.",
+  "expected_behavior": "Install and verify the build containing calendar tools. The chat must discover the connected calendar and its owner, obtain actual participant availability and calculate common slots without creating an event or sending invitations. Unknown availability must not be treated as free time.",
+  "checks": ["TestChatCalendarAvailabilityUsesToolsWithoutInvitations", "TestExchangeAvailabilityPartialUnknownAndDeterministicSlots"]
+}

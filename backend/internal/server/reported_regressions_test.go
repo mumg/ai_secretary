@@ -80,6 +80,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMLanguageChangeInvalidatesCheckpoint(t)
 				return
 			}
+			if tc.Kind == "chat_calendar_access" {
+				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
+				TestExchangeAvailabilityPartialUnknownAndDeterministicSlots(t)
+				return
+			}
 			if tc.Kind == "meeting_result_empty_tasks" {
 				TestMeetingResultsDoNotBecomeFallbackTasks(t)
 				TestQueuedMeetingFallbackDoesNotCreateTask(t)

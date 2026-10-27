@@ -57,6 +57,71 @@ func pumpToolWorkflow(t *testing.T, s *Server, count int) {
 		}
 	}
 }
+func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
+	s := testServer(t)
+	var availabilityCalls atomic.Int64
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := string(must(io.ReadAll(r.Body)))
+		switch {
+		case strings.Contains(body, "GetUserAvailabilityRequest"):
+			availabilityCalls.Add(1)
+			for _, email := range []string{"owner@example.test", "first@example.test", "second@example.test"} {
+				if !strings.Contains(body, email) {
+					t.Error("participant missing from availability request")
+				}
+			}
+			fmt.Fprint(w, `<Response>`)
+			for i := 0; i < 3; i++ {
+				fmt.Fprint(w, `<FreeBusyResponse><ResponseCode>NoError</ResponseCode><FreeBusyView><FreeBusyViewType>FreeBusy</FreeBusyViewType></FreeBusyView></FreeBusyResponse>`)
+			}
+			fmt.Fprint(w, `</Response>`)
+		case strings.Contains(body, "GetFolder"), strings.Contains(body, "FindFolder"):
+			fmt.Fprint(w, `<Response><ResponseCode>NoError</ResponseCode><RootFolder IncludesLastItemInRange="true"><CalendarFolder><FolderId Id="synthetic-calendar"/><DisplayName>Synthetic calendar</DisplayName><EffectiveRights><Read>true</Read></EffectiveRights></CalendarFolder></RootFolder></Response>`)
+		default:
+			t.Error("availability request must not create events or send invitations")
+			w.WriteHeader(400)
+		}
+	}))
+	defer remote.Close()
+	policyJob(t, s, func(q *request) {
+		q.insert("communication_sources", M{"id": "synthetic_calendar", "label": "Synthetic calendar", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": remote.URL, "auth_type": "noauth", "primary_smtp_address": "owner@example.test"}})
+	})
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			if !strings.Contains(string(workflowJSON(input["tool_catalog"])), "core.calendar.availability") {
+				t.Error("router cannot discover calendar access")
+			}
+			return M{"category": "tools"}
+		}
+		observations := workflowRecords(input["observations"])
+		switch len(observations) {
+		case 0:
+			return M{"action": "call", "tool_id": "core.calendar.list", "arguments": M{}}
+		case 1:
+			calendars := workflowRecords(obj(observations[0], "result")["items"])
+			if len(calendars) != 1 {
+				t.Fatal("calendar discovery failed")
+			}
+			return M{"action": "call", "tool_id": "core.calendar.availability", "arguments": M{"emails": []string{str(calendars[0], "owner_email"), "first@example.test", "second@example.test"}, "start": "2026-01-02T09:00:00Z", "end": "2026-01-02T10:00:00Z"}}
+		case 2:
+			return M{"action": "call", "tool_id": "core.calendar.common_slots", "arguments": M{"availability_id": obj(observations[1], "result")["availability_id"], "duration_minutes": 30}}
+		default:
+			slots := workflowRecords(obj(observations[2], "result")["slots"])
+			if len(slots) == 0 {
+				t.Fatal("no grounded common slot returned")
+			}
+			return M{"action": "answer", "answer": "Общее свободное окно найдено по календарям."}
+		}
+	})
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Подбери время, когда свободны я, first@example.test и second@example.test, на 30 минут 2 января с 09:00 до 10:00 UTC."}, 202).(map[string]any))
+	s.processChat(context.Background())
+	pumpToolWorkflow(t, s, 40)
+	result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if availabilityCalls.Load() != 1 || result["status"] != "COMPLETED" || !strings.Contains(str(result, "answer"), "по календарям") {
+		t.Fatal("chat did not use connected calendar tools", result["status"], result["error"])
+	}
+}
 func TestChatToolsChoosesReviewThenResumesWithoutSavedWorkflow(t *testing.T) {
 	s := testServer(t)
 	var calls atomic.Int64
