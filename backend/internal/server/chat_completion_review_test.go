@@ -8,6 +8,70 @@ import (
 	"time"
 )
 
+func TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement(t *testing.T) {
+	s := testServer(t)
+	var decisions, reviews atomic.Int32
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		decisions.Add(1)
+		if len(workflowRecords(input["observations"])) == 0 {
+			return M{"action": "call", "tool_id": "core.create_task", "arguments": M{"title": "Synthetic forbidden task"}}
+		}
+		return M{"action": "answer", "answer": "Задача не создана: действие запрещено действующими правилами.", "completion": M{"status": "blocked", "basis": "Создание задачи запрещено действующими правилами."}}
+	}, func(M) any {
+		return M{"allowed": false, "require_review": false, "reason": "Создание задачи запрещено действующими правилами."}
+	}, nil, func(input M) any {
+		reviews.Add(1)
+		valid := input["review_mode"] == "blocked" && input["achievement_required"] == false && obj(obj(input, "proposed_decision"), "completion")["status"] == "blocked"
+		obs := workflowRecords(input["observations"])
+		valid = valid && len(obs) == 1 && obs[0]["status"] == "invalid_call" && strings.Contains(str(obs[0], "error"), "запрещено")
+		return M{"valid": valid, "issues": []string{}}
+	})
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Создай синтетическую задачу"}, 202).(map[string]any))
+	s.processChat(context.Background())
+	pumpToolWorkflow(t, s, 15)
+	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if row["status"] != "COMPLETED" || row["control_state"] == "PAUSED" || !strings.Contains(str(row, "answer"), "не создана") || decisions.Load() != 2 || reviews.Load() != 1 {
+		t.Fatal("truthful blocked result was treated as failed achievement", row["status"], row["answer"], decisions.Load(), reviews.Load())
+	}
+	policyJob(t, s, func(q *request) {
+		if num(q.one(`SELECT count(*) AS n FROM tasks`), "n") != 0 {
+			t.Error("blocked action was executed")
+		}
+	})
+}
+
+func TestChatCompletionFeedbackRevisionRetiresOldIssuesOnce(t *testing.T) {
+	agent := M{"stalled_turns": 2, "last_problem": "Synthetic old completion issue", "progress_warning": "Synthetic warning", "observations": []M{{"tool_id": "core.create_task", "status": "invalid_call", "error": "Synthetic preflight denial"}, {"status": "invalid_completion", "error": "Blocked must achieve the goal"}}}
+	chatRefreshCompletionReview(agent)
+	if len(workflowRecords(agent["observations"])) != 1 || agent["last_problem"] != nil || num(agent, "stalled_turns") != 0 {
+		t.Fatal("old reviewer feedback survived its contract revision", agent)
+	}
+	agent["observations"] = append(workflowRecords(agent["observations"]), M{"status": "invalid_completion", "error": "Synthetic current evidence failure"})
+	agent["stalled_turns"] = 2
+	chatRefreshCompletionReview(agent)
+	if len(workflowRecords(agent["observations"])) != 2 || num(agent, "stalled_turns") != 2 {
+		t.Fatal("unchanged reviewer revision bypassed the no-progress guard")
+	}
+}
+
+func TestChatCompletionRevisionRetiresOnlyUnstartedDuplicateErrors(t *testing.T) {
+	args := M{"title": "Synthetic retry"}
+	agent := M{"observations": []M{
+		{"tool_id": "core.create_task", "arguments": args, "status": "invalid_call", "error": "Synthetic approval required"},
+		{"tool_id": "core.create_task", "arguments": args, "status": "invalid_call", "error": "Повтор идентичного действия запрещён; используйте результат"},
+		{"tool_id": "core.create_task", "arguments": args, "status": "COMPLETED", "result": M{"id": "synthetic-created-task"}},
+		{"tool_id": "core.create_task", "arguments": args, "status": "invalid_call", "error": "Повтор идентичного действия запрещён; используйте результат"},
+	}}
+	chatRefreshCompletionReview(agent)
+	obs := workflowRecords(agent["observations"])
+	if len(obs) != 3 || obs[0]["error"] != "Synthetic approval required" || obs[1]["status"] != "COMPLETED" || obs[2]["status"] != "invalid_call" {
+		t.Fatal("retirement lost actual attempts or retained a false duplicate error", obs)
+	}
+}
+
 func TestDynamicChatRejectsHistoryAnswerWithoutCurrentEvidence(t *testing.T) {
 	s := testServer(t)
 	task := M(call(t, s, "POST", "/api/v1/tasks", M{"title": "Current synthetic title"}, 201).(map[string]any))

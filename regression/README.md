@@ -7,6 +7,14 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Отказ до исполнения ошибочно запрещает повтор после согласия, а `blocked`
+отклоняется из-за недостижения цели: `cases/chat-preflight-retry-blocked.json`
+(`TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot`,
+`TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement`,
+`TestChatCompletionFeedbackRevisionRetiresOldIssuesOnce`). Проверяются новый
+контроль разрешений после согласия, одно фактическое выполнение, запрет
+дублирования и однократное обновление устаревшей обратной связи.
+
 Ложный конфликт соседних встреч и потеря обычного подтверждения:
 `cases/calendar-boundary-confirmation-loop.json`
 (`TestCalendarCreationIgnoresAdjacentEventsButBlocksOverlap`,
