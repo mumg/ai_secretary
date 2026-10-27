@@ -41,6 +41,7 @@
       <button class="tab" data-panel="plugins">Плагины</button>
       <button class="tab" data-panel="tags">Проекты</button>
       <button class="tab" data-panel="dictionary">Словарь</button>
+      <button class="tab" data-panel="aiInstructions">Инструкции AI</button>
       <button class="tab" data-panel="persons">Персоны</button>
       <button class="tab" data-panel="analysis">Пользователь и календарь</button>
       <button class="tab" data-panel="analysisConfig">Конфигурация анализа</button>
@@ -50,6 +51,7 @@
       <button class="tab" data-panel="logs">Логи</button>
     </nav>
 
+    <section id="aiInstructions" class="panel"><h2>Инструкции AI</h2><p>Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.</p><form id="ai-instructions-form"><label>Дополнительные правила<textarea name="text" rows="18" maxlength="32000" placeholder="Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события."></textarea></label><button>Сохранить</button></form><p id="ai-instructions-message" role="status"></p></section>
     <section id="persons" class="panel" data-person-directory><h2>Персоны</h2>
 
 <p>Имена, логины и почта из разных источников. Адрес подставляется по имени или логину только при однозначном совпадении. Исходные сообщения и транскрипции сохраняются.</p>
@@ -502,6 +504,7 @@
   <script src="/admin/assets/rag-settings.js" defer></script>
   <script src="/admin/assets/local-models.js?v=1" defer></script>
   <script src="/admin/assets/terminology.js" defer></script>
+  <script src="/admin/assets/ai-instructions.js" defer></script>
   <script src="/admin/assets/persons.js" defer></script>
 </body>
 </html>

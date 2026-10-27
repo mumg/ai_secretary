@@ -1116,22 +1116,36 @@ func (s *Server) llmRoutes() {
 	s.route("POST /api/v1/chat/requests", true, func(q *request) any {
 		m := q.body()
 		validateChat(m)
+		m["object_context"] = M{}
 
 		if m["session_id"] != nil {
 			textField(m, "session_id", 36, 36, true)
 			session := q.chatSession(str(m, "session_id"))
+			m["object_context"] = q.chatObject(str(session, "context_type"), str(session, "context_id"))
 			m["tag_ids"], m["all_projects"], m["history"] = session["tag_ids"], session["all_projects"], []any{}
 			title := str(session, "title")
 			if title == "Новый чат" {
 				title = bounded(str(m, "query"), 80)
 			}
 			q.update("chat_sessions", session["id"], M{"title": title})
+			// A message in the same conversation can steer a durable passive
+			// wait instead of sitting in the queue behind that very wait.
+			for _, active := range q.rows(`SELECT * FROM chat_requests WHERE session_id=$1 AND status='PROCESSING' AND control_state='RUNNING' ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, session["id"]) {
+				if len(q.chatActiveWaits(str(active, "id"))) > 0 {
+					q.chatUpdate(str(active, "id"), str(m, "query"))
+					q.chatActivity(active["id"], newID(), "control", "Уточнение пользователя", M{"text": m["query"]})
+					q.status = 202
+					return q.chatRequestRead(active)
+				}
+			}
+
 		} else {
 			q.discardInvalidChatHistory(m)
 		}
 		m["debug"] = false
 		q.status = 202
 		row := q.insert("chat_requests", pick(m, "query", "history", "tag_ids", "all_projects", "session_id", "debug"))
+		q.exec(`UPDATE chat_requests SET object_context=$2 WHERE id=$1`, row["id"], workflowJSON(m["object_context"]))
 		q.exec("INSERT INTO chat_request_live(request_id) VALUES($1)", row["id"])
 		q.exec("SELECT pg_notify('improver_processing_wake','')")
 		return q.chatRequestRead(row)

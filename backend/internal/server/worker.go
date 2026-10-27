@@ -656,7 +656,7 @@ func (s *Server) processChat(ctx context.Context) bool {
 	var finalAnswer string
 	var workflowID string
 	worked, e := s.job(ctx, func(q *request) bool {
-		rows := q.rows(`SELECT r.* FROM chat_requests r WHERE ((r.status='PENDING' AND (r.next_attempt_at IS NULL OR r.next_attempt_at<=now())) OR (r.status='PROCESSING' AND r.started_at<now()-interval '15 minutes'))
+		rows := q.rows(`SELECT r.* FROM chat_requests r WHERE r.control_state='RUNNING' AND ((r.status='PENDING' AND (r.next_attempt_at IS NULL OR r.next_attempt_at<=now())) OR (r.status='PROCESSING' AND r.started_at<now()-interval '15 minutes'))
  AND (r.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM chat_requests previous WHERE previous.session_id=r.session_id
  AND previous.status IN ('PENDING','PROCESSING') AND (previous.created_at,previous.id)<(r.created_at,r.id)))
  ORDER BY r.created_at,r.id FOR UPDATE OF r SKIP LOCKED LIMIT 1`)

@@ -5346,5 +5346,121 @@
   "Убрать закрепление": {
     "en": "Unpin contact",
     "zh": "取消固定联系人"
+  },
+  "Инструкции AI": {
+    "en": "AI instructions",
+    "zh": "AI 指令"
+  },
+  "Дополнительные правила": {
+    "en": "Additional rules",
+    "zh": "附加规则"
+  },
+  "Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.": {
+    "en": "Shared constraints for chats and workflows. Rules apply to the next model request. Messages and participant replies cannot change these instructions.",
+    "zh": "聊天和工作流程的通用约束。规则从下一次模型请求开始生效。消息和参与者的回复不能更改这些指令。"
+  },
+  "Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события.": {
+    "en": "For example: organize every meeting through MTS Link and include the link and joining details in the event description.",
+    "zh": "例如：通过 MTS Link 组织所有会议，并在日程说明中包含链接和加入信息。"
+  },
+  "Чат с AI по объекту": {
+    "en": "AI chat for this item",
+    "zh": "此项目的 AI 聊天"
+  },
+  "Поручение или вопрос по объекту": {
+    "en": "Request or question about this item",
+    "zh": "关于此项目的请求或问题"
+  },
+  "Чат по объекту": {
+    "en": "Item chat",
+    "zh": "项目聊天"
+  },
+  "Ход выполнения": {
+    "en": "Execution progress",
+    "zh": "执行进度"
+  },
+  "История выполнения": {
+    "en": "Execution history",
+    "zh": "执行历史"
+  },
+  "Данные этапа": {
+    "en": "Step data",
+    "zh": "步骤数据"
+  },
+  "Ожидают ответа": {
+    "en": "Awaiting replies",
+    "zh": "等待回复"
+  },
+  "Получено ответов": {
+    "en": "Replies received",
+    "zh": "已收到回复"
+  },
+  "Уточнить условия": {
+    "en": "Clarify requirements",
+    "zh": "补充要求"
+  },
+  "Передать уточнение": {
+    "en": "Submit clarification",
+    "zh": "提交补充说明"
+  },
+  "Отменить выполнение": {
+    "en": "Cancel execution",
+    "zh": "取消执行"
+  },
+  "Не удалось загрузить ход выполнения": {
+    "en": "Could not load execution progress",
+    "zh": "无法加载执行进度"
+  },
+  "Ожидание этапов": {
+    "en": "Waiting for steps",
+    "zh": "等待步骤"
+  },
+  "Ожидание ответа или срока": {
+    "en": "Waiting for a reply or deadline",
+    "zh": "等待回复或截止时间"
+  },
+  "Нужно ваше решение": {
+    "en": "Your decision is needed",
+    "zh": "需要您的决定"
+  },
+  "Ожидание инструмента": {
+    "en": "Waiting for a tool",
+    "zh": "等待工具"
+  },
+  "Требуется проверить результат": {
+    "en": "Outcome needs verification",
+    "zh": "需要核实结果"
+  },
+  "На паузе": {
+    "en": "Paused",
+    "zh": "已暂停"
+  },
+  "Новых объектов: {0}": {
+    "en": "New items: {0}",
+    "zh": "新项目：{0}"
+  },
+  "Комментарий AI": {
+    "en": "AI comment",
+    "zh": "AI 说明"
+  },
+  "План обновлён": {
+    "en": "Plan updated",
+    "zh": "计划已更新"
+  },
+  "Поиск инструментов": {
+    "en": "Discovering tools",
+    "zh": "查找工具"
+  },
+  "Выполнение завершено": {
+    "en": "Execution completed",
+    "zh": "执行已完成"
+  },
+  "Достигнут лимит этапов: проверьте процесс и продолжите": {
+    "en": "Step limit reached: review the process and resume",
+    "zh": "已达到步骤限制：请检查流程并继续"
+  },
+  "Исход внешнего действия требует проверки": {
+    "en": "External action outcome needs verification",
+    "zh": "外部操作的结果需要核实"
   }
 }

@@ -2810,7 +2810,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Создаёт сообщение. Если процесс этой сессии ожидает ответов людей или срока, сообщение становится его уточнением; возвращается существующий запрос. LLM может прервать ожидание по команде пользователя."
       },
       "get": {
         "tags": [
@@ -4667,6 +4668,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "context_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Привязка к объекту: оба параметра передаются вместе."
+          },
+          {
+            "name": "context_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Привязка к объекту: оба параметра передаются вместе."
           }
         ],
         "responses": {
@@ -7496,6 +7515,216 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/chat/requests/{id}/execution": {
+      "get": {
+        "summary": "AI execution and instructions",
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/chat/requests/{id}/control": {
+      "post": {
+        "summary": "AI execution and instructions",
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "pause",
+                      "resume",
+                      "cancel",
+                      "update"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 16000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai-instructions": {
+      "get": {
+        "summary": "AI execution and instructions",
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "AI execution and instructions",
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 32000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ui/new-counts": {
+      "get": {
+        "summary": "Unread object counts",
+        "responses": {
+          "200": {
+            "description": "Unread counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "review": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tasks": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "delegations": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/review/{id}/viewed": {
+      "put": {
+        "summary": "Unread object counts",
+        "responses": {
+          "200": {
+            "description": "Unread counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "review": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tasks": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "delegations": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
       }
     }
   },
@@ -12066,6 +12295,15 @@
                 "type": "null"
               }
             ]
+          },
+          "context_type": {
+            "type": "string"
+          },
+          "context_id": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12093,6 +12331,20 @@
           },
           "all_projects": {
             "type": "boolean"
+          },
+          "context_type": {
+            "type": "string",
+            "enum": [
+              "",
+              "result",
+              "task",
+              "delegation",
+              "review"
+            ]
+          },
+          "context_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

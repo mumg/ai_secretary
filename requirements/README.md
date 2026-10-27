@@ -19,6 +19,7 @@
 | Вкладка «Персоны», общий справочник и проверка транскрипций | [person-directory.md](person-directory.md) |
 | Адресная книга Exchange и плагинов | [address-book.md](address-book.md) |
 | Склонение имён и фамилий для заголовков | [person-name-formatting.md](person-name-formatting.md) |
+| Чат объектов и динамические процессы AI | [dynamic-object-chat.md](dynamic-object-chat.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |

@@ -508,7 +508,7 @@ func (q *request) systemStatus() M {
 			overall = str(c, "status")
 		}
 	}
-	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "llm_token_usage": q.llmTokenUsage(), "document_analyses": q.documentAnalysisStatus(), "analysis_runs": q.analysisRunStatus()}
+	return M{"new_counts": q.newObjectCounts(), "overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "llm_token_usage": q.llmTokenUsage(), "document_analyses": q.documentAnalysisStatus(), "analysis_runs": q.analysisRunStatus()}
 }
 
 func folderStatus(source, folder, metrics M) M {

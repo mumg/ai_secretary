@@ -52,10 +52,36 @@ func (q *request) workflowEffectApproved(n workflowNode, env, step, run, compone
 
 // The immutable input is authoritative even if a step edits source/original.
 func (q *request) workflowActionFresh(run M) bool {
+	if run["object_type"] == "chat" {
+		c := obj(obj(run, "input"), "context")
+		if revision := str(c, "_ai_rules_revision"); revision != "" && revision != hash(str(q.settings(), "ai_instructions")) {
+			return false
+		}
+		if revision := str(c, "_ai_updates_revision"); revision != "" {
+			rows := q.rows(`SELECT user_updates FROM chat_requests WHERE id::text=$1`, run["object_id"])
+			if len(rows) > 0 && revision != hash(rows[0]["user_updates"]) {
+				return false
+			}
+		}
+	}
 	source := obj(obj(run, "input"), "source")
 	if run["mode"] != "live" || source["kind"] != "action" {
 		return true
 	}
 	current := q.workflowInput(str(run, "object_type"), str(run, "object_id"))
 	return string(workflowJSON(obj(current, "original")["updated_at"])) == string(workflowJSON(source["revision"]))
+}
+
+func (q *request) workflowInternalToolApproved(n workflowNode, env, step, run M) bool {
+	if run["object_type"] != "chat" {
+		return true
+	}
+	if !q.workflowActionFresh(run) {
+		fail(409, "Условия действия изменились")
+	}
+	if !boolean(workflowNodeOptions(n), "require_review") {
+		return true
+	}
+	obj(env, "context")["proposed_action"] = M{"tool": n.Name, "arguments": n.Parameters}
+	return q.workflowEffectApproved(n, env, step, run, M{"reads": []string{"context.proposed_action"}})
 }

@@ -475,6 +475,8 @@
     "all_projects",
     "created_at",
     "updated_at",
-    "message_count"
+    "message_count",
+    "context_type",
+    "context_id"
   ]
 }

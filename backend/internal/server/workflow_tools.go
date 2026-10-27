@@ -20,6 +20,9 @@ func (q *request) workflowFunctionComponents() []M {
 	return out
 }
 func (q *request) workflowSaveFunction(n workflowNode, env, step, run M) (string, []int) {
+	if !q.workflowInternalToolApproved(n, env, step, run) {
+		return "WAITING_REVIEW", []int{}
+	}
 	p := n.Parameters
 	schema := obj(p, "input_schema")
 	if str(schema, "type") != "object" {
@@ -47,6 +50,9 @@ func (q *request) workflowSaveFunction(n workflowNode, env, step, run M) (string
 	return "COMPLETED", []int{0}
 }
 func (q *request) workflowCallFunction(n workflowNode, env, step, run M) (string, []int) {
+	if !q.workflowInternalToolApproved(n, env, step, run) {
+		return "WAITING_REVIEW", []int{}
+	}
 	id := strings.TrimPrefix(n.Type, "function:")
 	def := q.workflowDefinition(id)
 	if !boolean(def, "callable") || def["deleted_at"] != nil || int(num(def, "published_version")) != n.TypeVersion {

@@ -84,7 +84,7 @@ func (q *request) chatManageWorkflow(m M, publish func(chatUpdate)) M {
 	// Plan from user-authored conversation before archive retrieval. Archive
 	// candidates never participate in authorization for configuration changes.
 	publish(chatUpdate{Stage: "intent", Message: "Определяю категорию запроса"})
-	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: chatIntentPrompt, Input: M{"classification_only": true, "tool_catalog": toolCatalogSummary(q.toolCatalog()), "user_request": m["query"], "history": fitHistory(m["history"], 8000)}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: chatIntentPrompt, Input: M{"object_context": m["object_context"], "classification_only": true, "tool_catalog": toolCatalogSummary(q.toolCatalog()), "user_request": m["query"], "history": fitHistory(m["history"], 8000)}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 		publish(chatUpdate{Stage: "intent", Message: fmt.Sprintf("Определяю категорию запроса: получено %d символов", len([]rune(text)))})
 	}}}))
 	category := str(intent, "category")

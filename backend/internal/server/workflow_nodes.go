@@ -119,6 +119,8 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 		return q.workflowSendMail(n, env, step, run)
 	case "core.confluence.publish":
 		return q.workflowConfluencePublish(n, env, step, run)
+	case "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result":
+		return q.workflowExecutionTool(n, env, step, run)
 	case "core.send_mail":
 		return q.workflowSendMail(n, env, step, run)
 	case "core.loop":
@@ -200,6 +202,9 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 			return "WAITING_TIME", []int{}
 		}
 	case "core.create_task":
+		if !q.workflowInternalToolApproved(n, env, step, run) {
+			return "WAITING_REVIEW", []int{}
+		}
 		// Queued executions retain their old graph snapshot after an update.
 		if workflowLegacyMeetingFallback(run) {
 			return "COMPLETED", []int{0}
@@ -232,6 +237,9 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 		}
 		c["created_task"] = row
 	case "core.create_assignment":
+		if !q.workflowInternalToolApproved(n, env, step, run) {
+			return "WAITING_REVIEW", []int{}
+		}
 		values := M{"title": str(env, "title"), "status": "IN_REVIEW", "assignee_name": "", "assignee_email": ""}
 		for _, key := range []string{"title", "description", "expected_result", "assignee_name", "assignee_email", "due_at", "status"} {
 			if value, ok := p[key]; ok {
