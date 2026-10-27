@@ -86,8 +86,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	}
 	agent["children"], agent["observations"] = pending, observations
 	if len(pending) > 0 {
-		q.chatCheckWaitUpdate(original, agent)
-		live.publish(chatUpdate{Stage: "tools", Message: "Ожидаю завершения этапов процесса"})
+		live.publish(chatUpdate{Stage: "tools", Message: q.chatWaitingMessage(original["id"])})
 		return wait()
 	}
 	current := q.one(`SELECT user_updates,agent_plan FROM chat_requests WHERE id=$1`, original["id"])

@@ -216,8 +216,7 @@
             <button id="new-messages" hidden>К новым сообщениям ↓</button>
             <form id="chat-form" class="composer">
               <label>Проект<select id="chat-project"><option value="">Общее пространство</option><option value="*">Все проекты</option></select></label>
-              <button type="button" id="suggest-project">Предложить проект по вопросу</button>
-              <div id="project-suggestions" aria-live="polite"></div>
+              <div id="chat-quick-replies" class="chat-quick-replies" aria-live="polite"></div>
               <label class="sr-only" for="message">Вопрос AI</label
               ><textarea
                 id="message"

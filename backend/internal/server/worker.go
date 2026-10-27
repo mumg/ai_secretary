@@ -650,6 +650,9 @@ func (q *request) upsertMeeting(event M) {
 	}
 }
 func (s *Server) processChat(ctx context.Context) bool {
+	if s.processChatControls(ctx) {
+		return true
+	}
 	var id any
 	attempt := 0
 	var live *chatLiveWriter

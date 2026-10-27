@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -251,7 +252,7 @@ func TestDynamicWaitTimeoutAndUserInterruption(t *testing.T) {
 				if boolean(input, "classification_only") {
 					return M{"category": "tools"}
 				}
-				if boolean(input, "wait_control") {
+				if boolean(input, "execution_control") {
 					controls.Add(1)
 					ids := []string{}
 					if mode == "interrupt" {
@@ -259,7 +260,11 @@ func TestDynamicWaitTimeoutAndUserInterruption(t *testing.T) {
 							ids = append(ids, str(w, "id"))
 						}
 					}
-					return M{"step_ids": ids, "reason": "Условия ожидания проверены."}
+					action := "update"
+					if mode == "interrupt" {
+						action = "interrupt_wait"
+					}
+					return M{"action": action, "step_ids": ids, "reply": "Условия ожидания проверены."}
 				}
 				decisions.Add(1)
 				obs := workflowRecords(input["observations"])
@@ -301,6 +306,7 @@ func TestDynamicWaitTimeoutAndUserInterruption(t *testing.T) {
 					})
 					t.Fatal("command queued behind wait")
 				}
+				s.processChatControls(context.Background())
 				pumpToolWorkflow(t, s, 15)
 				if controls.Load() != 1 {
 					t.Fatal("command not interpreted exactly once", controls.Load())
@@ -323,5 +329,303 @@ func TestDynamicWaitTimeoutAndUserInterruption(t *testing.T) {
 				t.Fatal("request sent again", sent.Load())
 			}
 		})
+	}
+}
+
+func TestThreadObjectChatReadsBoundHistoryInPages(t *testing.T) {
+	s := testServer(t)
+	var thread M
+	policyJob(t, s, func(q *request) {
+		for _, source := range []string{"synthetic_thread", "synthetic_other"} {
+			q.insert("communication_sources", M{"id": source, "label": "Synthetic source", "source_type": "imap", "enabled": false})
+			for i := 0; i < 33; i++ {
+				event := q.createEvent(M{"source_id": source, "source_type": "plugin", "event_type": "message", "external_id": fmt.Sprint(i), "thread_external_id": "shared-external-id", "subject": "Synthetic conversation", "author": "sender@example.test", "participants": []M{{"name": "Synthetic Sender", "address": "sender@example.test", "role": "from"}}, "direction": "INCOMING", "body": fmt.Sprintf("%s message %02d", source, i), "content_hash": fmt.Sprint(i), "occurred_at": time.Now().Add(time.Duration(i-40) * time.Minute)})
+				if i == 32 {
+					q.update("communication_events", event["id"], M{"analysis_state": "IGNORED"})
+				}
+				q.rebuildThread(event, M{})
+			}
+		}
+		thread = q.one(`SELECT * FROM conversation_threads WHERE source_id='synthetic_thread'`)
+		q.update("conversation_threads", thread["id"], M{"summary": "Synthetic summary", "topics": []M{{"topic": "Synthetic topic"}}})
+	})
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{"context_type": "thread", "context_id": thread["id"]}, 201).(map[string]any))
+	if session["context_type"] != "thread" {
+		t.Fatal("thread binding lost")
+	}
+	chatWorkflowModel(t, s, func(input M) any {
+		data := obj(obj(input, "object_context"), "data")
+		events := workflowRecords(data["events"])
+		if data["summary"] != "Synthetic summary" || len(events) != 30 || !boolean(data, "has_more_events") || num(data, "next_offset") != 30 || num(data, "event_count") != 32 {
+			t.Error("thread context incomplete", pick(data, "summary", "event_count", "has_more_events", "next_offset"))
+		}
+		if len(events) > 0 && (events[0]["body"] != "synthetic_thread message 31" || obj(events[0], "sender")["address"] != "sender@example.test") {
+			t.Error("wrong source, visibility, order or sender")
+		}
+		obs := workflowRecords(input["observations"])
+		if len(obs) == 0 {
+			return M{"action": "call", "tool_id": "core.context.refresh", "arguments": M{"events_offset": 30, "events_limit": 30}}
+		}
+		older := obj(obj(obs[0], "result"), "data")
+		history := workflowRecords(older["events"])
+		if len(history) != 2 || boolean(older, "has_more_events") || older["next_offset"] != nil {
+			t.Error("remaining history missing", pick(older, "event_count", "events_offset", "has_more_events"))
+		} else if history[1]["body"] != "synthetic_thread message 00" {
+			t.Error("wrong oldest message")
+		}
+		return M{"action": "answer", "answer": "История переписки прочитана."}
+	})
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Прочитай ранние сообщения этой переписки"}, 202).(map[string]any))
+	s.processChat(context.Background())
+	pumpToolWorkflow(t, s, 15)
+	result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if result["status"] != "COMPLETED" {
+		t.Fatal("thread conversation failed", result["status"], result["error"])
+	}
+	if len(call(t, s, "GET", "/api/v1/chat/sessions", nil, 200).([]any)) != 0 {
+		t.Fatal("thread chat mixed with general chat")
+	}
+	call(t, s, "POST", "/api/v1/chat/sessions", M{"context_type": "thread", "context_id": newID()}, 404)
+}
+
+func TestSingleChatComposerControlsPauseReviewAndCancel(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		t.Run(fmt.Sprint(cancel), func(t *testing.T) {
+			s := testServer(t)
+			chatWorkflowModel(t, s, func(input M) any {
+				if boolean(input, "classification_only") {
+					return M{"category": "tools"}
+				}
+				if boolean(input, "execution_control") {
+					messages := stringsArray(input["new_messages"])
+					command := messages[len(messages)-1]
+					switch command {
+					case "Pause synthetic process":
+						return M{"action": "pause", "reply": "Приостановлено."}
+					case "Resume synthetic process":
+						return M{"action": "resume", "reply": "Продолжаю."}
+					case "Cancel synthetic process":
+						return M{"action": "cancel", "reply": "Выполнение отменено."}
+					case "Unclear synthetic answer":
+						review := workflowRecords(input["reviews"])[0]
+						return M{"action": "reply", "reply": "Какой вариант выбрать?", "offer_review_id": review["id"]}
+					case "Different synthetic answer":
+						return M{"action": "reply", "reply": "Уточните требуемый результат."}
+					case "Choose second variant":
+						review := workflowRecords(input["reviews"])[0]
+						return M{"action": "review", "review_id": review["id"], "revision": review["revision"], "status": "APPROVED", "selected_ids": []string{"second"}, "reply": "Выбран второй вариант."}
+					}
+					t.Error("unexpected control message", command)
+				}
+				if len(workflowRecords(input["observations"])) == 0 {
+					return M{"action": "call", "tool_id": "core.review", "arguments": M{"title": "Synthetic choice", "answer_mode": "single", "options": []M{{"id": "first", "label": "First variant", "value": "first"}, {"id": "second", "label": "Second variant", "value": "second"}}}}
+				}
+				return M{"action": "answer", "answer": "Второй вариант применён."}
+			})
+			session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Ask me to choose a synthetic variant"}, 202).(map[string]any))
+			s.processChat(context.Background())
+			pumpToolWorkflow(t, s, 15)
+			id := str(turn, "id")
+			send := func(text string) {
+				response := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": text}, 202).(map[string]any))
+				if response["id"] != turn["id"] {
+					t.Fatal("message did not steer active process")
+				}
+				if len(workflowRecords(response["suggestions"])) != 0 {
+					t.Fatal("old choices remain after user reply")
+				}
+				if !s.processChatControls(context.Background()) {
+					t.Fatal("control not handled")
+				}
+			}
+			initial := M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
+			if len(workflowRecords(initial["suggestions"])) != 2 {
+				t.Fatal("initial answer choices missing")
+			}
+			send("Unclear synthetic answer")
+			again := M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
+			if len(workflowRecords(again["suggestions"])) != 2 {
+				t.Fatal("model could not ask again")
+			}
+			send("Different synthetic answer")
+			pumpToolWorkflow(t, s, 5)
+			different := M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
+			if len(workflowRecords(different["suggestions"])) != 0 {
+				t.Fatal("old question automatically restored buttons")
+			}
+			send("Pause synthetic process")
+			pumpToolWorkflow(t, s, 5)
+			state := M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
+			if state["control_state"] != "PAUSED" {
+				t.Fatal("pause lost")
+			}
+			send("Resume synthetic process")
+			if cancel {
+				send("Cancel synthetic process")
+			} else {
+				send("Choose second variant")
+				pumpToolWorkflow(t, s, 15)
+			}
+			state = M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
+			expected := "COMPLETED"
+			if cancel {
+				expected = "FAILED"
+			}
+			if state["status"] != expected {
+				t.Fatal(state["status"], state["error"])
+			}
+			dialogue := workflowRecords(state["messages"])
+			if len(dialogue) < 7 {
+				t.Fatal("questions, corrections or replies absent", dialogue)
+			}
+			policyJob(t, s, func(q *request) {
+				if len(workflowRecords(q.get("chat_requests", id)["user_updates"])) != 0 {
+					t.Error("confirmation wrongly invalidated action conditions")
+				}
+				if !cancel {
+					review := q.wfOne(`SELECT * FROM wf_reviews LIMIT 1`)
+					if review["state"] != "APPROVED" || stringsArray(obj(review, "answer")["selected_ids"])[0] != "second" {
+						t.Error("wrong review answer")
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestChatTextApprovalKeepsActionFresh(t *testing.T) {
+	var sent atomic.Int64
+	s, _, _ := workflowMailTestSetup(t, "", []any{}, func(w http.ResponseWriter, r *http.Request) {
+		body := string(must(io.ReadAll(r.Body)))
+		if strings.Contains(body, "<m:CreateItem ") {
+			sent.Add(1)
+		}
+		workflowMailSOAP(w, body)
+	})
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		if boolean(input, "execution_control") {
+			review := workflowRecords(input["reviews"])[0]
+			return M{"action": "review", "review_id": review["id"], "revision": review["revision"], "status": "APPROVED", "reply": "Отправка согласована."}
+		}
+		if len(workflowRecords(input["observations"])) > 0 {
+			return M{"action": "answer", "answer": "Запрос отправлен."}
+		}
+		return M{"action": "call", "tool_id": "core.people.request", "require_review": true, "arguments": M{"to": []string{"recipient@example.test"}, "subject": "Synthetic approval request", "body": "Synthetic question", "deadline": time.Now().Add(time.Hour).Format(time.RFC3339)}}
+	})
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Согласуй со мной запрос recipient@example.test и отправь его"}, 202).(map[string]any))
+	s.processChat(context.Background())
+	pumpToolWorkflow(t, s, 15)
+	call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Подтверждаю отправку указанного письма"}, 202)
+	if !s.processChatControls(context.Background()) {
+		t.Fatal("text confirmation not processed")
+	}
+	pumpToolWorkflow(t, s, 15)
+	s.dispatchWorkflowMail(context.Background())
+	pumpToolWorkflow(t, s, 15)
+	if sent.Load() != 1 {
+		t.Fatal("approved action was invalidated or duplicated", sent.Load())
+	}
+	result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if result["status"] != "COMPLETED" {
+		t.Fatal(result["status"], result["error"])
+	}
+}
+
+func TestChatCorrectionReplansPendingReview(t *testing.T) {
+	s := testServer(t)
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		if boolean(input, "execution_control") {
+			return M{"action": "update", "reply": "Учту новые условия и уточню выбор."}
+		}
+		title := "Synthetic original question"
+		if len(workflowRecords(input["user_updates"])) > 0 {
+			title = "Synthetic revised question"
+		}
+		return M{"action": "call", "tool_id": "core.review", "arguments": M{"title": title, "answer_mode": "text"}}
+	})
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Подготовь синтетический выбор"}, 202)
+	s.processChat(context.Background())
+	pumpToolWorkflow(t, s, 15)
+	call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Измени ограничения и предложи другие варианты"}, 202)
+	s.processChatControls(context.Background())
+	pumpToolWorkflow(t, s, 15)
+	policyJob(t, s, func(q *request) {
+		old := q.wfOne(`SELECT state FROM wf_reviews WHERE title='Synthetic original question'`)
+		revised := q.wfRows(`SELECT state FROM wf_reviews WHERE title='Synthetic revised question'`)
+		if old["state"] != "CANCELLED" || len(revised) != 1 || revised[0]["state"] != "PENDING" {
+			t.Error("correction did not replan obsolete review", old, revised)
+		}
+	})
+}
+
+func TestChatAcceptsAnotherMessageWhileInterpretingControl(t *testing.T) {
+	s := testServer(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int64
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		if boolean(input, "execution_control") {
+			if calls.Add(1) == 1 {
+				close(entered)
+				<-release
+				return M{"action": "pause", "reply": "На паузе."}
+			}
+			if input["control_state"] != "PAUSED" {
+				t.Error("new message lost preceding state")
+			}
+			return M{"action": "resume", "reply": "Продолжаю."}
+		}
+		return M{"action": "call", "tool_id": "core.review", "arguments": M{"title": "Synthetic question", "answer_mode": "text"}}
+	})
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Ask a synthetic question"}, 202).(map[string]any))
+	s.processChat(context.Background())
+	pumpToolWorkflow(t, s, 12)
+	call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Pause"}, 202)
+	done := make(chan bool, 1)
+	go func() { done <- s.processChatControls(context.Background()) }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("model not called")
+	}
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Resume"}, 202)
+	}()
+	select {
+	case <-sent:
+	case <-time.After(3 * time.Second):
+		close(release)
+		<-done
+		t.Fatal("composer blocked behind LLM transaction")
+	}
+	close(release)
+	if !<-done {
+		t.Fatal("first message failed")
+	}
+	state := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if state["control_state"] != "INPUT_PENDING" || len(workflowRecords(state["suggestions"])) != 0 {
+		t.Fatal("new reply was consumed or old choices reappeared")
+	}
+	if !s.processChatControls(context.Background()) {
+		t.Fatal("second message lost")
+	}
+	state = M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if state["control_state"] != "RUNNING" {
+		t.Fatal("second instruction not applied")
 	}
 }

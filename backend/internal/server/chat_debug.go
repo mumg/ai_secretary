@@ -101,5 +101,10 @@ func (q *request) chatRequestRead(row M) M {
 	// Compatibility for clients from the former persistent per-message debugger.
 	row["debug"] = false
 	row["debug_responses"] = []M{}
+	row["messages"] = q.chatDialogue(row["id"])
+	row["suggestions"] = q.chatSuggestions(row["id"])
+	if live := q.rows(`SELECT stage,message,sources,steps,partial_answer FROM chat_request_live WHERE request_id=$1`, row["id"]); len(live) > 0 {
+		row["live"] = live[0]
+	}
 	return project("ChatRequestRead", row)
 }

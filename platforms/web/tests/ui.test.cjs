@@ -75,6 +75,7 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
     "markdown-it.min.js",
     "app-core.js",
     "realtime.js",
+    "object-chat.js",
     "app.js",
   ])
     w.eval(fs.readFileSync(path.join(root, "assets", file), "utf8"));
@@ -1062,7 +1063,7 @@ test('memory tab scopes project records and drops previous detail on switch', as
   assert.ok(requests.some(x=>x.includes('project_id=project-sample')));
 });
 
-test('project suggestions require selection and chat omits invalidated context', async t => {
+test('project scope is selected explicitly and chat omits invalidated context', async t => {
   const base=createAPI(), original=base.handle;let submitted;
   base.handle=async (url,options={})=>{
     const u=new URL(url,'http://localhost');const reply=body=>({ok:true,status:200,json:async()=>body});
@@ -1073,9 +1074,9 @@ test('project suggestions require selection and chat omits invalidated context',
     return original(url,options);
   };
   const {d,w}=setup(t,base);await settle();click(d,'#chat-toggle');await settle();
-  d.getElementById('message').value='How does the sample protocol work?';click(d,'#suggest-project');await settle();
-  assert.equal(d.getElementById('chat-project').value,'');assert.match(d.getElementById('project-suggestions').textContent,/Example guide/);
-  click(d,'[data-choose-project]');await settle();assert.equal(d.getElementById('chat-project').value,'sample-project');
+  assert.equal(d.getElementById('suggest-project'),null);
+  const project=d.getElementById('chat-project');project.value='sample-project';project.dispatchEvent(new w.Event('change'));await settle();
+  d.getElementById('message').value='How does the sample protocol work?';
   d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
   assert.deepEqual(submitted.tag_ids,['sample-project']);assert.deepEqual(submitted.history,[]);
 });
@@ -1226,11 +1227,9 @@ test('chat URL restores selected conversation and conversation drafts stay separ
 
 test('composer keeps the question box in the wide grid column',()=>{
  const css=fs.readFileSync(path.join(root,'assets','app.css'),'utf8');
- const blocks=css.match(/#project-suggestions[^{]*\{[^}]*\}/g)||[];
- assert.ok(blocks.some(b=>b.startsWith('#project-suggestions {')&&/grid-column:\s*1\s*\/\s*-1/.test(b)),
-   'project suggestions must span the full composer row; otherwise grid auto-placement pushes #message into the narrow column next to #suggest-project');
- assert.ok(blocks.some(b=>/#project-suggestions:empty/.test(b)&&/display:\s*none/.test(b)),
-   'the empty suggestions block must not reserve a grid row');
+ const blocks=css.match(/\.chat-quick-replies[^{]*\{[^}]*\}/g)||[];
+ assert.ok(blocks.some(b=>/grid-column:\s*1\s*\/\s*-1/.test(b)),'answer choices span the full composer row');
+ assert.ok(blocks.some(b=>/:empty/.test(b)&&/display:\s*none/.test(b)),'empty choices reserve no row');
  assert.ok(/#send\s*\{[^}]*justify-self:\s*end/.test(css),'send button stays compact at the right edge instead of stretching to the suggest-button column width');
 });
 
@@ -1459,7 +1458,8 @@ test('review displays semantic fields and autosaves a popup edit before approval
  const {w,d}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="semantic-review"]');await settle();
  const detail=d.querySelector('#detail');
  assert.equal(detail.querySelector('.review-source [data-open-id="event1"]').textContent,'Synthetic source message');
- assert.equal(detail.querySelector('textarea, pre'),null);
+ assert.equal(detail.querySelector('.review-content').querySelector('textarea, pre'),null);
+ assert.equal(detail.querySelector('.object-chat details').open,false);
  assert.ok(detail.querySelector('.review-value strong'));
  assert.doesNotMatch(detail.textContent,/secret-task-id|confidence|technical-model|Сохранение контекста|Подтверждение разрешает/);
  assert.equal(detail.querySelector('[data-review-decision="APPROVED"]').textContent,'Подтвердить');

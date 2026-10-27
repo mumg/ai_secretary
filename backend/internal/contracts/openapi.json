@@ -2811,7 +2811,7 @@
             }
           }
         },
-        "description": "Создаёт сообщение. Если процесс этой сессии ожидает ответов людей или срока, сообщение становится его уточнением; возвращается существующий запрос. LLM может прервать ожидание по команде пользователя."
+        "description": "Создаёт сообщение. При незавершённом процессе этой сессии сообщение поступает ему как команда или уточнение через LLM, включая ответы на review и управление паузой. Возвращается существующий запрос."
       },
       "get": {
         "tags": [
@@ -8356,6 +8356,27 @@
             },
             "deprecated": true,
             "description": "Deprecated; always empty. Use the live debugger stream."
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "live": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "control_state": {
+            "type": "string"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
           }
         },
         "type": "object",
@@ -12339,7 +12360,8 @@
               "result",
               "task",
               "delegation",
-              "review"
+              "review",
+              "thread"
             ]
           },
           "context_id": {

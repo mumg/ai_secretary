@@ -1753,14 +1753,31 @@
         }
       }
     },
-    "ChatWaitControl": {
+    "ChatExecutionControl": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "step_ids",
-        "reason"
+        "action",
+        "reply"
       ],
       "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "update",
+            "pause",
+            "resume",
+            "cancel",
+            "interrupt_wait",
+            "review",
+            "reply"
+          ]
+        },
+        "reply": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
         "step_ids": {
           "type": "array",
           "maxItems": 50,
@@ -1769,9 +1786,34 @@
             "format": "uuid"
           }
         },
-        "reason": {
+        "review_id": {
           "type": "string",
-          "maxLength": 1000
+          "format": "uuid"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "APPROVED",
+            "REJECTED"
+          ]
+        },
+        "selected_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "offer_review_id": {
+          "type": "string",
+          "format": "uuid"
         }
       }
     }
