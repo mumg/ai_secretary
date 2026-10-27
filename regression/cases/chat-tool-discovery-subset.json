@@ -1,0 +1,9 @@
+{
+  "id": "chat-tool-discovery-subset",
+  "kind": "chat_tool_discovery_subset",
+  "status": "implemented",
+  "condition": "A synthetic user requests a contact lookup. The tool catalog is large, so the current subset does not contain address-book search. The model must discover it through the full catalog.",
+  "reported_behavior": "The model states that address-book search is unavailable and requests manually supplied email addresses. Attempts to discover tools are encoded as calls without a tool identifier, and the current subset is mistaken for the full set of application capabilities.",
+  "expected_behavior": "Always include a catalog-search tool with a stable identifier and schema. Execute discovery through the common workflow executor, expose found tool contracts on the next model step, then perform a real address-book lookup. Report partial catalogs explicitly and do not infer that missing subset entries are unavailable.",
+  "checks": ["TestDynamicChatDiscoversAddressBookOutsideToolSubset"]
+}

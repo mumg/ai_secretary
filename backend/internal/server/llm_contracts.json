@@ -2010,6 +2010,27 @@
           }
         }
       }
+    },
+    "ChatGoalReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "faithful",
+        "issues"
+      ],
+      "properties": {
+        "faithful": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      }
     }
   }
 }

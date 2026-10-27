@@ -7,9 +7,16 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Ложное отсутствие адресной книги при сокращённой выборке инструментов:
+`cases/chat-tool-discovery-subset.json`
+(`TestDynamicChatDiscoversAddressBookOutsideToolSubset`). Проверяются постоянно
+доступный поиск полного каталога, общий исполнитель workflow, передача найденных
+контрактов следующему шагу и настоящий поиск синтетического контакта.
+
 Модель расширяет запрос дополнительным действием, а ядро заранее определяет
 предметные критерии вместо анализа моделью: `cases/chat-model-defined-objective.json`
 (`TestDynamicChatPlanRequiresExecutableAction`,
+`TestDynamicChatRejectsExpandedGoalBeforeExecuting`,
 `TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart`,
 `TestDynamicChatRequiresModelCompletionAssessment`,
 `TestDynamicChatCorrectionRevisesModelUnderstanding`,
