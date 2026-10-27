@@ -1,17 +1,12 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/mail"
 	"regexp"
 	"strings"
 	"time"
-
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/renderer/html"
 )
 
 func (q *request) meetingMailSource(meeting M) M {
@@ -45,15 +40,14 @@ func (q *request) meetingOrganizerIsOwner(meeting M) bool {
 }
 
 func meetingRecipients(meeting, source M) []string {
-	self := strings.ToLower(strings.TrimSpace(str(obj(source, "settings"), "primary_smtp_address")))
-	organizer := strings.ToLower(strings.TrimSpace(str(obj(meeting, "organizer"), "address")))
+	self := calendarOwner(source)
 	seen := map[string]bool{}
 	out := []string{}
-	attendees, _ := meeting["attendees"].([]any)
-	for _, attendee := range attendees {
+	people := append([]any{meeting["organizer"]}, meetingAttendees(meeting["attendees"])...)
+	for _, attendee := range people {
 		person := obj(M{"person": attendee}, "person")
 		address := strings.ToLower(strings.TrimSpace(str(person, "address")))
-		if parsed, err := mail.ParseAddress(address); err != nil || parsed.Address != address || address == self || address == organizer || seen[address] {
+		if parsed, err := mail.ParseAddress(address); err != nil || parsed.Address != address || address == self || seen[address] {
 			continue
 		}
 		seen[address] = true
@@ -181,21 +175,19 @@ func (q *request) resultMailState(result M) {
 var signatureImageMarker = regexp.MustCompile(`\[\[image:([A-Za-z0-9_-]{1,64})\]\]`)
 
 func meetingMailHTML(body string, images []any) string {
-	var rendered bytes.Buffer
-	markdown := goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithRendererOptions(html.WithHardWraps()))
-	check(markdown.Convert([]byte(body), &rendered))
+	rendered := markdownDocumentHTML(body)
 	available := map[string]bool{}
 	for _, value := range images {
 		available[str(meetingPerson(value), "id")] = true
 	}
-	content := signatureImageMarker.ReplaceAllStringFunc(rendered.String(), func(marker string) string {
+	content := signatureImageMarker.ReplaceAllStringFunc(rendered, func(marker string) string {
 		id := marker[len("[[image:") : len(marker)-2]
 		if !available[id] {
 			return ""
 		}
 		return `<img src="cid:signature-` + id + `@ai-secretary" alt="Изображение в подписи" style="max-width:100%;height:auto">`
 	})
-	return `<html><body><div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#202124">` + content + `</div></body></html>`
+	return content
 }
 
 func ewsMeetingMail(mailing, source M, saveDraft bool) string {

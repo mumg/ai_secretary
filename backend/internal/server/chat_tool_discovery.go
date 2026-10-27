@@ -7,7 +7,7 @@ func chatAvailableTools(catalog, loaded []M) []M {
 	essential := []M{}
 	for _, tool := range catalog {
 		switch tool["id"] {
-		case "core.tools.search", "core.review", "core.execution.result":
+		case "core.tools.search", "core.review", "core.execution.result", "core.context.refresh":
 			essential = append(essential, tool)
 		}
 	}

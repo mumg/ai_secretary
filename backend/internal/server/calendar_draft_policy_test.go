@@ -41,6 +41,10 @@ func TestCalendarDraftRuleOverridesInvitationsAtEveryStage(t *testing.T) {
 						t.Error("outgoing draft setting bypassed", mode)
 					}
 					node := must(parseXML([]byte(body)))
+					eventBody := node.First("CalendarItem").First("Body")
+					if eventBody.Attr["BodyType"] != "HTML" || !strings.Contains(eventBody.Text, "<strong>Итоги</strong>") || !strings.Contains(eventBody.Text, "<ol>") {
+						t.Error("dispatched calendar event lost Markdown formatting")
+					}
 					if node.First("StartTimeZone").Attr["Id"] != "Russian Standard Time" || node.First("EndTimeZone").Attr["Id"] != "Russian Standard Time" || node.First("Start").Text != "2026-11-05T12:30:00Z" {
 						t.Error("Exchange creation lost the profile timezone or absolute time")
 					}
@@ -55,7 +59,7 @@ func TestCalendarDraftRuleOverridesInvitationsAtEveryStage(t *testing.T) {
 			})
 			setDraft(mode == "before_approval" || mode == "disabled_after_queue")
 			graph := workflowLinear([]string{"core.trigger", "core.calendar.event_create", "core.finish"})
-			graph.Nodes[1].Parameters = M{"subject": "Synthetic unsent meeting", "attendees": []string{"participant@example.test"}, "start": "2026-11-05T15:30:00+03:00", "end": "2026-11-05T16:00:00+03:00", "send_invitations": true, "source_id": "synthetic_calendar", "calendar_id": "synthetic-folder"}
+			graph.Nodes[1].Parameters = M{"subject": "Synthetic unsent meeting", "body": "# Повестка\n\n1. **Итоги**\n2. Следующие шаги", "attendees": []string{"participant@example.test"}, "start": "2026-11-05T15:30:00+03:00", "end": "2026-11-05T16:00:00+03:00", "send_invitations": true, "source_id": "synthetic_calendar", "calendar_id": "synthetic-folder"}
 			graph.Nodes[1].Settings = M{"require_review": true}
 			id := startStandaloneToolRun(t, s, graph)
 			pumpToolWorkflow(t, s, 10)

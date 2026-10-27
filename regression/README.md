@@ -7,6 +7,28 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Лишнее создание конференции, повторная передача расшифровки и неточный итог:
+`cases/chat-followup-meeting-efficiency.json`
+(`TestChatFollowupReviewContextsRetainGroundingWithoutTranscript`,
+`TestChatCompactMeetingSourceRemainsReadableOnDemand`, отдельно включаемый
+`TestLiveChatFollowupUsesExistingLinkAndHonestDraftResult`). Проверены краткий
+контекст всех проверяющих, сохранение исходника для чтения и семантический выбор
+на настроенной модели с обезличенными данными. Живой тест не исполняет
+предлагаемые внешние действия; его время не является гарантией скорости
+произвольного пользовательского запроса.
+
+Нечитаемая повестка календарного события: `cases/calendar-markdown-body.json`
+(`TestCalendarEventMarkdownSurvivesEWS`,
+`TestCalendarEventPlainAndEmptyBodyRemainReadable`,
+`TestCalendarDraftRuleOverridesInvitationsAtEveryStage`). Проверяются HTML в
+запросе Exchange, Markdown, экранирование, оба режима доставки и простой текст.
+
+Организатор пропадает из получателей резюме:
+`cases/meeting-summary-organizer-recipient.json`
+(`TestMeetingSummaryRecipientsIncludeOrganizerExceptSender`,
+`TestMeetingSummaryManualMailSendsRegardlessOfAutomation`). Проверяются организатор,
+отличный от отправителя, единственный адресат, повторы и фактический запрос Exchange.
+
 Приглашения обходят правило черновиков и получают неявную зону UTC:
 `cases/calendar-drafts-timezone.json`
 (`TestCalendarDraftRuleOverridesInvitationsAtEveryStage`,
@@ -258,14 +280,6 @@ LLM остаётся отдельной проверкой качества мо
 результаты, исключения и ошибки учитываются раздельно.
 
 Ожидают решения:
-
-- Продолжение встречи с существующей ссылкой конференции: лишняя попытка создать
-  новую конференцию, повторная передача длинной расшифровки на каждом этапе,
-  отсутствие контекста объекта у проверки цели и неточное указание, где открыть
-  неотправленную встречу: `cases/pending/chat-followup-meeting-efficiency.json`.
-  Выполнен аудит фактических метрик и кода; исправление и исполняемая проверка
-  семантического результата пока не выполнены. Подбор времени и серверное
-  подавление отправки приглашений в наблюдаемом запуске сработали.
 
 - Отсутствующие резюме групп МТС Линк:
   `cases/pending/mts-chat-group-summaries-missing.json`. Общая очередь была
