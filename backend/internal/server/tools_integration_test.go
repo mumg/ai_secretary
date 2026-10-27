@@ -72,7 +72,7 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 			}
 			fmt.Fprint(w, `<Response>`)
 			for i := 0; i < 3; i++ {
-				fmt.Fprint(w, `<FreeBusyResponse><ResponseCode>NoError</ResponseCode><FreeBusyView><FreeBusyViewType>FreeBusy</FreeBusyViewType></FreeBusyView></FreeBusyResponse>`)
+				fmt.Fprint(w, `<FreeBusyResponse><ResponseCode>NoError</ResponseCode><FreeBusyView><FreeBusyViewType>FreeBusy</FreeBusyViewType>`+calendarUTCWorkingHoursXML+`</FreeBusyView></FreeBusyResponse>`)
 			}
 			fmt.Fprint(w, `</Response>`)
 		case strings.Contains(body, "GetFolder"), strings.Contains(body, "FindFolder"):
@@ -108,7 +108,7 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 			}
 			return M{"action": "call", "tool_id": "core.calendar.availability", "arguments": M{"emails": []string{stringsArray(identity["addresses"])[0], "first@example.test", "second@example.test"}, "start": "2026-01-02T09:00:00Z", "end": "2026-01-02T10:00:00Z"}}
 		case 2:
-			return M{"action": "call", "tool_id": "core.calendar.common_slots", "arguments": M{"availability_id": obj(observations[1], "result")["availability_id"], "duration_minutes": 30}}
+			return M{"action": "call", "tool_id": "core.calendar.common_slots", "arguments": M{"availability_id": obj(observations[1], "result")["availability_id"], "duration_minutes": 30, "statuses": []string{"free"}}}
 		default:
 			slots := workflowRecords(obj(observations[2], "result")["slots"])
 			if len(slots) == 0 {
@@ -197,7 +197,7 @@ func TestExchangeAvailabilityPartialUnknownAndDeterministicSlots(t *testing.T) {
 		if strings.Contains(string(raw), "Detailed") || !strings.Contains(string(raw), "<t:Bias>0</t:Bias>") {
 			t.Error("availability request exposes event details or misses UTC")
 		}
-		fmt.Fprint(w, `<Response><FreeBusyResponse><ResponseCode>NoError</ResponseCode><FreeBusyView><FreeBusyViewType>FreeBusy</FreeBusyViewType><CalendarEventArray><CalendarEvent><StartTime>2026-01-02T09:30:00</StartTime><EndTime>2026-01-02T10:00:00</EndTime><BusyType>Tentative</BusyType></CalendarEvent></CalendarEventArray></FreeBusyView></FreeBusyResponse><FreeBusyResponse><ResponseCode>ErrorMailRecipientNotFound</ResponseCode></FreeBusyResponse></Response>`)
+		fmt.Fprint(w, `<Response><FreeBusyResponse><ResponseCode>NoError</ResponseCode><FreeBusyView><FreeBusyViewType>FreeBusy</FreeBusyViewType><CalendarEventArray><CalendarEvent><StartTime>2026-01-02T09:30:00</StartTime><EndTime>2026-01-02T10:00:00</EndTime><BusyType>Tentative</BusyType></CalendarEvent></CalendarEventArray>`+calendarUTCWorkingHoursXML+`</FreeBusyView></FreeBusyResponse><FreeBusyResponse><ResponseCode>ErrorMailRecipientNotFound</ResponseCode></FreeBusyResponse></Response>`)
 	}))
 	defer remote.Close()
 	start := time.Date(2026, 1, 2, 9, 0, 0, 0, time.UTC)

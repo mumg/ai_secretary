@@ -18,7 +18,7 @@ func toolResultSchema(id string) M {
 	case "core.calendar.availability":
 		props = M{"availability_id": text, "source_id": text, "start": stamp, "end": stamp, "checked_at": stamp, "complete": flag, "intervals_stored": flag, "participants": list(M{"type": "object", "properties": M{"email": text, "status": M{"enum": []string{"available", "unknown"}}, "intervals": list(interval), "working_hours": M{"type": []string{"object", "null"}}}})}
 	case "core.calendar.common_slots":
-		props = M{"slots": list(interval), "complete": flag, "truncated": flag, "checked_at": stamp}
+		props = M{"slots": list(interval), "statuses": list(text), "complete": flag, "truncated": flag, "checked_at": stamp, "working_hours_complete": flag, "working_hours_unknown": list(text)}
 	case "core.calendar.event_create":
 		props = M{"status": M{"enum": []string{"created", "conflict", "unavailable", "forbidden", "simulated", "choice_required"}}, "event_id": text, "source_id": text, "invitations_sent": flag, "start": stamp, "end": stamp, "availability": object}
 	default:
