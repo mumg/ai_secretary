@@ -119,7 +119,7 @@ func TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t *testing.T) {
 	pumpToolWorkflow(t, s, 40)
 	result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
 	if availabilityCalls.Load() != 1 || result["status"] != "COMPLETED" || !strings.Contains(str(result, "answer"), "по календарям") {
-		t.Fatal("chat did not use connected calendar tools", result["status"], result["error"])
+		t.Fatal("chat did not use connected calendar tools", result["status"], result["error"], "availability calls", availabilityCalls.Load(), "answer", result["answer"])
 	}
 }
 func TestChatToolsChoosesReviewThenResumesWithoutSavedWorkflow(t *testing.T) {

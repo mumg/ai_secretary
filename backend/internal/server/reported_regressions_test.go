@@ -91,6 +91,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatAwaitsCorrelatedRepliesAcrossRestart(t)
 				return
 			}
+			if tc.Kind == "chat_model_understanding" {
+				TestDynamicChatPlanRequiresExecutableAction(t)
+				TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart(t)
+				TestDynamicChatRequiresModelCompletionAssessment(t)
+				TestDynamicChatCorrectionRevisesModelUnderstanding(t)
+				TestDynamicChatChecksActionScopeWithoutOwnerRules(t)
+				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
+				return
+			}
 			if tc.Kind == "meeting_result_empty_tasks" {
 				TestMeetingResultsDoNotBecomeFallbackTasks(t)
 				TestQueuedMeetingFallbackDoesNotCreateTask(t)

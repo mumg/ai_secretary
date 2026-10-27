@@ -41,7 +41,7 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 				if mode == "changing_plan" {
 					plan += fmt.Sprint(n)
 				}
-				return M{"action": "plan", "plan": []string{plan}}
+				return M{"action": "call", "tool_id": "unavailable.synthetic", "arguments": M{}, "plan": []string{plan}}
 			})
 			session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Check a synthetic process"}, 202).(map[string]any))
@@ -95,10 +95,10 @@ func TestDynamicChatProgressWarningRecoversWithTool(t *testing.T) {
 	chatWorkflowModel(t, s, func(input M) any {
 		n := calls.Add(1)
 		if n <= 2 {
-			if n == 2 && !boolean(input, "plan_published") {
-				t.Error("model cannot distinguish publishing a plan from executing it")
+			if n == 2 && (input["phase"] != "execute" || len(obj(input, "understanding")) == 0) {
+				t.Error("model cannot distinguish interpretation from execution")
 			}
-			return M{"action": "plan", "plan": []string{"Refresh the synthetic context"}}
+			return M{"action": "call", "tool_id": "unavailable.synthetic", "arguments": M{}, "plan": []string{"Refresh the synthetic context"}}
 		}
 		if n == 3 {
 			if str(obj(input, "execution_progress"), "warning") == "" {
@@ -106,7 +106,7 @@ func TestDynamicChatProgressWarningRecoversWithTool(t *testing.T) {
 			}
 			return M{"action": "call", "tool_id": "core.context.refresh", "arguments": M{}}
 		}
-		if len(workflowRecords(input["observations"])) != 1 || num(obj(input, "execution_progress"), "consecutive_no_progress") != 0 {
+		if len(workflowRecords(input["observations"])) != 3 || num(obj(input, "execution_progress"), "consecutive_no_progress") != 0 {
 			t.Error("successful tool did not reset no-progress counter")
 		}
 		return M{"action": "answer", "answer": "Контекст обновлён."}
