@@ -510,3 +510,58 @@ func TestToolSearchIndexesIncrementallyAndReusesContractVectors(t *testing.T) {
 		}
 	})
 }
+
+func TestToolCatalogColdSearchDoesNotBuildVectors(t *testing.T) {
+	calls := fakeRAGEmbed(t)
+	s := testServer(t)
+	policyJob(t, s, func(q *request) {
+		result := q.searchTools("core.review", 3)
+		if result["mode"] != "lexical" || workflowRecords(result["items"])[0]["id"] != "core.review" {
+			t.Fatal("cold discovery lost exact tool match", result)
+		}
+		if calls.Load() != 0 {
+			t.Fatal("interactive discovery started cold indexing")
+		}
+	})
+}
+
+func TestToolCatalogSlowEmbeddingMakesProgress(t *testing.T) {
+	var calls atomic.Int64
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			// Exceeds both the former three-second inference deadline and the
+			// five-second retry gap measured from transaction start.
+			select {
+			case <-time.After(5300 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		vector := make([]float32, ragDimensions)
+		vector[0] = 1
+		writeJSON(w, 200, M{"data": []M{{"index": 0, "embedding": vector}}})
+	}))
+	defer remote.Close()
+	t.Setenv("RAG_EMBEDDING_URL", remote.URL)
+	s := testServer(t)
+	s.indexToolCatalog(context.Background())
+	policyJob(t, s, func(q *request) {
+		cached := num(q.wfOne(`SELECT count(*) AS n FROM wf_sessions WHERE id LIKE 'tool-vector:%'`), "n")
+		if cached != 8 || calls.Load() != 8 {
+			t.Fatalf("slow contracts did not make bounded progress: cache=%v calls=%v", cached, calls.Load())
+		}
+		rows := q.wfRows(`SELECT request_type,outcome,duration_ms FROM llm_recent_requests ORDER BY id`)
+		if len(rows) != 8 || num(rows[0], "duration_ms") < 5000 {
+			t.Fatal("slow embedding missing from history", rows)
+		}
+		for _, row := range rows {
+			if row["request_type"] != "tool_catalog_index" || row["outcome"] != "success" {
+				t.Fatal("catalog work mislabeled or prematurely cancelled", row)
+			}
+		}
+	})
+	s.indexToolCatalog(context.Background())
+	if calls.Load() != 8 {
+		t.Fatal("retry gap was measured from start instead of completion")
+	}
+}

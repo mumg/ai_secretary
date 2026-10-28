@@ -75,6 +75,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "tool_catalog_embedding_deadline" {
+				TestToolCatalogSlowEmbeddingMakesProgress(t)
+				TestToolCatalogColdSearchDoesNotBuildVectors(t)
+				TestToolSearchIndexesIncrementallyAndReusesContractVectors(t)
+				return
+			}
 			if tc.Kind == "support_schema_compatibility" {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 				defer cancel()
