@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -101,17 +100,13 @@ func (h *LocalHost) databaseProbe(ctx context.Context, name string) Result {
 	if name == "database" {
 		m["connected"] = 1
 	}
-	var revision string
-	if conn.QueryRow(ctx, "SELECT version_num FROM alembic_version").Scan(&revision) != nil {
+	rev, e := diagnosticRevision(ctx, conn)
+	if e != nil {
 		return Result{Status: "failed", Metrics: m}
-	}
-	rev, e := strconv.ParseInt(revision, 10, 32)
-	if e != nil || rev < 0 || rev > 9999 {
-		return Result{Status: "failed"}
 	}
 	if name == "database" {
 		m["schema_revision"] = rev
-	} else if rev != 92 {
+	} else if !diagnosticSchemaSupported(rev) {
 		return Result{Status: "unsupported"}
 	}
 	for key, sql := range aggregateSQL[name] {
