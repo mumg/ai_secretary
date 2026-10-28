@@ -13,9 +13,14 @@ on:
         description: 'Использовать резервный GitHub-hosted Windows вместо собственного узла'
         type: boolean
         default: false
+      artifact_run_id:
+        description: 'ID прежнего запуска с обоими проверенными EXE для возобновления публикации (0 — новая сборка)'
+        type: number
+        default: 0
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: windows-installer-${{ github.sha }}
@@ -23,11 +28,14 @@ concurrency:
 
 jobs:
   prepare:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       publish: ${{ steps.mode.outputs.publish }}
+      artifact_sha: ${{ steps.artifact-source.outputs.sha }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: Validate LLM prompt manifest
         if: github.ref != 'refs/heads/devel'
         run: python3 scripts/update_llm_manifest.py --check
@@ -50,8 +58,30 @@ jobs:
           publish=false
           if [[ "$PUBLISH" == true ]]; then publish=true; fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
+      - name: Verify the source of reusable installers
+        id: artifact-source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id || 0 }}
+          PUBLISH: ${{ inputs.publish }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_sha="$GITHUB_SHA"
+          if [[ "$ARTIFACT_RUN_ID" != 0 ]]; then
+            [[ "$ARTIFACT_RUN_ID" =~ ^[1-9][0-9]*$ && "$PUBLISH" == true && "$GITHUB_REF" == refs/heads/main ]]
+            workflow_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows.yml" --jq .id)"
+            source_sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN_ID" | jq -er --argjson workflow "$workflow_id" 'select(.workflow_id == $workflow and .head_branch == "main" and .status == "completed") | .head_sha')"
+            [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+            passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ARTIFACT_RUN_ID/jobs" --jq '[.jobs[] | select((.name == "build (standard)" or .name == "build (embeddinggemma-2)") and .conclusion == "success")] | length')"
+            [[ "$passed" == 2 ]]
+            git merge-base --is-ancestor "$source_sha" HEAD
+            git diff --quiet "$source_sha" HEAD -- backend document-parser embedding-service platforms plugins plugin-sdk version llm_manifest.json ':(exclude)platforms/windows/README.md'
+          fi
+          echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
   build:
     needs: prepare
+    if: ${{ !inputs.artifact_run_id }}
     runs-on: ${{ inputs.hosted && 'windows-2022' || fromJSON('["self-hosted", "Windows", "X64", "ai-secretary-windows"]') }}
     timeout-minutes: 120
     strategy:
@@ -174,8 +204,8 @@ jobs:
           if-no-files-found: error
   publish:
     needs: [prepare, build]
-    if: needs.prepare.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.publish == 'true' && (needs.build.result == 'success' || (inputs.artifact_run_id && needs.build.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -183,21 +213,28 @@ jobs:
           python-version: '3.13.7'
       - uses: actions/download-artifact@v4
         with:
-          name: windows-installer-${{ github.sha }}-standard
+          name: windows-installer-${{ needs.prepare.outputs.artifact_sha }}-standard
           path: dist/windows/artifacts/standard
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
-          name: windows-installer-${{ github.sha }}-embeddinggemma-2
+          name: windows-installer-${{ needs.prepare.outputs.artifact_sha }}-embeddinggemma-2
           path: dist/windows/artifacts/embeddinggemma-2
+          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Verify both built installers and prepare public checksums
-        run: python platforms/windows/artifact.py prepare-public --sha "$GITHUB_SHA"
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.artifact_sha }}
+        run: python platforms/windows/artifact.py prepare-public --sha "$SOURCE_SHA"
       - name: Publish both built installers in one release
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.artifact_sha }}
         run: |
           set -euo pipefail
           version="$(tr -d '\r\n' < version)"
-          bash scripts/publish_github_release.sh "windows-v$version" "Windows $version" \
+          GITHUB_SHA="$SOURCE_SHA" bash scripts/publish_github_release.sh "windows-v$version" "Windows $version" \
             "AI Секретарь для Windows x64. Обычный установщик и вариант with-embeddinggemma-2 со встроенной моделью EmbeddingGemma 2 BF16 для работы без скачивания весов." \
             "dist/windows/public/AI-Secretary-Setup-$version-windows-x64.exe" \
             "dist/windows/public/AI-Secretary-Setup-$version-windows-x64-with-embeddinggemma-2.exe" \
