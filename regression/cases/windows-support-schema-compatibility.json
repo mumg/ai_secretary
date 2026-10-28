@@ -1,0 +1,9 @@
+{
+  "id": "windows-support-schema-compatibility",
+  "kind": "support_schema_compatibility",
+  "status": "implemented",
+  "condition": "A standalone diagnostic utility connects to an isolated synthetic application database migrated to each actual schema from 0092 through 0099. The current schema processes chat conversations as a whole.",
+  "reported_behavior": "All content-related database diagnostics return unsupported after an application upgrade because the utility accepts only schema 0092. Its chat summary queue calculation still uses the obsolete per-message algorithm.",
+  "expected_behavior": "Run reviewed read-only aggregates on every supported historical schema. For 0094 and later, count conversation snapshots, pending messages and synchronization readiness consistently with the application. Reject old, future, malformed or ambiguous schema versions without returning misleading aggregates or private content.",
+  "checks": ["TestDiagnosticQueriesAgainstSyntheticDatabase", "tools/support/test-database.py"]
+}

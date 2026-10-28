@@ -7,6 +7,13 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Windows Support отклоняет обновлённую схему БД и неверно считает очередь резюме:
+`cases/windows-support-schema-compatibility.json`
+(`TestDiagnosticQueriesAgainstSyntheticDatabase`, `tools/support/test-database.py`).
+Проверяются настоящие схемы `0092`–`0099`, текущие и ожидающие резюме переписок,
+синхронизация источника, отказ от неизвестных и некорректных ревизий, только
+чтение и отсутствие личных данных в агрегатах.
+
 Лишнее создание конференции, повторная передача расшифровки и неточный итог:
 `cases/chat-followup-meeting-efficiency.json`
 (`TestChatFollowupReviewContextsRetainGroundingWithoutTranscript`,

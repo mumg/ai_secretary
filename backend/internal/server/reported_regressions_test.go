@@ -75,6 +75,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "support_schema_compatibility" {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "python3", filepath.Join("..", "..", "..", "tools", "support", "test-database.py"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("support schema compatibility: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "llm_response_language" {
 				TestLLMUsesSelectedResponseLanguage(t)
 				TestLLMLanguageChangeInvalidatesCheckpoint(t)

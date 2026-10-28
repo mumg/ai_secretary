@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func testMTSLinkAggregates(t *testing.T, ctx context.Context, conn *pgx.Conn) {
+func testMTSLinkAggregates(t *testing.T, ctx context.Context, conn *pgx.Conn, revision int64) {
 	t.Helper()
 	if _, err := conn.Exec(ctx, "BEGIN"); err != nil {
 		t.Fatal(err)
@@ -59,6 +59,14 @@ func testMTSLinkAggregates(t *testing.T, ctx context.Context, conn *pgx.Conn) {
 		exec(`INSERT INTO conversation_threads(id,source_id,source_type,thread_external_id,title,summary,first_event_at,last_event_at,topic_summary_status,topic_summary_attempts,topic_summary_target_version,topic_summary_target_count,updated_at)
  VALUES (gen_random_uuid(),'support-mts','plugin',$1,$2,$3,now(),now(),$4,$5,'thread-topics-v1',1,now()-$6::integer*interval '1 minute')`, "mts-chat:"+chat, private, summary, status, attempts, age)
 	}
+	if revision >= 94 {
+		// A current READY conversation carries the snapshot of all eligible
+		// messages, including pending ones, rather than the legacy algorithm tag.
+		exec(`UPDATE conversation_threads t SET topic_summary_version='chat-summary-v1:synthetic',
+ topic_summary_target_version=(SELECT 'chat-summary-v1:'||md5(string_agg(e.id::text,',' ORDER BY e.id)) FROM communication_events e
+ WHERE e.source_id=t.source_id AND e.thread_external_id=t.thread_external_id AND NOT e.is_mailing AND upper(coalesce(e.raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY'),
+ topic_summary_target_count=(SELECT count(*) FROM communication_events e WHERE e.source_id=t.source_id AND e.thread_external_id=t.thread_external_id AND NOT e.is_mailing AND upper(coalesce(e.raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY')`)
+	}
 	exec(`INSERT INTO wf_definitions(id,name,draft,enabled,published_version) VALUES ('builtin.thread_topics',$1,'{}',true,1)`, private)
 	for _, run := range []struct{ chat, state, mode string }{{"stale", "RUNNING", "live"}, {"failed", "FAILED", "live"}, {"ready", "FAILED", "simulation"}} {
 		exec(`INSERT INTO wf_runs(id,definition_id,version,graph,input,output,mode,root_schema,state,error,event_key,object_type,object_id,start_node)
@@ -71,6 +79,9 @@ func testMTSLinkAggregates(t *testing.T, ctx context.Context, conn *pgx.Conn) {
 		"threads": 4, "missing_threads": 1, "threads_without_summary": 3, "threads_with_completed_messages": 3, "threads_without_completed_messages": 1,
 		"topics_ready": 1, "topics_pending": 1, "topics_processing": 1, "topics_failed": 1, "topics_exhausted": 1, "topics_stale": 1, "topics_due": 1,
 		"topic_workflows_active": 1, "topic_workflows_failed": 1, "builtin_summary_enabled": 1, "paused": 1,
+	}
+	if revision >= 94 {
+		expected["topics_due"] = 2
 	}
 	check := func(target int, want map[string]int64) {
 		t.Helper()
@@ -100,8 +111,69 @@ func testMTSLinkAggregates(t *testing.T, ctx context.Context, conn *pgx.Conn) {
 	expected["paused"] = 0
 	check(0, expected)
 	exec(`UPDATE wf_definitions SET enabled=false WHERE id='builtin.thread_topics'`)
-	expected["builtin_summary_enabled"] = 0
+	if revision < 94 {
+		expected["builtin_summary_enabled"] = 0
+	}
 	check(0, expected)
+	if revision >= 94 {
+		exec(`UPDATE communication_events SET analysis_state='PENDING' WHERE source_id='support-mts' AND thread_external_id='mts-chat:ready' AND NOT is_mailing AND raw_headers::jsonb='{}'::jsonb`)
+		expected["messages_pending"]++
+		expected["messages_completed"]--
+		expected["eligible_messages"]--
+		expected["threads_with_completed_messages"]--
+		expected["threads_without_completed_messages"]++
+		expected["topics_due"]++
+		check(0, expected)
+		exec(`UPDATE communication_sources SET sync_in_progress=true WHERE id='support-mts'`)
+		expected["topics_due"] = 0
+		check(0, expected)
+	}
+}
+
+func testMTSLinkInitialHistoryQueue(t *testing.T, ctx context.Context, conn *pgx.Conn) {
+	t.Helper()
+	if _, err := conn.Exec(ctx, "BEGIN"); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(ctx, "ROLLBACK")
+	exec := func(sql string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO communication_sources(id,label,source_type,enabled,settings,created_at)
+ VALUES ('synthetic-history','Synthetic history','mts_link',true,'{}',now()-interval '1 hour')`)
+	exec(`INSERT INTO communication_events(id,source_id,source_type,external_id,thread_external_id,event_type,direction,subject,author,participants,occurred_at,body,raw_headers,content_hash,analysis_state,is_mailing)
+ VALUES
+ ('11111111-1111-4111-8111-111111111111','synthetic-history','mts_link','history','mts-chat:history','message','INCOMING','Synthetic history','Synthetic speaker','[]',now()-interval '2 hours','SYNTHETIC_PRIVATE_HISTORY','{}','synthetic','COMPLETED',false),
+ ('22222222-2222-4222-8222-222222222222','synthetic-history','mts_link','live','mts-chat:history','message','INCOMING','Synthetic live','Synthetic speaker','[]',now(),'SYNTHETIC_PRIVATE_LIVE','{}','synthetic','PENDING',false)`)
+	exec(`INSERT INTO conversation_threads(id,source_id,source_type,thread_external_id,title,summary,first_event_at,last_event_at,topic_summary_status,topic_summary_target_version,topic_summary_target_count)
+ VALUES (gen_random_uuid(),'synthetic-history','mts_link','mts-chat:history','Synthetic conversation','Synthetic summary',now()-interval '2 hours',now(),'READY','chat-summary-v1:'||md5('11111111-1111-4111-8111-111111111111'),1)`)
+	check := func(want int64) {
+		t.Helper()
+		r := mtsLinkAggregate(ctx, conn, 0)
+		tool, _ := definition("mts_link")
+		if r.Status != "ok" || !validResult(tool, r) || r.Metrics["topics_due"] != want {
+			t.Fatalf("initial history queue: got %+v, want due=%d", r, want)
+		}
+		raw, _ := json.Marshal(r)
+		for _, private := range []string{"SYNTHETIC_PRIVATE", "11111111", "22222222", "synthetic-history", "mts-chat:"} {
+			if strings.Contains(string(raw), private) {
+				t.Fatal("initial history aggregate exported private data")
+			}
+		}
+	}
+	// New live messages wait for the initial historical snapshot to finish.
+	check(0)
+	exec(`UPDATE communication_events SET analysis_state='PENDING' WHERE external_id='history'`)
+	check(1)
+	exec(`UPDATE communication_sources SET sync_in_progress=true WHERE id='synthetic-history'`)
+	check(0)
+	exec(`UPDATE communication_sources SET sync_in_progress=false WHERE id='synthetic-history'`)
+	exec(`UPDATE communication_events SET analysis_state='COMPLETED' WHERE external_id='history'`)
+	exec(`UPDATE conversation_threads SET topic_summary_version=topic_summary_target_version WHERE source_id='synthetic-history'`)
+	check(1)
 }
 
 func TestMTSLinkToolRejectsArbitraryScopesAndWrites(t *testing.T) {
