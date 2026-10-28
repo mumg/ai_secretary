@@ -1,0 +1,13 @@
+{
+  "id": "chat-agent-planning-loop",
+  "kind": "chat_agent_no_progress",
+  "status": "implemented",
+  "condition": "A synthetic AI chat publishes a plan and then repeatedly returns the same or revised plan without invoking tools. Similar loops can repeat discovery or invalid tool calls across a worker restart.",
+  "reported_behavior": "Hundreds of planning decisions consume the provider while the user request remains processing and no tool operation starts.",
+  "expected_behavior": "Tell the model that the plan is already published and provide corrective progress feedback. Pause after three consecutive decisions without progress, show the reason in the ordinary chat, retain state across restart, and allow a bounded continuation through the same composer. Do not count asynchronous waiting as stalled decisions or duplicate identical plans.",
+  "checks": [
+    "TestDynamicChatNoProgressPausesAcrossRestart",
+    "TestDynamicChatProgressWarningRecoversWithTool",
+    "TestDynamicChatAwaitsCorrelatedRepliesAcrossRestart"
+  ]
+}

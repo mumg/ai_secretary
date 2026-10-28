@@ -17,7 +17,6 @@ PROMPTS = (
     ("task_extraction", "extract_tasks", "TaskExtractionResult", "llm_contracts.json#prompts.extract_tasks"),
     ("delegation_analysis", "delegations", "DelegationAnalysis", "llm_contracts.json#prompts.delegations"),
     ("meeting_delegations", "delegations", "MeetingDelegationAnalysis", "llm_contracts.json#prompts.delegations"),
-    ("meeting_summary_facts", "meeting_summary_facts", "MeetingSummaryFacts", "llm_contracts.json#prompts.meeting_summary_facts"),
     ("meeting_summary", "meeting_summary_direct", None, "llm_contracts.json#prompts.meeting_summary_direct"),
     ("thread_topics", "thread_topics", "ThreadTopicAnalysis", "llm_contracts.json#prompts.thread_topics"),
     ("email_thread_match", None, "EmailThreadMatch", "subjects.go"),

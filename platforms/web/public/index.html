@@ -13,6 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="/admin/assets/secretary-robot.svg">
   <link rel="stylesheet" href="/admin/assets/admin.css?v=mts-1">
   <link rel="stylesheet" href="/admin/assets/terminology.css">
+  <link rel="stylesheet" href="/admin/assets/persons.css">
   <script src="/admin/assets/version.js?v=2" defer></script>
   <link rel="stylesheet" href="/admin/assets/workflow-editor/editor.css">
   <script type="module" src="/admin/assets/workflow-editor/editor.js"></script>
@@ -20,7 +21,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/app/" aria-label="AI Секретарь — главная"><span aria-hidden="true">←</span><img class="brand-icon" src="/admin/assets/secretary-robot.svg" alt="" width="32" height="32"><span>AI Секретарь</span></a>
-    <div class="topbar-actions"><a href="/admin/persons">Персоны</a><a href="/admin/help">Руководство</a><div class="server-state"><span id="healthDot" class="state-dot"></span><span id="healthText">Проверяем сервер…</span></div><div class="appearance-settings"><div data-language-settings></div><div data-theme-settings></div></div></div>
+    <div class="topbar-actions"><a href="/admin/help">Руководство</a><div class="server-state"><span id="healthDot" class="state-dot"></span><span id="healthText">Проверяем сервер…</span></div><div class="appearance-settings"><div data-language-settings></div><div data-theme-settings></div></div></div>
   </header>
 
   <main class="shell">
@@ -34,25 +35,14 @@
       <div class="setup-wizard-actions">
       </div>
     </section>
-    <section class="intro">
-      <div>
-        <h1>Настройки</h1>
-        <p id="deploymentHint">Подключайте источники переписки и управляйте анализом прямо здесь. Доступ к панели защищён тем же клиентским сертификатом, что и мобильное приложение.</p>
-      </div>
-      <div id="statusMetrics" class="metrics" aria-label="Состояние системы">
-        <article><strong id="metricSources">—</strong><span>источников</span></article>
-        <article><strong id="metricTasks">—</strong><span>задач</span></article>
-        <article id="devicesMetric"><strong id="metricDevices">—</strong><span>устройств</span></article>
-        <article><strong id="metricModels">—</strong><span>Подключений моделей</span></article>
-      </div>
-    </section>
-
     <nav class="tabs" aria-label="Разделы настройки">
       <button class="tab active" data-panel="sources">Источники</button>
       <button class="tab" data-panel="workflows">Процессы</button>
       <button class="tab" data-panel="plugins">Плагины</button>
       <button class="tab" data-panel="tags">Проекты</button>
       <button class="tab" data-panel="dictionary">Словарь</button>
+      <button class="tab" data-panel="aiInstructions">Инструкции AI</button>
+      <button class="tab" data-panel="persons">Персоны</button>
       <button class="tab" data-panel="analysis">Пользователь и календарь</button>
       <button class="tab" data-panel="analysisConfig">Конфигурация анализа</button>
       <button class="tab" data-panel="notifications">Уведомления</button>
@@ -60,6 +50,19 @@
       <button id="proxyTab" class="tab" data-panel="proxy">Прокси</button>
       <button class="tab" data-panel="logs">Логи</button>
     </nav>
+
+    <section id="aiInstructions" class="panel"><h2>Инструкции AI</h2><p>Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.</p><form id="ai-instructions-form"><label>Дополнительные правила<textarea name="text" rows="18" maxlength="32000" placeholder="Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события."></textarea></label><button>Сохранить</button></form><p id="ai-instructions-message" role="status"></p></section>
+    <section id="persons" class="panel" data-person-directory><h2>Персоны</h2>
+
+<p>Имена, логины и почта из разных источников. Адрес подставляется по имени или логину только при однозначном совпадении. Исходные сообщения и транскрипции сохраняются.</p>
+<p id="directory-message" role="status" aria-live="polite"></p><p id="directory-status"></p>
+<section><h2>Справочник</h2><form id="person-search"><input name="query" aria-label="Поиск персоны" placeholder="Имя, фамилия, почта или логин"><button>Найти</button><button type="button" id="directory-refresh">Обновить</button></form>
+<div id="directory-persons"></div><section id="address-book-results" hidden><h3>Адресные книги</h3><p id="address-book-message" role="status"></p><div id="address-book-contacts"></div></section><div class="pager"><button id="directory-previous" type="button">Назад</button><button id="directory-next" type="button">Далее</button></div></section>
+<section><h2>Добавить персону</h2><form id="person-create"><input name="name" aria-label="Имя и фамилия" placeholder="Имя и фамилия" maxlength="500"><input name="email" type="email" aria-label="Почта" placeholder="Почта" required maxlength="320"><button>Добавить</button></form></section>
+<section><h2>Сведения из источников</h2><p>Последние 50 записей по текущему поиску. Для каждой записи показано основание сопоставления. «Неоднозначно» означает, что найдено несколько персон: кандидаты перечислены в строке, адрес автоматически не подставляется.</p><div id="directory-observations"></div></section>
+<section><h2>Проверка персон в транскрипции</h2><form id="person-transcript"><input name="id" aria-label="ID транскрипции" placeholder="ID транскрипции" required pattern="[0-9a-fA-F-]{36}"><button>Проверить</button></form><div id="person-checks"></div></section>
+
+    </section>
 
     <section id="dictionary" class="panel"><div data-dictionary>
   <div class="dictionary-heading"><h2>Словарь</h2><div><button id="dictionary-save" type="button" class="primary" disabled>Сохранить</button><button id="dictionary-import" type="button">Импорт</button><button id="dictionary-export" type="button">Экспорт</button><button id="dictionary-clear" type="button" class="danger">Очистить всё</button></div></div>
@@ -218,7 +221,8 @@
           <label>Дополнительные нерабочие даты <small>YYYY-MM-DD, через запятую</small><input id="nonWorkingDates"></label>
           <label>Дополнительные рабочие даты <small>YYYY-MM-DD, через запятую</small><input id="workingDates"></label>
         </fieldset>
-        <fieldset><legend>Итоги встреч</legend>
+        <fieldset><legend>Автоматизация</legend>
+          <label class="toggle"><input id="outgoingDrafts" type="checkbox"><span>Помещать исходящие письма в черновики</span></label>
           <label>Автоматизация резюме организованных мной встреч
             <select id="meetingAutomation"><option value="none">Нет</option><option value="send">Рассылать</option><option value="draft">Поместить в черновики</option></select>
           </label>
@@ -309,7 +313,6 @@
           <label id="llmCustomModelField" hidden>Название модели<input id="llmCustomModel" spellcheck="false"></label>
           <div id="openaiKeySettings" hidden><label>API_KEY <small id="llmKeyState">Ключ не настроен</small><input id="llmApiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
           <label class="toggle"><input id="clearLlmApiKey" type="checkbox">Удалить сохранённый API_KEY при сохранении</label></div>
-          <label>Контекст<input id="contextLength" type="number" min="4096" max="131072" step="1024"></label>
           </div>
           <div class="three-columns"><label>Температура<input id="temperature" type="number" min="0" max="2" step="0.05"></label><label>Автосоздание от<input id="autoConfidence" type="number" min="0" max="1" step="0.01"></label><label>Выполнение от<input id="completionConfidence" type="number" min="0" max="1" step="0.01"></label></div>
           <div class="two-columns"><label>Таймаут без данных, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label><label>Параллельных запросов к LLM<input id="llmParallel" type="number" min="1" max="16" step="1"></label></div>
@@ -502,5 +505,7 @@
   <script src="/admin/assets/rag-settings.js" defer></script>
   <script src="/admin/assets/local-models.js?v=1" defer></script>
   <script src="/admin/assets/terminology.js" defer></script>
+  <script src="/admin/assets/ai-instructions.js" defer></script>
+  <script src="/admin/assets/persons.js" defer></script>
 </body>
 </html>

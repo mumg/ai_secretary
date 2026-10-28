@@ -39,7 +39,6 @@ test('model connections are independent sources; new connection can select an Ol
   await wait(()=>el('llmConnectionList').children.length===1);
   assert.doesNotMatch(el('llmConnectionList').textContent,/Локальная модель/);
   assert.equal(el('llmDefaultHint').hidden,false);
-  assert.equal(el('metricModels').textContent,'1');
   el('llmConnectionAdd').click();assert.equal(el('llmConnectionForm').hidden,false);
   el('llmConnectionLabel').value='Synthetic second model';
   el('llmConnectionDiscover').click();await wait(()=>el('llmConnectionModels').options.length===3);
@@ -76,11 +75,11 @@ test('cascade supports ordered attempts on the same model with inherited and exp
   rows[0].querySelector('[data-step-model]').value='external';
   rows[0].querySelector('[data-llm-parameter="temperature"]').value='0';
   rows[1].querySelector('[data-step-model]').value='external';
-  rows[1].querySelector('[data-llm-parameter="context_length"]').value='4096';
+  rows[1].querySelector('[data-llm-parameter="request_timeout_seconds"]').value='120';
   rows[1].querySelector('[data-step-up]').click();
   el('llmCascadeForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
   await wait(()=>writes.length===1);
-  assert.deepEqual(writes[0].body.steps,[{connection_id:'external',settings:{context_length:4096}},{connection_id:'external',settings:{temperature:0}}]);
+  assert.deepEqual(writes[0].body.steps,[{connection_id:'external',settings:{request_timeout_seconds:120}},{connection_id:'external',settings:{temperature:0}}]);
   assert.equal(types[0].steps.length,0);
   await wait(()=>el('llmAnalysisTypeList').textContent.includes('External → External'));
 });
@@ -112,7 +111,7 @@ test('inherited cascade displays its selected default model and preserves inheri
   assert.equal(el('llmCascadeSteps').children.length,1);
   assert.equal(row.querySelector('[data-step-model]').value,'default');
   assert.match(row.querySelector('[data-step-model]').selectedOptions[0].textContent,/External.*large/);
-  assert.equal(row.querySelector('[data-llm-parameter="context_length"]').placeholder,'16384');
+  assert.equal(row.querySelector('[data-llm-parameter="context_length"]'),null);
   el('llmCascadeForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
   await wait(()=>writes.length===1);assert.deepEqual(writes[0].body.steps,[]);
   await wait(()=>el('llmRoutingStatus').textContent.includes('Каскад анализа сохранён'));
@@ -127,14 +126,18 @@ test('changing the inherited default attempt saves an explicit model assignment'
   await wait(()=>el('llmRoutingStatus').textContent.includes('Каскад анализа сохранён'));
 });
 
-test('context mode is saved without a configurable output cap',async t=>{
+test('context allocation cannot be overridden by analysis type or step',async t=>{
  const {w,el,writes}=fixture(t);await wait(()=>el('llmAnalysisTypeList').children.length===2);
  w.document.querySelector('[data-cascade-edit="message_analysis"]').click();
- el('llmTypeDefaults').querySelector('[data-llm-parameter="context_mode"]').value='maximum';
+ assert.equal(el("contextLength"),null);
+ for(const name of ["context_mode","context_length","max_context_length"]) {
+ assert.equal(el("llmTypeDefaults").querySelector(`[data-llm-parameter="${name}"]`),null);
+ assert.equal(el("llmCascadeSteps").querySelector(`[data-llm-parameter="${name}"]`),null);
+ }
  assert.equal(el('llmTypeDefaults').querySelector('[data-llm-parameter="max_output_tokens"]'),null);
  el('llmCascadeForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
  await wait(()=>writes.length===1);
- assert.equal(writes[0].body.settings.context_mode,'maximum');
+ assert.equal(writes[0].body.settings.context_mode,undefined);
  assert.equal(writes[0].body.settings.max_output_tokens,undefined);
  await wait(()=>el('llmRoutingStatus').textContent.includes('Каскад анализа сохранён'));
 });

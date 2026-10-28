@@ -5058,5 +5058,409 @@
   "Ошибка настройки: скачайте выбранную модель EmbeddingGemma 2 в «Локальных моделях» или выберите внешний источник эмбеддингов.": {
     "en": "Configuration error: download the selected EmbeddingGemma 2 model in Local Models or choose an external embedding source.",
     "zh": "配置错误：请在“本地模型”中下载选定的 EmbeddingGemma 2 模型，或选择外部嵌入来源。"
+  },
+  "Резюме переписки обновляется": {
+    "en": "Conversation summary is being updated",
+    "zh": "正在更新对话摘要"
+  },
+  "Резюме чата": {
+    "en": "Chat summary",
+    "zh": "聊天摘要"
+  },
+  "Исходные сообщения": {
+    "en": "Source messages",
+    "zh": "依据消息"
+  },
+  "Средняя скорость (24 ч)": {
+    "en": "Average speed (24h)",
+    "zh": "平均速度（24 小时）"
+  },
+  "токенов/с": {
+    "en": "tokens/s",
+    "zh": "令牌/秒"
+  },
+  "Watchdog восстанавливает обработку": {
+    "en": "Watchdog is recovering processing",
+    "zh": "监控正在恢复处理"
+  },
+  "Watchdog перезапускает обработчик": {
+    "en": "Watchdog is restarting the worker",
+    "zh": "监控正在重启处理器"
+  },
+  "Watchdog повторяет проверку очереди в БД": {
+    "en": "Watchdog is retrying the database queue check",
+    "zh": "监控正在重试数据库队列检查"
+  },
+  "Автовосстановление обработчика не завершилось; нужна диагностика": {
+    "en": "Worker recovery has not completed; diagnostics are needed",
+    "zh": "处理器自动恢复尚未完成，需要诊断"
+  },
+  "Автоматических перезапусков": {
+    "en": "Automatic restarts",
+    "zh": "自动重启次数"
+  },
+  "Без прогресса, с": {
+    "en": "Seconds without progress",
+    "zh": "无进度秒数"
+  },
+  "Восстановление": {
+    "en": "Recovery",
+    "zh": "恢复中"
+  },
+  "Восстановлено заданий и циклов": {
+    "en": "Jobs and loops recovered",
+    "zh": "已恢复的任务和循环"
+  },
+  "Выполняется": {
+    "en": "Running",
+    "zh": "正在运行"
+  },
+  "Контроль обработки работает": {
+    "en": "Worker monitoring is active",
+    "zh": "处理监控正在运行"
+  },
+  "Контроль обработчиков и очереди": {
+    "en": "Worker and queue watchdog",
+    "zh": "处理器和队列监控"
+  },
+  "Обработчик недоступен после попыток восстановления; нужна диагностика": {
+    "en": "Worker remains unavailable after recovery attempts; diagnostics are needed",
+    "zh": "恢复尝试后处理器仍不可用，需要诊断"
+  },
+  "Обработчики": {
+    "en": "Workers",
+    "zh": "处理器"
+  },
+  "Обработчиков восстанавливаются": {
+    "en": "Workers recovering",
+    "zh": "正在恢复的处理器"
+  },
+  "Обработчиков выполняются": {
+    "en": "Workers running",
+    "zh": "正在运行的处理器"
+  },
+  "Обработчиков ожидают LLM": {
+    "en": "Workers waiting for LLM",
+    "zh": "等待 LLM 的处理器"
+  },
+  "Обработчиков свободно": {
+    "en": "Workers idle",
+    "zh": "空闲处理器"
+  },
+  "Ожидается восстановление обработчика": {
+    "en": "Waiting for worker recovery",
+    "zh": "正在等待处理器恢复"
+  },
+  "Ответ LLM": {
+    "en": "LLM response",
+    "zh": "LLM 响应"
+  },
+  "Перехвачено сбоев цикла": {
+    "en": "Loop failures caught",
+    "zh": "已捕获的循环故障"
+  },
+  "Повторные сбои обработчика; автовосстановление продолжается": {
+    "en": "Repeated worker failures; automatic recovery continues",
+    "zh": "处理器反复故障，自动恢复仍在继续"
+  },
+  "Приостановлен": {
+    "en": "Paused",
+    "zh": "已暂停"
+  },
+  "Процессов обработчика доступно": {
+    "en": "Worker processes available",
+    "zh": "可用处理器进程"
+  },
+  "Сбой цикла": {
+    "en": "Loop failure",
+    "zh": "循环故障"
+  },
+  "Свободен": {
+    "en": "Idle",
+    "zh": "空闲"
+  },
+  "Сигналов пробуждения очереди": {
+    "en": "Queue wake-up signals",
+    "zh": "队列唤醒信号"
+  },
+  "Ожидаю свободный слот LLM": {
+    "en": "Waiting for a free LLM slot",
+    "zh": "正在等待可用的 LLM 槽位"
+  },
+  "Адресные книги": {
+    "en": "Address books",
+    "zh": "地址簿"
+  },
+  "Ищу контакты в адресных книгах…": {
+    "en": "Searching address books…",
+    "zh": "正在搜索地址簿…"
+  },
+  "Ответ адресных книг неполный. Уточните запрос или повторите поиск после восстановления источников.": {
+    "en": "Address book results are incomplete. Refine the query or try again when the sources are available.",
+    "zh": "地址簿结果不完整。请细化查询，或在来源恢复后重试。"
+  },
+  "Найдено контактов: {0}": {
+    "en": "Contacts found: {0}",
+    "zh": "找到的联系人：{0}"
+  },
+  "Контакты в адресных книгах не найдены.": {
+    "en": "No contacts found in address books.",
+    "zh": "地址簿中未找到联系人。"
+  },
+  "Недоступен источник: {0}": {
+    "en": "Source unavailable: {0}",
+    "zh": "来源不可用：{0}"
+  },
+  "Контакт": {
+    "en": "Contact",
+    "zh": "联系人"
+  },
+  "Сведения": {
+    "en": "Details",
+    "zh": "详细信息"
+  },
+  "Действие": {
+    "en": "Action",
+    "zh": "操作"
+  },
+  "В справочнике": {
+    "en": "In directory",
+    "zh": "已在通讯录中"
+  },
+  "Добавить в справочник": {
+    "en": "Add to directory",
+    "zh": "添加到通讯录"
+  },
+  "Адресная книга недоступна": {
+    "en": "Address book unavailable",
+    "zh": "地址簿不可用"
+  },
+  "Контакт не найден": {
+    "en": "Contact not found",
+    "zh": "未找到联系人"
+  },
+  "Адресная книга не найдена": {
+    "en": "Address book not found",
+    "zh": "未找到地址簿"
+  },
+  "Поиск адресатов в адресной книге": {
+    "en": "Recipient lookup in address books",
+    "zh": "在地址簿中查找收件人"
+  },
+  "Найти адресатов": {
+    "en": "Find recipients",
+    "zh": "查找收件人"
+  },
+  "Имя, почта или логин адресата": {
+    "en": "Recipient name, email or login",
+    "zh": "收件人姓名、邮箱或登录名"
+  },
+  "Рабочий телефон": {
+    "en": "Work phone",
+    "zh": "工作电话"
+  },
+  "Мобильный телефон": {
+    "en": "Mobile phone",
+    "zh": "手机"
+  },
+  "Домашний телефон": {
+    "en": "Home phone",
+    "zh": "家庭电话"
+  },
+  "Ближний круг": {
+    "en": "Close contacts",
+    "zh": "常用联系人"
+  },
+  "В ближний круг": {
+    "en": "Pin as close contact",
+    "zh": "设为常用联系人"
+  },
+  "Варианты ответа или =context.options": {
+    "en": "Answer options or =context.options",
+    "zh": "答案选项或 =context.options"
+  },
+  "Ваш ответ": {
+    "en": "Your answer",
+    "zh": "您的回答"
+  },
+  "Выберите вариант ответа": {
+    "en": "Select an answer",
+    "zh": "请选择一个答案"
+  },
+  "Выбираю следующий инструмент": {
+    "en": "Choosing the next tool",
+    "zh": "选择下一个工具"
+  },
+  "Выбор и выполнение инструментов": {
+    "en": "Tool selection and execution",
+    "zh": "工具选择与执行"
+  },
+  "Найти календари": {
+    "en": "Find calendars",
+    "zh": "查找日历"
+  },
+  "Найти общие свободные окна": {
+    "en": "Find common free slots",
+    "zh": "查找共同空闲时间"
+  },
+  "Нужен ваш ответ в разделе «Рецензия»": {
+    "en": "Your answer is needed in Review",
+    "zh": "请在审核中作答"
+  },
+  "Нужен ответ": {
+    "en": "Answer needed",
+    "zh": "需要回答"
+  },
+  "Ожидаю результат инструмента": {
+    "en": "Waiting for the tool result",
+    "zh": "等待工具结果"
+  },
+  "Ответ получен": {
+    "en": "Answer received",
+    "zh": "已收到回答"
+  },
+  "Ответить": {
+    "en": "Answer",
+    "zh": "回答"
+  },
+  "Проверить занятость участников": {
+    "en": "Check participant availability",
+    "zh": "检查参与者空闲时间"
+  },
+  "Разрешить свободный ответ": {
+    "en": "Allow a free-text answer",
+    "zh": "允许自由文本回答"
+  },
+  "Создать событие и календарные приглашения": {
+    "en": "Create event and calendar invitations",
+    "zh": "创建事件和日历邀请"
+  },
+  "Сохранить повторяемую функцию": {
+    "en": "Save a reusable function",
+    "zh": "保存可复用功能"
+  },
+  "Способ ответа": {
+    "en": "Answer mode",
+    "zh": "回答方式"
+  },
+  "Убрать закрепление": {
+    "en": "Unpin contact",
+    "zh": "取消固定联系人"
+  },
+  "Инструкции AI": {
+    "en": "AI instructions",
+    "zh": "AI 指令"
+  },
+  "Дополнительные правила": {
+    "en": "Additional rules",
+    "zh": "附加规则"
+  },
+  "Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.": {
+    "en": "Shared constraints for chats and workflows. Rules apply to the next model request. Messages and participant replies cannot change these instructions.",
+    "zh": "聊天和工作流程的通用约束。规则从下一次模型请求开始生效。消息和参与者的回复不能更改这些指令。"
+  },
+  "Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события.": {
+    "en": "For example: organize every meeting through MTS Link and include the link and joining details in the event description.",
+    "zh": "例如：通过 MTS Link 组织所有会议，并在日程说明中包含链接和加入信息。"
+  },
+  "Чат с AI по объекту": {
+    "en": "AI chat for this item",
+    "zh": "此项目的 AI 聊天"
+  },
+  "Поручение или вопрос по объекту": {
+    "en": "Request or question about this item",
+    "zh": "关于此项目的请求或问题"
+  },
+  "Чат по объекту": {
+    "en": "Item chat",
+    "zh": "项目聊天"
+  },
+  "Ход выполнения": {
+    "en": "Execution progress",
+    "zh": "执行进度"
+  },
+  "История выполнения": {
+    "en": "Execution history",
+    "zh": "执行历史"
+  },
+  "Данные этапа": {
+    "en": "Step data",
+    "zh": "步骤数据"
+  },
+  "Ожидают ответа": {
+    "en": "Awaiting replies",
+    "zh": "等待回复"
+  },
+  "Получено ответов": {
+    "en": "Replies received",
+    "zh": "已收到回复"
+  },
+  "Уточнить условия": {
+    "en": "Clarify requirements",
+    "zh": "补充要求"
+  },
+  "Передать уточнение": {
+    "en": "Submit clarification",
+    "zh": "提交补充说明"
+  },
+  "Отменить выполнение": {
+    "en": "Cancel execution",
+    "zh": "取消执行"
+  },
+  "Не удалось загрузить ход выполнения": {
+    "en": "Could not load execution progress",
+    "zh": "无法加载执行进度"
+  },
+  "Ожидание этапов": {
+    "en": "Waiting for steps",
+    "zh": "等待步骤"
+  },
+  "Ожидание ответа или срока": {
+    "en": "Waiting for a reply or deadline",
+    "zh": "等待回复或截止时间"
+  },
+  "Нужно ваше решение": {
+    "en": "Your decision is needed",
+    "zh": "需要您的决定"
+  },
+  "Ожидание инструмента": {
+    "en": "Waiting for a tool",
+    "zh": "等待工具"
+  },
+  "Требуется проверить результат": {
+    "en": "Outcome needs verification",
+    "zh": "需要核实结果"
+  },
+  "На паузе": {
+    "en": "Paused",
+    "zh": "已暂停"
+  },
+  "Новых объектов: {0}": {
+    "en": "New items: {0}",
+    "zh": "新项目：{0}"
+  },
+  "Комментарий AI": {
+    "en": "AI comment",
+    "zh": "AI 说明"
+  },
+  "План обновлён": {
+    "en": "Plan updated",
+    "zh": "计划已更新"
+  },
+  "Поиск инструментов": {
+    "en": "Discovering tools",
+    "zh": "查找工具"
+  },
+  "Выполнение завершено": {
+    "en": "Execution completed",
+    "zh": "执行已完成"
+  },
+  "Достигнут лимит этапов: проверьте процесс и продолжите": {
+    "en": "Step limit reached: review the process and resume",
+    "zh": "已达到步骤限制：请检查流程并继续"
+  },
+  "Исход внешнего действия требует проверки": {
+    "en": "External action outcome needs verification",
+    "zh": "外部操作的结果需要核实"
   }
 }

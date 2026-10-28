@@ -193,6 +193,33 @@ func (q *request) activeTemporaryCorrections(model string, permanent M) M {
 	return result
 }
 
+// connectionPromptCorrections serves connections other than the default one.
+// Stored statuses are reconciled against the default model only, so every
+// rule is checked again here for this model without changing its status.
+func (q *request) connectionPromptCorrections(settings M, model string) M {
+	permanent := obj(settings, "llm_prompt_corrections")
+	manifest, err := parseLLMReleaseManifest(llmFixManifestJSON, q.server.Version)
+	if err != nil {
+		manifest = llmReleaseManifest{}
+	}
+	byType := map[string][]string{}
+	for _, row := range q.rows(`SELECT c.request_type,c.scope,c.issue_id,c.rule_text,c.model,c.template_revision,
+		c.personal_correction_hash,c.status,c.status_reason,COALESCE(i.release_fix_eligible,false) AS release_fix_eligible
+		FROM llm_temporary_corrections c LEFT JOIN llm_system_issues i ON i.issue_id=c.issue_id
+		WHERE c.status='active' ORDER BY c.request_type,c.correction_id`) {
+		if status, _, _, _ := correctionTransition(row, manifest, model, str(permanent, str(row, "request_type"))); status == "active" {
+			byType[str(row, "request_type")] = append(byType[str(row, "request_type")], str(row, "rule_text"))
+		}
+	}
+	temporary := M{}
+	for requestType, rules := range byType {
+		if len(rules) == 1 {
+			temporary[requestType] = rules[0]
+		}
+	}
+	return withTemporaryCorrections(permanent, temporary)
+}
+
 // ReconcileTemporaryCorrections runs before the first request or worker job.
 // llmConfig repeats the same idempotent check when model or settings change.
 func (s *Server) ReconcileTemporaryCorrections(ctx context.Context) error {

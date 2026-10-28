@@ -1,4 +1,4 @@
-"""Bind a tested Windows installer to its commit and verify it before publication."""
+"""Bind a built Windows installer to its commit and verify it before publication."""
 import argparse
 import hashlib
 import json
@@ -26,7 +26,7 @@ def metadata(directory, version, sha, variant='standard'):
         raise ValueError('Installer checksum mismatch')
     model = json.loads((ROOT / 'embedding-service/model.json').read_text(encoding='utf-8')) if variant == 'embeddinggemma-2' else None
     return dict(schema=2, commit=sha, version=version, variant=variant, embedding_model=model,
-                validation='windows-install-smoke-tested', file=name, sha256=digest)
+                validation='windows-build-verified', file=name, sha256=digest)
 
 
 def verify(directory, version, sha, variant='standard'):
@@ -37,7 +37,7 @@ def verify(directory, version, sha, variant='standard'):
 
 def prepare_public(directory, output, version, sha):
     if set(p.name for p in directory.iterdir()) != set(VARIANTS):
-        raise ValueError('Both tested installer variants are required')
+        raise ValueError('Both built installer variants are required')
     manifests = []
     for variant in VARIANTS:
         verify(directory / variant, version, sha, variant)

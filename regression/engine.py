@@ -83,7 +83,8 @@ def ask(system: str, payload: dict, schema_name: str, contracts: dict, config: d
     else:
         endpoint = base + "/api/chat"
         data = {"model": config["model"], "messages": messages, "stream": False, "think": False,
-                "options": {"temperature": config["temperature"], "num_ctx": config["context_length"],
+                "truncate": False, "shift": False,
+                "options": {"temperature": config["temperature"],
                             "num_predict": tokens, "num_gpu": -1}, "keep_alive": -1, "format": schema}
     headers = {"Content-Type": "application/json"}
     if api_key:

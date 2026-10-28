@@ -18,7 +18,7 @@ func (s *Server) sourceHeartbeat(ctx context.Context, id string, interval time.D
 		// Drain a started transaction instead of cancelling COMMIT: pgx may
 		// return on cancellation before PostgreSQL finishes applying the write.
 		// stop() joins this bounded operation before the final source status.
-		pulseCtx, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		pulseCtx, done := context.WithTimeout(context.WithValue(context.WithoutCancel(ctx), workerWatchKey{}, (*workerWatchSpan)(nil)), 5*time.Second)
 		defer done()
 		_, err := s.job(pulseCtx, func(q *request) bool {
 			// Serialize with deletion without blocking foreign keys held by the import.

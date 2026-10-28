@@ -130,6 +130,7 @@ test('personal dialogs and selected channels sync oldest messages first and resu
   } };
   let sent = 0;
   const send = async payload => {
+    if(payload.titles) return {renamed:0};
     sent++;
     assert.equal(payload.messages.length, 2);
     assert.match(payload.messages[0].body, /First point/);
@@ -147,7 +148,7 @@ test('personal dialogs and selected channels sync oldest messages first and resu
   assert.ok(calls.filter(([method]) => method === 'Chat.GetMyChannelsV3' || method === 'Chat.GetMyDialogsAndGroupChatsV3')
     .every(([, params]) => Object.keys(params).length === 0));
   assert.equal(calls.filter(([method, params]) => method === 'Chat.GetMessagesV2' && params.chatId === ignored).length, 0);
-  const afterSuccess = await syncChats(socket, context, async () => { throw new Error('duplicate delivery'); },
+  const afterSuccess = await syncChats(socket, context, async payload => { if(payload.messages.length) throw new Error('duplicate delivery'); return {}; },
     config, new Date('2026-01-03'));
   assert.equal(afterSuccess.created, 0);
   assert.equal(chatMessageRecord({ chatId: dialog, kind: 'dialog' }, {

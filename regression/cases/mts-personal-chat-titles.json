@@ -1,0 +1,12 @@
+{
+  "id": "mts-personal-chat-titles",
+  "kind": "mts_personal_chat_titles",
+  "status": "implemented",
+  "condition": "A synthetic MTS personal dialog profile has a login displayName and separate first and last names; messages or titles were already imported.",
+  "reported_behavior": "Personal conversation titles expose the login rather than the interlocutor name.",
+  "expected_behavior": "The plugin produces the ready title Chat with the human name, preserving account identity in participants. Unknown names use a generic title. Group titles stay unchanged. Synchronization updates existing metadata without message replay, cursor resets or reanalysis; the core stores plugin-defined titles without generating names.",
+  "automated_check": [
+    "plugins/mts_link/chat.test.mjs",
+    "TestPluginConversationTitlesPreserveContentSourceAndAnalysis"
+  ]
+}

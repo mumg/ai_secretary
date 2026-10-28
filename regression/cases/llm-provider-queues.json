@@ -1,0 +1,13 @@
+{
+  "id": "llm-provider-queues",
+  "kind": "llm_provider_queues",
+  "status": "implemented",
+  "condition": "A synthetic provider A is busy and an AI chat is waiting for it. Provider B has a free slot; B can use either the same or a different protocol. Background work is ready for B, including a fixed-model document stage.",
+  "reported_behavior": "Global chat priority blocks an unrelated provider; the default alias can use an unrelated global semaphore or bypass the actual connection limit.",
+  "expected_behavior": "Provider B runs while A remains occupied. Chat priority and capacity stay local to the actual connection, including the default alias. Waiting work follows a changed default without waiting for the previous provider; running work is not interrupted. Preserve existing same-provider chat priority, pause and cancellation.",
+  "automated_check": [
+    "TestProviderQueuesDoNotBlockOtherProviders",
+    "TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest",
+    "TestChatLLMPriorityAcrossProcessesAndDocumentStages"
+  ]
+}

@@ -42,7 +42,8 @@
     "created_at",
     "updated_at",
     "edited_at",
-    "viewed_at"
+    "viewed_at",
+    "source_messages"
   ],
   "TaskSourceRead": [
     "id",
@@ -331,7 +332,12 @@
     "context_valid",
     "session_id",
     "debug",
-    "debug_responses"
+    "debug_responses",
+    "messages",
+    "live",
+    "control_state",
+    "suggestions",
+    "work_state"
   ],
   "AdminSettingsWrite": [
     "settings",
@@ -474,6 +480,8 @@
     "all_projects",
     "created_at",
     "updated_at",
-    "message_count"
+    "message_count",
+    "context_type",
+    "context_id"
   ]
 }

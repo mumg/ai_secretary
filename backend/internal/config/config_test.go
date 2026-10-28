@@ -186,3 +186,20 @@ func TestMeetingAutomationModesAndLegacySettings(t *testing.T) {
 		}
 	}
 }
+
+func TestOutgoingMailDraftAutomationIsExplicitAndPreserved(t *testing.T) {
+	c := Config{PublicURL: "https://localhost", LLMURL: "http://localhost:11434"}
+	settings := c.Defaults()
+	if Section(settings, "automation")["outgoing_mail_to_drafts"] != false {
+		t.Fatal("draft-only policy should require an explicit setting")
+	}
+	Section(settings, "automation")["outgoing_mail_to_drafts"] = true
+	MigrateMeetingAutomation(settings, Object{})
+	if Section(settings, "automation")["outgoing_mail_to_drafts"] != true || Validate(settings) != nil {
+		t.Fatal("global mail policy was lost during legacy meeting migration")
+	}
+	Section(settings, "automation")["outgoing_mail_to_drafts"] = "true"
+	if Validate(settings) == nil {
+		t.Fatal("non-boolean mail policy accepted")
+	}
+}

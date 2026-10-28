@@ -1,0 +1,240 @@
+package server
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Published tools are also workflow components. There is one contract and one
+// durable executor; the catalog never grants permission to an unavailable source.
+type pluginTool struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Instructions string `json:"instructions"`
+	Version      int    `json:"version"`
+	InputSchema  M      `json:"input_schema"`
+	OutputSchema M      `json:"output_schema"`
+	Examples     []M    `json:"examples,omitempty"`
+	SideEffects  bool   `json:"side_effects"`
+	Idempotent   bool   `json:"idempotent"`
+}
+
+func (t *pluginTool) UnmarshalJSON(raw []byte) error {
+	type plain pluginTool
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return err
+	}
+	for _, field := range []string{"side_effects", "idempotent"} {
+		if string(fields[field]) != "true" && string(fields[field]) != "false" {
+			return fmt.Errorf("tool %s must be explicitly declared", field)
+		}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode((*plain)(t))
+}
+
+func validPluginTools(items []pluginTool, components []workflowPluginComponent, permissions map[string]bool, _ map[string]*zip.File) bool {
+	if len(items) > 64 || len(items) > 0 && !permissions[pluginWorkflowExecute] {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, c := range components {
+		seen[c.ID] = true
+	}
+	for _, t := range items {
+		if !pluginMetricName.MatchString(t.ID) || seen[t.ID] || clean(t.Name) == "" || len(t.Name) > 500 || clean(t.Instructions) == "" || len(t.Instructions) > 16000 || len(t.Description) > 4000 || t.Version < 1 || t.Version > 1000 || len(workflowJSON(t.Examples)) > 16384 {
+			return false
+		}
+		for _, schema := range []M{t.InputSchema, t.OutputSchema} {
+			if str(schema, "type") != "object" {
+				return false
+			}
+			if _, err := workflowCompileSchema(schema); err != nil {
+				return false
+			}
+		}
+		for _, ex := range t.Examples {
+			if !workflowValidateSchema(t.InputSchema, obj(ex, "arguments")) {
+				return false
+			}
+		}
+		seen[t.ID] = true
+	}
+	return true
+}
+func pluginToolComponents(manifest M) []M {
+	items := workflowRecords(manifest["workflow_components"])
+	for _, raw := range workflowRecords(manifest["tools"]) {
+		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"]})
+	}
+	return items
+}
+func (q *request) toolCatalog() []M {
+	items := []M{}
+	hasCalendars := len(q.calendarSources()) > 0
+	for _, c := range q.workflowCatalog() {
+		if !hasCalendars && (c["id"] == "core.calendar.availability" || c["id"] == "core.calendar.event_create") {
+			continue
+		}
+		if !boolean(c, "tool") {
+			continue
+		}
+		items = append(items, M{"id": c["id"], "name": c["name"], "description": c["description"], "instructions": c["llm_instructions"], "version": c["version"], "input_schema": c["parameters_schema"], "output_schema": c["output_schema"], "examples": c["examples"], "side_effects": boolean(c, "side_effects"), "idempotent": boolean(c, "idempotent"), "source_id": c["source_id"], "source_label": c["source_label"]})
+	}
+	sort.Slice(items, func(i, j int) bool { return str(items[i], "id") < str(items[j], "id") })
+	return items
+}
+func toolWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+func toolCosine(a, b []float32) float64 {
+	if len(a) == 0 || len(a) != len(b) {
+		return 0
+	}
+	var dot, aa, bb float64
+	for i, v := range a {
+		x, y := float64(v), float64(b[i])
+		dot += x * y
+		aa += x * x
+		bb += y * y
+	}
+	if aa == 0 || bb == 0 {
+		return 0
+	}
+	return dot / math.Sqrt(aa*bb)
+}
+func (q *request) searchTools(query string, limit int) M {
+	items := q.toolCatalog()
+	if limit < 1 || limit > 12 {
+		limit = 8
+	}
+	if len(query) > 2000 {
+		fail(422, "Tool search query too long")
+	}
+	scores := make([]float64, len(items))
+	texts := make([]string, len(items))
+	for i, item := range items {
+		texts[i] = str(item, "id") + " " + str(item, "name") + " " + str(item, "description") + " " + str(item, "instructions")
+		hay := strings.ToLower(texts[i])
+		if strings.EqualFold(strings.TrimSpace(query), str(item, "id")) {
+			scores[i] += 100
+		}
+		for _, word := range toolWords(query) {
+			if strings.Contains(hay, word) {
+				scores[i] += 1
+			}
+		}
+	}
+	mode := "lexical"
+	// Cache only public tool definitions, never queries or contact/calendar data.
+	ctx, cancel := context.WithTimeout(q.ragContext(), 4*time.Second)
+	defer cancel()
+	if len(items) > 0 {
+		if profile, err := ragCurrentProfile(ctx); err == nil {
+
+			vectors, _ := q.toolEmbeddingIndex(ctx, profile, items, 2)
+			if v, e := ragEmbedProfileTimeout(ctx, []string{query}, true, profile, 2*time.Second); e == nil && len(v) == 1 {
+				indexed := 0
+				for i := range items {
+					if len(vectors[i]) > 0 {
+						indexed++
+						scores[i] += 4 * math.Max(0, toolCosine(v[0], vectors[i]))
+					}
+				}
+				if indexed == len(items) {
+					mode = "hybrid"
+				} else if indexed > 0 {
+					mode = "hybrid_partial"
+				}
+			}
+		}
+	}
+	order := make([]int, len(items))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool { return scores[order[i]] > scores[order[j]] })
+	found := []M{}
+	for _, i := range order {
+		if len(found) == limit {
+			break
+		}
+		found = append(found, items[i])
+	}
+	return M{"items": found, "mode": mode, "total": len(items), "truncated": len(items) > len(found)}
+}
+func (s *Server) toolCatalogRoutes() {
+	s.route("GET /api/v1/tools", true, func(q *request) any { return M{"items": q.toolCatalog()} })
+	s.route("GET /api/v1/tools/search", true, func(q *request) any { return q.searchTools(q.r.URL.Query().Get("q"), 8) })
+}
+
+// Index individual contracts incrementally. A large plugin catalog must not
+// restart an all-or-nothing embedding batch on every interactive search.
+func (q *request) toolEmbeddingIndex(ctx context.Context, profile string, items []M, maxNew int) ([][]float32, int) {
+	vectors := make([][]float32, len(items))
+	keys := make([]string, len(items))
+	positions := map[string]int{}
+	for i, item := range items {
+		keys[i] = "tool-vector:" + hash([]any{profile, item})
+		positions[keys[i]] = i
+	}
+	for _, row := range q.wfRows(`SELECT id,view FROM wf_sessions WHERE id=ANY($1::text[])`, keys) {
+		i := positions[str(row, "id")]
+		_ = json.Unmarshal(workflowJSON(obj(row, "view")["vector"]), &vectors[i])
+	}
+	missing := 0
+	for i, item := range items {
+		if len(vectors[i]) > 0 {
+			continue
+		}
+		missing++
+		if maxNew <= 0 || ctx.Err() != nil {
+			continue
+		}
+		maxNew--
+		text := str(item, "name") + " " + str(item, "description") + " " + str(item, "instructions") + " " + string(workflowJSON(item["input_schema"]))
+		batch, err := ragEmbedProfileTimeout(ctx, []string{bounded(text, 16000)}, false, profile, 3*time.Second)
+		if err != nil || len(batch) != 1 || len(batch[0]) == 0 {
+			continue
+		}
+		vectors[i] = batch[0]
+		missing--
+		q.wfExec(`INSERT INTO wf_sessions(id,view) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET view=excluded.view,updated_at=now()`, keys[i], workflowJSON(M{"vector": batch[0]}))
+	}
+	return vectors, missing
+}
+func (s *Server) indexToolCatalog(ctx context.Context) bool {
+	worked, err := s.job(ctx, func(q *request) bool {
+		if q.processingPaused() {
+			return false
+		}
+		if len(q.wfRows(`SELECT id FROM wf_sessions WHERE id='tool-indexer' AND updated_at>now()-interval '1 minute'`)) > 0 {
+			return false
+		}
+		q.wfExec(`INSERT INTO wf_sessions(id,view) VALUES('tool-indexer','{}') ON CONFLICT(id) DO UPDATE SET updated_at=now()`)
+		boundedCtx, cancel := context.WithTimeout(q.ragContext(), 8*time.Second)
+		defer cancel()
+		profile, err := ragCurrentProfile(boundedCtx)
+		if err != nil {
+			return false
+		}
+		_, missing := q.toolEmbeddingIndex(boundedCtx, profile, q.toolCatalog(), 8)
+		if missing > 0 {
+			q.wfExec(`UPDATE wf_sessions SET updated_at=now()-interval '55 seconds' WHERE id='tool-indexer'`)
+		}
+		q.wfExec(`DELETE FROM wf_sessions WHERE id LIKE 'tool-vector:%' AND updated_at<now()-interval '30 days'`)
+		return missing > 0
+	})
+	return err == nil && worked
+}

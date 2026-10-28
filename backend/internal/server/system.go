@@ -495,6 +495,9 @@ func (q *request) systemStatus() M {
 			"observed_at":        r["updated_at"], "expires_at": nil})
 	}
 	out = append(out, q.processingStatus(), q.semaphoreStatus())
+	if watchdog := q.workerWatchdogComponent(); watchdog != nil {
+		out = append(out, watchdog)
+	}
 	out = append(out, q.modelStatuses()...)
 	if gateway := q.server.gatewayComponent(); gateway != nil {
 		out = append(out, gateway)
@@ -505,7 +508,7 @@ func (q *request) systemStatus() M {
 			overall = str(c, "status")
 		}
 	}
-	return M{"overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "llm_token_usage": q.llmTokenUsage(), "document_analyses": q.documentAnalysisStatus(), "analysis_runs": q.analysisRunStatus()}
+	return M{"new_counts": q.newObjectCounts(), "overall_status": overall, "generated_at": time.Now().UTC(), "components": out, "llm_metrics": q.llmMetrics(), "llm_recent": q.llmRecent(), "llm_token_usage": q.llmTokenUsage(), "document_analyses": q.documentAnalysisStatus(), "analysis_runs": q.analysisRunStatus()}
 }
 
 func folderStatus(source, folder, metrics M) M {
@@ -711,21 +714,17 @@ func (q *request) processingStatus() M {
 	metrics["task_checks_retry_waiting"] = focused["retry_waiting"]
 	queued += num(focused, "pending")
 	topics := q.one(`WITH topic_work AS (
-		SELECT t.topic_summary_status AS status,t.topic_summary_target_version AS target_version,
-			t.topic_summary_target_count AS target_count,t.topic_summary_attempts AS attempts,
-			t.topic_summary_retry_at AS retry_at,t.updated_at,
-			(SELECT count(*) FROM communication_events e WHERE e.source_id=t.source_id
-				AND e.thread_external_id=t.thread_external_id AND e.event_type IN ('email','message')
-				AND e.analysis_state='COMPLETED' AND NOT e.is_mailing
-				AND upper(coalesce(e.raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY') AS message_count
-		FROM conversation_threads t)
-		SELECT count(*) FILTER (WHERE status='PROCESSING' AND message_count>0) AS processing,
-		count(*) FILTER (WHERE status<>'PROCESSING' AND message_count>0 AND
-			(target_version IS DISTINCT FROM $1 OR target_count IS DISTINCT FROM message_count OR
-			(status IN ('PENDING','FAILED') AND attempts<3))) AS pending,
-		count(*) FILTER (WHERE status='FAILED' AND retry_at>now() AND attempts<3 AND message_count>0) AS retry_waiting,
-		count(*) FILTER (WHERE status='PROCESSING' AND updated_at<now()-interval '30 minutes') AS stuck
-		FROM topic_work`, threadTopicsRevision)
+        SELECT t.*,stats.message_count,stats.expected_version,stats.is_chat,stats.pending_messages,
+          NOT stats.is_chat OR NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress) AS ready
+        FROM conversation_threads t CROSS JOIN LATERAL (` + threadSummaryStatisticsSQL + `) stats)
+        SELECT count(*) FILTER(WHERE topic_summary_status='PROCESSING' AND message_count>0) AS processing,
+          count(*) FILTER(WHERE ready AND topic_summary_status<>'PROCESSING' AND message_count>0 AND
+           (topic_summary_target_version IS DISTINCT FROM expected_version OR topic_summary_target_count IS DISTINCT FROM message_count OR
+            (topic_summary_status='READY' AND pending_messages) OR
+            (topic_summary_status IN ('PENDING','FAILED') AND topic_summary_attempts<3 AND (topic_summary_retry_at IS NULL OR topic_summary_retry_at<=now())))) AS pending,
+          count(*) FILTER(WHERE ready AND topic_summary_status='FAILED' AND topic_summary_retry_at>now() AND topic_summary_attempts<3 AND message_count>0) AS retry_waiting,
+          count(*) FILTER(WHERE topic_summary_status='PROCESSING' AND updated_at<now()-interval '30 minutes') AS stuck FROM topic_work`)
+
 	metrics["topics_pending"] = topics["pending"]
 	metrics["topics_processing"] = topics["processing"]
 	metrics["topics_retry_waiting"] = topics["retry_waiting"]
@@ -760,10 +759,25 @@ func (q *request) semaphoreStatus() M {
 	if capacity < 1 {
 		capacity = 1
 	}
-	metrics := q.one("SELECT count(*) FILTER(WHERE granted) AS in_use,count(*) FILTER(WHERE NOT granted) AS waiting FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid BETWEEN $1 AND $2", llmLockBase, llmLockBase+15)
-	if capacity > 1 {
-		metrics["waiting"] = llmWaiting.Load()
+	queues := map[string]int{telemetryConnectionID(q.llmConfig()): capacity}
+	for _, row := range q.rows("SELECT id FROM llm_connections WHERE enabled") {
+		cfg, err := q.llmConnection(str(row, "id"))
+		if err == nil {
+			queues[str(row, "id")] = max(1, int(num(cfg, "max_parallel_requests")))
+		}
 	}
+	bases, capacities := []int64{}, []int64{}
+	capacity = 0
+	for id, slots := range queues {
+		bases = append(bases, llmConnectionLockBase(id))
+		capacities = append(capacities, int64(slots))
+		capacity += slots
+	}
+	metrics := q.one(`SELECT count(*) FILTER(WHERE granted) AS in_use FROM pg_locks l
+ WHERE locktype='advisory' AND objsubid=1 AND EXISTS(
+ SELECT 1 FROM unnest($1::bigint[],$2::bigint[]) AS queue(base,slots)
+ WHERE l.classid::bigint::numeric*4294967296+l.objid::bigint BETWEEN queue.base AND queue.base+queue.slots-1)`, bases, capacities)
+	metrics["waiting"] = q.one("SELECT count(*) AS n FROM llm_recent_requests WHERE outcome='pending' AND phase='waiting' AND lease_until>clock_timestamp()")["n"]
 	metrics["capacity"] = capacity
 	metrics["interactive_ready"] = q.one("SELECT count(*) AS n FROM chat_requests WHERE status='PENDING' AND (next_attempt_at IS NULL OR next_attempt_at<=now())")["n"]
 	status := "OK"
@@ -820,6 +834,19 @@ func (q *request) modelStatuses() []M {
 		go func() { defer wg.Done(); results[len(probes)] = embeddingComponent(embeddingContext) }()
 	}
 	wg.Wait()
+	speeds := q.llmGenerationSpeeds()
+	for _, component := range results {
+		if component["component_type"] == "llm" {
+			metrics := obj(component, "metrics")
+			if speed := speeds[llmGenerationKey(component)]; speed != nil {
+				metrics["avg_tokens_per_second"] = speed["avg_tokens_per_second"]
+				metrics["avg_tokens_per_second_estimated"] = 0
+				if boolean(speed, "avg_tokens_per_second_estimated") {
+					metrics["avg_tokens_per_second_estimated"] = 1
+				}
+			}
+		}
+	}
 	return results
 }
 
@@ -830,6 +857,7 @@ func (s *Server) llmConnectionStatus(parent context.Context, cfg M, label string
 		componentID = "ollama"
 	}
 	definitions := []sourceMetricDefinition{
+		{Key: "avg_tokens_per_second", Label: "Средняя скорость (24 ч)", Format: "number", Unit: "токенов/с", Summary: true, ShowUnknown: true},
 		{Key: "latency_ms", Label: "Задержка API", Format: "integer", Unit: "мс", Summary: true},
 		{Key: "model_count", Label: "Моделей в API", Format: "integer", Summary: true},
 		{Key: "consecutive_failures", Label: "Ошибок подряд", Format: "integer", Summary: true},

@@ -134,7 +134,7 @@ func (q *request) observeDirectoryPerson(source string, p M) {
 
 func (q *request) observeDirectoryEvent(event M) {
 	if validUUID(str(event, "id")) {
-		event = q.one(`SELECT source_id,author,participants,raw_headers FROM communication_events WHERE id=$1`, event["id"])
+		event = q.one(`SELECT id,source_id,author,participants,raw_headers,event_type,occurred_at,direction FROM communication_events WHERE id=$1`, event["id"])
 	}
 	source := str(event, "source_id")
 	for _, p := range append(roster(event), authorPeople(str(event, "author"))...) {
@@ -147,6 +147,7 @@ func (q *request) observeDirectoryEvent(event M) {
 	for _, p := range meetingAttendees(calendar["attendees"]) {
 		q.observeDirectoryPerson(source, meetingPerson(p))
 	}
+	q.observePersonCommunications(event)
 }
 
 // A notification mailbox can use several people's display names. Keep these
@@ -176,13 +177,19 @@ func (q *request) directoryCandidates(kind, value, source string) []M {
 	}
 	return q.rows(`SELECT DISTINCT d.id,d.display_name,d.primary_email FROM person_aliases a JOIN person_directory d ON d.id=a.person_id WHERE a.kind=$1 AND `+match+scope+` ORDER BY d.primary_email LIMIT 51`, args...)
 }
-func (q *request) resolveDirectoryPerson(source string, p M) M {
+func (q *request) resolveLocalDirectoryPerson(source string, p M) M {
 	name, login, email, external := directoryIdentity(p)
 	finish := func(rows []M, basis string) M {
 		if len(rows) == 1 {
 			return M{"status": "matched", "basis": basis, "person": rows[0], "candidates": []M{}}
 		}
 		if len(rows) > 1 {
+			if basis == "name" {
+				rows = q.rankCircle(rows)
+				if circlePreferred(rows) {
+					return M{"status": "matched", "basis": "close_circle", "person": rows[0], "candidates": rows[1:]}
+				}
+			}
 			return M{"status": "ambiguous", "basis": basis, "person": nil, "candidates": rows}
 		}
 		return M{"status": "unmatched", "basis": "", "person": nil, "candidates": []M{}}
@@ -196,7 +203,7 @@ func (q *request) resolveDirectoryPerson(source string, p M) M {
 		}
 		candidates := map[string]M{}
 		for _, observation := range q.rows(`SELECT name,login,email FROM person_observations WHERE source_id=$1 AND external_id=$2 LIMIT 100`, source, external) {
-			resolved := q.resolveDirectoryPerson(source, observation)
+			resolved := q.resolveLocalDirectoryPerson(source, observation)
 			if resolved["status"] == "matched" {
 				person := obj(resolved, "person")
 				candidates[str(person, "id")] = person
@@ -224,8 +231,13 @@ func (q *request) resolveDirectoryPerson(source string, p M) M {
 	return finish(nil, "")
 }
 func (q *request) enrichDirectoryPerson(source string, p M) M {
+	return directoryPersonWithMatch(p, q.resolveDirectoryPerson(source, p))
+}
+func (q *request) enrichLocalDirectoryPerson(source string, p M) M {
+	return directoryPersonWithMatch(p, q.resolveLocalDirectoryPerson(source, p))
+}
+func directoryPersonWithMatch(p, match M) M {
 	out := copyMap(p)
-	match := q.resolveDirectoryPerson(source, p)
 	if match["status"] == "matched" {
 		person := obj(match, "person")
 		out["person_id"] = person["id"]
@@ -260,20 +272,29 @@ func (q *request) enrichDirectoryEvent(event M) M {
 	return out
 }
 func (q *request) enrichDirectoryMeeting(meeting M) M {
+	return enrichDirectoryMeetingWith(meeting, q.enrichDirectoryPerson)
+}
+
+// Mail previews and delivery reuse authoritative addresses and local facts;
+// external address-book lookup is an explicit workflow step, not a preview effect.
+func (q *request) enrichLocalDirectoryMeeting(meeting M) M {
+	return enrichDirectoryMeetingWith(meeting, q.enrichLocalDirectoryPerson)
+}
+func enrichDirectoryMeetingWith(meeting M, enrich func(string, M) M) M {
 	out := copyMap(meeting)
 	source := str(meeting, "source_id")
 	if p := meetingPerson(meeting["organizer"]); len(p) > 0 {
-		out["organizer"] = q.enrichDirectoryPerson(source, p)
+		out["organizer"] = enrich(source, p)
 	}
 	attendees := []any{}
 	for _, v := range meetingAttendees(meeting["attendees"]) {
-		attendees = append(attendees, q.enrichDirectoryPerson(source, meetingPerson(v)))
+		attendees = append(attendees, enrich(source, meetingPerson(v)))
 	}
 	out["attendees"] = attendees
 	return out
 }
 
-const directoryFingerprint = `md5(coalesce(e.author,'')||e.participants::text||coalesce(e.raw_headers::jsonb->'Calendar-Event','{}'::jsonb)::text)`
+const directoryFingerprint = `md5('circle-v1'||coalesce(e.author,'')||e.participants::text||coalesce(e.raw_headers::jsonb->'Calendar-Event','{}'::jsonb)::text)`
 
 func (s *Server) processPersonDirectory(ctx context.Context) bool {
 	worked, err := s.job(ctx, func(q *request) bool {

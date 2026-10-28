@@ -1,0 +1,12 @@
+{
+  "id": "calendar-ranked-daily-search",
+  "kind": "calendar_ranked_daily_search",
+  "status": "implemented",
+  "condition": "A search window contains multiple working days and 50 synthetic participants; an earlier day has two blocked participants and a later day may be fully free.",
+  "reported_behavior": "Raw calendar grids would make the model perform a large multi-participant intersection and ranking task.",
+  "expected_behavior": "Compute a daily best slot and ranking on the server, stop at the first fully-free day, report exact blocked participant identities and statuses, preserve the cursor across restarts and return only bounded summaries without raw calendar intervals. Unknown availability and long absences must not become free time.",
+  "checks": [
+    "TestCalendarBestDayUsesExactBoundariesAndReportsBlockers",
+    "TestCalendarFindTimeRanksFiftyPeopleAndResumesWithoutRawCalendars"
+  ]
+}

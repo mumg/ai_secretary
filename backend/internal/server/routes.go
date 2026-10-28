@@ -4,6 +4,7 @@ func (s *Server) routes() {
 	s.languageRoutes()
 	s.llmErrorRoutes()
 	s.personDirectoryRoutes()
+	s.addressBookRoutes()
 	s.terminologyRoutes()
 	s.dictionaryRoutes()
 	s.ragRoutes()

@@ -14,6 +14,8 @@ type llmTokenCount struct {
 	inputTokens, outputTokens                   *int64
 	inputTokensEstimated, outputTokensEstimated bool
 	generated                                   strings.Builder
+	generationFirst, generationLast             time.Time
+	generationMS                                *float64
 }
 
 func tokenNumber(value any) *int64 {
@@ -53,6 +55,33 @@ func (m *llmTokenCount) observe(result M) {
 		m.outputTokens = output
 		m.outputTokensEstimated = false
 	}
+	// Ollama reports nanoseconds spent decoding, excluding prompt evaluation.
+	if duration, ok := result["eval_duration"].(float64); ok && duration > 0 && !math.IsInf(duration, 0) && !math.IsNaN(duration) {
+		ms := duration / 1e6
+		m.generationMS = &ms
+	} else if duration, ok := obj(result, "timings")["predicted_ms"].(float64); ok && duration > 0 && !math.IsInf(duration, 0) && !math.IsNaN(duration) {
+		m.generationMS = &duration
+	}
+}
+
+func (m *llmTokenCount) generationChunk(at time.Time) {
+	if m.generationFirst.IsZero() {
+		m.generationFirst = at
+	}
+	m.generationLast = at
+}
+
+func (m *llmTokenCount) generationTiming() (*float64, bool) {
+	if m.generationMS != nil {
+		return m.generationMS, false
+	}
+	if !m.generationFirst.IsZero() && m.generationLast.After(m.generationFirst) {
+		ms := float64(m.generationLast.Sub(m.generationFirst).Microseconds()) / 1000
+		if ms > 0 {
+			return &ms, true
+		}
+	}
+	return nil, false
 }
 
 func (m *llmTokenCount) snapshot() {

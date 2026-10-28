@@ -71,7 +71,7 @@ func pluginPermissions(value any) []string {
 	permissions := []string{}
 	for _, item := range items {
 		permission, ok := item.(string)
-		if !ok || (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
+		if !ok || (permission != pluginAddressBookSearch && permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
 			fail(422, "Invalid plugin permission")
 		}
 		seen[permission] = true
@@ -319,6 +319,12 @@ func (s *Server) pluginRoutes() {
 		}
 		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
 		reportedStatus := str(body, "status")
+		// BUSY/OK delimit a complete source synchronization. Failed or
+		// interrupted backfills stay blocked until a successful retry.
+		if reportedStatus == "BUSY" {
+			q.update("communication_sources", plugin["source_id"], M{"sync_in_progress": true})
+		}
+
 		if reportedStatus == "OK" || reportedStatus == "ERROR" || reportedStatus == "DEGRADED" {
 			health := sourceSyncHealthAfter(source, reportedStatus, body["message"])
 			body["status"], body["message"] = health.Status, health.Message
@@ -337,7 +343,8 @@ func (s *Server) pluginRoutes() {
 		q.exec("UPDATE plugin_installations SET runtime_state='RUNNING',runtime_error='',runtime_updated_at=now() WHERE id=$1", plugin["id"])
 		// Each source reports OK only after its own successful synchronization.
 		if !boolean(plugin, "is_template") && reportedStatus == "OK" {
-			q.update("communication_sources", plugin["source_id"], M{"last_sync_at": time.Now().UTC(), "last_error": nil})
+			q.update("communication_sources", plugin["source_id"], M{"last_sync_at": time.Now().UTC(), "last_error": nil, "sync_in_progress": false})
+			q.exec("SELECT pg_notify('improver_processing_wake','')")
 		}
 		slog.Info("plugin status reported", "_plugin_event", true,
 			"_plugin_kind", safelog.PluginKind(str(plugin, "package_id")), "reported_status", reportedStatus, "status", str(body, "status"))
@@ -1011,12 +1018,16 @@ func (s *Server) pluginRoutes() {
 		}
 		seen := map[string]bool{}
 		result := M{"source_id": source, "created": 0, "updated": 0, "unchanged": 0}
+		if body["titles"] != nil {
+			result["renamed"] = q.pluginConversationTitles(source, body["titles"])
+		}
 		for _, value := range items {
 			message, ok := value.(map[string]any)
 			if !ok {
 				fail(422, "Invalid message")
 			}
 			m := M(message)
+			normalizeConversationSender(m)
 			textField(m, "external_id", 1, 512, true)
 			textField(m, "thread_external_id", 1, 512, true)
 			textField(m, "body", 1, 8<<20, true)

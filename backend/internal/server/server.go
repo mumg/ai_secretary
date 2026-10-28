@@ -37,8 +37,9 @@ type Server struct {
 	gateway        gatewayState
 	push           notificationTransport
 	processingWake processingWake
+	watchdog       workerWatchState
+	addressBook    addressBookState
 	supportDiag    supportDiagnosticCatalogState
-	llmModelLimits sync.Map // provider/model metadata; no prompts
 	llmTokenRatios sync.Map // conservative observed token/byte ratios
 	llmDebug       llmDebugHub
 	recentActive   sync.Map // request IDs owned by this server process
@@ -63,6 +64,8 @@ type request struct {
 	workflowRoot            string
 	workflowRun             M
 	directorySeen           map[string]bool
+	addressBookPrepared     bool
+	addressBookPlans        []addressBookProvider
 	workflowSeeding         bool
 }
 type apiError struct {
@@ -311,7 +314,7 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 	})
 	s.mux.HandleFunc("GET /admin/persons", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeFile(w, r, filepath.Join(c.WebDir, "persons.html"))
+		http.Redirect(w, r, "/admin#persons", http.StatusTemporaryRedirect)
 	})
 	s.mux.HandleFunc("GET /admin/terminology", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")

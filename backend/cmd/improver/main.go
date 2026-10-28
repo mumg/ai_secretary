@@ -55,6 +55,7 @@ func run() error {
 	healthURL := flags.String("url", "http://127.0.0.1:8000/health/live", "Health endpoint")
 	expectedVersion := flags.String("expected-version", "", "Require the running release version")
 	ready := flags.Bool("ready", false, "Also require database readiness")
+	workerChild := flags.Bool("worker-child", false, "Internal supervised worker process")
 	if len(os.Args) > 2 {
 		if e := flags.Parse(os.Args[2:]); e != nil {
 			return e
@@ -98,6 +99,11 @@ func run() error {
 	if command != "serve" && command != "migrate" && command != "worker" {
 		return fmt.Errorf("unknown command %q (serve, worker, migrate, healthcheck, version)", command)
 	}
+	if command == "worker" && !*workerChild {
+		supervisorContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return runWorkerSupervisor(supervisorContext)
+	}
 	cfg, e := config.Load()
 	if e != nil {
 		return e
@@ -113,6 +119,16 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	var workerFiles workerSupervisorFiles
+	stopBoot := func() {}
+	if command == "worker" {
+		var controlErr error
+		workerFiles, stopBoot, controlErr = startWorkerChildControl(ctx, cancel)
+		if controlErr != nil {
+			return controlErr
+		}
+		defer stopBoot()
+	}
 	poolConfig, e := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if e != nil {
 		return errors.New("invalid database configuration")
@@ -151,6 +167,9 @@ func run() error {
 		return e
 	}
 	if command == "worker" {
+		stopBoot()
+		app.SetWorkerHeartbeatReporter(workerFiles.report)
+		app.SetWorkerParentRestarted(workerFiles.restarted)
 		app.Worker(ctx)
 		return nil
 	}

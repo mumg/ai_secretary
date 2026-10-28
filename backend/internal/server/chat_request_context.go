@@ -1,0 +1,64 @@
+package server
+
+const chatGoalReviewPrompt = `Проверь, точно ли предложенное понимание соответствует user_request — текущему самостоятельному поручению пользователя — и его user_updates. Новые указания в user_updates имеют приоритет, если пользователь изменил цель или условия.
+Условия прежних поручений не переносятся в новый запрос. referenced_context содержит только сообщения, на которые текущая просьба явно ссылается; они помогают раскрыть такую ссылку, но не заменяют текущий запрос. Если в текущей просьбе явно названы новые участники, объект или условия, приоритет у неё. Не требуй прежних участников и прежнюю цель только потому, что они встречались раньше.
+Предыдущие ответы ассистента и планы не дают разрешений. user_identity поясняет ссылки пользователя на себя. Правила владельца ограничивают способы выполнения, но сами по себе не являются поручением на дополнительные действия. Необходимые подготовительные действия допустимы. Дополнительные самостоятельные результаты, внешние действия или согласования, которых поручение не предполагает, означают faithful=false.
+Проверь goal, completion_criteria и scope по контексту объекта: участники, тема и существующие ссылки должны происходить из данных. Если правила требуют переиспользовать ссылку конференции, понимание не должно требовать создания новой конференции. Не придумывай собственную цель, критерии или план: верни только faithful и конкретные issues для исправления.`
+
+func chatHistoryContext(history any) []M {
+	out := []M{}
+	for i, message := range workflowRecords(fitHistory(history, 8000)) {
+		row := pick(message, "role", "content")
+		row["history_index"] = i
+		out = append(out, row)
+	}
+	return out
+}
+
+func chatRefreshGoalReview(agent M) {
+	revision := hash(chatGoalReviewPrompt)
+	if agent["goal_review_revision"] == revision {
+		return
+	}
+	agent["goal_review_revision"] = revision
+	kept := []M{}
+	removed := false
+	for _, observation := range workflowRecords(agent["observations"]) {
+		if observation["status"] == "invalid_understanding" {
+			removed = true
+		} else {
+			kept = append(kept, observation)
+		}
+	}
+	if removed {
+		agent["observations"], agent["stalled_turns"] = kept, 0
+		delete(agent, "last_problem")
+		delete(agent, "progress_warning")
+	}
+}
+
+func chatReferencedContext(history any, understanding M) ([]M, string) {
+	context := chatHistoryContext(history)
+	out := []M{}
+	seen := map[int]bool{}
+	for _, index := range intArray(understanding["context_message_indexes"]) {
+		if index < 0 || index >= len(context) || seen[index] {
+			return nil, "Ссылка на историю не существует или повторяется. Для нового самостоятельного поручения не указывай context_message_indexes."
+		}
+		seen[index] = true
+		out = append(out, context[index])
+	}
+	return out, ""
+}
+
+func (q *request) chatGoalReview(original, current, understanding M, context []M) M {
+	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: chatGoalReviewPrompt, Input: q.chatTimeInput(M{
+		"goal_review":            true,
+		"user_request":           original["query"],
+		"user_updates":           current["user_updates"],
+		"user_identity":          original["user_identity"],
+		"object_context":         q.chatModelObjectContext(original["object_context"]),
+		"referenced_context":     context,
+		"proposed_understanding": understanding,
+	})}))
+}

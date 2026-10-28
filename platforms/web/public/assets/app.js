@@ -124,7 +124,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const selectionKey = (s) => (s ? `${s.kind}:${s.id}` : "");
   const badge = (text, cls = "") =>
     `<span class="tag ${e(cls)}">${e(text)}</span>`;
-  const componentName = c => ({ processing: tr("Обработка"), "ollama-semaphore": tr("Семафор LLM"), "worker-main": tr("Фоновая обработка"), gateway: tr("Подключение через шлюз") }[c.id] || c.label);
+  const componentName = c => ({ processing: tr("Обработка"), "worker-watchdog": tr("Контроль обработчиков и очереди"), "ollama-semaphore": tr("Семафор LLM"), "worker-main": tr("Фоновая обработка"), gateway: tr("Подключение через шлюз") }[c.id] || c.label);
   const label = (s) => statuses[s] || s || tr("Не указано");
   const delegationLabel = (s) => ({ COMPLETED: tr("Выполнено"), CANCELLED: tr("Отменено") }[s] || label(s));
   const closed = (t) => ["COMPLETED", "CANCELLED"].includes(t.status);
@@ -369,16 +369,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   $("create-memory").onclick=()=>memoryEditor();
   for(const id of ["memory-project","memory-status","memory-kind"]) $(id).onchange=()=>{detailSerial++;detailController?.abort();state.selected=null;state.detail=null;state.detailKey="";view().rows=[];setDetail(`<p>${tr("Выберите запись слева.")}</p>`);void loadList();};
-  $("suggest-project").onclick=async()=>{
-    const query=$("message").value.trim(); if(!query)return;
-    const button=$("suggest-project"), output=$("project-suggestions");button.disabled=true;
-    try {
-      await loadMemoryProjects();
-      const result=await api("/rag/projects/suggest",{method:"POST",body:JSON.stringify({query})});
-      output.innerHTML=(result.items||[]).length ? `<p>${tr("Возможные проекты: выберите подходящий или оставьте текущую область.")}</p>`+(result.items||[]).map(p=>`<details><summary>${e(p.name)}</summary>${(p.evidence||[]).slice(0,2).map(x=>`<p><strong>${e(x.title)}</strong> · ${e(x.content.slice(0,300))}</p>`).join("")}<button type="button" data-choose-project="${e(p.project_id)}">${tr("Выбрать проект")}</button></details>`).join("") : `<p>${tr("Недостаточно данных для предложения проекта.")}</p>`;
-    }catch(err){output.textContent=failText(err);}finally{button.disabled=false;}
-  };
-  $("project-suggestions").onclick=ev=>{const choice=ev.target.closest("[data-choose-project]");if(!choice)return;const draft=$("message").value;$("chat-project").value=choice.dataset.chooseProject;$("chat-project").onchange();state.pendingChatDraft={scope:choice.dataset.chooseProject,value:draft};$("message").value=draft;$("project-suggestions").replaceChildren();};
   $("chat-project").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=null;state.chatScope=$("chat-project").value;state.chatRows=[];state.chatSessions=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
   $("detail").addEventListener("click",async ev=>{
     const button=ev.target.closest("button");if(!button)return;
@@ -422,14 +412,17 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function reviewValue(field) {
     if (field.value==null || field.value==="") return `<span class="muted">${tr("Не указано")}</span>`;
+    if (field.type==="boolean") return e(tr(field.value ? "Да" : "Нет"));
     if (field.type==="datetime") return e(date(field.value));
     if (field.type==="priority") return e(priorities[field.value]||field.value);
     if (Array.isArray(field.value)) return `<ul>${field.value.map(v=>`<li>${e(v)}</li>`).join("")}</ul>`;
     return field.type==="multiline" ? markdown(field.value) : `<span class="text-body">${e(field.value)}</span>`;
   }
   function reviewHTML(item) {
-    const fields=reviewFields(item);
-    const status = item.status === "PENDING" ? tr("Нужно подтвердить") : item.status === "APPROVED" ? tr("Подтверждено") : tr("Отклонено");
+    const choice=item.choice||{}, hasChoice=!!choice.mode;
+    const fields=hasChoice?[]:reviewFields(item);
+    const choiceHTML=hasChoice?(item.status==="PENDING"?`<fieldset class="review-choice"><legend>${e(item.title)}</legend>${(choice.options||[]).map(o=>`<label class="review-choice-option"><input type="${choice.mode==="multiple"?"checkbox":"radio"}" name="review-choice" value="${e(o.id)}"><span>${e(o.label)}${o.description?`<small>${e(o.description)}</small>`:""}</span></label>`).join("")}${choice.allow_text?`<textarea data-review-answer-text aria-label="${e(tr("Ваш ответ"))}" maxlength="8000"></textarea>`:""}</fieldset>`:`<div class="review-answer">${(item.answer?.labels||[]).map(v=>`<p>${e(v)}</p>`).join("")}${item.answer?.text?`<p>${e(item.answer.text)}</p>`:""}</div>`):"";
+    const status = item.status === "PENDING" ? tr(hasChoice?"Нужен ответ":"Нужно подтвердить") : item.status === "APPROVED" ? tr(hasChoice?"Ответ получен":"Подтверждено") : tr("Отклонено");
     const simulation = item.is_simulation ? `<div class="callout">${tr("Симуляция процесса. Решение влияет только на тестовый запуск.")} <a href="/admin#workflows">${tr("Вернуться к симуляции")}</a></div>` : "";
     const attrs=(field,index)=>field.editable&&item.status==="PENDING"?` data-review-field="${index}" role="button" tabindex="0" aria-label="${e(tr("Изменить")+": "+tr(field.label))}"`:"";
     const headingIndex=fields.findIndex(f=>["title","name","subject"].includes(f.path.at(-1)) && f.value===item.title);
@@ -437,7 +430,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const sourceLink=item.source?.url?link(item.source.url,tr("Открыть источник ↗")):item.source?.id?openButton(item.source.kind,item.source.id,item.source.title||tr("Открыть полный оригинал")):"";
     const source=sourceLink?`<section class="review-source"><h3>${tr("Первоисточник")}</h3>${sourceLink}</section>`:"";
     const content=fields.map((field,index)=>index===headingIndex?"":`<section class="review-field"${attrs(field,index)}><h3>${e(tr(field.label))}${field.editable&&item.status==="PENDING"?`<span class="review-edit-mark" aria-hidden="true">✎</span>`:""}</h3><div class="review-value">${reviewValue(field)}</div></section>`).join("");
-    return head(reviewCategory(item.category))+simulation+title+`<div class="tags">${badge(status)}</div>${item.description?`<p class="text-body">${e(item.description)}</p>`:""}<div class="review-content">${content}${source}</div>${item.status==="PENDING"?`<div class="actions review-decisions"><button class="primary" data-review-decision="APPROVED" data-revision="${e(item.revision||'')}">${tr("Подтвердить")}</button><button data-review-decision="REJECTED" data-revision="${e(item.revision||'')}">${tr("Отклонить")}</button></div>`:""}`;
+    return head(reviewCategory(item.category))+simulation+title+`<div class="tags">${badge(status)}</div>${item.description?`<p class="text-body">${e(item.description)}</p>`:""}<div class="review-content">${choiceHTML}${content}${source}</div>${item.status==="PENDING"?`<div class="actions review-decisions"><button class="primary" data-review-decision="APPROVED" data-revision="${e(item.revision||'')}">${tr(hasChoice?"Ответить":"Подтвердить")}</button><button data-review-decision="REJECTED" data-revision="${e(item.revision||'')}">${tr(hasChoice?"Отменить":"Отклонить")}</button></div>`:""}`;
   }
 
   function card(row) {
@@ -741,12 +734,16 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const resources = (s.external_context || []).map(item => `<li><strong>${e(item.title || item.reference)}</strong> · ${e(item.relation || "")}${item.state === "READY" ? ` · ${tr("Получено")}${item.version ? ` · ${e(item.version)}` : ""}${item.content ? `<p class="text-body">${e(item.content)}</p>` : ""}${item.analysis ? `<h5>${tr("Вывод по связанным материалам")}</h5>${markdown(item.analysis)}` : ""}${link(item.url, tr("Открыть источник ↗"))}` : ` · ${e(({WAITING: tr("Ожидание доступа"), CHECK_PENDING: tr("Проверка доступа"), CHECKING: tr("Проверка доступа"), GET_PENDING: tr("Загрузка"), GETTING: tr("Загрузка"), MISSING: tr("Источник не подключён"), DENIED: tr("Нет прав"), NOT_FOUND: tr("Ресурс не найден")})[item.state] || item.state)}${item.detail ? `: ${e(item.detail)}` : ""}`}</li>`).join("");
     return `<article class="source"><div class="eyebrow">${e(s.source_label || s.source_id || tr("Первоисточник"))}</div><h3>${e(s.subject || tr("Без темы"))}</h3><p class="muted">${e(s.author || tr("Автор не указан"))} · ${e(date(s.occurred_at))} · ${e({ INCOMING: tr("Входящее"), OUTGOING: tr("Исходящее"), INTERNAL: tr("Внутреннее") }[s.direction] || s.direction || "")}</p>${s.analysis_error ? `<p class="${s.analysis_state === "WAITING_RESOURCE" ? "muted" : "inline-error"}">${e(s.analysis_error)}</p>` : ""}${people(s.participants)}<div class="text-body">${e(s.body || tr("Текст отсутствует"))}</div>${resources && s.context_summary ? `<h4>${tr("Вывод по связанным материалам")}</h4>${markdown(s.context_summary)}` : ""}${resources ? `<h4>${tr("Связанные материалы")}</h4><ul>${resources}</ul>` : ""}${link(s.source_url, tr("Открыть в источнике ↗"))}</article>`;
   }
+  function actionSourcesHTML(sources) {
+    if (!sources?.length) return "";
+    return `<h3>${tr("Исходные сообщения")}</h3>${sources.map(source=>`<article class="source"><p class="muted">${e(source.author || tr("Автор не указан"))} · ${e(date(source.occurred_at))}</p><div class="text-body">${e(source.evidence)}</div>${openButton("event",source.event_id,tr("Открыть сообщение"))}</article>`).join("")}`;
+  }
   function taskHTML(data) {
     const t = data.task;
     const rejectButton = `<button data-action="reject" title="${tr("Отказаться от задачи")}" aria-label="${tr("Отказаться от задачи")}">${tr("Отменить")}</button>`;
     return (
       head(tr("Задача")) +
-      `<h2>${e(t.title)}</h2><div class="actions"><button data-action="edit-task">${tr("Изменить задачу")}</button>${data.source?.analysis_action_available && !closed(t) ? `<button data-action="repeat-source-analysis" ${data.source.manual_analysis_result === "pending" ? "disabled" : ""}>${tr("Повторить анализ")}</button>` : ""}${!closed(t) ? `${t.status === "NEEDS_CONFIRMATION" ? `<button class="primary" data-action="confirm">${tr("Подтвердить")}</button>` : `<button class="primary" data-action="complete">${tr("✓ Завершить")}</button>`}${rejectButton}<button data-action="remind">${tr("◷ Напомнить")}</button>` : ""}${diagnosticAction("task", data)}</div>${data.source?.manual_analysis_result === "no_changes" ? `<p class="muted">${tr("Новых изменений нет")}</p>` : data.source?.manual_analysis_result === "pending" ? `<p class="muted">${tr("Анализ ожидается")}</p>` : ""}<div class="tags">${badge(priorities[t.priority], t.priority.toLowerCase())}${badge(label(t.status))}</div>${t.edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(t.edited_at)))}</p>` : ""}<div class="facts">${fact(tr("Срок"), e(t.due_at ? date(t.due_at) : tr("Без срока")))}${fact(tr("Статус"), e(label(t.status)))}${fact(tr("Приоритет"), e(priorities[t.priority]))}${fact(tr("Рейтинг"), e(t.ranking_score.toFixed(2)))}</div><h3>${tr("Что нужно сделать")}</h3>${t.description ? markdown(t.description) : `<p class="muted">${tr("Описание не указано.")}</p>`}${t.ranking_reasons.length ? `<h3>${tr("Почему задача в плане")}</h3><ul>${t.ranking_reasons.map((r) => `<li>${e(r)}</li>`).join("")}</ul>` : ""}${t.evidence ? `<h3>${tr("Основание назначения")}</h3><div class="callout text-body">${e(t.evidence)}</div>` : ""}<h3>${tr("Напоминания")}</h3>${t.reminders.length ? `<ul>${t.reminders.map((r) => `<li>${e(date(r.remind_at))} · ${r.sent_at ? tr("Отправлено") : r.enabled ? tr("Запланировано") : tr("Отключено")} ${!r.sent_at ? `<button class="link-button" data-remove-reminder="${e(r.id)}">${tr("Удалить")}</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">${tr("Напоминания не установлены.")}</p>`}<h3>${tr("Первоисточник")}</h3>${sourceHTML(data.source)}`
+      `<h2>${e(t.title)}</h2><div class="actions"><button data-action="edit-task">${tr("Изменить задачу")}</button>${data.source?.analysis_action_available && !closed(t) ? `<button data-action="repeat-source-analysis" ${data.source.manual_analysis_result === "pending" ? "disabled" : ""}>${tr("Повторить анализ")}</button>` : ""}${!closed(t) ? `${t.status === "NEEDS_CONFIRMATION" ? `<button class="primary" data-action="confirm">${tr("Подтвердить")}</button>` : `<button class="primary" data-action="complete">${tr("✓ Завершить")}</button>`}${rejectButton}<button data-action="remind">${tr("◷ Напомнить")}</button>` : ""}${diagnosticAction("task", data)}</div>${data.source?.manual_analysis_result === "no_changes" ? `<p class="muted">${tr("Новых изменений нет")}</p>` : data.source?.manual_analysis_result === "pending" ? `<p class="muted">${tr("Анализ ожидается")}</p>` : ""}<div class="tags">${badge(priorities[t.priority], t.priority.toLowerCase())}${badge(label(t.status))}</div>${t.edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(t.edited_at)))}</p>` : ""}<div class="facts">${fact(tr("Срок"), e(t.due_at ? date(t.due_at) : tr("Без срока")))}${fact(tr("Статус"), e(label(t.status)))}${fact(tr("Приоритет"), e(priorities[t.priority]))}${fact(tr("Рейтинг"), e(t.ranking_score.toFixed(2)))}</div><h3>${tr("Что нужно сделать")}</h3>${t.description ? markdown(t.description) : `<p class="muted">${tr("Описание не указано.")}</p>`}${t.ranking_reasons.length ? `<h3>${tr("Почему задача в плане")}</h3><ul>${t.ranking_reasons.map((r) => `<li>${e(r)}</li>`).join("")}</ul>` : ""}${t.evidence ? `<h3>${tr("Основание назначения")}</h3><div class="callout text-body">${e(t.evidence)}</div>` : ""}<h3>${tr("Напоминания")}</h3>${t.reminders.length ? `<ul>${t.reminders.map((r) => `<li>${e(date(r.remind_at))} · ${r.sent_at ? tr("Отправлено") : r.enabled ? tr("Запланировано") : tr("Отключено")} ${!r.sent_at ? `<button class="link-button" data-remove-reminder="${e(r.id)}">${tr("Удалить")}</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">${tr("Напоминания не установлены.")}</p>`}${actionSourcesHTML(t.source_messages)}<h3>${tr("Первоисточник")}</h3>${sourceHTML(data.source)}`
     );
   }
   function taskEditorHTML(data) {
@@ -757,7 +754,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function delegationHTML(d) {
     return (
       head(tr("Поручение · выявлено ИИ")) +
-      `<h2>${e(d.title)}</h2><div class="tags">${badge(delegationLabel(d.status))}</div><div class="facts">${fact(tr("Исполнитель"), e(d.assignee_name || d.assignee_email || tr("Не определён")))}${fact("Email", e(d.assignee_email))}${fact(tr("Срок"), e(date(d.due_at)))}</div>${markdown(d.description || "")}<h3>${tr("Ожидаемый результат")}</h3>${markdown(d.expected_result || tr("Не указан"))}<h3>${tr("Основание")}</h3><div class="text-body">${e(d.evidence)}</div>${openButton("event", d.source_event_id, tr("Открыть исходное письмо"))}<h3>${tr("Изменить статус")}</h3><div class="actions">${["ASSIGNED", "IN_PROGRESS", "IN_REVIEW", "COMPLETED", "CANCELLED"].map((s) => `<button data-delegation-status="${s}" ${s === d.status ? "disabled" : ""}>${s === "COMPLETED" ? tr("Принять результат") : e(delegationLabel(s))}</button>`).join("")}${diagnosticAction("delegation", d)}</div><h3>${tr("История изменений")}</h3>${(d.history || []).map((h) => `<article class="source"><strong>${e(h.new_assignee_name || h.new_assignee_email ? `${h.old_assignee_name || h.old_assignee_email || tr("Не определён")} → ${h.new_assignee_name || h.new_assignee_email}` : (h.old_status ? delegationLabel(h.old_status) + " → " : "") + delegationLabel(h.new_status))}</strong><p>${e(date(h.created_at))} · ${h.actor === "USER" ? tr("Пользователь") : tr("ИИ")}</p><div class="text-body">${e(h.explanation)}</div>${openButton("event", h.source_event_id, tr("Письмо-основание"))}</article>`).join("")}`
+      `<h2>${e(d.title)}</h2><div class="tags">${badge(delegationLabel(d.status))}</div><div class="facts">${fact(tr("Исполнитель"), e(d.assignee_name || d.assignee_email || tr("Не определён")))}${fact("Email", e(d.assignee_email))}${fact(tr("Срок"), e(date(d.due_at)))}</div>${markdown(d.description || "")}<h3>${tr("Ожидаемый результат")}</h3>${markdown(d.expected_result || tr("Не указан"))}<h3>${tr("Основание")}</h3><div class="text-body">${e(d.evidence)}</div>${actionSourcesHTML(d.source_messages)}${openButton("event", d.source_event_id, tr("Открыть исходное письмо"))}<h3>${tr("Изменить статус")}</h3><div class="actions">${["ASSIGNED", "IN_PROGRESS", "IN_REVIEW", "COMPLETED", "CANCELLED"].map((s) => `<button data-delegation-status="${s}" ${s === d.status ? "disabled" : ""}>${s === "COMPLETED" ? tr("Принять результат") : e(delegationLabel(s))}</button>`).join("")}${diagnosticAction("delegation", d)}</div><h3>${tr("История изменений")}</h3>${(d.history || []).map((h) => `<article class="source"><strong>${e(h.new_assignee_name || h.new_assignee_email ? `${h.old_assignee_name || h.old_assignee_email || tr("Не определён")} → ${h.new_assignee_name || h.new_assignee_email}` : (h.old_status ? delegationLabel(h.old_status) + " → " : "") + delegationLabel(h.new_status))}</strong><p>${e(date(h.created_at))} · ${h.actor === "USER" ? tr("Пользователь") : tr("ИИ")}</p><div class="text-body">${e(h.explanation)}</div>${openButton("event", h.source_event_id, tr("Письмо-основание"))}</article>`).join("")}`
     );
   }
   function meetingHTML(data) {
@@ -791,8 +788,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       `<form id="result-edit-form" class="result-editor" data-result-id="${e(x.id)}"><h2>${e(x.title)}</h2><div class="actions result-editor-actions"><button type="submit">${tr("Сохранить")}</button><button type="submit" class="primary" data-save-send ${x.calendar_meeting_id ? "" : `disabled title="${e(tr("Сначала свяжите итоги с календарной встречей"))}"`}>${tr("Сохранить и отправить")}</button><button type="button" data-action="cancel-result-edit">${tr("Отмена")}</button></div><p id="result-edit-error" class="inline-error" role="alert" hidden></p><label for="result-edit-summary">${tr("Резюме")}<textarea id="result-edit-summary" maxlength="30000">${e(x.summary || "")}</textarea></label><div class="result-editor-secondary"><label for="result-edit-decisions">${tr("Решения · по одному в строке")}<textarea id="result-edit-decisions">${e((x.decisions || []).join("\n"))}</textarea></label><label for="result-edit-agreements">${tr("Договорённости · по одной в строке")}<textarea id="result-edit-agreements">${e((x.agreements || []).join("\n"))}</textarea></label></div></form>`;
   }
   function threadHTML(x) {
-    const topics = Array.isArray(x.topics) ? x.topics : [];
-    const changes = Array.isArray(x.topic_changes) ? x.topic_changes : [];
+    const chatSummary = String(x.topic_summary_target_version || x.topic_summary_version || "").startsWith("chat-summary-v1:");
+    const topics = chatSummary ? [] : Array.isArray(x.topics) ? x.topics : [];
+    const changes = chatSummary ? [] : Array.isArray(x.topic_changes) ? x.topic_changes : [];
     const referenceList = (items) => (items || []).map((item) =>
       `<li><span>${e(item.text)}</span>${openButton("event", item.event_id, tr("Открыть письмо"))}</li>`).join("");
     const section = (title, items) => items?.length
@@ -805,12 +803,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }).join("");
     const unmatched = changes.filter((item) => !topics.some((topic) => topic.title === item.topic));
     const status = x.topic_summary_status === "FAILED" ? `<p class="inline-error">${e(x.topic_summary_error || tr("Не удалось обновить резюме переписки"))}</p>`
-      : x.topic_summary_status === "PROCESSING" ? `<p class="muted">${tr("Темы переписки обновляются")}</p>`
-      : x.topic_summary_status !== "READY" ? `<p class="muted">${tr("Темы переписки подготавливаются")}</p>` : "";
+      : x.topic_summary_status === "PROCESSING" ? `<p class="muted">${tr("Резюме переписки обновляется")}</p>`
+      : x.topic_summary_status !== "READY" ? `<p class="muted">${tr("Резюме переписки подготавливается")}</p>` : "";
     return head(tr("Переписка")) +
       `<h2>${e(x.title || tr("Без темы"))}</h2><p class="muted">${e(x.source_label)} · ${x.event_count} ${tr("сообщений ·")} ${e(date(x.first_event_at))} — ${e(date(x.last_event_at))}</p>${people(x.participants)}` +
       `<h3>${tr("Текущий итог")}</h3>${x.topic_summary_version ? markdown(x.summary || "") : status || `<p class="muted">${tr("Резюме ещё не сформировано.")}</p>`}${x.topic_summary_version ? status : ""}` +
-      `<h3>${tr("Темы переписки")}</h3>${topicCards || `<p class="muted">${tr("Темы пока не выделены")}</p>`}` +
+      (chatSummary || (!topics.length && !changes.length) ? "" : `<h3>${tr("Темы переписки")}</h3>${topicCards || `<p class="muted">${tr("Темы пока не выделены")}</p>`}`) +
       `${unmatched.length ? `<h3>${tr("Другие изменения")}</h3><ul class="topic-references">${history(unmatched)}</ul>` : ""}` +
       `<h3>${tr("Сообщения · сначала новые")}</h3>${x.events.map((ev) => `<article class="source"><strong>${e(ev.subject || tr("Без темы"))}</strong><p class="muted">${e(ev.author || tr("Автор не указан"))} · ${e(date(ev.occurred_at))}</p>${ev.analysis_error ? `<p class="inline-error" role="alert">${e(ev.analysis_error)}</p>` : ""}<div class="text-body">${e(ev.preview)}</div>${openButton("event", ev.id, tr("Читать полное сообщение"))}</article>`).join("")}<p class="muted">${tr("Показано")} ${x.events.length} ${tr("из")} ${x.event_count}</p>${x.has_more_events ? `<button data-action="more-events">${tr("Загрузить следующие сообщения")}</button>` : ""}`;
   }
@@ -821,10 +819,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function statusMetrics(metrics, definitions, summary = false) {
     if (Array.isArray(definitions)) {
-      return definitions.filter(d => (!summary || d.summary) && typeof metrics?.[d.key] === "number")
+      return definitions.filter(d => (!summary || d.summary) && (typeof metrics?.[d.key] === "number" || d.show_unknown))
         .map(d => {
           const options = { maximumFractionDigits: d.format === "integer" ? 0 : 2 };
-          let value = Number(metrics[d.key]).toLocaleString(globalThis.SecretaryI18n?.locale || "ru-RU", options);
+          const known = typeof metrics?.[d.key] === "number";
+          let value = !known ? "—" : Number(metrics[d.key]).toLocaleString(globalThis.SecretaryI18n?.locale || "ru-RU", options);
+          if (known && metrics[`${d.key}_estimated`]) value = "≈ " + value;
           if (d.format === "percent") value += "%";
           if (d.unit) value += " " + tr(d.unit);
           return [tr(d.label), value];
@@ -969,6 +969,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
 	return `<div class="actions"><button type="button" data-processing-pause="${!paused}" ${state.processingPauseBusy ? "disabled" : ""}>${paused ? tr("Возобновить обработку") : tr("Приостановить обработку")}</button><button type="button" class="primary" data-force-llm ${state.forceLLMBusy || paused ? "disabled" : ""}>${state.forceLLMBusy ? tr("Запускаем обработку…") : tr("Обработать сейчас")}</button></div><p class="muted" role="status">${paused ? tr("Обработка приостановлена. Новые фоновые запросы к LLM не запускаются. Текущие запросы завершаются, чат доступен.") : tr("Пауза сохраняет очередь и освобождает LLM после завершения текущих запросов. Чат остаётся доступен.")}</p>`;
   }
 
+  function workerWatchdogHTML(comp) {
+    if (comp.id !== "worker-watchdog" || !comp.workers?.length) return "";
+    const phases = {idle: "Свободен", working: "Выполняется", llm_running: "Ответ LLM", waiting_llm: "Ожидает слота LLM", paused: "Приостановлен", cancelling: "Восстановление", faulted: "Сбой цикла"};
+    return `<h3>${tr("Обработчики")}</h3><div class="table-wrap"><table><thead><tr><th>${tr("Обработчик")}</th><th>${tr("Состояние")}</th><th>${tr("Без прогресса, с")}</th></tr></thead><tbody>${comp.workers.map(w => `<tr><td>${e(w.name)}</td><td>${e(tr(phases[w.phase] || w.phase))}</td><td>${e(formatMetric(Math.round(Number(w.progress_age_seconds) || 0)))}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+
   function systemHTML(selected) {
     const system = state.system;
     if (!system) return `<p class="empty">${tr("Состояние загружается…")}</p>`;
@@ -982,7 +988,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (comp)
       return (
         head(tr("Состояние компонента")) +
-		`<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? processingControlsHTML() + queueHTML(comp.metrics) : ""}${statusMetrics(comp.metrics, comp.metric_definitions).length ? `<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics, comp.metric_definitions)}` : ""}`
+		`<h2>${e(componentName(comp))}</h2><p class="${componentHealthClass(comp)}"><span class="dot"></span>${e(label(comp.status))}</p><p>${e(tr(comp.message || "Сообщений нет."))}</p><div class="facts">${fact(tr("Последнее наблюдение"), e(date(comp.observed_at)))}${fact(tr("Актуально до"), e(date(comp.expires_at)))}${fact(tr("Тип"), e(comp.component_type))}${fact(tr("Идентификатор"), e(comp.id))}</div>${comp.id === "processing" ? processingControlsHTML() + queueHTML(comp.metrics) : ""}${statusMetrics(comp.metrics, comp.metric_definitions).length ? `<h3>${tr("Показатели")}</h3>${metricsHTML(comp.metrics, comp.metric_definitions)}` : ""}${workerWatchdogHTML(comp)}`
       );
     return (
       head(tr("Мониторинг")) +
@@ -1017,6 +1023,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     renderWorkflowObjectActions();
     C.linkifyText($("detail"));
     enhance($("detail"), refs);
+    window.SecretaryObjectChat?.attach($("detail"),state.selected);
     $("detail").scrollTop = preserve ? scroll : 0;
   }
   const diagnosticKinds = {
@@ -1140,12 +1147,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     renderList();
     await loadDetail();
     if (kind === "task" || kind === "delegation") await acknowledge(kind, id);
+ if(kind==="review"&&state.detail?.id===id){paintNewCounts(await api(`/review/${id}/viewed`,{method:"PUT"}));}
   }
   async function acknowledge(kind, id) {
     const row = view().rows.find((item) => item.kind === kind && item.value.id === id);
     if (!row || !Object.prototype.hasOwnProperty.call(row.value, "viewed_at") || row.value.viewed_at) return;
     const response = await api(`/${kind === "task" ? "tasks" : "delegations"}/${id}/viewed`, { method: "PUT" });
     row.value.viewed_at = response.viewed_at;
+    void loadNewCounts();
     if (state.selected?.kind === kind && state.selected.id === id && state.detail) {
       if (kind === "task") state.detail.task.viewed_at = response.viewed_at;
       else state.detail.viewed_at = response.viewed_at;
@@ -1171,6 +1180,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     await loadList();
   }
   function paintHealth(error = state.statusUnavailable) {
+    // The banner and health badge share one connectivity state. An OS offline
+    // event can outlive a hidden window's socket; a fresh status clears both.
+    $("connection").hidden = !error;
+    if (error) $("connection").textContent =
+      tr("Нет соединения. Показаны последние полученные данные.");
     const value = error ? "UNKNOWN" : state.system?.overall_status || "UNKNOWN";
     $("health").className = `health ${!error && !state.system ? "unknown" : C.healthClass(value, true)}`;
     const text = error
@@ -1201,7 +1215,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       else if (!state.selected) renderSystem();
     }
   }
+  function paintNewCounts(counts) {
+    for (const tab of ["review","tasks","delegations"]) {const badge=document.querySelector(`[data-new-count="${tab}"]`);if(!badge)continue;const count=Math.max(0,Number(counts?.[tab])||0);badge.hidden=count===0;badge.textContent=count>999?"999+":String(count);badge.title=tr("Новых объектов: {0}",count);badge.setAttribute("aria-label",badge.title);}
+  }
+  async function loadNewCounts(){try{paintNewCounts(await api("/ui/new-counts"));}catch{/* Retain last known counts during a disconnect. */}}
+  void loadNewCounts();
   function receiveStatus(system) {
+    if(system.new_counts)paintNewCounts(system.new_counts);
     state.system = system;
     statusConnection(true, true);
   }
@@ -1259,6 +1279,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         const current = state.chatRows.find(item => item.id === row.id);
         if (!current) return;
         current.live = update;
+        if (update.status) current.status = update.status;
+        for (const key of ['control_state', 'work_state', 'created_at']) if (update[key] != null) current[key] = update[key];
+        if (Array.isArray(update.messages)) current.messages = update.messages;
+        if (Array.isArray(update.suggestions)) current.suggestions = update.suggestions;
         if (update.status === "COMPLETED" || update.status === "FAILED") {
           current.status = update.status;
           current.answer = update.answer;
@@ -1289,11 +1313,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
             (r) => {
               const live = r.status === "COMPLETED" || r.status === "FAILED" ? null : r.live;
               const partial = live?.partial_answer || "";
-              const sources = Array.isArray(live?.sources) ? live.sources : [];
-              const steps = Array.isArray(live?.steps) ? live.steps : [];
-              const progress = live ? `<div class="chat-progress" role="status">${steps.length > 1 ? `<div class="chat-progress-steps">${steps.slice(0,-1).map(step => `<div>${e(step.message || "")}</div>`).join("")}</div>` : ""}<div class="chat-progress-title">${e(live.message || tr("Ответ готовится на сервере…"))}</div>${sources.length ? `<div class="chat-progress-sources">${sources.map(source => `<div>${e(source.key || "")} · ${e(source.source_label || tr("База знаний"))} · ${e(source.title || tr("Без названия"))}</div>`).join("")}</div>` : ""}</div>` : "";
+              const progress = live ? window.SecretaryObjectChat?.progressHTML(r) || "" : "";
               const shownStatus = live && live.stage !== "queued" && live.stage !== "retrying" ? "PROCESSING" : r.status;
-              return `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${progress}<div class="answer">${r.answer ? markdown(r.answer) : partial ? markdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
+              return `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${window.SecretaryObjectChat?.dialogueHTML(r.messages)||""}${progress}<div class="answer">${r.answer ? markdown(r.answer) : partial ? markdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
             },
           )
           .join("")
@@ -1301,6 +1323,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     $("chat-messages")
       .querySelectorAll(".chat-turn")
       .forEach((el, i) => enhance(el, state.chatRows[i].references));
+    const activeReply = [...state.chatRows].reverse().find(row => !["COMPLETED","FAILED"].includes(row.status));
+    $("chat-quick-replies").innerHTML = window.SecretaryObjectChat?.suggestionsHTML($("send").disabled ? [] : activeReply?.suggestions) || "";
     if (atBottom) scroller.scrollTop = scroller.scrollHeight;
     else {
       scroller.scrollTop = scroll;
@@ -1336,7 +1360,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const rows=session ? (await api(`/chat/requests?limit=100&session_id=${encodeURIComponent(session)}&scope=${chatScopeQuery()}`)).filter(chatInScope) : [];
       if(revision!==chatRevision||session!==state.chatSession)return;
       const initial=!state.chatRows.length;
-      const byId=new Map(state.chatRows.map(row=>[row.id,row]));rows.forEach(row=>byId.set(row.id,{...row,live:row.status==="COMPLETED"||row.status==="FAILED"?undefined:byId.get(row.id)?.live}));
+      const byId=new Map(state.chatRows.map(row=>[row.id,row]));rows.forEach(row=>byId.set(row.id,{...row,live:row.status==="COMPLETED"||row.status==="FAILED"?undefined:(byId.get(row.id)?.live||row.live)}));
       const merged=[...byId.values()].sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
       if(initial)$("older-chat").hidden=rows.length<100;
       if(JSON.stringify(merged)!==JSON.stringify(state.chatRows)){state.chatRows=merged;renderChat();}else if(!rows.length)renderChat();
@@ -1619,6 +1643,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     if (b.dataset.reviewDecision && state.selected?.kind === "review") {
       const body={status:b.dataset.reviewDecision};
+      if(state.detail?.choice?.mode && body.status==="APPROVED") {
+        body.selected_ids=Array.from(document.querySelectorAll('[name="review-choice"]:checked'),input=>input.value);
+        body.text=document.querySelector("[data-review-answer-text]")?.value||"";
+        if(!body.selected_ids.length && !body.text.trim()) {toast(tr("Выберите вариант ответа"));return;}
+      }
       if (b.dataset.revision) body.revision=Number(b.dataset.revision);
       await mutate(b, `/review/${state.selected.id}/decision`, {keepalive:true,body:JSON.stringify(body)});
       await loadDetail();
@@ -1946,11 +1975,19 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       button.disabled = false;
     }
   };
+  $("chat-quick-replies").onclick = event => {
+    const button = event.target.closest('[data-quick-reply]');
+    if (!button || $("send").disabled) return;
+    $("message").value = button.dataset.quickReply;
+    saveChatDraft();
+    $("chat-form").requestSubmit();
+  };
   $("chat-form").onsubmit = async (ev) => {
     ev.preventDefault();
     const query = $("message").value.trim();
     if (!query || $("send").disabled) return;
     $("send").disabled = true;
+    $("chat-quick-replies").replaceChildren();
     state.pendingChatDraft=null;
     errorBox("chat-error", "");
     try {
@@ -2134,9 +2171,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     statusTimer = null;
     state.statusUnavailable = true;
     paintHealth();
-    $("connection").textContent =
-      tr("Нет соединения. Показаны последние полученные данные.");
-    $("connection").hidden = false;
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();

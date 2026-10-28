@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any) {
+func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ...func(M) any) {
 	t.Helper()
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
@@ -24,13 +24,48 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any) {
 		}
 		messages := workflowRecords(body["messages"])
 		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
-		answer := respond(input)
+		var answer any
+		if boolean(input, "completion_review") && len(policies) > 2 && policies[2] != nil {
+			answer = policies[2](input)
+		} else if boolean(input, "completion_review") {
+			answer = M{"valid": true, "issues": []string{}}
+		} else if boolean(input, "goal_review") && len(policies) > 1 && policies[1] != nil {
+			answer = policies[1](input)
+		} else if boolean(input, "goal_review") {
+			answer = M{"faithful": true, "issues": []string{}}
+		} else if boolean(input, "policy_check") && len(policies) > 0 && policies[0] != nil {
+			answer = policies[0](input)
+		} else if boolean(input, "policy_check") && str(input, "owner_rules") == "" {
+			answer = M{"allowed": true, "require_review": false, "reason": "Synthetic authorized action"}
+		} else {
+			answer = respond(input)
+		}
+		// Existing workflow fixtures focus on execution rather than interpretation.
+		// Supply generic model output for the new fields unless a test provides its
+		// own interpretation (the intent tests always provide explicit values).
+		if decision, ok := answer.(M); ok && (input["phase"] == "interpret" || input["phase"] == "revise" || input["phase"] == "execute") {
+			if input["phase"] != "execute" {
+				if decision["understanding"] == nil {
+					decision["understanding"] = M{"goal": input["user_request"], "completion_criteria": []string{"Return the synthetic requested result"}, "scope": []string{"Only the synthetic user request"}}
+				}
+				if decision["plan"] == nil {
+					decision["plan"] = []string{}
+				}
+				if decision["current_step"] == nil {
+					decision["current_step"] = "Execute the selected synthetic action"
+				}
+			}
+			if decision["action"] == "answer" && decision["completion"] == nil {
+				decision["completion"] = M{"status": "achieved", "basis": "Synthetic result available"}
+			}
+		}
 		content, ok := answer.(string)
 		if !ok {
 			content = string(workflowJSON(answer))
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		for _, part := range []string{content[:len(content)/2], content[len(content)/2:]} {
+		runes := []rune(content)
+		for _, part := range []string{string(runes[:len(runes)/2]), string(runes[len(runes)/2:])} {
 			fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": part}}}}))
 			w.(http.Flusher).Flush()
 		}

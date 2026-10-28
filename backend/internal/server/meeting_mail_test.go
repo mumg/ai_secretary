@@ -163,7 +163,11 @@ func TestMeetingSummaryManualMailSendsRegardlessOfAutomation(t *testing.T) {
 	if !s.dispatchMeetingMail(context.Background()) {
 		t.Fatal("queued mail not dispatched")
 	}
-	if !strings.Contains(requestBody, `MessageDisposition="SendAndSaveCopy"`) || !strings.Contains(requestBody, `Id="sentitems"`) || !strings.Contains(requestBody, `BodyType="HTML"`) || !strings.Contains(requestBody, "Best regards") || !strings.Contains(requestBody, "guest@example.test") || strings.Contains(requestBody, `<t:EmailAddress>owner@example.test</t:EmailAddress></t:Mailbox></t:ToRecipients>`) {
+	to := must(parseXML([]byte(requestBody))).First("ToRecipients").All("EmailAddress")
+	if len(to) != 2 || to[0].Text != "other@example.test" || to[1].Text != "guest@example.test" {
+		t.Fatal("summary delivery omitted the organizer, duplicated a recipient or included the sender")
+	}
+	if !strings.Contains(requestBody, `MessageDisposition="SendAndSaveCopy"`) || !strings.Contains(requestBody, `Id="sentitems"`) || !strings.Contains(requestBody, `BodyType="HTML"`) || !strings.Contains(requestBody, "Best regards") {
 		t.Fatalf("unexpected EWS request: %s", requestBody)
 	}
 	_, err = s.job(context.Background(), func(q *request) bool {

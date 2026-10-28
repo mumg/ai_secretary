@@ -1,0 +1,9 @@
+{
+  "id": "meeting-summary-organizer-recipient",
+  "kind": "meeting_summary_organizer_recipient",
+  "status": "implemented",
+  "condition": "The user requests a meeting summary from their mailbox. A different person organized the source meeting, and the organizer may not be duplicated in its attendee list.",
+  "reported_behavior": "The organizer is always excluded from summary recipients, losing one participant when the sender and organizer differ.",
+  "expected_behavior": "Include the organizer and attendees with verified addresses, excluding only the sending mailbox and duplicates. A sole organizer recipient is valid. Do not automatically resend an existing message.",
+  "checks": ["TestMeetingSummaryRecipientsIncludeOrganizerExceptSender", "TestMeetingSummaryManualMailSendsRegardlessOfAutomation"]
+}

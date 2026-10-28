@@ -145,7 +145,7 @@ func TestPersonDirectoryBackfillAndTranscriptChecks(t *testing.T) {
 			t.Fatal(enriched)
 		}
 		context := q.messageAnalysisContext(transcript)
-		if obj(context.Payload, "person_directory")["checks"] == nil || !strings.Contains(str(obj(context.Payload, "person_directory"), "policy"), "ambiguous") {
+		if obj(context.Payload, "person_directory")["checks"] == nil || obj(context.Payload, "person_directory")["policy"] != nil {
 			t.Fatal(context.Payload)
 		}
 		original := q.get("communication_events", transcript["id"])
@@ -242,4 +242,13 @@ func TestPersonDirectoryFillsAssigneeOnlyForUniqueIdentity(t *testing.T) {
 			t.Fatal("Explicit address overwritten", explicit)
 		}
 	})
+}
+
+func TestPersonDirectoryLegacyPageRedirectsToSettings(t *testing.T) {
+	s := testServer(t)
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/admin/persons", nil))
+	if response.Code != http.StatusTemporaryRedirect || response.Header().Get("Location") != "/admin#persons" {
+		t.Fatal("old directory link did not open settings", response.Code, response.Header())
+	}
 }

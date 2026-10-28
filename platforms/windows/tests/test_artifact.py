@@ -18,7 +18,7 @@ class ArtifactTests(unittest.TestCase):
         self.sha = 'a' * 40
         self.version = '1.2.3'
         self.installer = self.directory / 'AI-Secretary-Setup-1.2.3-windows-x64.exe'
-        self.installer.write_bytes(b'tested Windows installer')
+        self.installer.write_bytes(b'built Windows installer')
         self.checksum = self.directory / 'SHA256SUMS'
         self.checksum.write_text(f'{hashlib.sha256(self.installer.read_bytes()).hexdigest()}  {self.installer.name}\n')
         self.manifest = self.directory / 'artifact.json'
@@ -26,6 +26,7 @@ class ArtifactTests(unittest.TestCase):
 
     def test_valid_promotion(self):
         artifact.verify(self.directory, self.version, self.sha)
+        self.assertEqual(json.loads(self.manifest.read_text())['validation'], 'windows-build-verified')
 
     def paired(self):
         directories = self.directory / 'artifacts'
@@ -39,7 +40,7 @@ class ArtifactTests(unittest.TestCase):
             (directory / 'artifact.json').write_text(json.dumps(artifact.metadata(directory,self.version,self.sha,variant)))
         return directories
 
-    def test_both_tested_variants_publish_together_without_private_metadata(self):
+    def test_both_built_variants_publish_together_without_private_metadata(self):
         directories = self.paired()
         output = self.directory / 'public'
         artifact.prepare_public(directories,output,self.version,self.sha)
@@ -73,7 +74,7 @@ class ArtifactTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             artifact.verify(self.directory, self.version, self.sha)
 
-    def test_extra_installer_and_untested_metadata_rejected(self):
+    def test_extra_installer_and_unverified_metadata_rejected(self):
         extra = self.directory / 'unexpected.exe'
         extra.touch()
         with self.assertRaises(ValueError):

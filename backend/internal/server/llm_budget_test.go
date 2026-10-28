@@ -31,78 +31,41 @@ func TestGenericTokenCount(t *testing.T) {
 }
 
 func TestChooseLLMContext(t *testing.T) {
-	for _, tc := range []struct{ input, output, current, limit, want int }{
-		{1000, 8192, 16384, 65536, 16384}, {16322 + 512, 8192, 16384, 65536, 32768},
-		{16322 + 512, 16384, 16384, 65536, 65536}, {28000, 8192, 16384, 40000, 40000},
-	} {
-		got, err := chooseLLMContext(tc.input, tc.output, tc.current, tc.limit)
-		if err != nil || got != tc.want {
-			t.Fatalf("%+v: %d %v", tc, got, err)
-		}
+	if got, err := chooseLLMContext(1000, 1, 16384, 131072); err != nil || got != 16384 {
+		t.Fatal(got, err)
 	}
-	_, err := chooseLLMContext(16322, 8192, 16384, 16384)
-	var failure *llmFailure
-	if !errors.As(err, &failure) || !failure.terminal || failure.tokenLimit {
-		t.Fatalf("oversize input must stop deterministic retries: %v", err)
+	_, err := chooseLLMContext(20000, 1, 16384, 131072)
+	if !documentOverflowError(err) {
+		t.Fatal("built-in allocation must remain fixed", err)
 	}
 }
-
 func TestLLMBudgetProviderLimits(t *testing.T) {
-	calls := 0
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.URL.Path != "/api/show" {
-			t.Errorf("unexpected path %s", r.URL.Path)
-		}
-		writeJSON(w, 200, M{"model_info": M{"general.architecture": "sample", "sample.context_length": float64(32768)}})
-	}))
-	defer upstream.Close()
 	q := &request{server: &Server{}}
-	cfg := M{"provider": "ollama", "base_url": upstream.URL, "model": "sample", "context_length": float64(16384)}
-	messages := []M{{"role": "user", "content": strings.Repeat("Контекст обработки. ", 900)}}
-	for i := 0; i < 2; i++ {
-		effective, err := q.budgetLLM(context.Background(), cfg, messages, nil, 8192)
-		if err != nil || num(effective, "context_length") != 32768 {
-			t.Fatalf("budget: %v %v", effective, err)
+	for _, provider := range []string{"ollama", "openai_compatible", "lmstudio"} {
+		cfg := M{"provider": provider, "context_length": 4096, "max_context_length": 8192, "context_mode": "maximum"}
+		effective, err := q.budgetLLM(context.Background(), cfg, []M{{"content": strings.Repeat("large ", 100000)}}, nil, 0)
+		if err != nil || num(effective, "context_length") != 4096 || num(effective, "effective_output_tokens") != 0 {
+			t.Fatal("client imposed a remote allocation or generation limit", effective, err)
 		}
 	}
-	if calls != 1 {
-		t.Fatalf("model metadata should be cached: %d calls", calls)
-	}
-	cfg["max_context_length"] = float64(16384)
-	if _, err := q.budgetLLM(context.Background(), cfg, messages, nil, 8192); err == nil {
-		t.Fatal("ignored user ceiling")
-	}
-	cfg["provider"] = "openai_compatible"
-	if _, err := q.budgetLLM(context.Background(), cfg, messages, nil, 8192); err != nil {
-		t.Fatal("estimated tokenizer rejected an externally managed model")
-	}
-	if calls != 1 {
-		t.Fatal("sent Ollama probe to incompatible provider")
+	cfg := M{"provider": "llama_cpp", "context_length": 4096}
+	if _, err := q.budgetLLM(context.Background(), cfg, []M{{"content": strings.Repeat("large ", 100000)}}, nil, 0); !documentOverflowError(err) {
+		t.Fatal("built-in overflow must use chunk recovery", err)
 	}
 }
-
 func TestLLMBudgetMissingMetadataAndCalibration(t *testing.T) {
-	upstream := httptest.NewServer(http.NotFoundHandler())
-	defer upstream.Close()
 	s := &Server{}
 	q := &request{server: s}
-	cfg := M{"provider": "ollama", "base_url": upstream.URL, "model": "sample", "context_length": float64(4096)}
-	messages := []M{{"role": "user", "content": strings.Repeat("x", 10000)}}
-	_, err := q.budgetLLM(context.Background(), cfg, messages, nil, 2048)
-	var failure *llmFailure
-	if !errors.As(err, &failure) || !failure.unavailable || failure.terminal {
-		t.Fatalf("missing model metadata must remain recoverable: %v", err)
-	}
+	cfg := M{"provider": "ollama", "context_length": 4096}
+	messages := []M{{"content": strings.Repeat("x", 10000)}}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := q.budgetLLM(cancelled, cfg, messages, nil, 2048); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancellation lost: %v", err)
+	if _, err := q.budgetLLM(cancelled, cfg, messages, nil, 0); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
-	short := []M{{"role": "user", "content": "small"}}
-	s.observeLLMTokens(cfg, short, nil, M{"prompt_eval_count": float64(1000), "eval_count": float64(30)})
-	if _, err := q.budgetLLM(context.Background(), cfg, messages, nil, 2048); err == nil {
-		t.Fatal("calibration must preserve overflow protection")
+	s.observeLLMTokens(cfg, []M{{"content": "small"}}, nil, M{"prompt_eval_count": 1000})
+	if _, err := q.budgetLLM(context.Background(), cfg, messages, nil, 0); err != nil {
+		t.Fatal("calibration changed server-owned context", err)
 	}
 }
 
@@ -124,7 +87,7 @@ func TestLLMAutoContextLongMessage(t *testing.T) {
 			t.Error(err)
 		}
 		options := obj(payload, "options")
-		if num(options, "num_ctx") <= 16384 || num(options, "num_predict") != -1 {
+		if options["num_ctx"] != nil || num(options, "num_predict") != -1 || payload["truncate"] != false || payload["shift"] != false {
 			t.Errorf("answer lacks reserved context: %v", options)
 		}
 		messages := payload["messages"].([]any)
@@ -152,9 +115,8 @@ func TestLLMAutoContextLongMessage(t *testing.T) {
 		must(q.llm("Analyze", M{"body": input}, "AnalysisResult", nil, "message_analysis"))
 		return true
 	})
-	var failure *llmFailure
-	if !errors.As(err, &failure) || !failure.terminal || calls != 1 {
-		t.Fatalf("overflow reached generation or remained retryable: calls=%d err=%v", calls, err)
+	if err != nil || calls != 2 {
+		t.Fatalf("legacy ceiling changed server-owned context: calls=%d err=%v", calls, err)
 	}
 }
 
@@ -181,29 +143,19 @@ func TestLLMContextLimitOutcome(t *testing.T) {
 	}
 }
 
-func TestLLMAutomaticOutputAndMaximumContext(t *testing.T) {
+func TestLLMServerOwnedContextAndUnlimitedOutput(t *testing.T) {
 	q := &request{server: &Server{}}
-	messages := []M{{"role": "user", "content": "Synthetic transcript"}}
-	input, _ := llmInputEstimate(messages, nil)
-	for _, tc := range []struct {
-		provider, mode string
-		ceiling        int
-		want           int
-	}{
-		{"openai", "maximum", 131072, 16384}, {"llama_cpp", "maximum", 131072, 131072}, {"llama_cpp", "maximum", 32768, 32768}, {"llama_cpp", "auto", 131072, 16384},
-	} {
-		cfg := M{"provider": tc.provider, "context_mode": tc.mode, "context_length": 16384, "max_context_length": tc.ceiling}
-		effective, err := q.budgetLLM(context.Background(), cfg, messages, nil, 0)
-		if err != nil || num(effective, "context_length") != float64(tc.want) || (tc.provider != "openai" && num(effective, "effective_output_tokens") != float64(tc.want-input)) {
-			t.Fatalf("%+v: %v %v", tc, effective, err)
-		}
-		explicit, err := q.budgetLLM(context.Background(), cfg, messages, nil, 1024)
-		if err != nil || (tc.provider != "openai" && num(explicit, "effective_output_tokens") != 1024) {
-			t.Fatal("explicit output limit changed", explicit, err)
+	for _, provider := range []string{"openai", "ollama", "llama_cpp"} {
+		for _, mode := range []string{"auto", "maximum"} {
+			cfg := M{"provider": provider, "context_mode": mode, "context_length": 16384, "max_context_length": 131072}
+			effective, err := q.budgetLLM(context.Background(), cfg, []M{{"content": "Synthetic transcript"}}, nil, 0)
+			if err != nil || num(effective, "context_length") != 16384 {
+				t.Fatal("context resized", effective, err)
+			}
 		}
 	}
 }
-func TestLLMMeetingDefaultsToMaximumContext(t *testing.T) {
+func TestLLMMeetingPreservesServerContext(t *testing.T) {
 	s := testServer(t)
 	calls, probes := 0, 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -216,12 +168,8 @@ func TestLLMMeetingDefaultsToMaximumContext(t *testing.T) {
 		var payload M
 		check(json.NewDecoder(r.Body).Decode(&payload))
 		options := obj(payload, "options")
-		want := 65536
-		if calls == 4 {
-			want = 16384
-		}
-		if num(options, "num_ctx") != float64(want) || num(options, "num_predict") != -1 {
-			t.Errorf("meeting did not receive maximum context and remaining output: %v", options)
+		if options["num_ctx"] != nil || num(options, "num_predict") != -1 {
+			t.Errorf("meeting resized server context: %v", options)
 		}
 		writeJSON(w, 200, M{"done": true, "message": M{"content": "Synthetic meeting summary"}})
 	}))
@@ -253,7 +201,7 @@ func TestLLMMeetingDefaultsToMaximumContext(t *testing.T) {
 		must(q.llm("Summarize", "Synthetic transcript", "", nil, "meeting_summary"))
 		return true
 	})
-	if err != nil || calls != 4 || probes != 1 {
+	if err != nil || calls != 4 || probes != 0 {
 		t.Fatal("meeting context default, metadata cache or explicit override not applied", err, calls, probes)
 	}
 }

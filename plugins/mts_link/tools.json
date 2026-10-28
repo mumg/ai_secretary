@@ -1,0 +1,96 @@
+[
+  {
+    "id": "conference_create",
+    "name": "Создать встречу МТС Линк",
+    "description": "Регистрация онлайн-встречи и получение ссылки без рассылки приглашений",
+    "instructions": "Используй только по просьбе создать онлайн-встречу. subject, start, end задают название и время с часовым поясом. Возвращает url и серверные ID. Приглашения не отправляются: для них используй инструмент календаря. Не повторяй вызов с неизвестным исходом; conference_get позволяет проверить известный event_id. При нескольких подключениях учти выбор пользователя или предложи ревью.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "start": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "end": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "subject",
+        "start",
+        "end"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "required": [
+        "status",
+        "event_id",
+        "session_id",
+        "url",
+        "invitations_sent"
+      ],
+      "properties": {
+        "status": {
+          "const": "created"
+        },
+        "event_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "invitations_sent": {
+          "const": false
+        }
+      }
+    },
+    "side_effects": true,
+    "idempotent": false
+  },
+  {
+    "id": "conference_get",
+    "name": "Проверить встречу МТС Линк",
+    "description": "Получить ссылки существующей встречи по её идентификатору",
+    "instructions": "Операция чтения для проверки известного event_id, например после неопределённого исхода создания. Не выдумывай event_id. Не создаёт встречу и не отправляет приглашения.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "pattern": "^[0-9]{1,30}$"
+        }
+      },
+      "required": [
+        "event_id"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "required": [
+        "event_id",
+        "sessions"
+      ]
+    },
+    "side_effects": false,
+    "idempotent": true
+  }
+]

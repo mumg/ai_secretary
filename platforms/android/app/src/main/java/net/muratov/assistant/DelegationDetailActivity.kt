@@ -68,6 +68,13 @@ class DelegationDetailActivity: net.muratov.assistant.i18n.LocalizedActivity() {
                         Text(d.description ?: "")
                         Text(tr("Ожидаемый результат"),style=MaterialTheme.typography.titleMedium); Text(d.expectedResult ?: tr("Не указан"))
                         Text(tr("Основание"),style=MaterialTheme.typography.titleMedium); Text(d.evidence)
+                        if (!d.sourceMessages.isNullOrEmpty()) {
+                            Text(tr("Исходные сообщения"),style=MaterialTheme.typography.titleMedium)
+                            d.sourceMessages.forEach { message ->
+                                Text(message.author ?: tr("Автор не указан")); Text(message.evidence)
+                                TextButton(onClick={startActivity(EventDetailActivity.intent(this@DelegationDetailActivity,message.eventId,null))}) {Text(tr("Открыть сообщение"))}
+                            }
+                        }
                         d.sourceEventId?.let { event -> TextButton(onClick={startActivity(EventDetailActivity.intent(this@DelegationDetailActivity,event,null))}) {Text(tr("Исходное письмо"))} }
                         if(busy) CircularProgressIndicator()
                         else DelegationFilter(tr("Статус"),d.status,delegationStatuses.mapValues { (key,value) -> if(key=="COMPLETED") tr("Принять результат") else value }) { status ->

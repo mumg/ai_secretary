@@ -1,0 +1,13 @@
+{
+  "id": "calendar-approval-details",
+  "kind": "calendar_approval_details",
+  "status": "implemented",
+  "condition": "A synthetic calendar creation action requires review. Its effective arguments contain a subject, a selected time, attendees, location and invitation flags, while the child execution context contains only service metadata.",
+  "reported_behavior": "The approval page shows only a generic action title and request to check context, with no meeting details for the user to approve.",
+  "expected_behavior": "Display the effective meeting parameters server-side in the approval card and chat question, including configured timezone and explicit invitation mode. Keep parameters read-only, hide technical IDs, restore existing empty gates from their own step, preserve earlier selected values and prevent execution when parameters differ from the approved snapshot.",
+  "checks": [
+    "TestCalendarApprovalShowsEffectiveParametersAndBindsExecution",
+    "TestDynamicChatCalendarGatePresentsDetailsInDialogue",
+    "platforms/web/tests/ui.test.cjs"
+  ]
+}

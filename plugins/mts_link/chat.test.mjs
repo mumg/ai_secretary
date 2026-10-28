@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatMessageRecord, selectedChatProjects, syncChats } from './chat.mjs';
+import { chatMessageRecord, chatPersonRecord, personalChatTitle, selectedChatProjects, syncChats } from './chat.mjs';
 
 const SERVER_ACCEPTED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const CHAT = { chatId: '5f0a1b2c3d4e5f60718293a4b5c6d7e8', name: 'Канал тестовый', kind: 'channel' };
@@ -149,4 +149,65 @@ test('person directory receives original account login and source-scoped ID', ()
   assert.equal(record.participants[0].login,'synthetic.login');
   assert.equal(record.participants[0].role,'from');
   assert.equal(record.participants[0].address,undefined,'No fabricated email domain');
+});
+
+test('personal catalog prefers the source full name and preserves the peer account identity', async () => {
+ const {listChats}=await import('./chat.mjs');
+ const dialog='11111111-1111-4111-8111-111111111111', group='22222222-2222-4222-8222-222222222222';
+ const socket={call:async method=>({value:method==='Chat.GetMyChannelsV3'?{items:[]}:{items:[
+  {type:'DialogListItem',value:{chatId:dialog,name:'synthetic.peer',interlocutorId:'peer-id'}},
+  {type:'GroupChatListItem',value:{chatId:group,name:'Synthetic group',interlocutorId:'peer-id'}}
+ ],memberProfiles:[{userId:'peer-id',displayName:'synthetic.peer',firstName:'Павел',lastName:'Примеров'}]}})};
+ const catalog=await listChats(socket);
+ assert.equal(catalog[0].name,'Чат с Павлом Примеровым');
+ assert.deepEqual(catalog[0].interlocutor,{name:'Павел Примеров',external_id:'peer-id',login:'synthetic.peer'});
+ assert.equal(catalog[1].name,'Synthetic group');assert.equal(catalog[1].interlocutor,undefined);
+ const person=chatPersonRecord({userId:'peer-id',displayName:'synthetic.peer',firstName:'Павел',lastName:'Примеров'});
+ assert.equal(person.name,'Павел Примеров');assert.equal(person.login,'synthetic.peer');
+});
+
+test('personal titles are formed in the plugin and never expose account identifiers',()=>{
+ for(const [name,want] of [['Павел Примеров','Чат с Павлом Примеровым'],['Ирина Примерова','Чат с Ириной Примеровой'],['Примеров Павел Сергеевич','Чат с Примеровым Павлом Сергеевичем'],['John Smith','Чат с John Smith'],['Юлия Ли','Чат с Юлией Ли']]){
+  assert.equal(personalChatTitle({displayName:name}),want);
+ }
+ for(const name of ['synthetic.peer','syntheticpeer','peer@example.test','11111111-1111-4111-8111-111111111111','Участник',''])assert.equal(personalChatTitle({displayName:name}),'Личный чат МТС Линк');
+});
+
+test('plugin refreshes existing personal titles without replaying messages or resetting cursors',async()=>{
+ const id='11111111-1111-4111-8111-111111111111';
+ const catalog={items:[{type:'DialogListItem',value:{chatId:id,name:'synthetic.peer',interlocutorId:'peer-id'}}],memberProfiles:[{userId:'peer-id',displayName:'synthetic.peer',firstName:'Павел',lastName:'Примеров'}]};
+ const packets=[],values=new Map(),now=new Date('2026-10-20T12:00:00Z');
+ const context={get:async key=>({found:values.has(key),value:values.get(key)}),put:async(key,value)=>values.set(key,value)};
+ const socket={call:async method=>({value:method==='Chat.GetMyChannelsV3'?{items:[]}:method==='Chat.GetMyDialogsAndGroupChatsV3'?catalog:{messages:[{id:'22222222-2222-4222-8222-222222222222',authorId:'peer-id',text:'Synthetic message',createdAt:now.getTime()}]}})};
+ const send=async packet=>{packets.push(packet);return {created:packet.messages.length}};
+ const config={monitorPersonal:true,chatProjects:{},days:7};
+ await syncChats(socket,context,send,config,now);
+ assert.deepEqual(packets[0],{messages:[],titles:[{thread_external_id:`mts-chat:${id}`,title:'Чат с Павлом Примеровым'}]});
+ assert.equal(packets[1].messages[0].subject,'Чат с Павлом Примеровым');
+ assert.equal(packets[1].messages[0].participants[0].login,'synthetic.peer');
+ const before=[...values].filter(([key])=>key.startsWith('mts_chat_cursors_')).map(([key,value])=>[key,JSON.stringify(value)]);
+ packets.length=0;catalog.memberProfiles[0].lastName='Тестов';
+ await syncChats(socket,context,send,config,now);
+ assert.deepEqual(packets,[{messages:[],titles:[{thread_external_id:`mts-chat:${id}`,title:'Чат с Павлом Тестовым'}]}]);
+ assert.deepEqual([...values].filter(([key])=>key.startsWith('mts_chat_cursors_')).map(([key,value])=>[key,JSON.stringify(value)]),before);
+});
+
+test('indeclinable surname title refresh keeps original sender and does not replay messages',async()=>{
+ const id='11111111-1111-4111-8111-111111111111';
+ const profile={userId:'synthetic-peer',displayName:'synthetic.peer',firstName:'Ирина',lastName:'Тестянц'};
+ const catalog={items:[{type:'DialogListItem',value:{chatId:id,name:'synthetic.peer',interlocutorId:profile.userId}}],memberProfiles:[profile]};
+ const packets=[],values=new Map(),now=new Date('2026-10-20T12:00:00Z');
+ const context={get:async key=>({found:values.has(key),value:values.get(key)}),put:async(key,value)=>values.set(key,value)};
+ const socket={call:async method=>{if(method==='Chat.GetMyChannelsV3')return {value:{items:[]}};if(method==='Chat.GetMyDialogsAndGroupChatsV3')return {value:catalog};return {value:{messages:[{id:'22222222-2222-4222-8222-222222222222',authorId:profile.userId,text:'Synthetic message',createdAt:now.getTime()}]}}}};
+ const send=async packet=>{packets.push(packet);return {created:packet.messages.length}};
+ const config={monitorPersonal:true,chatProjects:{},days:7};
+ await syncChats(socket,context,send,config,now);
+ assert.equal(packets[0].titles[0].title,'Чат с Ириной Тестянц');
+ assert.equal(packets[1].messages[0].author,'Ирина Тестянц');
+ assert.equal(profile.lastName,'Тестянц');
+ const cursors=JSON.stringify([...values]);
+ packets.length=0;
+ await syncChats(socket,context,send,config,now);
+ assert.deepEqual(packets,[{messages:[],titles:[{thread_external_id:`mts-chat:${id}`,title:'Чат с Ириной Тестянц'}]}]);
+ assert.equal(JSON.stringify([...values]),cursors);
 });

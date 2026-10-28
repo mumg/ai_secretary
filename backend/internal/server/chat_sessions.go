@@ -9,6 +9,13 @@ func (q *request) chatSession(id string) M {
 	return q.one("SELECT * FROM chat_sessions WHERE id::text=$1", id)
 }
 
+func (q *request) deleteChatSession(id string) {
+	for _, run := range q.wfRows(`SELECT r.* FROM wf_runs r WHERE r.object_type='chat' AND r.object_id IN (SELECT id::text FROM chat_requests WHERE session_id=$1) AND r.parent_id IS NULL AND r.state NOT IN ('COMPLETED','FAILED','REJECTED','CANCELLED') ORDER BY r.created_at,r.id FOR UPDATE`, id) {
+		q.workflowCancel(run, true)
+	}
+	q.exec("DELETE FROM chat_sessions WHERE id=$1", id)
+}
+
 func (q *request) chatSessionHistory(request M) []any {
 	history := []any{}
 	rows := q.rows(`SELECT query,answer FROM chat_requests WHERE session_id=$1 AND status='COMPLETED'
@@ -41,6 +48,20 @@ func (q *request) chatScopeSQL(scope string, args []any) (string, []any) {
 }
 
 func (s *Server) chatSessionRoutes() {
+	s.chatExecutionRoutes()
+	s.route("POST /api/v1/chat/sessions/reset", true, func(q *request) any {
+		body := q.body()
+		textField(body, "context_type", 1, 20, true)
+		enum(body, "context_type", "result", "task", "delegation", "review", "thread")
+		textField(body, "context_id", 36, 36, true)
+		kind, id := str(body, "context_type"), str(body, "context_id")
+		q.chatObject(kind, id)
+		for _, session := range q.rows(`SELECT id FROM chat_sessions WHERE context_type=$1 AND context_id=$2 ORDER BY created_at,id`, kind, id) {
+			q.deleteChatSession(str(session, "id"))
+		}
+		row := q.insert("chat_sessions", M{"title": "Чат по объекту", "context_type": kind, "context_id": id})
+		return project("ChatSessionRead", row)
+	})
 	s.route("POST /api/v1/chat/sessions", true, func(q *request) any {
 		body := q.body()
 		probe := M{"query": "scope", "tag_ids": body["tag_ids"]}
@@ -48,6 +69,8 @@ func (s *Server) chatSessionRoutes() {
 		for _, id := range stringsArray(probe["tag_ids"]) {
 			q.memoryProject(id)
 		}
+		kind, id := str(body, "context_type"), str(body, "context_id")
+		q.chatObject(kind, id)
 		title := "Новый чат"
 		if body["title"] != nil {
 			textField(body, "title", 1, 200, true)
@@ -59,11 +82,20 @@ func (s *Server) chatSessionRoutes() {
 			}
 		}
 		q.status = 201
-		return project("ChatSessionRead", q.insert("chat_sessions", M{"title": title, "tag_ids": probe["tag_ids"], "all_projects": boolean(body, "all_projects")}))
+		row := q.insert("chat_sessions", M{"title": title, "tag_ids": probe["tag_ids"], "all_projects": boolean(body, "all_projects")})
+		if kind != "" {
+			q.exec(`UPDATE chat_sessions SET context_type=$2,context_id=$3 WHERE id=$1`, row["id"], kind, id)
+			row["context_type"], row["context_id"] = kind, id
+		}
+		return project("ChatSessionRead", row)
 	})
 	s.route("GET /api/v1/chat/sessions", false, func(q *request) any {
 		args := []any{q.paramInt("limit", 100, 1, 500)}
 		predicate, args := q.chatScopeSQL(q.r.URL.Query().Get("scope"), args)
+		kind, id := q.r.URL.Query().Get("context_type"), q.r.URL.Query().Get("context_id")
+		q.chatObject(kind, id)
+		args = append(args, kind, id)
+		predicate += fmt.Sprintf(" AND context_type=$%d AND ($%d='' OR context_id::text=$%d)", len(args)-1, len(args), len(args))
 		rows := q.rows("SELECT s.*,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id) AS message_count FROM chat_sessions s WHERE true"+predicate+" ORDER BY updated_at DESC,id DESC LIMIT $1", args...)
 		result := []M{}
 		for _, row := range rows {
@@ -75,8 +107,8 @@ func (s *Server) chatSessionRoutes() {
 	s.route("DELETE /api/v1/chat/sessions/{session}", true, func(q *request) any {
 		id := q.id("session")
 		q.chatSession(id)
-		// Cascading deletion removes pending turns and their saved answers atomically.
-		q.exec("DELETE FROM chat_sessions WHERE id=$1", id)
+		// Stop durable work before cascading deletion removes its conversation.
+		q.deleteChatSession(id)
 		q.status = 204
 		return nil
 	})
@@ -84,7 +116,7 @@ func (s *Server) chatSessionRoutes() {
 
 func (q *request) conversationalAnswer(m M, emit func(string), progress func(string)) M {
 	prompt := "Ты — AI секретарь. Ответь на вопрос пользователя с учётом истории текущего разговора. Помогай уточнять и развивать предыдущие ответы. История содержит слова пользователя и прежние ответы, а не подтверждённые факты архива. Если для ответа нужны сведения из архива, прямо сообщи, что подходящих источников сейчас не найдено. Не выдумывай данные, ссылки, выполненные действия или доступ к внешним системам."
-	result := must(q.analysisValue(AnalysisRequest{Prompt: prompt, Input: M{"query": m["query"], "history": fitHistory(m["history"], 8000), "current_datetime": q.now()}, Schema: "", Stream: AnalysisStream{Emit: emit, Progress: progress, Live: progress != nil}, Purpose: AnalysisPurpose("chat_conversation")}))
+	result := must(q.analysisValue(AnalysisRequest{Prompt: prompt, Input: M{"object_context": m["object_context"], "query": m["query"], "history": fitHistory(m["history"], 8000), "current_datetime": q.now()}, Schema: "", Stream: AnalysisStream{Emit: emit, Progress: progress, Live: progress != nil}, Purpose: AnalysisPurpose("chat_conversation")}))
 	result["references"] = []M{}
 	return result
 }

@@ -1,6 +1,9 @@
 package server
 
-import "github.com/santhosh-tekuri/jsonschema/v6"
+import (
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"strings"
+)
 
 func workflowCompileSchema(definition M) (*jsonschema.Schema, error) {
 	c := jsonschema.NewCompiler()
@@ -16,4 +19,18 @@ func workflowValidateSchema(definition, value M) bool {
 		return false
 	}
 	return schema.Validate(map[string]any(workflowClone(value))) == nil
+}
+
+func workflowValidateToolParameters(schema, parameters M) bool {
+	definition := workflowClone(schema)
+	properties := obj(definition, "properties")
+	for key, value := range parameters {
+		if text, ok := value.(string); ok && strings.HasPrefix(text, "=") {
+			if _, known := properties[key]; !known {
+				return false
+			}
+			properties[key] = M{"type": "string", "pattern": "^=(context|original|source|participants|sender|title)(\\.|$)"}
+		}
+	}
+	return workflowValidateSchema(definition, parameters)
 }

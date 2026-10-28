@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Address book provider wire protocol",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "action",
+        "query",
+        "limit",
+        "settings"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "action": {
+          "const": "search"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 320
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "items",
+        "truncated"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "email"
+            ],
+            "properties": {
+              "external_id": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 320,
+                "pattern": "^[^\\s<>@]+@[^\\s<>@]+$"
+              },
+              "login": {
+                "type": "string",
+                "maxLength": 320
+              },
+              "company": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "department": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "job_title": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "phones": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "error"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "error": {
+          "enum": [
+            "unavailable",
+            "auth_required",
+            "timeout"
+          ]
+        }
+      }
+    }
+  ]
+}

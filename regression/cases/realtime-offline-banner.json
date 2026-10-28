@@ -1,0 +1,9 @@
+{
+  "id": "realtime-offline-banner",
+  "kind": "realtime_offline_banner",
+  "status": "implemented",
+  "condition": "A synthetic desktop window is hidden, receives an OS offline event, and then returns to the foreground. A new status connection delivers fresh processing statistics.",
+  "reported_behavior": "The header is healthy and live counters update, but the No connection banner remains visible indefinitely.",
+  "expected_behavior": "The fresh current-socket status updates counters and clears both connection warnings together. Obsolete socket frames, unrelated successful HTTP requests and foregrounding alone cannot clear a confirmed outage. A real lost status connection still becomes unavailable.",
+  "automated_check": "platforms/web/tests/ui.test.cjs: fresh status after returning to an offline window clears the connection banner; initial page checks status; brief reconnects; suspending a hidden page"
+}

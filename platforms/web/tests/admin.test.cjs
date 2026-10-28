@@ -112,7 +112,8 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(el('notificationQuiet').checked, false);
   assert.equal(el('notificationDaily').checked, true);
   assert.equal(el('meetingAutomation').value, 'none');
-  assert.equal(el('outgoingDrafts'), null);
+  assert.equal(el('outgoingDrafts').checked, false);
+  assert.match(el('outgoingDrafts').closest('fieldset').querySelector('legend').textContent, /Автоматизация/);
   assert.equal(el('meetingSignature').textContent, '');
   assert.equal(el('timezone').tagName, 'SELECT');
   assert.equal(el('timezone').value, 'UTC');
@@ -131,6 +132,7 @@ test('model settings save, preserve and remove API key without echoing it', asyn
 
   state.settings.analysis_filters.excluded_addresses = ['new@example.test'];
   el('meetingAutomation').value = 'draft';
+  el('outgoingDrafts').checked = true;
   await w.saveSettings({currentTarget: el('analysis').querySelector('.save-settings')});
   assert.equal(writes[1].settings.analysis_filters, undefined);
   assert.deepEqual(state.settings.analysis_filters.excluded_addresses, ['new@example.test']);
@@ -146,6 +148,9 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   assert.equal(writes[2].settings.llm.provider, 'openai');
   assert.equal(writes[2].settings.llm.max_parallel_requests, 4);
   assert.deepEqual(writes[2].settings.meeting_results, {automation: 'draft'});
+  assert.deepEqual(writes[2].settings.automation, {outgoing_mail_to_drafts: true});
+  w.populateSettings(structuredClone(state));
+  assert.equal(el('outgoingDrafts').checked, true);
   assert.equal(writes[2].settings.mail_delivery, undefined);
   assert.deepEqual(writes[2].settings.mail_signature, {text: 'Best regards', images: []});
   assert.deepEqual(writes[2].settings.notifications, {
@@ -198,10 +203,8 @@ test('model settings save, preserve and remove API key without echoing it', asyn
   state.local_web_only = true;
   w.populateSettings(structuredClone(state));
   assert.equal(el('firebaseSettings').hidden, true);
-  assert.equal(el('devicesMetric').hidden, true);
   assert.equal(el('publicUrl').disabled, true);
   assert.equal(el('localWebNotice').hidden, false);
-  assert.match(el('deploymentHint').textContent, /Локальная установка/);
   state.local_web_only = false;
   w.populateSettings(structuredClone(state));
   assert.equal(el('firebaseSettings').hidden, false);
@@ -582,11 +585,15 @@ test('employee tables preserve structured records, edit, add, delete and reject 
   assert.equal(writes.length, 2, 'blank employee name must prevent a request');
 });
 
-test('settings overview counts model connections instead of displaying the Ollama version',async t=>{
+test('settings begin with tabs and health checks work without the overview header',async t=>{
  const dom=new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});t.after(()=>dom.window.close());const w=dom.window;w.structuredClone=structuredClone;
  w.fetch=async url=>({ok:true,status:200,json:async()=>String(url).endsWith('/status')?{sources:2,tasks:3,devices:0,llm_connections:4,ollama:'0.34.2'}:[]});
  w.eval(fs.readFileSync(path.join(root,'assets/admin.js'),'utf8'));await settle();await w.loadStatus();
- assert.equal(w.document.getElementById('metricModels').textContent,'4');assert.equal(w.document.getElementById('metricOllama'),null);
+ assert.equal(w.document.querySelector('.intro'),null);
+ assert.equal(w.document.getElementById('statusMetrics'),null);
+ assert.equal(w.document.querySelector('.shell > :not([hidden])').tagName,'NAV');
+ assert.equal(w.document.getElementById('healthText').textContent,'Сервер работает');
+ assert.equal(w.document.getElementById('healthDot').classList.contains('ok'),true);
 });
 
 // A profile save must not normalize the hidden local-model URL or test the LLM.
