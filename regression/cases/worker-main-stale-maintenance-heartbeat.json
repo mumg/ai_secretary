@@ -1,0 +1,12 @@
+{
+  "id": "worker-main-stale-maintenance-heartbeat",
+  "kind": "worker_main_heartbeat",
+  "status": "implemented",
+  "condition": "A synthetic worker has fresh independent watchdog observations while maintenance waits on a database lock; its legacy maintenance component has expired.",
+  "reported_behavior": "The background processing card reports stale heartbeat even though other worker cycles continue processing successfully.",
+  "expected_behavior": "Use the independent watchdog state and observation time for the stable worker-main card. Do not duplicate the card or require a legacy maintenance record. Preserve warning and error states for stale, stopped or failed watchdog observations.",
+  "checks": [
+    "TestWorkerMainStatusUsesIndependentHeartbeat",
+    "TestWorkerWatchdogStatusDoesNotReportMissingHeartbeatHealthy"
+  ]
+}
