@@ -7,6 +7,14 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Массовые короткие таймауты каталога, ошибочно подписанные индексацией базы знаний:
+`cases/tool-catalog-embedding-short-timeout.json`
+(`TestToolCatalogSlowEmbeddingMakesProgress`,
+`TestToolCatalogColdSearchDoesNotBuildVectors`,
+`TestToolSearchIndexesIncrementallyAndReusesContractVectors`). Проверяются
+медленный успешный ответ, сохранение векторов, пауза после завершения партии,
+отсутствие холодной индексации при поиске и отдельные виды запросов в истории.
+
 Windows Support отклоняет обновлённую схему БД и неверно считает очередь резюме:
 `cases/windows-support-schema-compatibility.json`
 (`TestDiagnosticQueriesAgainstSyntheticDatabase`, `tools/support/test-database.py`).

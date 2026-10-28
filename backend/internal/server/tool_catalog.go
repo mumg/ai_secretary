@@ -138,24 +138,28 @@ func (q *request) searchTools(query string, limit int) M {
 	}
 	mode := "lexical"
 	// Cache only public tool definitions, never queries or contact/calendar data.
-	ctx, cancel := context.WithTimeout(q.ragContext(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(withEmbeddingTrace(q.ragContext(), "tool_catalog_search", ""), 4*time.Second)
 	defer cancel()
 	if len(items) > 0 {
 		if profile, err := ragCurrentProfile(ctx); err == nil {
 
-			vectors, _ := q.toolEmbeddingIndex(ctx, profile, items, 2)
-			if v, e := ragEmbedProfileTimeout(ctx, []string{query}, true, profile, 2*time.Second); e == nil && len(v) == 1 {
-				indexed := 0
-				for i := range items {
-					if len(vectors[i]) > 0 {
-						indexed++
-						scores[i] += 4 * math.Max(0, toolCosine(v[0], vectors[i]))
+			// Interactive discovery uses completed background work. Building tool
+			// vectors here spends its short response budget before search starts.
+			vectors, missing := q.toolEmbeddingIndex(ctx, profile, items, 0)
+			if missing < len(items) {
+				if v, e := ragEmbedProfileTimeout(ctx, []string{query}, true, profile, 2*time.Second); e == nil && len(v) == 1 {
+					indexed := 0
+					for i := range items {
+						if len(vectors[i]) > 0 {
+							indexed++
+							scores[i] += 4 * math.Max(0, toolCosine(v[0], vectors[i]))
+						}
 					}
-				}
-				if indexed == len(items) {
-					mode = "hybrid"
-				} else if indexed > 0 {
-					mode = "hybrid_partial"
+					if indexed == len(items) {
+						mode = "hybrid"
+					} else if indexed > 0 {
+						mode = "hybrid_partial"
+					}
 				}
 			}
 		}
@@ -204,7 +208,9 @@ func (q *request) toolEmbeddingIndex(ctx context.Context, profile string, items 
 		}
 		maxNew--
 		text := str(item, "name") + " " + str(item, "description") + " " + str(item, "instructions") + " " + string(workflowJSON(item["input_schema"]))
-		batch, err := ragEmbedProfileTimeout(ctx, []string{bounded(text, 16000)}, false, profile, 3*time.Second)
+		// A real local encoder may need several seconds per contract. Reuse the
+		// normal per-input embedding deadline; the caller still bounds the batch.
+		batch, err := ragEmbedProfile(withEmbeddingTrace(ctx, "tool_catalog_index", ""), []string{bounded(text, 16000)}, false, profile)
 		if err != nil || len(batch) != 1 || len(batch[0]) == 0 {
 			continue
 		}
@@ -223,7 +229,7 @@ func (s *Server) indexToolCatalog(ctx context.Context) bool {
 			return false
 		}
 		q.wfExec(`INSERT INTO wf_sessions(id,view) VALUES('tool-indexer','{}') ON CONFLICT(id) DO UPDATE SET updated_at=now()`)
-		boundedCtx, cancel := context.WithTimeout(q.ragContext(), 8*time.Second)
+		boundedCtx, cancel := context.WithTimeout(q.ragContext(), 2*time.Minute)
 		defer cancel()
 		profile, err := ragCurrentProfile(boundedCtx)
 		if err != nil {
@@ -231,7 +237,9 @@ func (s *Server) indexToolCatalog(ctx context.Context) bool {
 		}
 		_, missing := q.toolEmbeddingIndex(boundedCtx, profile, q.toolCatalog(), 8)
 		if missing > 0 {
-			q.wfExec(`UPDATE wf_sessions SET updated_at=now()-interval '55 seconds' WHERE id='tool-indexer'`)
+			q.wfExec(`UPDATE wf_sessions SET updated_at=clock_timestamp()-interval '55 seconds' WHERE id='tool-indexer'`)
+		} else {
+			q.wfExec(`UPDATE wf_sessions SET updated_at=clock_timestamp() WHERE id='tool-indexer'`)
 		}
 		q.wfExec(`DELETE FROM wf_sessions WHERE id LIKE 'tool-vector:%' AND updated_at<now()-interval '30 days'`)
 		return missing > 0

@@ -955,6 +955,8 @@ test("status shows aggregated LLM success, latency and errors", async (t) => {
   api.data.system.llm_recent = [
     {started_at: new Date().toISOString(), request_type: "message_analysis", subject: "Project Orion <draft>", outcome: "pending", duration_ms: 2150, wait_ms: 4200, input_bytes: 2048, output_bytes: 0},
     {started_at: new Date().toISOString(), request_type: "embedding_index", model: "google/embeddinggemma-2", subject: "Synthetic manual", outcome: "success", duration_ms: 150, wait_ms: 0, input_bytes: 120, output_bytes: 240},
+    {started_at: new Date().toISOString(), request_type: "tool_catalog_index", model: "google/embeddinggemma-2", outcome: "success", duration_ms: 5300, wait_ms: 0},
+    {started_at: new Date().toISOString(), request_type: "tool_catalog_search", model: "google/embeddinggemma-2", outcome: "success", duration_ms: 150, wait_ms: 0},
   ];
   const { d } = setup(t, api);
   await settle(); click(d, '[data-tab="status"]'); await settle();
@@ -972,6 +974,8 @@ test("status shows aggregated LLM success, latency and errors", async (t) => {
   assert.match(recent.textContent, /2\.1 с/);
   assert.match(recent.querySelector('tbody tr').children[3].textContent, /4\.2 с/);
   assert.match(recent.textContent, /google\/embeddinggemma-2 · Индексация базы знаний/);
+  assert.match(recent.textContent, /google\/embeddinggemma-2 · Индексация каталога инструментов/);
+  assert.match(recent.textContent, /google\/embeddinggemma-2 · Поиск по каталогу инструментов/);
 });
 
 test("status keeps queues and LLM retry without analysis diagrams", async (t) => {
