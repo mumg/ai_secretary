@@ -1,16 +1,11 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
-	"net/http"
-	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -80,67 +75,33 @@ func llmInputEstimate(messages []M, schema json.RawMessage) (int, int) {
 	return (pieces*5+3)/4 + 512, size
 }
 
-type llmModelLimit struct {
-	tokens  int
-	expires time.Time
-}
-
 func llmBudgetKey(cfg M) string {
 	return hash([]string{str(cfg, "provider"), str(cfg, "base_url"), str(cfg, "model"), str(cfg, "api_key")})
 }
 
-// Discover only Ollama's native limit. A context size configured for a remote
-// OpenAI-compatible server is a hard ceiling: a client cannot resize its model.
-func (s *Server) ollamaContextLimit(ctx context.Context, cfg M) int {
-	key := llmBudgetKey(cfg)
-	if value, ok := s.llmModelLimits.Load(key); ok {
-		cached := value.(llmModelLimit)
-		if time.Now().Before(cached.expires) {
-			return cached.tokens
-		}
+// A runner's context is an allocation setting, never a per-prompt budget.
+func sharedLLMContext(cfg M) int {
+	if n := int(num(cfg, "context_length")); n >= 4096 && n <= 131072 {
+		return n
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	body, _ := json.Marshal(M{"model": cfg["model"]})
-	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(str(cfg, "base_url"), "/")+"/api/show", bytes.NewReader(body))
-	limit := 0
-	if err == nil {
-		req.Header.Set("Content-Type", "application/json")
-		if key := str(cfg, "api_key"); key != "" {
-			req.Header.Set("Authorization", "Bearer "+key)
-		}
-		response, e := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
-		if e == nil {
-			defer response.Body.Close()
-			if response.StatusCode == http.StatusOK {
-				var value M
-				if json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&value) == nil {
-					info := obj(value, "model_info")
-					architecture := str(info, "general.architecture")
-					n := num(info, architecture+".context_length")
-					if architecture != "" && n >= 4096 && n <= 1<<30 {
-						limit = int(n)
-					}
-				}
-			}
-		}
-	}
-	ttl := 5 * time.Minute
-	if limit == 0 {
-		ttl = 30 * time.Second
-	}
-	s.llmModelLimits.Store(key, llmModelLimit{limit, time.Now().Add(ttl)})
-	return limit
+	return 16384
+}
+func withSharedLLMContext(cfg M, size int) M {
+	fixed := copyMap(cfg)
+	fixed["context_length"] = size
+	delete(fixed, "max_context_length")
+	delete(fixed, "context_mode")
+	return fixed
+}
+func isLLMContextSetting(key string) bool {
+	return key == "context_length" || key == "max_context_length" || key == "context_mode"
 }
 
 func chooseLLMContext(input, output, current, ceiling int) (int, error) {
-	required := input + output
-	if required > ceiling {
-		return 0, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Недостаточно контекста модели: оценка входа с запасом — %d токенов, резерв ответа — %d, доступно — %d. Увеличьте предел контекста или обработайте материал частями.", input, output, ceiling)}
-	}
 	chosen := min(current, ceiling)
-	for chosen < required {
-		chosen = min(ceiling, max(4096, chosen*2))
+	required := input + output
+	if required > chosen {
+		return 0, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Недостаточно общего контекста модели: оценка входа с запасом — %d токенов, резерв ответа — %d, настроено — %d. Документ будет обработан частями; контекст встроенной модели задаётся конфигурацией сервера.", input, output, chosen)}
 	}
 	return chosen, nil
 }
@@ -152,60 +113,21 @@ func (q *request) budgetLLM(ctx context.Context, cfg M, messages []M, schema jso
 	if value, ok := q.server.llmTokenRatios.Load(llmBudgetKey(cfg)); ok {
 		input = max(input, int(math.Ceil(float64(size)*value.(float64)))+512)
 	}
-	current := int(num(cfg, "context_length"))
-	if current <= 0 {
-		current = 16384
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	current := sharedLLMContext(cfg)
 	// An estimate is not an authoritative tokenizer for a remote model. Never
 	// reject its request or derive a tiny generation cap from that estimate.
-	if openAICompatible(str(cfg, "provider")) && str(cfg, "provider") != "llama_cpp" {
+	if str(cfg, "provider") != "llama_cpp" {
 		effective := copyMap(cfg)
 		effective["context_length"] = current
 		effective["effective_output_tokens"] = 0
-		slog.Info("LLM token budget", "input_tokens_estimated", input, "context_tokens", current, "generation_limit", "provider_default", "count_method", "generic_tokenizer_with_margin")
+		slog.Info("LLM token budget", "input_tokens_estimated", input, "context_owner", "model_server", "generation_limit", "provider_default", "count_method", "generic_tokenizer_with_margin")
 		return effective, nil
 	}
-	maximumMode := str(cfg, "context_mode") == "maximum"
-	reserve := output
-	if reserve <= 0 {
-		reserve = 1
-	}
-	ceiling := current
-	provider := str(cfg, "provider")
-	if provider == "llama_cpp" && (maximumMode || input+reserve > current) {
-		ceiling = 131072
-	}
-	if provider == "ollama" && (maximumMode || input+reserve > current) {
-		maximum := int(num(cfg, "max_context_length"))
-		if maximum == 0 {
-			maximum = 131072
-		}
-		ceiling = min(maximum, 131072)
-		if input+reserve > ceiling {
-			_, err := chooseLLMContext(input, reserve, current, ceiling)
-			return nil, err
-		}
-		native := q.server.ollamaContextLimit(ctx, cfg)
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if native == 0 {
-			if input+reserve > current {
-				return nil, &llmFailure{unavailable: true, message: "Не удалось определить предел контекста модели. Проверьте доступность Ollama или задайте достаточный контекст вручную."}
-			}
-			// Older gateways may not expose metadata: their configured window remains the ceiling.
-			ceiling = current
-		} else {
-			ceiling = min(ceiling, native)
-		}
-	}
-	if maximum := int(num(cfg, "max_context_length")); maximum > 0 && (provider == "ollama" || provider == "llama_cpp") {
-		ceiling = min(ceiling, maximum)
-	}
-	if maximumMode {
-		current = ceiling
-	}
-	chosen, err := chooseLLMContext(input, reserve, current, ceiling)
+	reserve := max(1, output)
+	chosen, err := chooseLLMContext(input, reserve, current, current)
 	if err != nil {
 		return nil, err
 	}

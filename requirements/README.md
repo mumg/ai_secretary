@@ -16,7 +16,11 @@
 | --- | --- |
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Веб-интерфейс | [WEB_UI_REQUIREMENTS.md](WEB_UI_REQUIREMENTS.md) |
-| Общий справочник персон и проверка транскрипций | [person-directory.md](person-directory.md) |
+| Вкладка «Персоны», общий справочник и проверка транскрипций | [person-directory.md](person-directory.md) |
+| Адресная книга Exchange и плагинов | [address-book.md](address-book.md) |
+| Склонение имён и фамилий для заголовков | [person-name-formatting.md](person-name-formatting.md) |
+| Чат объектов и динамические процессы AI | [dynamic-object-chat.md](dynamic-object-chat.md) |
+| Автоматизация исходящей почты и правило сохранения в черновики | [outgoing-mail-automation.md](outgoing-mail-automation.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
@@ -33,9 +37,12 @@
 | Совместимость мобильного API | [mobile-api-compatibility.md](mobile-api-compatibility.md) |
 | Отчёты об ошибках анализа | [diagnostic-reporting.md](diagnostic-reporting.md) |
 | Сохранение запросов и ответов при ошибках LLM | [llm-error-exchanges.md](llm-error-exchanges.md) |
-| Статистика потребления токенов | [llm-token-usage.md](llm-token-usage.md) |
-| Автоматический бюджет токенов | [llm-token-budget.md](llm-token-budget.md) |
+| Статистика токенов и скорость генерации провайдеров | [llm-token-usage.md](llm-token-usage.md) |
+| Батчи чатов, резюме и ссылки на исходные сообщения | [chat-conversation-summary.md](chat-conversation-summary.md) |
+| Очереди провайдеров LLM, приоритет чата и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
+| Контекст LLM, ошибки провайдеров и обработка длинных документов | [llm-token-budget.md](llm-token-budget.md) |
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
+| Watchdog обработчиков и очереди | [worker-watchdog.md](worker-watchdog.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
 | Плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
@@ -45,4 +52,6 @@
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |
+| Каталог инструментов, индивидуальное выполнение LLM, повторяемые функции и выбор в ревью | [tool-catalog.md](tool-catalog.md) |
+| Инструменты календарей Exchange, конференций МТС Линк и приглашений | [meeting-planning.md](meeting-planning.md) |
 | План оставшихся работ | [TODO.md](TODO.md) |

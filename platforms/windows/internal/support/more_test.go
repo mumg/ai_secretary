@@ -84,7 +84,7 @@ func TestSyntheticModelProbeNeverEchoesProviderContentAndDetectsBrokenStreams(t 
 			}))
 			defer server.Close()
 			h := NewLocalHost(fixtureDir(t), fixtureDir(t))
-			r := h.syntheticLLM(context.Background(), tc.provider, server.URL, "synthetic-model", "")
+			r := h.syntheticLLM(context.Background(), tc.provider, server.URL, "synthetic-model", "", 16384, 1)
 			if (r.Status == "ok") != tc.valid {
 				t.Fatal("probe validity", r)
 			}

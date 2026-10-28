@@ -102,6 +102,7 @@ func (c Config) Defaults() Object {
 		provider, baseURL, model = "llama_cpp", local, "qwen3-4b-q4-k-m"
 	}
 	base := Merge(Object{
+		"ai_instructions":        "",
 		"server":                 Object{"timezone": "Europe/Moscow", "public_url": c.PublicURL, "log_level": Env("LOG_LEVEL", "INFO"), "response_language": "ru"},
 		"calendar":               Object{"country": "RU", "workday_start": "10:00", "workday_end": "17:00", "daily_plan_time": "08:00", "auto_update": true, "weekend_due_policy": "previous_workday", "working_dates": []any{}, "non_working_dates": []any{}},
 		"llm":                    Object{"provider": provider, "base_url": baseURL, "model": model, "context_length": float64(16384), "temperature": 0.1, "auto_create_confidence": 0.85, "possible_completion_confidence": 0.8, "request_timeout_seconds": float64(300), "max_parallel_requests": float64(1)},
@@ -111,6 +112,7 @@ func (c Config) Defaults() Object {
 		"notifications":          Object{"due_soon_minutes": float64(60), "overdue_repeat_hour": float64(10), "mode": "immediate", "quiet_hours_enabled": false, "quiet_start": "22:00", "quiet_end": "08:00", "daily_summary": true},
 		"document_parser":        Object{"timeout_seconds": float64(30), "max_bytes": float64(26214400), "max_characters": float64(100000)},
 		"meeting_results":        Object{"automation": "none"},
+		"automation":             Object{"outgoing_mail_to_drafts": false},
 		"mail_signature":         Object{"text": "", "images": []any{}},
 		"communication_sources":  Object{"initial_sync_days": float64(30)}, "identity": Object{"names": []any{}}, "relationships": Object{"managers": []any{}, "reports": []any{}}, "analysis_filters": Object{"stop_words": []any{}, "excluded_addresses": []any{}},
 		"work_role": Object{"title": "", "criteria": []any{}},
@@ -189,6 +191,12 @@ func Merge(base, over Object) Object {
 	return base
 }
 func Validate(p Object) error {
+	if value, exists := p["ai_instructions"]; exists {
+		text, ok := value.(string)
+		if !ok || len([]rune(text)) > 32000 || strings.ContainsRune(text, 0) {
+			return errors.New("invalid ai_instructions")
+		}
+	}
 	if err := ValidateEmbedding(Section(p, "embedding")); err != nil {
 		return err
 	}
@@ -240,6 +248,9 @@ func Validate(p Object) error {
 		return e
 	}
 	meetingResults := Section(p, "meeting_results")
+	if _, ok := Section(p, "automation")["outgoing_mail_to_drafts"].(bool); !ok {
+		return errors.New("invalid automation.outgoing_mail_to_drafts")
+	}
 	if mode := Text(meetingResults, "automation"); mode != "none" && mode != "send" && mode != "draft" {
 		return errors.New("meeting_results.automation must be none, send, or draft")
 	}

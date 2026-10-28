@@ -69,6 +69,9 @@ func executeAnalysisCascade(ctx context.Context, call AnalysisRequest, ports ana
 		if ports.Explicit && progress != nil {
 			progress("")
 		}
+		if errors.Is(err, errLLMRoutingChanged) {
+			return AnalysisResponse{}, err
+		}
 		var failure *llmFailure
 		if !errors.As(err, &failure) || failure.unavailable {
 			ports.Wait(cfg)

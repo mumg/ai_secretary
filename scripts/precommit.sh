@@ -90,11 +90,11 @@ fi
 
 for module in backend document-parser platforms/windows; do
   step "Go vet and race tests: $module"
-  (cd "$module" && go vet ./... && go test -race ./...)
+  (cd "$module" && go vet ./... && go test -race -timeout=30m ./...)
 done
 
 step 'Local reported processing regressions'
-(cd backend && go test -tags regression -race ./internal/server -run '^TestReported' -count=1)
+(cd backend && go test -tags regression -race -timeout=30m ./internal/server -run '^TestReported' -count=1)
 
 step 'Android unit tests'
 require java

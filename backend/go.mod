@@ -17,6 +17,7 @@ require (
 	github.com/yuin/goldmark v1.8.6
 	golang.org/x/net v0.39.0
 	golang.org/x/oauth2 v0.28.0
+	golang.org/x/sys v0.32.0
 	golang.org/x/text v0.24.0
 )
 

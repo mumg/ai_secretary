@@ -1,0 +1,15 @@
+{
+  "id": "tool-results-timezone",
+  "kind": "tool_results_timezone",
+  "status": "implemented",
+  "condition": "The configured timezone is Europe/Moscow. A tool returns a synthetic interval from 12:30 to 13:30 UTC, and other tools return nested RFC3339 dates in task, contact, reply and plugin payloads.",
+  "reported_behavior": "The dynamic chat does not receive the configured timezone and repeats UTC times to the user. The timezone conversion is effectively left to the model.",
+  "expected_behavior": "All tool invocations receive the configured timezone. A shared server boundary converts structured instants to the configured IANA timezone before workflow handover and model observations. The interval becomes 15:30-16:30 with +03:00 without model arithmetic. Apply the same conversion before paging stored results and to plugin/function outputs. Preserve instants, source prose, identifiers, schemas and retry identity; cover day rollover and DST.",
+  "checks": [
+    "TestToolResultsUseConfiguredTimezoneAcrossCatalog",
+    "TestDynamicChatToolTimezoneNeedsNoModelConversion",
+    "TestToolResultPagesLocalizeBeforePagination",
+    "TestToolCatalogPluginContractAndOutputValidation",
+    "TestDynamicChatReadsLargeUnicodeResultPages"
+  ]
+}

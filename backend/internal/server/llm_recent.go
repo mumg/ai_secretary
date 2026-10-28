@@ -46,7 +46,15 @@ func llmSubject(user any) string {
 	return subject
 }
 
-func (s *Server) startLLMRecent(schema, purpose string, user any, retryKind string, retryID any) int64 {
+func (s *Server) startLLMRecent(schema, purpose string, user any, retryKind string, retryID any, priorities ...int) int64 {
+	priority := 0
+	if len(priorities) > 0 {
+		priority = priorities[0]
+	}
+	return s.startLLMRecentOnQueue(schema, purpose, user, retryKind, retryID, priority, "")
+}
+
+func (s *Server) startLLMRecentOnQueue(schema, purpose string, user any, retryKind string, retryID any, priority int, queue string) int64 {
 	requestType := purpose
 	if requestType == "" {
 		requestType = schema
@@ -57,8 +65,8 @@ func (s *Server) startLLMRecent(schema, purpose string, user any, retryKind stri
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	var id int64
-	if err := s.Pool.QueryRow(ctx, `INSERT INTO llm_recent_requests(request_type,subject,phase,retry_kind,retry_id,lease_until)
- VALUES($1,$2,'waiting',$3,$4,now()+interval '45 seconds') RETURNING id`, requestType, llmSubject(user), retryKind, retryID).Scan(&id); err != nil {
+	if err := s.Pool.QueryRow(ctx, `INSERT INTO llm_recent_requests(request_type,subject,phase,retry_kind,retry_id,lease_until,connection_id,priority,queue_key)
+ VALUES($1,$2,'waiting',$3,$4,now()+interval '45 seconds','',$5,$6) RETURNING id`, requestType, llmSubject(user), retryKind, retryID, priority, queue).Scan(&id); err != nil {
 		slog.Warn("LLM recent request could not be started")
 	}
 	if id != 0 {
@@ -92,7 +100,7 @@ func (s *Server) annotateLLMRecent(id int64, cfg M) {
 	if step < 1 {
 		step = 1
 	}
-	if _, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET connection_id=$2,model=$3,cascade_step=$4,provider=$5 WHERE id=$1`, id, connection, str(cfg, "model"), step, str(cfg, "provider")); err != nil {
+	if _, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET connection_id=$2,model=$3,cascade_step=$4,provider=$5,queue_key=$2 WHERE id=$1`, id, connection, str(cfg, "model"), step, str(cfg, "provider")); err != nil {
 		slog.Warn("LLM attempt metadata could not be saved")
 	}
 }
@@ -104,9 +112,10 @@ func (s *Server) finishLLMRecent(id int64, m llmMeasurement, outcome string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
+	generation, generationEstimated := m.generationTiming()
 	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET finished_at=now(),outcome=$2,
- duration_ms=$3,wait_ms=$4,input_bytes=$5,output_bytes=$6,input_tokens=$7,output_tokens=$8,input_tokens_estimated=$9,output_tokens_estimated=$10 WHERE id=$1`, id, outcome,
-		float64(m.duration().Microseconds())/1000, float64(m.wait.Microseconds())/1000, m.inputBytes, m.outputBytes, m.inputTokens, m.outputTokens, m.inputTokensEstimated, m.outputTokensEstimated)
+ duration_ms=$3,wait_ms=$4,input_bytes=$5,output_bytes=$6,input_tokens=$7,output_tokens=$8,input_tokens_estimated=$9,output_tokens_estimated=$10,generation_ms=$11,generation_ms_estimated=$12 WHERE id=$1`, id, outcome,
+		float64(m.duration().Microseconds())/1000, float64(m.wait.Microseconds())/1000, m.inputBytes, m.outputBytes, m.inputTokens, m.outputTokens, m.inputTokensEstimated, m.outputTokensEstimated, generation, generationEstimated)
 	if err != nil {
 		slog.Warn("LLM recent request could not be finished")
 	}
@@ -124,6 +133,8 @@ func (s *Server) liveLLMRecentTokens(id int64) (func(*llmTokenCount), func()) {
 		input, output                   *int64
 		inputEstimated, outputEstimated bool
 		text                            string
+		generation                      *float64
+		generationEstimated             bool
 	}
 	updates := make(chan snapshot, 1)
 	done := make(chan struct{})
@@ -142,7 +153,8 @@ func (s *Server) liveLLMRecentTokens(id int64) (func(*llmTokenCount), func()) {
 				n := int64(genericTokenCount(latest.text))
 				tokens.outputTokens = &n
 			}
-			s.updateLLMRecentTokens(id, &tokens)
+			tokens.generationMS = latest.generation
+			s.updateLLMRecentProgress(id, &tokens, latest.generationEstimated)
 			dirty, first, outputStarted = false, false, len(latest.text) > 0
 		}
 		for {
@@ -165,7 +177,8 @@ func (s *Server) liveLLMRecentTokens(id int64) (func(*llmTokenCount), func()) {
 	publish := func(tokens *llmTokenCount) {
 		// Builder.String returns an immutable prefix; subsequent appends do not
 		// mutate its bytes. Provider counters are replaced, never modified in place.
-		value := snapshot{tokens.inputTokens, tokens.outputTokens, tokens.inputTokensEstimated, tokens.outputTokensEstimated, tokens.generated.String()}
+		generation, estimated := tokens.generationTiming()
+		value := snapshot{tokens.inputTokens, tokens.outputTokens, tokens.inputTokensEstimated, tokens.outputTokensEstimated, tokens.generated.String(), generation, estimated}
 		select {
 		case updates <- value:
 		default:
@@ -182,12 +195,18 @@ func (s *Server) liveLLMRecentTokens(id int64) (func(*llmTokenCount), func()) {
 // Publish counters independently of the processing transaction. Only active
 // attempts can be updated; a late progress write cannot replace final usage.
 func (s *Server) updateLLMRecentTokens(id int64, tokens *llmTokenCount) {
+	_, estimated := tokens.generationTiming()
+	s.updateLLMRecentProgress(id, tokens, estimated)
+}
+
+func (s *Server) updateLLMRecentProgress(id int64, tokens *llmTokenCount, generationEstimated bool) {
 	if id == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET input_tokens=$2,output_tokens=$3,input_tokens_estimated=$4,output_tokens_estimated=$5 WHERE id=$1 AND outcome='pending'`, id, tokens.inputTokens, tokens.outputTokens, tokens.inputTokensEstimated, tokens.outputTokensEstimated)
+	generation, _ := tokens.generationTiming()
+	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET input_tokens=$2,output_tokens=$3,input_tokens_estimated=$4,output_tokens_estimated=$5,generation_ms=$6,generation_ms_estimated=$7 WHERE id=$1 AND outcome='pending'`, id, tokens.inputTokens, tokens.outputTokens, tokens.inputTokensEstimated, tokens.outputTokensEstimated, generation, generationEstimated)
 	if err != nil {
 		slog.Warn("LLM live token counters could not be saved")
 	}
@@ -241,7 +260,7 @@ func (q *request) llmRecent() []M {
  ) SELECT id,started_at,
  CASE WHEN interrupted THEN COALESCE(lease_until,started_at+interval '1 hour') ELSE finished_at END AS finished_at,
  request_type,subject,phase,connection_id,provider,model,cascade_step,
- input_tokens,output_tokens,input_tokens_estimated,output_tokens_estimated,
+ input_tokens,output_tokens,input_tokens_estimated,output_tokens_estimated,generation_ms,generation_ms_estimated,
  COALESCE((SELECT label FROM llm_connections c WHERE c.id=recent.connection_id),connection_id) AS connection_label,
  CASE WHEN interrupted THEN 'interrupted' ELSE outcome END AS outcome,
  CASE WHEN outcome='pending' AND phase='running'

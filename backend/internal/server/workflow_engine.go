@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -13,6 +14,11 @@ import (
 )
 
 var workflowTables = []string{"wf_definitions", "wf_versions", "wf_runs", "wf_steps", "wf_history", "wf_reviews", "wf_sessions"}
+
+// This lease covers the gap between committing a claim and entering its
+// execution transaction. Execution itself locks the run and step until its
+// result commits, so even an arbitrarily long LLM call cannot be reclaimed.
+const workflowStepClaimLease = 30 * time.Second
 
 func (q *request) wfSQL(sql string) string {
 	if q.workflowRoot == "" {
@@ -49,6 +55,8 @@ func (q *request) workflowStart(def M, g workflowGraph, entry string, input M, k
 		g = q.workflowPin(g)
 	}
 	input = workflowClone(input)
+	input["timezone"] = q.now().Location().String()
+	input["automation_rules"] = M{"outgoing_mail_to_drafts": q.outgoingMailDraftOnly()}
 	validateWorkflowEnvelope(input)
 	if _, ok := g.node(entry); !ok {
 		fail(422, "Unknown start node")
@@ -101,6 +109,9 @@ func (q *request) workflowEmit(kind string, object M) {
 
 }
 func (q *request) workflowStartEvent(event M) string {
+	if event["event_type"] == "message" {
+		return ""
+	}
 	q.workflowSeed()
 	if validUUID(str(event, "wf_run_id")) {
 		r := q.wfRows(`SELECT * FROM wf_runs WHERE definition_id IN (SELECT id FROM wf_definitions WHERE deleted_at IS NULL) AND object_type='event' AND object_id=$2 AND event_key=(SELECT event_key FROM wf_runs WHERE id=$1) AND state NOT IN ('COMPLETED','CANCELLED','REJECTED') ORDER BY created_at,id`, event["wf_run_id"], event["id"])
@@ -296,20 +307,26 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 	var step, run M
 	var token string
 	worked, err := s.job(ctx, func(q *request) bool {
-		if q.processingPaused() {
-			return false
-		}
+		paused := q.processingPaused()
 		q.workflowSeed()
-		q.wfExec(`UPDATE wf_steps SET state='WAITING_EFFECT',error='Исход внешнего действия неизвестен; требуется сверка',updated_at=now() WHERE state='WAITING_PLUGIN' AND lease_until<now() AND operation->>'side_effects'='true' AND coalesce(operation->>'idempotent','false')<>'true'`)
-		q.wfExec(`UPDATE wf_steps SET state='PENDING',updated_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN') AND next_at<=now()`)
-		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ($1='' OR r.id::text=$1) AND r.state NOT IN ('COMPLETED','REJECTED','CANCELLED','FAILED') AND ((s.state IN ('PENDING','RETRY') AND s.next_at<=now()) OR (s.state='RUNNING' AND s.lease_until<now())) ORDER BY s.next_at,s.created_at FOR UPDATE OF s SKIP LOCKED LIMIT 1`, runID)
+		// Upgrade abandoned legacy claims without stealing an execution whose
+		// transaction still owns the row. Do not extend already bounded leases.
+		q.wfExec(`UPDATE wf_steps SET lease_until=now()+$3::int*interval '1 second'
+ WHERE id IN (SELECT s.id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id
+ WHERE ($1='' OR r.id::text=$1) AND (NOT $2::boolean OR r.object_type='chat')
+ AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('COMPLETED','REJECTED','CANCELLED','FAILED') AND s.state='RUNNING'
+ AND (s.lease_until IS NULL OR s.lease_until>now()+$3::int*interval '1 second')
+ FOR UPDATE OF r,s SKIP LOCKED)`, runID, paused, int(workflowStepClaimLease/time.Second))
+		q.wfExec(`UPDATE wf_steps SET state='WAITING_EFFECT',error='Исход внешнего действия неизвестен; требуется сверка',updated_at=now() WHERE state='WAITING_PLUGIN' AND lease_until<now() AND operation->>'side_effects'='true' AND coalesce(operation->>'idempotent','false')<>'true' AND (NOT $1::boolean OR run_id IN(SELECT id FROM wf_runs WHERE object_type='chat'))`, paused)
+		q.wfExec(`UPDATE wf_steps SET state='PENDING',updated_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN') AND next_at<=now() AND (NOT $1::boolean OR run_id IN(SELECT id FROM wf_runs WHERE object_type='chat'))`, paused)
+		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ($1='' OR r.id::text=$1) AND (NOT $2::boolean OR r.object_type='chat') AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('COMPLETED','REJECTED','CANCELLED','FAILED') AND ((s.state IN ('PENDING','RETRY') AND s.next_at<=now()) OR (s.state='RUNNING' AND s.lease_until<now())) ORDER BY (r.object_type='chat') DESC,s.next_at,s.created_at FOR UPDATE OF s SKIP LOCKED LIMIT 1`, runID, paused)
 		if len(rows) == 0 {
 			return false
 		}
 		step = rows[0]
 		run = q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, step["run_id"])
 		token = newID()
-		q.wfExec(`UPDATE wf_steps SET state='RUNNING',lease_token=$2,lease_until=now()+interval '30 minutes',attempts=attempts+1,updated_at=now() WHERE id=$1`, step["id"], token)
+		q.wfExec(`UPDATE wf_steps SET state='RUNNING',lease_token=$2,lease_until=now()+$3::int*interval '1 second',attempts=attempts+1,updated_at=now() WHERE id=$1`, step["id"], token, int(workflowStepClaimLease/time.Second))
 		q.wfHistory(run["id"], step["id"], str(step, "node_id"), "running", M{"attempt": num(step, "attempts") + 1})
 		return true
 	})
@@ -355,6 +372,11 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 			terminal = lf.terminal
 		}
 		_, markErr := s.job(context.WithoutCancel(ctx), func(q *request) bool {
+			// A delayed former claimant may find that recovery already assigned
+			// another token. It must not fail that execution or its domain object.
+			if len(q.wfRows(`SELECT id FROM wf_steps WHERE id=$1 AND lease_token=$2 AND state='RUNNING' FOR UPDATE`, step["id"], token)) == 0 {
+				return false
+			}
 			node, _ := workflowDecode(run["graph"]).node(str(step, "node_id"))
 			limit := 3
 			if v := num(workflowNodeOptions(node), "max_attempts"); v >= 1 && v <= 8 {
@@ -438,12 +460,12 @@ func (q *request) workflowExecutionScope(run M) func() {
 
 func (s *Server) workflowExecutor(ctx context.Context) {
 	var wg sync.WaitGroup
-	for _, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.refreshWorkflowEventStates} {
+	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.dispatchWorkflowCalendar, s.refreshWorkflowEventStates, s.indexToolCatalog} {
 		wg.Add(1)
 		go func(process func(context.Context) bool) {
 			defer wg.Done()
 			for ctx.Err() == nil {
-				worked := process(ctx)
+				worked := s.runWorkerCall(ctx, fmt.Sprintf("workflow-%d", index), process)
 				delay := time.Second
 				if worked {
 					delay = 25 * time.Millisecond

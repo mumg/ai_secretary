@@ -22,6 +22,8 @@ var pluginVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
+	Tools                      []pluginTool               `json:"tools,omitempty"`
+	AddressBook                *pluginAddressBook         `json:"address_book,omitempty"`
 	Diagnostics                *pluginDiagnostics         `json:"diagnostics,omitempty"`
 	SourceMode                 string                     `json:"source_mode,omitempty"`
 	ConnectionCheck            string                     `json:"connection_check,omitempty"`
@@ -75,6 +77,8 @@ type workflowPluginComponent struct {
 }
 
 type pluginSourceCapability struct {
+	Tools                      []pluginTool              `json:"tools,omitempty"`
+	AddressBook                *pluginAddressBook        `json:"address_book,omitempty"`
 	Diagnostics                *pluginDiagnostics        `json:"diagnostics,omitempty"`
 	WorkflowComponents         []workflowPluginComponent `json:"workflow_components,omitempty"`
 	DirectConnection           bool                      `json:"direct_connection,omitempty"`
@@ -411,10 +415,13 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	seen := map[string]bool{}
 	for _, permission := range manifest.Permissions {
-		if (permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
+		if (permission != pluginAddressBookSearch && permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
 			return manifest, "", invalid
 		}
 		seen[permission] = true
+	}
+	if !validPluginAddressBook(manifest.AddressBook, files, seen[pluginAddressBookSearch]) {
+		return manifest, "", invalid
 	}
 	if len(seen) == 0 || manifest.Kind == "workflow" && (!seen[pluginWorkflowExecute] || len(manifest.SourceCapabilities) > 0) {
 		return manifest, "", invalid
@@ -433,7 +440,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		processIDs[process.ID] = true
 	}
 	analysisIDs := map[string]bool{}
-	if !validWorkflowComponents(manifest.WorkflowComponents, seen, files) {
+	if !validWorkflowComponents(manifest.WorkflowComponents, seen, files) || !validPluginTools(manifest.Tools, manifest.WorkflowComponents, seen, files) {
 		return manifest, "", invalid
 	}
 	for _, analysis := range manifest.AnalysisTypes {
@@ -524,9 +531,12 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 			}
 			capPermissions[permission] = true
 		}
-		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginMeetingWrite] && !capPermissions[pluginResourceRead] && !capPermissions[pluginLLMAnalyze] && !capPermissions[pluginDocumentWrite] && !capPermissions[pluginWorkflowExecute] ||
+		if !capPermissions[pluginConversationWrite] && !capPermissions[pluginTaskWrite] && !capPermissions[pluginMeetingWrite] && !capPermissions[pluginResourceRead] && !capPermissions[pluginLLMAnalyze] && !capPermissions[pluginDocumentWrite] && !capPermissions[pluginWorkflowExecute] && !capPermissions[pluginAddressBookSearch] ||
 			len(capability.AuthFlows) > 0 && !capPermissions["auth.interactive"] ||
 			len(capability.ResourceRules) > 0 && !capPermissions[pluginResourceRead] {
+			return manifest, "", invalid
+		}
+		if !validPluginAddressBook(capability.AddressBook, files, capPermissions[pluginAddressBookSearch]) {
 			return manifest, "", invalid
 		}
 		if capability.SourceMode != "" && capability.SourceMode != "poll" && capability.SourceMode != "on_demand" {
@@ -535,7 +545,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		if capability.ConnectionCheck != "" && (files[capability.ConnectionCheck] == nil || !strings.HasSuffix(capability.ConnectionCheck, ".mjs")) {
 			return manifest, "", invalid
 		}
-		if !validWorkflowComponents(capability.WorkflowComponents, capPermissions, files) {
+		if !validWorkflowComponents(capability.WorkflowComponents, capPermissions, files) || !validPluginTools(capability.Tools, capability.WorkflowComponents, capPermissions, files) {
 			return manifest, "", invalid
 		}
 		capFields := map[string]pluginSettingsField{}

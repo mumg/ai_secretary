@@ -42,6 +42,7 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 		q.enqueueNotifications()
 		check(tx.Commit(ctx))
 		q.notifications = nil
+		workerProgress(ctx)
 		tx = must(s.Pool.Begin(ctx))
 		q.db = tx
 		q.exec("SELECT pg_advisory_xact_lock(hashtext($1))", "source:"+sourceID)
@@ -49,9 +50,14 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 	worked = fn(q)
 	q.enqueueNotifications()
 	check(tx.Commit(ctx))
+	if worked {
+		workerProgress(ctx)
+	}
 	return worked, nil
 }
 func (s *Server) Worker(ctx context.Context) {
+	stopWatchdog := s.startWorkerWatchdog(ctx)
+	defer stopWatchdog()
 	go s.maintainLLMRecent(ctx)
 	workflowDone := make(chan struct{})
 	go func() { defer close(workflowDone); s.workflowExecutor(ctx) }()
@@ -79,6 +85,9 @@ func (s *Server) Worker(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	s.watchdog.mu.Lock()
+	s.watchdog.ready = true
+	s.watchdog.mu.Unlock()
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() { defer wg.Done(); s.listenProcessingWake(ctx) }()
@@ -91,7 +100,7 @@ func (s *Server) Worker(ctx context.Context) {
 				if name == "thread-topics" || name == "chat" || name == "task-extraction" || name == "contexts" || name == "analysis-filters" {
 					wake = s.processingWake.snapshot()
 				}
-				worked := fn(ctx)
+				worked := s.runWorkerCall(ctx, name, fn)
 				delay := idle
 				if worked {
 					delay = 100 * time.Millisecond
@@ -128,6 +137,7 @@ func (s *Server) Worker(ctx context.Context) {
 // current event before exiting, so reducing the limit never cancels analysis.
 func (s *Server) eventWorkers(ctx context.Context) {
 	var workers []chan struct{}
+	sequence := 0
 	var wg sync.WaitGroup
 	defer func() {
 		for _, stop := range workers {
@@ -156,10 +166,13 @@ func (s *Server) eventWorkers(ctx context.Context) {
 		}
 		for len(workers) < capacity {
 			stop := make(chan struct{})
+			name := fmt.Sprintf("events-%d", sequence)
+			sequence++
 			workers = append(workers, stop)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				defer func() { s.watchdog.mu.Lock(); delete(s.watchdog.workers, name); s.watchdog.mu.Unlock() }()
 				for ctx.Err() == nil {
 					wake := s.processingWake.snapshot()
 					select {
@@ -168,7 +181,7 @@ func (s *Server) eventWorkers(ctx context.Context) {
 					default:
 					}
 					delay := 2 * time.Second
-					if s.processEvent(ctx) {
+					if s.runWorkerCall(ctx, name, s.processEvent) {
 						delay = 100 * time.Millisecond
 					}
 					select {
@@ -205,7 +218,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		}
 		// A permanently failing oldest mail must not hold every later mail in
 		// the source behind its retry timer forever.
-		retired := q.rows(`SELECT id FROM communication_events WHERE analysis_state='PENDING'
+		retired := q.rows(`SELECT id FROM communication_events WHERE analysis_state='PENDING' AND event_type<>'message'
 			AND analysis_attempts>=$1 ORDER BY occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`, maxEventAnalysisAttempts)
 		if len(retired) > 0 {
 			q.exec(`UPDATE communication_events SET analysis_state='FAILED',
@@ -462,9 +475,9 @@ func (q *request) analyzeEvent(event M) {
 	}
 }
 
-func (q *request) taskCandidate(event, candidate, assignment M, addresses, names []string, llm M, previous ...M) {
+func (q *request) taskCandidate(event, candidate, assignment M, addresses, names []string, llm M, previous ...M) M {
 	if candidate["assignee"] == "other" {
-		return
+		return nil
 	}
 	address := strings.ToLower(str(candidate, "assignee_address"))
 	if address != "" {
@@ -473,7 +486,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 			found = found || a == address
 		}
 		if !found {
-			return
+			return nil
 		}
 	}
 	validateTask(candidate, true)
@@ -482,7 +495,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 		quote := normalizedQuote(evidence)
 		current := currentEmailText(event, str(event, "body"))
 		if len([]rune(quote)) < 8 || !strings.Contains(strings.ToLower(clean(current)), strings.ToLower(evidence)) {
-			return
+			return nil
 		}
 		mentions := regexp.MustCompile(`(?:^|[\s(«"'])@([\pL][\pL-]*)`)
 		for _, line := range append(strings.Split(current, "\n"), evidence) {
@@ -491,7 +504,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 			}
 			for _, mention := range mentions.FindAllStringSubmatch(line, -1) {
 				if ownerIdentity(mention[1], names, addresses, assignmentRoster(event, previous)) != "user" {
-					return
+					return nil
 				}
 			}
 		}
@@ -499,12 +512,12 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 	assignmentEvidence := clean(str(candidate, "assignment_evidence"))
 	owner := taskOwner(event, evidence, names, addresses, previous...)
 	if owner == "other" || owner == "stale" {
-		return
+		return nil
 	}
 	if event["event_type"] == "meeting_transcript" {
 		owner = transcriptOwner(event, assignmentEvidence, evidence, names, addresses)
 		if owner == "other" || owner == "unproven" {
-			return
+			return nil
 		}
 	}
 	for _, match := range regexp.MustCompile(`[\pL\pN._%+\-]+@[\pL\pN.\-]+`).FindAllString(assignmentEvidence, -1) {
@@ -513,7 +526,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 			own = own || strings.EqualFold(match, a)
 		}
 		if !own {
-			return
+			return nil
 		}
 	}
 	duplicate := q.rows("SELECT t.* FROM tasks t JOIN communication_events e ON e.id=t.source_event_id WHERE lower(coalesce(t.analysis_title,t.title))=lower($1) AND e.source_id=$2 AND (($3::text IS NOT NULL AND e.thread_external_id=$3) OR ($3::text IS NULL AND t.source_event_id=$4)) AND (t.status NOT IN ('CANCELLED','COMPLETED') OR t.source_event_id=$4) ORDER BY t.created_at,t.id LIMIT 1", candidate["title"], event["source_id"], event["thread_external_id"], event["id"])
@@ -533,10 +546,10 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 				q.updateTask(task["id"], update)
 			}
 		}
-		return
+		return task
 	}
 	if !q.initialAssignmentAllowed(event) {
-		return
+		return nil
 	}
 	auto := owner != "uncertain" && candidate["assignee"] == "user" && !boolean(assignment, "name_ambiguous") && num(candidate, "confidence") >= num(llm, "auto_create_confidence")
 	status := "NEEDS_CONFIRMATION"
@@ -553,7 +566,7 @@ func (q *request) taskCandidate(event, candidate, assignment M, addresses, names
 		priority = "HIGH"
 		prioritySource = "SOURCE"
 	}
-	q.createTask(M{"title": candidate["title"], "description": candidate["description"], "status": status, "priority": priority, "priority_source": prioritySource, "due_at": q.normalizeDue(candidate["due_at"]), "source_event_id": event["id"], "evidence": candidate["evidence"], "confidence": candidate["confidence"], "manually_created": false})
+	return q.createTask(M{"title": candidate["title"], "description": candidate["description"], "status": status, "priority": priority, "priority_source": prioritySource, "due_at": q.normalizeDue(candidate["due_at"]), "source_event_id": event["id"], "evidence": candidate["evidence"], "confidence": candidate["confidence"], "manually_created": false})
 }
 func (q *request) rebuildThread(event, analysis M) {
 	rows := q.rows("SELECT * FROM communication_events e WHERE source_id=$1 AND thread_external_id=$2 AND "+visibleEvent+" ORDER BY occurred_at,id", event["source_id"], event["thread_external_id"])
@@ -637,13 +650,16 @@ func (q *request) upsertMeeting(event M) {
 	}
 }
 func (s *Server) processChat(ctx context.Context) bool {
+	if s.processChatControls(ctx) {
+		return true
+	}
 	var id any
 	attempt := 0
 	var live *chatLiveWriter
 	var finalAnswer string
 	var workflowID string
 	worked, e := s.job(ctx, func(q *request) bool {
-		rows := q.rows(`SELECT r.* FROM chat_requests r WHERE ((r.status='PENDING' AND (r.next_attempt_at IS NULL OR r.next_attempt_at<=now())) OR (r.status='PROCESSING' AND r.started_at<now()-interval '15 minutes'))
+		rows := q.rows(`SELECT r.* FROM chat_requests r WHERE r.control_state='RUNNING' AND ((r.status='PENDING' AND (r.next_attempt_at IS NULL OR r.next_attempt_at<=now())) OR (r.status='PROCESSING' AND r.started_at<now()-interval '15 minutes'))
  AND (r.session_id IS NULL OR NOT EXISTS(SELECT 1 FROM chat_requests previous WHERE previous.session_id=r.session_id
  AND previous.status IN ('PENDING','PROCESSING') AND (previous.created_at,previous.id)<(r.created_at,r.id)))
  ORDER BY r.created_at,r.id FOR UPDATE OF r SKIP LOCKED LIMIT 1`)

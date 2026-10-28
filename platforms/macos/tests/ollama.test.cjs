@@ -72,7 +72,8 @@ test('a model becomes usable only after successful download AND inference', asyn
         if(url.endsWith('/api/version'))return version(true);
         if(url.endsWith('/api/pull'))return new Response('{"total":100,"completed":90}\n{"status":"success"}\n');
         assert.ok(url.endsWith('/api/generate'));
-        assert.equal(JSON.parse(options.body).options.num_ctx,8192);
+        assert.equal(JSON.parse(options.body).options.num_ctx,undefined);
+        assert.equal(JSON.parse(options.body).keep_alive,-1);
         assert.equal(JSON.parse(options.body).options.num_gpu,-1);
         return new Response(JSON.stringify(inference?{done:true}:{error:'private diagnostic'}),{status:inference?200:500});
       }});

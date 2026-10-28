@@ -45,6 +45,7 @@ func (q *request) createReview(b M, runID any, step any) M {
 
 func (s *Server) reviewRoutes() {
 	s.reviewContentRoutes()
+	s.newObjectCountRoutes()
 	s.route("GET /api/v1/review", false, func(q *request) any {
 		offset, limit, _ := q.pagination()
 		query := clean(q.r.URL.Query().Get("q"))

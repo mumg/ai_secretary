@@ -437,11 +437,6 @@ function populateSettings(data) {
   $("directUnavailable").hidden = !localWeb;
   $("saveDirectSettings").disabled = localWeb;
   $("createMobileIdentity").disabled = localWeb;
-  $("deploymentHint").textContent = localWeb
-    ? tr("Локальная установка. Мобильный доступ через шлюз настраивается в разделе «Удалённое подключение».")
-    : tr("Подключайте источники переписки и управляйте анализом прямо здесь. Доступ к панели защищён клиентским сертификатом.");
-  $("devicesMetric").hidden = localWeb;
-  $("statusMetrics").classList.toggle("local-web", localWeb);
   $("firebaseSettings").hidden = localWeb;
   $("localWebNotice").hidden = !localWeb;
   $("notificationsEyebrow").textContent = localWeb ? "WEB" : "FCM";
@@ -463,6 +458,7 @@ function populateSettings(data) {
   setValue("nonWorkingDates", (s.calendar.non_working_dates || []).join(", "));
   setValue("workingDates", (s.calendar.working_dates || []).join(", "));
   setValue("meetingAutomation", s.meeting_results?.automation ?? "none");
+  $("outgoingDrafts").checked = !!s.automation?.outgoing_mail_to_drafts;
   signatureImages = structuredClone(s.mail_signature?.images || []);
   renderSignature(s.mail_signature?.text || "");
   setValue("llmUrl", s.llm.base_url);
@@ -474,7 +470,6 @@ function populateSettings(data) {
   $("llmKeyState").textContent = data.llm_api_key_configured ? tr("Ключ сохранён") : tr("Ключ не настроен");
   setSelectedModel(s.llm.model);
   scheduleLLMModels(0);
-  setValue("contextLength", s.llm.context_length);
   setValue("temperature", s.llm.temperature);
   setValue("autoConfidence", s.llm.auto_create_confidence);
   setValue("completionConfidence", s.llm.possible_completion_confidence);
@@ -538,6 +533,7 @@ async function saveSettings(event) {
     if ($("meetingSignature").querySelector("[data-pending-signature-image]")) throw Error(tr("Выберите изображение подписи или удалите его заглушку"));
     if (signature.length > 4000) throw Error(tr("Подпись слишком длинная"));
     s.meeting_results = { automation: $("meetingAutomation").value };
+    s.automation = { ...s.automation, outgoing_mail_to_drafts: $("outgoingDrafts").checked };
     delete s.mail_delivery;
     s.mail_signature = { text: signature, images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
     s.communication_sources.initial_sync_days = Number($("initialDays").value);
@@ -547,7 +543,6 @@ async function saveSettings(event) {
       s.llm.provider = provider;
       s.llm.model = ($("llmManualModel").checked ? $("llmCustomModel").value : $("llmModel").value).trim();
       if (!s.llm.model) throw Error(tr("Выберите модель"));
-      s.llm.context_length = Number($("contextLength").value);
       s.llm.temperature = Number($("temperature").value);
       s.llm.auto_create_confidence = Number($("autoConfidence").value);
       s.llm.possible_completion_confidence = Number($("completionConfidence").value);
@@ -1334,9 +1329,8 @@ async function sourceAction(event) {
 
 async function loadStatus() {
   try {
-    const status = await request("/status");
+    await request("/status");
     $("healthDot").classList.add("ok"); $("healthText").textContent = tr("Сервер работает");
-    $("metricSources").textContent = status.sources; $("metricTasks").textContent = status.tasks; $("metricDevices").textContent = status.devices; $("metricModels").textContent = status.llm_connections ?? "—";
   } catch (_) { $("healthText").textContent = tr("Сервер недоступен"); }
 }
 
@@ -1538,7 +1532,7 @@ document.querySelectorAll(".tab[data-panel]").forEach((tab) => tab.addEventListe
   if (tab.dataset.panel === "logs") startLogs();
   else stopLogs();
 }));
-const openDictionaryTab=()=>{if(location.hash==="#dictionary")document.querySelector('.tab[data-panel="dictionary"]')?.click();};
+const openDictionaryTab=()=>{if(["#dictionary","#persons"].includes(location.hash))document.querySelector(`.tab[data-panel="${location.hash.slice(1)}"]`)?.click();};
 window.addEventListener("hashchange",openDictionaryTab);openDictionaryTab();
 $("pluginUploadForm").addEventListener("submit", uploadPlugin);
 $("pluginList").addEventListener("click", pluginAction);

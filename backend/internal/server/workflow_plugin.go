@@ -5,7 +5,7 @@ import "strings"
 func (s *Server) workflowPluginRoutes() {
 	s.route("POST /api/v1/plugins/{plugin}/workflow:component-claim", true, func(q *request) any {
 		p, _ := q.workflowBody(pluginWorkflowExecute)
-		rows := q.wfRows(`SELECT s.id,s.run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_PLUGIN' AND s.operation->>'plugin_id'=$1 AND s.operation->>'digest'=$2 AND r.state NOT IN ('COMPLETED','FAILED','REJECTED','CANCELLED') AND (s.lease_until IS NULL OR (s.lease_until<now() AND (s.operation->>'side_effects' IS DISTINCT FROM 'true' OR s.operation->>'idempotent'='true'))) ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`, p["id"], p["package_sha256"])
+		rows := q.wfRows(`SELECT s.id,s.run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_PLUGIN' AND s.operation->>'plugin_id'=$1 AND s.operation->>'digest'=$2 AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('COMPLETED','FAILED','REJECTED','CANCELLED') AND (s.lease_until IS NULL OR (s.lease_until<now() AND (s.operation->>'side_effects' IS DISTINCT FROM 'true' OR s.operation->>'idempotent'='true'))) ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`, p["id"], p["package_sha256"])
 		if len(rows) == 0 {
 			return M{"step": nil}
 		}

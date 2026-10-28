@@ -1,0 +1,18 @@
+{
+  "id": "calendar-working-hours-and-status-filter",
+  "kind": "calendar_working_hours_and_status_filter",
+  "status": "implemented",
+  "condition": "Two synthetic participants have working days ending at 18:00 in UTC+3. The model supplies a same-day 18:00-21:00 search window and subsequent daytime windows. Searches can request free, busy, tentative or a union of those statuses.",
+  "reported_behavior": "The calculation ignores working_hours and returns an evening slot as suitable. Only an allow_tentative switch exists; an explicit occupancy status filter cannot be supplied.",
+  "expected_behavior": "Intersect requested windows with all participants' working schedules in their own timezones before applying the explicit status union. Preserve status labels, exclude out-of-office and unknown data, and report missing working hours as incomplete rather than unrestricted time. Cover weekends, breaks, DST, overnight shifts and legacy workflow compatibility.",
+  "checks": [
+    "TestCalendarSlotsExcludeReportedEveningWindow",
+    "TestCalendarSlotsIntersectSchedulesTimezonesAndBreaks",
+    "TestCalendarSlotsUnknownWorkingHoursAreIncomplete",
+    "TestCalendarSlotsHandleDaylightSavingAndOvernightWork",
+    "TestCalendarSlotsExplicitStatusFilters",
+    "TestCalendarSlotsLegacyWorkflowStatusDefaults",
+    "TestExchangeAvailabilityPartialUnknownAndDeterministicSlots",
+    "TestChatCalendarAvailabilityUsesToolsWithoutInvitations"
+  ]
+}

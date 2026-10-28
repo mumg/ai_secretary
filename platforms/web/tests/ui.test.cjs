@@ -75,6 +75,7 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
     "markdown-it.min.js",
     "app-core.js",
     "realtime.js",
+    "object-chat.js",
     "app.js",
   ])
     w.eval(fs.readFileSync(path.join(root, "assets", file), "utf8"));
@@ -482,6 +483,12 @@ test("chat shows live search sources and streamed draft, then replaces it on ret
     sources: [{ key: "E1", source_label: "База знаний", title: "Пример документа" }], partial_answer: "" });
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Пример документа/);
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Проверяю архив/);
+  const compactProgress = d.querySelector(`[data-request-id="${row.id}"] .chat-progress`);
+  assert.equal(compactProgress.querySelector('details').open, false);
+  assert.doesNotMatch(compactProgress.querySelector('[role="status"]').textContent, /Проверяю архив|Пример документа/);
+  compactProgress.querySelector('details').open = true; await settle();
+  stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "selected", message: "Отобрано материалов: 2", steps: [{message: "Проверяю архив"}] });
+  assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress details`).open, true);
   stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "answer",
     message: "Модель формирует ответ", sources: [], partial_answer: "**Часть ответа**" });
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer strong`).textContent, /Часть ответа/);
@@ -493,6 +500,19 @@ test("chat shows live search sources and streamed draft, then replaces it on ret
   assert.ok(stream.closed);
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer`).textContent, /Готовый ответ/);
   await settle();
+});
+test("chat work indicator keeps elapsed time across live state changes", async t => {
+  const {w,d,api,chatStreams}=setup(t,createAPI(),"","ru",{chatStreams:true});
+  await settle();click(d,'#chat-toggle');await settle();
+  d.querySelector('#message').value='Synthetic elapsed request';d.querySelector('#chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
+  const row=api.data.chat.at(-1),stream=chatStreams.at(-1),start=Date.parse('2026-11-05T09:00:00Z');let now=start+125000;w.Date.now=()=>now;
+  const update={type:'chat_update',id:row.id,status:'PROCESSING',control_state:'RUNNING',work_state:'working',created_at:'2026-11-05T09:00:00Z',stage:'tool_execution',message:'Synthetic current action',sources:[]};
+  stream.message(update);const progress=()=>d.querySelector(`[data-request-id="${row.id}"] .chat-progress`);
+  assert.match(progress().querySelector('.chat-work-state').textContent,/Работаю…/);assert.equal(progress().querySelector('time').textContent,'02:05');assert.equal(progress().querySelector('.chat-progress-title').textContent,'Synthetic current action');
+  now+=1000;w.SecretaryObjectChat.tickElapsed();assert.equal(progress().querySelector('time').textContent,'02:06');
+  stream.message({...update,control_state:'PAUSED',work_state:'paused'});assert.match(progress().querySelector('.chat-work-state').textContent,/Приостановлено/);assert.equal(progress().querySelector('time').textContent,'02:06');
+  stream.message({...update,work_state:'waiting_user',stage:'tool_wait'});assert.match(progress().querySelector('.chat-work-state').textContent,/Ожидаю вашего ответа/);assert.doesNotMatch(progress().querySelector('.chat-work-state').textContent,/Работаю/);
+  row.status='COMPLETED';row.answer='Synthetic result';stream.message({...update,status:'COMPLETED',work_state:'complete',answer:row.answer,references:[]});assert.equal(progress(),null);await settle();assert.equal(progress(),null);
 });
 test("chat and status debug buttons immediately open and reuse one live debugger window", async (t) => {
   const testAPI=createAPI();testAPI.data.system.llm_recent=[];
@@ -586,6 +606,28 @@ test("busy global indicator stays green; missing connection is a problem", async
   assert.match(d.querySelector("#health").className, /warning/);
   assert.equal(d.querySelector("#connection").hidden, false);
 });
+test("fresh status after returning to an offline window clears the connection banner", async (t) => {
+  const { w, d, api, sockets } = setup(t, createAPI(), "#tab=status", "ru", { autoStatus: false });
+  await settle();
+  sockets[0].message({ type: "status", data: api.data.system });
+  Object.defineProperty(d, "hidden", { value: true, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  w.dispatchEvent(new w.Event("offline"));
+  assert.equal(d.querySelector("#connection").hidden, false);
+  Object.defineProperty(d, "hidden", { value: false, configurable: true });
+  d.dispatchEvent(new w.Event("visibilitychange"));
+  await settle();
+  // Successful unrelated REST requests and obsolete socket frames cannot
+  // substitute for confirmation from the new status connection.
+  sockets[0].message({ type: "status", data: api.data.system });
+  assert.equal(d.querySelector("#connection").hidden, false);
+  assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  api.data.system.components.find(component => component.id === "processing").metrics.pending = 17;
+  sockets.at(-1).message({ type: "status", data: api.data.system });
+  assert.equal(d.querySelector("#connection").hidden, true);
+  assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  assert.match(d.querySelector("#detail").textContent, /pending: 17/);
+});
 test("initial page checks status; missing snapshots time out and a new snapshot restores health", async (t) => {
   const { d, api, sockets, statusTimers } = setup(t, createAPI(), "", "ru", { autoStatus: false });
   await settle();
@@ -594,11 +636,13 @@ test("initial page checks status; missing snapshots time out and a new snapshot 
   assert.equal(statusTimers.size, 1);
   [...statusTimers.values()][0]();
   assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
+  assert.equal(d.querySelector("#connection").hidden, false);
   click(d, '[data-tab="status"]');
   await settle();
   assert.equal(d.querySelector("#health-label").textContent, "Нет связи с сервером");
   sockets[0].message({ type: "status", data: api.data.system });
   assert.equal(d.querySelector("#health-label").textContent, "Система в норме");
+  assert.equal(d.querySelector("#connection").hidden, true);
   assert.equal(statusTimers.size, 0);
 });
 test("brief reconnects preserve confirmed health across tabs without extending the failure deadline", async (t) => {
@@ -1038,7 +1082,7 @@ test('memory tab scopes project records and drops previous detail on switch', as
   assert.ok(requests.some(x=>x.includes('project_id=project-sample')));
 });
 
-test('project suggestions require selection and chat omits invalidated context', async t => {
+test('project scope is selected explicitly and chat omits invalidated context', async t => {
   const base=createAPI(), original=base.handle;let submitted;
   base.handle=async (url,options={})=>{
     const u=new URL(url,'http://localhost');const reply=body=>({ok:true,status:200,json:async()=>body});
@@ -1049,9 +1093,9 @@ test('project suggestions require selection and chat omits invalidated context',
     return original(url,options);
   };
   const {d,w}=setup(t,base);await settle();click(d,'#chat-toggle');await settle();
-  d.getElementById('message').value='How does the sample protocol work?';click(d,'#suggest-project');await settle();
-  assert.equal(d.getElementById('chat-project').value,'');assert.match(d.getElementById('project-suggestions').textContent,/Example guide/);
-  click(d,'[data-choose-project]');await settle();assert.equal(d.getElementById('chat-project').value,'sample-project');
+  assert.equal(d.getElementById('suggest-project'),null);
+  const project=d.getElementById('chat-project');project.value='sample-project';project.dispatchEvent(new w.Event('change'));await settle();
+  d.getElementById('message').value='How does the sample protocol work?';
   d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
   assert.deepEqual(submitted.tag_ids,['sample-project']);assert.deepEqual(submitted.history,[]);
 });
@@ -1174,6 +1218,22 @@ test('status renders each configured model as its own selectable component',asyn
  const second=rows.find(r=>r.textContent.includes('sample-two'));second.querySelector('button').click();await settle();assert.match(d.querySelector('#detail h2').textContent,/sample-two/);assert.match(d.querySelector('#detail').textContent,/LLM недоступен/);
 });
 
+test('status updates provider generation speed live and marks missing or estimated measurements',async t=>{
+ const api=createAPI(), definition={key:'avg_tokens_per_second',label:'Средняя скорость (24 ч)',format:'number',unit:'токенов/с',summary:true,show_unknown:true};
+ api.data.system.components.push(
+  {id:'llm-speed-a',label:'Synthetic speed A',component_type:'llm',status:'OK',metrics:{avg_tokens_per_second:40,avg_tokens_per_second_estimated:1},metric_definitions:[definition]},
+  {id:'llm-speed-b',label:'Synthetic speed B',component_type:'llm',status:'OK',metrics:{},metric_definitions:[definition]});
+ const {d,sockets}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const row=name=>[...d.querySelectorAll('#detail tbody tr')].find(r=>r.textContent.includes(name));
+ assert.match(row('Synthetic speed A').textContent,/Средняя скорость \(24 ч\): ≈ 40 токенов\/с/);
+ assert.match(row('Synthetic speed B').textContent,/— токенов\/с/);
+ const next=structuredClone(api.data.system);next.components.find(c=>c.id==='llm-speed-a').metrics={avg_tokens_per_second:55.5,avg_tokens_per_second_estimated:0};
+ sockets.at(-1).message({type:'status',data:next});await settle();
+ assert.match(row('Synthetic speed A').textContent,/55,5 токенов\/с/);assert.doesNotMatch(row('Synthetic speed A').textContent,/≈/);
+ assert.match(row('Synthetic speed B').textContent,/— токенов\/с/);
+ row('Synthetic speed A').querySelector('button').click();await settle();assert.match(d.querySelector('#detail').textContent,/55,5 токенов\/с/);
+});
+
 test('chat URL restores selected conversation and conversation drafts stay separate',async t=>{
  const api=createAPI();api.data.chatSessions=[{id:'session1',title:'First synthetic chat',tag_ids:[]},{id:'session2',title:'Second synthetic chat',tag_ids:[]}];
  api.data.chat=[{id:'first',session_id:'session1',query:'First conversation question',answer:'First answer',status:'COMPLETED',created_at:'2026-01-01T00:00:00Z',references:[],tag_ids:[]},{id:'second',session_id:'session2',query:'Second conversation question',answer:'Second answer',status:'COMPLETED',created_at:'2026-01-02T00:00:00Z',references:[],tag_ids:[]}];
@@ -1186,11 +1246,9 @@ test('chat URL restores selected conversation and conversation drafts stay separ
 
 test('composer keeps the question box in the wide grid column',()=>{
  const css=fs.readFileSync(path.join(root,'assets','app.css'),'utf8');
- const blocks=css.match(/#project-suggestions[^{]*\{[^}]*\}/g)||[];
- assert.ok(blocks.some(b=>b.startsWith('#project-suggestions {')&&/grid-column:\s*1\s*\/\s*-1/.test(b)),
-   'project suggestions must span the full composer row; otherwise grid auto-placement pushes #message into the narrow column next to #suggest-project');
- assert.ok(blocks.some(b=>/#project-suggestions:empty/.test(b)&&/display:\s*none/.test(b)),
-   'the empty suggestions block must not reserve a grid row');
+ const blocks=css.match(/\.chat-quick-replies[^{]*\{[^}]*\}/g)||[];
+ assert.ok(blocks.some(b=>/grid-column:\s*1\s*\/\s*-1/.test(b)),'answer choices span the full composer row');
+ assert.ok(blocks.some(b=>/:empty/.test(b)&&/display:\s*none/.test(b)),'empty choices reserve no row');
  assert.ok(/#send\s*\{[^}]*justify-self:\s*end/.test(css),'send button stays compact at the right edge instead of stretching to the suggest-button column width');
 });
 
@@ -1402,6 +1460,36 @@ test('automatic task without a message is not described as manually created', as
   assert.doesNotMatch(d.querySelector('#detail').textContent, /Создана вручную/);
 });
 
+test('calendar approval shows local meeting details and invitation mode without editable system fields',async t=>{
+ const api=createAPI(),base=api.handle,decisions=[];
+ const item={id:'calendar-review',kind:'review',category:'other',title:'Подтвердите действие: Создать событие и календарные приглашения',status:'PENDING',revision:1,payload:{source_id:'private-source-id',calendar_id:'private-calendar-id'},fields:[
+  {path:['proposed_calendar_event','subject'],label:'Тема',type:'text',value:'Вымышленное обсуждение',editable:false},
+  {path:['proposed_calendar_event','start'],label:'Начало встречи',type:'datetime',value:'2026-11-05T12:30:00Z',editable:false},
+  {path:['proposed_calendar_event','end'],label:'Окончание встречи',type:'datetime',value:'2026-11-05T13:00:00Z',editable:false},
+  {path:['proposed_calendar_event','timezone'],label:'Часовой пояс',type:'text',value:'Europe/Moscow',editable:false},
+  {path:['proposed_calendar_event','attendees'],label:'Участники',type:'recipients',value:['first@example.test','second@example.test'],editable:false},
+  {path:['proposed_calendar_event','location'],label:'Место или ссылка',type:'text',value:'https://conference.example.test/meeting',editable:false},
+  {path:['proposed_calendar_event','send_invitations'],label:'Отправить приглашения',type:'boolean',value:false,editable:false},
+  {path:['proposed_calendar_event','draft_only'],label:'Сохранить встречу без отправки',type:'boolean',value:true,editable:false},
+  {path:['proposed_calendar_event','allow_conflicts'],label:'Разрешён конфликт занятости',type:'boolean',value:true,editable:false}
+ ]};
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');let body;
+  if(u.pathname==='/api/v1/review')body={items:[item],has_more:false};
+  else if(u.pathname==='/api/v1/review/calendar-review')body=item;
+  else if(u.pathname==='/api/v1/review/calendar-review/decision'){decisions.push(JSON.parse(options.body));item.status='APPROVED';body=item;}
+  else return base(url,options);
+  return {ok:true,status:200,json:async()=>structuredClone(body)};
+ };
+ const {d}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="calendar-review"]');await settle();
+ const detail=d.querySelector('#detail'),section=label=>[...detail.querySelectorAll('.review-field')].find(node=>node.querySelector('h3').textContent===label);
+ for(const text of ['Вымышленное обсуждение','15:30','16:00','Europe/Moscow','first@example.test','second@example.test','https://conference.example.test/meeting'])assert.ok(detail.textContent.includes(text),text);
+ assert.equal(section('Отправить приглашения').querySelector('.review-value').textContent,'Нет');
+ assert.equal(section('Сохранить встречу без отправки').querySelector('.review-value').textContent,'Да');
+ assert.equal(section('Разрешён конфликт занятости').querySelector('.review-value').textContent,'Да');
+ assert.equal(detail.querySelector('[data-review-field],.review-content pre'),null);assert.doesNotMatch(detail.textContent,/private-source-id|private-calendar-id|true|false/);
+ click(d,'[data-review-decision="APPROVED"]');await settle();assert.deepEqual(decisions,[{status:'APPROVED',revision:1}]);
+});
+
 test('review displays semantic fields and autosaves a popup edit before approval',async t=>{
  const api=createAPI(),base=api.handle,writes=[],decisions=[];
  const item={source:{kind:'event',id:'event1',title:'Synthetic source message'},id:'semantic-review',kind:'review',category:'task',title:'Проверить вымышленный каталог',status:'PENDING',revision:1,workflow_run_id:'run1',created_at:"2026-01-01T10:00:00Z",payload:{task:{id:'secret-task-id',title:'Проверить вымышленный каталог',confidence:0.6,analysis_model:'technical-model',created_at:'2026-01-01',description:'**Сверить** записи.'}},fields:[
@@ -1419,7 +1507,8 @@ test('review displays semantic fields and autosaves a popup edit before approval
  const {w,d}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="semantic-review"]');await settle();
  const detail=d.querySelector('#detail');
  assert.equal(detail.querySelector('.review-source [data-open-id="event1"]').textContent,'Synthetic source message');
- assert.equal(detail.querySelector('textarea, pre'),null);
+ assert.equal(detail.querySelector('.review-content').querySelector('textarea, pre'),null);
+ assert.equal(detail.querySelector('.object-chat details').open,false);
  assert.ok(detail.querySelector('.review-value strong'));
  assert.doesNotMatch(detail.textContent,/secret-task-id|confidence|technical-model|Сохранение контекста|Подтверждение разрешает/);
  assert.equal(detail.querySelector('[data-review-decision="APPROVED"]').textContent,'Подтвердить');
@@ -1494,4 +1583,93 @@ test('status pauses and resumes processing with server-confirmed state', async t
   click(d,'[data-processing-pause]');await settle();
   assert.equal(api.data.system.components.find(c=>c.id==='processing').metrics.paused,0);
   assert.equal(d.querySelector('[data-force-llm]').disabled,false);
+});
+
+test('chat conversation displays one summary without topic chains or change histories',async t=>{
+ const api=createAPI(),thread=api.data.threads[0];
+ thread.summary='Единое резюме вымышленной переписки.';
+ thread.topic_summary_status='READY';thread.topic_summary_version='chat-summary-v1:synthetic-snapshot';
+ thread.topics=[{title:'Legacy topic',current_state:'Legacy state',decisions:[],open_questions:[],next_steps:[]}];
+ thread.topic_changes=[{topic:'Legacy topic',text:'Legacy change',event_id:'event1'}];
+ const {d}=setup(t,api,'#tab=threads&kind=thread&id=thread1');await settle();
+ const text=d.querySelector('#detail').textContent;
+ assert.match(text,/Единое резюме вымышленной переписки/);
+ assert.equal(d.querySelectorAll('.thread-topic').length,0);
+ assert.doesNotMatch(text,/Темы переписки|История изменений|Другие изменения|Legacy/);
+ assert.match(text,/Сообщения/);
+});
+
+test('chat action sources expose every cited message without rendering source HTML',async t=>{
+ const api=createAPI();api.data.tasks[0].source_messages=[
+  {event_id:'event1',message_id:'synthetic-m1',author:'Вымышленный отправитель',occurred_at:'2026-10-20T10:00:00Z',evidence:'Первая вымышленная цитата <img src=x onerror=alert(1)>'},
+  {event_id:'event2',message_id:'synthetic-m2',author:'Вымышленный собеседник',occurred_at:'2026-10-20T10:01:00Z',evidence:'Вторая вымышленная цитата'}
+ ];
+ const {d}=setup(t,api,'#tab=tasks&kind=task&id=task1');await settle();
+ const detail=d.querySelector('#detail');
+ assert.match(detail.textContent,/Исходные сообщения/);assert.match(detail.textContent,/Первая вымышленная цитата/);assert.match(detail.textContent,/Вторая вымышленная цитата/);
+ assert.equal(detail.querySelector('.source img'),null);
+ const links=[...detail.querySelectorAll('button[data-open-id]')].filter(button=>button.textContent==='Открыть сообщение');
+ assert.deepEqual(links.map(button=>button.dataset.openId),['event1','event2']);links[0].click();await settle();
+ assert.ok(api.calls.some(call=>call.path==='/events/event1'&&call.method==='GET'));
+});
+
+
+test('watchdog status shows worker progress and updates recovery live',async t=>{
+ const api=createAPI();api.data.system.components.push({id:'worker-watchdog',label:'Контроль обработчиков и очереди',component_type:'worker',status:'OK',message:'Контроль обработки работает',metrics:{recoveries:2},metric_definitions:[{key:'recoveries',label:'Восстановлено заданий и циклов',format:'integer',summary:true}],workers:[{name:'workflow-0',phase:'llm_running',progress_age_seconds:2},{name:'events-0',phase:'idle',progress_age_seconds:4}]});
+ const {d,sockets}=setup(t,api);await settle();click(d,'[data-tab="status"]');await settle();
+ const row=[...d.querySelectorAll('#detail tbody tr')].find(r=>r.textContent.includes('Контроль обработчиков и очереди'));
+ assert.match(row.textContent,/Восстановлено заданий и циклов: 2/);row.querySelector('button').click();await settle();
+ assert.match(d.querySelector('#detail').textContent,/workflow-0.*Ответ LLM.*2/);
+ assert.match(d.querySelector('#detail').textContent,/events-0.*Свободен.*4/);
+ const next=structuredClone(api.data.system),comp=next.components.find(c=>c.id==='worker-watchdog');
+ comp.status='BUSY';comp.message='Watchdog восстанавливает обработку';comp.metrics.recoveries=3;comp.workers[0].phase='cancelling';
+ sockets.at(-1).message({type:'status',data:next});await settle();
+ assert.match(d.querySelector('#detail').textContent,/Watchdog восстанавливает обработку/);
+ assert.match(d.querySelector('#detail').textContent,/workflow-0.*Восстановление/);
+ assert.doesNotMatch(d.querySelector('#detail').innerHTML,/<script>/);
+});
+
+test('chat distinguishes waiting for a provider slot from intent classification in every UI language',async t=>{
+ for(const [language,message] of [['ru','Ожидаю свободный слот LLM'],['en','Waiting for a free LLM slot'],['zh','正在等待可用的 LLM 槽位']]){
+  await t.test(language,async t=>{
+   const {w,d,api,chatStreams}=setup(t,createAPI(),'',language,{chatStreams:true});await settle();
+   click(d,'#chat-toggle');await settle();d.querySelector('#message').value='Synthetic question';
+   d.querySelector('#chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
+   const row=api.data.chat.at(-1),stream=chatStreams.at(-1);
+   stream.message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'waiting_llm',message:'Ожидаю свободный слот LLM',sources:[],partial_answer:''});
+   assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress-title`).textContent,message);
+   stream.message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'intent',message:'Synthetic intent classification',sources:[],partial_answer:''});
+   assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress-title`).textContent,'Synthetic intent classification');
+   stream.message({type:'chat_update',id:row.id,status:'COMPLETED',stage:'complete',answer:'Synthetic answer',sources:[],references:[]});
+   assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`),null);
+   await settle();
+  });
+ }
+});
+
+test('review offers choices, escapes labels and sends only selected IDs',async t=>{
+ const api=createAPI(),base=api.handle,decisions=[];
+ const item={id:'choice-review',kind:'review',category:'other',title:'Synthetic calendar choice',status:'PENDING',revision:1,fields:[],choice:{mode:'single',options:[{id:'a',label:'Synthetic A <img src=x>',value:{calendar_id:'a'}},{id:'b',label:'Synthetic B',description:'Another calendar',value:{calendar_id:'b'}}],allow_text:false}};
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');let body;
+ if(u.pathname==='/api/v1/review')body={items:[item],has_more:false};
+ else if(u.pathname==='/api/v1/review/choice-review/decision'){decisions.push(JSON.parse(options.body));item.status='APPROVED';item.answer={selected_ids:['b'],labels:['Synthetic B'],values:[{calendar_id:'b'}],text:''};body=item;}
+ else if(u.pathname==='/api/v1/review/choice-review')body=item;else return base(url,options);
+ return {ok:true,status:200,json:async()=>structuredClone(body)};
+ };
+ const {d}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="choice-review"]');await settle();
+ assert.equal(d.querySelectorAll('[name="review-choice"]').length,2);assert.equal(d.querySelector('.review-choice img'),null);
+ click(d,'[name="review-choice"][value="b"]');click(d,'[data-review-decision="APPROVED"]');await settle();
+ assert.deepEqual(decisions,[{status:'APPROVED',selected_ids:['b'],text:'',revision:1}]);assert.match(d.querySelector('.review-answer').textContent,/Synthetic B/);
+});
+
+test('navigation badges show all unread objects and hide zero without moving selection',async t=>{
+ const {d,sockets,api}=setup(t);await settle();
+ sockets[0].message({type:'status',data:{...api.data.system,new_counts:{review:3,tasks:1200,delegations:0}}});await settle();
+ assert.equal(d.querySelector('[data-new-count="review"]').textContent,'3');
+ assert.equal(d.querySelector('[data-new-count="tasks"]').textContent,'999+');
+ assert.match(d.querySelector('[data-new-count="tasks"]').title,/1200/);
+ assert.equal(d.querySelector('[data-new-count="delegations"]').hidden,true);
+ sockets[0].message({type:'status',data:{...api.data.system,new_counts:{review:0,tasks:0,delegations:2}}});await settle();
+ assert.equal(d.querySelector('[data-new-count="review"]').hidden,true);
+ assert.equal(d.querySelector('[data-new-count="delegations"]').textContent,'2');
 });

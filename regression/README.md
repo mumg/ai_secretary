@@ -7,6 +7,131 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Лишнее создание конференции, повторная передача расшифровки и неточный итог:
+`cases/chat-followup-meeting-efficiency.json`
+(`TestChatFollowupReviewContextsRetainGroundingWithoutTranscript`,
+`TestChatCompactMeetingSourceRemainsReadableOnDemand`, отдельно включаемый
+`TestLiveChatFollowupUsesExistingLinkAndHonestDraftResult`). Проверены краткий
+контекст всех проверяющих, сохранение исходника для чтения и семантический выбор
+на настроенной модели с обезличенными данными. Живой тест не исполняет
+предлагаемые внешние действия; его время не является гарантией скорости
+произвольного пользовательского запроса.
+
+Нечитаемая повестка календарного события: `cases/calendar-markdown-body.json`
+(`TestCalendarEventMarkdownSurvivesEWS`,
+`TestCalendarEventPlainAndEmptyBodyRemainReadable`,
+`TestCalendarDraftRuleOverridesInvitationsAtEveryStage`). Проверяются HTML в
+запросе Exchange, Markdown, экранирование, оба режима доставки и простой текст.
+
+Организатор пропадает из получателей резюме:
+`cases/meeting-summary-organizer-recipient.json`
+(`TestMeetingSummaryRecipientsIncludeOrganizerExceptSender`,
+`TestMeetingSummaryManualMailSendsRegardlessOfAutomation`). Проверяются организатор,
+отличный от отправителя, единственный адресат, повторы и фактический запрос Exchange.
+
+Приглашения обходят правило черновиков и получают неявную зону UTC:
+`cases/calendar-drafts-timezone.json`
+(`TestCalendarDraftRuleOverridesInvitationsAtEveryStage`,
+`TestWindowsTimeZoneUsesCLDRAndAliases` в пакете адаптера). Проверяются подготовка,
+согласование, очередь, изменение настройки перед записью и корректный XML зоны.
+
+Сводный подбор времени для 50 участников:
+`cases/calendar-ranked-daily-search.json`
+(`TestCalendarBestDayUsesExactBoundariesAndReportsBlockers`,
+`TestCalendarFindTimeRanksFiftyPeopleAndResumesWithoutRawCalendars`). Проверяются
+точные границы, ранжирование, список занятых, ранняя остановка, перезапуск,
+лимит ответа и отсутствие полной сетки календарей в результате.
+
+Пустое подтверждение создания встречи: `cases/calendar-approval-details.json`
+(`TestCalendarApprovalShowsEffectiveParametersAndBindsExecution`,
+`TestDynamicChatCalendarGatePresentsDetailsInDialogue`, проверка карточки в
+`platforms/web/tests/ui.test.cjs`). Проверяются серверные параметры, местное
+время, приглашения, старые карточки, сохранение выбранного времени и отказ от
+исполнения изменённых после согласования параметров.
+
+Отказ до исполнения ошибочно запрещает повтор после согласия, а `blocked`
+отклоняется из-за недостижения цели: `cases/chat-preflight-retry-blocked.json`
+(`TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot`,
+`TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement`,
+`TestChatCompletionFeedbackRevisionRetiresOldIssuesOnce`). Проверяются новый
+контроль разрешений после согласия, одно фактическое выполнение, запрет
+дублирования и однократное обновление устаревшей обратной связи.
+
+Ложный конфликт соседних встреч и потеря обычного подтверждения:
+`cases/calendar-boundary-confirmation-loop.json`
+(`TestCalendarCreationIgnoresAdjacentEventsButBlocksOverlap`,
+`TestChatConfirmationReturnsExplicitDecisionAcrossRestart`). Соседние события
+не мешают записи; фактическое пересечение и неизвестная занятость блокируют её.
+Подтверждение и отказ возвращаются явно; старый пустой результат восстанавливается
+только из сохранённого решения, без повторного согласования и отправки.
+
+Неполные вызовы без `tool_id` и скрытая причина блокировки:
+`cases/chat-tool-call-contract-and-blocked-reason.json`
+(`TestDynamicChatPlanRequiresExecutableAction`,
+`TestDynamicChatRequiresModelCompletionAssessment`,
+`TestDynamicChatBlockedShowsBasis`, `TestDynamicChatNoProgressPausesAcrossRestart`).
+Проверяются отдельные формы действий, доступные идентификаторы, пояснение `basis`
+в ответе и фактическая ошибка в сообщении защитной паузы.
+
+Ложное отсутствие адресной книги при сокращённой выборке инструментов:
+`cases/chat-tool-discovery-subset.json`
+(`TestDynamicChatDiscoversAddressBookOutsideToolSubset`). Проверяются постоянно
+доступный поиск полного каталога, общий исполнитель workflow, передача найденных
+контрактов следующему шагу и настоящий поиск синтетического контакта.
+
+Модель расширяет запрос дополнительным действием, а ядро заранее определяет
+предметные критерии вместо анализа моделью: `cases/chat-model-defined-objective.json`
+(`TestDynamicChatPlanRequiresExecutableAction`,
+`TestDynamicChatRejectsExpandedGoalBeforeExecuting`,
+`TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart`,
+`TestDynamicChatRequiresModelCompletionAssessment`,
+`TestDynamicChatCorrectionRevisesModelUnderstanding`,
+`TestDynamicChatChecksActionScopeWithoutOwnerRules`,
+`TestChatCalendarAvailabilityUsesToolsWithoutInvitations`). Проверяются исходный
+запрос, определяемые моделью критерии, первый исполняемый шаг, восстановление,
+оценка завершения и отклонение незаказанных внешних действий.
+
+AI-чат бесконечно повторяет план вместо выполнения инструментов:
+`cases/chat-agent-planning-loop.json` (`TestDynamicChatNoProgressPausesAcrossRestart`,
+`TestDynamicChatProgressWarningRecoversWithTool`, `TestDynamicChatAwaitsCorrelatedRepliesAcrossRestart`).
+Проверяются одинаковые и меняющиеся планы, повторный поиск и недопустимые вызовы,
+обратная связь модели, защитная пауза, восстановление после перезапуска и продолжение
+через единое поле чата; ожидания не расходуют лимит решений без продвижения.
+
+Ответ об отсутствии доступа к календарям из устаревшей установленной сборки: `cases/chat-calendar-access.json` (`TestChatCalendarAvailabilityUsesToolsWithoutInvitations`, `TestExchangeAvailabilityPartialUnknownAndDeterministicSlots`). Проверяются обнаружение инструментов, определение владельца календаря, чтение занятости трёх участников, расчёт общих окон и отсутствие записи событий и приглашений. Версию запущенного приложения и наличие каталога проверяют после установки.
+
+Поиск адресатов через Exchange и плагины: `cases/address-book-recipients.json` (`TestAddressBook*`, `TestPluginAddressBook*`). Проверяются локальный приоритет, все источники, тёзки, неполные результаты, ручные имена, приватный обработчик SDK и поиск контактов AI-чатом без генерации почты.
+
+Застрявшее на вид определение категории AI-чата при занятом провайдере: `cases/chat-intent-provider-wait.json` (`TestChatIntentReportsProviderQueueAndResumes`, `TestFixedLLMQueueObserverStopsOnCancellation`, `TestChatLLMPriorityAcrossProcessesAndDocumentStages`). Проверяются явное ожидание слота, восстановление этапа при допуске, завершение ответа, приоритет и отмена.
+
+Контроль зависших обработчиков и готовой очереди: `cases/worker-watchdog-recovery.json` (`TestWorkerWatchdog*`, `TestWorkerSupervisor*`, браузерная проверка `watchdog status`). Проверяются восстановление без повтора готового анализа, отдельный пул БД, защищённые строки, пауза, внешние эффекты, активная LLM, независимость провайдеров, отмена и замена не отвечающего дочернего процесса.
+
+Пустая LLM и очередь писем за прерванным завершающим шагом: `cases/workflow-abandoned-claim.json` (`TestWorkflowAbandonedClaimRecoversWithoutRepeatingCompletedSteps`, `TestWorkflowActiveTransactionPreventsLeaseRecovery`, `TestWorkflowFreshClaimBoundedAndFormerOwnerCannotRecordFailure`). Проверяются короткие новые аренды, восстановление старой получасовой или отсутствующей аренды, сохранение завершённых результатов, защита живого исполнителя блокировкой строки и отсечение ошибок прежнего владельца.
+
+Застрявший баннер «Нет соединения» при живой статистике после возврата в окно: `cases/realtime-offline-banner.json` (`platforms/web/tests/ui.test.cjs`: `fresh status after returning`, `initial page checks status`, `brief reconnects`, `suspending a hidden page`). Свежий статус текущего сокета синхронно восстанавливает индикатор и скрывает баннер; устаревшие кадры и посторонние REST-ответы не маскируют настоящий обрыв.
+
+Ожидание LLM после сна компьютера: `cases/llm-wake-timeout.json` (`TestLLMIdleTimeoutAfterSleep`, `TestLLMWakeTimeoutReleasesProviderSlot`, существующие проверки активного потока и отмены). Моделируется прошедшее время сна при будущем монотонном дедлайне: зависший HTTP-запрос отменяется, следующий запрос того же провайдера выполняется без перезапуска; поздние данные и перевод часов назад не продлевают ожидание.
+
+Переполнение группового чата из-за повторяющихся списков участников: `cases/chat-context-repeated-participants.json` (`TestConversationContextPreservesParticipantsWithoutRepeatedEnvelope`, `TestConversationContextOverflowSplitsAndResolvesAcrossMessages`). Проверяются точное восстановление участников и ролей, исходные отправители и ID, отказ сервера, адаптивное разбиение, полное покрытие сообщений, совместная проверка удалённой отмены и завершение очереди без ложной задачи.
+
+Склонение несклоняемых фамилий в заголовках личных чатов: `cases/personal-chat-surname-inflection.json` (`platforms/web/tests/plugin-person-names.test.cjs`, `plugins/mts_link/chat.test.mjs`, `TestPluginConversationTitlesPreserveContentSourceAndAnalysis`). Проверяются роли частей ФИО, женские фамилии на согласную, русские окончания `-ых`/`-их`, составные фамилии, неизвестный грамматический класс, упаковка правил SDK и исправление старых заголовков без повторного анализа сообщений.
+
+Независимые очереди провайдеров без глобальной блокировки ожидающим чатом: `cases/llm-provider-queues.json` (`TestProviderQueuesDoNotBlockOtherProviders`, `TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest`, `TestChatLLMPriorityAcrossProcessesAndDocumentStages`). Проверяются одинаковые и разные протоколы, отдельные процессы, этапы документа и общий лимит явного подключения с его псевдонимом по умолчанию.
+
+Отказ Ollama с `exceeds the available context size` и другие конверты ошибок провайдеров: `cases/llm-provider-context-refusal.json` (`TestProviderContextErrorEnvelopes`, `TestProviderContextRefusalRecoversWholeDocument`). Проверяются точные коды, HTTP 400/413/422/500, JSON/NDJSON/SSE HTTP 200, переход к обработке полного документа и отсутствие повторов исходного отказавшего запроса; квоты, память, обрезанный выход и отражённый вход не должны запускать разбиение.
+
+Общий батч МТС Линк и других провайдеров с отправителями и проверенными ID всех сообщений-оснований для задач и поручений: `cases/chat-batch-message-sources.json` (`TestConversationBatchesKeepSendersAndAllTaskAssignmentSources`, `TestConversationSenderUsesSourceIdentityWithoutMergingNamesakes`, проверки SDK и переходов к исходникам в веб-интерфейсе). ID из старого контекста и неизвестные ID не создают новых результатов.
+
+Целое резюме чата и backfill до добавления источника без процессов отдельных сообщений: `cases/chat-conversation-backfill.json` (`TestChatHistoryBackfill*`, `TestNewChatMessageDuringSummary*`, `TestWholeChat*`, отображение в `platforms/web/tests/ui.test.cjs`). Проверяются 160 сообщений одним запросом, ошибка незавершённой загрузки, новые и поздние сообщения, отсутствие повторов на релизе и переименовании, источники задач, фильтры и переход со старых процессов.
+
+Чат с AI получает следующий свободный слот раньше фона, включая внутренние этапы длинного документа и отдельные процессы API/worker: `cases/ai-chat-priority.json` (`TestChatLLMPriorityAcrossProcessesAndDocumentStages`, `TestChatWorkflowPriorityAndPauseExemption`, `TestExpiredOrCancelledChatDoesNotBlockBackgroundLLM`). Выполняющийся запрос сохраняется, пауза фона не останавливает чат.
+
+Личные переписки МТС Линк получают готовое название от плагина по человеческому имени: `cases/mts-personal-chat-titles.json` (`plugins/mts_link/chat.test.mjs`, `TestPluginConversationTitlesPreserveContentSourceAndAnalysis`). Проверяются логин и ID в метаданных, неизменность групп, обновление заголовка без повторной загрузки и анализа, изоляция источников.
+
+Очередь выбирает текущую модель при запуске, включая смену модели и каскада во время ожидания и паузы: `cases/llm-queue-current-model.json` (`TestQueuedLLM*`, `TestPausedLLMResolvesModelAfterResume`). Выполняющийся запрос не прерывается; отмена ожидания не оставляет занятого слота.
+
+Контекст задаётся сервером; полный документ при переполнении проходит перекрывающиеся части, общее сопоставление и совместную проверку оригиналов: `cases/llm-document-context-overflow.json` (`TestDocumentOverflow*`). Проверяются удалённая отмена первоначального предложения, полное покрытие исходного текста, защита цитат и ссылок, иерархическое объединение и восстановление checkpoints. Новое требование заменяет автоматическое расширение окна из прежних случаев.
+
 Имена разных авторов у служебного ящика не создают ложную неоднозначность с личным адресом: `cases/person-directory-shared-mailbox.json` (`TestPersonDirectorySharedMailboxDoesNotIdentifyAuthors`). Сохраняются настоящие однофамильцы, исходные сведения и ручные подтверждения.
 
 Сопоставленная по почте запись и неоднозначная запись с тем же именем показывают основания и кандидатов без автоматического объединения персон: `cases/person-directory-resolution-details.json` (`platforms/web/tests/persons.test.cjs`).
@@ -147,7 +272,7 @@ LLM остаётся отдельной проверкой качества мо
 `TestOnDemandSourceNeverExpiresFromInactivity` и `plugins/gitlab/monitoring.test.mjs`.
 
 Автоматический бюджет длинного сообщения: `cases/message-analysis-repeated-token-limit.json`
-(`TestLLMAutoContextLongMessage`). Проверяются резерв ответа, расширение
+(`TestLLMAutoContextLongMessage`). Проверяются отсутствие выходного ограничения, сохранение серверного
 контекста Ollama и передача полного исходного текста.
 
 Прогресс очереди с окончательными ошибками: `cases/processing-progress-terminal-errors.json`
@@ -279,9 +404,9 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 Нулевые разделители в тексте PDF Confluence и неверный статус доступа:
 `cases/confluence-pdf-null-text.json` (`knowledge.test.mjs`, `plugin.test.mjs`).
 
-Полный остаток контекста для ответа и максимальное окно анализа встреч:
+Ответ без ограничения приложения и стабильное окно анализа встреч:
 `cases/llm-maximum-meeting-budget.json`; проверки бюджета, ограничения
-провайдера, явных настроек и остановки повторяющейся генерации.
+провайдера, игнорирования прежних переопределений контекста и остановки повторяющейся генерации.
 
 `cases/chat-analytics.json`: полный подсчёт, фильтр отправителя, даты, проекты и отсутствие дубликатов встреч (`TestChatAnalyticsFullCountsAndSenderFilters`, `TestChatAnalyticsMeetingDeduplicationAndRouting`).
 
@@ -312,3 +437,21 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 Внешний нерешённый случай: `cases/pending/lmstudio-mlx-structured-backend-failure.json` — фатальное исключение MLX при коротком структурированном запросе. Клиентская диагностика исправлена (`TestLMStudioBackendFailureIsNotFormatError`), но восстановление и корректная генерация внешнего движка не подтверждены.
 
 `cases/llm-response-language.json`: выбор русского, английского и упрощённого китайского передаётся в системную инструкцию для Ollama и OpenAI-совместимых серверов; настройка сохраняется без потери остальных параметров, смена языка исключает повторное использование ответа на прежнем языке (`TestLLMUsesSelectedResponseLanguage`, `TestLLMLanguageChangeInvalidatesCheckpoint`, `platforms/web/tests/i18n.test.cjs`).
+
+`cases/chat-result-pages.json`: чтение больших результатов по страницам Unicode без рекурсивных ссылок; сохранение исходного курсора старых страниц (`TestDynamicChatReadsLargeUnicodeResultPages`, `TestDynamicChatOldPageRetainsOriginalCursor`).
+
+Нерешённый случай: `cases/pending/chat-participant-coverage-and-ambiguity.json` — выбор среди равнозначных адресов и полный охват участников живой моделью. Контекст владельца добавлен и проверен интеграционно. Живая проверка после исправления чтения страниц подтвердила повторное использование занятости лишь двух участников и предложение незапрошенных приглашений; review отклонён, выполнение завершилось без вызова создания события или приглашений. Сценарий пока не считается пройденным.
+
+`cases/calendar-working-hours-and-status-filter.json`: пересечение рабочих расписаний, вечерние окна, выходные, перерывы, часовые пояса, DST и ночные смены; обязательный фильтр `free`, `busy`, `tentative` и их комбинаций, фактические статусы и совместимость прежних workflow (`TestCalendarSlots*`, `TestExchangeAvailabilityPartialUnknownAndDeterministicSlots`, `TestChatCalendarAvailabilityUsesToolsWithoutInvitations`).
+
+`cases/tool-results-timezone.json`: общий перевод структурированных дат всех инструментов в настроенную IANA-зону до передачи в чат, результаты плагинов и чтение страниц, сохранение исходных текстов, идентификаторов и повторной доставки (`TestToolResultsUseConfiguredTimezoneAcrossCatalog`, `TestDynamicChatToolTimezoneNeedsNoModelConversion`, `TestToolResultPagesLocalizeBeforePagination`, `TestToolCatalogPluginContractAndOutputValidation`, `TestDynamicChatReadsLargeUnicodeResultPages`).
+
+`cases/chat-current-request-scope.json`: самостоятельная цель нового запроса, явные ссылки на историю и удаление устаревших замечаний (`TestDynamicChatNewRequestDoesNotInheritPriorParticipants`, `TestDynamicChatHistoryReferencesAreExplicitAndBounded`, `TestDynamicChatOldGoalReviewFeedbackIsRetiredOnce`).
+
+`cases/chat-current-completion-evidence.json`: прежний ответ и поиск каталога не подтверждают новую проверку; сверка завершения, ограниченные повторы, правомерное чтение каталога и дни недели сервера (`TestDynamicChatRejectsHistoryAnswerWithoutCurrentEvidence`, `TestDynamicChatCompletionReviewChecksCurrentSlotFacts`, `TestDynamicChatUnverifiedCompletionHasBoundedRetries`, `TestDynamicChatCatalogLookupCanCompleteWithSearchEvidence`, `TestToolCalendarDatesAreComputedWithoutModelArithmetic`).
+
+`cases/chat-detailed-progress.json`: параметры и результаты текущего шага, безопасный поток публичных полей и история этапов между опросами (`TestDynamicChatProgressShowsConcreteToolDetails`, `TestDynamicChatLiveDetailsSurviveWriterRestart`, `TestQueuedChatStreamsProgressAndModelAnswer`).
+
+`cases/outgoing-mail-draft-rule.json`: серверное правило черновиков для всей исходящей почты, очередь, подписи и изображения, достоверный статус и отсутствие ожидания неотправленного письма (`TestOutgoingMailDraftPolicyOverridesWorkflowAndQueuedSend`, `TestOutgoingPeopleDraftDoesNotStartReplyWait`, `TestOutgoingDraftRuleCoversMeetingSummaryWithoutEnablingAutomation`, `TestOutgoingMailDraftAutomationIsExplicitAndPreserved`, `platforms/web/tests/admin.test.cjs`).
+
+`cases/chat-detailed-progress.json` дополнен индикатором работы с elapsed-временем, состояниями ожидания и паузы, сохранением отсчёта при смене шага и доставкой управляющего состояния через SSE (`TestChatWorkState*`, `platforms/web/tests/object-chat.test.cjs`, `platforms/web/tests/ui.test.cjs`).

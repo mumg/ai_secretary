@@ -47,7 +47,7 @@ func (q *request) workflowResultMailContext(result M) M {
 	if source == nil {
 		return mail
 	}
-	recipients := meetingRecipients(q.enrichDirectoryMeeting(meeting), source)
+	recipients := meetingRecipients(q.enrichLocalDirectoryMeeting(meeting), source)
 	if len(recipients) == 0 {
 		return mail
 	}

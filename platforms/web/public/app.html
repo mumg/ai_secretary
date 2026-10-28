@@ -21,6 +21,7 @@
     <script src="/app/assets/app-core.js?v=details-links-1" defer></script>
     <script src="/app/assets/realtime.js" defer></script>
     <script src="/app/assets/setup-wizard-redirect.js?v=1" defer></script>
+    <script src="/app/assets/object-chat.js" defer></script>
     <script src="/app/assets/app.js?v=list-failure-1" defer></script>
   </head>
   <body>
@@ -58,14 +59,14 @@
       <div class="layout">
         <aside class="list-pane" aria-label="Список записей">
           <nav id="tabs" aria-label="Разделы">
-            <button data-tab="review"><span aria-hidden="true">✓</span><span class="tab-label">Рецензия</span></button>
+            <button data-tab="review"><span aria-hidden="true">✓</span><span class="tab-label">Рецензия</span><span class="tab-new-count" data-new-count="review" hidden></span></button>
             <button data-tab="tasks" aria-current="page">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4.5 5.6l1.8 1.8 3.1-3.3M12 6.1h7.6M4.5 12.6l1.8 1.8 3.1-3.3M12 13.1h7.6M12 20.1h7.6"/></svg>
               <span class="tab-label">Задачи</span>
-            </button><button data-tab="delegations">
+            <span class="tab-new-count" data-new-count="tasks" hidden></span></button><button data-tab="delegations">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9.1" cy="7.7" r="3.1"/><path d="M3.7 19.2c.8-3 2.9-4.6 5.4-4.6 1 0 2 .2 2.8.7M15 12.3h5m0 0-2.1-2.1m2.1 2.1-2.1 2.1"/></svg>
               <span class="tab-label">Поручения</span>
-            </button><button data-tab="meetings">
+            <span class="tab-new-count" data-new-count="delegations" hidden></span></button><button data-tab="meetings">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.8" y="5.4" width="16.4" height="14.4" rx="3"/><path d="M3.8 10.2h16.4M8.4 3.4v3.4M15.6 3.4v3.4"/></svg>
               <span class="tab-label">Встречи</span>
             </button><button data-tab="results">
@@ -215,8 +216,7 @@
             <button id="new-messages" hidden>К новым сообщениям ↓</button>
             <form id="chat-form" class="composer">
               <label>Проект<select id="chat-project"><option value="">Общее пространство</option><option value="*">Все проекты</option></select></label>
-              <button type="button" id="suggest-project">Предложить проект по вопросу</button>
-              <div id="project-suggestions" aria-live="polite"></div>
+              <div id="chat-quick-replies" class="chat-quick-replies" aria-live="polite"></div>
               <label class="sr-only" for="message">Вопрос AI</label
               ><textarea
                 id="message"

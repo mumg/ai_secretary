@@ -21,6 +21,11 @@ func TestLLMSemaphoreAllowsConfiguredParallelRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.Rollback(ctx)
+	// Unrelated signed advisory keys are exposed as unsigned halves by
+	// pg_locks. Reading all providers must not overflow bigint or count them.
+	if _, err := second.Exec(ctx, "SELECT pg_advisory_xact_lock(-1::bigint)"); err != nil {
+		t.Fatal(err)
+	}
 	if err := acquireLLMSlot(ctx, first, 2); err != nil {
 		t.Fatal(err)
 	}

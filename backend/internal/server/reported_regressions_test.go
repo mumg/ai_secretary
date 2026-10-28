@@ -80,6 +80,131 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMLanguageChangeInvalidatesCheckpoint(t)
 				return
 			}
+			if tc.Kind == "chat_calendar_access" {
+				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
+				TestExchangeAvailabilityPartialUnknownAndDeterministicSlots(t)
+				return
+			}
+			if tc.Kind == "chat_agent_no_progress" {
+				TestDynamicChatNoProgressPausesAcrossRestart(t)
+				TestDynamicChatProgressWarningRecoversWithTool(t)
+				TestDynamicChatAwaitsCorrelatedRepliesAcrossRestart(t)
+				return
+			}
+			if tc.Kind == "chat_model_understanding" {
+				TestDynamicChatRejectsExpandedGoalBeforeExecuting(t)
+				TestDynamicChatPlanRequiresExecutableAction(t)
+				TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart(t)
+				TestDynamicChatRequiresModelCompletionAssessment(t)
+				TestDynamicChatCorrectionRevisesModelUnderstanding(t)
+				TestDynamicChatChecksActionScopeWithoutOwnerRules(t)
+				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
+				return
+			}
+			if tc.Kind == "chat_tool_discovery_subset" {
+				TestDynamicChatDiscoversAddressBookOutsideToolSubset(t)
+				return
+			}
+			if tc.Kind == "chat_tool_call_contract" {
+				TestDynamicChatPlanRequiresExecutableAction(t)
+				TestDynamicChatRequiresModelCompletionAssessment(t)
+				TestDynamicChatBlockedShowsBasis(t)
+				TestDynamicChatNoProgressPausesAcrossRestart(t)
+				return
+			}
+			if tc.Kind == "chat_result_pages" {
+				TestDynamicChatReadsLargeUnicodeResultPages(t)
+				TestDynamicChatOldPageRetainsOriginalCursor(t)
+				return
+			}
+			if tc.Kind == "tool_results_timezone" {
+				TestToolResultsUseConfiguredTimezoneAcrossCatalog(t)
+				TestDynamicChatToolTimezoneNeedsNoModelConversion(t)
+				TestToolResultPagesLocalizeBeforePagination(t)
+				TestToolCatalogPluginContractAndOutputValidation(t)
+				TestDynamicChatReadsLargeUnicodeResultPages(t)
+				return
+			}
+			if tc.Kind == "chat_current_request_scope" {
+				TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t)
+				TestDynamicChatHistoryReferencesAreExplicitAndBounded(t)
+				TestDynamicChatOldGoalReviewFeedbackIsRetiredOnce(t)
+				return
+			}
+			if tc.Kind == "chat_current_completion_evidence" {
+				TestDynamicChatRejectsHistoryAnswerWithoutCurrentEvidence(t)
+				TestDynamicChatCompletionReviewChecksCurrentSlotFacts(t)
+				TestDynamicChatUnverifiedCompletionHasBoundedRetries(t)
+				TestDynamicChatCatalogLookupCanCompleteWithSearchEvidence(t)
+				TestToolCalendarDatesAreComputedWithoutModelArithmetic(t)
+				return
+			}
+			if tc.Kind == "chat_detailed_progress" {
+				TestDynamicChatProgressShowsConcreteToolDetails(t)
+				TestDynamicChatLiveDetailsSurviveWriterRestart(t)
+				TestQueuedChatStreamsProgressAndModelAnswer(t)
+				TestChatWorkStateAndElapsedAnchorStreamWithoutNewProgress(t)
+				TestChatWorkStateWaitsForUserInsteadOfClaimingWork(t)
+				return
+			}
+			if tc.Kind == "calendar_boundary_confirmation_loop" {
+				TestCalendarCreationIgnoresAdjacentEventsButBlocksOverlap(t)
+				TestChatConfirmationReturnsExplicitDecisionAcrossRestart(t)
+				return
+			}
+			if tc.Kind == "calendar_approval_details" {
+				TestCalendarApprovalShowsEffectiveParametersAndBindsExecution(t)
+				TestDynamicChatCalendarGatePresentsDetailsInDialogue(t)
+				return
+			}
+			if tc.Kind == "calendar_drafts_timezone" {
+				TestCalendarDraftRuleOverridesInvitationsAtEveryStage(t)
+				return
+			}
+			if tc.Kind == "calendar_markdown_body" {
+				TestCalendarEventMarkdownSurvivesEWS(t)
+				TestCalendarEventPlainAndEmptyBodyRemainReadable(t)
+				return
+			}
+			if tc.Kind == "meeting_summary_organizer_recipient" {
+				TestMeetingSummaryRecipientsIncludeOrganizerExceptSender(t)
+				TestMeetingSummaryManualMailSendsRegardlessOfAutomation(t)
+				return
+			}
+			if tc.Kind == "chat_followup_meeting_efficiency" {
+				TestChatFollowupReviewContextsRetainGroundingWithoutTranscript(t)
+				TestChatCompactMeetingSourceRemainsReadableOnDemand(t)
+				return
+			}
+			if tc.Kind == "calendar_ranked_daily_search" {
+				TestCalendarBestDayUsesExactBoundariesAndReportsBlockers(t)
+				TestCalendarFindTimeRanksFiftyPeopleAndResumesWithoutRawCalendars(t)
+				return
+			}
+			if tc.Kind == "chat_preflight_retry_blocked" {
+				TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot(t)
+				TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement(t)
+				TestChatCompletionFeedbackRevisionRetiresOldIssuesOnce(t)
+				TestChatCompletionRevisionRetiresOnlyUnstartedDuplicateErrors(t)
+				return
+			}
+			if tc.Kind == "outgoing_mail_draft_rule" {
+				TestOutgoingMailDraftPolicyOverridesWorkflowAndQueuedSend(t)
+				TestOutgoingPeopleDraftDoesNotStartReplyWait(t)
+				TestOutgoingDraftRuleCoversMeetingSummaryWithoutEnablingAutomation(t)
+				return
+			}
+			if tc.Kind == "calendar_working_hours_and_status_filter" {
+				TestCalendarSlotsExcludeReportedEveningWindow(t)
+				TestCalendarSlotsIntersectSchedulesTimezonesAndBreaks(t)
+				TestCalendarSlotsUnknownWorkingHoursAreIncomplete(t)
+				TestCalendarSlotsHandleDaylightSavingAndOvernightWork(t)
+				TestCalendarSlotsExplicitStatusFilters(t)
+				TestCalendarSlotsLegacyWorkflowStatusDefaults(t)
+				TestExchangeAvailabilityPartialUnknownAndDeterministicSlots(t)
+				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
+				return
+			}
 			if tc.Kind == "meeting_result_empty_tasks" {
 				TestMeetingResultsDoNotBecomeFallbackTasks(t)
 				TestQueuedMeetingFallbackDoesNotCreateTask(t)
@@ -96,6 +221,61 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestTranscriptCalendarBackfillPreservesAmbiguityAndAnalysis(t)
 				TestTranscriptCalendarBackfillAdvancesPastUnmatchedBatch(t)
 				TestEndlessRoomImportsTranscriptListWithoutActivitySession(t)
+				return
+			}
+			if tc.Kind == "workflow_abandoned_claim" {
+				TestWorkflowAbandonedClaimRecoversWithoutRepeatingCompletedSteps(t)
+				TestWorkflowActiveTransactionPreventsLeaseRecovery(t)
+				TestWorkflowFreshClaimBoundedAndFormerOwnerCannotRecordFailure(t)
+				return
+			}
+			if tc.Kind == "worker_watchdog_recovery" {
+				TestWorkerWatchdogRecoversAbandonedFinalizationAndMailQueue(t)
+				TestWorkerWatchdogNeverReclaimsLockedActiveWork(t)
+				TestWorkerWatchdogHonorsPauseAndUnknownExternalEffects(t)
+				TestWorkerWatchdogIndependentPoolSurvivesWorkerPoolExhaustion(t)
+				TestWorkerWatchdogCancelsUnresponsiveCallAndKeepsLongLLM(t)
+				TestWorkerWatchdogRequestsProcessRestartForNonCooperativeCall(t)
+				TestWorkerWatchdogQueueIdleIsBoundedAndExpectedWaitIsHealthy(t)
+				TestWorkerWatchdogProviderIsolationAndIntentionalWait(t)
+				TestWorkerWatchdogPanicEscalationAndRestartLatch(t)
+				TestWorkerWatchdogStatusDoesNotReportMissingHeartbeatHealthy(t)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "go", "test", "-race", "./cmd/improver", "-run", "^TestWorkerSupervisor", "-count=1")
+				cmd.Dir = filepath.Join("..", "..")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("worker supervisor recovery: %v\n%s", err, output)
+				}
+				cmd = exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=watchdog status", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("watchdog status: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_intent_provider_wait" {
+				TestChatIntentReportsProviderQueueAndResumes(t)
+				TestFixedLLMQueueObserverStopsOnCancellation(t)
+				TestChatLLMPriorityAcrossProcessesAndDocumentStages(t)
+				return
+			}
+			if tc.Kind == "address_book_recipients" {
+				TestAddressBookLocalFirstAndExchangeImport(t)
+				TestAddressBookChecksEveryProviderAndPreservesAmbiguity(t)
+				TestAddressBookFailuresAndTruncationCannotCreateFalseUniquePerson(t)
+				TestAddressBookExplicitEmailCannotBeReplacedByName(t)
+				TestAddressBookChatFindsRealRecipientsWithoutInventedEmail(t)
+				TestPluginAddressBookRunsVerifiedScopedSDKAndImportsContact(t)
+				TestAddressBookWorkflowToolIsReadOnlyAndSimulationDoesNotSearch(t)
+				return
+			}
+			if tc.Kind == "realtime_offline_banner" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=fresh status after returning|initial page checks status|brief reconnects|suspending a hidden", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("realtime connectivity banner: %v\n%s", err, output)
+				}
 				return
 			}
 			if tc.Kind == "stalled_processing_diagnostic" {
@@ -187,8 +367,8 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "llm_maximum_meeting_budget" {
-				t.Run("output", TestLLMAutomaticOutputAndMaximumContext)
-				t.Run("meeting", TestLLMMeetingDefaultsToMaximumContext)
+				t.Run("output", TestLLMServerOwnedContextAndUnlimitedOutput)
+				t.Run("meeting", TestLLMMeetingPreservesServerContext)
 				t.Run("no_restart", TestLLMAutomaticTokenLimitDoesNotRestartGeneration)
 				t.Run("repetition", TestLLMRepetitiveStreamStopsBeforeSuccess)
 				t.Run("continuation", TestStreamedAnalysisStopsTerminalContinuation)
@@ -294,6 +474,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestWorkflowMRProcessInstalledWithPackageAndFallbackAfterRemoval(t)
 				return
 			}
+			if tc.Kind == "llm_wake_timeout" {
+				TestLLMIdleTimeoutAfterSleep(t)
+				TestLLMWakeTimeoutReleasesProviderSlot(t)
+				TestLLMGenerationUsesInactivityTimeout(t)
+				TestLLMIdleTimeoutPreservesParentCancellation(t)
+				return
+			}
 			if tc.Kind == "llm_stream_idle_timeout" {
 				TestLLMGenerationUsesInactivityTimeout(t)
 				TestLLMIdleTimeoutPreservesParentCancellation(t)
@@ -301,6 +488,86 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "llm_context_limit_status" {
 				TestLLMContextLimitOutcome(t)
+				return
+			}
+			if tc.Kind == "chat_batch_message_sources" {
+				t.Run("providers", TestConversationBatchesKeepSendersAndAllTaskAssignmentSources)
+				t.Run("sender", TestConversationSenderUsesSourceIdentityWithoutMergingNamesakes)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=chat action sources|shared plugin SDK", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"), filepath.Join("..", "..", "..", "platforms", "web", "tests", "plugin-chat-batch.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("chat batch source UI/SDK regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_conversation_backfill" {
+				t.Run("backfill", TestChatHistoryBackfillIsOneWholeConversationBeforeLiveArrivals)
+				t.Run("arrival", TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass)
+				t.Run("event_api", TestRawAPIChatMessageGetsConversationWithoutIndividualWorkflow)
+				t.Run("evidence", TestWholeChatSummaryTasksKeepVerifiedSourceAndFilters)
+				t.Run("migration", TestWholeChatMigrationRetiresOldGraphsWithoutChangingTasksOrMail)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=chat conversation displays", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("whole chat summary UI regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "ai_chat_priority" {
+				t.Run("admission", TestChatLLMPriorityAcrossProcessesAndDocumentStages)
+				t.Run("dispatch", TestChatWorkflowPriorityAndPauseExemption)
+				t.Run("stale", TestExpiredOrCancelledChatDoesNotBlockBackgroundLLM)
+				return
+			}
+			if tc.Kind == "mts_personal_chat_titles" || tc.Kind == "personal_chat_surname_inflection" {
+				t.Run("metadata", TestPluginConversationTitlesPreserveContentSourceAndAnalysis)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				args := []string{"--test", filepath.Join("..", "..", "..", "plugins", "mts_link", "chat.test.mjs")}
+				if tc.Kind == "personal_chat_surname_inflection" {
+					args = append(args, filepath.Join("..", "..", "..", "platforms", "web", "tests", "plugin-person-names.test.cjs"))
+				}
+				cmd := exec.CommandContext(ctx, "node", args...)
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("plugin conversation title regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "llm_queue_current_model" {
+				t.Run("default", TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest)
+				t.Run("pause", TestPausedLLMResolvesModelAfterResume)
+				t.Run("cascade", TestQueuedLLMUsesCurrentCascadeWithoutWaitingForRemovedConnection)
+				t.Run("cancel", TestQueuedLLMCancellationLeavesNoModelOrSlot)
+				return
+			}
+			if tc.Kind == "chat_context_repeated_participants" {
+				t.Run("participants", TestConversationContextPreservesParticipantsWithoutRepeatedEnvelope)
+				t.Run("splitting", TestConversationContextOverflowSplitsAndResolvesAcrossMessages)
+				return
+			}
+			if tc.Kind == "llm_document_context_overflow" {
+				t.Run("boundary", TestDocumentOverflowCrossBoundaryDecision)
+				t.Run("overlap", TestDocumentOverflowOverlapAtBoundary)
+				t.Run("references", TestDocumentOverflowPreservesDomainReferences)
+				t.Run("attachments", TestDocumentSourcesIncludesAttachmentsAndPreservesMetadata)
+				t.Run("capacity", TestDocumentFactsAtCapacityAreSplit)
+				t.Run("guards", TestDocumentOverflowEvidenceAndCoverageGuards)
+				t.Run("hierarchy", TestDocumentOverflowHierarchicalNotes)
+				t.Run("checkpoint", TestDocumentOverflowProviderAndCheckpoint)
+				return
+			}
+			if tc.Kind == "llm_provider_context_refusal" {
+				TestProviderContextErrorEnvelopes(t)
+				TestProviderContextRefusalRecoversWholeDocument(t)
+				TestProviderNonContextRefusalsNeverSplit(t)
+				return
+			}
+			if tc.Kind == "llm_provider_queues" {
+				TestProviderQueuesDoNotBlockOtherProviders(t)
+				TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest(t)
+				TestChatLLMPriorityAcrossProcessesAndDocumentStages(t)
 				return
 			}
 			if tc.Kind == "llm_context_budget" {

@@ -73,8 +73,8 @@ func (q *request) completeTaskExtraction(event M) {
 	analysis := obj(event, "analysis_result")
 	payload := context.Payload
 	payload["current_analysis_summary"] = bounded(str(analysis, "summary"), 1200)
-	prompt := q.mailMemoryPrompt(event, payload, "task_extraction", str(obj(llmDefinitions, "prompts"), "extract_tasks"))
-	response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: "task_extraction", Prompt: prompt, Schema: "TaskExtractionResult", Input: payload}))
+	prompt := q.mailMemoryPrompt(event, payload, "task_extraction", str(obj(llmDefinitions, "prompts"), "extract_tasks")) + "\n\n" + directoryPromptPolicy
+	response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: "task_extraction", Prompt: prompt, Schema: "TaskExtractionResult", Input: compactLLMInput(payload)}))
 	focused := response.Value
 	llm = response.Model.settings(llm)
 	if candidates, ok := focused["tasks"].([]any); ok {

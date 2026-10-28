@@ -13,11 +13,12 @@ const dataSourceFilter = `NOT s.configuration_deleted
 // The provider owns both metric values and their presentation contract. The UI
 // knows no source types or metric keys. Plugin manifests implement the same contract.
 type sourceMetricDefinition struct {
-	Key     string `json:"key"`
-	Label   string `json:"label"`
-	Format  string `json:"format,omitempty"`
-	Unit    string `json:"unit,omitempty"`
-	Summary bool   `json:"summary"`
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Format      string `json:"format,omitempty"`
+	Unit        string `json:"unit,omitempty"`
+	Summary     bool   `json:"summary"`
+	ShowUnknown bool   `json:"show_unknown,omitempty"`
 }
 
 type sourceMetricsProvider interface {

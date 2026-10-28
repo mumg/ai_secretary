@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { instrumentalPersonName } from './sdk/person-names.mjs';
 
 const chatID = value => typeof value === 'string' && /^[a-f0-9-]{16,64}$/i.test(value);
 const items = result => result?.value?.items || [];
@@ -61,8 +62,12 @@ export async function listChats(socket) {
   for (const item of items(dialogs)) {
     if (!chatID(item.value?.chatId) || seen.has(item.value.chatId)) continue;
     const person = profiles.get(item.value.interlocutorId);
-    const name = item.value.name || person?.displayName || [person?.firstName, person?.lastName].filter(Boolean).join(' ');
-    catalog.push({ id: item.value.chatId, name: String(name || 'Переписка МТС Линк').slice(0, 200), kind: item.type === 'DialogListItem' ? 'personal' : 'group' });
+    const personal = item.type === 'DialogListItem';
+    const name = personal ? personalChatTitle(person, item.value.name) : item.value.name;
+    const peer = personal && item.value.interlocutorId ? chatPersonRecord({ ...person, userId:item.value.interlocutorId }) : null;
+    if (peer && !peer.login && /^[a-zA-Z][a-zA-Z0-9._@-]+$/.test(item.value.name || '')) peer.login = item.value.name;
+    catalog.push({ id: item.value.chatId, name: String(name || 'Переписка МТС Линк').slice(0, 200), kind: personal ? 'personal' : 'group',
+      ...(peer ? {interlocutor:peer} : {}) });
     seen.add(item.value.chatId);
   }
   if (catalog.length > 5000) throw new Error('Каталог чатов МТС Линк превышает 5000 записей');
@@ -143,10 +148,27 @@ export class MTSChatSocket {
   close() { this.socket?.close(); }
 }
 
+function profileName(profile) {
+  return [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim() || profile?.displayName || "";
+}
+
+// Source-specific naming belongs to this plugin; the host receives a ready
+// title. Account identifiers remain in participant metadata, never in a title.
+export function personalChatTitle(profile, fallback = '') {
+  const name = String(profileName(profile) || fallback).trim();
+  if (!/^[\p{L}\p{M}][\p{L}\p{M} .’'-]*$/u.test(name) ||
+      /^[a-zA-Z][a-zA-Z0-9._@-]*$/.test(name) || name === 'Участник') return 'Личный чат МТС Линк';
+  return ('Чат с ' + instrumentalPersonName({
+    firstName: profile?.firstName, middleName: profile?.middleName, lastName: profile?.lastName,
+    displayName: name,
+  })).slice(0,2000);
+}
+
 export function chatPersonRecord(profile) {
   const login = String(profile.login || profile.username || profile.userName || profile.email || '');
-  const name = String(profile.displayName || [profile.firstName, profile.lastName].filter(Boolean).join(' ') || login || profile.userId || 'Участник');
-  const inferredLogin = login || (/^[a-zA-Z][a-zA-Z0-9._@-]+$/.test(name) ? name : '');
+  const name = String(profileName(profile) || login || profile.userId || 'Участник');
+  const sourceLogin = String(profile.displayName || '');
+  const inferredLogin = login || (/^[a-zA-Z][a-zA-Z0-9._@-]+$/.test(sourceLogin) ? sourceLogin : /^[a-zA-Z][a-zA-Z0-9._@-]+$/.test(name) ? name : '');
   return { name: name.slice(0,512), ...(profile.userId ? {external_id:String(profile.userId).slice(0,200)} : {}),
     ...(inferredLogin ? {login:inferredLogin.slice(0,320)} : {}),
     ...(profile.email ? {address:String(profile.email).slice(0,320)} : {}) };
@@ -158,11 +180,11 @@ export function chatMessageRecord(chat, message, profiles, selfID = '') {
   const when = messageTimestamp(message);
   if (!body || !when) return null;
   const author = profiles.get(message.authorId);
-  const authorName = String(author?.displayName || [author?.firstName, author?.lastName].filter(Boolean).join(' ') || message.authorId || 'Участник');
+  const authorName = String(profileName(author) || message.authorId || 'Участник');
   return {
     external_id: `mts-chat:${message.id}`, thread_external_id: `mts-chat:${chat.chatId}`,
     subject: String(chat.name || (['dialog', 'personal'].includes(chat.kind) ? 'Личная переписка МТС Линк' : 'Канал МТС Линк')).slice(0, 2000),
-    author: authorName.slice(0, 512), participants: [...profiles.values()].map(profile => ({...chatPersonRecord(profile), ...(profile.userId===message.authorId ? {role:'from'} : {})})), body: body.slice(0, 8 << 20), occurred_at: when.toISOString(),
+    author: authorName.slice(0, 512), sender:chatPersonRecord(author || {userId:message.authorId,displayName:authorName}), participants: [...profiles.values()].map(profile => ({...chatPersonRecord(profile), ...(profile.userId===message.authorId ? {role:'from'} : {})})), body: body.slice(0, 8 << 20), occurred_at: when.toISOString(),
     direction: selfID ? (message.authorId === selfID ? 'OUTGOING' : 'INCOMING') : 'INTERNAL',
     source_url: `https://my.mts-link.ru/chats/${chat.kind === 'channel' ? 'channel' : 'dialog'}/${chat.chatId}`,
   };
@@ -201,6 +223,8 @@ async function syncChat(socket, context, send, chat, cutoff, selfID) {
   let count = 0, newest = previous, skipped = 0;
   for (const page of pages.reverse()) {
     const profiles = new Map(page.profiles.map(profile => [profile.userId, profile]));
+    const peer = chat.interlocutor;
+    if (peer?.external_id && !profiles.has(peer.external_id)) profiles.set(peer.external_id, {userId:peer.external_id,displayName:peer.name,login:peer.login,email:peer.address});
     const ordered = [...page.fresh].reverse();
     for (let i = 0; i < ordered.length; i += 100) {
       const slice = ordered.slice(i, i + 100);
@@ -226,7 +250,11 @@ export async function syncChats(socket, context, send, config, now = new Date())
     await context.put(`mts_channel_catalog_${i / 50}`, catalog.slice(i, i + 50));
   await context.put('mts_channel_catalog_count', Math.ceil(catalog.length / 50));
   const selected = config.chatProjects || {};
-  const chats = catalog.filter(item => item.kind === 'personal' ? config.monitorPersonal : selected[item.id]).map(item => ({ chatId: item.id, name: item.name, kind: item.kind }));
+  const chats = catalog.filter(item => item.kind === 'personal' ? config.monitorPersonal : selected[item.id]).map(item => ({ chatId: item.id, name: item.name, kind: item.kind, interlocutor: item.interlocutor }));
+  // Refresh existing host titles without replaying messages or resetting the
+  // cursor. The generic host API only stores the labels supplied here.
+  const titles = chats.filter(chat=>chat.kind==='personal').map(chat=>({thread_external_id:`mts-chat:${chat.chatId}`,title:chat.name}));
+  for (let i=0;i<titles.length;i+=100) await send({messages:[],titles:titles.slice(i,i+100)});
   let created = 0;
   const cutoff = new Date(now.getTime() - config.days * 86400000);
   for (const chat of chats) created += await syncChat(socket, context, send, chat, cutoff, config.chatUserID);

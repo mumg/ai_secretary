@@ -1,0 +1,14 @@
+{
+  "id": "llm-wake-timeout",
+  "kind": "llm_wake_timeout",
+  "status": "implemented",
+  "condition": "A synthetic upstream request holds a provider slot without response headers. The client computer sleeps longer than the inactivity interval while its monotonic clock pauses. Another request waits for the same provider.",
+  "reported_behavior": "After wake the old request retains its provider slot and continues waiting through the remaining monotonic interval; the queue appears stalled despite a responsive provider.",
+  "expected_behavior": "Within a bounded watchdog check after wake, cancel the stale HTTP request using elapsed wall time and release the provider slot. Delayed headers or bytes cannot revive an expired connection. Clock rollback cannot extend the monotonic deadline; active streams and parent cancellation retain their existing behavior.",
+  "checks": [
+    "TestLLMIdleTimeoutAfterSleep",
+    "TestLLMWakeTimeoutReleasesProviderSlot",
+    "TestLLMGenerationUsesInactivityTimeout",
+    "TestLLMIdleTimeoutPreservesParentCancellation"
+  ]
+}

@@ -15,37 +15,41 @@ const threadTopicsRevision = "thread-topics-v1"
 // Topic summaries are rebuilt from the original messages, independently of
 // task extraction. A changed algorithm revision or analyzed message count
 // invalidates the prior summary once.
+const threadTopicsClaimSQL = `SELECT t.*, stats.message_count,stats.is_chat,stats.expected_version FROM conversation_threads t
+            CROSS JOIN LATERAL (` + threadSummaryStatisticsSQL + `) stats
+            WHERE stats.message_count>0 AND
+                (t.topic_summary_target_version IS DISTINCT FROM stats.expected_version OR
+                 t.topic_summary_target_count IS DISTINCT FROM stats.message_count OR
+                 (t.topic_summary_status='READY' AND stats.pending_messages) OR
+                 (t.topic_summary_status IN ('PENDING','FAILED') AND t.topic_summary_attempts<3 AND
+                  (t.topic_summary_retry_at IS NULL OR t.topic_summary_retry_at<=now())) OR
+                 (t.topic_summary_status='PROCESSING' AND t.updated_at<now()-interval '30 minutes'))
+                AND (t.topic_summary_status<>'PROCESSING' OR t.updated_at<now()-interval '30 minutes')
+                AND (NOT stats.is_chat OR NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress))
+            ORDER BY t.last_event_at DESC FOR UPDATE OF t SKIP LOCKED LIMIT 1`
+
 func (s *Server) processThreadTopics(ctx context.Context) bool {
 	var threadID any
 	var attempts int
+	var chat bool
 	claim, err := s.job(ctx, func(q *request) bool {
 		if q.processingPaused() {
 			return false
 		}
-		rows := q.rows(`SELECT t.*, stats.message_count FROM conversation_threads t
-			CROSS JOIN LATERAL (SELECT count(*) AS message_count FROM communication_events e
-				WHERE e.source_id=t.source_id AND e.thread_external_id=t.thread_external_id
-				AND e.event_type IN ('email','message') AND e.analysis_state='COMPLETED' AND NOT e.is_mailing
-				AND upper(coalesce(e.raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY') stats
-			WHERE stats.message_count>0 AND
-				(t.topic_summary_target_version IS DISTINCT FROM $1 OR
-				 t.topic_summary_target_count IS DISTINCT FROM stats.message_count OR
-				 (t.topic_summary_status IN ('PENDING','FAILED') AND t.topic_summary_attempts<3 AND
-				  (t.topic_summary_retry_at IS NULL OR t.topic_summary_retry_at<=now())) OR
-				 (t.topic_summary_status='PROCESSING' AND t.updated_at<now()-interval '30 minutes'))
-				AND (t.topic_summary_status<>'PROCESSING' OR t.updated_at<now()-interval '30 minutes')
-			ORDER BY t.last_event_at DESC FOR UPDATE OF t SKIP LOCKED LIMIT 1`, threadTopicsRevision)
+		rows := q.rows(threadTopicsClaimSQL)
 		if len(rows) == 0 {
 			return false
 		}
 		thread := rows[0]
 		threadID = thread["id"]
 		count := int(num(thread, "message_count"))
+		chat = boolean(thread, "is_chat")
+		revision := str(thread, "expected_version")
 		attempts = int(num(thread, "topic_summary_attempts")) + 1
-		if str(thread, "topic_summary_target_version") != threadTopicsRevision || int(num(thread, "topic_summary_target_count")) != count {
+		if str(thread, "topic_summary_target_version") != revision || int(num(thread, "topic_summary_target_count")) != count {
 			attempts = 1
 		}
-		q.update("conversation_threads", threadID, M{"topic_summary_status": "PROCESSING", "topic_summary_target_version": threadTopicsRevision, "topic_summary_target_count": count, "topic_summary_attempts": attempts, "topic_summary_error": nil, "topic_summary_retry_at": nil})
+		q.update("conversation_threads", threadID, M{"topic_summary_status": "PROCESSING", "topic_summary_target_version": revision, "topic_summary_target_count": count, "topic_summary_attempts": attempts, "topic_summary_error": nil, "topic_summary_retry_at": nil})
 		return true
 	})
 	if err != nil || !claim {
@@ -56,8 +60,12 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 	}
 	var workflowID string
 	_, err = s.job(ctx, func(q *request) bool {
-		thread := q.one("SELECT * FROM conversation_threads WHERE id=$1 AND topic_summary_status='PROCESSING' FOR UPDATE", threadID)
-		workflowID = q.workflowStartBackground("thread_topics.requested", "thread_topics", str(thread, "id"), thread)
+		thread := q.one("SELECT * FROM conversation_threads WHERE id=$1 AND topic_summary_status='PROCESSING'", threadID)
+		if chat {
+			q.summarizeChatThread(thread)
+		} else {
+			workflowID = q.workflowStartBackground("thread_topics.requested", "thread_topics", str(thread, "id"), thread)
+		}
 		return true
 	})
 	if err == nil && workflowID != "" {

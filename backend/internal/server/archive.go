@@ -160,7 +160,7 @@ func (q *request) resultRead(m M, detail bool) M {
 	unique := []any{}
 	seen := map[string]bool{}
 	for _, p := range participants {
-		v, ok := displayMeetingPerson(q.enrichDirectoryPerson(str(m, "source_id"), meetingPerson(p)))
+		v, ok := displayMeetingPerson(q.enrichLocalDirectoryPerson(str(m, "source_id"), meetingPerson(p)))
 		if !ok {
 			continue
 		}

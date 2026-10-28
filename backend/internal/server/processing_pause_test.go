@@ -66,11 +66,7 @@ func TestProcessingPauseReleasesWaitingSlotForChat(t *testing.T) {
 	}()
 	// Wait for the background call to queue behind the already running model.
 	for {
-		var waiting bool
-		if err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted)`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
+		if llmWaiting.Load() > 0 {
 			break
 		}
 		select {

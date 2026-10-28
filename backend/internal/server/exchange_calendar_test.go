@@ -76,6 +76,10 @@ func TestExchangeCalendarLoadsAttendeesFromGetItem(t *testing.T) {
 				t.Errorf("wrong GetItem request: %s", body)
 			}
 			fmt.Fprint(w, `<s:Envelope><s:Body><m:GetItemResponse><m:ResponseMessages><m:GetItemResponseMessage><m:ResponseCode>NoError</m:ResponseCode><m:Items><t:CalendarItem><t:ItemId Id="meeting-1" ChangeKey="change-1"/><t:Organizer><t:Mailbox><t:Name>Owner Person</t:Name><t:EmailAddress>`+sampleLegacyExchangeDN+`</t:EmailAddress></t:Mailbox></t:Organizer><t:RequiredAttendees><t:Attendee><t:Mailbox><t:Name>Colleague Person</t:Name><t:EmailAddress>`+colleagueDN+`</t:EmailAddress></t:Mailbox></t:Attendee></t:RequiredAttendees></t:CalendarItem></m:Items></m:GetItemResponseMessage></m:ResponseMessages></m:GetItemResponse></s:Body></s:Envelope>`)
+		case strings.Contains(body, "<m:ResolveNames ") && strings.Contains(body, `SearchScope="ContactsActiveDirectory"`):
+			// Person enrichment searches SMTP contacts separately from legacy-DN
+			// conversion. This fixture has no additional directory records.
+			fmt.Fprint(w, `<s:Envelope><s:Body><m:ResolveNamesResponse><m:ResponseMessages><m:ResolveNamesResponseMessage><m:ResponseCode>ErrorNameResolutionNoResults</m:ResponseCode></m:ResolveNamesResponseMessage></m:ResponseMessages></m:ResolveNamesResponse></s:Body></s:Envelope>`)
 		case strings.Contains(body, "<m:ResolveNames "):
 			resolveCalls++
 			if !strings.Contains(body, sampleLegacyExchangeDN) && !strings.Contains(body, colleagueDN) {

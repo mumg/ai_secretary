@@ -1,0 +1,18 @@
+{
+  "id": "llm-document-context-overflow",
+  "kind": "llm_document_context_overflow",
+  "status": "implemented",
+  "condition": "A synthetic transcript exceeds a server-owned context window. A proposal near the beginning is rejected near the end, in distant fragments.",
+  "reported_behavior": "Per-request context changes reload the runner; independent fragment summaries can miss a rejection or create an unsupported decision.",
+  "expected_behavior": "Keep allocation fixed, reject silent truncation, scan all source ranges, reconcile all fact references, reread linked original excerpts together, preserve uncertainty and resume completed stages after a transient failure. Reject fabricated citations, missing references and irreducible overflows.",
+  "automated_check": [
+    "TestDocumentOverflowCrossBoundaryDecision",
+    "TestDocumentOverflowEvidenceAndCoverageGuards",
+    "TestDocumentOverflowHierarchicalNotes",
+    "TestDocumentOverflowProviderAndCheckpoint",
+    "TestDocumentOverflowOverlapAtBoundary",
+    "TestDocumentOverflowPreservesDomainReferences",
+    "TestDocumentSourcesIncludesAttachmentsAndPreservesMetadata",
+    "TestDocumentFactsAtCapacityAreSplit"
+  ]
+}

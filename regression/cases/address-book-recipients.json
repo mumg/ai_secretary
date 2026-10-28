@@ -1,0 +1,17 @@
+{
+  "id": "address-book-recipients",
+  "kind": "address_book_recipients",
+  "status": "implemented",
+  "condition": "A recipient is absent from the local person directory, and several synthetic Exchange/plugin address books can provide contacts, including homonyms or partial replies.",
+  "reported_behavior": "The local-only directory cannot find recipients available in external address books; language models have no grounded recipient lookup tool.",
+  "expected_behavior": "Use local results first, otherwise search every enabled provider, preserve ambiguity and manual names, refuse to confirm uniqueness from incomplete data, and let the AI chat show actual provider addresses rather than invent them.",
+  "checks": [
+    "TestAddressBookLocalFirstAndExchangeImport",
+    "TestAddressBookChecksEveryProviderAndPreservesAmbiguity",
+    "TestAddressBookFailuresAndTruncationCannotCreateFalseUniquePerson",
+    "TestAddressBookExplicitEmailCannotBeReplacedByName",
+    "TestAddressBookChatFindsRealRecipientsWithoutInventedEmail",
+    "TestPluginAddressBookRunsVerifiedScopedSDKAndImportsContact",
+    "TestAddressBookWorkflowToolIsReadOnlyAndSimulationDoesNotSearch"
+  ]
+}

@@ -167,7 +167,7 @@ private fun ConversationThreadDetailContent(
                     )
                 }
                 if (detail.topicSummaryStatus == "PROCESSING" || detail.topicSummaryStatus == "PENDING") {
-                    Text(tr("Темы переписки обновляются"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Резюме переписки обновляется"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (!detail.topics.isNullOrEmpty()) {
                     Text(tr("Темы переписки"), style = MaterialTheme.typography.titleMedium)

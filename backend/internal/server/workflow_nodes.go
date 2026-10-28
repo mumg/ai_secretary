@@ -63,7 +63,28 @@ func workflowParameter(v any, env M) any {
 	}
 	return v
 }
-func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string, []int) {
+func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (state string, ports []int) {
+	defer func() {
+		if state == "COMPLETED" {
+			q.toolTimeContext(env)
+		}
+	}()
+	return q.workflowExecuteNodeBody(n, env, step, run)
+}
+
+func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (string, []int) {
+	if n.Type == "builtin.chat.answer" {
+		return q.workflowChatAnswer(n, env, step, run)
+	}
+	if n.Type == "core.workflow.save" {
+		return q.workflowSaveFunction(n, env, step, run)
+	}
+	if strings.HasPrefix(n.Type, "function:") {
+		return q.workflowCallFunction(n, env, step, run)
+	}
+	if strings.HasPrefix(n.Type, "core.calendar.") {
+		return q.executeCalendarTool(n, env, step, run)
+	}
 	c := obj(env, "context")
 	p := n.Parameters
 	if q.workflowBackgroundNode(n, env) {
@@ -107,6 +128,8 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 		return q.workflowSendMail(n, env, step, run)
 	case "core.confluence.publish":
 		return q.workflowConfluencePublish(n, env, step, run)
+	case "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result":
+		return q.workflowExecutionTool(n, env, step, run)
 	case "core.send_mail":
 		return q.workflowSendMail(n, env, step, run)
 	case "core.loop":
@@ -175,7 +198,8 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 			title = str(env, "title")
 		}
 		sourceURL := reviewSourceURL(workflowParameter(p["source_url"], env))
-		q.wfExec(`INSERT INTO wf_reviews(id,run_id,step_id,title,description,envelope,source_url) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(step_id) DO NOTHING`, newID(), run["id"], step["id"], title, str(p, "description"), workflowJSON(env), sourceURL)
+		choice := reviewChoice(p, env)
+		q.wfExec(`INSERT INTO wf_reviews(id,run_id,step_id,title,description,envelope,source_url,choice) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(step_id) DO NOTHING`, newID(), run["id"], step["id"], title, str(p, "description"), workflowJSON(env), sourceURL, workflowJSON(choice))
 		return "WAITING_REVIEW", []int{}
 	case "core.wait":
 		if !boolean(obj(step, "operation"), "timer_set") {
@@ -187,6 +211,9 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 			return "WAITING_TIME", []int{}
 		}
 	case "core.create_task":
+		if !q.workflowInternalToolApproved(n, env, step, run) {
+			return "WAITING_REVIEW", []int{}
+		}
 		// Queued executions retain their old graph snapshot after an update.
 		if workflowLegacyMeetingFallback(run) {
 			return "COMPLETED", []int{0}
@@ -219,6 +246,9 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 		}
 		c["created_task"] = row
 	case "core.create_assignment":
+		if !q.workflowInternalToolApproved(n, env, step, run) {
+			return "WAITING_REVIEW", []int{}
+		}
 		values := M{"title": str(env, "title"), "status": "IN_REVIEW", "assignee_name": "", "assignee_email": ""}
 		for _, key := range []string{"title", "description", "expected_result", "assignee_name", "assignee_email", "due_at", "status"} {
 			if value, ok := p[key]; ok {
@@ -274,6 +304,14 @@ func (q *request) workflowExecuteNode(n workflowNode, env, step, run M) (string,
 		c["assignment"] = row
 	case "core.plan":
 		q.rebuildPlan()
+	case "core.address_book.search":
+		query, _ := workflowParameter(p["query"], env).(string)
+		textField(M{"query": query}, "query", 2, 320, true)
+		if run["mode"] != "live" {
+			c["address_book"] = M{"items": []M{}, "complete": false, "truncated": false, "simulated": true}
+		} else {
+			c["address_book"] = q.searchAddressBook(query, 100)
+		}
 	case "core.llm":
 		purpose := str(p, "purpose")
 		if purpose == "" {
@@ -332,6 +370,14 @@ func (q *request) workflowPluginNode(n workflowNode, env, step, run M, component
 	}
 	if run["mode"] == "simulation" && !boolean(component, "simulation_safe") {
 		fail(422, "Component does not declare simulation support")
+	}
+	if boolean(component, "tool") {
+		for k, v := range p {
+			p[k] = workflowParameter(v, env)
+		}
+		if !workflowValidateSchema(obj(component, "parameters_schema"), p) {
+			fail(422, "Tool arguments do not match its schema")
+		}
 	}
 	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"plugin_id": component["plugin_id"], "component": component["id"], "digest": component["digest"], "parameters": p, "mode": run["mode"], "side_effects": component["side_effects"], "idempotent": component["idempotent"]}))
 	return "WAITING_PLUGIN", []int{}

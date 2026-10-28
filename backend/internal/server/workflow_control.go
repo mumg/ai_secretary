@@ -14,7 +14,7 @@ func (q *request) workflowCancel(run M, children bool) {
 			set = "state='CANCELLED',updated_at=now()"
 		case "wf_steps":
 			condition = "run_id"
-			set = "state='CANCELLED',lease_token=CASE WHEN state IN ('WAITING_PLUGIN','WAITING_EFFECT','WAITING_MAIL') THEN lease_token ELSE NULL END,lease_until=CASE WHEN state IN ('WAITING_PLUGIN','WAITING_EFFECT','WAITING_MAIL') THEN lease_until ELSE NULL END,updated_at=now()"
+			set = "state='CANCELLED',lease_token=CASE WHEN state IN ('WAITING_PLUGIN','WAITING_EFFECT','WAITING_MAIL','WAITING_TOOL') THEN lease_token ELSE NULL END,lease_until=CASE WHEN state IN ('WAITING_PLUGIN','WAITING_EFFECT','WAITING_MAIL','WAITING_TOOL') THEN lease_until ELSE NULL END,updated_at=now()"
 		case "wf_reviews":
 			condition = "run_id"
 			set = "state='CANCELLED',updated_at=now()"
@@ -107,7 +107,9 @@ func (s *Server) workflowControlRoutes() {
 			q.wfHistory(run["id"], step["id"], str(step, "node_id"), "effect_reconciled", M{"resolution": b["resolution"]})
 			return M{"accepted": true}
 		}
-		if b["resolution"] == "not_performed" {
+		if b["resolution"] == "not_performed" && obj(step, "operation")["kind"] == "calendar_create" {
+			q.wfExec(`UPDATE wf_steps SET state='WAITING_TOOL',operation=jsonb_set(operation,'{status}','"PENDING"'),lease_token=NULL,lease_until=NULL,error='',updated_at=now() WHERE id=$1`, step["id"])
+		} else if b["resolution"] == "not_performed" {
 			q.wfExec(`UPDATE wf_steps SET state='WAITING_PLUGIN',lease_token=NULL,lease_until=NULL,error='',updated_at=now() WHERE id=$1`, step["id"])
 		} else {
 			output := obj(b, "output")

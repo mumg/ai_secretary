@@ -721,7 +721,20 @@ private fun ComponentStatusRow(component: ComponentStatusDto) {
             Text(statusLabel(component.status), style = MaterialTheme.typography.labelMedium)
         }
         Column(Modifier.weight(1.25f)) {
-            component.metrics.toSortedMap().forEach { (key, value) ->
+            val declaredMetrics = component.metricDefinitions
+            if (declaredMetrics != null) {
+                declaredMetrics.filter { it.showUnknown || component.metrics.containsKey(it.key) }.forEach { definition ->
+                    val value = component.metrics[definition.key]
+                    val approximate = value != null && component.metrics["${definition.key}_estimated"] == 1.0
+                    val number = when {
+                        value == null -> "—"
+                        definition.format == "integer" -> "%.0f".format(net.muratov.assistant.i18n.Language.locale, value)
+                        else -> formatMetric(value)
+                    }
+                    val unit = if (definition.format == "percent") "%" else definition.unit?.let { " ${tr(it)}" }.orEmpty()
+                    Text("${tr(definition.label)}: ${if (approximate) "≈ " else ""}$number$unit", style = MaterialTheme.typography.labelSmall)
+                }
+            } else component.metrics.toSortedMap().forEach { (key, value) ->
                 Text(
                     "${metricLabel(key)}: ${formatMetric(value)}",
                     style = MaterialTheme.typography.labelSmall,

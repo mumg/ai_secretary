@@ -2810,7 +2810,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Создаёт сообщение. При незавершённом процессе этой сессии сообщение поступает ему как команда или уточнение через LLM, включая ответы на review и управление паузой. Возвращается существующий запрос."
       },
       "get": {
         "tags": [
@@ -4667,6 +4668,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "context_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Привязка к объекту: оба параметра передаются вместе."
+          },
+          {
+            "name": "context_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Привязка к объекту: оба параметра передаются вместе."
           }
         ],
         "responses": {
@@ -4989,6 +5008,19 @@
                   "revision": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "selected_ids": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 8000
                   }
                 }
               }
@@ -7243,6 +7275,508 @@
           }
         ]
       }
+    },
+    "/api/v1/address-book/search": {
+      "get": {
+        "operationId": "search_address_book",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 320
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressBookSearchResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/address-book/providers": {
+      "get": {
+        "operationId": "address_book_providers",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label",
+                          "type"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/address-book/contacts": {
+      "post": {
+        "operationId": "import_address_book_contact",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "provider_id",
+                  "email"
+                ],
+                "properties": {
+                  "provider_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "email": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 320
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "display_name",
+                    "primary_email"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tools": {
+      "get": {
+        "operationId": "list_tools",
+        "summary": "Enabled core and plugin tools, also usable by workflow",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tools/search": {
+      "get": {
+        "operationId": "search_tools",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/persons/close-circle": {
+      "get": {
+        "operationId": "list_close_circle",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/persons/{id}/close-circle": {
+      "put": {
+        "operationId": "pin_close_contact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "pinned"
+                ],
+                "properties": {
+                  "pinned": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chat/requests/{id}/execution": {
+      "get": {
+        "summary": "AI execution and instructions",
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/chat/requests/{id}/control": {
+      "post": {
+        "summary": "AI execution and instructions",
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "pause",
+                      "resume",
+                      "cancel",
+                      "update"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 16000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai-instructions": {
+      "get": {
+        "summary": "AI execution and instructions",
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "AI execution and instructions",
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 32000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ui/new-counts": {
+      "get": {
+        "summary": "Unread object counts",
+        "responses": {
+          "200": {
+            "description": "Unread counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "review": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tasks": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "delegations": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/review/{id}/viewed": {
+      "put": {
+        "summary": "Unread object counts",
+        "responses": {
+          "200": {
+            "description": "Unread counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "review": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tasks": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "delegations": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/chat/sessions/reset": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Сбросить чат текущего объекта",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "context_type",
+                  "context_id"
+                ],
+                "properties": {
+                  "context_type": {
+                    "type": "string",
+                    "enum": [
+                      "result",
+                      "task",
+                      "delegation",
+                      "review",
+                      "thread"
+                    ]
+                  },
+                  "context_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Новая пустая сессия объекта",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSessionRead"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7873,6 +8407,42 @@
             },
             "deprecated": true,
             "description": "Deprecated; always empty. Use the live debugger stream."
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "live": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "control_state": {
+            "type": "string"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "work_state": {
+            "type": "string",
+            "enum": [
+              "working",
+              "queued",
+              "paused",
+              "waiting_user",
+              "waiting_model",
+              "waiting",
+              "complete",
+              "failed",
+              "cancelled"
+            ],
+            "description": "Current execution state, distinguishing active work from queues, pauses and waiting for a user."
           }
         },
         "type": "object",
@@ -10864,6 +11434,21 @@
                 },
                 "provider": {
                   "type": "string"
+                },
+                "generation_ms": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Decoding duration only, excluding slot/prompt waiting and trailing usage frames; unknown historical timings stay null."
+                },
+                "generation_ms_estimated": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -11213,6 +11798,40 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "source_messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "event_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "message_id": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "evidence": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event_id",
+                "message_id",
+                "occurred_at",
+                "evidence"
+              ]
+            }
           }
         },
         "type": "object",
@@ -11598,6 +12217,40 @@
             "items": {
               "type": "object"
             }
+          },
+          "source_messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "event_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "message_id": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "evidence": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event_id",
+                "message_id",
+                "occurred_at",
+                "evidence"
+              ]
+            }
           }
         },
         "required": [
@@ -11681,6 +12334,10 @@
           },
           "summary": {
             "type": "boolean"
+          },
+          "show_unknown": {
+            "type": "boolean",
+            "description": "Render an unknown measurement as a dash when its numeric value is absent."
           }
         },
         "required": [
@@ -11725,6 +12382,15 @@
                 "type": "null"
               }
             ]
+          },
+          "context_type": {
+            "type": "string"
+          },
+          "context_id": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -11752,6 +12418,21 @@
           },
           "all_projects": {
             "type": "boolean"
+          },
+          "context_type": {
+            "type": "string",
+            "enum": [
+              "",
+              "result",
+              "task",
+              "delegation",
+              "review",
+              "thread"
+            ]
+          },
+          "context_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -12193,6 +12874,9 @@
           },
           "primary_email": {
             "type": "string"
+          },
+          "close_circle_pinned": {
+            "type": "boolean"
           }
         }
       },
@@ -12230,6 +12914,125 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DirectoryPerson"
+            }
+          }
+        }
+      },
+      "AddressBookContact": {
+        "type": "object",
+        "required": [
+          "name",
+          "email",
+          "provider_id",
+          "provider_label"
+        ],
+        "properties": {
+          "external_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "department": {
+            "type": "string"
+          },
+          "job_title": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "provider_label": {
+            "type": "string"
+          },
+          "person_id": {
+            "type": "string"
+          },
+          "phones": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": [
+                "label",
+                "value"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "close_circle": {
+            "type": "boolean"
+          },
+          "close_circle_score": {
+            "type": "number"
+          }
+        }
+      },
+      "AddressBookSearchResult": {
+        "type": "object",
+        "required": [
+          "items",
+          "origin",
+          "complete",
+          "truncated",
+          "errors"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddressBookContact"
+            }
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "persons",
+              "address_books"
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "provider_id",
+                "provider_label",
+                "code"
+              ],
+              "properties": {
+                "provider_id": {
+                  "type": "string"
+                },
+                "provider_label": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              }
             }
           }
         }

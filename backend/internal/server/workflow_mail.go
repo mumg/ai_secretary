@@ -131,6 +131,9 @@ func (q *request) workflowSendMail(n workflowNode, env, step, run M) (string, []
 		op = M{"kind": "send_mail", "phase": "prepared", "status": "PREPARED", "signature": signature}
 	}
 	draft = workflowMailContent(draft)
+	if q.outgoingMailDraftOnly() {
+		draft["draft_only"] = true
+	}
 	c["mail"] = draft
 	op["mail"] = draft
 	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(op))
@@ -171,11 +174,25 @@ func workflowMailReceipt(step M, reconciled bool) M {
 	if boolean(obj(obj(step, "operation"), "mail"), "draft_only") {
 		status = "DRAFT"
 	}
-	return M{"operation_id": step["id"], "status": status, "source_id": obj(obj(step, "operation"), "mail")["source_id"], "reconciled": reconciled, "sent_at": workflowDate()}
+	receipt := M{"operation_id": step["id"], "status": status, "source_id": obj(obj(step, "operation"), "mail")["source_id"], "reconciled": reconciled, "sent_at": nil, "saved_at": workflowDate()}
+	if status == "SENT" {
+		receipt["sent_at"] = receipt["saved_at"]
+	}
+	return receipt
 }
 func (q *request) workflowFinishMail(run, step M, reconciled bool) {
 	output := workflowClone(obj(step, "output"))
+	if mail := obj(obj(output, "context"), "mail"); len(mail) > 0 {
+		mail["draft_only"] = boolean(obj(obj(step, "operation"), "mail"), "draft_only")
+	}
 	obj(output, "context")["mail_delivery"] = workflowMailReceipt(step, reconciled)
+	if node, _ := workflowDecode(run["graph"]).node(str(step, "node_id")); node.Type == "core.people.request" {
+		status := "sent"
+		if workflowMailReceipt(step, reconciled)["status"] == "DRAFT" {
+			status = "draft"
+		}
+		obj(output, "context")["tool_result"] = M{"request_id": step["id"], "status": status, "sent": status == "sent", "to": obj(obj(step, "operation"), "mail")["to"]}
+	}
 	op := obj(step, "operation")
 	op["status"] = workflowMailReceipt(step, reconciled)["status"]
 	q.workflowMeetingMailStatus(run, str(op, "status"), "")
@@ -186,8 +203,11 @@ func (q *request) workflowFinishMail(run, step M, reconciled bool) {
 	}
 	q.wfExec(`UPDATE wf_steps SET state=$2,output=$3,operation=$4,selected_outputs='[0]',error='',lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1`, step["id"], state, workflowJSON(output), workflowJSON(op))
 	kind := "mail_sent"
+	if op["status"] == "DRAFT" {
+		kind = "mail_draft_saved"
+	}
 	if cancelled {
-		kind = "mail_sent_after_cancel"
+		kind += "_after_cancel"
 	}
 	q.wfHistory(run["id"], step["id"], str(step, "node_id"), kind, M{"input": step["output"], "output": output, "changes": workflowDiff(obj(step, "output"), output)})
 	if !cancelled {
@@ -206,7 +226,7 @@ func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 			q.wfHistory(e["run_id"], e["id"], "", "mail_unknown", M{})
 			q.workflowRunState(q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, e["run_id"]))
 		}
-		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_MAIL' AND s.operation->>'kind'='send_mail' AND s.operation->>'status'='PENDING' AND r.mode='live' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
+		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_MAIL' AND s.operation->>'kind'='send_mail' AND s.operation->>'status'='PENDING' AND r.mode='live' AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
 		if len(rows) == 0 {
 			return false
 		}
@@ -217,7 +237,13 @@ func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 			q.workflowRunState(run)
 			return true
 		}
-		q.wfExec(`UPDATE wf_steps SET lease_token=$2,lease_until=now()+interval '10 minutes',operation=jsonb_set(operation,'{status}','"SENDING"'),updated_at=now() WHERE id=$1`, step["id"], token)
+		op := obj(step, "operation")
+		if q.outgoingMailDraftOnly() {
+			obj(op, "mail")["draft_only"], obj(op, "payload")["draft_only"] = true, true
+			q.workflowMeetingMailDraft(run, step)
+		}
+		op["status"] = "SENDING"
+		q.wfExec(`UPDATE wf_steps SET lease_token=$2,lease_until=now()+interval '10 minutes',operation=$3,updated_at=now() WHERE id=$1`, step["id"], token, workflowJSON(op))
 		q.workflowMeetingMailStatus(run, "SENDING", "")
 		q.wfHistory(run["id"], step["id"], str(step, "node_id"), "mail_dispatching", M{"operation_id": step["id"]})
 		return true

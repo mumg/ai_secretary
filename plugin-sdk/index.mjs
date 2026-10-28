@@ -6,8 +6,9 @@ const NONCE = /^[A-Za-z0-9_-]{16,128}$/;
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const MESSAGE_FIELDS = new Set([
   'external_id', 'thread_external_id', 'body', 'occurred_at',
-  'subject', 'author', 'direction', 'source_url', 'participants',
+  'subject', 'author', 'direction', 'source_url', 'participants', 'sender',
 ]);
+const SENDER_FIELDS = new Map(Object.entries({name:512,external_id:200,login:320,address:320}));
 const TASK_FIELDS = new Set([
   'external_id', 'title', 'description', 'status', 'priority', 'due_at',
   'source_url', 'evidence', 'occurred_at', 'source_updated_at',
@@ -57,10 +58,16 @@ function normalizeMessage(message) {
   if (result.direction !== undefined && !['INCOMING', 'OUTGOING', 'INTERNAL'].includes(result.direction)) {
     throw new TypeError('direction must be INCOMING, OUTGOING or INTERNAL');
   }
+  if (result.sender !== undefined) {
+    if (!result.sender || typeof result.sender !== 'object' || Array.isArray(result.sender) ||
+        !Object.values(result.sender).some(value=>typeof value==='string' && value.trim()) ||
+        Object.entries(result.sender).some(([key,value])=>!SENDER_FIELDS.has(key) || typeof value!=='string' || value.length>SENDER_FIELDS.get(key))) throw new TypeError('sender must contain source identity fields');
+    result.sender={...result.sender};
+  }
   if (result.participants !== undefined) {
     if (!Array.isArray(result.participants) || result.participants.some(person =>
       !person || typeof person !== 'object' || Array.isArray(person) ||
-      Object.keys(person).some(key => !['name', 'address', 'role'].includes(key)) ||
+      Object.keys(person).some(key => !['name', 'address', 'role', 'external_id', 'login'].includes(key)) ||
       Object.values(person).some(value => typeof value !== 'string'))) {
       throw new TypeError('participants must be an array of {name, address, role} objects');
     }
@@ -130,6 +137,15 @@ export class PluginClient {
     this.resourceTransport = resourceTransport;
     this.contextTransport = contextTransport;
     this.llmTransport = llmTransport;
+  }
+
+  async sendChatBatch(chatId, messages, options = {}) {
+    requireString(chatId, 'thread_external_id', 512);
+    if (!Array.isArray(messages)) throw new TypeError('messages must be an array');
+    return this.sendConversations(messages.map(message=>{
+      if (message.thread_external_id && message.thread_external_id!==chatId) throw new TypeError('message belongs to another conversation');
+      return {...message,thread_external_id:chatId};
+    }),options);
   }
 
   async sendConversations(messages, { signal } = {}) {
@@ -389,4 +405,48 @@ export function definePlugin({ id, isConfigured, configure, start, stop = async 
     throw new TypeError('plugin needs id, isConfigured, configure, start and stop');
   }
   return Object.freeze({ id, isConfigured, configure, start, stop });
+}
+
+/** One-shot, read-only address-book provider. Never log queries or contacts. */
+export async function serveAddressBook({ search }, { input = process.stdin, output = process.stdout } = {}) {
+  if (typeof search !== 'function') throw new TypeError('address book needs a search function');
+  const write = value => output.write(JSON.stringify(value));
+  try {
+    let body = '';
+    for await (const chunk of input) {
+      body += chunk;
+      if (Buffer.byteLength(body) > 64 << 10) throw new TypeError('address book input limit');
+    }
+    const request = JSON.parse(body);
+    if (!request || request.version !== 1 || request.action !== 'search' ||
+        typeof request.query !== 'string' || request.query.trim().length < 2 || request.query.length > 320 ||
+        !Number.isInteger(request.limit) || request.limit < 1 || request.limit > 100 ||
+        !request.settings || typeof request.settings !== 'object' || Array.isArray(request.settings) ||
+        Object.values(request.settings).some(value => typeof value !== 'string')) throw new TypeError('invalid address book request');
+    const signal = AbortSignal.timeout(4500);
+    const result = await search({query:request.query.trim(),limit:request.limit,settings:{...request.settings},signal});
+    if (!result || !Array.isArray(result.items) || result.items.length > request.limit || typeof result.truncated !== 'boolean') throw new TypeError('invalid address book result');
+    const fields = new Set(['external_id','name','email','login','company','department','job_title','phones']);
+    const items = result.items.map(contact => {
+      if (!contact || typeof contact !== 'object' || Array.isArray(contact) || Object.keys(contact).some(key => !fields.has(key))) throw new TypeError('invalid contact');
+      const c = {...contact};
+      requireString(c.email,'email',320);
+      if (!/^[^\s<>@]+@[^\s<>@]+$/.test(c.email)) throw new TypeError('invalid contact email');
+      c.email = c.email.toLowerCase();
+      if (typeof c.name !== 'string' || c.name.length > 500) throw new TypeError('invalid contact name');
+      for (const [key,max] of [['external_id',512],['login',320],['company',255],['department',255],['job_title',255]]) {
+        if (c[key] !== undefined && (typeof c[key] !== 'string' || c[key].length > max)) throw new TypeError('invalid contact field');
+      }
+      if (c.phones !== undefined && (!Array.isArray(c.phones) || c.phones.length > 20 || c.phones.some(p =>
+        !p || typeof p !== 'object' || Object.keys(p).some(k => !['label','value'].includes(k)) ||
+        typeof p.label !== 'string' || p.label.length > 128 || typeof p.value !== 'string' || p.value.length > 128))) throw new TypeError('invalid contact phone');
+      return c;
+    });
+    write({version:1,items,truncated:result.truncated});
+  } catch (error) {
+    // Provider exceptions can include private query strings, contacts or keys.
+    const code = ['auth_required','timeout','unavailable'].includes(error?.code) ? error.code :
+      ['AbortError','TimeoutError'].includes(error?.name) ? 'timeout' : 'unavailable';
+    write({version:1,error:code});
+  }
 }

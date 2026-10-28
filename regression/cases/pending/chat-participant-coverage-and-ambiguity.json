@@ -1,0 +1,9 @@
+{
+  "id": "chat-participant-coverage-and-ambiguity",
+  "kind": "chat_participant_coverage",
+  "status": "pending",
+  "condition": "The user asks to find a common meeting slot for themselves and two synthetic colleagues. The directory returns two equally plausible addresses for each colleague, with no preferred identity.",
+  "reported_behavior": "The model selects one address per colleague without clarification and checks only those two calendars, omitting the user. After result paging is repaired, the live model claims a slot is common to all three people using the earlier two-person availability and asks for approval to create invitations that were not requested.",
+  "expected_behavior": "Resolve ambiguous contacts from evidence or ask for a selection, identify the owner from configured identity or calendar discovery, and include all requested participants before claiming a common slot.",
+  "progress": "Configured owner identity is now provided to the execution model and accepted as grounded tool input. The calendar integration check covers owner context. Live verification confirmed that the result-reading loop is gone, but the model still reused incomplete participant coverage and proposed an unrequested invitation step. The review was rejected and execution completed before a diagnostic pause could be applied. No event-creation or invitation tool was called; semantic resolution remains pending."
+}
