@@ -5462,5 +5462,13 @@
   "Исход внешнего действия требует проверки": {
     "en": "External action outcome needs verification",
     "zh": "外部操作的结果需要核实"
+  },
+  "Индексация каталога инструментов": {
+    "en": "Tool catalog indexing",
+    "zh": "工具目录索引"
+  },
+  "Поиск по каталогу инструментов": {
+    "en": "Tool catalog search",
+    "zh": "工具目录搜索"
   }
 }

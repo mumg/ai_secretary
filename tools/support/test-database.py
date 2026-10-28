@@ -3,7 +3,6 @@
 from pathlib import Path
 import os
 import subprocess
-import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,14 +26,21 @@ try:
                     '^Test(MTSLinkAuthorizationReset|PluginDiagnostic|OldPluginReceivesCommonDiagnostic)', '-count=1'],
                    cwd=ROOT/'backend',env={**os.environ,
                    'TEST_DATABASE_URL':f'postgres://improver:synthetic-support-password@127.0.0.1:{port}/improver?sslmode=disable'},check=True)
-    with tempfile.TemporaryDirectory(prefix='support-synthetic-') as temporary:
-        key = Path(temporary)/'key'; key.write_text('synthetic-support-master-key-0123456789')
-        env = {**os.environ,'DATABASE_URL':f'postgres://improver:synthetic-support-password@127.0.0.1:{port}/improver?sslmode=disable',
-               'APP_MASTER_KEY_FILE':str(key),'DATA_DIR':temporary,'GOMEMLIMIT':'512MiB','GOMAXPROCS':'2'}
-        subprocess.run(['go','run','./cmd/improver','migrate'],cwd=ROOT/'backend',env=env,check=True)
-    subprocess.run(['docker','exec',name,'psql','-U','improver','-d','improver','-v','ON_ERROR_STOP=1','-c',
-                    "CREATE TABLE support_fixture_marker(id text); INSERT INTO support_fixture_marker VALUES ('synthetic-support-fixture');"],check=True)
-    subprocess.run(['go','test','-race','./internal/support','-run','TestDiagnosticQueriesAgainstSyntheticDatabase','-count=1'],
-                   cwd=ROOT/'platforms/windows',env={**os.environ,'SUPPORT_TEST_DATABASE_PORT':port},check=True)
+    migrations = sorted((ROOT/'backend/internal/store/migrations').glob('*.sql'))
+    # Rebuild real historical schemas rather than changing only their version
+    # label. The container is owned by this process and contains synthetic data.
+    for revision in range(92, int(migrations[-1].stem) + 1):
+        sql = ["SET client_min_messages TO WARNING; BEGIN; DROP SCHEMA public CASCADE; CREATE SCHEMA public;",
+               "CREATE EXTENSION pg_trgm WITH SCHEMA public;",
+               "CREATE TABLE alembic_version(version_num varchar(32) PRIMARY KEY);"]
+        sql.extend(path.read_text(encoding='utf-8') for path in migrations if int(path.stem) <= revision)
+        sql.append(f"INSERT INTO alembic_version VALUES ('{revision:04d}');")
+        sql.append(f"INSERT INTO database_schema_version(id,version,revision) VALUES (1,{revision},'{revision:04d}') ON CONFLICT(id) DO UPDATE SET version=excluded.version,revision=excluded.revision;")
+        sql.append("CREATE TABLE support_fixture_marker(id text); INSERT INTO support_fixture_marker VALUES ('synthetic-support-fixture'); COMMIT;")
+        subprocess.run(['docker','exec','-i',name,'psql','-X','-q','-U','improver','-d','improver','-v','ON_ERROR_STOP=1'],
+                       input='\n'.join(sql),text=True,check=True)
+        print(f'Checking support diagnostics against actual schema {revision:04d}', flush=True)
+        subprocess.run(['go','test','-race','./internal/support','-run','^TestDiagnosticQueriesAgainstSyntheticDatabase$','-count=1'],
+                       cwd=ROOT/'platforms/windows',env={**os.environ,'SUPPORT_TEST_DATABASE_PORT':port},check=True)
 finally:
     subprocess.run(['docker','rm','-f',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

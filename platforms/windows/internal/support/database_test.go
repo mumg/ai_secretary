@@ -30,6 +30,10 @@ func TestDiagnosticQueriesAgainstSyntheticDatabase(t *testing.T) {
 	if conn.QueryRow(ctx, "SELECT id FROM support_fixture_marker").Scan(&marker) != nil || marker != "synthetic-support-fixture" {
 		t.Fatal("refusing a non-fixture database")
 	}
+	revision, err := diagnosticRevision(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
 	data := fixtureDir(t)
 	os.Mkdir(filepath.Join(data, "secrets"), 0700)
 	os.WriteFile(filepath.Join(data, "secrets", "database-password"), []byte("synthetic-support-password"), 0600)
@@ -52,7 +56,13 @@ func TestDiagnosticQueriesAgainstSyntheticDatabase(t *testing.T) {
 		if r.Status != "ok" || len(r.Metrics) != len(mtsLinkMetrics) {
 			t.Fatal("empty MTS Link aggregate failed", r)
 		}
-		testMTSLinkAggregates(t, ctx, conn)
+		testMTSLinkAggregates(t, ctx, conn, revision)
+		if revision >= 94 {
+			testMTSLinkInitialHistoryQueue(t, ctx, conn)
+		}
+	})
+	t.Run("schema_guards", func(t *testing.T) {
+		testDiagnosticSchemaGuards(t, ctx, conn, h, revision)
 	})
 	readOnly, e := h.db(ctx)
 	if e != nil {
@@ -118,4 +128,52 @@ func TestDiagnosticQueriesAgainstSyntheticDatabase(t *testing.T) {
 		t.Fatal("unexpected model probes", modelCalls)
 	}
 }
+
+func testDiagnosticSchemaGuards(t *testing.T, ctx context.Context, conn *pgx.Conn, host *LocalHost, original int64) {
+	t.Helper()
+	set := func(value string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, "DELETE FROM alembic_version"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, "INSERT INTO alembic_version VALUES ($1)", value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { set(fmt.Sprintf("%04d", original)) })
+	for _, value := range []string{"0091", "0100", "9999"} {
+		set(value)
+		for name := range aggregateSQL {
+			r := host.Probe(ctx, name, 0)
+			if name == "database" {
+				if r.Status != "ok" || r.Metrics["schema_revision"] == 0 {
+					t.Fatalf("schema %s: database metadata unavailable: %+v", value, r)
+				}
+			} else if r.Status != "unsupported" || len(r.Metrics) != 0 {
+				t.Fatalf("schema %s: %s ran unreviewed aggregates: %+v", value, name, r)
+			}
+		}
+		for _, target := range []int{0, 1} {
+			if r := host.Probe(ctx, "mts_link", target); r.Status != "unsupported" || len(r.Metrics) != 0 {
+				t.Fatalf("schema %s: MTS aggregate accepted: %+v", value, r)
+			}
+		}
+	}
+	for _, value := range []string{"malformed", "-1", "10000"} {
+		set(value)
+		if r := host.Probe(ctx, "processing", 0); r.Status != "failed" || len(r.Metrics) != 0 {
+			t.Fatalf("malformed schema accepted: %+v", r)
+		}
+	}
+	set(fmt.Sprintf("%04d", original))
+	if _, err := conn.Exec(ctx, "INSERT INTO alembic_version VALUES ('9999')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"processing", "mts_link"} {
+		if r := host.Probe(ctx, name, 0); r.Status != "failed" || len(r.Metrics) != 0 {
+			t.Fatalf("multiple schema heads accepted: %+v", r)
+		}
+	}
+}
+
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }

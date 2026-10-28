@@ -949,7 +949,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if(row.input_tokens==null) return tr("Подготовка запроса");
       return Number(row.output_tokens)>0 ? tr("Получение ответа") : tr("Ожидание ответа модели");
     };
-    const requestTypes = {embedding_index: tr("Индексация базы знаний"), embedding_search: tr("Поиск по базе знаний"), embedding_check: tr("Проверка модели эмбеддингов")};
+    const requestTypes = {embedding_index: tr("Индексация базы знаний"), embedding_search: tr("Поиск по базе знаний"), embedding_check: tr("Проверка модели эмбеддингов"), tool_catalog_index: tr("Индексация каталога инструментов"), tool_catalog_search: tr("Поиск по каталогу инструментов")};
     const outcomeHTML = row => {
       const label = e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome);
       const color = row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error";

@@ -7,6 +7,28 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Ложное устаревание фоновой обработки при занятом обслуживании очередей:
+`cases/worker-main-stale-maintenance-heartbeat.json`
+(`TestWorkerMainStatusUsesIndependentHeartbeat`,
+`TestWorkerWatchdogStatusDoesNotReportMissingHeartbeatHealthy`). Проверяются
+единая карточка со свежим независимым heartbeat, работа без старой записи
+обслуживания и сохранение предупреждений при настоящем сбое или потере связи.
+
+Массовые короткие таймауты каталога, ошибочно подписанные индексацией базы знаний:
+`cases/tool-catalog-embedding-short-timeout.json`
+(`TestToolCatalogSlowEmbeddingMakesProgress`,
+`TestToolCatalogColdSearchDoesNotBuildVectors`,
+`TestToolSearchIndexesIncrementallyAndReusesContractVectors`). Проверяются
+медленный успешный ответ, сохранение векторов, пауза после завершения партии,
+отсутствие холодной индексации при поиске и отдельные виды запросов в истории.
+
+Windows Support отклоняет обновлённую схему БД и неверно считает очередь резюме:
+`cases/windows-support-schema-compatibility.json`
+(`TestDiagnosticQueriesAgainstSyntheticDatabase`, `tools/support/test-database.py`).
+Проверяются настоящие схемы `0092`–`0099`, текущие и ожидающие резюме переписок,
+синхронизация источника, отказ от неизвестных и некорректных ревизий, только
+чтение и отсутствие личных данных в агрегатах.
+
 Лишнее создание конференции, повторная передача расшифровки и неточный итог:
 `cases/chat-followup-meeting-efficiency.json`
 (`TestChatFollowupReviewContextsRetainGroundingWithoutTranscript`,

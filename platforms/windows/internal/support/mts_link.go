@@ -2,7 +2,6 @@ package support
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -91,20 +90,23 @@ func (h *LocalHost) mtsLinkProbe(ctx context.Context, target int) Result {
 }
 
 func mtsLinkAggregate(ctx context.Context, conn *pgx.Conn, target int) Result {
-	var revision string
-	if conn.QueryRow(ctx, "SELECT version_num FROM alembic_version").Scan(&revision) != nil {
+	revision, err := diagnosticRevision(ctx, conn)
+	if err != nil {
 		return Result{Status: "failed"}
 	}
-	number, err := strconv.Atoi(revision)
-	if err != nil || number != 92 {
+	if !diagnosticSchemaSupported(revision) {
 		return Result{Status: "unsupported"}
+	}
+	sql := mtsLinkSQL
+	if revision >= 94 {
+		sql = mtsLinkConversationSQL
 	}
 	values := make([]int64, len(mtsLinkMetrics))
 	destinations := make([]any, len(values))
 	for i := range values {
 		destinations[i] = &values[i]
 	}
-	if conn.QueryRow(ctx, mtsLinkSQL, target).Scan(destinations...) != nil {
+	if conn.QueryRow(ctx, sql, target).Scan(destinations...) != nil {
 		return Result{Status: "failed"}
 	}
 	m := make(map[string]int64, len(values))
