@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.8.54"
+  #define AppVersion "0.8.55"
 #endif
 #ifndef InstallerSuffix
   #define InstallerSuffix ""
