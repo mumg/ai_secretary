@@ -771,7 +771,6 @@ func (s *Server) maintenance(ctx context.Context) bool {
 	}
 	_, e := s.job(ctx, func(q *request) bool {
 		q.exec("SELECT pg_advisory_xact_lock($1)", taskWriteLock)
-		q.component("worker-main", M{"label": "Фоновая обработка", "component_type": "worker", "status": "OK", "metrics": M{}, "ttl_seconds": 180})
 		now := q.now()
 		settings := q.settings()
 		plans := q.rows("SELECT * FROM daily_plans WHERE plan_date=$1", now.Format("2006-01-02"))

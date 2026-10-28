@@ -236,6 +236,54 @@ func TestWorkerWatchdogStatusDoesNotReportMissingHeartbeatHealthy(t *testing.T) 
 	})
 }
 
+func TestWorkerMainStatusUsesIndependentHeartbeat(t *testing.T) {
+	s := testServer(t)
+	watchdogTestJob(t, s, func(q *request) {
+		q.component("worker-main", M{"label": "Фоновая обработка", "component_type": "worker", "status": "OK", "observed_at": time.Now().Add(-10 * time.Minute), "ttl_seconds": 180})
+	})
+	instance := newID()
+	policySQL(t, s, `INSERT INTO worker_watchdog_instances(id,state,workers) VALUES($1,'running','[{"name":"maintenance","phase":"working"},{"name":"events-0","phase":"llm_running"}]')`, instance)
+	read := func() M {
+		t.Helper()
+		status := call(t, s, "GET", "/api/v1/system/status", nil, 200).(map[string]any)
+		var worker M
+		for _, component := range workflowRecords(status["components"]) {
+			if component["id"] == "worker-main" {
+				if worker != nil {
+					t.Fatal("duplicate background processing cards")
+				}
+				worker = component
+			}
+		}
+		if worker == nil {
+			t.Fatal("missing background processing card")
+		}
+		return worker
+	}
+	worker := read()
+	if worker["status"] != "OK" || worker["expires_at"] != nil || time.Since(*timestamp(worker["observed_at"])) > time.Minute {
+		t.Fatal("blocked maintenance hid a live worker", worker)
+	}
+	policySQL(t, s, "DELETE FROM component_statuses WHERE id='worker-main'")
+	if read()["status"] != "OK" {
+		t.Fatal("fresh installation requires a legacy maintenance heartbeat")
+	}
+	for _, tc := range []struct {
+		state, want string
+		age         time.Duration
+	}{
+		{"running", "BUSY", 30 * time.Second},
+		{"running", "ERROR", 2 * time.Minute},
+		{"restart_required", "ERROR", 0},
+		{"stopped", "BUSY", 0},
+	} {
+		policySQL(t, s, "UPDATE worker_watchdog_instances SET state=$2,heartbeat_at=$3,state_since=now()-interval '2 minutes' WHERE id=$1", instance, tc.state, time.Now().Add(-tc.age))
+		if worker := read(); worker["status"] != tc.want {
+			t.Fatalf("missing or failed worker appears healthy: state=%s age=%v worker=%v", tc.state, tc.age, worker)
+		}
+	}
+}
+
 func TestWorkerWatchdogProviderIsolationAndIntentionalWait(t *testing.T) {
 	now := time.Now()
 	waiting := M{"phase": "waiting_llm", "connection_id": "synthetic-a"}

@@ -7,6 +7,13 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Ложное устаревание фоновой обработки при занятом обслуживании очередей:
+`cases/worker-main-stale-maintenance-heartbeat.json`
+(`TestWorkerMainStatusUsesIndependentHeartbeat`,
+`TestWorkerWatchdogStatusDoesNotReportMissingHeartbeatHealthy`). Проверяются
+единая карточка со свежим независимым heartbeat, работа без старой записи
+обслуживания и сохранение предупреждений при настоящем сбое или потере связи.
+
 Массовые короткие таймауты каталога, ошибочно подписанные индексацией базы знаний:
 `cases/tool-catalog-embedding-short-timeout.json`
 (`TestToolCatalogSlowEmbeddingMakesProgress`,
