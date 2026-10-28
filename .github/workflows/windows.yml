@@ -81,7 +81,7 @@ jobs:
           echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
   build:
     needs: prepare
-    if: ${{ !inputs.artifact_run_id }}
+    if: ${{ inputs.artifact_run_id == 0 }}
     runs-on: ${{ inputs.hosted && 'windows-2022' || fromJSON('["self-hosted", "Windows", "X64", "ai-secretary-windows"]') }}
     timeout-minutes: 120
     strategy:
@@ -204,7 +204,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: [prepare, build]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.publish == 'true' && (needs.build.result == 'success' || (inputs.artifact_run_id && needs.build.result == 'skipped')) }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.publish == 'true' && (needs.build.result == 'success' || (inputs.artifact_run_id != 0 && needs.build.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -215,13 +215,13 @@ jobs:
         with:
           name: windows-installer-${{ needs.prepare.outputs.artifact_sha }}-standard
           path: dist/windows/artifacts/standard
-          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+          run-id: ${{ inputs.artifact_run_id != 0 && inputs.artifact_run_id || github.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: windows-installer-${{ needs.prepare.outputs.artifact_sha }}-embeddinggemma-2
           path: dist/windows/artifacts/embeddinggemma-2
-          run-id: ${{ inputs.artifact_run_id || github.run_id }}
+          run-id: ${{ inputs.artifact_run_id != 0 && inputs.artifact_run_id || github.run_id }}
           github-token: ${{ github.token }}
       - name: Verify both built installers and prepare public checksums
         env:
