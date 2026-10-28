@@ -75,6 +75,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "worker_main_heartbeat" {
+				TestWorkerMainStatusUsesIndependentHeartbeat(t)
+				TestWorkerWatchdogStatusDoesNotReportMissingHeartbeatHealthy(t)
+				return
+			}
 			if tc.Kind == "tool_catalog_embedding_deadline" {
 				TestToolCatalogSlowEmbeddingMakesProgress(t)
 				TestToolCatalogColdSearchDoesNotBuildVectors(t)

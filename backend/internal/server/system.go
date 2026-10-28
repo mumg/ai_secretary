@@ -403,6 +403,7 @@ func (s *Server) systemRoutes() {
 
 func (q *request) systemStatus() M {
 	out := []M{}
+	watchdog := q.workerWatchdogComponent()
 	sources := q.rows(`SELECT s.*,p.id AS plugin_id,p.enabled AS plugin_enabled,p.package_manifest,p.is_adapter,p.permissions,p.configuration_completed_at,p.runtime_state,p.runtime_error,p.runtime_updated_at FROM communication_sources s
 		LEFT JOIN plugin_installations p ON p.source_id=s.id
 		WHERE NOT s.configuration_deleted AND (p.id IS NULL OR NOT p.is_template) ORDER BY s.label`)
@@ -430,6 +431,9 @@ func (q *request) systemStatus() M {
 	}
 	for _, row := range q.rows("SELECT * FROM component_statuses ORDER BY id") {
 		id := str(row, "id")
+		if id == "worker-main" && watchdog != nil {
+			continue // Maintenance completion is not the worker process heartbeat.
+		}
 		source, isSource := componentSources[id]
 		if special[id] != nil {
 			continue
@@ -495,8 +499,11 @@ func (q *request) systemStatus() M {
 			"observed_at":        r["updated_at"], "expires_at": nil})
 	}
 	out = append(out, q.processingStatus(), q.semaphoreStatus())
-	if watchdog := q.workerWatchdogComponent(); watchdog != nil {
-		out = append(out, watchdog)
+	if watchdog != nil {
+		worker := pick(watchdog, "status", "message", "observed_at", "expires_at")
+		worker["id"], worker["label"], worker["component_type"] = "worker-main", "Фоновая обработка", "worker"
+		worker["metrics"] = M{}
+		out = append(out, worker, watchdog)
 	}
 	out = append(out, q.modelStatuses()...)
 	if gateway := q.server.gatewayComponent(); gateway != nil {
