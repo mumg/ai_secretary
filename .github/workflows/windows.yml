@@ -9,6 +9,10 @@ on:
         description: 'Опубликовать установщик в ai_secretary_releases'
         type: boolean
         default: false
+      hosted:
+        description: 'Использовать резервный GitHub-hosted Windows вместо собственного узла'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,7 +52,7 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
   build:
     needs: prepare
-    runs-on: [self-hosted, Windows, X64, ai-secretary-windows]
+    runs-on: ${{ inputs.hosted && 'windows-2022' || fromJSON('["self-hosted", "Windows", "X64", "ai-secretary-windows"]') }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -73,6 +77,10 @@ jobs:
             backend/go.sum
             document-parser/go.sum
             platforms/windows/go.sum
+      - uses: actions/setup-python@v6
+        if: inputs.hosted
+        with:
+          python-version: '3.13.7'
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -132,6 +140,12 @@ jobs:
               Remove-Item $temporary -Force -ErrorAction SilentlyContinue
             }
           }
+      - name: Install pinned compiler on disposable Windows runner
+        if: inputs.hosted
+        shell: pwsh
+        run: |
+          $Install = Start-Process -FilePath dist/windows/vendor/innosetup.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS' -Wait -PassThru
+          if ($Install.ExitCode -notin @(0, 3010)) { throw 'Inno Setup installation failed' }
       - name: Verify compiler on build host
         shell: pwsh
         run: |

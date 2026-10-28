@@ -79,6 +79,9 @@ jobs:
             dist/linux/*.rpm
             dist/linux/SHA256SUMS
           if-no-files-found: error
+      - name: Install GitHub CLI for release publishing
+        if: inputs.publish == true || startsWith(github.ref, 'refs/tags/linux-desktop-v')
+        run: bash scripts/install-gh-linux.sh
       - name: Publish tested packages
         if: inputs.publish == true || startsWith(github.ref, 'refs/tags/linux-desktop-v')
         env:
