@@ -84,6 +84,8 @@ jobs:
       - name: Prepare public files
         id: metadata
         run: python3 platforms/android/scripts/release_metadata.py
+      - name: Install GitHub CLI for release publishing
+        run: bash scripts/install-gh-linux.sh
       - name: Publish versioned release
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
