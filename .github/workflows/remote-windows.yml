@@ -9,6 +9,10 @@ on:
         description: 'Опубликовать проверенный установщик AI Secretary Remote'
         type: boolean
         default: false
+      hosted:
+        description: 'Использовать резервный GitHub-hosted Windows вместо собственного узла'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,7 +51,7 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
   build:
     needs: prepare
-    runs-on: [self-hosted, Windows, X64, ai-secretary-windows]
+    runs-on: ${{ inputs.hosted && 'windows-2022' || fromJSON('["self-hosted", "Windows", "X64", "ai-secretary-windows"]') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
@@ -61,6 +65,10 @@ jobs:
         with:
           go-version: '1.26.0'
           cache-dependency-path: backend/go.sum
+      - uses: actions/setup-python@v6
+        if: inputs.hosted
+        with:
+          python-version: '3.13.7'
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
