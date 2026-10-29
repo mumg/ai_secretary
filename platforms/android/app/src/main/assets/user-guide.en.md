@@ -43,7 +43,7 @@ Under **User and calendar → Meeting results**, set **Summary automation for me
 
 **Threads** groups related messages. Each thread shows its current overview, individual topics, decisions, open questions, next steps, and a history of changes. Messages appear newest first and can be opened in full. The overview is updated for new messages and when a changed analysis algorithm explicitly triggers reanalysis.
 
-**Chat with AI** answers questions using the saved archive and may cite messages or meeting results. Select a citation to inspect its source. Enter sends a question; Shift+Enter inserts a line break. Verify consequential answers against their cited sources: a model answer is not proof that another person acted.
+The **Chat with AI** tab in the sidebar opens chat across the workspace. Answers may cite messages or meeting results. Select a citation to inspect its source, then use **Back** to return to chat. Switching sections preserves your conversation and unsent text. Enter sends a question; Shift+Enter inserts a line break. Verify consequential answers against their cited sources: a model answer is not proof that another person acted.
 
 **New chat** starts an independent conversation in the selected space or project. Select a conversation above the messages and ask follow-up questions: the server retains and uses only that chat’s history. **Delete chat** removes its questions, answers and pending jobs. Existing history is preserved in conversations for the corresponding project scopes. Conversations survive app restarts.
 

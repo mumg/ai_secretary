@@ -5,6 +5,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const C = window.SecretaryCore,
     e = C.escape;
   const tabs = [
+    "chat",
     "review",
     "tasks",
     "delegations",
@@ -15,6 +16,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     "status",
   ];
   const names = {
+    chat: tr("Чат с AI"),
     review: tr("Рецензия"),
     tasks: tr("План на сегодня"),
     delegations: tr("Поручения"),
@@ -257,6 +259,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         knowledgeLength: state.selected?.kind === "knowledge" ? state.detail?.next_offset : undefined,
         listScroll: $("list-scroll").scrollTop,
         detailScroll: $("detail").scrollTop,
+        chatScroll: $("chat-scroll").scrollTop,
       },
       "",
       location.href,
@@ -284,7 +287,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       ].includes(kind) && id
         ? { kind, id }
         : null;
-    state.chat = p.get("chat") === "1";
+    // Keep links from the former header chat compatible with the dedicated tab.
+    state.chat = p.get("chat") === "1" || state.tab === "chat" && !state.selected;
+    if (state.chat) {state.tab = "chat";state.selected = null;}
     state.chatSession=p.get("chat_id")||null;
     state.chatScope=p.get("chat_scope")||"";
     if(previousChat!==state.chatSession||previousScope!==state.chatScope){chatRevision++;state.chatRows=[];state.chatRowsSession=null;}
@@ -327,7 +332,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           b.dataset.tab === state.tab ? "page" : "false",
         ),
       );
-    $("chat-toggle").setAttribute("aria-pressed", String(state.chat));
+    document.querySelector(".layout").classList.toggle("chat-section", state.tab === "chat");
+    document.querySelector(".list-body").hidden = state.tab === "chat";
     $("chat-pane").hidden = !state.chat;
     $("detail").hidden = state.chat;
     $("detail-error").hidden = state.chat || !$("detail-error").textContent;
@@ -525,6 +531,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   async function loadList({ more = false, quiet = false } = {}) {
     if (!state.configured) return;
+    if (state.tab === "chat") {
+      listController?.abort();
+      ++listSerial;
+      listLoading = false;
+      if (!state.chat && state.selected) await loadDetail({quiet});
+      return;
+    }
     const tab = state.tab,
       v = view(),
       signature = `${state.q}|${state.order}|${state.archive}|${$("delegation-assignee").value}|${$("delegation-status").value}|${$("delegation-due").value}`,
@@ -1176,13 +1189,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   async function switchTab(tab) {
     clearTimeout(searchTimer);
     storeScroll();
+    saveChatDraft();
+    closeChatStreams();
     const old = state.views[tab];
     state.tab = tab;
     state.archive = false;
     state.q = "";
     state.order = "rank";
     state.selected = null;
-    state.chat = false;
+    state.chat = tab === "chat";
     saveLocation();
     chrome();
     renderList();
@@ -1190,6 +1205,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     state.detailKey = "";
     setDetail(`<p class="empty">${tr("Выберите запись слева.")}</p>`);
     await loadList();
+    if (state.chat) {
+      await loadChat();
+      $("message").focus();
+    }
   }
   function paintHealth(error = state.statusUnavailable) {
     // The banner and health badge share one connectivity state. An OS offline
@@ -1331,7 +1350,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
             },
           )
           .join("")
-      : `<div class="empty"><h3>${tr("Что найти в архиве?")}</h3><p>${tr("Спросите о решении, поручении или договорённости. Ответ будет сопровождаться источниками.")}</p></div>`;
+      : "";
     $("chat-messages")
       .querySelectorAll(".chat-turn")
       .forEach((el, i) => enhance(el, state.chatRows[i].references));
@@ -1363,8 +1382,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       state.chatSessions=sessions;
       if(!sessions.some(session=>session.id===state.chatSession)) {
         state.chatSession=sessions[0]?.id||null;state.chatRows=[];
-        saveLocation(true);
       }
+      if (state.chat) saveLocation(true);
       renderChatSessions();
       const session=state.chatSession;
       if(state.chatRowsSession!==session){state.chatRows=[];state.chatRowsSession=session;restoreChatDraft();}
@@ -1400,19 +1419,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if(state.chatSession===id){delete state.chatDrafts[id];$("message").value="";chatRevision++;closeChatStreams();state.chatSession=null;state.chatRows=[];state.chatSessions=state.chatSessions.filter(session=>session.id!==id);saveLocation(true);renderChatSessions();renderChat();void loadChat();}
     }catch(error){errorBox("chat-error",failText(error),"chat");}finally{button.disabled=!state.chatSession;}
   };
-  async function openChat(open) {
-    storeScroll();
-    state.chat = open;
-    if (!open) closeChatStreams();
-    if (open) await loadMemoryProjects().then(()=>{if(state.chatScope&&[...$("chat-project").options].some(option=>option.value===state.chatScope))$("chat-project").value=state.chatScope;}).catch(err=>errorBox("chat-error",failText(err)));
-    saveLocation();
-    chrome();
-    if (open) {
-      await loadChat();
-      $("message").focus();
-    } else if (state.selected) await loadDetail();
-    else if (state.tab === "status") renderSystem();
-  }
   async function mutate(button, path, options = {}) {
     if (actionBusy) return;
     actionBusy = true;
@@ -1922,8 +1928,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (!listLoading) loadList({ more: true });
   };
   $("health").onclick = () => switchTab("status");
-  $("chat-toggle").onclick = () => openChat(!state.chat);
-  $("chat-close").onclick = () => openChat(false);
   $("create-task").onclick = () => openDialog("task-dialog");
   document.querySelectorAll("dialog").forEach((d) =>
     d.addEventListener("cancel", (ev) => {
@@ -2071,6 +2075,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     renderList();
     await loadList();
     if (state.chat) await loadChat();
+    if (state.chat) $("chat-scroll").scrollTop = history.state?.chatScroll || 0;
     $("list-scroll").scrollTop = history.state?.listScroll || 0;
     $("detail").scrollTop = history.state?.detailScroll || 0;
   });
