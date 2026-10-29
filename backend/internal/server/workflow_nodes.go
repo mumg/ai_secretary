@@ -85,6 +85,9 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 	if strings.HasPrefix(n.Type, "core.calendar.") {
 		return q.executeCalendarTool(n, env, step, run)
 	}
+	if strings.HasPrefix(n.Type, "core.processing.") {
+		return q.executeProcessingTool(n, env, step, run)
+	}
 	c := obj(env, "context")
 	p := n.Parameters
 	if q.workflowBackgroundNode(n, env) {

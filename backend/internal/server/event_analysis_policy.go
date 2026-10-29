@@ -14,6 +14,7 @@ const (
 	EventCompleted                     EventAnalysisState = "COMPLETED"
 	EventIgnored                       EventAnalysisState = "IGNORED"
 	EventSkipped                       EventAnalysisState = "SKIPPED"
+	EventCancelled                     EventAnalysisState = "CANCELLED"
 	EventFailed                        EventAnalysisState = "FAILED"
 	maxEventAnalysisAttempts                              = 8
 	currentSemanticVersion                                = 2
@@ -23,7 +24,7 @@ const (
 	currentDelegationExtractionVersion                    = 4
 )
 
-var eventFinishedStates = []EventAnalysisState{EventCompleted, EventIgnored, EventSkipped, EventFailed}
+var eventFinishedStates = []EventAnalysisState{EventCompleted, EventIgnored, EventSkipped, EventFailed, EventCancelled}
 
 func eventBlocksFollowing(state EventAnalysisState, pendingExtraction bool) bool {
 	for _, finished := range eventFinishedStates {
@@ -76,7 +77,7 @@ func eventClaimSQL() string {
 				AND earlier.thread_external_id=e.thread_external_id AND earlier.event_type='email'
 				AND (earlier.occurred_at,earlier.id)<(e.occurred_at,e.id)
 				AND ` + eventBlockingSQL("earlier", true) + `))
-			ORDER BY CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,
+			ORDER BY ` + processingPrioritySQL("events", "e.id") + ` CASE WHEN event_type='meeting_invitation' THEN 0 WHEN (event_type='meeting_transcript')=$1 THEN 1 ELSE 2 END,
 			occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`
 }
 

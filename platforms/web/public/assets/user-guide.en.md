@@ -23,6 +23,8 @@ New tasks and assignments remain highlighted until acknowledged. Opening one ack
 
 Actions include **Confirm**, **Complete**, **Cancel**, **Remind**, and **Edit task**. The editor fills the reading pane and changes title, description, priority, and due date. Scheduled reminders can be removed before delivery. **New task** creates a task manually; closing the form keeps the entered draft. Mobile apps can turn a dictated note into a task: speech is recognized on the device and the model formats the task.
 
+In **Chat with AI**, ask for queue status, find and prioritize a processing job, or pause and resume background work. To clear a queue, specify message analysis, task checks, conversation summaries, or meeting context. The preview lists waiting jobs; clearing retains original materials and completed results and skips new or active work. Cancelled jobs can be explicitly returned to processing. Prioritizing a job does not mean its analysis has finished.
+
 ## Assignments
 
 An assignment has an assignee, expected outcome, evidence, and a history of changes. Filter by assignee, status, or due date. You can mark it in progress, send it for review, accept completion, or cancel it. Terminal assignments move to **Archive**. When an assignee delegates work in a later message, the system may update the assignee; inspect the source and change history if the assignment looks wrong.

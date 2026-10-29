@@ -47,6 +47,10 @@ func (q *request) setProcessingPaused() M {
 	if !ok {
 		fail(422, "paused must be boolean")
 	}
+	return q.setProcessingPause(paused)
+}
+
+func (q *request) setProcessingPause(paused bool) M {
 	q.exec(`INSERT INTO system_settings(id,payload) VALUES(1,jsonb_build_object('worker',jsonb_build_object('processing_paused',$1::boolean)))
  ON CONFLICT(id) DO UPDATE SET payload=jsonb_set(system_settings.payload::jsonb,'{worker}',
  COALESCE(system_settings.payload::jsonb->'worker','{}'::jsonb)||jsonb_build_object('processing_paused',$1::boolean))

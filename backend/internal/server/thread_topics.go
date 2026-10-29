@@ -15,18 +15,19 @@ const threadTopicsRevision = "thread-topics-v1"
 // Topic summaries are rebuilt from the original messages, independently of
 // task extraction. A changed algorithm revision or analyzed message count
 // invalidates the prior summary once.
-const threadTopicsClaimSQL = `SELECT t.*, stats.message_count,stats.is_chat,stats.expected_version FROM conversation_threads t
+var threadTopicsClaimSQL = `SELECT t.*, stats.message_count,stats.is_chat,stats.expected_version FROM conversation_threads t
             CROSS JOIN LATERAL (` + threadSummaryStatisticsSQL + `) stats
             WHERE stats.message_count>0 AND
                 (t.topic_summary_target_version IS DISTINCT FROM stats.expected_version OR
                  t.topic_summary_target_count IS DISTINCT FROM stats.message_count OR
                  (t.topic_summary_status='READY' AND stats.pending_messages) OR
+ (t.topic_summary_status='CANCELLED' AND ` + threadCancelledNewDataSQL("t") + `) OR
                  (t.topic_summary_status IN ('PENDING','FAILED') AND t.topic_summary_attempts<3 AND
                   (t.topic_summary_retry_at IS NULL OR t.topic_summary_retry_at<=now())) OR
                  (t.topic_summary_status='PROCESSING' AND t.updated_at<now()-interval '30 minutes'))
                 AND (t.topic_summary_status<>'PROCESSING' OR t.updated_at<now()-interval '30 minutes')
                 AND (NOT stats.is_chat OR NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress))
-            ORDER BY t.last_event_at DESC FOR UPDATE OF t SKIP LOCKED LIMIT 1`
+            ORDER BY ` + processingPrioritySQL("thread_topics", "t.id") + ` t.last_event_at DESC FOR UPDATE OF t SKIP LOCKED LIMIT 1`
 
 func (s *Server) processThreadTopics(ctx context.Context) bool {
 	var threadID any
@@ -50,6 +51,8 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 			attempts = 1
 		}
 		q.update("conversation_threads", threadID, M{"topic_summary_status": "PROCESSING", "topic_summary_target_version": revision, "topic_summary_target_count": count, "topic_summary_attempts": attempts, "topic_summary_error": nil, "topic_summary_retry_at": nil})
+		q.clearProcessingPriority("thread_topics", threadID)
+		q.wfExec(`DELETE FROM wf_sessions WHERE id=$1`, "processing-cancel:thread_topics:"+str(thread, "id"))
 		return true
 	})
 	if err != nil || !claim {

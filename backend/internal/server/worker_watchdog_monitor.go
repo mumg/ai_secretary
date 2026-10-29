@@ -263,7 +263,7 @@ func (q *request) recoverWatchdogClaims() int64 {
 func (q *request) watchdogQueueSnapshot() M {
 	paused := q.processingPaused()
 	metrics := q.one(`SELECT count(*) FILTER(WHERE analysis_state='PENDING') AS pending_events,
- count(*) FILTER(WHERE analysis_state IN ('COMPLETED','SKIPPED','IGNORED','FAILED')) AS finished_events FROM communication_events`)
+ count(*) FILTER(WHERE analysis_state IN ('COMPLETED','SKIPPED','IGNORED','FAILED','CANCELLED')) AS finished_events FROM communication_events`)
 	eventQuery := eventClaimSQL()
 	eventQuery = strings.Replace(eventQuery, "SELECT * FROM communication_events e", "SELECT 1 FROM communication_events e", 1)
 
