@@ -5470,5 +5470,53 @@
   "Поиск по каталогу инструментов": {
     "en": "Tool catalog search",
     "zh": "工具目录搜索"
+  },
+  "Внешний MCP-сервер": {
+    "en": "External MCP server",
+    "zh": "外部 MCP 服务器"
+  },
+  "Инструментов MCP:": {
+    "en": "MCP tools:",
+    "zh": "MCP 工具："
+  },
+  "Токен MCP": {
+    "en": "MCP token",
+    "zh": "MCP 令牌"
+  },
+  "Инструменты сервера будут доступны LLM-чату в общем каталоге.": {
+    "en": "Server tools will be available to LLM chat in the shared catalog.",
+    "zh": "服务器工具将在共享目录中供 LLM 聊天使用。"
+  },
+  "URL MCP-сервера": {
+    "en": "MCP server URL",
+    "zh": "MCP 服务器 URL"
+  },
+  "Укажите URL без секретов и параметров. Токен хранится отдельно.": {
+    "en": "Enter a URL without secrets or query parameters. The token is stored separately.",
+    "zh": "请输入不含密钥或查询参数的 URL。令牌将单独保存。"
+  },
+  "Транспорт MCP": {
+    "en": "MCP transport",
+    "zh": "MCP 传输方式"
+  },
+  "Без авторизации": {
+    "en": "No authentication",
+    "zh": "无需身份验证"
+  },
+  "API-ключ в заголовке": {
+    "en": "API key in header",
+    "zh": "请求头中的 API 密钥"
+  },
+  "Имя заголовка API-ключа": {
+    "en": "API key header name",
+    "zh": "API 密钥请求头名称"
+  },
+  "Таймаут MCP, секунд": {
+    "en": "MCP timeout, seconds",
+    "zh": "MCP 超时（秒）"
+  },
+  "Удалить сохранённый токен": {
+    "en": "Remove saved token",
+    "zh": "删除已保存的令牌"
   }
 }

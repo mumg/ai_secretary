@@ -258,7 +258,7 @@ func (q *request) workflowCatalog() []M {
 			items = append(items, c)
 		}
 	}
-	return items
+	return append(items, q.mcpToolComponents()...)
 }
 func (q *request) validateWorkflow(g workflowGraph) { q.validateWorkflowDepth(g, 0) }
 func (q *request) validateWorkflowDepth(g workflowGraph, depth int) {
