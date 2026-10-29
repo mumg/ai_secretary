@@ -75,6 +75,14 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "llm_legacy_connection_visibility" {
+				TestLegacyLLMConnectionSurvivesHistoricalUpgrade(t)
+				TestLegacyLLMConnectionSurvivesDefaultSwitch(t)
+				TestLegacyLLMConnectionPreservesFileInheritance(t)
+				TestLegacyLLMConnectionEditScopesCredentials(t)
+				TestLegacyLLMDefaultsStayVisibleWithBundledRuntime(t)
+				return
+			}
 			if tc.Kind == "worker_main_heartbeat" {
 				TestWorkerMainStatusUsesIndependentHeartbeat(t)
 				TestWorkerWatchdogStatusDoesNotReportMissingHeartbeatHealthy(t)

@@ -5,11 +5,12 @@ const path = require('node:path');
 const {JSDOM} = require('jsdom');
 const root = path.resolve(__dirname,'../public');
 const wait = async predicate => {for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw Error('Routing UI timed out');};
-function fixture(t,{selected=false}={}) {
+function fixture(t,{selected=false,legacy=false}={}) {
   const dom = new JSDOM(fs.readFileSync(path.join(root,'index.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});
   t.after(()=>dom.window.close());const w=dom.window;w.structuredClone=structuredClone;
   const defaultSettings={context_length:16384,temperature:.1,request_timeout_seconds:300,max_parallel_requests:1,max_output_tokens:0};
   let connections=[{id:'external',label:'External',provider:'openai_compatible',base_url:'https://llm.example.test/v1',model:'large',enabled:true,api_key_configured:true,is_selected_default:selected,settings:{temperature:.5}}];
+  if(legacy)connections[0]={...connections[0],id:'default',is_selected_default:true};
   const types=[{id:'message_analysis',label:'Анализ сообщения',owner:'system',default_settings:{},settings:{},steps:[]},
     {id:'plugin:synthetic:review',label:'Synthetic review',owner:'synthetic',default_settings:{max_output_tokens:512},settings:{},steps:[]}];
   const writes=[];let slow, mode='normal';
@@ -28,6 +29,10 @@ function fixture(t,{selected=false}={}) {
     if(options.method==='DELETE')return {ok:false,status:409,json:async()=>({detail:'Модель используется в каскаде анализа'})};
     if(url.includes('/analysis-types/')){writes.push({url,body});const item=types.find(t=>url.endsWith(encodeURIComponent(t.id)));Object.assign(item,body);return{ok:true,json:async()=>body};}
     if(url.endsWith('/test'))return{ok:true,json:async()=>({status:'ok'})};
+    if(legacy&&url.endsWith('/connections/default')&&options.method==='PUT'){
+      writes.push({url,body});connections=[{...body,id:'migrated',api_key_configured:true,is_selected_default:true}];
+      return{ok:true,json:async()=>connections[0]};
+    }
     writes.push({url,body});connections.push({...body,id:'new'});return{ok:true,json:async()=>({...body,id:'new'})};
   };
   w.eval(fs.readFileSync(path.join(root,'assets/llm-routing.js'),'utf8'));
@@ -48,6 +53,30 @@ test('model connections are independent sources; new connection can select an Ol
   await wait(()=>writes.length===1);
   assert.equal(writes[0].body.model,'other');assert.equal(writes[0].body.provider,'ollama');
   assert.deepEqual(writes[0].body.settings,{});await wait(()=>el('llmConnectionList').children.length===2);
+});
+
+test('upgraded legacy model is selected, editable and appears once in inherited cascade',async t=>{
+  const {w,el,writes}=fixture(t,{legacy:true});
+  await wait(()=>el('llmConnectionList').children.length===1);
+  assert.equal(el('llmDefaultHint').hidden,true);
+  assert.ok(el('llmConnectionList').children[0].classList.contains('is-default'));
+  w.document.querySelector('[data-cascade-edit="message_analysis"]').click();
+  const select=el('llmCascadeSteps').querySelector('[data-step-model]');
+  assert.equal(select.querySelectorAll('option[value="default"]').length,1);
+  assert.match(select.selectedOptions[0].textContent,/large/);
+  w.document.querySelector('[data-connection-edit="default"]').click();
+  assert.equal(el('llmConnectionUrl').value,'https://llm.example.test/v1');
+  assert.equal(el('llmConnectionModel').value,'large');
+  assert.equal(el('llmConnectionKey').value,'');
+  el('llmConnectionModel').value='synthetic-edited';
+  el('llmConnectionForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
+  await wait(()=>writes.length===1);
+  assert.ok(writes[0].url.endsWith('/connections/default'));
+  assert.equal(writes[0].body.api_key,'');
+  assert.equal(writes[0].body.clear_api_key,false);
+  await wait(()=>w.document.querySelector('[data-connection-edit="migrated"]'));
+  assert.equal(el('llmConnectionList').children.length,1);
+  assert.ok(el('llmConnectionList').children[0].classList.contains('is-default'));
 });
 
 test('connected model can be selected as default from its card',async t=>{
