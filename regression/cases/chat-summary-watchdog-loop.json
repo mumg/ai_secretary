@@ -1,0 +1,12 @@
+{
+  "id": "chat-summary-watchdog-loop",
+  "kind": "chat_summary_watchdog_loop",
+  "status": "implemented",
+  "condition": "A synthetic whole-conversation request remains active longer than the watchdog age threshold while the handler owns its advisory transaction lock.",
+  "reported_behavior": "Watchdog resets the unlocked thread row to PENDING and decrements the attempt count. The successful model result is rejected, so the unchanged snapshot is submitted repeatedly.",
+  "expected_behavior": "Keep the active summary claim, commit its single successful result and avoid another model request for the unchanged snapshot. Recover an abandoned owner after its advisory lock is released.",
+  "checks": [
+    "TestSlowChatSummarySurvivesWatchdogRecovery",
+    "TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass"
+  ]
+}

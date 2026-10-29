@@ -244,13 +244,20 @@ func (q *request) recoverWatchdogClaims() int64 {
  FOR NO KEY UPDATE OF e SKIP LOCKED LIMIT 50)
  UPDATE communication_events SET analysis_state='PENDING',next_analysis_at=NULL,analysis_error=NULL,updated_at=now() WHERE id IN(SELECT id FROM candidates)`))
 	total += tag.RowsAffected()
-	// Whole-chat summaries execute inside the thread transaction. A row lock is
-	// their ownership proof. Email topic workflows are recovered above instead.
-	tag = must(q.db.Exec(q.Context, `WITH candidates AS (SELECT t.id FROM conversation_threads t WHERE t.topic_summary_status='PROCESSING'
+	// Whole-chat summaries keep an advisory transaction lock while the model
+	// runs. The row remains available so imports can append messages; its age
+	// alone is not evidence that its owner disappeared.
+	for _, thread := range q.rows(`SELECT t.id,t.topic_summary_attempts FROM conversation_threads t WHERE t.topic_summary_status='PROCESSING'
  AND t.updated_at<now()-interval '30 seconds' AND EXISTS(SELECT 1 FROM communication_events e WHERE e.source_id=t.source_id AND e.thread_external_id=t.thread_external_id AND e.event_type='message')
- FOR UPDATE OF t SKIP LOCKED LIMIT 50)
- UPDATE conversation_threads SET topic_summary_status='PENDING',topic_summary_retry_at=NULL,topic_summary_attempts=greatest(0,topic_summary_attempts-1),updated_at=now() WHERE id IN(SELECT id FROM candidates)`))
-	total += tag.RowsAffected()
+ FOR UPDATE OF t SKIP LOCKED LIMIT 50`) {
+		var acquired bool
+		check(q.db.QueryRow(q.Context, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, "chat-summary:"+str(thread, "id")).Scan(&acquired))
+		if !acquired {
+			continue
+		}
+		q.update("conversation_threads", thread["id"], M{"topic_summary_status": "PENDING", "topic_summary_retry_at": nil, "topic_summary_attempts": max(0, num(thread, "topic_summary_attempts")-1)})
+		total++
+	}
 	return total
 }
 func (q *request) watchdogQueueSnapshot() M {

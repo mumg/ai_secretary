@@ -123,3 +123,13 @@
 `regression/cases/chat-context-repeated-participants.json`,
 `TestConversationContextPreservesParticipantsWithoutRepeatedEnvelope` и
 `TestConversationContextOverflowSplitsAndResolvesAcrossMessages`.
+
+## Защита активного резюме от ложного восстановления
+
+Успешный ответ LLM сам по себе не подтверждает фиксацию результата обработки.
+Watchdog проверяет владение обработкой по транзакционной advisory-блокировке
+`chat-summary:<thread_id>`. Истечение 30 секунд с последнего обновления строки
+не разрешает сбрасывать активный снимок, уменьшать счётчик попыток или
+отвергать его готовый ответ. Импорт новых сообщений может продолжаться во
+время запроса. При прекращении обработчика блокировка освобождается;
+осиротевшая обработка остаётся доступной для восстановления.

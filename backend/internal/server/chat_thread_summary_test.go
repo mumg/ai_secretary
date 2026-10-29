@@ -151,6 +151,55 @@ func TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass(t *testing.T)
 	}
 }
 
+func TestSlowChatSummarySurvivesWatchdogRecovery(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "synthetic_slow_summary", "label": "Synthetic slow conversation", "source_type": "imap", "enabled": false}, 201)
+	var threadID string
+	policyJob(t, s, func(q *request) {
+		event := q.createEvent(M{"source_id": "synthetic_slow_summary", "source_type": "plugin", "event_type": "message", "external_id": "synthetic-slow-message", "thread_external_id": "synthetic-slow-thread", "body": "Neutral discussion with a long model response.", "subject": "Synthetic slow discussion", "occurred_at": time.Now().Add(-time.Hour), "content_hash": "synthetic-stable-body"})
+		q.rebuildThread(event, M{})
+		threadID = str(q.one(`SELECT id FROM conversation_threads WHERE source_id='synthetic_slow_summary'`), "id")
+	})
+	var calls atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		// Simulate the watchdog's real age threshold without a minute-long test.
+		policySQL(t, s, `UPDATE conversation_threads SET updated_at=now()-interval '2 minutes' WHERE id=$1`, threadID)
+		watchdogTestJob(t, s, func(q *request) {
+			if n := q.recoverWatchdogClaims(); n != 0 {
+				t.Error("watchdog reclaimed the live summary", n)
+			}
+			if q.one(`SELECT topic_summary_status FROM conversation_threads WHERE id=$1`, threadID)["topic_summary_status"] != "PROCESSING" {
+				t.Error("active summary claim was reset")
+			}
+		})
+		writeJSON(w, 200, M{"message": M{"content": `{"summary":"Synthetic completed summary","tasks":[]}`}})
+	}))
+	defer up.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"base_url": up.URL, "model": "synthetic-slow-model"}}}, 200)
+	s.processThreadTopics(t.Context())
+	policyJob(t, s, func(q *request) {
+		thread := q.one(`SELECT * FROM conversation_threads WHERE id=$1`, threadID)
+		if thread["topic_summary_status"] != "READY" || thread["summary"] != "Synthetic completed summary" {
+			t.Error("successful model result was discarded", thread["topic_summary_status"])
+		}
+	})
+	if s.processThreadTopics(t.Context()) || calls.Load() != 1 {
+		t.Fatal("unchanged successful snapshot repeated", calls.Load())
+	}
+	// A crashed owner releases its advisory lock and must still be recoverable.
+	policySQL(t, s, `UPDATE conversation_threads SET topic_summary_status='PROCESSING',topic_summary_attempts=2,updated_at=now()-interval '2 minutes' WHERE id=$1`, threadID)
+	watchdogTestJob(t, s, func(q *request) {
+		if n := q.recoverWatchdogClaims(); n != 1 {
+			t.Error("abandoned summary not recovered", n)
+		}
+		thread := q.one(`SELECT * FROM conversation_threads WHERE id=$1`, threadID)
+		if thread["topic_summary_status"] != "PENDING" || num(thread, "topic_summary_attempts") != 1 {
+			t.Error("orphan recovery lost the retry budget")
+		}
+	})
+}
+
 func TestWholeChatSummaryTasksKeepVerifiedSourceAndFilters(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "synthetic_task_chat", "label": "Synthetic tasks", "source_type": "imap", "enabled": false, "settings": M{"username": "owner@example.test", "initial_assignment_days": 30}}, 201)

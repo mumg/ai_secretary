@@ -476,6 +476,9 @@ func (s *Server) ragRoutes() {
 		doc := q.one("SELECT d.* FROM rag_documents d WHERE cardinality($1::text[])>=0 AND d.id=$2 AND "+where, args...)
 		offset := q.paramInt("offset", 0, 0, 10000000)
 		limit := q.paramInt("limit", 8000, 1, 50000)
+		if q.r.URL.Query().Get("format") == "markdown" {
+			doc["content"] = ragDocumentMarkdown(doc)
+		}
 		runes := []rune(str(doc, "content"))
 		offset = min(offset, len(runes))
 		end := min(offset+limit, len(runes))
