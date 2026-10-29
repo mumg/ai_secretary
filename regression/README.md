@@ -7,6 +7,18 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Прежняя настройка LLM не видна в списке подключений после обновления:
+`cases/llm-legacy-connection-migration.json`
+(`TestLegacyLLMConnectionSurvivesHistoricalUpgrade`,
+`TestLegacyLLMConnectionSurvivesDefaultSwitch`,
+`TestLegacyLLMConnectionPreservesFileInheritance`,
+`TestLegacyLLMConnectionEditScopesCredentials`,
+`TestLegacyLLMDefaultsStayVisibleWithBundledRuntime`). Проверяются настоящие
+миграции со схем 0058, 0062, 0076 и 0099, сохранение параметров и ключа, отсутствие
+фонового копирования настроек, редактирование и запрет переноса ключа на другой
+API-адрес. Браузерный прогон проверяет карточку и единственный вариант default
+в каскаде (`platforms/web/tests/llm-routing.test.cjs`).
+
 Ложное устаревание фоновой обработки при занятом обслуживании очередей:
 `cases/worker-main-stale-maintenance-heartbeat.json`
 (`TestWorkerMainStatusUsesIndependentHeartbeat`,
