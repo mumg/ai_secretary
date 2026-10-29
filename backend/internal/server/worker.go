@@ -125,6 +125,7 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("person-directory", 5*time.Second, s.processPersonDirectory)
 	loop("rag-folders", 15*time.Second, s.processRAGFolder)
 	loop("sources", 10*time.Second, s.syncSources)
+	loop("mcp-catalog", 5*time.Second, s.syncMCPCatalog)
 	loop("maintenance", 30*time.Second, s.maintenance)
 	loop("notifications", 10*time.Second, s.dispatchNotifications)
 	loop("meeting-mail", 5*time.Second, s.dispatchMeetingMail)

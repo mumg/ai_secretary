@@ -379,6 +379,10 @@ func (q *request) workflowPluginNode(n workflowNode, env, step, run M, component
 			fail(422, "Tool arguments do not match its schema")
 		}
 	}
+	if str(component, "mcp_source_id") != "" {
+		q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"kind": "mcp", "status": "PENDING", "source_id": component["mcp_source_id"], "remote_name": component["mcp_tool_name"], "component": component["id"], "digest": component["digest"], "parameters": p, "side_effects": true, "idempotent": false}))
+		return "WAITING_PLUGIN", []int{}
+	}
 	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"plugin_id": component["plugin_id"], "component": component["id"], "digest": component["digest"], "parameters": p, "mode": run["mode"], "side_effects": component["side_effects"], "idempotent": component["idempotent"]}))
 	return "WAITING_PLUGIN", []int{}
 }

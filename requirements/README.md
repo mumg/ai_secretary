@@ -24,6 +24,7 @@
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
+| Подключение внешних MCP-серверов и инструменты LLM-чата | [external-mcp.md](external-mcp.md) |
 | Переписки и объединение писем | [EMAIL_THREADS.md](EMAIL_THREADS.md) |
 | Ручной терминологический словарь и коррекция ASR-транскриптов, включая МТС Линк | [terminology-dictionary-service.md](terminology-dictionary-service.md) |
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |

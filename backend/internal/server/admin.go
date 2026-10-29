@@ -33,6 +33,11 @@ func (q *request) sourceRead(row M, external bool) M {
 		return project("ExternalTaskSourceRead", row)
 	}
 	row["credential_configured"] = str(row, "credential_encrypted") != "" || q.fileSourceCredential(row) != ""
+	if row["source_type"] == "mcp" {
+		if cache := q.mcpCached(row); cache != nil {
+			row["mcp"] = M{"tool_count": len(workflowRecords(cache["tools"])), "server_name": cache["server_name"], "protocol_version": cache["protocol_version"], "catalog_updated_at": cache["updated_at"]}
+		}
+	}
 	row["refresh_token_configured"] = false
 	if str(row, "source_type") == "mts_link" && str(row, "credential_encrypted") != "" {
 		plain := must(q.server.Config.Decrypt(str(row, "credential_encrypted")))
@@ -76,6 +81,9 @@ func (q *request) tags(source string, ids any) {
 	}
 }
 func (q *request) saveSource(m M, existing M) M {
+	if str(m, "source_type") == "mcp" || str(existing, "source_type") == "mcp" {
+		return q.saveMCPSource(m, existing)
+	}
 	if str(m, "source_type") == "folder" || str(existing, "source_type") == "folder" {
 		return q.saveFolderSource(m, existing)
 	}
@@ -374,6 +382,7 @@ func (s *Server) adminRoutes() {
 			q.exec("DELETE FROM communication_sources WHERE id=$1", id)
 		}
 		q.exec("DELETE FROM component_statuses WHERE id=$1 AND component_type='event_loader'", "source-"+id)
+		q.wfExec(`DELETE FROM wf_sessions WHERE id=$1`, "mcp-tools:"+id)
 		q.exec("DELETE FROM daily_plans")
 		q.status = 204
 		return nil

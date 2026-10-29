@@ -380,7 +380,8 @@
     "enabled",
     "settings",
     "credential",
-    "tag_ids"
+    "tag_ids",
+    "clear_credential"
   ],
   "SourceRead": [
     "id",
@@ -395,7 +396,8 @@
     "last_error",
     "created_at",
     "updated_at",
-    "folder"
+    "folder",
+    "mcp"
   ],
   "ExternalTaskSourceWrite": [
     "label",

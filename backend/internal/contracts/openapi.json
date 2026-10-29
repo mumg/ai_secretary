@@ -10723,6 +10723,31 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "mcp": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tool_count": {
+                    "type": "integer"
+                  },
+                  "server_name": {
+                    "type": "string"
+                  },
+                  "protocol_version": {
+                    "type": "string"
+                  },
+                  "catalog_updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -10763,7 +10788,8 @@
               "exchange",
               "mts_link",
               "external_tasks",
-              "folder"
+              "folder",
+              "mcp"
             ],
             "title": "Source Type"
           },
@@ -10802,6 +10828,10 @@
               }
             ],
             "title": "Tag Ids"
+          },
+          "clear_credential": {
+            "type": "boolean",
+            "default": false
           }
         },
         "type": "object",

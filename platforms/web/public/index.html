@@ -431,15 +431,15 @@
         <a id="sourceWizardHelp" target="_blank" rel="noopener noreferrer" hidden>Открыть инструкцию</a>
       </div>
       <div class="form-stack">
-        <label>Тип<select id="sourceType"><option value="imap">IMAP</option><option value="exchange">Microsoft Exchange (EWS)</option><option value="mts_link" disabled>МТС Линк (старый источник)</option><option value="external_tasks">Внешний API задач</option></select></label>
+        <label>Тип<select id="sourceType"><option value="imap">IMAP</option><option value="exchange">Microsoft Exchange (EWS)</option><option value="mts_link" disabled>МТС Линк (старый источник)</option><option value="external_tasks">Внешний API задач</option><option value="mcp">Внешний MCP-сервер</option></select></label>
         <div id="nativeSourceFields">
         <div class="inline"><label>Идентификатор<input id="sourceId" pattern="[a-zA-Z0-9_-]+" required placeholder="work_mail"></label><label>Название<input id="sourceLabel" required placeholder="Рабочая почта"></label></div>
         <label class="toggle"><input id="sourceEnabled" type="checkbox" checked><span>Подключение включено</span></label>
         <fieldset class="source-tag-fieldset"><legend>Проекты</legend><div id="sourceTagPicker" class="tag-picker"></div></fieldset>
         <div id="sourceFields"></div>
-        <label>Глубина создания задач и поручений, дней<input id="sourceAssignmentDays" type="number" min="0" max="365" step="1" required></label>
+        <div id="sourceHistoryFields"><label>Глубина создания задач и поручений, дней<input id="sourceAssignmentDays" type="number" min="0" max="365" step="1" required></label>
         <p class="hint">Период до добавления источника, из которого можно создавать задачи и поручения. 0 — только новые события. Более старая переписка остаётся в архиве. Глубина загрузки истории задаётся отдельно.</p>
-        <p id="sourceAssignmentLegacyHint" class="hint" hidden>У этого источника ограничение не задано. Оставьте поле пустым, чтобы сохранить прежнее поведение. Уже созданные задачи и поручения сохранятся.</p>
+        <p id="sourceAssignmentLegacyHint" class="hint" hidden>У этого источника ограничение не задано. Оставьте поле пустым, чтобы сохранить прежнее поведение. Уже созданные задачи и поручения сохранятся.</p></div>
         <details id="sourceLinkRules">
           <summary>Правила разбора ссылок на источник</summary>
           <p class="hint">По одному регулярному выражению на строку. Идентификатор встречи извлекается из группы <code>(?P&lt;meeting_id&gt;...)</code>. Тип и идентификатор источника берутся из этой формы. Применяется первое совпавшее правило.</p>
@@ -450,7 +450,8 @@
           <p id="sourceLinkTestResult" class="hint" role="status" aria-live="polite"></p>
           <p class="hint">Проверка использует введённые правила без сохранения. Чтобы применить их, сохраните источник.</p>
         </details>
-        <label><span id="credentialLabel">Пароль или токен</span> <small id="credentialHint">обязателен при первом подключении</small><input id="sourceCredential" type="password" autocomplete="new-password"></label>
+        <label id="sourceCredentialField"><span id="credentialLabel">Пароль или токен</span> <small id="credentialHint">обязателен при первом подключении</small><input id="sourceCredential" type="password" autocomplete="new-password"></label>
+        <label id="sourceClearCredentialField" class="toggle" hidden><input id="sourceClearCredential" type="checkbox"><span>Удалить сохранённый токен</span></label>
         </div>
         <div id="pluginSourceFields" hidden>
           <label>Название источника<input id="pluginSourceLabel" maxlength="255"></label>

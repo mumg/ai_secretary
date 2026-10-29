@@ -77,6 +77,9 @@ func sourceWizardConfigured(source M, _ string) bool {
 		return false
 	}
 	switch str(source, "source_type") {
+	case "mcp":
+		settings := obj(source, "settings")
+		return str(settings, "endpoint") != "" && (str(settings, "auth_mode") == "none" || boolean(source, "credential_configured"))
 	case "external_tasks", "folder":
 		return true
 	case "imap":

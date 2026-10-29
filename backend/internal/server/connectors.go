@@ -72,6 +72,8 @@ func (s *Server) connectorRoutes() {
 			q.exchangeSync(source, true)
 		case "mts_link":
 			q.mtsSync(source, true)
+		case "mcp":
+			q.mcpSync(source)
 		case "external_tasks":
 		case "folder":
 			serverFolder(str(obj(source, "settings"), "root"))
