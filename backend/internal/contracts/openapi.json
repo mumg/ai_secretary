@@ -993,6 +993,20 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "raw preserves stored text; markdown renders structured analysis for reading before pagination.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "raw",
+                "markdown"
+              ],
+              "default": "raw"
+            }
           }
         ]
       }

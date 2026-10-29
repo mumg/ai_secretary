@@ -7,6 +7,21 @@
 
 ## Случаи, о которых сообщил пользователь
 
+Нечитаемый JSON знаний и отсутствие возврата к AI-чату:
+`cases/knowledge-analysis-presentation.json`
+(`TestKnowledgeAnalysisMarkdownPreservesRawAndPagination`,
+`TestKnowledgeMarkdownMeetingAndOrdinaryDocuments`, браузерные сценарии
+`knowledge` в `platforms/web/tests/ui.test.cjs`). Проверяются читаемые разделы,
+пагинация без потерь, сохранение исходного индекса, безопасный Markdown,
+возврат через оригинал к тому же чату, черновику и позиции чтения.
+
+Цикл успешных ответов резюме чата из-за ложного сброса watchdog:
+`cases/chat-summary-watchdog-loop.json`
+(`TestSlowChatSummarySurvivesWatchdogRecovery`,
+`TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass`). Проверяются
+активный долгий ответ, единственная фиксация снимка без повторной генерации,
+сохранение новых сообщений и восстановление действительно потерянного владельца.
+
 Прежняя настройка LLM не видна в списке подключений после обновления:
 `cases/llm-legacy-connection-migration.json`
 (`TestLegacyLLMConnectionSurvivesHistoricalUpgrade`,

@@ -75,6 +75,22 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "chat_summary_watchdog_loop" {
+				TestSlowChatSummarySurvivesWatchdogRecovery(t)
+				TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass(t)
+				return
+			}
+			if tc.Kind == "knowledge_analysis_presentation" {
+				TestKnowledgeAnalysisMarkdownPreservesRawAndPagination(t)
+				TestKnowledgeMarkdownMeetingAndOrdinaryDocuments(t)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=knowledge renders|knowledge pagination|knowledge direct", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("knowledge presentation/navigation regression: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "llm_legacy_connection_visibility" {
 				TestLegacyLLMConnectionSurvivesHistoricalUpgrade(t)
 				TestLegacyLLMConnectionSurvivesDefaultSwitch(t)

@@ -1677,3 +1677,33 @@ test('navigation badges show all unread objects and hide zero without moving sel
  assert.equal(d.querySelector('[data-new-count="review"]').hidden,true);
  assert.equal(d.querySelector('[data-new-count="delegations"]').textContent,'2');
 });
+
+test('knowledge renders Markdown and returns through original to the same chat',async t=>{
+ const api=createAPI(),base=api.handle;
+ const content='# Synthetic platform plan\n\n**Pilot confirmed**.\n\n## Решения\n\n- Use the existing service.\n\n## Следующие шаги\n\n- Prepare a report.\n\n<script>globalThis.syntheticInjected=true</script>';
+ const ref={key:'E1',kind:'knowledge',id:'synthetic-knowledge',title:'Synthetic knowledge',snippet:'Pilot confirmed'};api.data.chat[0].references=[ref];
+ const queries=[];api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');if(u.pathname==='/api/v1/rag/documents/synthetic-knowledge'){queries.push(u);return {ok:true,status:200,json:async()=>({id:ref.id,title:ref.title,kind:'thread',content:u.searchParams.get('offset')?'\n\n## Extra\n\n- Tail fact.':content,metadata:{kind:'analysis',source_kind:'thread',source_record_id:'thread1'},has_more:!u.searchParams.get('offset'),next_offset:u.searchParams.get('offset')?content.length+30:content.length,updated_at:'2026-01-01T10:00:00Z'})};}return base(url,options);};
+ const {w,d}=setup(t,api);await settle();click(d,'#chat-toggle');await settle();d.querySelector('#message').value='Synthetic unsent draft';
+ const chatHash=w.location.hash;click(d,'#chat-messages [data-open-id="synthetic-knowledge"]');await settle();
+ assert.equal(queries[0].searchParams.get('format'),'markdown');const detail=d.querySelector('#detail');
+ assert.match(detail.textContent,/Результаты анализа/);assert.ok(detail.querySelector('.markdown strong'));assert.equal(detail.querySelectorAll('.markdown li').length,2);
+ assert.equal(detail.querySelector('script'),null);assert.equal(w.syntheticInjected,undefined);assert.equal(detail.querySelector('[data-detail-back]').textContent,'← Назад');
+ click(d,'[data-knowledge-more]');await settle();assert.equal(detail.querySelectorAll('.markdown li').length,3);
+ const knowledgeHash=w.location.hash;detail.scrollTop=155;d.querySelector('#list-scroll').scrollTop=70;
+ click(d,'#detail [data-open-id="thread1"]');await settle();assert.ok(d.querySelector('[data-detail-back]'));
+ click(d,'[data-detail-back]');await settle();await settle();assert.equal(w.location.hash,knowledgeHash);assert.equal(d.querySelectorAll('#detail .markdown li').length,3);assert.equal(d.querySelector('#detail').scrollTop,155);assert.equal(d.querySelector('#list-scroll').scrollTop,70);
+ click(d,'[data-detail-back]');await settle();await settle();assert.equal(w.location.hash,chatHash);assert.equal(d.querySelector('#chat-pane').hidden,false);assert.equal(d.querySelector('#message').value,'Synthetic unsent draft');assert.ok(d.querySelector('#chat-messages [data-open-id="synthetic-knowledge"]'));
+});
+
+test('knowledge pagination appends Markdown and direct links have no unrelated back target',async t=>{
+ const api=createAPI(),base=api.handle,queries=[];
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');if(u.pathname==='/api/v1/rag/documents/synthetic-page'){queries.push(u);const offset=Number(u.searchParams.get('offset')||0);return {ok:true,status:200,json:async()=>({id:'synthetic-page',title:'Synthetic knowledge page',kind:'document',metadata:{kind:'document'},content:offset?'\n- Second fact.':'## Facts\n\n- First fact.',has_more:!offset,next_offset:23,updated_at:'2026-01-01T10:00:00Z'})};}return base(url,options);};
+ const {d}=setup(t,api,'#tab=tasks&kind=knowledge&id=synthetic-page');await settle();assert.equal(d.querySelector('[data-detail-back]'),null);click(d,'[data-knowledge-more]');await settle();assert.equal(queries[1].searchParams.get('format'),'markdown');assert.equal(queries[1].searchParams.get('offset'),'23');assert.equal(d.querySelectorAll('#detail .markdown li').length,2);assert.equal(d.querySelector('[data-knowledge-more]'),null);
+});
+
+
+test('knowledge direct project scope survives loading before project options',async t=>{
+ const api=createAPI(),base=api.handle;let scope;
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');if(u.pathname==='/api/v1/rag/documents/scoped-knowledge'){scope=u.searchParams.get('project_ids');return {ok:true,status:200,json:async()=>({id:'scoped-knowledge',title:'Synthetic scoped knowledge',kind:'document',content:'Scoped material',metadata:{kind:'document'},has_more:false})};}return base(url,options);};
+ const {d}=setup(t,api,'#tab=tasks&kind=knowledge&id=scoped-knowledge&chat_scope=synthetic-project');await settle();assert.equal(scope,'synthetic-project');assert.match(d.querySelector('#detail').textContent,/Scoped material/);
+});

@@ -236,6 +236,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       params.set("id", state.selected.id);
     }
     if (state.chat) {params.set("chat","1");if(state.chatSession)params.set("chat_id",state.chatSession);if($("chat-project").value)params.set("chat_scope",$("chat-project").value);}
+    if (state.selected?.kind === "knowledge" && (state.chatScope || $("chat-project").value)) params.set("chat_scope", state.chatScope || $("chat-project").value);
     const next = `#${params}`;
     if (location.hash !== next)
       history[replace ? "replaceState" : "pushState"](
@@ -253,6 +254,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     history.replaceState(
       {
         ...history.state,
+        knowledgeLength: state.selected?.kind === "knowledge" ? state.detail?.next_offset : undefined,
         listScroll: $("list-scroll").scrollTop,
         detailScroll: $("detail").scrollTop,
       },
@@ -348,9 +350,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     memoryProjectsLoaded=true;
   }
-  function knowledgePath(id) { const scope=$("chat-project").value; return `/rag/documents/${id}?${scope==="*"?"all_projects=true":`project_ids=${encodeURIComponent(scope)}`}`; }
+  function knowledgePath(id) { const scope=state.chatScope || $("chat-project").value; return `/rag/documents/${id}?format=markdown&${scope==="*"?"all_projects=true":`project_ids=${encodeURIComponent(scope)}`}`; }
   function knowledgeHTML(x) {
-    return head(tr("База знаний"))+`<h2>${e(x.title)}</h2><p class="muted">${e(x.metadata?.kind || x.kind)} · ${e(date(x.updated_at))}</p>${x.metadata?.truncated || x.has_more ? `<p>${tr("Показан фрагмент материала")}</p>`:""}${markdown(x.content)}${x.has_more?`<button data-knowledge-more>${tr("Показать ещё")}</button>`:""}${x.metadata?.source_kind ? openButton(x.metadata.source_kind,x.metadata.source_record_id,tr("Открыть оригинал")):""}`;
+    return head(tr("База знаний"))+`<h2>${e(x.title)}</h2><p class="muted">${e(({analysis:tr("Результаты анализа"),thread:tr("Резюме переписки"),result:tr("Итоги встречи"),memory:tr("Память"),document:tr("Документ")})[x.metadata?.kind || x.kind] || x.metadata?.kind || x.kind)} · ${e(date(x.updated_at))}</p>${x.metadata?.truncated || x.has_more ? `<p>${tr("Показан фрагмент материала")}</p>`:""}${markdown(x.content)}${x.has_more?`<button data-knowledge-more>${tr("Показать ещё")}</button>`:""}${x.metadata?.source_kind ? openButton(x.metadata.source_kind,x.metadata.source_record_id,tr("Открыть оригинал")):""}`;
   }
   function memoryHTML(x) {
     const origin=x.origin?.metadata;
@@ -1018,7 +1020,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function setDetail(html, refs = [], preserve = false) {
     const scroll = $("detail").scrollTop;
     $("detail").classList.remove("result-editing", "task-editing");
-    const back=state.selected?.kind==="event" && history.state?.detailBack?`<div class="actions"><button type="button" data-detail-back>← ${tr("Назад")}</button></div>`:"";
+    const back=state.selected && history.state?.detailBack?`<div class="actions"><button type="button" data-detail-back>← ${tr("Назад")}</button></div>`:"";
     $("detail").innerHTML = back+html;
     renderWorkflowObjectActions();
     C.linkifyText($("detail"));
@@ -1071,6 +1073,16 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           knowledge: knowledgePath(selected.id),
         }[selected.kind];
         data = await api(path, { signal });
+        if (selected.kind === "knowledge") {
+          const wanted = quiet ? state.detail?.next_offset : history.state?.knowledgeLength;
+          while (data.has_more && data.next_offset < (wanted || 0)) {
+            const offset = data.next_offset;
+            const page = await api(knowledgePath(selected.id)+`&offset=${offset}`, {signal});
+            if (serial !== detailSerial || key !== selectionKey(state.selected)) return;
+            data = {...page,content:data.content+page.content};
+            if (!page.content || page.next_offset <= offset) break;
+          }
+        }
         if (quiet && selected.kind === "thread") {
           const wanted = state.detail?.events?.length || 30;
           while (data.has_more_events && data.events.length < wanted) {
@@ -1138,7 +1150,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
   }
   async function selectRecord(kind, id, { back = false } = {}) {
-    const detailBack = back && kind === "event" && !!state.selected && selectionKey(state.selected) !== selectionKey({kind,id});
+    const detailBack = back && (state.chat || !!state.selected && selectionKey(state.selected) !== selectionKey({kind,id}));
     storeScroll();
     state.selected = { kind, id };
     state.chat = false;
@@ -1692,7 +1704,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       return;
     }
     if (b.hasAttribute("data-detail-back")) {
-      if (history.state?.detailBack) history.back();
+      if (history.state?.detailBack) { storeScroll(); history.back(); }
       return;
     }
     if (b.dataset.openKind) {
@@ -1704,7 +1716,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         }, 240);
         return;
       }
-      await selectRecord(b.dataset.openKind, b.dataset.openId, {back:!!b.closest("#detail")});
+      await selectRecord(b.dataset.openKind, b.dataset.openId, {back:!!b.closest("#detail, #chat-pane")});
       return;
     }
     if (b.dataset.copy) {
