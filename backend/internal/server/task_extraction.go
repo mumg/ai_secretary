@@ -16,11 +16,11 @@ func (s *Server) processTaskExtraction(ctx context.Context) bool {
 		if q.processingPaused() {
 			return false
 		}
-		rows := q.rows(`SELECT * FROM communication_events
+		rows := q.rows(`SELECT * FROM communication_events e
 			WHERE analysis_state='COMPLETED'
 			AND analysis_result::jsonb->'task_extraction'->>'status'='PENDING'
 			AND COALESCE((analysis_result::jsonb->'task_extraction'->>'next_at')::timestamptz,now())<=now()
-			ORDER BY COALESCE((analysis_result::jsonb->'task_extraction'->>'attempts')::integer,0),occurred_at,id
+			ORDER BY ` + processingPrioritySQL("task_extraction", "e.id") + ` COALESCE((analysis_result::jsonb->'task_extraction'->>'attempts')::integer,0),occurred_at,id
 			FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
 		if len(rows) == 0 {
 			return false
@@ -28,6 +28,7 @@ func (s *Server) processTaskExtraction(ctx context.Context) bool {
 		event := rows[0]
 		eventID = event["id"]
 		workflowID = q.workflowStartBackground("task_extraction.requested", "focused_tasks", str(event, "id"), event)
+		q.clearProcessingPriority("task_extraction", eventID)
 		return true
 	})
 	if err == nil && workflowID != "" {

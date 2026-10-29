@@ -704,8 +704,9 @@ func (q *request) processingStatus() M {
 	}
 	stats := q.one(`SELECT count(*) AS events_total,
  count(*) FILTER (WHERE analysis_state='COMPLETED') AS events_completed,
- count(*) FILTER (WHERE analysis_state IN ('COMPLETED','IGNORED','SKIPPED','FAILED')) AS events_finished,
+ count(*) FILTER (WHERE analysis_state IN ('COMPLETED','IGNORED','SKIPPED','FAILED','CANCELLED')) AS events_finished,
  count(*) FILTER (WHERE analysis_state IN ('IGNORED','SKIPPED')) AS events_excluded,
+ count(*) FILTER (WHERE analysis_state='CANCELLED') AS events_cancelled,
  count(*) FILTER (WHERE analysis_state='COMPLETED' AND analyzed_at>=now()-interval '15 minutes' AND analyzed_at<=now()) AS events_completed_last_15m
  FROM communication_events`)
 	for key, value := range stats {
@@ -728,6 +729,7 @@ func (q *request) processingStatus() M {
           count(*) FILTER(WHERE ready AND topic_summary_status<>'PROCESSING' AND message_count>0 AND
            (topic_summary_target_version IS DISTINCT FROM expected_version OR topic_summary_target_count IS DISTINCT FROM message_count OR
             (topic_summary_status='READY' AND pending_messages) OR
+ (topic_summary_status='CANCELLED' AND ` + threadCancelledNewDataSQL("topic_work") + `) OR
             (topic_summary_status IN ('PENDING','FAILED') AND topic_summary_attempts<3 AND (topic_summary_retry_at IS NULL OR topic_summary_retry_at<=now())))) AS pending,
           count(*) FILTER(WHERE ready AND topic_summary_status='FAILED' AND topic_summary_retry_at>now() AND topic_summary_attempts<3 AND message_count>0) AS retry_waiting,
           count(*) FILTER(WHERE topic_summary_status='PROCESSING' AND updated_at<now()-interval '30 minutes') AS stuck FROM topic_work`)

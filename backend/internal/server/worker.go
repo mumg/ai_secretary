@@ -241,6 +241,7 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		eventID = event["id"]
 		attempts = int(num(event, "analysis_attempts")) + 1
 		q.update("communication_events", eventID, M{"analysis_state": "PROCESSING", "analysis_attempts": attempts, "next_analysis_at": nil})
+		q.clearProcessingPriority("events", eventID)
 		return true
 	})
 	if e == nil && worked && eventID != nil {
@@ -719,7 +720,7 @@ func (s *Server) processContext(ctx context.Context) bool {
 		if q.processingPaused() {
 			return false
 		}
-		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.status<>'PROCESSING' AND c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
+		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.status<>'PROCESSING' AND c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY " + processingPrioritySQL("contexts", "c.meeting_id") + " m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
 		if len(rows) == 0 {
 			return false
 		}
@@ -731,6 +732,7 @@ func (s *Server) processContext(ctx context.Context) bool {
 		}
 		m["generation"] = newID()
 		q.exec("UPDATE meeting_contexts SET status='PROCESSING',started_at=now(),generation=$2 WHERE meeting_id=$1", m["meeting_id"], m["generation"])
+		q.clearProcessingPriority("contexts", meetingID)
 		workflowID = q.workflowStartBackground("meeting_context.requested", "meeting_context", str(m, "meeting_id"), m)
 
 		return true
