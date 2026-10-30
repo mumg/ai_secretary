@@ -944,11 +944,11 @@ function renderPlugins() {
     return;
   }
   list.innerHTML = packages.map(plugin => `
-    <article class="source-card plugin-card" data-plugin-id="${escapeAttr(plugin.id)}">
+    <article class="source-card plugin-card${plugin.kind === "tools" ? " plugin-card-tools" : ""}" data-plugin-id="${escapeAttr(plugin.id)}">
       <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.kind === "tools" ? ` · ${tr("Инструменты")}` : plugin.kind === "workflow" ? " · Процесс" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
         </div>
+        ${plugin.kind === "tools" ? `<p>${tr("Инструменты доступны после установки. Выполнение запускается по требованию.")}</p><p>${plugin.enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</p>${plugin.runtime_state === "ERROR" ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}` : ""}
       </div>
-      ${plugin.kind === "tools" ? `<p>${tr("Инструменты доступны после установки. Выполнение запускается по требованию.")}</p><p>${plugin.enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</p>${plugin.runtime_state === "ERROR" ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}` : ""}
       <div class="card-actions plugin-card-delete">${plugin.kind === "tools" ? `${plugin.permissions?.some(permission => ["files.read", "files.write"].includes(permission)) ? `<button type="button" data-plugin-action="files" data-id="${escapeAttr(plugin.id)}">${tr("Файлы и папки")}</button>` : ""}<button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button>` : ""}<button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
     </article>`).join("");
 }

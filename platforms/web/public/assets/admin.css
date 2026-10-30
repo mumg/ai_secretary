@@ -79,6 +79,9 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .source-card { padding: 19px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--card); }
 .plugin-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
 .plugin-card-main, .plugin-card .plugin-heading > div { min-width: 0; }
+.plugin-card-tools { grid-template-columns: minmax(0, 1fr); }
+.plugin-card-tools .plugin-card-main { display: grid; gap: 12px; }
+.plugin-card-tools .plugin-card-delete { justify-self: start; flex-wrap: wrap; }
 .plugin-card-main > .card-actions { margin-top: 12px; }
 .plugin-card h3, .plugin-card p { overflow-wrap: anywhere; }
 .plugin-upload-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 18px; }
