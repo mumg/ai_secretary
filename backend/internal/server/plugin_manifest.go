@@ -26,6 +26,7 @@ var pluginCapabilityFields = []struct {
 	{"icon", false, true},
 	{"workflow_components", false, false},
 	{"tools", false, false},
+	{"file_readers", false, false},
 	{"diagnostics", false, true},
 	{"address_book", false, true},
 }

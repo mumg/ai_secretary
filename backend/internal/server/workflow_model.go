@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -244,9 +245,12 @@ func (q *request) workflowSeed() {
 func (q *request) workflowCatalog() []M {
 	items := workflowBuiltinComponents()
 	items = append(items, q.workflowFunctionComponents()...)
-	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.source_id,s.label FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND (package_manifest->'workflow_components' IS NOT NULL OR package_manifest->'tools' IS NOT NULL) AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT s.configuration_deleted AND NOT p.is_adapter`) {
+	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.permissions,p.source_id,s.label FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND (package_manifest->'workflow_components' IS NOT NULL OR package_manifest->'tools' IS NOT NULL) AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT s.configuration_deleted AND NOT p.is_adapter`) {
 		for _, raw := range pluginToolComponents(obj(p, "package_manifest")) {
 			c := workflowClone(raw)
+			if !slices.Contains(stringsArray(p["permissions"]), pluginFilesRead) {
+				delete(c, "file_reader")
+			}
 			c["id"] = str(p, "id") + ":" + str(c, "id")
 			c["plugin_id"], c["digest"] = p["id"], p["package_sha256"]
 			c["package_id"], c["capability_id"] = p["package_id"], p["capability_id"]

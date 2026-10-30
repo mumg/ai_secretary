@@ -21,7 +21,7 @@ export function handlers(transport,settings={}) {
   };
   const result={list_styles:async()=>({styles:office.styles,custom_theme:'Можно передать theme с font, foreground, background, accent и muted; цвета RRGGBB.'})};
   result.list_files=wrap((_,api)=>api.list());
-  for(const [id,read] of Object.entries({inspect_file:office.inspectFile,read_docx:office.readDocx,read_xlsx:office.readXlsx,read_pptx:office.readPptx})) {
+  for(const [id,read] of Object.entries({extract_text:office.extractText,inspect_file:office.inspectFile,read_docx:office.readDocx,read_xlsx:office.readXlsx,read_pptx:office.readPptx})) {
     result[id]=wrap(async(args,api)=>read(Buffer.from((await api.read(args.file_id)).data_base64,'base64'),args));
   }
   for(const [format,create] of Object.entries({docx:office.createDocx,xlsx:office.createXlsx,pptx:office.createPptx})) {

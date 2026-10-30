@@ -7,7 +7,7 @@ from pathlib import Path
 import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "1.0.0"
+VERSION = json.loads((HERE / "package.json").read_text())["version"]
 def build(output: Path) -> None:
     files = {name: (HERE / name).read_bytes() for name in ("dist/plugin.cjs", "dist/THIRD_PARTY_NOTICES.txt", "tools.json", "assets/icon.png", "assets/NOTICE.md")}
     files["sdk-LICENSE"] = (ROOT / "plugin-sdk/LICENSE").read_bytes()
@@ -17,6 +17,10 @@ def build(output: Path) -> None:
         "source_capabilities": [{"id": "office", "label": "Документы, таблицы и презентации", "direct_connection": True,
             "source_mode": "on_demand", "permissions": permissions,
             "tools": json.loads((HERE / "tools.json").read_text()),
+            "file_readers": [{"tool_id": "extract_text", "extensions": [".docx", ".xlsx", ".pptx"],
+                "mime_types": ["application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation"], "max_file_bytes": 16 << 20}],
             "settings_fields": [{"id": "default_style", "label": "Стиль по умолчанию", "options": [
                 {"value": "business", "label": "Деловой"}, {"value": "dark", "label": "Тёмный"}]}],
             "configuration_steps": [{"id": "style", "label": "Оформление", "fields": ["default_style"]}]}],

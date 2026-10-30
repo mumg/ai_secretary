@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,13 +118,27 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"default_style": "business"}}, 200)
 	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 200)
 	catalog := M(call(t, s, "GET", "/api/v1/tools", nil, 200).(map[string]any))
-	count := 0
+	count, readers := 0, 0
 	for _, tool := range workflowRecords(catalog["items"]) {
 		if strings.HasPrefix(str(tool, "id"), id+":") {
 			count++
+			if reader := obj(tool, "file_reader"); len(reader) > 0 {
+				readers++
+				if reader["tool_id"] != id+":extract_text" || len(stringsArray(reader["extensions"])) != 3 || num(reader, "max_file_bytes") != 16<<20 {
+					t.Fatal("Office file reader mismatch", reader)
+				}
+				for _, ext := range []string{".docx", ".xlsx", ".pptx"} {
+					if !slices.Contains(stringsArray(reader["extensions"]), ext) || !slices.Contains(stringsArray(reader["mime_types"]), pluginFileTypes[ext]) {
+						t.Fatal(reader)
+					}
+				}
+			}
 		}
 	}
-	if count != 10 {
+	if readers != 1 {
+		t.Fatalf("Office file readers missing: %d", readers)
+	}
+	if count != 11 {
 		t.Fatalf("Office tools missing from LLM catalog: %d", count)
 	}
 	httpServer := httptest.NewServer(s)
@@ -160,6 +175,7 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		t.Fatalf("Office tool %s timed out: %s", tool, errors)
 		return nil
 	}
+	ragRoot := t.TempDir()
 	for _, sample := range []struct {
 		format string
 		args   M
@@ -176,7 +192,65 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		if read["format"] != sample.format {
 			t.Fatal("Office output not readable", read)
 		}
+		extracted := runTool("extract_text", M{"file_id": saved["id"]})
+		if str(extracted, "text") == "" || boolean(extracted, "truncated") {
+			t.Fatal("text extraction failed", extracted)
+		}
+		download := httptest.NewRecorder()
+		s.ServeHTTP(download, httptest.NewRequest("GET", str(saved, "download_url"), nil))
+		if download.Code != 200 {
+			t.Fatal("cannot download RAG fixture")
+		}
+		check(os.WriteFile(filepath.Join(ragRoot, "synthetic."+sample.format), download.Body.Bytes(), 0600))
 	}
+	folder := M(call(t, s, "POST", "/api/v1/rag/folders", M{"label": "Synthetic Office folder", "root": ragRoot}, 201).(map[string]any))
+	if !s.processRAGFolder(ctx) {
+		t.Fatal("RAG scan did not queue Office readers")
+	}
+	var jobs []M
+	ragJob(t, s, func(q *request) {
+		jobs = q.rows("SELECT * FROM rag_file_extractions WHERE folder_id=$1", folder["id"])
+		if len(jobs) != 3 {
+			t.Fatalf("expected three queued readers, got %d", len(jobs))
+		}
+	})
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, job := range jobs {
+			s.drainWorkflow(ctx, str(job, "run_id"))
+		}
+		for s.processRAGFileExtraction(ctx) {
+		}
+		var count int
+		check(s.Pool.QueryRow(ctx, "SELECT count(*) FROM rag_documents WHERE folder_id=$1", folder["id"]).Scan(&count))
+		if count == 3 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	ragJob(t, s, func(q *request) {
+		docs := q.rows("SELECT * FROM rag_documents WHERE folder_id=$1", folder["id"])
+		if len(docs) != 3 {
+			t.Fatalf("RAG did not consume Office results: jobs=%v", q.rows("SELECT path,state,error FROM rag_file_extractions WHERE folder_id=$1", folder["id"]))
+		}
+		for _, doc := range docs {
+			if obj(doc, "metadata")["extraction_tool"] != id+":extract_text" || str(doc, "content") == "" {
+				t.Fatal("missing extraction provenance", doc)
+			}
+		}
+		if num(q.one("SELECT count(*) AS n FROM rag_file_extractions WHERE payload IS NOT NULL"), "n") != 0 {
+			t.Fatal("transient inputs retained")
+		}
+	})
+	if !s.processRAGFolder(ctx) {
+		t.Fatal("completion did not schedule reconciliation")
+	}
+	ragJob(t, s, func(q *request) {
+		if num(q.one("SELECT count(*) AS n FROM wf_runs WHERE object_type='rag_file'"), "n") != 3 {
+			t.Fatal("unchanged files were re-extracted")
+		}
+	})
+
 	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/disable", M{}, 200)
 	for _, tool := range workflowRecords(M(call(t, s, "GET", "/api/v1/tools", nil, 200).(map[string]any))["items"]) {
 		if strings.HasPrefix(str(tool, "id"), id+":") {

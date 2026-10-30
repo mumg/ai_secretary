@@ -100,6 +100,7 @@ func pluginPublic(row M) M {
 	public["settings_fields"] = obj(row, "package_manifest")["settings_fields"]
 	public["auth_flows"] = obj(row, "package_manifest")["auth_flows"]
 	public["resource_rules"] = obj(row, "package_manifest")["resource_rules"]
+	public["file_readers"] = obj(row, "package_manifest")["file_readers"]
 	public["source_capabilities"] = obj(row, "package_manifest")["source_capabilities"]
 	if str(obj(row, "package_manifest"), "icon") != "" {
 		public["icon_url"] = "/api/v1/admin/plugin-icons/" + str(public, "id")

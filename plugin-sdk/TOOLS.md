@@ -78,3 +78,46 @@ folders are owned by the host, outside the read-only plugin sandbox.
 
 See [file requirements](../requirements/plugins/microsoft-office.md) and
 [the OpenAPI contract](../backend/internal/contracts/plugin-openapi.json).
+
+## Declaring file readers
+
+Add optional `file_readers` alongside `tools` in the package manifest or source
+capability. The OpenAPI schema is `PluginFileReader`:
+
+```json
+{
+  "file_readers": [{
+    "tool_id": "extract_text",
+    "extensions": [".docx"],
+    "mime_types": ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    "max_file_bytes": 16777216
+  }]
+}
+```
+
+The referenced tool accepts `{ "file_id": "<host UUID>" }`, is read-only and
+idempotent, and uses `files.read` plus `workflow.execute`. Its output schema must
+require `text` (string, at most 200,000 characters) and `truncated` (boolean).
+Additional fields are allowed by its own schema. Calling it with only `file_id`
+must cover the whole document within the output limit; interactive paginated
+readers should remain separate tools.
+
+For example: `{ "text": "Extracted document text", "truncated": false }`.
+Use `execution.stepId` and `execution.leaseToken` with `files:read` as above.
+RAG input IDs are transient: they work only inside the assigned reader run and
+are not returned by `files:list`. Never cache them for later tool calls.
+
+`GET /api/v1/admin/plugins` exposes declarations in `file_readers` (and under
+`source_capabilities` for a template). `GET /api/v1/tools` and tool search expose
+`file_reader` only on the corresponding available reader; `tool_id` there is
+qualified as `<plugin_instance_id>:<tool_id>`. Consumers can inspect these fields
+without starting a process. Connected-folder scans select eligible readers by
+extension, known MIME type, size and project grants. The host queues a durable
+workflow and starts the plugin on demand. Extraction failures are retried up to
+three attempts; a manual folder scan resets failed attempts. Input bytes are
+released after completion/failure; the indexed document records the tool ID,
+package digest and file hash. If no eligible reader exists, the built-in parser
+remains available for its supported formats.
+
+Behavioral requirements: [RAG file tools](../requirements/rag-file-tools.md) and
+[file reader declarations](../requirements/plugins/adapters-and-sources.md#декларации-чтения-файлов).

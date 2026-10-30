@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {zipSync,strToU8} from 'fflate';
 import {XMLParser} from 'fast-xml-parser';
-import {createDocx,createXlsx,createPptx,readDocx,readXlsx,readPptx,inspectFile,extractImage,unpack} from './engine.mjs';
+import {createDocx,createXlsx,createPptx,readDocx,readXlsx,readPptx,inspectFile,extractImage,unpack,extractText} from './engine.mjs';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQ1sAAAAASUVORK5CYII=','base64');
 const asset=async()=>({data_base64:png.toString('base64')});
 
@@ -56,4 +56,15 @@ test('Office readers reject traversal, duplicate names, XML entities, huge decla
 test('PPTX rejects blocks outside slide bounds and external images',async()=>{
  await assert.rejects(createPptx({slides:[{blocks:[{type:'text',text:'Overflow',x:13,y:7,w:2,h:2}]}]}),/exceeds canvas/);
  await assert.rejects(createDocx({blocks:[{type:'image',file_id:'external'}]},async()=>({data_base64:Buffer.from('not an image').toString('base64')})),/PNG\/JPEG/);
+});
+
+test('RAG extraction covers all document blocks, workbook sheets, slides and notes',async()=>{
+ const doc=await createDocx({blocks:Array.from({length:120},(_,i)=>({type:'paragraph',text:'Paragraph '+i}))});
+ const docText=await extractText(doc);assert.ok(docText.text.includes('Paragraph 119'));assert.equal(docText.truncated,false);
+ const book=await createXlsx({sheets:[{name:'First',rows:Array.from({length:120},(_,i)=>[i])},{name:'Second',rows:[['Final sheet marker']]}]});
+ const bookText=await extractText(book);assert.ok(bookText.text.includes('A120: 119'));assert.ok(bookText.text.includes('Final sheet marker'));
+ const deck=await createPptx({slides:[{title:'First slide'},{title:'Last slide',notes:'Final speaker note'}]});
+ const deckText=await extractText(deck);assert.ok(deckText.text.includes('Last slide'));assert.ok(deckText.text.includes('Final speaker note'));assert.equal(deckText.truncated,false);
+ const long=await createDocx({blocks:Array.from({length:30},()=>({type:'paragraph',text:'x'.repeat(9000)}))});
+ const bounded=await extractText(long);assert.equal(bounded.truncated,true);assert.ok(bounded.text.length<=200000);
 });

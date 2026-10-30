@@ -88,8 +88,8 @@ function page(items,offset=0,limitCount=40) {
   number(offset,0,0,100000);number(limitCount,40,1,100);limit(Number.isInteger(offset)&&Number.isInteger(limitCount),'Invalid page');
   return {items:items.slice(offset,offset+limitCount),total:items.length,next_offset:offset+limitCount<items.length?offset+limitCount:null};
 }
-export function readDocx(bytes,args={}) {
-  const files=unpack(bytes);const document=xml(files,'word/document.xml',true);
+function docxBlocks(files) {
+  const document=xml(files,'word/document.xml',true);
   const body=document.find(n=>n['w:document'])?.['w:document'].find(n=>n['w:body'])?.['w:body'];limit(body,'Invalid Word document');
   const blocks=[];
   for(const node of body) {
@@ -97,7 +97,10 @@ export function readDocx(bytes,args={}) {
       blocks.push({type:'paragraph',text:texts(p.filter(n=>!n['w:pPr'])),style:properties.find(n=>n['w:pStyle'])?.[':@']?.['@_w:val']||null,list:properties.some(n=>n['w:numPr'])});
     } else if(node['w:tbl']) blocks.push({type:'table',rows:node['w:tbl'].filter(n=>n['w:tr']).map(n=>n['w:tr'].filter(c=>c['w:tc']).map(c=>c['w:tc'].filter(p=>p['w:p']).map(p=>texts(p['w:p'].filter(n=>!n['w:pPr']))).join('\n')))});
   }
-  return {format:'docx',...page(blocks,args.offset,args.limit),images:images(files)};
+  return blocks;
+}
+export function readDocx(bytes,args={}) {
+  const files=unpack(bytes);return {format:'docx',...page(docxBlocks(files),args.offset,args.limit),images:images(files)};
 }
 export async function readXlsx(bytes,args={}) {
   const files=unpack(bytes);const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(Buffer.from(bytes));
@@ -117,8 +120,8 @@ export async function readXlsx(bytes,args={}) {
   }
   return {format:'xlsx',sheets,sheet:selected.name,rows,next_row:start+count<=selected.rowCount?start+count:null,formulas_recalculated:false,images:images(files)};
 }
-export function readPptx(bytes,args={}) {
-  const files=unpack(bytes),presentation=xml(files,'ppt/presentation.xml')['p:presentation'];
+function pptxSlides(files) {
+  const presentation=xml(files,'ppt/presentation.xml')['p:presentation'];
   const rels=relations(files,'ppt/_rels/presentation.xml.rels');
   const slides=list(presentation?.['p:sldIdLst']?.['p:sldId']).map((entry,index)=>{
     const rel=rels[entry['@r:id']];limit(rel&&!rel.external,'Invalid slide relationship');
@@ -150,8 +153,12 @@ export function readPptx(bytes,args={}) {
     let notes='';if(notesRel) {const notesXml=xml(files,resolvePart(part,notesRel.target))['p:notes'];notes=list(notesXml?.['p:cSld']?.['p:spTree']?.['p:sp']).filter(s=>s['p:nvSpPr']?.['p:nvPr']?.['p:ph']?.['@type']==='body').map(s=>list(s['p:txBody']?.['a:p']).map(texts).join('\n')).join('\n');}
     return {slide:index+1,blocks,notes};
   });
-  return {format:'pptx',...page(slides,args.offset,args.limit),images:images(files)};
+  return slides;
 }
+export function readPptx(bytes,args={}) {
+  const files=unpack(bytes);return {format:'pptx',...page(pptxSlides(files),args.offset,args.limit),images:images(files)};
+}
+
 async function imageData(id,loadAsset) {
   limit(typeof id==='string'&&loadAsset,'An image file_id is required');
   const result=await loadAsset(id);const bytes=Buffer.from(result.data_base64,'base64');
@@ -226,4 +233,21 @@ export async function createPptx(spec,loadAsset) {
 }
 export function extractImage(bytes,part) {
  const files=unpack(bytes);limit(images(files).some(i=>i.part===part),'Image part not found');return Buffer.from(files[part]);
+}
+
+// The RAG contract is format-independent and bounded; it never silently returns
+// just the first page/sheet from the interactive reader tools.
+export async function extractText(bytes) {
+ const files=unpack(bytes),parts=[];let length=0,truncated=false,format;
+ const append=value=>{const text=String(value??'').trim();if(!text)return true;const left=200000-length;if(left<=0){truncated=true;return false;}const piece=(text+'\n').slice(0,left);parts.push(piece);length+=piece.length;if(piece.length<text.length+1){truncated=true;return false;}return true;};
+ const blocks=items=>{for(const b of items){if(b.type==='table'){for(const row of b.rows)if(!append(row.join(' | ')))return false;}else if(b.type==='chart'){for(const series of b.series)if(!append(series.name+': '+series.labels.map((label,i)=>label+' = '+series.values[i]).join('; ')))return false;}else if(!append(b.text))return false;}return true;};
+ if(files['word/document.xml']){format='docx';blocks(docxBlocks(files));}
+ else if(files['ppt/presentation.xml']){format='pptx';for(const slide of pptxSlides(files)){if(!append('## Слайд '+slide.slide)||!blocks(slide.blocks)||!append(slide.notes))break;}}
+ else if(files['xl/workbook.xml']){
+  format='xlsx';const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(Buffer.from(bytes));
+  const cellText=cell=>{const v=cell.value;if(v==null)return '';if(cell.formula)return cell.result==null?'='+cell.formula:String(cell.result);if(v instanceof Date)return v.toISOString();if(v.richText)return v.richText.map(r=>r.text).join('');return String(v.text??v.error??v);};
+  outer:for(const sheet of workbook.worksheets){if(!append('## '+sheet.name))break;let stop=false;sheet.eachRow(row=>{if(stop)return;const values=[];row.eachCell(cell=>values.push(cell.address+': '+cellText(cell)));if(!append(values.join(' | ')))stop=true;});if(stop)break outer;}
+ }else throw new Error('Unsupported Office package');
+ let text=parts.join('').trimEnd();if(/[\uD800-\uDBFF]$/.test(text))text=text.slice(0,-1);
+ return {text,truncated,format};
 }

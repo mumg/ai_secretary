@@ -123,6 +123,7 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("contexts", 15*time.Second, s.processContext)
 	loop("rag-index", 10*time.Second, s.processRAG)
 	loop("person-directory", 5*time.Second, s.processPersonDirectory)
+	loop("rag-file-extraction", 2*time.Second, s.processRAGFileExtraction)
 	loop("rag-folders", 15*time.Second, s.processRAGFolder)
 	loop("sources", 10*time.Second, s.syncSources)
 	loop("mcp-catalog", 5*time.Second, s.syncMCPCatalog)

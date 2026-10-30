@@ -80,7 +80,7 @@ func TestPluginDemandQueuesAndStopFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkWork(true)
-	if work, err := pluginWorkPending(ctx, s.Pool, "synthetic_demand", "test-digest", false); err != nil || work {
+	if work, err := s.pluginWorkPending(ctx, s.Pool, "synthetic_demand", "test-digest", false); err != nil || work {
 		t.Fatal("cold runtime started for another live lease", work, err)
 	}
 	if _, err := s.Pool.Exec(ctx, `UPDATE plugin_resource_searches SET state='COMPLETED' WHERE id=$1`, id); err != nil {

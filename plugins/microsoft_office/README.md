@@ -1,7 +1,8 @@
 # Microsoft Office plugin
 
 Offline Node.js tools for DOCX, XLSX and PPTX. The server must support the
-file API introduced by migration 0100. No Microsoft Office installation is
+file API introduced by migration 0100, the `file_readers` manifest
+contract and migration 0101 for automatic RAG extraction. No Microsoft Office installation is
 needed for generation or structural reading.
 
 Requirements: [Microsoft Office](../../requirements/plugins/microsoft-office.md).
@@ -18,7 +19,7 @@ npm run build --prefix plugins/microsoft_office
 python3 plugins/microsoft_office/build_plugin.py
 ```
 
-Output: `dist/microsoft-office-1.0.0.secretary-plugin`. The archive includes the
+Output: `dist/microsoft-office-1.0.1.secretary-plugin`. The archive includes the
 bundled JavaScript runtime, dependency notices, SDK license, tool schemas and
 the plugin icon. Its editable vector source is `assets/icon.svg`; see
 `assets/NOTICE.md` for the PNG regeneration command.
@@ -42,3 +43,10 @@ writes directly to disk or downloads images from external URLs.
 The end-to-end backend test `TestOfficeBundledRuntimeThroughToolCatalog` runs
 the built archive through the normal supervisor, catalog, workflow and file
 API. Build the bundle first; `scripts/precommit.sh` does this automatically.
+
+The build manifest maps DOCX/XLSX/PPTX extensions and MIME types to their
+`extract_text` tool through `file_readers` (16 MiB per file). The server discovers
+it without starting a process and calls it on demand when scanning connected
+folders. Interactive `read_*` tools keep their pagination; `extract_text` covers
+all document blocks, workbook sheets, slides and notes up to 200,000 characters.
+See [RAG file tools](../../requirements/rag-file-tools.md) for scope and retries.

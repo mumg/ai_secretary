@@ -967,5 +967,53 @@
     },
     "side_effects": true,
     "idempotent": true
+  },
+  {
+    "id": "extract_text",
+    "name": "Извлечь текст Office для базы знаний",
+    "description": "Читает весь DOCX, XLSX или PPTX для RAG: текст, таблицы, все листы, слайды и заметки.",
+    "instructions": "Используй для извлечения текста документа целиком. file_id — идентификатор разрешённого файла. Возвращает text и truncated; при truncated=true результат ограничен 200000 символами. Не выполняет формулы, макросы и внешние ссылки. Для просмотра отдельных страниц и диапазонов используй read_docx/read_xlsx/read_pptx.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_id"
+      ],
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "truncated",
+        "format"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "docx",
+            "xlsx",
+            "pptx"
+          ]
+        }
+      }
+    },
+    "side_effects": false,
+    "idempotent": true
   }
 ]
