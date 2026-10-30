@@ -67,6 +67,8 @@ On the **Plugins** tab, upload or remove a package. On the **Sources** tab, sele
 
 For GitLab, create a source, enter the HTTPS URL and a PAT with `read_api` access, then select projects, groups, or both from the catalogs. A group includes projects in its subgroups; overlaps are processed once. Source details show names instead of IDs. Set the initial history depth in days and polling interval in seconds. The plugin creates one card per directly assigned issue or merge request, analyzes it with the configured LLM, and displays the result in the card. **Repeat analysis** checks for new issue comments or MR commits. Removing a project or group deletes cards and analysis history that are no longer in the selected scope.
 
+The **Microsoft Office** plugin is installed as a separate package and adds DOCX, XLSX and PPTX reading and creation tools to AI Chat. After configuring the source, open **Files and folders**, grant project folders and select the default save location. You can also upload documents and PNG/JPEG assets, download results and delete files there. Temporary files remain until you delete them; changing the default folder does not move existing files. Excel formulas are saved without recalculation. Plugins start when work is queued or synchronization is due and stop after completing work; their tool catalog remains available while idle.
+
 ## Attachments and SSO sign-in
 
 The local document parser extracts text from PDF, DOCX, and XLSX attachments. Their contents can contribute to search, context, and message analysis while the original file remains associated with its message. A protected, image-only, or unsupported attachment may yield no text, so inspect the source message when the model appears to have missed information from it.

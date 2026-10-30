@@ -53,3 +53,28 @@ Core catalog endpoints: `GET /api/v1/tools`, `GET /api/v1/tools/search?q=...`.
 Search combines exact/lexical matching with embedding cosine similarity when
 available. Index cache keys include the current embedding profile and full
 contract digest; disabled sources are filtered before retrieval.
+
+## Files managed by the host
+
+A tool handler receives `{operationId, stepId, leaseToken, signal}`. The latter
+lease fields can be passed to `createSignedTransport` resources `filesList`,
+`filesRead`, and `filesWrite` as `{step_id, lease_token, ...}`. The installation
+needs `files.read` or `files.write` respectively. Read/list require an active
+operation as well; writing additionally requires a side-effecting tool.
+
+- `filesList`: optional `offset`; returns `items`, `next_offset`, `storage`
+  (granted project IDs/names and default project) and, if present, the current
+  operation's `operation_file` receipt.
+- `filesRead`: `file_id`; returns metadata and `data_base64` for the plugin.
+  Do not forward base64 to the model; return structured content or metadata.
+- `filesWrite`: `filename`, `data_base64`, optional `destination` (`temporary`
+  or `project`) and `project_id`. Without destination the host applies the
+  configured default. Returns metadata including `id` and `download_url`.
+
+A repeated write for the same step returns the existing receipt. Check
+`operation_file` before regenerating output. Deleted receipts cannot be reused
+to recreate files. Paths are never accepted; temporary files and project
+folders are owned by the host, outside the read-only plugin sandbox.
+
+See [file requirements](../requirements/plugins/microsoft-office.md) and
+[the OpenAPI contract](../backend/internal/contracts/plugin-openapi.json).

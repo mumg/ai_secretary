@@ -33,6 +33,8 @@ const pluginDocumentExtract = "documents.extract"
 const pluginDocumentWrite = "documents.write"
 const pluginWorkflowSubmit = "workflow.submit"
 const pluginWorkflowExecute = "workflow.execute"
+const pluginFilesRead = "files.read"
+const pluginFilesWrite = "files.write"
 
 var pluginNonce = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 var pluginMetricName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -71,7 +73,7 @@ func pluginPermissions(value any) []string {
 	permissions := []string{}
 	for _, item := range items {
 		permission, ok := item.(string)
-		if !ok || (permission != pluginAddressBookSearch && permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
+		if !ok || (permission != pluginFilesRead && permission != pluginFilesWrite && permission != pluginAddressBookSearch && permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
 			fail(422, "Invalid plugin permission")
 		}
 		seen[permission] = true
@@ -237,6 +239,9 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 	if !boolean(plugin, "enabled") {
 		fail(403, "Plugin is disabled")
 	}
+	if str(plugin, "runtime_state") == "STOPPING" && !strings.HasSuffix(q.r.URL.Path, ":complete") && !strings.HasSuffix(q.r.URL.Path, ":component-complete") {
+		fail(409, "Plugin is stopping; work remains queued for the next launch")
+	}
 	source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
 	if !boolean(source, "enabled") || (str(source, "source_type") != "plugin" &&
 		!((permission == "" || permission == pluginTaskWrite || permission == pluginResourceRead) && str(source, "source_type") == "external_tasks")) {
@@ -250,7 +255,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 		fail(403, "Plugin permission denied")
 	}
 	limit := int64(8 << 20)
-	if permission == pluginMeetingWrite || permission == pluginDocumentExtract {
+	if permission == pluginMeetingWrite || permission == pluginDocumentExtract || permission == pluginFilesWrite {
 		limit = 32 << 20
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(q.w, q.r.Body, limit))
@@ -284,6 +289,7 @@ func (s *Server) pluginRoutes() {
 	s.pluginMeetingRoutes()
 	s.pluginTaskStateRoutes()
 	s.pluginDocumentRoutes()
+	s.pluginFileRoutes()
 	s.pluginKnowledgeRoutes()
 	s.pluginContextRoutes()
 	s.pluginLLMRoutes()
@@ -319,6 +325,9 @@ func (s *Server) pluginRoutes() {
 		}
 		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
 		reportedStatus := str(body, "status")
+		if reportedStatus == "BUSY" && str(plugin, "runtime_state") == "STOPPING" {
+			fail(409, "Plugin is stopping; synchronization will be scheduled again")
+		}
 		// BUSY/OK delimit a complete source synchronization. Failed or
 		// interrupted backfills stay blocked until a successful retry.
 		if reportedStatus == "BUSY" {

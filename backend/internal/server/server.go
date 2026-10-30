@@ -67,6 +67,7 @@ type request struct {
 	addressBookPrepared     bool
 	addressBookPlans        []addressBookProvider
 	workflowSeeding         bool
+	fileFinalizers          []func(bool)
 }
 type apiError struct {
 	Status int
@@ -363,6 +364,15 @@ func (s *Server) route(pattern string, transaction bool, fn func(*request) any) 
 			}
 		}()
 		q := &request{Context: r.Context(), db: s.Pool, w: w, r: r, server: s, status: 200}
+		committed := false
+		finalizeFiles := func() {
+			actions := q.fileFinalizers
+			q.fileFinalizers = nil
+			for _, finalize := range actions {
+				finalize(committed)
+			}
+		}
+		defer finalizeFiles()
 		var tx pgx.Tx
 		if transaction {
 			tx = must(s.Pool.Begin(r.Context()))
@@ -373,6 +383,12 @@ func (s *Server) route(pattern string, transaction bool, fn func(*request) any) 
 		q.enqueueNotifications()
 		if tx != nil {
 			check(tx.Commit(r.Context()))
+		}
+		committed = true
+		finalizeFiles()
+		if file, ok := result.(pluginFileDownload); ok {
+			file.write(w)
+			return
 		}
 		writeJSON(w, q.status, result)
 	})

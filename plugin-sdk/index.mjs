@@ -342,6 +342,7 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
   const routes = {conversations: 'conversations:batch', tasks: 'tasks:batch', meetings: 'meetings:batch',
     taskList: 'tasks:list', taskState: 'tasks:state', taskDelete: 'tasks:delete',
     taskAnalysisResult: 'tasks:analysis-result', documentExtract: 'documents:extract', documentSync: 'documents:sync', status: 'status',
+    filesList: 'files:list', filesRead: 'files:read', filesWrite: 'files:write',
     resourceClaim: 'resource-jobs:claim', resourceComplete: 'resource-jobs:complete',
     workflowSubmit: 'workflow:submit', workflowPoll: 'workflow:poll', workflowDataComplete: 'workflow:data-complete',
     workflowComponentClaim: 'workflow:component-claim', workflowComponentComplete: 'workflow:component-complete',

@@ -398,3 +398,10 @@ body.setup-mode #llmRouting { display: none; }
 .card-actions button.primary:disabled:hover { background: var(--accent); }
 
 .plugin-tracking-summary th:first-child { width: 90px; }
+
+.plugin-files-dialog { width: min(780px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
+.plugin-files-form { display: grid; gap: 16px; padding: 24px; }
+.plugin-files-form label { display: grid; gap: 8px; }
+.plugin-files-form select { width: 100%; }
+.plugin-files-form ul { padding-left: 20px; overflow-wrap: anywhere; }
+.plugin-files-form li { margin-bottom: 12px; }

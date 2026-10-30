@@ -3522,5 +3522,53 @@
   "Сохранить встречу без отправки": {
     "en": "Save meeting without sending",
     "zh": "保存会议但不发送邀请"
+  },
+  "Файлы и папки": {
+    "en": "Files and folders",
+    "zh": "文件与文件夹"
+  },
+  "Временная папка": {
+    "en": "Temporary folder",
+    "zh": "临时文件夹"
+  },
+  "Папка проекта": {
+    "en": "Project folder",
+    "zh": "项目文件夹"
+  },
+  "Удалить файл «{0}»?": {
+    "en": "Delete file “{0}”?",
+    "zh": "删除文件“{0}”？"
+  },
+  "Файлов пока нет": {
+    "en": "No files yet",
+    "zh": "暂无文件"
+  },
+  "Разрешите папки проектов для этого плагина. Новые файлы сохраняются в выбранную папку; существующие файлы не перемещаются.": {
+    "en": "Grant project folders to this plugin. New files are saved to the selected folder; existing files are not moved.",
+    "zh": "为此插件授权项目文件夹。新文件将保存至所选文件夹，现有文件不会移动。"
+  },
+  "Разрешённые папки проектов": {
+    "en": "Allowed project folders",
+    "zh": "已授权的项目文件夹"
+  },
+  "Сохранять по умолчанию": {
+    "en": "Default save location",
+    "zh": "默认保存位置"
+  },
+  "Временные файлы хранятся до удаления пользователем. Плагин получает доступ только к своим файлам в разрешённых папках.": {
+    "en": "Temporary files remain until you delete them. The plugin can access only its own files in allowed folders.",
+    "zh": "临时文件保留至用户删除。插件只能访问授权文件夹中属于自己的文件。"
+  },
+  "Загрузить файл для плагина": {
+    "en": "Upload a file for the plugin",
+    "zh": "为插件上传文件"
+  },
+  "До 16 МиБ на файл": {
+    "en": "Up to 16 MiB per file",
+    "zh": "每个文件最多 16 MiB"
+  },
+  "Сначала разрешите выбранную папку проекта": {
+    "en": "Allow the selected project folder first",
+    "zh": "请先授权所选的项目文件夹"
   }
 }
