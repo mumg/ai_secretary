@@ -24,7 +24,7 @@
 | Очерёдность цепочек после первичного backfill | [message-processing-order.md](message-processing-order.md) |
 | Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
-| Внешние скиллы, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
+| Внешние навыки, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
 | Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |

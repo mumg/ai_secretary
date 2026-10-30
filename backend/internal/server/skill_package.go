@@ -48,7 +48,7 @@ func skillPackagePath(name string) bool {
 }
 func inspectSkillPackage(raw []byte) (skillPackage, error) {
 	p := skillPackage{Files: map[string][]byte{}}
-	invalid := fmt.Errorf("Некорректный пакет скилла")
+	invalid := fmt.Errorf("Некорректный пакет навыка")
 	if len(raw) == 0 || len(raw) > maxSkillPackageBytes {
 		return p, invalid
 	}
@@ -136,7 +136,7 @@ func inspectSkillPackage(raw []byte) (skillPackage, error) {
 	p.Instructions = strings.TrimSpace(text[end+5:])
 	p.Metadata = metadata
 	if len(p.Name) > 64 || !skillNamePattern.MatchString(p.Name) || len([]rune(p.Description)) < 1 || len([]rune(p.Description)) > 1024 || p.Instructions == "" || len(p.Instructions) > 24<<10 {
-		return p, fmt.Errorf("Проверьте name, description и размер инструкций скилла")
+		return p, fmt.Errorf("Проверьте name, description и размер инструкций навыка")
 	}
 	// YAML metadata is data only. Normalize it to the JSON-safe API contract.
 	encoded, err := json.Marshal(metadata)
