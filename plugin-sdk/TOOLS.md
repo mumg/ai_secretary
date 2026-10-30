@@ -1,5 +1,7 @@
 # Tool catalog integration
 
+Skills can discover these tools and supply style resources: [skill integration](SKILLS.md).
+
 Behavioral requirements: [tool catalog](../requirements/tool-catalog.md),
 [calendars and conferences](../requirements/meeting-planning.md).
 

@@ -303,6 +303,9 @@ func (s *Server) pluginFileRoutes() {
 				}
 				return result
 			case "read":
+				if input := q.pluginSkillFileInput(step, str(b, "file_id")); input != nil {
+					return input
+				}
 				if input := q.pluginRAGFileInput(p, step, str(b, "file_id")); input != nil {
 					return input
 				}

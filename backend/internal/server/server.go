@@ -68,6 +68,7 @@ type request struct {
 	addressBookPlans        []addressBookProvider
 	workflowSeeding         bool
 	fileFinalizers          []func(bool)
+	skillDependencyCatalog  map[string][]M
 }
 type apiError struct {
 	Status int

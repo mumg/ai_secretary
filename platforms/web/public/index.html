@@ -39,6 +39,7 @@
       <button class="tab active" data-panel="sources">Источники</button>
       <button class="tab" data-panel="workflows">Процессы</button>
       <button class="tab" data-panel="plugins">Плагины</button>
+      <button class="tab" data-panel="skills">Скиллы</button>
       <button class="tab" data-panel="tags">Проекты</button>
       <button class="tab" data-panel="dictionary">Словарь</button>
       <button class="tab" data-panel="aiInstructions">Инструкции AI</button>
@@ -51,6 +52,7 @@
       <button class="tab" data-panel="logs">Логи</button>
     </nav>
 
+    <section id="skills" class="panel"></section>
     <section id="aiInstructions" class="panel"><h2>Инструкции AI</h2><p>Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.</p><form id="ai-instructions-form"><label>Дополнительные правила<textarea name="text" rows="18" maxlength="32000" placeholder="Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события."></textarea></label><button>Сохранить</button></form><p id="ai-instructions-message" role="status"></p></section>
     <section id="persons" class="panel" data-person-directory><h2>Персоны</h2>
 
@@ -497,6 +499,8 @@
   </dialog>
 
   <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/admin/assets/markdown-it.min.js" defer></script>
+  <script src="/admin/assets/skills.js" defer></script>
   <script src="/admin/assets/plugin-files.js" defer></script>
   <script src="/admin/assets/admin.js?v=0.7.168" defer></script>
   <script src="/admin/assets/llm-routing.js?v=2" defer></script>

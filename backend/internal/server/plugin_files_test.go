@@ -251,6 +251,20 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		}
 	})
 
+	// A skill resource is granted only to the current tool call, without copying
+	// it into the plugin's writable storage or granting access to the package.
+	png := must(base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQ1sAAAAASUVORK5CYII="))
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-office-style"), "assets/icon.png": png}), "", 201)
+	var iconID string
+	ragJob(t, s, func(q *request) {
+		iconID = str(q.one("SELECT id FROM skill_files WHERE skill_id='synthetic-office-style' AND path='assets/icon.png'"), "id")
+	})
+	styled := runTool("create_pptx", M{"filename": "synthetic-styled.pptx", "slides": []M{{"title": "Synthetic style", "blocks": []M{{"type": "image", "file_id": iconID, "x": 1, "y": 2, "w": 1, "h": 1}}}}})
+	styledRead := runTool("read_pptx", M{"file_id": styled["id"]})
+	if len(workflowRecords(styledRead["images"])) != 1 {
+		t.Fatal("Skill image did not reach Office presentation", styledRead)
+	}
+
 	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/disable", M{}, 200)
 	for _, tool := range workflowRecords(M(call(t, s, "GET", "/api/v1/tools", nil, 200).(map[string]any))["items"]) {
 		if strings.HasPrefix(str(tool, "id"), id+":") {

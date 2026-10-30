@@ -163,6 +163,7 @@ func workflowBuiltinComponents() []M {
 	c = append(c, calendarToolComponents()...)
 	c = append(c, processingToolComponents()...)
 	c = append(c, peopleToolComponents()...)
+	c = append(c, skillToolComponents()...)
 	c = append(c, workflowSaveTool())
 	for _, stage := range []struct{ id, name string }{{"prepare", "Подготовка события и источников"}, {"analyze", "Анализ сообщения"}, {"tasks", "Выделение задач"}, {"meeting_summary", "Итоги встречи"}, {"save", "Сохранение результата"}, {"delegations", "Выделение поручений"}, {"plan", "Обновление плана"}} {
 		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))

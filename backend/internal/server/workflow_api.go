@@ -58,6 +58,7 @@ func (q *request) workflowRunDetails(id string) M {
 }
 func (s *Server) workflowRoutes() {
 	s.toolCatalogRoutes()
+	s.skillRoutes()
 	s.workflowPromptRoutes()
 	s.workflowUpdateRoutes()
 	s.workflowDeleteRoutes()
