@@ -734,7 +734,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "pr_processing_recovery" {
 				t.Run("manual_retry", TestFailedEventReanalyze)
-				t.Run("sync_failure", TestFailedSourceSyncDoesNotBlockQueuedMailAnalysis)
+				t.Run("sync_failure", TestFailedIncrementalSourceSyncDoesNotBlockQueuedMailAnalysis)
 				t.Run("provider_privacy", TestLLMProviderErrorDoesNotExposeResponseData)
 				t.Run("provider_retries", TestProviderRejectionStopsEventRetries)
 				t.Run("folder_optin", TestFolderCodeOptInRoundTripAndRemoval)
@@ -803,11 +803,24 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				runExchangeResumeCase(t)
 				return
 			}
+			if tc.Kind == "newest_thread_queue" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete conversation ordering regression case")
+				}
+				t.Run("newest_thread", TestMailQueueNewestThreadsStartAtBeginning)
+				t.Run("native_links", TestMailQueueNativeRepliesAndAmbiguousTitles)
+				t.Run("unfinished_prefix", TestMailQueueAppendedReplyKeepsUnfinishedPrefixFirst)
+				t.Run("independent_work", TestMailQueueActiveChainDoesNotBlockOtherThreads)
+				t.Run("backfill_retry", TestInitialMailBackfillFailureKeepsAnalysisBlocked)
+				t.Run("reply_order", TestMailQueueReplyOrderOverridesEqualOrSkewedTimestamps)
+				t.Run("whole_chain_summary", TestMailTopicSummaryWaitsForWholeConversation)
+				return
+			}
 			if tc.Kind == "chronological_mail_import" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
 					t.Fatal("incomplete chronological mail regression case")
 				}
-				TestEventQueueWaitsForCompleteMailSyncBeforeChronologicalAnalysis(t)
+				TestEventQueueWaitsForCompleteMailSyncBeforeNewestThreadAnalysis(t)
 				return
 			}
 			if tc.Kind == "outgoing_reply_not_delegation" {

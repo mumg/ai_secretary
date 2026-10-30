@@ -25,6 +25,8 @@ Actions include **Confirm**, **Complete**, **Cancel**, **Remind**, and **Edit ta
 
 In **Chat with AI**, ask for queue status, find and prioritize a processing job, or pause and resume background work. To clear a queue, specify message analysis, task checks, conversation summaries, or meeting context. The preview lists waiting jobs; clearing retains original materials and completed results and skips new or active work. Cancelled jobs can be explicitly returned to processing. Prioritizing a job does not mean its analysis has finished.
 
+After the initial source import, conversations with the most recent messages are processed first. Within each conversation, original messages precede replies. A new reply raises its conversation’s priority but waits for its unfinished prefix; completed results remain available as context. An interrupted initial import resumes before analysis starts.
+
 ## Assignments
 
 An assignment has an assignee, expected outcome, evidence, and a history of changes. Filter by assignee, status, or due date. You can mark it in progress, send it for review, accept completion, or cancel it. Terminal assignments move to **Archive**. When an assignee delegates work in a later message, the system may update the assignee; inspect the source and change history if the assignment looks wrong.

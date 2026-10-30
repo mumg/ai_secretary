@@ -64,11 +64,18 @@ const previousThreadSummaryLimit = 4000
 func (q *request) messageAnalysisContext(event M) messageAnalysisContext {
 	resolved := q.enrichDirectoryEvent(event)
 	event["participants"], event["resolved_author"] = resolved["participants"], resolved["resolved_author"]
+	order, bound := "e.occurred_at,e.id", "$4,$3"
+	args := []any{event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"]}
+	if marker := obj(obj(event, "raw_headers"), "Mail-Queue-Thread"); marker["position"] != nil && str(marker, "thread_id") == str(event, "thread_external_id") {
+		order = mailQueuePositionSQL("e") + ",e.occurred_at,e.id"
+		bound = "$5::bigint,$4,$3"
+		args = append(args, mailQueuePosition(event))
+	}
 	rows := q.rows(`SELECT id,occurred_at,author,direction,subject,body,participants,semantic_summary
-		FROM communication_events WHERE source_id=$1 AND thread_external_id=$2
-		AND (occurred_at,id)<($4,$3) AND NOT is_mailing
-		AND analysis_state NOT IN ('IGNORED','SKIPPED')
-		ORDER BY occurred_at DESC,id DESC LIMIT 8`, event["source_id"], event["thread_external_id"], event["id"], event["occurred_at"])
+ FROM communication_events e WHERE source_id=$1 AND thread_external_id=$2 AND (`+order+`)<(`+bound+`)
+ AND NOT is_mailing AND analysis_state NOT IN ('IGNORED','SKIPPED')
+ ORDER BY (`+order+`) DESC LIMIT 8`, args...)
+
 	previousBody, summary := "", ""
 	modelContext := []M{}
 	for i, row := range rows {

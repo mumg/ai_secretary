@@ -8,7 +8,9 @@ import (
 )
 
 func queueToolEvent(q *request, external, state, source, thread string) M {
-	return q.createEvent(M{"source_id": source, "source_type": "imap", "external_id": external, "event_type": "email", "subject": "Synthetic queue " + external, "body": "Original synthetic material " + external, "direction": "INCOMING", "participants": []M{}, "raw_headers": M{}, "thread_external_id": thread, "occurred_at": time.Now().Add(-time.Hour), "content_hash": external, "analysis_state": state})
+	row := q.createEvent(M{"source_id": source, "source_type": "imap", "external_id": external, "event_type": "email", "subject": "Synthetic queue " + external, "body": "Original synthetic material " + external, "direction": "INCOMING", "participants": []M{}, "raw_headers": M{}, "thread_external_id": thread, "occurred_at": time.Now().Add(-time.Hour), "content_hash": external, "analysis_state": state})
+	q.prepareSourceMailQueue(source)
+	return q.get("communication_events", row["id"])
 }
 func queueToolSource(t *testing.T, s *Server, id string) {
 	t.Helper()
@@ -115,6 +117,8 @@ func TestProcessingPriorityPersistsAndKeepsDependenciesAndPause(t *testing.T) {
 		q.update("communication_events", a, M{"occurred_at": time.Now().Add(-3 * time.Hour)})
 		q.update("communication_events", b, M{"occurred_at": time.Now().Add(-2 * time.Hour)})
 		q.update("communication_events", c, M{"occurred_at": time.Now().Add(-time.Hour), "next_analysis_at": time.Now().Add(time.Hour)})
+		q.prepareSourceMailQueue("synthetic-a")
+		q.prepareSourceMailQueue("synthetic-b")
 		q.setProcessingPause(true)
 		r := q.prioritizeProcessing("events", c)
 		if r["status"] != "prioritized" || !boolean(r, "paused") || boolean(r, "started") {
@@ -124,10 +128,10 @@ func TestProcessingPriorityPersistsAndKeepsDependenciesAndPause(t *testing.T) {
 			t.Fatal("retry delay retained")
 		}
 		rows := q.rows(eventClaimSQL(), false)
-		if len(rows) != 1 || rows[0]["id"] != a {
-			t.Fatal("priority bypassed source dependency", rows)
+		if len(rows) != 1 || rows[0]["id"] != b {
+			t.Fatal("priority bypassed thread dependency", rows)
 		}
-		q.prioritizeProcessing("events", b)
+		q.prioritizeProcessing("events", a)
 	})
 	restarted := New(s.Pool, s.Config, s.Version)
 	if restarted.processEvent(context.Background()) {
@@ -135,9 +139,11 @@ func TestProcessingPriorityPersistsAndKeepsDependenciesAndPause(t *testing.T) {
 	}
 	policyJob(t, restarted, func(q *request) {
 		rows := q.rows(eventClaimSQL(), false)
-		if len(rows) != 1 || rows[0]["id"] != b {
+		if len(rows) != 1 || rows[0]["id"] != a {
 			t.Fatal("priority was lost across restart", rows)
 		}
+		q.update("communication_events", a, M{"analysis_state": "COMPLETED"})
+		q.clearProcessingPriority("events", a)
 		q.update("communication_events", b, M{"analysis_state": "COMPLETED"})
 		q.clearProcessingPriority("events", b)
 		rows = q.rows(eventClaimSQL(), false)
@@ -180,8 +186,11 @@ func TestProcessingClearOtherQueuesAndNewThreadData(t *testing.T) {
 
 		thread := q.insert("conversation_threads", M{"source_id": "synthetic-queue", "source_type": "imap", "thread_external_id": "thread", "title": "Synthetic summary", "summary": "Saved summary", "first_event_at": time.Now(), "last_event_at": time.Now(), "topic_summary_status": "PENDING"})
 		queueToolEvent(q, "thread-first", "COMPLETED", "synthetic-queue", "thread")
+		// The saved structured summary is retained when new source data is indexed.
+		q.update("conversation_threads", thread["id"], M{"summary": "Saved summary", "topic_summary_version": "saved-synthetic-version"})
 		p = q.processingClearPreview("thread_topics", owner)
-		if num(q.processingClear(str(p, "snapshot_id"), owner), "cleared") != 1 {
+		// Source preparation also indexes the earlier focused message's thread.
+		if num(p, "selected") != 2 || num(q.processingClear(str(p, "snapshot_id"), owner), "cleared") != 2 {
 			t.Fatal("thread work not cleared", p)
 		}
 		if q.get("conversation_threads", thread["id"])["summary"] != "Saved summary" || len(q.rows(threadTopicsClaimSQL)) != 0 {

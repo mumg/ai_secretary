@@ -16,11 +16,16 @@ func (s *Server) processTaskExtraction(ctx context.Context) bool {
 		if q.processingPaused() {
 			return false
 		}
+		q.prepareQueuedMail()
 		rows := q.rows(`SELECT * FROM communication_events e
-			WHERE analysis_state='COMPLETED'
+			WHERE analysis_state='COMPLETED' AND ` + eventSourceReadySQL("e") + ` AND ` + mailQueueReadySQL("e") + `
 			AND analysis_result::jsonb->'task_extraction'->>'status'='PENDING'
 			AND COALESCE((analysis_result::jsonb->'task_extraction'->>'next_at')::timestamptz,now())<=now()
-			ORDER BY ` + processingPrioritySQL("task_extraction", "e.id") + ` COALESCE((analysis_result::jsonb->'task_extraction'->>'attempts')::integer,0),occurred_at,id
+ AND NOT EXISTS(SELECT 1 FROM communication_events earlier WHERE earlier.source_id=e.source_id
+ AND earlier.thread_external_id=e.thread_external_id AND earlier.analysis_state='COMPLETED'
+ AND earlier.analysis_result::jsonb->'task_extraction'->>'status'='PENDING'
+ AND (` + mailQueuePositionSQL("earlier") + `,earlier.occurred_at,earlier.id)<(` + mailQueuePositionSQL("e") + `,e.occurred_at,e.id))
+			ORDER BY ` + processingPrioritySQL("task_extraction", "e.id") + ` ` + mailQueueActivitySQL("e") + ` DESC,COALESCE((analysis_result::jsonb->'task_extraction'->>'attempts')::integer,0),occurred_at,id
 			FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`)
 		if len(rows) == 0 {
 			return false
