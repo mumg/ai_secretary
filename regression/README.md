@@ -510,3 +510,5 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 `cases/outgoing-mail-draft-rule.json`: серверное правило черновиков для всей исходящей почты, очередь, подписи и изображения, достоверный статус и отсутствие ожидания неотправленного письма (`TestOutgoingMailDraftPolicyOverridesWorkflowAndQueuedSend`, `TestOutgoingPeopleDraftDoesNotStartReplyWait`, `TestOutgoingDraftRuleCoversMeetingSummaryWithoutEnablingAutomation`, `TestOutgoingMailDraftAutomationIsExplicitAndPreserved`, `platforms/web/tests/admin.test.cjs`).
 
 `cases/chat-detailed-progress.json` дополнен индикатором работы с elapsed-временем, состояниями ожидания и паузы, сохранением отсчёта при смене шага и доставкой управляющего состояния через SSE (`TestChatWorkState*`, `platforms/web/tests/object-chat.test.cjs`, `platforms/web/tests/ui.test.cjs`).
+
+`cases/office-binary-host-io.json`: получение файлов источником, передача байтов конвертеру без настройки папок и файлового API, сохранение результата ядром, изоляция процесса, отмена и повтор результата; `TestBinaryTool*`, `TestSourceDocument*`, `TestOfficeBundledRuntimeThroughToolCatalog`.

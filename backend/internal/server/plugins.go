@@ -260,7 +260,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 		fail(403, "Plugin permission denied")
 	}
 	limit := int64(8 << 20)
-	if permission == pluginMeetingWrite || permission == pluginDocumentExtract || permission == pluginFilesWrite {
+	if permission == pluginMeetingWrite || permission == pluginDocumentExtract || permission == pluginFilesWrite || permission == pluginWorkflowExecute && str(obj(plugin, "package_manifest"), "file_transport") == "binary" {
 		limit = 32 << 20
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(q.w, q.r.Body, limit))
@@ -835,6 +835,9 @@ func (s *Server) pluginRoutes() {
 				M{"settings_fields": manifest.SettingsFields, "configuration_steps": manifest.ConfigurationSteps,
 					"auth_flows": manifest.AuthFlows, "resource_rules": manifest.ResourceRules},
 				current["permissions"], manifest.Permissions)
+			if manifest.FileTransport == "binary" && str(obj(current, "package_manifest"), "kind") == "tools" && pluginPermissionsSubset(manifest.Permissions, stringsArray(current["permissions"])) {
+				compatible = true
+			}
 			if !compatible {
 				q.disableResourceRules(manifest.ID)
 			}

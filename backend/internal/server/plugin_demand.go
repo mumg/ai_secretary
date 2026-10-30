@@ -26,7 +26,7 @@ func (s *Server) pluginWorkPending(ctx context.Context, db store.DB, id, digest 
    WHERE w.operation->>'plugin_id'=$1 AND w.operation->>'digest'=$2
    AND (($3 AND w.state IN ('WAITING_PLUGIN','WAITING_EFFECT') AND w.lease_until>now()) OR
      (w.state='WAITING_PLUGIN' AND r.state NOT IN ('COMPLETED','FAILED','CANCELLED','REJECTED')
-      AND (NOT $4::boolean OR r.object_type<>'rag_file')
+      AND (NOT $4::boolean OR r.object_type NOT IN ('rag_file','rag_source_file'))
       AND NOT EXISTS(SELECT 1 FROM chat_requests c WHERE r.object_type='chat' AND c.id::text=r.object_id AND c.control_state<>'RUNNING')
       AND (w.lease_until IS NULL OR (w.lease_until<now() AND
         (w.operation->>'side_effects' IS DISTINCT FROM 'true' OR w.operation->>'idempotent'='true'))))))

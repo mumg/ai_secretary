@@ -164,6 +164,7 @@ func workflowBuiltinComponents() []M {
 	c = append(c, processingToolComponents()...)
 	c = append(c, peopleToolComponents()...)
 	c = append(c, skillToolComponents()...)
+	c = append(c, M{"id": "core.files.list", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Найти созданные файлы", "llm_instructions": "Показывает файлы, сохранённые ядром, и их file_id для вызовов обработки. Не сканирует источники или папки. Можно указать project_id. Следующую страницу запрашивай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"offset": M{"type": "integer", "minimum": 0, "maximum": 100000}, "project_id": M{"type": "string", "format": "uuid"}}), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
 	c = append(c, workflowSaveTool())
 	for _, stage := range []struct{ id, name string }{{"prepare", "Подготовка события и источников"}, {"analyze", "Анализ сообщения"}, {"tasks", "Выделение задач"}, {"meeting_summary", "Итоги встречи"}, {"save", "Сохранение результата"}, {"delegations", "Выделение поручений"}, {"plan", "Обновление плана"}} {
 		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))
@@ -249,7 +250,7 @@ func (q *request) workflowCatalog() []M {
 	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.permissions,p.source_id,coalesce(s.label,p.package_manifest->>'label',p.id) AS label FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id WHERE ((p.source_id IS NULL AND p.package_manifest->>'kind'='tools') OR (s.enabled AND NOT s.configuration_deleted)) AND (package_manifest->'workflow_components' IS NOT NULL OR package_manifest->'tools' IS NOT NULL) AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT p.is_adapter`) {
 		for _, raw := range pluginToolComponents(obj(p, "package_manifest")) {
 			c := workflowClone(raw)
-			if !slices.Contains(stringsArray(p["permissions"]), pluginFilesRead) {
+			if !slices.Contains(stringsArray(p["permissions"]), pluginFilesRead) && str(obj(p, "package_manifest"), "file_transport") != "binary" {
 				delete(c, "file_reader")
 			}
 			c["id"] = str(p, "id") + ":" + str(c, "id")

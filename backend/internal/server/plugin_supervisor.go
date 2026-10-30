@@ -64,7 +64,12 @@ func pluginAPIOrigin(listen string) (string, error) {
 }
 
 func pluginNodeArgs(node, directory, entrypoint, configFile string) []string {
-	args := []string{"--permission", "--allow-fs-read=" + directory, "--allow-fs-read=" + configFile}
+	args := []string{"--permission"}
+	if configFile == "" {
+		args = append(args, "--allow-fs-read="+filepath.Join(directory, filepath.FromSlash(entrypoint)))
+	} else {
+		args = append(args, "--allow-fs-read="+directory, "--allow-fs-read="+configFile)
+	}
 	// Node 25+ also restricts network access under --permission. Source plugins
 	// need outbound HTTP; the signed API still enforces their granted actions.
 	if output, err := exec.Command(node, "--version").Output(); err == nil {
@@ -170,32 +175,30 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		_ = os.RemoveAll(directory)
 		return nil, err
 	}
-	configRoot := filepath.Join(s.Config.DataDir, "plugin-configs")
-	if err = os.MkdirAll(configRoot, 0700); err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, err
-	}
-	if configRoot, err = filepath.EvalSymlinks(configRoot); err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, err
-	}
-	settings, err := s.runtimePluginConfig(ctx, s.Pool, id)
-	if err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, err
-	}
-	configFile := filepath.Join(directory, "runtime-config.json")
-	if err = os.WriteFile(configFile, settings, 0600); err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, err
+	settings := []byte("{}")
+	configFile := ""
+	if manifest.FileTransport != "binary" {
+		settings, err = s.runtimePluginConfig(ctx, s.Pool, id)
+		if err != nil {
+			_ = os.RemoveAll(directory)
+			return nil, err
+		}
+		configFile = filepath.Join(directory, "runtime-config.json")
+		if err = os.WriteFile(configFile, settings, 0600); err != nil {
+			_ = os.RemoveAll(directory)
+			return nil, err
+		}
 	}
 	childCtx, cancel := context.WithCancel(ctx)
 	command := exec.CommandContext(childCtx, node, pluginNodeArgs(node, directory, manifest.Entrypoint, configFile)...)
 	command.Dir = directory
 	command.Env = []string{"SECRETARY_PLUGIN_ID=" + id, "SECRETARY_PLUGIN_SECRET=" + secret,
-		"SECRETARY_PLUGIN_BASE_URL=" + origin, "SECRETARY_PLUGIN_CONFIG_FILE=" + configFile,
+		"SECRETARY_PLUGIN_BASE_URL=" + origin,
 		"SECRETARY_PLUGIN_PACKAGE_ID=" + packageID, "SECRETARY_PLUGIN_CAPABILITY_ID=" + capabilityID,
 		"HOME=" + directory, "TMPDIR=" + directory}
+	if configFile != "" {
+		command.Env = append(command.Env, "SECRETARY_PLUGIN_CONFIG_FILE="+configFile)
+	}
 	if runtime.GOOS == "windows" {
 		for _, name := range []string{"SystemRoot", "WINDIR"} {
 			if value := os.Getenv(name); value != "" {
@@ -271,7 +274,10 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 			wanted := map[string]string{}
 			for _, row := range rows {
 				id, digest, encrypted := str(row, "id"), str(row, "package_sha256"), str(row, "secret_encrypted")
-				settings, settingsErr := s.runtimePluginConfig(ctx, s.Pool, id)
+				settings, settingsErr := []byte("{}"), error(nil)
+				if str(obj(row, "package_manifest"), "file_transport") != "binary" {
+					settings, settingsErr = s.runtimePluginConfig(ctx, s.Pool, id)
+				}
 				if settingsErr != nil {
 					continue
 				}

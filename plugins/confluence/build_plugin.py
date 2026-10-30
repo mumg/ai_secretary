@@ -19,7 +19,7 @@ STATUS_METRICS = [{'key': 'source_events', 'label': 'Записей', 'format': 
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.24"
+VERSION = "1.2.25"
 
 
 def build(output: Path) -> None:

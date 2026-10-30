@@ -77,6 +77,10 @@
     },
     "idempotent": {
       "type": "boolean"
+    },
+    "binary_output": {
+      "type": "boolean",
+      "description": "Host-saved binary result; requires file_transport=binary, side_effects and idempotent."
     }
   }
 }

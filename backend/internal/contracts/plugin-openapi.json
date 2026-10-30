@@ -3582,7 +3582,7 @@
             "description": "Invalid component output"
           }
         },
-        "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol."
+        "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol. For file_transport=binary the host supplies bounded binary_inputs keyed by explicit file_id arguments. It omits the workflow envelope and destination/project routing. No file browsing or plugin settings are required."
       }
     },
     "/api/v1/plugins/{plugin}/workflow:component-complete": {
@@ -3629,6 +3629,22 @@
                   },
                   "outcome_unknown": {
                     "type": "boolean"
+                  },
+                  "result": {
+                    "type": "object"
+                  },
+                  "binary_output": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "data_base64"
+                    ],
+                    "properties": {
+                      "data_base64": {
+                        "type": "string",
+                        "maxLength": 22369624
+                      }
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -3653,7 +3669,8 @@
           "422": {
             "description": "Invalid component output"
           }
-        }
+        },
+        "description": "Binary tool workers return result and optional binary_output.data_base64. The host saves output bytes using the original invocation destination and stores only metadata in workflow output. Identical completion retries return the same file; cancelled or expired calls cannot save bytes."
       }
     },
     "/api/v1/admin/mts-link/authorization:reset": {
@@ -4343,6 +4360,105 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/documents:extract": {
+      "post": {
+        "operationId": "plugin_document_extract",
+        "summary": "Extract a source attachment with a binary reader or built-in parser",
+        "description": "Signed request; requires documents.extract. Source connector supplies bytes. Pending requests are scoped to that connector and expire after 15 minutes. Poll with request_id without resending bytes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "filename",
+                      "data_base64"
+                    ],
+                    "properties": {
+                      "filename": {
+                        "type": "string",
+                        "maxLength": 255
+                      },
+                      "data_base64": {
+                        "type": "string",
+                        "maxLength": 22369624
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "request_id"
+                    ],
+                    "properties": {
+                      "request_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Extracted text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "truncated"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Conversion queued; poll with request_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "pending",
+                    "request_id"
+                  ],
+                  "properties": {
+                    "pending": {
+                      "type": "boolean"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Selected conversion failed; not replaced by another parser"
           }
         }
       }
@@ -5258,6 +5374,10 @@
           },
           "idempotent": {
             "type": "boolean"
+          },
+          "binary_output": {
+            "type": "boolean",
+            "description": "Host-saved binary result; requires file_transport=binary, side_effects and idempotent."
           }
         }
       },

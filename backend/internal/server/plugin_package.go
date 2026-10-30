@@ -22,6 +22,7 @@ var pluginVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
+	FileTransport              string                     `json:"file_transport,omitempty"`
 	Tools                      []pluginTool               `json:"tools,omitempty"`
 	FileReaders                []pluginFileReader         `json:"file_readers,omitempty"`
 	AddressBook                *pluginAddressBook         `json:"address_book,omitempty"`
@@ -411,6 +412,28 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 			strings.HasSuffix(manifest.Entrypoint, ".mjs")) {
 		return manifest, "", invalid
 	}
+	if manifest.FileTransport != "" && (manifest.FileTransport != "binary" || manifest.Kind != "tools") {
+		return manifest, "", invalid
+	}
+	if manifest.FileTransport == "binary" {
+		for _, permission := range manifest.Permissions {
+			if permission != pluginWorkflowExecute {
+				return manifest, "", invalid
+			}
+		}
+	}
+	for _, capability := range manifest.SourceCapabilities {
+		for _, tool := range capability.Tools {
+			if tool.BinaryOutput {
+				return manifest, "", invalid
+			}
+		}
+	}
+	for _, tool := range manifest.Tools {
+		if tool.BinaryOutput && manifest.FileTransport != "binary" {
+			return manifest, "", invalid
+		}
+	}
 	if manifest.Kind == "tools" {
 		if len(manifest.Tools) == 0 || len(manifest.SourceCapabilities) > 0 || manifest.SourceMode != "on_demand" || manifest.AdoptSourceID != "" || manifest.ConnectionCheck != "" || len(manifest.AuthFlows) > 0 || len(manifest.SettingsFields) > 0 || len(manifest.ConfigurationSteps) > 0 || len(manifest.ResourceRules) > 0 || manifest.AddressBook != nil || len(manifest.WorkflowDefinitions) > 0 || len(manifest.AnalysisTypes) > 0 {
 			return manifest, "", invalid
@@ -452,7 +475,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		processIDs[process.ID] = true
 	}
 	analysisIDs := map[string]bool{}
-	if !validWorkflowComponents(manifest.WorkflowComponents, seen, files) || !validPluginTools(manifest.Tools, manifest.WorkflowComponents, seen, files) || !validPluginFileReaders(manifest.FileReaders, manifest.Tools, seen) {
+	if !validWorkflowComponents(manifest.WorkflowComponents, seen, files) || !validPluginTools(manifest.Tools, manifest.WorkflowComponents, seen, files) || !validPluginFileReaders(manifest.FileReaders, manifest.Tools, seen, manifest.FileTransport == "binary") {
 		return manifest, "", invalid
 	}
 	for _, analysis := range manifest.AnalysisTypes {

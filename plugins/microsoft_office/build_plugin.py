@@ -11,9 +11,9 @@ VERSION = json.loads((HERE / "package.json").read_text())["version"]
 def build(output: Path) -> None:
     files = {name: (HERE / name).read_bytes() for name in ("dist/plugin.cjs", "dist/THIRD_PARTY_NOTICES.txt", "tools.json", "assets/icon.png", "assets/NOTICE.md")}
     files["sdk-LICENSE"] = (ROOT / "plugin-sdk/LICENSE").read_bytes()
-    permissions = ["workflow.execute", "files.read", "files.write"]
+    permissions = ["workflow.execute"]
     manifest = {"id": "microsoft_office", "label": "Microsoft Office", "version": VERSION,
-        "kind": "tools", "source_mode": "on_demand",
+        "kind": "tools", "source_mode": "on_demand", "file_transport": "binary",
         "icon": "assets/icon.png", "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "dist/plugin.cjs", "permissions": permissions,
         "tools": json.loads((HERE / "tools.json").read_text()),
         "file_readers": [{"tool_id": "extract_text", "extensions": [".docx", ".xlsx", ".pptx"],

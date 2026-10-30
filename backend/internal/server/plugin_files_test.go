@@ -107,7 +107,10 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	if output, err := exec.Command("python3", "../../../plugins/microsoft_office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
 		t.Fatal(err, string(output))
 	}
-	uploadSourcePluginPackage(t, s, must(os.ReadFile(archive)), 201)
+	installed := uploadSourcePluginPackage(t, s, must(os.ReadFile(archive)), 201)
+	for _, action := range []string{"list", "read", "write"} {
+		ragReaderInvoke(t, s, installed, "files:"+action, M{}, 403)
+	}
 	icon := httptest.NewRecorder()
 	s.ServeHTTP(icon, httptest.NewRequest("GET", "/api/v1/admin/plugin-icons/microsoft_office", nil))
 	if icon.Code != 200 || icon.Header().Get("Content-Type") != "image/png" {
@@ -141,7 +144,7 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	if readers != 1 {
 		t.Fatalf("Office file readers missing: %d", readers)
 	}
-	if count != 11 {
+	if count != 10 {
 		t.Fatalf("Office tools missing from LLM catalog: %d", count)
 	}
 	httpServer := httptest.NewServer(s)
@@ -206,7 +209,9 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		}
 		check(os.WriteFile(filepath.Join(ragRoot, "synthetic."+sample.format), download.Body.Bytes(), 0600))
 	}
-	folder := M(call(t, s, "POST", "/api/v1/rag/folders", M{"label": "Synthetic Office folder", "root": ragRoot}, 201).(map[string]any))
+	project := M(call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Synthetic Office project"}, 201).(map[string]any))
+	folder := M(call(t, s, "POST", "/api/v1/rag/folders", M{"label": "Synthetic Office folder", "root": ragRoot, "project_id": project["id"]}, 201).(map[string]any))
+	call(t, s, "PUT", "/api/v1/admin/plugin-files/"+id+"/storage", M{"project_ids": []string{str(project, "id")}}, 409)
 	if !s.processRAGFolder(ctx) {
 		t.Fatal("RAG scan did not queue Office readers")
 	}
