@@ -67,6 +67,7 @@
                             "enum": [
                               "STOPPED",
                               "RUNNING",
+                              "STOPPING",
                               "ERROR"
                             ]
                           },
@@ -296,7 +297,9 @@
                         "workflow.submit",
                         "workflow.execute",
                         "documents.write",
-                        "address_book.search"
+                        "address_book.search",
+                        "files.read",
+                        "files.write"
                       ]
                     }
                   }
@@ -452,6 +455,7 @@
                       "enum": [
                         "STOPPED",
                         "RUNNING",
+                        "STOPPING",
                         "ERROR"
                       ]
                     },
@@ -732,6 +736,7 @@
                       "enum": [
                         "STOPPED",
                         "RUNNING",
+                        "STOPPING",
                         "ERROR"
                       ]
                     },
@@ -3863,6 +3868,462 @@
           }
         }
       }
+    },
+    "/api/v1/plugins/{plugin}/files:list": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Access plugin files through the host; requires an active tool lease",
+        "description": "Requires files.read. No arbitrary filesystem paths. Writes are idempotent per step. Project folders must be granted by the user.",
+        "operationId": "plugin_files_list",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  }
+                },
+                "required": [
+                  "step_id",
+                  "lease_token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/files:read": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Access plugin files through the host; requires an active tool lease",
+        "description": "Requires files.read. No arbitrary filesystem paths. Writes are idempotent per step. Project folders must be granted by the user.",
+        "operationId": "plugin_files_read",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "file_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "step_id",
+                  "lease_token",
+                  "file_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/files:write": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Access plugin files through the host; requires an active tool lease",
+        "description": "Requires files.write. No arbitrary filesystem paths. Writes are idempotent per step. Project folders must be granted by the user.",
+        "operationId": "plugin_files_write",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "filename": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "data_base64": {
+                    "type": "string",
+                    "maxLength": 22369624
+                  },
+                  "destination": {
+                    "type": "string",
+                    "enum": [
+                      "temporary",
+                      "project"
+                    ]
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "step_id",
+                  "lease_token",
+                  "filename",
+                  "data_base64"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugin-files/{plugin}": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "List files, granted folders and available projects",
+        "operationId": "admin_plugin_files_list",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Upload an input file to the configured folder",
+        "operationId": "admin_plugin_files_upload",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugin-files/{plugin}/storage": {
+      "put": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Grant project folders and select default output destination",
+        "operationId": "admin_plugin_file_storage",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "project_ids": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "default_project_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "project_ids"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugin-files/{plugin}/{id}": {
+      "delete": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Delete a file while preserving operation receipt",
+        "operationId": "admin_plugin_file_delete",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}/download": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Download an output or uploaded input file",
+        "operationId": "plugin_file_download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4102,7 +4563,9 @@
                 "workflow.submit",
                 "workflow.execute",
                 "documents.write",
-                "address_book.search"
+                "address_book.search",
+                "files.read",
+                "files.write"
               ]
             }
           },

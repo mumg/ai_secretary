@@ -57,7 +57,7 @@ func (s *Server) workflowPluginRoutes() {
 			if !cancelled && boolean(b, "outcome_unknown") && boolean(operation, "side_effects") {
 				state = "WAITING_EFFECT"
 			}
-			q.wfExec(`UPDATE wf_steps SET state=$3,error=$2,updated_at=now() WHERE id=$1`, step["id"], bounded(message, 1000), state)
+			q.wfExec(`UPDATE wf_steps SET state=$3,error=$2,lease_until=NULL,updated_at=now() WHERE id=$1`, step["id"], bounded(message, 1000), state)
 			q.wfHistory(run["id"], step["id"], str(step, "node_id"), "component_error", M{"message": bounded(message, 1000), "outcome_unknown": b["outcome_unknown"], "after_cancel": cancelled})
 			if !cancelled {
 				q.workflowRunState(run)

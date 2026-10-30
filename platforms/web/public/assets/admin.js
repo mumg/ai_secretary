@@ -714,6 +714,7 @@ function renderSources() {
       ${source.source_type === "folder" ? `<p>${tr("Документов:")} ${Number(source.folder?.document_count || 0)}</p>` : !plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
       ${plugin?.documents ? `<p>${tr("Документов:")} ${Number(plugin.documents.total)} · ${tr("Проиндексировано")}: ${Number(plugin.documents.indexed)} · ${tr("Ожидают индексации")}: ${Number(plugin.documents.pending)} · ${tr("Ошибок индексации")}: ${Number(plugin.documents.failed)}</p>` : ""}
 
+      ${plugin?.permissions?.some(permission => ["files.read", "files.write"].includes(permission)) ? `<button type="button" data-plugin-action="files" data-id="${escapeAttr(plugin.id)}">${tr("Файлы и папки")}</button>` : ""}
       ${plugin?.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       ${source.last_error ? `<div class="source-error">${tr("Последняя ошибка:")} ${escapeText(source.last_error)}</div>` : ""}
       <div class="card-actions">${plugin ? `<button type="button" data-plugin-action="configure" data-id="${escapeAttr(plugin.id)}">${tr("Настроить")}</button><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `<button data-action="${source.source_type === "folder" ? "scan" : "test"}" data-id="${source.id}">${tr(source.source_type === "folder" ? "Обновить индекс" : "Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
@@ -993,6 +994,11 @@ async function pluginAction(event) {
   if (!button) return;
   const id = button.dataset.id;
   const action = button.dataset.pluginAction;
+  if (action === "files") {
+    try { await globalThis.SecretaryPluginFiles.open({id, request, tr, escapeText}); }
+    catch (error) { toast(error.message, true); }
+    return;
+  }
   if (action === "configure") {
     await openPluginSourceWizard(id);
     return;

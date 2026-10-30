@@ -415,7 +415,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	seen := map[string]bool{}
 	for _, permission := range manifest.Permissions {
-		if (permission != pluginAddressBookSearch && permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
+		if (permission != pluginFilesRead && permission != pluginFilesWrite && permission != pluginAddressBookSearch && permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
 			return manifest, "", invalid
 		}
 		seen[permission] = true

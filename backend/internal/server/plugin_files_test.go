@@ -1,0 +1,212 @@
+package server
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fileTestPlugin(t *testing.T, s *Server, id string) (M, M) {
+	t.Helper()
+	tool := pluginTool{ID: "save", Name: "Synthetic file", Instructions: "Save a synthetic file", Version: 1, InputSchema: toolObject(M{}), OutputSchema: toolObject(M{}), SideEffects: true, Idempotent: true}
+	p := M(call(t, s, "POST", "/api/v1/admin/plugins", M{"id": id, "label": "Synthetic file provider", "permissions": []string{pluginWorkflowExecute, pluginFilesRead, pluginFilesWrite}}, 201).(map[string]any))
+	policySQL(t, s, "UPDATE plugin_installations SET package_manifest=$1,package_sha256=$2 WHERE id=$3", workflowJSON(M{"tools": []pluginTool{tool}, "source_mode": "on_demand"}), strings.Repeat("a", 64), id)
+	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/enable", M{}, 200)
+	g := workflowLinear([]string{"core.trigger", id + ":save", "core.finish"})
+	run := startStandaloneToolRun(t, s, g)
+	s.drainWorkflow(context.Background(), run)
+	step := obj(signedPluginPathCall(t, s, id, str(p, "secret"), "file_claim_"+strings.ReplaceAll(newID(), "-", ""), "workflow:component-claim", M{}, 200), "step")
+	return p, step
+}
+func TestPluginFilesScopesLeasesAndIdempotency(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	p, step := fileTestPlugin(t, s, "synthetic_files")
+	invoke := func(action string, body M, status int) M {
+		t.Helper()
+		b := workflowClone(body)
+		b["step_id"], b["lease_token"] = step["id"], step["lease_token"]
+		return signedPluginPathCall(t, s, str(p, "id"), str(p, "secret"), "file_nonce_"+strings.ReplaceAll(newID(), "-", ""), "files:"+action, b, status)
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte("Synthetic file bytes"))
+	for _, filename := range []string{"../escape.docx", "sub/file.docx", "C:\\escape.docx", "CON.docx", "CON .docx", "control\t.docx", "bad.exe"} {
+		invoke("write", M{"filename": filename, "data_base64": encoded}, 422)
+	}
+	project := M(call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Synthetic project"}, 201).(map[string]any))
+	body := M{"filename": "document.docx", "data_base64": encoded, "destination": "project", "project_id": project["id"]}
+	invoke("write", body, 403)
+	call(t, s, "PUT", "/api/v1/admin/plugin-files/synthetic_files/storage", M{"project_ids": []string{str(project, "id")}, "default_project_id": project["id"]}, 200)
+	saved := invoke("write", body, 200)
+	if saved["storage_kind"] != "project" || saved["project_id"] != project["id"] || saved["download_url"] == nil {
+		t.Fatal(saved)
+	}
+	again := invoke("write", body, 200)
+	if again["id"] != saved["id"] {
+		t.Fatal("retry duplicated output")
+	}
+	if got := invoke("read", M{"file_id": saved["id"]}, 200); got["data_base64"] != encoded {
+		t.Fatal("read changed bytes")
+	}
+	recorder := httptest.NewRecorder()
+	s.ServeHTTP(recorder, httptest.NewRequest("GET", str(saved, "download_url"), nil))
+	if recorder.Code != 200 || recorder.Body.String() != "Synthetic file bytes" || !strings.HasPrefix(recorder.Header().Get("Content-Disposition"), "attachment;") {
+		t.Fatal("download failed", recorder.Code, recorder.Body.String())
+	}
+	other, otherStep := fileTestPlugin(t, s, "synthetic_other")
+	signedPluginPathCall(t, s, str(other, "id"), str(other, "secret"), "file_foreign_nonce_001", "files:read", M{"step_id": step["id"], "lease_token": step["lease_token"], "file_id": saved["id"]}, 409)
+	signedPluginPathCall(t, s, str(other, "id"), str(other, "secret"), "file_foreign_nonce_002", "files:read", M{"step_id": otherStep["id"], "lease_token": otherStep["lease_token"], "file_id": saved["id"]}, 404)
+	call(t, s, "PUT", "/api/v1/admin/plugin-files/synthetic_files/storage", M{"project_ids": []string{}}, 200)
+	invoke("read", M{"file_id": saved["id"]}, 404)
+	if len(workflowRecords(invoke("list", M{}, 200)["items"])) != 0 {
+		t.Fatal("revoked project remained visible")
+	}
+	call(t, s, "PUT", "/api/v1/admin/plugin-files/synthetic_files/storage", M{"project_ids": []string{str(project, "id")}}, 200)
+	call(t, s, "DELETE", "/api/v1/admin/plugin-files/synthetic_files/"+str(saved, "id"), nil, 200)
+	invoke("write", body, 409)
+	recorder = httptest.NewRecorder()
+	s.ServeHTTP(recorder, httptest.NewRequest("GET", str(saved, "download_url"), nil))
+	if recorder.Code != 404 {
+		t.Fatal("deleted file remained downloadable")
+	}
+	upload := httptest.NewRequest("POST", "/api/v1/admin/plugin-files/synthetic_files?filename=uploaded.docx", strings.NewReader("Uploaded synthetic bytes"))
+	upload.Header.Set("Content-Type", "application/octet-stream")
+	recorder = httptest.NewRecorder()
+	s.ServeHTTP(recorder, upload)
+	if recorder.Code != 200 {
+		t.Fatal("binary upload failed", recorder.Code, recorder.Body.String())
+	}
+	var uploaded M
+	check(json.Unmarshal(recorder.Body.Bytes(), &uploaded))
+	if uploaded["storage_kind"] != "temporary" {
+		t.Fatal("temporary default ignored", uploaded)
+	}
+	policySQL(t, s, "UPDATE wf_steps SET lease_until=now()-interval '1 second' WHERE id=$1", step["id"])
+	invoke("write", body, 409)
+}
+
+func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
+	if _, err := os.Stat("../../../plugins/microsoft_office/dist/plugin.cjs"); os.IsNotExist(err) {
+		t.Skip("Build the Office plugin before running its offline integration test")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node unavailable")
+	}
+	t.Setenv("SECRETARY_PLUGIN_NODE", node)
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	archive := filepath.Join(t.TempDir(), "office.secretary-plugin")
+	if output, err := exec.Command("python3", "../../../plugins/microsoft_office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
+		t.Fatal(err, string(output))
+	}
+	uploadSourcePluginPackage(t, s, must(os.ReadFile(archive)), 201)
+	icon := httptest.NewRecorder()
+	s.ServeHTTP(icon, httptest.NewRequest("GET", "/api/v1/admin/plugin-icons/microsoft_office", nil))
+	if icon.Code != 200 || icon.Header().Get("Content-Type") != "image/png" {
+		t.Fatal("Office icon unavailable", icon.Code)
+	}
+	created := M(call(t, s, "POST", "/api/v1/admin/plugins/microsoft_office/sources", M{"capability_id": "office", "label": "Synthetic Office"}, 201).(map[string]any))
+	id := str(created, "id")
+	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"default_style": "business"}}, 200)
+	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 200)
+	catalog := M(call(t, s, "GET", "/api/v1/tools", nil, 200).(map[string]any))
+	count := 0
+	for _, tool := range workflowRecords(catalog["items"]) {
+		if strings.HasPrefix(str(tool, "id"), id+":") {
+			count++
+		}
+	}
+	if count != 10 {
+		t.Fatalf("Office tools missing from LLM catalog: %d", count)
+	}
+	httpServer := httptest.NewServer(s)
+	defer httpServer.Close()
+	s.Config.Listen = strings.TrimPrefix(httpServer.URL, "http://")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.supervisePlugins(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	runTool := func(tool string, args M) M {
+		t.Helper()
+		g := workflowLinear([]string{"core.trigger", id + ":" + tool, "core.finish"})
+		g.Nodes[1].Parameters = args
+		run := startStandaloneToolRun(t, s, g)
+		s.drainWorkflow(ctx, run)
+		deadline := time.Now().Add(25 * time.Second)
+		for time.Now().Before(deadline) {
+			s.drainWorkflow(ctx, run)
+			var state string
+			var output []byte
+			check(s.Pool.QueryRow(ctx, "SELECT state,output FROM wf_runs WHERE id=$1", run).Scan(&state, &output))
+			if state == "COMPLETED" {
+				var envelope M
+				check(json.Unmarshal(output, &envelope))
+				return obj(obj(envelope, "context"), "tool_result")
+			}
+			if state == "FAILED" {
+				t.Fatalf("Office tool %s failed", tool)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		var errors []byte
+		check(s.Pool.QueryRow(ctx, "SELECT jsonb_agg(jsonb_build_object('state',state,'error',error)) FROM wf_steps WHERE run_id=$1", run).Scan(&errors))
+		t.Fatalf("Office tool %s timed out: %s", tool, errors)
+		return nil
+	}
+	for _, sample := range []struct {
+		format string
+		args   M
+	}{
+		{"docx", M{"filename": "synthetic.docx", "blocks": []M{{"type": "heading", "text": "Synthetic heading"}, {"type": "paragraph", "text": "Synthetic body"}}}},
+		{"xlsx", M{"filename": "synthetic.xlsx", "sheets": []M{{"name": "Sheet", "rows": []any{[]any{"Name", "Value"}, []any{"Alpha", 7}}}}}},
+		{"pptx", M{"filename": "synthetic.pptx", "slides": []M{{"title": "Synthetic title", "blocks": []M{{"type": "text", "text": "Synthetic body"}}}}}},
+	} {
+		saved := runTool("create_"+sample.format, sample.args)
+		if saved["storage_kind"] != "temporary" || str(saved, "download_url") == "" {
+			t.Fatal("Office output not saved", saved)
+		}
+		read := runTool("read_"+sample.format, M{"file_id": saved["id"]})
+		if read["format"] != sample.format {
+			t.Fatal("Office output not readable", read)
+		}
+	}
+	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/disable", M{}, 200)
+	for _, tool := range workflowRecords(M(call(t, s, "GET", "/api/v1/tools", nil, 200).(map[string]any))["items"]) {
+		if strings.HasPrefix(str(tool, "id"), id+":") {
+			t.Fatal("disabled Office tools still published")
+		}
+	}
+}
+
+func TestPluginFilesRollbackRemovesUncommittedOutput(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	p, _ := fileTestPlugin(t, s, "synthetic_rollback")
+	s.route("POST /test-file-rollback", true, func(q *request) any {
+		q.pluginFileSave(p, M{"filename": "rollback.docx"}, []byte("Synthetic bytes"), nil)
+		fail(422, "Synthetic transaction rollback")
+		return nil
+	})
+	call(t, s, "POST", "/test-file-rollback", M{}, 422)
+	var count int
+	check(s.Pool.QueryRow(context.Background(), "SELECT count(*) FROM plugin_files").Scan(&count))
+	if count != 0 {
+		t.Fatal("rolled-back metadata survived")
+	}
+	check(filepath.WalkDir(filepath.Join(s.Config.DataDir, "plugin-files"), func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() {
+			t.Fatal("rolled-back file survived", entry.Name())
+		}
+		return nil
+	}))
+}
