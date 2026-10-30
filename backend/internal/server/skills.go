@@ -32,7 +32,7 @@ func skillTextFile(name, media string) bool {
 func (q *request) skillRecord(id string, enabled bool) M {
 	rows := q.rows("SELECT * FROM installed_skills WHERE id=$1 AND (NOT $2 OR enabled)", id, enabled)
 	if len(rows) == 0 {
-		fail(404, "Скилл не найден или отключён")
+		fail(404, "Навык не найден или отключён")
 	}
 	return rows[0]
 }
@@ -126,7 +126,7 @@ func (q *request) skillReadFile(id string, offset, limit int) M {
 	}
 	rows := q.rows("SELECT "+skillFileColumns+",encode(content,'base64') AS bytes FROM skill_files WHERE id=$1 AND EXISTS(SELECT 1 FROM installed_skills s WHERE s.id=skill_id AND s.enabled)", id)
 	if len(rows) == 0 {
-		fail(404, "Ресурс скилла недоступен")
+		fail(404, "Ресурс навыка недоступен")
 	}
 	file := rows[0]
 	data := must(base64.StdEncoding.DecodeString(str(file, "bytes")))
@@ -217,7 +217,7 @@ func (s *Server) skillRoutes() {
 			return q.skillPublic(existing[0])
 		}
 		if len(existing) > 0 && q.r.URL.Query().Get("replace_digest") != str(existing[0], "digest") {
-			fail(409, "Скилл уже установлен; проверьте новую версию и подтвердите замену")
+			fail(409, "Навык уже установлен; проверьте новую версию и подтвердите замену")
 		}
 		budget := q.one("SELECT (SELECT count(*) FROM installed_skills WHERE id<>$1) AS count,coalesce(sum(size_bytes),0) AS bytes FROM skill_files WHERE skill_id<>$1", p.Name)
 		size := 0
@@ -225,7 +225,7 @@ func (s *Server) skillRoutes() {
 			size += len(data)
 		}
 		if num(budget, "count") >= 128 || num(budget, "bytes")+float64(size) > 256<<20 {
-			fail(422, "Превышен лимит установленных скиллов или ресурсов")
+			fail(422, "Превышен лимит установленных навыков или ресурсов")
 		}
 		q.exec(`INSERT INTO installed_skills(id,description,instructions,metadata,requirements,digest) VALUES($1,$2,$3,$4,$5,$6)
     ON CONFLICT(id) DO UPDATE SET description=excluded.description,instructions=excluded.instructions,metadata=excluded.metadata,requirements=excluded.requirements,digest=excluded.digest,updated_at=now()`, p.Name, p.Description, p.Instructions, workflowJSON(p.Metadata), workflowJSON(requirements), p.Digest)
