@@ -50,6 +50,7 @@
 | Watchdog обработчиков и очереди | [worker-watchdog.md](worker-watchdog.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
+| Инструментальные плагины без источника и подключения | [plugins/tool-packages.md](plugins/tool-packages.md) |
 | Плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
 | Асинхронные подтверждения и редактирование контекста в Review | [review.md](review.md) |
 | Событийный конвейер, workflow, редактор n8n, симуляция, пакетные процессы, базовая обработка объектов, опциональные вызовы, JS, отправка писем и изменение графа по промпту | [workflow.md](workflow.md) |

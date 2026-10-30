@@ -5,6 +5,13 @@ Skills can discover these tools and supply style resources: [skill integration](
 Behavioral requirements: [tool catalog](../requirements/tool-catalog.md),
 [calendars and conferences](../requirements/meeting-planning.md).
 
+A tool-only package declares `kind: "tools"`, `source_mode: "on_demand"` and
+root-level `tools`/`file_readers`. It has no source connection, source capabilities,
+configuration wizard or authentication flow. Server migration 0103 allows a null
+`source_id`; the plugin identity still owns execution leases and file grants.
+Installation enables these tools, and disabling the package removes them from
+the catalog. See [requirements](../requirements/plugins/tool-packages.md).
+
 A package or source capability can declare `tools` (up to 64). Each declaration
 uses `tools.schema.json` and needs the existing `workflow.execute` permission.
 IDs must be unique across `tools` and `workflow_components` in that scope.

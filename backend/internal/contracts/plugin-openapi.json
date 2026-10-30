@@ -30,7 +30,11 @@
                             "type": "string"
                           },
                           "source_id": {
-                            "type": "string"
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Null for tool-only packages, which do not create data sources."
                           },
                           "label": {
                             "type": "string"
@@ -240,6 +244,7 @@
                             "enum": [
                               "integration",
                               "workflow",
+                              "tools",
                               null
                             ]
                           },
@@ -441,7 +446,10 @@
                       "type": "string"
                     },
                     "source_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "label": {
                       "type": "string"
@@ -722,7 +730,10 @@
                       "type": "string"
                     },
                     "source_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "label": {
                       "type": "string"

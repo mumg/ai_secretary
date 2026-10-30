@@ -405,11 +405,21 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	if !sourceID.MatchString(manifest.ID) || len(manifest.ID) > 110 ||
 		clean(manifest.Label) == "" || len([]rune(manifest.Label)) > 255 ||
 		!pluginVersion.MatchString(manifest.Version) || manifest.APIVersion != "0.1.0" ||
-		(manifest.Kind != "" && manifest.Kind != "integration" && manifest.Kind != "workflow") || manifest.Runtime != "nodejs" || len(manifest.SHA256) != len(files)-1 ||
+		(manifest.Kind != "" && manifest.Kind != "integration" && manifest.Kind != "workflow" && manifest.Kind != "tools") || manifest.Runtime != "nodejs" || len(manifest.SHA256) != len(files)-1 ||
 		len(manifest.Entrypoint) == 0 || files[manifest.Entrypoint] == nil ||
 		!(strings.HasSuffix(manifest.Entrypoint, ".js") || strings.HasSuffix(manifest.Entrypoint, ".cjs") ||
 			strings.HasSuffix(manifest.Entrypoint, ".mjs")) {
 		return manifest, "", invalid
+	}
+	if manifest.Kind == "tools" {
+		if len(manifest.Tools) == 0 || len(manifest.SourceCapabilities) > 0 || manifest.SourceMode != "on_demand" || manifest.AdoptSourceID != "" || manifest.ConnectionCheck != "" || len(manifest.AuthFlows) > 0 || len(manifest.SettingsFields) > 0 || len(manifest.ConfigurationSteps) > 0 || len(manifest.ResourceRules) > 0 || manifest.AddressBook != nil || len(manifest.WorkflowDefinitions) > 0 || len(manifest.AnalysisTypes) > 0 {
+			return manifest, "", invalid
+		}
+		for _, permission := range manifest.Permissions {
+			if permission != pluginWorkflowExecute && permission != pluginFilesRead && permission != pluginFilesWrite {
+				return manifest, "", invalid
+			}
+		}
 	}
 	manifest.Label = clean(manifest.Label)
 	if !validMetricDefinitions(manifest.StatusMetrics) || !validPluginDiagnostics(manifest.Diagnostics, manifest.ID) {

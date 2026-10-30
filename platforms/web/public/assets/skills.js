@@ -3,7 +3,7 @@
  function mountSkills(panel,{api,tr=s=>s,confirm=message=>root.confirm(message)}={}){
   const d=panel.ownerDocument,el=(tag,text,cls)=>{const n=d.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
   panel.replaceChildren();panel.append(el('h2',tr('Скиллы')),el('p',tr('Установите методики работы, стили и ресурсы. Скиллы используют инструменты подключённых плагинов.')));
-  const form=el('form'),label=el('label',tr('Пакет скилла')),input=el('input');input.type='file';input.accept='.md,.zip,.secretary-skill';input.required=true;input.dataset.skillUpload='';label.append(input);
+  const form=el('form'),label=el('label',tr('Пакет скилла')),input=el('input');input.type='file';input.accept='.md,.zip';input.required=true;input.dataset.skillUpload='';label.append(input);
   const inspect=el('button',tr('Проверить пакет'));inspect.type='submit';form.append(label,inspect);panel.append(form);
   const message=el('p');message.setAttribute('role','status');message.dataset.skillMessage='';panel.append(message);
   const preview=el('section');preview.hidden=true;preview.dataset.skillPreview='';panel.append(preview);

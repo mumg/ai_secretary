@@ -206,7 +206,7 @@ func (s *Server) processRAGFileExtraction(ctx context.Context) bool {
 		folders := q.rows(`SELECT f.* FROM rag_folders f WHERE EXISTS(SELECT 1 FROM rag_file_extractions j
    LEFT JOIN wf_runs r ON r.id=j.run_id LEFT JOIN plugin_installations p ON p.id=j.plugin_id LEFT JOIN communication_sources src ON src.id=p.source_id
    WHERE j.folder_id=f.id AND j.state='WAITING' AND (r.id IS NULL OR r.state IN ('COMPLETED','FAILED','CANCELLED','REJECTED') OR j.deadline<now()
-    OR NOT f.enabled OR NOT EXISTS(SELECT 1 FROM communication_sources fs WHERE fs.id=f.source_id AND fs.enabled AND NOT fs.configuration_deleted) OR p.id IS NULL OR NOT p.enabled OR NOT src.enabled OR src.configuration_deleted OR p.package_sha256<>j.digest OR NOT (p.permissions ? 'files.read') OR NOT (p.permissions ? 'workflow.execute')
+    OR NOT f.enabled OR NOT EXISTS(SELECT 1 FROM communication_sources fs WHERE fs.id=f.source_id AND fs.enabled AND NOT fs.configuration_deleted) OR p.id IS NULL OR NOT p.enabled OR (p.source_id IS NOT NULL AND (NOT coalesce(src.enabled,false) OR src.configuration_deleted)) OR p.package_sha256<>j.digest OR NOT (p.permissions ? 'files.read') OR NOT (p.permissions ? 'workflow.execute')
     OR (f.project_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM plugin_file_settings ps WHERE ps.plugin_id=j.plugin_id AND ps.project_ids ? f.project_id::text))))
    ORDER BY f.next_scan_at LIMIT 1 FOR UPDATE OF f SKIP LOCKED`)
 		if len(folders) == 0 {

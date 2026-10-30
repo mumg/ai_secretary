@@ -40,7 +40,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 root = Path('plugin-sdk/examples/skills/presentation-style')
 Path('dist').mkdir(exist_ok=True)
-with ZipFile('dist/presentation-style.secretary-skill', 'w', ZIP_DEFLATED) as z:
+with ZipFile('dist/presentation-style.zip', 'w', ZIP_DEFLATED) as z:
     for file in sorted(root.rglob('*')):
         if file.is_file():
             z.write(file, file.relative_to(root).as_posix())
@@ -49,8 +49,8 @@ PY
 
 Open Settings → Skills, select the archive, inspect its instructions and
 missing tools, then install it. Ask AI chat: `Используй $presentation-style
-для презентации по этим материалам`. Install and configure the Microsoft Office
-plugin separately. No network package manager runs during skill import.
+для презентации по этим материалам`. Install the Microsoft Office plugin separately in Settings → Plugins; it does
+not need a source connection. No network package manager runs during skill import.
 
 ## API and progressive loading
 

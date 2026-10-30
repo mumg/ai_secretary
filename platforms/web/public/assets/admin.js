@@ -695,7 +695,7 @@ function pluginSettingsMarkup(plugin) {
 
 function renderSources() {
   const list = $("sourceList");
-  const sources = sourcesState;
+  const sources = sourcesState.filter(source => !pluginsState.some(plugin => plugin.kind === "tools" && plugin.source_id === source.id));
   if (!sources.length) {
     list.innerHTML = `<div class="empty">${tr("Источников пока нет. Подключите почту или коммуникационную платформу.")}</div>`;
     return;
@@ -938,17 +938,18 @@ async function connectDataSource(event) {
 
 function renderPlugins() {
   const list = $("pluginList");
-  const packages = pluginsState.filter(plugin => (plugin.is_template || !plugin.package_id || plugin.id === plugin.package_id));
+  const packages = pluginsState.filter(plugin => plugin.kind === "tools" ? !plugin.is_template : (plugin.is_template || !plugin.package_id || plugin.id === plugin.package_id));
   if (!packages.length) {
     list.innerHTML = `<div class="empty">${tr("Плагины ещё не загружены")}</div>`;
     return;
   }
   list.innerHTML = packages.map(plugin => `
     <article class="source-card plugin-card" data-plugin-id="${escapeAttr(plugin.id)}">
-      <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.kind === "workflow" ? " · Процесс" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
+      <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.kind === "tools" ? ` · ${tr("Инструменты")}` : plugin.kind === "workflow" ? " · Процесс" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
         </div>
       </div>
-      <div class="card-actions plugin-card-delete"><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
+      ${plugin.kind === "tools" ? `<p>${tr("Инструменты доступны после установки. Выполнение запускается по требованию.")}</p><p>${plugin.enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</p>${plugin.runtime_state === "ERROR" ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}` : ""}
+      <div class="card-actions plugin-card-delete">${plugin.kind === "tools" ? `${plugin.permissions?.some(permission => ["files.read", "files.write"].includes(permission)) ? `<button type="button" data-plugin-action="files" data-id="${escapeAttr(plugin.id)}">${tr("Файлы и папки")}</button>` : ""}<button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button>` : ""}<button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
     </article>`).join("");
 }
 
@@ -1016,7 +1017,7 @@ async function pluginAction(event) {
   }
   if (action === "delete") {
     const plugin = pluginsState.find(item => item.id === id);
-    const message = plugin?.is_template || !plugin?.package_id || plugin.package_id === id ?
+    const message = plugin?.kind === "tools" ? tr("Удалить плагин «{0}»?", plugin?.label || id) : plugin?.is_template || !plugin?.package_id || plugin.package_id === id ?
       tr("Удалить плагин «{0}» и все его источники? Их настройки будут удалены.", plugin?.label || id) :
       tr("Удалить источник «{0}»? Его настройки будут удалены.", plugin?.label || id);
     if (!confirm(message)) return;
