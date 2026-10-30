@@ -217,18 +217,9 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		if q.processingPaused() {
 			return false
 		}
-		// A permanently failing oldest mail must not hold every later mail in
-		// the source behind its retry timer forever.
-		retired := q.rows(`SELECT id FROM communication_events WHERE analysis_state='PENDING' AND event_type<>'message'
-			AND analysis_attempts>=$1 ORDER BY occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`, maxEventAnalysisAttempts)
-		if len(retired) > 0 {
-			q.exec(`UPDATE communication_events SET analysis_state='FAILED',
-				analysis_error=coalesce(analysis_error,'Ошибка обработки') || '; автоматические повторы остановлены после 8 неудачных попыток',
-				next_analysis_at=NULL,updated_at=now() WHERE id=$1`, retired[0]["id"])
-			return true
-		}
-		// Start with the earliest available event. An older mail in the same
-		// thread must finish before a later one can use its summary as context.
+		q.prepareQueuedMail()
+		// Rank complete conversations by their newest event, then keep the
+		// original chronological order inside each conversation.
 		rows := q.rows(eventClaimSQL(), s.eventPreferTranscript.Load())
 		if len(rows) == 0 {
 			rows = q.rows(eventRequeueSQL())
@@ -237,6 +228,10 @@ func (s *Server) processEvent(ctx context.Context) bool {
 			return false
 		}
 		event := rows[0]
+		if event["analysis_state"] == "PENDING" && int(num(event, "analysis_attempts")) >= maxEventAnalysisAttempts {
+			q.exec(`UPDATE communication_events SET analysis_state='FAILED',analysis_error=coalesce(analysis_error,'Ошибка обработки') || '; автоматические повторы остановлены после 8 неудачных попыток',next_analysis_at=NULL,updated_at=now() WHERE id=$1`, event["id"])
+			return true
+		}
 		s.eventPreferTranscript.Store(event["event_type"] != "meeting_transcript")
 		eventID = event["id"]
 		attempts = int(num(event, "analysis_attempts")) + 1
@@ -257,10 +252,14 @@ func (s *Server) processEvent(ctx context.Context) bool {
 			if len(rows) == 0 {
 				return false
 			}
-			if !q.eventThreadReady(rows[0]) {
+			event := rows[0]
+			if q.filtered(event) == nil {
+				event = q.reconcileThread(event)
+			}
+			if !q.eventThreadReady(event) {
 				return false
 			}
-			workflowID = q.workflowStartEvent(rows[0])
+			workflowID = q.workflowStartEvent(event)
 			return true
 		})
 	}
@@ -329,9 +328,10 @@ func (q *request) eventThreadReady(event M) bool {
 		WHERE earlier.source_id=$1 AND earlier.id<>$2 AND earlier.event_type='email'
 		AND (($3<>'' AND earlier.thread_external_id=$3) OR ($3='' AND $4<>'' AND earlier.subject=$4))
 		AND `+eventBlockingSQL("earlier", true)+`
-		AND (earlier.occurred_at,earlier.id)<($5,$2)
-	) AS blocked`, event["source_id"], event["id"], thread, subject, event["occurred_at"])
-	if !boolean(blocked, "blocked") {
+		AND (`+mailQueuePositionSQL("earlier")+`,earlier.occurred_at,earlier.id)<($6::bigint,$5,$2)
+	) AS blocked`, event["source_id"], event["id"], thread, subject, event["occurred_at"], mailQueuePosition(event))
+	prepared := obj(obj(event, "raw_headers"), "Mail-Queue-Thread")
+	if !boolean(blocked, "blocked") && str(prepared, "thread_id") == thread {
 		return true
 	}
 	q.update("communication_events", event["id"], M{"analysis_state": "PENDING", "analysis_attempts": max(0, int(num(event, "analysis_attempts"))-1), "next_analysis_at": time.Now().Add(time.Second)})

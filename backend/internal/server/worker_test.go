@@ -159,6 +159,7 @@ func TestIndependentMailThreadsWithSameSubjectDoNotBlock(t *testing.T) {
 	call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "earlier", "event_type": "email", "direction": "INCOMING", "thread_external_id": "first-thread", "subject": "Учебный вопрос", "body": "Первое письмо", "occurred_at": "2026-10-01T10:00:00Z"}, 202)
 	later := call(t, s, "POST", "/api/v1/events", M{"source_id": "mail", "source_type": "imap", "external_id": "later", "event_type": "email", "direction": "INCOMING", "thread_external_id": "second-thread", "subject": "Учебный вопрос", "body": "Независимое письмо", "occurred_at": "2026-10-01T11:00:00Z"}, 202).(map[string]any)
 	policyJob(t, s, func(q *request) {
+		q.prepareSourceMailQueue("mail")
 		later = q.update("communication_events", later["id"], M{"analysis_state": "PROCESSING"})
 		if !q.eventThreadReady(later) {
 			t.Fatal("independent thread blocked by the same subject")
@@ -595,7 +596,7 @@ func TestEventQueueAlternatesMailAndMeetingTranscripts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, expected := range []int{2, 0, 3, 1} {
+	for _, expected := range []int{3, 1, 2, 0} {
 		if !s.processEvent(context.Background()) {
 			t.Fatal("queued event was not processed")
 		}
@@ -627,7 +628,7 @@ func TestAbandonedEventClaimRecovered(t *testing.T) {
 	}
 }
 
-func TestEventQueueProcessesOlderMailBeforeNewerAfterFailure(t *testing.T) {
+func TestEventQueueProcessesNewestThreadBeforeOlderUnrelatedFailure(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 	ids := []any{}
@@ -643,7 +644,7 @@ func TestEventQueueProcessesOlderMailBeforeNewerAfterFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, id := range []any{ids[0], ids[1]} {
+	for _, id := range []any{ids[1], ids[0]} {
 		if !s.processEvent(context.Background()) {
 			t.Fatal("eligible event was not processed")
 		}
@@ -652,12 +653,12 @@ func TestEventQueueProcessesOlderMailBeforeNewerAfterFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		if state != "IGNORED" {
-			t.Fatal("mail was not processed in chronological order", state)
+			t.Fatal("mail was not processed by newest conversation", state)
 		}
 	}
 }
 
-func TestEventQueueWaitsForCompleteMailSyncBeforeChronologicalAnalysis(t *testing.T) {
+func TestEventQueueWaitsForCompleteMailSyncBeforeNewestThreadAnalysis(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "mail", "label": "Mail", "source_type": "imap", "enabled": false}, 201)
 	ctx := context.Background()
@@ -688,7 +689,7 @@ func TestEventQueueWaitsForCompleteMailSyncBeforeChronologicalAnalysis(t *testin
 	if err := s.Pool.QueryRow(ctx, "SELECT analysis_state FROM communication_events WHERE id=$1", newer["id"]).Scan(&newerState); err != nil {
 		t.Fatal(err)
 	}
-	if olderState != "IGNORED" || newerState != "PENDING" {
+	if olderState != "PENDING" || newerState != "IGNORED" {
 		t.Fatalf("out-of-order analysis: older=%s newer=%s", olderState, newerState)
 	}
 }
@@ -751,11 +752,11 @@ func retryHistoryBytes(payload M) int {
 	return len(data)
 }
 
-// A sync failure must not leave the source flagged as mid-import: the flag is
-// committed by an early checkpoint and blocks mail analysis for the whole
-// source until the next fully successful sync.
-func TestFailedSourceSyncDoesNotBlockQueuedMailAnalysis(t *testing.T) {
+// After a complete initial import, failure of an incremental poll must not
+// block messages that were already downloaded.
+func TestFailedIncrementalSourceSyncDoesNotBlockQueuedMailAnalysis(t *testing.T) {
 	s := testServer(t)
+	s.Config.DatabaseURL = s.Pool.Config().ConnConfig.ConnString()
 	probe, e := net.Listen("tcp", "127.0.0.1:0")
 	if e != nil {
 		t.Fatal(e)
@@ -774,7 +775,7 @@ func TestFailedSourceSyncDoesNotBlockQueuedMailAnalysis(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_sources SET sync_in_progress=true WHERE id='mail'"); err != nil {
+	if _, err := s.Pool.Exec(context.Background(), "UPDATE communication_sources SET sync_in_progress=true,last_sync_at=now()-interval '1 day' WHERE id='mail'"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

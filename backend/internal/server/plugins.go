@@ -343,6 +343,7 @@ func (s *Server) pluginRoutes() {
 		q.exec("UPDATE plugin_installations SET runtime_state='RUNNING',runtime_error='',runtime_updated_at=now() WHERE id=$1", plugin["id"])
 		// Each source reports OK only after its own successful synchronization.
 		if !boolean(plugin, "is_template") && reportedStatus == "OK" {
+			q.prepareSourceMailQueue(str(plugin, "source_id"))
 			q.update("communication_sources", plugin["source_id"], M{"last_sync_at": time.Now().UTC(), "last_error": nil, "sync_in_progress": false})
 			q.exec("SELECT pg_notify('improver_processing_wake','')")
 		}

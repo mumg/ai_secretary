@@ -26,7 +26,9 @@ var threadTopicsClaimSQL = `SELECT t.*, stats.message_count,stats.is_chat,stats.
                   (t.topic_summary_retry_at IS NULL OR t.topic_summary_retry_at<=now())) OR
                  (t.topic_summary_status='PROCESSING' AND t.updated_at<now()-interval '30 minutes'))
                 AND (t.topic_summary_status<>'PROCESSING' OR t.updated_at<now()-interval '30 minutes')
-                AND (NOT stats.is_chat OR NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress))
+                AND NOT EXISTS(SELECT 1 FROM communication_events pending_mail WHERE pending_mail.source_id=t.source_id
+ AND pending_mail.thread_external_id=t.thread_external_id AND pending_mail.event_type='email' AND ` + eventBlockingSQL("pending_mail", true) + `)
+ AND NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress)
             ORDER BY ` + processingPrioritySQL("thread_topics", "t.id") + ` t.last_event_at DESC FOR UPDATE OF t SKIP LOCKED LIMIT 1`
 
 func (s *Server) processThreadTopics(ctx context.Context) bool {
@@ -37,6 +39,7 @@ func (s *Server) processThreadTopics(ctx context.Context) bool {
 		if q.processingPaused() {
 			return false
 		}
+		q.prepareQueuedMail()
 		rows := q.rows(threadTopicsClaimSQL)
 		if len(rows) == 0 {
 			return false
@@ -133,11 +136,11 @@ func threadMessageBatches(parts []M) [][]M {
 }
 
 func (q *request) analyzeThreadTopics(thread M) M {
-	events := q.rows(`SELECT id,occurred_at,author,subject,body FROM communication_events
+	events := q.rows(`SELECT id,occurred_at,author,subject,body FROM communication_events e
 		WHERE source_id=$1 AND thread_external_id=$2 AND event_type IN ('email','message')
 		AND analysis_state='COMPLETED' AND NOT is_mailing
 		AND upper(coalesce(raw_headers::jsonb->>'Calendar-Method',''))<>'REPLY'
-		ORDER BY occurred_at,id`, thread["source_id"], thread["thread_external_id"])
+		ORDER BY `+mailQueuePositionSQL("e")+`,occurred_at,id`, thread["source_id"], thread["thread_external_id"])
 	if len(events) == 0 {
 		return M{"overview": "", "topics": []any{}, "changes": []any{}}
 	}

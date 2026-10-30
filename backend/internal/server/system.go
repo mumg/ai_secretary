@@ -723,7 +723,7 @@ func (q *request) processingStatus() M {
 	queued += num(focused, "pending")
 	topics := q.one(`WITH topic_work AS (
         SELECT t.*,stats.message_count,stats.expected_version,stats.is_chat,stats.pending_messages,
-          NOT stats.is_chat OR NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress) AS ready
+          NOT EXISTS(SELECT 1 FROM communication_sources source WHERE source.id=t.source_id AND source.sync_in_progress) AS ready
         FROM conversation_threads t CROSS JOIN LATERAL (` + threadSummaryStatisticsSQL + `) stats)
         SELECT count(*) FILTER(WHERE topic_summary_status='PROCESSING' AND message_count>0) AS processing,
           count(*) FILTER(WHERE ready AND topic_summary_status<>'PROCESSING' AND message_count>0 AND

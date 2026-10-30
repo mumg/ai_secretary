@@ -17,6 +17,7 @@ func workflowClaimTestRun(t *testing.T, s *Server) (string, string) {
 				event = e
 			}
 		}
+		q.prepareSourceMailQueue("synthetic_claim_mail")
 	})
 	g := workflowLinear([]string{"core.trigger", "core.set", "core.finish"})
 	g.Nodes[0].Parameters = M{"object_type": "email"}

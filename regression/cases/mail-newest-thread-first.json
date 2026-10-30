@@ -1,0 +1,17 @@
+{
+  "id": "mail-newest-thread-first",
+  "kind": "newest_thread_queue",
+  "status": "implemented",
+  "condition": "A synthetic source downloads interleaved conversations in multiple packets and folders. The conversation with the newest reply began much earlier than another conversation. A new reply can arrive before the existing prefix is processed; a download can fail after a checkpoint.",
+  "reported_behavior": "Source-wide oldest-first scheduling postpones recent conversation results behind unrelated old mail. Selecting a newest message directly can bypass its original message and required context.",
+  "expected_behavior": "Wait for successful completion of initial backfill, build reliable thread links, rank conversations newest-last-activity first and process each unfinished prefix before its replies. Preserve completed prefix context, manual promotion, source boundaries and active work. Allow independent conversations to proceed; do not summarize a partial mail chain or release an incomplete failed backfill.",
+  "automated_check": [
+    "TestMailQueueNewestThreadsStartAtBeginning",
+    "TestMailQueueNativeRepliesAndAmbiguousTitles",
+    "TestMailQueueAppendedReplyKeepsUnfinishedPrefixFirst",
+    "TestMailQueueActiveChainDoesNotBlockOtherThreads",
+    "TestInitialMailBackfillFailureKeepsAnalysisBlocked",
+    "TestMailQueueReplyOrderOverridesEqualOrSkewedTimestamps",
+    "TestMailTopicSummaryWaitsForWholeConversation"
+  ]
+}

@@ -21,6 +21,7 @@
 | Склонение имён и фамилий для заголовков | [person-name-formatting.md](person-name-formatting.md) |
 | Чат объектов и динамические процессы AI | [dynamic-object-chat.md](dynamic-object-chat.md) |
 | Автоматизация исходящей почты и правило сохранения в черновики | [outgoing-mail-automation.md](outgoing-mail-automation.md) |
+| Очерёдность цепочек после первичного backfill | [message-processing-order.md](message-processing-order.md) |
 | Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
