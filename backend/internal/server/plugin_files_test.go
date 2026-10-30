@@ -113,10 +113,13 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	if icon.Code != 200 || icon.Header().Get("Content-Type") != "image/png" {
 		t.Fatal("Office icon unavailable", icon.Code)
 	}
-	created := M(call(t, s, "POST", "/api/v1/admin/plugins/microsoft_office/sources", M{"capability_id": "office", "label": "Synthetic Office"}, 201).(map[string]any))
-	id := str(created, "id")
-	call(t, s, "PUT", "/api/v1/admin/plugins/"+id+"/settings", M{"values": M{"default_style": "business"}}, 200)
-	call(t, s, "POST", "/api/v1/admin/plugins/"+id+"/configure:complete", M{}, 200)
+	id := "microsoft_office"
+	plugins := M(call(t, s, "GET", "/api/v1/admin/plugins", nil, 200).(map[string]any))
+	for _, p := range workflowRecords(plugins["items"]) {
+		if p["id"] == id && (p["source_id"] != nil || p["kind"] != "tools" || !boolean(p, "enabled")) {
+			t.Fatal("Tool plugin requires a source", p)
+		}
+	}
 	catalog := M(call(t, s, "GET", "/api/v1/tools", nil, 200).(map[string]any))
 	count, readers := 0, 0
 	for _, tool := range workflowRecords(catalog["items"]) {

@@ -108,7 +108,7 @@ func pluginPublic(row M) M {
 	return public
 }
 
-const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.package_manifest,p.runtime_state,p.runtime_error,p.package_id,p.capability_id,p.is_template,p.is_adapter,p.adapter_id,p.configuration_completed_at,s.label"
+const pluginListColumns = "p.id,p.source_id,p.secret_encrypted,p.permissions,p.enabled,p.created_at,p.package_version,p.package_sha256,p.package_manifest,p.runtime_state,p.runtime_error,p.package_id,p.capability_id,p.is_template,p.is_adapter,p.adapter_id,p.configuration_completed_at,coalesce(s.label,p.package_manifest->>'label',p.id) AS label"
 
 func (s *Server) pluginSettingsPath(id string) string {
 	return filepath.Join(s.Config.DataDir, "plugin-configs", id+".json")
@@ -231,7 +231,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 		fail(404, "Plugin not found")
 	}
 	plugin := q.one(`SELECT `+pluginListColumns+` FROM plugin_installations p
-		JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1 FOR UPDATE OF p`, id)
+		LEFT JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1 FOR UPDATE OF p`, id)
 	adapterComponentRequest := permission == pluginWorkflowExecute && q.r.Method == "POST" && (strings.HasSuffix(q.r.URL.Path, "/workflow:component-claim") || strings.HasSuffix(q.r.URL.Path, "/workflow:component-complete"))
 	if boolean(plugin, "is_adapter") && (!adapterComponentRequest || plugin["configuration_completed_at"] == nil || len(workflowRecords(obj(plugin, "package_manifest")["workflow_components"])) == 0) {
 		fail(403, "Adapters do not submit source data")
@@ -243,10 +243,14 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 	if str(plugin, "runtime_state") == "STOPPING" && !strings.HasSuffix(q.r.URL.Path, ":complete") && !strings.HasSuffix(q.r.URL.Path, ":component-complete") {
 		fail(409, "Plugin is stopping; work remains queued for the next launch")
 	}
-	source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
-	if !boolean(source, "enabled") || (str(source, "source_type") != "plugin" &&
-		!((permission == "" || permission == pluginTaskWrite || permission == pluginResourceRead) && str(source, "source_type") == "external_tasks")) {
-		fail(403, "Plugin source is disabled")
+	if str(plugin, "source_id") != "" {
+		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
+		if !boolean(source, "enabled") || (str(source, "source_type") != "plugin" &&
+			!((permission == "" || permission == pluginTaskWrite || permission == pluginResourceRead) && str(source, "source_type") == "external_tasks")) {
+			fail(403, "Plugin source is disabled")
+		}
+	} else if str(obj(plugin, "package_manifest"), "kind") != "tools" || boolean(plugin, "is_template") {
+		fail(403, "Plugin has no source or tool runtime")
 	}
 	allowed := false
 	for _, p := range stringsArray(plugin["permissions"]) {
@@ -324,6 +328,11 @@ func (s *Server) pluginRoutes() {
 				}
 			}
 		}
+		if plugin["source_id"] == nil {
+			body["label"], body["component_type"], body["ttl_seconds"] = plugin["label"], "external_loader", 900
+			q.exec("UPDATE plugin_installations SET runtime_state='RUNNING',runtime_error='',runtime_updated_at=now() WHERE id=$1", plugin["id"])
+			return q.component("plugin-"+str(plugin, "id"), body)
+		}
 		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
 		reportedStatus := str(body, "status")
 		if reportedStatus == "BUSY" && str(plugin, "runtime_state") == "STOPPING" {
@@ -398,7 +407,7 @@ func (s *Server) pluginRoutes() {
 	s.route("GET /api/v1/admin/plugins", true, func(q *request) any {
 		check(s.migrateLegacySourceSettings(q.Context, q.db))
 		items := []M{}
-		for _, row := range q.rows(`SELECT ` + pluginListColumns + ` FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id ORDER BY p.id`) {
+		for _, row := range q.rows(`SELECT ` + pluginListColumns + ` FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id ORDER BY p.id`) {
 			item := pluginPublic(row)
 			if !boolean(row, "is_template") && !boolean(row, "is_adapter") && slices.Contains(stringsArray(row["permissions"]), pluginDocumentWrite) {
 				item["documents"] = q.one(`SELECT count(*) AS total,count(*) FILTER (WHERE state='READY') AS indexed,count(*) FILTER (WHERE state='PENDING') AS pending,count(*) FILTER (WHERE state='FAILED') AS failed FROM rag_documents WHERE source_id=$1 AND kind='plugin'`, row["source_id"])
@@ -487,7 +496,7 @@ func (s *Server) pluginRoutes() {
 		}
 		root := q.one(`SELECT package_manifest,permissions,enabled,is_template,package_sha256
 			FROM plugin_installations WHERE id=$1 FOR UPDATE`, packageID)
-		if !boolean(root, "is_template") {
+		if !boolean(root, "is_template") || str(obj(root, "package_manifest"), "kind") == "tools" {
 			fail(409, "Plugin source templates are unavailable")
 		}
 		body := q.body()
@@ -707,6 +716,10 @@ func (s *Server) pluginRoutes() {
 			FROM plugin_installations WHERE id=$1 FOR UPDATE`, manifest.ID)
 		if len(existing) > 0 {
 			current := existing[0]
+			if manifest.Kind == "tools" && boolean(current, "is_template") && newerPluginVersion(manifest.Version, str(current, "package_version")) {
+				return q.upgradeToolPackage(manifest, raw, digest)
+			}
+
 			if boolean(current, "installed") && boolean(current, "is_template") &&
 				len(manifest.SourceCapabilities) > 0 && newerPluginVersion(manifest.Version, str(current, "package_version")) {
 				instances := q.rows("SELECT id,is_adapter,adapter_id,capability_id,package_manifest,permissions,enabled,configuration_completed_at FROM plugin_installations WHERE package_id=$1 AND id<>$1 FOR UPDATE", manifest.ID)
@@ -853,11 +866,14 @@ func (s *Server) pluginRoutes() {
 				"reconfigure_ids": reconfigure}
 		}
 		secret := pluginSecret()
-		source := q.pluginSource(manifest.ID, manifest.Label, manifest.AdoptSourceID)
+		var source any
+		if manifest.Kind != "tools" {
+			source = q.pluginSource(manifest.ID, manifest.Label, manifest.AdoptSourceID)
+		}
 		template := len(manifest.SourceCapabilities) > 0
 		q.exec(`INSERT INTO plugin_installations(id,source_id,secret_encrypted,permissions,enabled,package_version,package_sha256,package_manifest,package_bytes,package_id,is_template)
-			VALUES($1,$2,$3,$4,false,$5,$6,$7,$8,$1,$9)`, manifest.ID, source, must(s.Config.Encrypt(secret)),
-			must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw, template)
+			VALUES($1,$2,$3,$4,$10,$5,$6,$7,$8,$1,$9)`, manifest.ID, source, must(s.Config.Encrypt(secret)),
+			must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw, template, manifest.Kind == "tools")
 		if template {
 			q.exec("UPDATE communication_sources SET enabled=false WHERE id=$1", source)
 			q.migrateLegacyPluginSources(manifest, raw, digest)
@@ -867,7 +883,7 @@ func (s *Server) pluginRoutes() {
 		q.w.Header().Set("Cache-Control", "no-store")
 		q.status = http.StatusCreated
 		return M{"id": manifest.ID, "source_id": source, "package_version": manifest.Version,
-			"package_sha256": digest, "permissions": manifest.Permissions, "enabled": manifest.Kind == "workflow" && len(manifest.WorkflowDefinitions) > 0, "secret": secret}
+			"package_sha256": digest, "permissions": manifest.Permissions, "enabled": manifest.Kind == "tools" || manifest.Kind == "workflow" && len(manifest.WorkflowDefinitions) > 0, "secret": secret}
 	})
 	s.route("POST /api/v1/admin/plugins/{plugin}/rotate-key", true, func(q *request) any {
 		id := q.r.PathValue("plugin")
@@ -893,7 +909,7 @@ func (s *Server) pluginRoutes() {
 		q.exec(`UPDATE communication_sources SET enabled=false,updated_at=now()
 			WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1 AND capability_id IS NOT NULL)`, id)
 		q.disableResourceRules(id)
-		row := q.one("SELECT "+pluginListColumns+" FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1", id)
+		row := q.one("SELECT "+pluginListColumns+" FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1", id)
 		return pluginPublic(row)
 	})
 	s.route("POST /api/v1/admin/plugins/{plugin}/enable", true, func(q *request) any {
@@ -921,7 +937,7 @@ func (s *Server) pluginRoutes() {
 		q.exec("UPDATE plugin_installations SET enabled=true,updated_at=now() WHERE id=$1", id)
 		q.exec(`UPDATE communication_sources SET enabled=true,updated_at=now()
 			WHERE id=(SELECT source_id FROM plugin_installations WHERE id=$1 AND capability_id IS NOT NULL)`, id)
-		row := q.one("SELECT "+pluginListColumns+" FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1", id)
+		row := q.one("SELECT "+pluginListColumns+" FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1", id)
 		return pluginPublic(row)
 	})
 	s.route("DELETE /api/v1/admin/plugins/{plugin}", true, func(q *request) any {
@@ -929,11 +945,14 @@ func (s *Server) pluginRoutes() {
 		if !sourceID.MatchString(id) {
 			fail(404, "Plugin not found")
 		}
-		row := q.one("SELECT id,is_template,is_adapter FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
+		row := q.one("SELECT id,package_id,package_manifest,is_template,is_adapter FROM plugin_installations WHERE id=$1 FOR UPDATE", id)
 		if boolean(row, "is_adapter") && len(q.rows("SELECT id FROM plugin_installations WHERE adapter_id=$1", id)) > 0 {
 			fail(409, "Сначала удалите источники подключения")
 		}
 		instances := []M{row}
+		if str(obj(row, "package_manifest"), "kind") == "tools" && row["package_id"] != id && len(q.rows("SELECT id FROM plugin_installations WHERE package_id=$1 AND id<>$2 AND NOT is_template", row["package_id"], id)) == 0 {
+			instances = q.rows("SELECT id FROM plugin_installations WHERE package_id=$1 ORDER BY is_template,id FOR UPDATE", row["package_id"])
+		}
 		if boolean(row, "is_template") {
 			instances = q.rows("SELECT id FROM plugin_installations WHERE package_id=$1 ORDER BY is_template,is_adapter,id FOR UPDATE", id)
 		}

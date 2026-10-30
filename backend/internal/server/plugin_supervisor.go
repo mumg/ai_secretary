@@ -263,7 +263,7 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 		}
 		rows, err := store.Rows(ctx, s.Pool, `SELECT p.id,p.id AS plugin_id,p.package_id,p.package_sha256,p.secret_encrypted,p.package_manifest,p.permissions,
             p.runtime_state,s.settings,s.last_sync_at,c.observed_at AS sync_observed_at,c.status AS sync_status FROM plugin_installations p
-			JOIN communication_sources s ON s.id=p.source_id LEFT JOIN component_statuses c ON c.id='plugin-'||p.id WHERE p.enabled AND s.enabled
+			LEFT JOIN communication_sources s ON s.id=p.source_id LEFT JOIN component_statuses c ON c.id='plugin-'||p.id WHERE p.enabled AND ((p.source_id IS NULL AND p.package_manifest->>'kind'='tools') OR (s.enabled AND NOT s.configuration_deleted))
 			AND NOT p.is_template AND NOT p.is_adapter AND (p.adapter_id IS NULL OR EXISTS (SELECT 1 FROM plugin_installations a WHERE a.id=p.adapter_id AND a.enabled AND a.configuration_completed_at IS NOT NULL)) AND p.package_bytes IS NOT NULL ORDER BY p.id`)
 		if err != nil {
 			slog.Warn("plugin supervisor query failed", "error_type", fmt.Sprintf("%T", err))

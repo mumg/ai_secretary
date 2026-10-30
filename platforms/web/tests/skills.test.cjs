@@ -11,7 +11,7 @@ function setup(api){
  dom.window.SecretarySkills.mount(panel,{api,confirm:()=>true,tr:(s,...v)=>s.replace(/\{(\d+)\}/g,(_,n)=>v[n])});
  return {dom,panel,w:dom.window};
 }
-function upload(w,panel,name='sample.secretary-skill'){
+function upload(w,panel,name='sample.zip'){
  const input=panel.querySelector('input');
  Object.defineProperty(input,'files',{value:[new w.File(['synthetic'],name)],configurable:true});
  input.dispatchEvent(new w.Event('change'));

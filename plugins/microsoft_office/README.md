@@ -2,7 +2,7 @@
 
 Offline Node.js tools for DOCX, XLSX and PPTX. The server must support the
 file API introduced by migration 0100, the `file_readers` manifest
-contract and migration 0101 for automatic RAG extraction. No Microsoft Office installation is
+contract and migration 0103 for tool packages without a source (0101 adds automatic RAG extraction). No Microsoft Office installation is
 needed for generation or structural reading.
 
 Requirements: [Microsoft Office](../../requirements/plugins/microsoft-office.md).
@@ -19,7 +19,7 @@ npm run build --prefix plugins/microsoft_office
 python3 plugins/microsoft_office/build_plugin.py
 ```
 
-Output: `dist/microsoft-office-1.0.1.secretary-plugin`. The archive includes the
+Output: `dist/microsoft-office-1.0.2.secretary-plugin`. The archive includes the
 bundled JavaScript runtime, dependency notices, SDK license, tool schemas and
 the plugin icon. Its editable vector source is `assets/icon.svg`; see
 `assets/NOTICE.md` for the PNG regeneration command.
@@ -28,9 +28,10 @@ packaged file against the manifest. The dependency overrides in `package.json`
 use patched compatible versions of image-size and uuid; round-trip tests run
 against those exact versions.
 
-Install the archive in Settings → Plugins, create a Microsoft Office source,
-choose its default style and finish configuration. In the source's **Files and
-folders** dialog, grant project folders, select a default destination and
+Install the archive in Settings → Plugins. Its tools become available immediately;
+there is no source, connection or configuration wizard. The package card provides
+activation controls and **Files and folders**: grant project folders, select a
+default destination and
 upload input files or PNG/JPEG assets. Ask the AI chat to read an uploaded file
 or create a document, workbook or presentation. The tool result supplies a
 relative authenticated download URL; no file bytes enter the model context.
