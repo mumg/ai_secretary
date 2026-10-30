@@ -71,7 +71,8 @@ instructions are pinned by skill ID and digest; updating or disabling a skill
 invalidates that instruction context on the next model step.
 
 For an image block, pass the resource ID in the tool's nested `file_id` field.
-A plugin with `files.read` uses the same signed `files:read` API as for its own
+A binary processor receives only those bytes in `execution.binaryInputs`, with
+no file API or filesystem access. A legacy plugin with `files.read` uses the same signed `files:read` API as for its own
 files, with the current execution lease. The host additionally checks that
 this exact resource ID appears in that invocation's arguments and that the
 skill is enabled. Plugins cannot list the skill store or modify its bytes.

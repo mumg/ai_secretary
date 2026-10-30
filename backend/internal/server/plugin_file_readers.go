@@ -6,7 +6,7 @@ import (
 )
 
 // Metadata only: discovery does not start the plugin or grant file access.
-// Readers use the existing leased tools/file API and accept a host file_id.
+// Binary readers receive bytes from the host in their leased invocation.
 type pluginFileReader struct {
 	ToolID       string   `json:"tool_id"`
 	Extensions   []string `json:"extensions"`
@@ -17,8 +17,9 @@ type pluginFileReader struct {
 var pluginFileExtension = regexp.MustCompile(`^\.[a-z0-9][a-z0-9._+-]{0,31}$`)
 var pluginFileMIME = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$`)
 
-func validPluginFileReaders(readers []pluginFileReader, tools []pluginTool, permissions map[string]bool) bool {
-	if len(readers) > 64 || len(readers) > 0 && (!permissions[pluginFilesRead] || !permissions[pluginWorkflowExecute]) {
+func validPluginFileReaders(readers []pluginFileReader, tools []pluginTool, permissions map[string]bool, binary ...bool) bool {
+	hostBinary := len(binary) > 0 && binary[0]
+	if len(readers) > 64 || len(readers) > 0 && (!permissions[pluginFilesRead] && !hostBinary || !permissions[pluginWorkflowExecute]) {
 		return false
 	}
 	byID := map[string]pluginTool{}

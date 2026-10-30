@@ -131,6 +131,13 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowSendMail(n, env, step, run)
 	case "core.confluence.publish":
 		return q.workflowConfluencePublish(n, env, step, run)
+	case "core.files.list":
+		parameters := workflowNodeParameters(n)
+		for key, value := range parameters {
+			parameters[key] = workflowParameter(value, env)
+		}
+		obj(env, "context")["tool_result"] = q.hostFileList(parameters)
+		return "COMPLETED", []int{0}
 	case "core.skills.search", "core.skills.read", "core.skills.read_file":
 		return q.workflowSkillTool(n, env)
 	case "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result":

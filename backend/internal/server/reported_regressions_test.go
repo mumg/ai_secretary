@@ -75,6 +75,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "office_binary_host_io" {
+				TestBinaryToolHostOwnsFilesAndCompletionReplay(t)
+				TestBinaryToolRejectsCancelledExpiredAndUndeclaredOutput(t)
+				TestBinaryToolCannotReadOrWriteHostFilesystem(t)
+				TestSourceDocumentUsesBinaryConverter(t)
+				TestSourceDocumentExpiresAndCancelsConversion(t)
+				TestOfficeBundledRuntimeThroughToolCatalog(t)
+				return
+			}
 			if tc.Kind == "chat_summary_watchdog_loop" {
 				TestSlowChatSummarySurvivesWatchdogRecovery(t)
 				TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass(t)

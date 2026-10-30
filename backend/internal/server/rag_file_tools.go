@@ -15,8 +15,8 @@ import (
 
 const ragFileJobColumns = "id,folder_id,path,file_hash,reader_key,plugin_id,tool_id,digest,modified_at,run_id,state,attempts,retry_at,deadline"
 
-// Discovery is deterministic and offline. A project-scoped input may only be
-// delegated to a plugin that the owner granted access to that project.
+// Sources own scanning and project access. Binary processors receive only the
+// selected document bytes; legacy file-API readers retain their older grants.
 func (q *request) ragFileReaders(project string) []M {
 	readers := []M{}
 	for _, tool := range q.workflowCatalog() {
@@ -24,7 +24,7 @@ func (q *request) ragFileReaders(project string) []M {
 		if len(reader) == 0 || str(tool, "plugin_id") == "" || boolean(tool, "side_effects") || !boolean(tool, "idempotent") {
 			continue
 		}
-		if project != "" && !slices.Contains(stringsArray(q.pluginFilePolicy(str(tool, "plugin_id"))["project_ids"]), project) {
+		if str(tool, "file_transport") != "binary" && project != "" && !slices.Contains(stringsArray(q.pluginFilePolicy(str(tool, "plugin_id"))["project_ids"]), project) {
 			continue
 		}
 		readers = append(readers, tool)
@@ -116,7 +116,7 @@ func (q *request) ragQueueFile(folder M, path, fileHash string, data []byte, mod
 	if !boolean(q.one("SELECT pg_try_advisory_xact_lock(hashtext('rag-file-input-budget')) AS locked"), "locked") {
 		return "deferred"
 	}
-	budget := q.one("SELECT count(*) AS count,coalesce(sum(octet_length(payload)),0) AS bytes FROM rag_file_extractions WHERE payload IS NOT NULL AND NOT(folder_id=$1 AND path=$2)", folder["id"], path)
+	budget := q.one("SELECT count(*) AS count,coalesce(sum(octet_length(payload)),0) AS bytes FROM (SELECT payload FROM rag_file_extractions WHERE payload IS NOT NULL AND NOT(folder_id=$1 AND path=$2) UNION ALL SELECT payload FROM source_file_extractions WHERE payload IS NOT NULL) inputs", folder["id"], path)
 	if num(budget, "count") >= 32 || num(budget, "bytes")+float64(len(data)) > 128<<20 {
 		return "deferred"
 	}
@@ -126,6 +126,12 @@ func (q *request) ragQueueFile(folder M, path, fileHash string, data []byte, mod
 	}
 	q.exec(`INSERT INTO rag_file_extractions(id,folder_id,path,file_hash,reader_key,plugin_id,tool_id,digest,filename,media_type,payload,modified_at,state,attempts)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'WAITING',$13)`, id, folder["id"], path, fileHash, key, reader["plugin_id"], reader["id"], reader["digest"], filepath.Base(path), ragFileMIME(path), data, modified, attempts)
+	run := q.ragStartReaderRun(id, filepath.Base(path), fileHash, str(folder, "source_id"), "rag_file", reader)
+	q.exec("UPDATE rag_file_extractions SET run_id=$2 WHERE id=$1", id, run["id"])
+	return "pending"
+}
+
+func (q *request) ragStartReaderRun(id, filename, fileHash, sourceID, objectType string, reader M) M {
 	graph := workflowLinear([]string{"core.trigger", str(reader, "id"), "core.finish"})
 	graph.Nodes[1].TypeVersion = int(num(reader, "version"))
 	graph.Nodes[1].Name = str(reader, "name")
@@ -137,10 +143,9 @@ func (q *request) ragQueueFile(folder M, path, fileHash string, data []byte, mod
 	q.wfExec(`INSERT INTO wf_definitions(id,name,description,draft,published_version,builtin,enabled)
  VALUES('builtin.rag_file_reader','Чтение файлов для базы знаний','Извлечение текста инструментом плагина',$1,1,true,false) ON CONFLICT(id) DO NOTHING`, workflowJSON(skeleton))
 	q.wfExec(`INSERT INTO wf_versions(definition_id,version,graph) VALUES('builtin.rag_file_reader',1,$1) ON CONFLICT DO NOTHING`, workflowJSON(skeleton))
-	env := M{"date": time.Now().UTC().Format(time.RFC3339), "source": M{"id": folder["source_id"], "kind": "file.extraction"}, "sender": nil, "participants": []any{}, "title": filepath.Base(path), "original": M{"id": id, "filename": filepath.Base(path), "file_hash": fileHash}, "context": M{}}
-	run := q.workflowStart(q.workflowDefinition("builtin.rag_file_reader"), graph, graph.Nodes[0].ID, env, "rag-file:"+id, "live", "rag_file", id, "", nil)
-	q.exec("UPDATE rag_file_extractions SET run_id=$2 WHERE id=$1", id, run["id"])
-	return "pending"
+	env := M{"date": time.Now().UTC().Format(time.RFC3339), "source": M{"id": sourceID, "kind": "file.extraction"}, "sender": nil, "participants": []any{}, "title": filename, "original": M{"id": id, "filename": filename, "file_hash": fileHash}, "context": M{}}
+	run := q.workflowStart(q.workflowDefinition("builtin.rag_file_reader"), graph, graph.Nodes[0].ID, env, "rag-file:"+id, "live", objectType, id, "", nil)
+	return run
 }
 
 func (q *request) pluginRAGFileInput(plugin, step M, fileID string) M {
@@ -151,7 +156,7 @@ func (q *request) pluginRAGFileInput(plugin, step M, fileID string) M {
  JOIN rag_folders f ON f.id=j.folder_id JOIN communication_sources src ON src.id=f.source_id
  WHERE j.id=$1 AND j.run_id=$2 AND j.plugin_id=$3 AND j.digest=$4 AND j.tool_id=$5 AND j.state='WAITING' AND j.payload IS NOT NULL
  AND f.enabled AND src.enabled AND NOT src.configuration_deleted
- AND (f.project_id IS NULL OR EXISTS(SELECT 1 FROM plugin_file_settings ps WHERE ps.plugin_id=$3 AND ps.project_ids ? f.project_id::text))`, fileID, step["run_id"], plugin["id"], plugin["package_sha256"], obj(step, "operation")["component"])
+ AND ($6 OR f.project_id IS NULL OR EXISTS(SELECT 1 FROM plugin_file_settings ps WHERE ps.plugin_id=$3 AND ps.project_ids ? f.project_id::text))`, fileID, step["run_id"], plugin["id"], plugin["package_sha256"], obj(step, "operation")["component"], str(obj(plugin, "package_manifest"), "file_transport") == "binary")
 	if len(rows) == 0 {
 		return nil
 	}
@@ -197,6 +202,9 @@ func (s *Server) processRAGFileExtraction(ctx context.Context) bool {
 		if q.processingPaused() {
 			return false
 		}
+		if q.expireSourceFileExtraction() {
+			return true
+		}
 		// Removing a folder deletes its input immediately; cancel remaining work.
 		orphans := q.wfRows(`SELECT * FROM wf_runs r WHERE r.object_type='rag_file' AND r.state NOT IN ('COMPLETED','FAILED','CANCELLED','REJECTED') AND NOT EXISTS(SELECT 1 FROM rag_file_extractions j WHERE j.run_id=r.id) LIMIT 1 FOR UPDATE SKIP LOCKED`)
 		if len(orphans) > 0 {
@@ -206,8 +214,8 @@ func (s *Server) processRAGFileExtraction(ctx context.Context) bool {
 		folders := q.rows(`SELECT f.* FROM rag_folders f WHERE EXISTS(SELECT 1 FROM rag_file_extractions j
    LEFT JOIN wf_runs r ON r.id=j.run_id LEFT JOIN plugin_installations p ON p.id=j.plugin_id LEFT JOIN communication_sources src ON src.id=p.source_id
    WHERE j.folder_id=f.id AND j.state='WAITING' AND (r.id IS NULL OR r.state IN ('COMPLETED','FAILED','CANCELLED','REJECTED') OR j.deadline<now()
-    OR NOT f.enabled OR NOT EXISTS(SELECT 1 FROM communication_sources fs WHERE fs.id=f.source_id AND fs.enabled AND NOT fs.configuration_deleted) OR p.id IS NULL OR NOT p.enabled OR (p.source_id IS NOT NULL AND (NOT coalesce(src.enabled,false) OR src.configuration_deleted)) OR p.package_sha256<>j.digest OR NOT (p.permissions ? 'files.read') OR NOT (p.permissions ? 'workflow.execute')
-    OR (f.project_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM plugin_file_settings ps WHERE ps.plugin_id=j.plugin_id AND ps.project_ids ? f.project_id::text))))
+    OR NOT f.enabled OR NOT EXISTS(SELECT 1 FROM communication_sources fs WHERE fs.id=f.source_id AND fs.enabled AND NOT fs.configuration_deleted) OR p.id IS NULL OR NOT p.enabled OR (p.source_id IS NOT NULL AND (NOT coalesce(src.enabled,false) OR src.configuration_deleted)) OR p.package_sha256<>j.digest OR (p.package_manifest->>'file_transport' IS DISTINCT FROM 'binary' AND NOT (p.permissions ? 'files.read')) OR NOT (p.permissions ? 'workflow.execute')
+    OR (p.package_manifest->>'file_transport' IS DISTINCT FROM 'binary' AND f.project_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM plugin_file_settings ps WHERE ps.plugin_id=j.plugin_id AND ps.project_ids ? f.project_id::text))))
    ORDER BY f.next_scan_at LIMIT 1 FOR UPDATE OF f SKIP LOCKED`)
 		if len(folders) == 0 {
 			return false

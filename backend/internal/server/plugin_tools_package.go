@@ -20,7 +20,7 @@ func (q *request) upgradeToolPackage(manifest pluginManifest, raw []byte, digest
 	}
 	for _, row := range rows {
 		template := boolean(row, "is_template") && runtimes > 0
-		enabled := !template && boolean(row, "enabled") && hash(row["permissions"]) == hash(manifest.Permissions)
+		enabled := !template && boolean(row, "enabled") && pluginPermissionsSubset(manifest.Permissions, stringsArray(row["permissions"]))
 		q.exec(`UPDATE plugin_installations SET source_id=NULL,capability_id=NULL,is_template=$2,enabled=$3,
    package_manifest=$4,permissions=$5,package_version=$6,package_sha256=$7,package_bytes=$8,
    configuration_completed_at=NULL,runtime_state='STOPPED',runtime_error='',updated_at=now() WHERE id=$1`,
@@ -31,4 +31,17 @@ func (q *request) upgradeToolPackage(manifest pluginManifest, raw []byte, digest
 	}
 	q.status = 200
 	return M{"id": manifest.ID, "package_version": manifest.Version, "package_sha256": digest, "reconfigure_ids": []string{}}
+}
+
+func pluginPermissionsSubset(next, previous []string) bool {
+	for _, permission := range next {
+		found := false
+		for _, old := range previous {
+			found = found || old == permission
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }

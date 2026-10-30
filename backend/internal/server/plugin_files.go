@@ -126,6 +126,9 @@ func (q *request) pluginFileReadBytes(file M) []byte {
 	return data
 }
 func (q *request) pluginFileSave(plugin M, body M, data []byte, operation any) M {
+	return q.saveToolFile(plugin, body, data, operation, false)
+}
+func (q *request) saveToolFile(plugin M, body M, data []byte, operation any, host bool) M {
 	filename := str(body, "filename")
 	extension := strings.ToLower(path.Ext(filename))
 	mediaType := pluginFileTypes[extension]
@@ -137,6 +140,9 @@ func (q *request) pluginFileSave(plugin M, body M, data []byte, operation any) M
 		fail(422, "Reserved filename")
 	}
 	policy := q.pluginFilePolicy(str(plugin, "id"))
+	if host {
+		policy = M{}
+	}
 	project := str(body, "project_id")
 	destination := str(body, "destination")
 	if destination == "" {
@@ -153,7 +159,7 @@ func (q *request) pluginFileSave(plugin M, body M, data []byte, operation any) M
 		if project == "" {
 			project = str(policy, "default_project_id")
 		}
-		if !validUUID(project) || !slices.Contains(stringsArray(policy["project_ids"]), project) {
+		if !validUUID(project) || !host && !slices.Contains(stringsArray(policy["project_ids"]), project) {
 			fail(403, "Project folder is not granted to this plugin")
 		}
 		q.memoryProject(project)
@@ -169,6 +175,12 @@ func (q *request) pluginFileSave(plugin M, body M, data []byte, operation any) M
 			}
 			if previous["plugin_id"] != plugin["id"] || previous["filename"] != filename || previous["storage_kind"] != destination || str(previous, "project_id") != project {
 				fail(409, "File operation already has a different result")
+			}
+			if host {
+				sum := sha256.Sum256(data)
+				if previous["sha256"] != hex.EncodeToString(sum[:]) {
+					fail(409, "File operation already has different bytes")
+				}
 			}
 			return q.pluginFileMetadata(previous)
 		}
@@ -234,6 +246,9 @@ func (s *Server) pluginFileRoutes() {
 	})
 	s.route("PUT /api/v1/admin/plugin-files/{plugin}/storage", true, func(q *request) any {
 		p := q.pluginFileOwner(q.r.PathValue("plugin"))
+		if str(obj(p, "package_manifest"), "file_transport") == "binary" {
+			fail(409, "Этот плагин не требует настройки файлов и папок")
+		}
 		b := q.body()
 		ids := stringsArray(b["project_ids"])
 		if len(ids) > 50 {
