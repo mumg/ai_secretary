@@ -3570,5 +3570,61 @@
   "Сначала разрешите выбранную папку проекта": {
     "en": "Allow the selected project folder first",
     "zh": "请先授权所选的项目文件夹"
+  },
+  "Скиллы": {
+    "en": "Skills",
+    "zh": "技能"
+  },
+  "Установите методики работы, стили и ресурсы. Скиллы используют инструменты подключённых плагинов.": {
+    "en": "Install methods, styles and resources. Skills use tools from connected plugins.",
+    "zh": "安装工作方法、样式和资源。技能使用已连接插件的工具。"
+  },
+  "Пакет скилла": {
+    "en": "Skill package",
+    "zh": "技能包"
+  },
+  "Проверить пакет": {
+    "en": "Inspect package",
+    "zh": "检查技能包"
+  },
+  "Недостающие инструменты": {
+    "en": "Missing tools",
+    "zh": "缺少工具"
+  },
+  "Заявленные инструменты доступны": {
+    "en": "Declared tools are available",
+    "zh": "声明的工具可用"
+  },
+  "Зависимости не объявлены; нужные возможности определяются по инструкциям.": {
+    "en": "No dependencies declared; required capabilities are determined from the instructions.",
+    "zh": "未声明依赖项；所需功能由说明确定。"
+  },
+  "Скиллы пока не установлены": {
+    "en": "No skills installed yet",
+    "zh": "尚未安装技能"
+  },
+  "Удалить скилл «{0}» и его ресурсы?": {
+    "en": "Delete skill “{0}” and its resources?",
+    "zh": "删除技能“{0}”及其资源？"
+  },
+  "Ресурсы": {
+    "en": "Resources",
+    "zh": "资源"
+  },
+  "Пакет скилла не должен превышать 32 МиБ": {
+    "en": "Skill package must not exceed 32 MiB",
+    "zh": "技能包不能超过32 MiB"
+  },
+  "Обновить скилл": {
+    "en": "Update skill",
+    "zh": "更新技能"
+  },
+  "Установить скилл": {
+    "en": "Install skill",
+    "zh": "安装技能"
+  },
+  "Скилл сохранён": {
+    "en": "Skill saved",
+    "zh": "技能已保存"
   }
 }
