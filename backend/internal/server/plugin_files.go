@@ -303,6 +303,9 @@ func (s *Server) pluginFileRoutes() {
 				}
 				return result
 			case "read":
+				if input := q.pluginRAGFileInput(p, step, str(b, "file_id")); input != nil {
+					return input
+				}
 				policy := q.pluginFilePolicy(str(p, "id"))
 				file := q.one(`SELECT * FROM plugin_files WHERE id=$1 AND plugin_id=$2 AND deleted_at IS NULL AND (storage_kind='temporary' OR project_id::text=ANY($3::text[]))`, str(b, "file_id"), p["id"], stringsArray(policy["project_ids"]))
 				return M{"file": q.pluginFileMetadata(file), "data_base64": base64.StdEncoding.EncodeToString(q.pluginFileReadBytes(file))}

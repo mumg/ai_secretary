@@ -23,6 +23,7 @@ var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
 	Tools                      []pluginTool               `json:"tools,omitempty"`
+	FileReaders                []pluginFileReader         `json:"file_readers,omitempty"`
 	AddressBook                *pluginAddressBook         `json:"address_book,omitempty"`
 	Diagnostics                *pluginDiagnostics         `json:"diagnostics,omitempty"`
 	SourceMode                 string                     `json:"source_mode,omitempty"`
@@ -78,6 +79,7 @@ type workflowPluginComponent struct {
 
 type pluginSourceCapability struct {
 	Tools                      []pluginTool              `json:"tools,omitempty"`
+	FileReaders                []pluginFileReader        `json:"file_readers,omitempty"`
 	AddressBook                *pluginAddressBook        `json:"address_book,omitempty"`
 	Diagnostics                *pluginDiagnostics        `json:"diagnostics,omitempty"`
 	WorkflowComponents         []workflowPluginComponent `json:"workflow_components,omitempty"`
@@ -440,7 +442,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		processIDs[process.ID] = true
 	}
 	analysisIDs := map[string]bool{}
-	if !validWorkflowComponents(manifest.WorkflowComponents, seen, files) || !validPluginTools(manifest.Tools, manifest.WorkflowComponents, seen, files) {
+	if !validWorkflowComponents(manifest.WorkflowComponents, seen, files) || !validPluginTools(manifest.Tools, manifest.WorkflowComponents, seen, files) || !validPluginFileReaders(manifest.FileReaders, manifest.Tools, seen) {
 		return manifest, "", invalid
 	}
 	for _, analysis := range manifest.AnalysisTypes {
@@ -545,7 +547,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		if capability.ConnectionCheck != "" && (files[capability.ConnectionCheck] == nil || !strings.HasSuffix(capability.ConnectionCheck, ".mjs")) {
 			return manifest, "", invalid
 		}
-		if !validWorkflowComponents(capability.WorkflowComponents, capPermissions, files) || !validPluginTools(capability.Tools, capability.WorkflowComponents, capPermissions, files) {
+		if !validWorkflowComponents(capability.WorkflowComponents, capPermissions, files) || !validPluginTools(capability.Tools, capability.WorkflowComponents, capPermissions, files) || !validPluginFileReaders(capability.FileReaders, capability.Tools, capPermissions) {
 			return manifest, "", invalid
 		}
 		capFields := map[string]pluginSettingsField{}

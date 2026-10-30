@@ -12,16 +12,21 @@ import (
 // Keep live leases even after a pause/cancellation: their external outcome can
 // still be reported. Expired non-idempotent effects must never start a retry.
 func (s *Server) pluginHasWork(ctx context.Context, id, digest string) (bool, error) {
-	return pluginWorkPending(ctx, s.Pool, id, digest, true)
+	return s.pluginWorkPending(ctx, s.Pool, id, digest, true)
 }
 
-func pluginWorkPending(ctx context.Context, db store.DB, id, digest string, includeLiveLeases bool) (bool, error) {
+func (s *Server) pluginWorkPending(ctx context.Context, db store.DB, id, digest string, includeLiveLeases bool) (bool, error) {
+	paused, err := s.processingPausedOn(ctx, db)
+	if err != nil {
+		return false, err
+	}
 	var active bool
-	err := db.QueryRow(ctx, `SELECT
+	err = db.QueryRow(ctx, `SELECT
  EXISTS(SELECT 1 FROM wf_steps w JOIN wf_runs r ON r.id=w.run_id
    WHERE w.operation->>'plugin_id'=$1 AND w.operation->>'digest'=$2
    AND (($3 AND w.state IN ('WAITING_PLUGIN','WAITING_EFFECT') AND w.lease_until>now()) OR
      (w.state='WAITING_PLUGIN' AND r.state NOT IN ('COMPLETED','FAILED','CANCELLED','REJECTED')
+      AND (NOT $4::boolean OR r.object_type<>'rag_file')
       AND NOT EXISTS(SELECT 1 FROM chat_requests c WHERE r.object_type='chat' AND c.id::text=r.object_id AND c.control_state<>'RUNNING')
       AND (w.lease_until IS NULL OR (w.lease_until<now() AND
         (w.operation->>'side_effects' IS DISTINCT FROM 'true' OR w.operation->>'idempotent'='true'))))))
@@ -40,7 +45,7 @@ func pluginWorkPending(ctx context.Context, db store.DB, id, digest string, incl
  OR EXISTS(SELECT 1 FROM communication_events e JOIN plugin_installations p ON p.source_id=e.source_id
    WHERE p.id=$1 AND e.event_type='external_task' AND e.analysis_result->>'manual_analysis_result'='pending')
  OR EXISTS(SELECT 1 FROM workflow_data_requests d JOIN workflow_runs r ON r.id=d.run_id
-   WHERE r.source_plugin_id=$1 AND r.state='RUNNING' AND d.result IS NULL)`, id, digest, includeLiveLeases).Scan(&active)
+   WHERE r.source_plugin_id=$1 AND r.state='RUNNING' AND d.result IS NULL)`, id, digest, includeLiveLeases, paused).Scan(&active)
 	return active, err
 }
 
@@ -56,7 +61,7 @@ func (s *Server) stopIdlePlugin(ctx context.Context, id, digest string, process 
 	if err = tx.QueryRow(ctx, "SELECT id FROM plugin_installations WHERE id=$1 FOR UPDATE", id).Scan(&found); err != nil {
 		return err
 	}
-	busy, err := pluginWorkPending(ctx, tx, id, digest, true)
+	busy, err := s.pluginWorkPending(ctx, tx, id, digest, true)
 	if err != nil || busy {
 		return err
 	}

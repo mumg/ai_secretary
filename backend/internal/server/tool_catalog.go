@@ -75,8 +75,15 @@ func validPluginTools(items []pluginTool, components []workflowPluginComponent, 
 }
 func pluginToolComponents(manifest M) []M {
 	items := workflowRecords(manifest["workflow_components"])
+	readers := map[string]M{}
+	for _, reader := range workflowRecords(manifest["file_readers"]) {
+		readers[str(reader, "tool_id")] = reader
+	}
 	for _, raw := range workflowRecords(manifest["tools"]) {
 		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"]})
+		if reader := readers[str(raw, "id")]; reader != nil {
+			items[len(items)-1]["file_reader"] = reader
+		}
 	}
 	return items
 }
@@ -91,6 +98,11 @@ func (q *request) toolCatalog() []M {
 			continue
 		}
 		items = append(items, M{"id": c["id"], "name": c["name"], "description": c["description"], "instructions": c["llm_instructions"], "version": c["version"], "input_schema": c["parameters_schema"], "output_schema": c["output_schema"], "examples": c["examples"], "side_effects": boolean(c, "side_effects"), "idempotent": boolean(c, "idempotent"), "source_id": c["source_id"], "source_label": c["source_label"]})
+		if reader := obj(c, "file_reader"); len(reader) > 0 {
+			reader = workflowClone(reader)
+			reader["tool_id"] = c["id"]
+			items[len(items)-1]["file_reader"] = reader
+		}
 	}
 	sort.Slice(items, func(i, j int) bool { return str(items[i], "id") < str(items[j], "id") })
 	return items

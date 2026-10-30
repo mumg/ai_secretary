@@ -242,6 +242,17 @@
                               "workflow",
                               null
                             ]
+                          },
+                          "file_readers": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "maxItems": 64,
+                            "items": {
+                              "$ref": "#/components/schemas/PluginFileReader"
+                            },
+                            "description": "Declared readable formats, scoped to the source. Used for RAG routing of connected folders; does not grant access to additional files or projects."
                           }
                         }
                       }
@@ -4702,6 +4713,14 @@
             "items": {
               "$ref": "#/components/schemas/PluginTool"
             }
+          },
+          "file_readers": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/PluginFileReader"
+            },
+            "description": "Declared readable formats, scoped to the source. Used for RAG routing of connected folders; does not grant access to additional files or projects."
           }
         }
       },
@@ -5228,6 +5247,49 @@
           },
           "idempotent": {
             "type": "boolean"
+          }
+        }
+      },
+      "PluginFileReader": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tool_id",
+          "extensions",
+          "mime_types",
+          "max_file_bytes"
+        ],
+        "properties": {
+          "tool_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "description": "Local ID of an idempotent read-only tool in the same scope. Accepts file_id alone and returns required text (at most 200000 characters) and truncated (boolean), covering the whole document within the limit."
+          },
+          "extensions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^\\.[a-z0-9][a-z0-9._+-]{0,31}$"
+            }
+          },
+          "mime_types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 255,
+              "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"
+            }
+          },
+          "max_file_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16777216
           }
         }
       }

@@ -276,7 +276,7 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 					continue
 				}
 				wanted[id] = digest + ":" + encrypted + ":" + hash(settings)
-				work, workErr := pluginWorkPending(ctx, s.Pool, id, digest, running[id] != nil)
+				work, workErr := s.pluginWorkPending(ctx, s.Pool, id, digest, running[id] != nil)
 				if workErr != nil {
 					// An unavailable queue is not evidence that a worker is idle.
 					slog.Warn("plugin work check failed", "error_type", fmt.Sprintf("%T", workErr))

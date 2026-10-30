@@ -25,6 +25,7 @@
 | Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
+| Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
 | Подключение внешних MCP-серверов и инструменты LLM-чата | [external-mcp.md](external-mcp.md) |
 | Переписки и объединение писем | [EMAIL_THREADS.md](EMAIL_THREADS.md) |

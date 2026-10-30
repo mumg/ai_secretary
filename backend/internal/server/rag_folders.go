@@ -59,7 +59,7 @@ func ragCodeFile(path string) bool {
 func ragTextFile(path string) bool { return ragDocTextFile(path) || ragCodeFile(path) }
 func ragDocumentFile(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
-	return ragDocTextFile(path) || (ext != "" && strings.Contains(" .pdf .docx .xlsx ", " "+ext+" "))
+	return ragDocTextFile(path) || (ext != "" && strings.Contains(" .pdf .docx .xlsx .pptx ", " "+ext+" "))
 }
 func ragIndexedFile(path string, includeCode bool) bool {
 	return ragDocumentFile(path) || (includeCode && ragCodeFile(path))
@@ -108,6 +108,9 @@ func (s *Server) ragExtract(ctx context.Context, path string, data []byte) (stri
 
 func (s *Server) processRAGFolder(ctx context.Context) bool {
 	worked, _ := s.job(ctx, func(q *request) bool {
+		if q.processingPaused() {
+			return false
+		}
 		rows := q.rows("SELECT * FROM rag_folders WHERE enabled AND next_scan_at<=now() ORDER BY next_scan_at LIMIT 1 FOR UPDATE SKIP LOCKED")
 		if len(rows) == 0 {
 			return false
@@ -125,6 +128,12 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 		failures := 0
 		count := 0
 		includeCode := boolean(folder, "include_code")
+		readers := q.ragFileReaders(str(folder, "project_id"))
+		previous := map[string]bool{}
+		for _, doc := range q.rows("SELECT metadata->>'path' AS path FROM rag_documents WHERE folder_id=$1", id) {
+			previous[str(doc, "path")] = true
+		}
+		deferred := false
 		// Root confinement applies to both the walk and each actual read. Symlinks
 		// are ignored, including files replaced by symlinks during a scan.
 		err = fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, walkErr error) error {
@@ -146,7 +155,11 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 			if entry.IsDir() {
 				return nil
 			}
-			if !ragIndexedFile(path, includeCode) {
+			name := strings.ToLower(filepath.Base(path))
+			if strings.Contains(name, "-lock.") || strings.HasSuffix(name, ".log") {
+				return nil
+			}
+			if (!includeCode && ragCodeFile(path)) || (!ragIndexedFile(path, includeCode) && !ragHasReader(readers, path) && !previous[filepath.ToSlash(path)]) {
 				return nil
 			}
 			// The file budget counts only indexable files: a folder with many
@@ -187,8 +200,28 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 				return nil
 			}
 			fileHash := ragDigest(string(data))
-			old := q.rows("SELECT id FROM rag_documents WHERE kind='file' AND origin_id=$1 AND metadata->>'file_hash'=$2", origin, fileHash)
+			reader := ragReaderForFile(readers, path, int64(len(data)))
+			old := q.rows("SELECT id FROM rag_documents WHERE kind='file' AND origin_id=$1 AND metadata->>'file_hash'=$2 AND coalesce(metadata->>'reader_key','')=$3 AND metadata->>'stale' IS DISTINCT FROM 'true'", origin, fileHash, ragReaderKey(reader))
 			if len(old) > 0 {
+				return nil
+			}
+			if reader != nil {
+				switch q.ragQueueFile(folder, path, fileHash, data, info.ModTime(), reader) {
+				case "failed":
+					failures++
+				case "deferred":
+					deferred = true
+				}
+				return nil
+			}
+			// An old reader must not overwrite a newer built-in extraction.
+			for _, job := range q.rows("SELECT "+ragFileJobColumns+" FROM rag_file_extractions WHERE folder_id=$1 AND path=$2 FOR UPDATE", id, path) {
+				q.ragCancelFileRun(job)
+				q.exec("DELETE FROM rag_file_extractions WHERE id=$1", job["id"])
+			}
+			if !ragIndexedFile(path, includeCode) {
+				failures++
+				q.ragMarkFileStale(id, path, "Доступный обработчик формата не найден")
 				return nil
 			}
 			text, truncated, e := s.ragExtract(ctx, path, data)
@@ -210,6 +243,13 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 			return true
 		}
 		q.exec("DELETE FROM rag_documents WHERE folder_id=$1 AND NOT(origin_id=ANY($2::text[]))", id, seen)
+		for _, job := range q.rows("SELECT "+ragFileJobColumns+" FROM rag_file_extractions WHERE folder_id=$1 AND NOT($1::text||':'||path=ANY($2::text[])) FOR UPDATE", id, seen) {
+			q.ragCancelFileRun(job)
+			q.exec("DELETE FROM rag_file_extractions WHERE id=$1", job["id"])
+		}
+		if deferred {
+			q.exec("UPDATE rag_folders SET next_scan_at=now()+interval '15 seconds' WHERE id=$1", id)
+		}
 		var message any
 		if failures > 0 {
 			message = fmt.Sprintf("Не удалось прочитать файлов: %d", failures)
@@ -224,7 +264,9 @@ func (s *Server) ragFolderRoutes() {
 	s.folderSourceRoutes()
 	s.route("GET /api/v1/rag/folders", false, func(q *request) any {
 		return q.rows(`SELECT f.*,t.name AS project_name,
-      (SELECT count(*) FROM rag_documents d WHERE d.folder_id=f.id) AS document_count
+      (SELECT count(*) FROM rag_documents d WHERE d.folder_id=f.id) AS document_count,
+      (SELECT count(*) FROM rag_file_extractions j WHERE j.folder_id=f.id AND j.state='WAITING') AS files_reading,
+      (SELECT count(*) FROM rag_file_extractions j WHERE j.folder_id=f.id AND j.state='FAILED') AS files_failed
       FROM rag_folders f LEFT JOIN tags t ON t.id=f.project_id ORDER BY f.label,f.id`)
 	})
 	s.route("POST /api/v1/rag/folders", true, func(q *request) any {
@@ -298,7 +340,10 @@ func (s *Server) ragFolderRoutes() {
 		return q.ragReturning(`WITH changed AS (UPDATE rag_folders SET project_id=$2,enabled=$3,include_code=$4,next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed`, id, project, enabled, includeCode)
 	})
 	s.route("POST /api/v1/rag/folders/{id}/scan", true, func(q *request) any {
-		return q.ragReturning("WITH changed AS (UPDATE rag_folders SET next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed", q.id("id"))
+		id := q.id("id")
+		q.one("SELECT id FROM rag_folders WHERE id=$1 FOR UPDATE", id)
+		q.exec("UPDATE rag_file_extractions SET attempts=0,retry_at=now() WHERE folder_id=$1 AND state='FAILED'", id)
+		return q.ragReturning("WITH changed AS (UPDATE rag_folders SET next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed", id)
 	})
 	s.route("DELETE /api/v1/rag/folders/{id}", true, func(q *request) any {
 		folder := q.one("SELECT * FROM rag_folders WHERE id=$1", q.id("id"))
@@ -312,6 +357,8 @@ type folderMetricsProvider struct{}
 
 func (folderMetricsProvider) Definitions() []sourceMetricDefinition {
 	return []sourceMetricDefinition{
+		{Key: "source_files_reading", Label: "Ожидают чтения", Format: "integer", Summary: true},
+		{Key: "source_files_failed", Label: "Ошибок чтения", Format: "integer", Summary: true},
 		{Key: "source_documents", Label: "Документов", Format: "integer", Summary: true},
 		{Key: "source_documents_indexed", Label: "Проиндексировано", Format: "integer", Summary: true},
 		{Key: "source_documents_pending", Label: "Ожидают индексации", Format: "integer", Summary: true},
@@ -320,11 +367,14 @@ func (folderMetricsProvider) Definitions() []sourceMetricDefinition {
 }
 func (folderMetricsProvider) Collect(q *request) map[string]M {
 	result := map[string]M{}
-	for _, row := range q.rows(`SELECT f.source_id,count(d.id) AS source_documents,
+	for _, row := range q.rows(`SELECT f.source_id,
+  (SELECT count(*) FROM rag_file_extractions j WHERE j.folder_id=f.id AND j.state='WAITING') AS source_files_reading,
+  (SELECT count(*) FROM rag_file_extractions j WHERE j.folder_id=f.id AND j.state='FAILED') AS source_files_failed,
+  count(d.id) AS source_documents,
   count(d.id) FILTER (WHERE d.state='READY') AS source_documents_indexed,
   count(d.id) FILTER (WHERE d.state='PENDING') AS source_documents_pending,
   count(d.id) FILTER (WHERE d.state='FAILED') AS source_documents_failed
-  FROM rag_folders f LEFT JOIN rag_documents d ON d.folder_id=f.id GROUP BY f.source_id`) {
+  FROM rag_folders f LEFT JOIN rag_documents d ON d.folder_id=f.id GROUP BY f.id,f.source_id`) {
 		id := str(row, "source_id")
 		delete(row, "source_id")
 		result[id] = row
