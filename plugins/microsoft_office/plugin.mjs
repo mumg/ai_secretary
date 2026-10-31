@@ -1,0 +1,39 @@
+import {runToolWorker} from '../../plugin-sdk/tools.mjs';
+import * as office from './engine.mjs';
+import {renderPresentationPreview} from './presentation-preview.mjs';
+
+// Pure transformations. The host supplies bytes and stores output bytes; this
+// plugin never lists, reads or writes host files and has no configuration.
+export function handlers() {
+ const wrap=fn=>async(args,execution={})=>{
+  const read=async id=>{
+   const input=execution.binaryInputs?.[id];
+   if(!input||typeof input.data_base64!=='string')throw new Error('Input bytes were not supplied by the host');
+   return input;
+  };
+  const save=data=>{
+   if(!Buffer.isBuffer(data)||!data.length||data.length>16<<20)throw new Error('Output exceeds 16 MiB');
+   return {binary_output:{data_base64:data.toString('base64')}};
+  };
+  try{return await fn(args,{read,save});}catch(error){error.outcomeUnknown=false;throw error;}
+ };
+ const result={list_styles:async()=>({styles:office.styles,custom_theme:'Можно передать theme с font, foreground, background, accent и muted; цвета RRGGBB.'})};
+ for(const [id,read] of Object.entries({extract_text:office.extractText,inspect_file:office.inspectFile,read_docx:office.readDocx,read_xlsx:office.readXlsx,read_pptx:office.readPptx}))
+  result[id]=wrap(async(args,io)=>read(Buffer.from((await io.read(args.file_id)).data_base64,'base64'),args));
+ for(const [format,create] of Object.entries({docx:office.createDocx,xlsx:office.createXlsx,pptx:office.createPptx}))
+  result['create_'+format]=wrap(async(args,io)=>{
+   if(!args.filename?.toLowerCase().endsWith('.'+format))throw new Error('Output extension does not match the tool');
+   return {...io.save(await create(args,io.read)),format,...(format==='xlsx'?{formulas_recalculated:false}:{})};
+  });
+ result.preview_pptx=wrap(async(args,io)=>({preview_output:await renderPresentationPreview(args,io.read)}));
+ result.extract_image=wrap(async(args,io)=>{
+  if(!/\.(png|jpe?g)$/i.test(args.filename)||!/\.(png|jpe?g)$/i.test(args.part)||/\.png$/i.test(args.filename)!==/\.png$/i.test(args.part))throw new Error('Expected PNG/JPEG filename');
+  return io.save(office.extractImage(Buffer.from((await io.read(args.file_id)).data_base64,'base64'),args.part));
+ });
+ return result;
+}
+async function main(){
+ const transport={baseUrl:process.env.SECRETARY_PLUGIN_BASE_URL,pluginId:process.env.SECRETARY_PLUGIN_ID,secret:process.env.SECRETARY_PLUGIN_SECRET};
+ await runToolWorker({transport,handlers:handlers(),onError:error=>console.error(JSON.stringify({event:'Office tool failed',error_type:error.name}))});
+}
+if(process.env.SECRETARY_PLUGIN_ID)main().catch(()=>{process.exitCode=1;});

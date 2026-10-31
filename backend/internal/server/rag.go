@@ -283,6 +283,7 @@ func (s *Server) processRAG(ctx context.Context) bool {
 		q.ragReconcile()
 		rows := q.rows(`SELECT * FROM rag_documents WHERE
           (state='PENDING' OR (state='FAILED' AND retry_at<=now()) OR (state='READY' AND $1<>'' AND profile<>$1))
+          AND metadata->>'stale' IS DISTINCT FROM 'true'
           AND (source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=source_id AND s.enabled))
           AND (folder_id IS NULL OR EXISTS(SELECT 1 FROM rag_folders f WHERE f.id=folder_id AND f.enabled))
           ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED`, profile)
@@ -306,7 +307,7 @@ func (s *Server) processRAG(ctx context.Context) bool {
 // projects are rejected; an empty selection is the common space, not all projects.
 func (q *request) ragScope(projects []string, all bool) (string, []any) {
 	projects = q.projectSubtree(projects)
-	predicate := `coalesce(d.metadata->>'scope_active','true')<>'false' AND NOT EXISTS(SELECT 1 FROM plugin_installations p JOIN plugin_installations a ON a.id=p.adapter_id WHERE p.source_id=d.source_id AND (NOT a.enabled OR a.configuration_completed_at IS NULL))
+	predicate := `d.metadata->>'stale' IS DISTINCT FROM 'true' AND coalesce(d.metadata->>'scope_active','true')<>'false' AND NOT EXISTS(SELECT 1 FROM plugin_installations p JOIN plugin_installations a ON a.id=p.adapter_id WHERE p.source_id=d.source_id AND (NOT a.enabled OR a.configuration_completed_at IS NULL))
       AND (d.source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=d.source_id AND s.enabled))
       AND (d.folder_id IS NULL OR EXISTS(SELECT 1 FROM rag_folders f WHERE f.id=d.folder_id AND f.enabled))
       AND (d.kind<>'memory' OR EXISTS(SELECT 1 FROM memory_entries m WHERE m.id::text=d.origin_id
@@ -476,6 +477,9 @@ func (s *Server) ragRoutes() {
 		doc := q.one("SELECT d.* FROM rag_documents d WHERE cardinality($1::text[])>=0 AND d.id=$2 AND "+where, args...)
 		offset := q.paramInt("offset", 0, 0, 10000000)
 		limit := q.paramInt("limit", 8000, 1, 50000)
+		if q.r.URL.Query().Get("format") == "markdown" {
+			doc["content"] = ragDocumentMarkdown(doc)
+		}
 		runes := []rune(str(doc, "content"))
 		offset = min(offset, len(runes))
 		end := min(offset+limit, len(runes))

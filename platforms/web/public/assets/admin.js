@@ -393,8 +393,8 @@ function savedModelProvider(llm) { return llm.provider || "ollama"; }
 function renderModelSettings() {
   const provider = $("llmProvider").value;
   $("remoteModelSettings").hidden = false;
-  $("llmUrl").disabled = provider === "llama_cpp";
-  $("llmUrl").closest('label').hidden = provider === "llama_cpp";
+  $("llmUrl").disabled = ["llama_cpp", "fastflowlm"].includes(provider);
+  $("llmUrl").closest('label').hidden = ["llama_cpp", "fastflowlm"].includes(provider);
   $("openaiKeySettings").hidden = !compatibleModelProvider(provider);
   $("lmstudioUrlHint").hidden = provider !== "lmstudio";
   $("compatibleUrlHint").hidden = provider !== "openai_compatible";
@@ -411,9 +411,9 @@ $("llmProvider").addEventListener("change", () => {
   }
   $("llmApiKey").value="";
   $("clearLlmApiKey").checked=false;
-  if ($("llmProvider").value === "llama_cpp") {
+  if (["llama_cpp", "fastflowlm"].includes($("llmProvider").value)) {
     $("llmUrl").value = 'http://127.0.0.1';
-    setSelectedModel('qwen3-4b-q4-k-m');
+    setSelectedModel($("llmProvider").value === 'fastflowlm' ? '' : 'qwen3-4b-q4-k-m');
   }
   renderModelSettings();
   scheduleLLMModels(0);
@@ -616,10 +616,10 @@ async function saveSettings(event) {
   finally { if (checking) window.ConfigurationWidgets.setChecking(false); }
 }
 
-const sourceKind = { folder: tr("Папка на сервере"), imap: "IMAP", exchange: "Exchange EWS", mts_link: tr("МТС Линк"), external_tasks: tr("Внешний API задач"), plugin: tr("Источник плагина") };
+const sourceKind = { mcp: tr("Внешний MCP-сервер"), folder: tr("Папка на сервере"), imap: "IMAP", exchange: "Exchange EWS", mts_link: tr("МТС Линк"), external_tasks: tr("Внешний API задач"), plugin: tr("Источник плагина") };
 function sourceEndpoint(source) {
   if (pluginsState.some(plugin => !plugin.is_template && plugin.source_id === source.id)) return tr("Источник плагина");
-  return source.settings.root || source.settings.host || source.settings.ews_url || source.settings.base_url || tr("Адрес не указан");
+  return source.settings.endpoint || source.settings.root || source.settings.host || source.settings.ews_url || source.settings.base_url || tr("Адрес не указан");
 }
 function escapeText(value) {
   const node = document.createElement("span"); node.textContent = value ?? ""; return node.innerHTML;
@@ -695,7 +695,7 @@ function pluginSettingsMarkup(plugin) {
 
 function renderSources() {
   const list = $("sourceList");
-  const sources = sourcesState;
+  const sources = sourcesState.filter(source => !pluginsState.some(plugin => plugin.kind === "tools" && plugin.source_id === source.id));
   if (!sources.length) {
     list.innerHTML = `<div class="empty">${tr("Источников пока нет. Подключите почту или коммуникационную платформу.")}</div>`;
     return;
@@ -709,10 +709,12 @@ function renderSources() {
       <div class="source-card-header"><div class="plugin-heading">${plugin?.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(source.label)}</h3><p>${plugin ? escapeText(pluginsState.find(item => item.id === plugin.package_id)?.label || plugin.package_id || tr("Источник плагина")) : sourceKind[source.source_type] || source.source_type}</p></div></div><span class="badge ${enabled ? "" : "off"}">${enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</span></div>
       ${source.tags.length ? `<div class="source-tags">${source.tags.map((tag) => `<span>${escapeText(tag.path || tag.name)}</span>`).join("")}</div>` : `<div class="source-tags"><span>${tr("Общее пространство")}</span></div>`}
       <div class="source-details"><div>${tr("Подключение")}<strong>${escapeText(sourceEndpoint(source))}</strong></div><div>${tr("Последняя синхронизация")}<strong>${source.last_sync_at ? new Date(source.last_sync_at).toLocaleString() : tr("ещё не запускалась")}</strong></div></div>
+      ${source.source_type === "mcp" ? `<p>${tr("Инструментов MCP:")} ${Number(source.mcp?.tool_count || 0)}${source.mcp?.server_name ? ` · ${escapeText(source.mcp.server_name)}` : ""}</p>` : ""}
       ${source.source_type === "mts_link" ? `<p class="credential-state">${source.refresh_token_configured ? tr("SSO подключён · токены обновляются автоматически") : tr("Автоматическое обновление токенов не настроено")}</p>` : ""}
       ${source.source_type === "folder" ? `<p>${tr("Документов:")} ${Number(source.folder?.document_count || 0)}</p>` : !plugin ? `<p class="credential-state">${source.configuration_verified ? tr("Подключение работает") : tr("Проверить подключение")}</p>` : pluginSettingsMarkup(plugin)}
       ${plugin?.documents ? `<p>${tr("Документов:")} ${Number(plugin.documents.total)} · ${tr("Проиндексировано")}: ${Number(plugin.documents.indexed)} · ${tr("Ожидают индексации")}: ${Number(plugin.documents.pending)} · ${tr("Ошибок индексации")}: ${Number(plugin.documents.failed)}</p>` : ""}
 
+      ${plugin?.permissions?.some(permission => ["files.read", "files.write"].includes(permission)) ? `<button type="button" data-plugin-action="files" data-id="${escapeAttr(plugin.id)}">${tr("Файлы и папки")}</button>` : ""}
       ${plugin?.runtime_state === "ERROR" && plugin.runtime_error ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       ${source.last_error ? `<div class="source-error">${tr("Последняя ошибка:")} ${escapeText(source.last_error)}</div>` : ""}
       <div class="card-actions">${plugin ? `<button type="button" data-plugin-action="configure" data-id="${escapeAttr(plugin.id)}">${tr("Настроить")}</button><button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button>` : `<button data-action="${source.source_type === "folder" ? "scan" : "test"}" data-id="${source.id}">${tr(source.source_type === "folder" ? "Обновить индекс" : "Проверить")}</button><button data-action="edit" data-id="${source.id}">${tr("Изменить")}</button><button class="danger" data-action="delete" data-id="${source.id}">${tr("Удалить")}</button>`}</div>
@@ -936,15 +938,16 @@ async function connectDataSource(event) {
 
 function renderPlugins() {
   const list = $("pluginList");
-  const packages = pluginsState.filter(plugin => (plugin.is_template || !plugin.package_id || plugin.id === plugin.package_id));
+  const packages = pluginsState.filter(plugin => plugin.kind === "tools" ? !plugin.is_template : (plugin.is_template || !plugin.package_id || plugin.id === plugin.package_id));
   if (!packages.length) {
     list.innerHTML = `<div class="empty">${tr("Плагины ещё не загружены")}</div>`;
     return;
   }
   list.innerHTML = packages.map(plugin => `
     <article class="source-card plugin-card" data-plugin-id="${escapeAttr(plugin.id)}">
-      <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.kind === "workflow" ? " · Процесс" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
+      <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.kind === "tools" ? ` · ${tr("Инструменты")}` : plugin.kind === "workflow" ? " · Процесс" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
         </div>
+        ${plugin.kind === "tools" && plugin.runtime_state === "ERROR" ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       </div>
       <div class="card-actions plugin-card-delete"><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
     </article>`).join("");
@@ -992,6 +995,7 @@ async function pluginAction(event) {
   if (!button) return;
   const id = button.dataset.id;
   const action = button.dataset.pluginAction;
+  if (button.closest("#pluginList") && action !== "delete") return;
   if (action === "configure") {
     await openPluginSourceWizard(id);
     return;
@@ -1009,7 +1013,7 @@ async function pluginAction(event) {
   }
   if (action === "delete") {
     const plugin = pluginsState.find(item => item.id === id);
-    const message = plugin?.is_template || !plugin?.package_id || plugin.package_id === id ?
+    const message = plugin?.kind === "tools" ? tr("Удалить плагин «{0}»?", plugin?.label || id) : plugin?.is_template || !plugin?.package_id || plugin.package_id === id ?
       tr("Удалить плагин «{0}» и все его источники? Их настройки будут удалены.", plugin?.label || id) :
       tr("Удалить источник «{0}»? Его настройки будут удалены.", plugin?.label || id);
     if (!confirm(message)) return;
@@ -1064,6 +1068,23 @@ function setSourceDialogMode() {
   $("pluginSourceLabel").required = isPlugin;
   $("credentialLabel").textContent = $("sourceType").value === "mts_link" ? "Access token" : tr("Пароль или токен");
   $("sourceSubmit").textContent = isPlugin ? tr("Добавить источник") : tr("Сохранить источник");
+  setMCPSourceMode(isPlugin);
+}
+
+function setMCPSourceMode(isPlugin = false) {
+  const isMCP = $("sourceType").value === "mcp";
+  for (const id of ["sourceHistoryFields", "sourceLinkRules"]) {
+    $(id).hidden = isMCP;
+    $(id).querySelectorAll("input,textarea,button").forEach(input => { input.disabled = isMCP || isPlugin; });
+  }
+  const mode = document.querySelector('#sourceFields [data-setting="auth_mode"]')?.value || "none";
+  const header = document.querySelector('#sourceFields [data-setting="auth_header"]');
+  if (header) { header.closest("label").hidden = mode !== "header"; header.disabled = mode !== "header"; }
+  $("sourceCredentialField").hidden = isMCP && mode === "none";
+  $("sourceCredential").disabled = isPlugin || isMCP && mode === "none";
+  $("sourceClearCredentialField").hidden = !isMCP || mode === "none" || !editingSourceId;
+  $("sourceClearCredential").disabled = !isMCP || mode === "none";
+  if (isMCP) $("credentialLabel").textContent = tr("Токен MCP");
 }
 
 const collapsedProjects = new Set();
@@ -1163,6 +1184,14 @@ function renderSourceTagPicker(selectedTags = []) {
 }
 
 function sourceFields(type, values = {}) {
+  if (type === "mcp") return `
+    <p class="hint">${tr("Инструменты сервера будут доступны LLM-чату в общем каталоге.")}</p>
+    <label>${tr("URL MCP-сервера")}<input data-setting="endpoint" type="url" value="${escapeAttr(values.endpoint || "")}" placeholder="https://mcp.example.test/mcp" required></label>
+    <p class="hint">${tr("Укажите URL без секретов и параметров. Токен хранится отдельно.")}</p>
+    <label>${tr("Транспорт MCP")}<select data-setting="transport"><option value="streamable_http" ${values.transport !== "sse" ? "selected" : ""}>Streamable HTTP</option><option value="sse" ${values.transport === "sse" ? "selected" : ""}>SSE</option></select></label>
+    <label>${tr("Аутентификация")}<select data-setting="auth_mode"><option value="none" ${(values.auth_mode || "none") === "none" ? "selected" : ""}>${tr("Без авторизации")}</option><option value="bearer" ${values.auth_mode === "bearer" ? "selected" : ""}>Bearer token</option><option value="header" ${values.auth_mode === "header" ? "selected" : ""}>${tr("API-ключ в заголовке")}</option></select></label>
+    <label>${tr("Имя заголовка API-ключа")}<input data-setting="auth_header" value="${escapeAttr(values.auth_header || "X-API-Key")}" maxlength="128" required></label>
+    <label>${tr("Таймаут MCP, секунд")}<input data-setting="timeout_seconds" type="number" min="5" max="300" step="1" value="${Number(values.timeout_seconds) || 60}" required></label>`;
   if (type === "external_tasks") return `<p class="hint">${tr("Задачи загружаются через защищённый API по идентификатору источника. Пароль или токен не требуется; доступ защищён клиентским сертификатом.")}</p>`;
   if (type === "imap") return `
     <div class="inline"><label>${tr("IMAP-сервер")}<input data-setting="host" value="${escapeAttr(values.host || "")}" required></label><label>${tr("Порт")}<input data-setting="port" type="number" value="${Number(values.port) || 993}" required></label></div>
@@ -1199,6 +1228,7 @@ function openSourceDialog(source = null) {
   $("sourceAssignmentLegacyHint").hidden = !source || source.settings?.initial_assignment_days != null;
   renderSourceTagPicker(source?.tags || []);
   $("sourceCredential").value = "";
+  $("sourceClearCredential").checked = false;
   sourceLinkType = $("sourceType").value;
   sourceLinkDrafts = {};
   const patterns = source?.settings?.link_patterns ?? defaultSourceLinkPatterns(sourceLinkType);
@@ -1222,6 +1252,10 @@ function readSourceSettings() {
     if (input.type === "number") value = Number(value);
     result[input.dataset.setting] = value;
   });
+  if ($("sourceType").value === "mcp") {
+    if (result.auth_mode !== "header") delete result.auth_header;
+    return result;
+  }
   const patterns = listValuesByLine($("sourceLinkPatterns").value);
   result.link_patterns = patterns;
   const days = $("sourceAssignmentDays").value.trim();
@@ -1274,24 +1308,34 @@ async function saveSource(event) {
     finally { submit.disabled = false; submit.textContent = tr("Добавить источник"); }
     return;
   }
-  if (!$("sourceAssignmentDays").reportValidity()) return;
+  if ($("sourceType").value !== "mcp" && !$("sourceAssignmentDays").reportValidity()) return;
   setSourceFormError();
   const submit = $("sourceSubmit");
   submit.disabled = true;
   submit.textContent = tr("Сохраняем…");
   const tag_ids = [...document.querySelectorAll('#sourceTagPicker input[type="checkbox"]:checked')].map((input) => input.value);
   const payload = { id: $("sourceId").value.trim(), label: $("sourceLabel").value.trim(), source_type: $("sourceType").value, enabled: $("sourceEnabled").checked, settings: readSourceSettings(), credential: $("sourceCredential").value || null, tag_ids };
+  if (payload.source_type === "mcp") {
+    payload.clear_credential = $("sourceClearCredential").checked;
+    if (payload.settings.auth_mode === "none") payload.credential = null;
+  }
+  let sourceSaved = false;
   try {
     await request(editingSourceId ? `/sources/${editingSourceId}` : "/sources", { method: editingSourceId ? "PUT" : "POST", body: JSON.stringify(payload) });
+    sourceSaved = true;
     if (document.body.classList.contains("setup-mode")) {
       const verified = await window.ConfigurationWidgets.get(`source:${payload.id}`).verify();
       if (!verified) return;
     } else {
+      if (payload.source_type === "mcp" && payload.enabled) {
+        await request(`/sources/${encodeURIComponent(payload.id)}/test`, { method: "POST" });
+      }
       $("sourceDialog").close();
       document.dispatchEvent(new CustomEvent("secretary:source-saved", { detail: { sourceId: payload.id } }));
     }
     toast(tr("Источник сохранён")); await Promise.all([loadSources(), loadTags()]); loadStatus();
   } catch (error) {
+    if (payload.source_type === "mcp" && sourceSaved) { editingSourceId = payload.id; $("sourceType").disabled = true; $("sourceId").readOnly = true; await loadSources(); }
     setSourceFormError(error.message);
   } finally {
     submit.disabled = false;
@@ -1439,7 +1483,7 @@ function registerModelContextTools() {
       properties: {
         id: { type: "string", pattern: "^[a-zA-Z0-9_-]+$", maxLength: 128 },
         label: { type: "string", minLength: 1, maxLength: 255 },
-        source_type: { type: "string", enum: ["imap", "exchange", "mts_link", "external_tasks"] },
+        source_type: { type: "string", enum: ["imap", "exchange", "mts_link", "external_tasks", "mcp"] },
         enabled: { type: "boolean" },
         settings: { type: "object" },
         credential: { type: ["string", "null"] },
@@ -1611,6 +1655,7 @@ $("sourceType").addEventListener("change", (event) => {
   $("sourceFields").innerHTML = sourceFields(sourceLinkType);
   setSourceDialogMode();
 });
+$("sourceFields").addEventListener("change", event => { if (event.target.dataset.setting === "auth_mode") setMCPSourceMode(); });
 $("sourceForm").addEventListener("input", () => setSourceFormError());
 $("sourceForm").addEventListener("submit", saveSource);
 $("sourceLinkTest").addEventListener("click", testSourceLink);

@@ -1,0 +1,1449 @@
+[
+  {
+    "id": "list_styles",
+    "name": "Стили оформления Office",
+    "description": "Доступные стили, шрифты и цвета для документов, таблиц и презентаций.",
+    "instructions": "Доступные стили, шрифты и цвета для документов, таблиц и презентаций. ",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": false,
+    "idempotent": true
+  },
+  {
+    "id": "inspect_file",
+    "name": "Проверить структуру Office",
+    "description": "Определить формат файла, перечислить встроенные изображения и внешние ссылки без перехода по ним.",
+    "instructions": "Определить формат файла, перечислить встроенные изображения и внешние ссылки без перехода по ним. ",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "file_id"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": false,
+    "idempotent": true
+  },
+  {
+    "id": "read_docx",
+    "name": "Прочитать документ Word",
+    "description": "Чтение документ Word по file_id с ограниченной страницей результата.",
+    "instructions": "Чтение документ Word по file_id с ограниченной страницей результата. Не выполняет макросы, формулы или внешние запросы. Для XLSX cached_result — сохранённое ранее значение, не результат свежего пересчёта. Переходи по next_offset/next_row; не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "file_id"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": false,
+    "idempotent": true
+  },
+  {
+    "id": "read_xlsx",
+    "name": "Прочитать таблицу Excel",
+    "description": "Чтение таблицу Excel по file_id с ограниченной страницей результата.",
+    "instructions": "Чтение таблицу Excel по file_id с ограниченной страницей результата. Не выполняет макросы, формулы или внешние запросы. Для XLSX cached_result — сохранённое ранее значение, не результат свежего пересчёта. Переходи по next_offset/next_row; не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sheet": {
+          "type": "string",
+          "maxLength": 31
+        },
+        "start_row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "row_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "start_column": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
+        "column_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "file_id"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": false,
+    "idempotent": true
+  },
+  {
+    "id": "read_pptx",
+    "name": "Прочитать презентацию PowerPoint",
+    "description": "Чтение презентацию PowerPoint по file_id с ограниченной страницей результата.",
+    "instructions": "Чтение презентацию PowerPoint по file_id с ограниченной страницей результата. Не выполняет макросы, формулы или внешние запросы. Для XLSX cached_result — сохранённое ранее значение, не результат свежего пересчёта. Переходи по next_offset/next_row; не считай неполный ответ полным. Изображения возвращаются как part: для выгрузки вызови extract_image.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "file_id"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": false,
+    "idempotent": true
+  },
+  {
+    "id": "create_docx",
+    "name": "Создать документ Word",
+    "description": "Создать документ Word в формате .docx и сохранить через сервер в разрешённую папку.",
+    "instructions": "Создать документ Word в формате .docx и сохранить через сервер в разрешённую папку. Верни пользователю download_url из результата. Без destination ядро сохраняет во временную папку; temporary — временная папка, project — папка указанного проекта. project_id бери из подтверждённых данных проекта. Созданные файлы доступны через core.files.list. Не передавай пути файловой системы. Изображения задаются file_id загруженных PNG/JPEG. PPTX: формат 16:9, координаты в дюймах, ширина 13.333 и высота 7.5; указывай отдельные координаты блоков, исключи наложения. DOCX: изображения в пикселях. XLSX: не более 50000 ячеек; формулы сохраняются без пересчёта, result можно передать только при известном значении. Внешние формулы запрещены. Файл не публикуется и не отправляется другим людям.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "business",
+            "dark"
+          ]
+        },
+        "theme": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "font": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "foreground": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "background": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "muted": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            }
+          },
+          "required": []
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "paragraph"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "bold": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "type",
+                  "text"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "heading"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  }
+                },
+                "required": [
+                  "type",
+                  "text"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "list"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 20000
+                  }
+                },
+                "required": [
+                  "type",
+                  "text"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "table"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "maxItems": 30
+                    },
+                    "maxItems": 200
+                  }
+                },
+                "required": [
+                  "type",
+                  "rows"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "image"
+                  },
+                  "file_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "alt": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "width": {
+                    "type": "number",
+                    "minimum": 10,
+                    "maximum": 1200
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 10,
+                    "maximum": 1200
+                  }
+                },
+                "required": [
+                  "type",
+                  "file_id"
+                ]
+              }
+            ]
+          },
+          "maxItems": 500
+        }
+      },
+      "required": [
+        "filename",
+        "blocks"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "binary_output": true
+  },
+  {
+    "id": "create_xlsx",
+    "name": "Создать таблицу Excel",
+    "description": "Создать таблицу Excel в формате .xlsx и сохранить через сервер в разрешённую папку.",
+    "instructions": "Создать таблицу Excel в формате .xlsx и сохранить через сервер в разрешённую папку. Верни пользователю download_url из результата. Без destination ядро сохраняет во временную папку; temporary — временная папка, project — папка указанного проекта. project_id бери из подтверждённых данных проекта. Созданные файлы доступны через core.files.list. Не передавай пути файловой системы. Изображения задаются file_id загруженных PNG/JPEG. PPTX: формат 16:9, координаты в дюймах, ширина 13.333 и высота 7.5; указывай отдельные координаты блоков, исключи наложения. DOCX: изображения в пикселях. XLSX: не более 50000 ячеек; формулы сохраняются без пересчёта, result можно передать только при известном значении. Внешние формулы запрещены. Файл не публикуется и не отправляется другим людям.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "business",
+            "dark"
+          ]
+        },
+        "theme": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "font": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "foreground": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "background": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "muted": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            }
+          },
+          "required": []
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sheets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 31
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "formula": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "result": {
+                            "type": [
+                              "number",
+                              "string",
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "formula"
+                        ]
+                      }
+                    ]
+                  },
+                  "maxItems": 200
+                },
+                "maxItems": 10000
+              },
+              "header": {
+                "type": "boolean"
+              },
+              "freeze_header": {
+                "type": "boolean"
+              },
+              "widths": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "maxItems": 200
+              },
+              "formats": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cell": {
+                      "type": "string",
+                      "maxLength": 10
+                    },
+                    "number_format": {
+                      "type": "string",
+                      "maxLength": 100
+                    }
+                  },
+                  "required": [
+                    "cell",
+                    "number_format"
+                  ]
+                },
+                "maxItems": 200
+              }
+            },
+            "required": [
+              "name",
+              "rows"
+            ]
+          },
+          "maxItems": 30
+        }
+      },
+      "required": [
+        "filename",
+        "sheets"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "binary_output": true
+  },
+  {
+    "id": "create_pptx",
+    "name": "Создать презентацию PowerPoint",
+    "description": "Создать презентацию PowerPoint в формате .pptx и сохранить через сервер в разрешённую папку.",
+    "instructions": "Создать презентацию PowerPoint в формате .pptx и сохранить через сервер в разрешённую папку. Верни пользователю download_url из результата. Без destination ядро сохраняет во временную папку; temporary — временная папка, project — папка указанного проекта. project_id бери из подтверждённых данных проекта. Созданные файлы доступны через core.files.list. Не передавай пути файловой системы. Изображения задаются file_id загруженных PNG/JPEG. PPTX: формат 16:9, координаты в дюймах, ширина 13.333 и высота 7.5; указывай отдельные координаты блоков, исключи наложения. DOCX: изображения в пикселях. XLSX: не более 50000 ячеек; формулы сохраняются без пересчёта, result можно передать только при известном значении. Внешние формулы запрещены. Файл не публикуется и не отправляется другим людям. Если заголовок уже задан текстовым блоком макета в верхней области, автоматический заголовок slides[].title не добавляется. Предпочитай явный блок заголовка и не добавляй служебные подписи «Титульный слайд». Текст остаётся в заданной области; длинное содержание дели на слайды, основной текст планируй не мельче 18 pt. Для материалов по итогам встречи сохраняй различие между решениями, рекомендациями, вопросами и явными поручениями; не назначай выступавших ответственными без подтверждения. Для предпросмотра с фирменным шрифтом передай theme.fonts: [{file_id}] с TTF/OTF из ресурсов навыка; ядро передаст байты. Без этих ресурсов PNG использует встроенный Arimo. В PPTX шрифты не встраиваются. Вместо всей структуры можно передать context_id и context_revision рабочей памяти текущего AI-чата. Ядро передаст сохранённые данные; не дублируй slides вместе со ссылкой. При ссылке на рабочий контекст без filename укажи filename отдельно вместе с context_id/context_revision; нужно имя с расширением .pptx.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "business",
+            "dark"
+          ]
+        },
+        "theme": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "font": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "foreground": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "background": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "muted": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "fonts": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "file_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "file_id"
+                ]
+              }
+            }
+          },
+          "required": []
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 500,
+                "description": "Необязательный автоматический заголовок; при явном крупном блоке заголовка в верхней области используется блок."
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "text"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        "font_size": {
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 80
+                        },
+                        "bold": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "text"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "bullets"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "maxItems": 30
+                        },
+                        "font_size": {
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 80
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "items"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "image"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "file_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "alt": {
+                          "type": "string",
+                          "maxLength": 500
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "file_id"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "table"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "maxItems": 20
+                          },
+                          "maxItems": 50
+                        },
+                        "font_size": {
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 40
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "rows"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "chart"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "chart_type": {
+                          "enum": [
+                            "bar",
+                            "line",
+                            "pie"
+                          ],
+                          "type": "string"
+                        },
+                        "series": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "labels": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 100
+                                },
+                                "maxItems": 100
+                              },
+                              "values": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number",
+                                  "minimum": -1000000000000.0,
+                                  "maximum": 1000000000000.0
+                                },
+                                "maxItems": 100
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "labels",
+                              "values"
+                            ]
+                          },
+                          "maxItems": 10
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "chart_type",
+                        "series"
+                      ]
+                    }
+                  ]
+                },
+                "maxItems": 100
+              },
+              "notes": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
+              }
+            }
+          },
+          "maxItems": 100
+        },
+        "context_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "context_revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "filename",
+            "slides"
+          ]
+        },
+        {
+          "required": [
+            "context_id",
+            "context_revision"
+          ]
+        }
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "binary_output": true
+  },
+  {
+    "id": "extract_image",
+    "name": "Извлечь изображение Office",
+    "description": "Сохранить встроенное PNG/JPEG из указанного part в отдельный файл.",
+    "instructions": "Сохранить встроенное PNG/JPEG из указанного part в отдельный файл. part возьми из inspect_file или чтения документа. Имя результата должно иметь соответствующее расширение .png или .jpg. Возвращает ссылку на файл.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "part": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "filename": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "file_id",
+        "part",
+        "filename"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "binary_output": true
+  },
+  {
+    "id": "extract_text",
+    "name": "Извлечь текст Office для базы знаний",
+    "description": "Читает весь DOCX, XLSX или PPTX для RAG: текст, таблицы, все листы, слайды и заметки.",
+    "instructions": "Используй для извлечения текста документа целиком. file_id — идентификатор файла, передаваемого ядром. Возвращает text и truncated; при truncated=true результат ограничен 200000 символами. Не выполняет формулы, макросы и внешние ссылки. Для просмотра отдельных страниц и диапазонов используй read_docx/read_xlsx/read_pptx.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file_id"
+      ],
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "truncated",
+        "format"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "docx",
+            "xlsx",
+            "pptx"
+          ]
+        }
+      }
+    },
+    "side_effects": false,
+    "idempotent": true
+  },
+  {
+    "id": "preview_pptx",
+    "name": "Показать страницу презентации",
+    "description": "Рендеринг выбранного слайда в PNG для показа в AI-чате по просьбе пользователя.",
+    "instructions": "По просьбе пользователя показать макет вызови этот инструмент: context_id, context_revision и page (номер слайда начиная с 1). Если page не задан, рендерятся все слайды; делай это только по запросу. Допускается полная структура filename/slides вместо контекста. PNG сохраняет ядро и показывает в чате. Готовность определяет LLM из разговора с пользователем; после подтверждения вызови create_pptx с актуальной ссылкой на контекст, сборка автоматически не запускается. theme.fonts: [{file_id}] передаёт TTF/OTF из ресурсов навыка; без них используется встроенный Arimo. В PPTX шрифты не встраиваются. Для рендеринга имя итогового файла не требуется; заголовок можно задать через title.",
+    "version": 1,
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "business",
+            "dark"
+          ]
+        },
+        "theme": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "font": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "foreground": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "background": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "muted": {
+              "type": "string",
+              "pattern": "^[0-9A-Fa-f]{6}$"
+            },
+            "fonts": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "file_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "file_id"
+                ]
+              }
+            }
+          },
+          "required": []
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 500,
+                "description": "Необязательный автоматический заголовок; при явном крупном блоке заголовка в верхней области используется блок."
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "text"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        "font_size": {
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 80
+                        },
+                        "bold": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "text"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "bullets"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "maxItems": 30
+                        },
+                        "font_size": {
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 80
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "items"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "image"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "file_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "alt": {
+                          "type": "string",
+                          "maxLength": 500
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "file_id"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "table"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": [
+                                "string",
+                                "number",
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "maxItems": 20
+                          },
+                          "maxItems": 50
+                        },
+                        "font_size": {
+                          "type": "number",
+                          "minimum": 8,
+                          "maximum": 40
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "rows"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "chart"
+                        },
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 13.333
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 7.5
+                        },
+                        "w": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 13.333
+                        },
+                        "h": {
+                          "type": "number",
+                          "minimum": 0.1,
+                          "maximum": 7.5
+                        },
+                        "chart_type": {
+                          "enum": [
+                            "bar",
+                            "line",
+                            "pie"
+                          ],
+                          "type": "string"
+                        },
+                        "series": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "labels": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 100
+                                },
+                                "maxItems": 100
+                              },
+                              "values": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number",
+                                  "minimum": -1000000000000.0,
+                                  "maximum": 1000000000000.0
+                                },
+                                "maxItems": 100
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "labels",
+                              "values"
+                            ]
+                          },
+                          "maxItems": 10
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "chart_type",
+                        "series"
+                      ]
+                    }
+                  ]
+                },
+                "maxItems": 100
+              },
+              "notes": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
+              }
+            }
+          },
+          "maxItems": 100
+        },
+        "context_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "context_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "slides"
+          ]
+        },
+        {
+          "required": [
+            "context_id",
+            "context_revision"
+          ]
+        }
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "preview_format": "slides",
+    "preview_export_tool": "create_pptx"
+  }
+]

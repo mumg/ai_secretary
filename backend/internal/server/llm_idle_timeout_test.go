@@ -191,3 +191,18 @@ func TestLLMWakeTimeoutReleasesProviderSlot(t *testing.T) {
 		t.Fatal("stale input repeated or queue not resumed", calls.Load())
 	}
 }
+
+func TestLLMIdleTimeoutPublishesWatchdogTimerSafely(t *testing.T) {
+	ctx, idle := newLLMIdleTimeout(t.Context(), time.Minute)
+	defer idle.stop()
+	// The first watchdog tick must reschedule through idle.timer. A long-lived
+	// real stream exposed an unsynchronized constructor write here under -race.
+	time.Sleep(1100 * time.Millisecond)
+	if ctx.Err() != nil {
+		t.Fatal("Watchdog cancelled an unexpired stream", ctx.Err())
+	}
+	idle.received()
+	if ctx.Err() != nil {
+		t.Fatal("Progress could not refresh the watchdog", ctx.Err())
+	}
+}

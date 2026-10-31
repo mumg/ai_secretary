@@ -474,7 +474,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		endpoint = base + "/chat/completions"
 		payload = M{"model": cfg["model"], "messages": messages, "stream": true, "temperature": cfg["temperature"], "stream_options": M{"include_usage": true}}
-		if str(cfg, "provider") == "llama_cpp" {
+		if builtinLLMProvider(str(cfg, "provider")) {
 			payload["local_context_length"] = cfg["context_length"]
 			payload["local_parallel"] = obj(q.settings(), "llm")["max_parallel_requests"]
 			payload["chat_template_kwargs"] = M{"enable_thinking": false}
@@ -1133,6 +1133,7 @@ func (s *Server) llmRoutes() {
 		m := q.body()
 		validateChat(m)
 		m["object_context"] = M{}
+		attachments := q.chatRequestFiles(m, str(m, "session_id"))
 
 		if m["session_id"] != nil {
 			textField(m, "session_id", 36, 36, true)
@@ -1147,6 +1148,16 @@ func (s *Server) llmRoutes() {
 			// The single composer also carries corrections and decisions for an
 			// unfinished process, including a paused one.
 			for _, active := range q.rows(`SELECT * FROM chat_requests WHERE session_id=$1 AND (status='PROCESSING' OR (status='PENDING' AND control_state IN ('PAUSED','INPUT_PENDING'))) ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, session["id"]) {
+				files := workflowRecords(active["attachments"])
+				for _, file := range attachments {
+					if !slicesContainsFile(files, str(file, "id")) {
+						files = append(files, file)
+					}
+				}
+				if len(files) > 20 {
+					fail(413, "The active request already has 20 attachments")
+				}
+				q.exec("UPDATE chat_requests SET attachments=$2 WHERE id=$1", active["id"], workflowJSON(files))
 				q.chatMessage(str(active, "id"), str(m, "query"))
 				q.status = 202
 				return q.chatRequestRead(q.get("chat_requests", str(active, "id")))
@@ -1158,6 +1169,8 @@ func (s *Server) llmRoutes() {
 		m["debug"] = false
 		q.status = 202
 		row := q.insert("chat_requests", pick(m, "query", "history", "tag_ids", "all_projects", "session_id", "debug"))
+		q.exec("UPDATE chat_requests SET attachments=$2 WHERE id=$1", row["id"], workflowJSON(attachments))
+		row["attachments"] = attachments
 		q.exec(`UPDATE chat_requests SET object_context=$2 WHERE id=$1`, row["id"], workflowJSON(m["object_context"]))
 		q.exec("INSERT INTO chat_request_live(request_id) VALUES($1)", row["id"])
 		q.exec("SELECT pg_notify('improver_processing_wake','')")

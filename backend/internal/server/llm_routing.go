@@ -65,6 +65,24 @@ func llmPublicConnection(row M) M {
 		"enabled": row["enabled"], "api_key_configured": str(row, "api_key_encrypted") != ""}
 }
 
+// Direct settings predate the connection registry. Expose their effective
+// configuration without freezing inherited file values or persisting secrets.
+func llmLegacyPublicConnection(cfg M) M {
+	settings := M{}
+	for key := range llmSettingLimits {
+		if value, ok := cfg[key]; ok {
+			settings[key] = value
+		}
+	}
+	if value, ok := cfg["prompt_correction"]; ok {
+		settings["prompt_correction"] = value
+	}
+	return M{"id": "default", "label": bounded(str(cfg, "model"), 255), "provider": cfg["provider"],
+		"base_url": cfg["base_url"], "model": cfg["model"], "settings": settings, "enabled": true,
+		"api_key_configured":  !builtinLLMProvider(str(cfg, "provider")) && str(cfg, "api_key") != "",
+		"is_selected_default": true}
+}
+
 func (q *request) llmDefaultConnectionID() string {
 	rows := q.rows("SELECT payload FROM system_settings WHERE id=1")
 	if len(rows) == 0 {
@@ -74,14 +92,45 @@ func (q *request) llmDefaultConnectionID() string {
 }
 
 func (q *request) setDefaultLLMConnection(id string) {
+	q.selectDefaultLLMConnection(id, true)
+}
+
+func (q *request) selectDefaultLLMConnection(id string, preserveLegacy bool) {
 	row := q.one("SELECT * FROM llm_connections WHERE id=$1 FOR SHARE", id)
 	if !boolean(row, "enabled") {
 		fail(409, "Сначала включите подключение модели")
 	}
+	q.exec("SELECT pg_advisory_xact_lock(hashtext('llm-default-selection'))")
 	rows := q.rows("SELECT payload FROM system_settings WHERE id=1 FOR UPDATE")
 	payload := M{}
 	if len(rows) > 0 {
 		payload = copyMap(obj(rows[0], "payload"))
+	}
+	if preserveLegacy && str(payload, "llm_default_connection_id") == "" {
+		previous := q.llmConfig()
+		if str(previous, "connection_error") != missingDefaultLLM {
+			next, _ := q.llmConnection(id)
+			keys := []string{"provider", "base_url", "model", "api_key", "prompt_correction"}
+			for key := range llmSettingLimits {
+				keys = append(keys, key)
+			}
+			before, after := pick(previous, keys...), pick(next, keys...)
+			for _, identity := range []M{before, after} {
+				if endpoint, err := modelListURL(str(identity, "provider"), str(identity, "base_url")); err == nil {
+					identity["base_url"] = endpoint
+				}
+			}
+			if hash(before) != hash(after) {
+				// Choosing another default must not discard the earlier model.
+				old := llmLegacyPublicConnection(previous)
+				encrypted := ""
+				if !builtinLLMProvider(str(previous, "provider")) && str(previous, "api_key") != "" {
+					encrypted = must(q.server.Config.Encrypt(str(previous, "api_key")))
+				}
+				q.exec(`INSERT INTO llm_connections(id,label,provider,base_url,model,api_key_encrypted,settings,enabled)
+				 VALUES($1,$2,$3,$4,$5,$6,$7,true)`, newID(), old["label"], old["provider"], old["base_url"], old["model"], encrypted, must(json.Marshal(old["settings"])))
+			}
+		}
 	}
 	llm := copyMap(obj(payload, "llm"))
 	for _, key := range []string{"provider", "base_url", "model"} {
@@ -243,23 +292,37 @@ func (s *Server) llmRoutingRoutes() {
 			item["is_selected_default"] = str(row, "id") == selectedID
 			items = append(items, item)
 		}
+		if selectedID == "" && str(cfg, "connection_error") != missingDefaultLLM {
+			items = append(items, llmLegacyPublicConnection(cfg))
+		}
 		return M{"items": items, "default_settings": defaults}
 	})
 	writeConnection := func(q *request) any {
 		body := q.body()
-		if str(body, "provider") == "llama_cpp" {
-			base, err := localLLMURL()
+		if builtinLLMProvider(str(body, "provider")) {
+			base, err := builtinLLMURL(str(body, "provider"))
 			if err != nil {
 				fail(422, err.Error())
 			}
 			body["base_url"], body["api_key"], body["clear_api_key"] = base, "", true
 		}
 		id := q.r.PathValue("connection")
-		if id == "default" {
-			fail(409, "Измените подключение по умолчанию в общих настройках модели")
-		}
+		legacy := id == "default"
+		legacyKey := ""
+		var legacyDefaults M
 		var old M
-		if id != "" {
+		if legacy {
+			cfg := q.llmConfig()
+			if q.llmDefaultConnectionID() != "" || str(cfg, "connection_error") == missingDefaultLLM {
+				fail(409, "Измените подключение по умолчанию в общих настройках модели")
+			}
+			old = pick(cfg, "provider", "base_url", "model")
+			legacyDefaults = cfg
+			if !builtinLLMProvider(str(cfg, "provider")) {
+				legacyKey = str(cfg, "api_key")
+			}
+			id = newID()
+		} else if id != "" {
 			old = q.one("SELECT * FROM llm_connections WHERE id=$1 FOR UPDATE", id)
 		} else {
 			id = newID()
@@ -279,8 +342,22 @@ func (s *Server) llmRoutingRoutes() {
 			}
 		}
 		settings := obj(body, "settings")
+		if str(body, "provider") == "fastflowlm" {
+			settings = copyMap(settings)
+			if _, ok := settings["max_parallel_requests"]; !ok {
+				settings["max_parallel_requests"] = 1
+			}
+		}
 		if err := validateLLMOverrides(settings); err != nil {
 			fail(422, err.Error())
+		}
+		if legacy {
+			settings = copyMap(settings)
+			for key, value := range settings {
+				if hash(value) == hash(legacyDefaults[key]) {
+					delete(settings, key) // Keep unchanged generation parameters inherited.
+				}
+			}
 		}
 		enabled := true
 		if value, ok := body["enabled"]; ok {
@@ -290,7 +367,7 @@ func (s *Server) llmRoutingRoutes() {
 				fail(422, "Invalid enabled")
 			}
 		}
-		if !enabled && id == q.llmDefaultConnectionID() {
+		if !enabled && (legacy || id == q.llmDefaultConnectionID()) {
 			fail(409, "Сначала выберите другую модель по умолчанию")
 		}
 		key := strings.TrimSpace(str(body, "api_key"))
@@ -310,6 +387,8 @@ func (s *Server) llmRoutingRoutes() {
 		after, _ := modelListURL(str(body, "provider"), str(body, "base_url"))
 		if boolean(body, "clear_api_key") || before != after || old["provider"] != body["provider"] {
 			encrypted = ""
+		} else if legacyKey != "" {
+			encrypted = must(s.Config.Encrypt(legacyKey))
 		}
 		if key != "" {
 			encrypted = must(s.Config.Encrypt(key))
@@ -318,8 +397,8 @@ func (s *Server) llmRoutingRoutes() {
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO UPDATE SET label=EXCLUDED.label,provider=EXCLUDED.provider,
 			base_url=EXCLUDED.base_url,model=EXCLUDED.model,api_key_encrypted=EXCLUDED.api_key_encrypted,
 			settings=EXCLUDED.settings,enabled=EXCLUDED.enabled,updated_at=now()`, id, body["label"], body["provider"], strings.TrimRight(str(body, "base_url"), "/"), body["model"], encrypted, must(json.Marshal(settings)), enabled)
-		if id == q.llmDefaultConnectionID() {
-			q.setDefaultLLMConnection(id)
+		if legacy || id == q.llmDefaultConnectionID() {
+			q.selectDefaultLLMConnection(id, !legacy)
 		}
 		if old == nil {
 			q.status = 201

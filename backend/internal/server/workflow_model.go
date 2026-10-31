@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -160,7 +161,14 @@ func workflowBuiltinComponents() []M {
 	c := []M{workflowComponent("core.optional", "Опциональный вызов", "Далее", "Пропущено"), workflowComponent("core.javascript", "Выполнить JavaScript"), workflowComponent("core.send_mail", "Отправить письмо"), workflowComponent("core.trigger", "Стартовое событие"), workflowComponent("core.set", "Изменить контекст"), workflowComponent("core.condition", "Условие", "Да", "Нет"), workflowComponent("core.loop", "Цикл с ограничением"), workflowComponent("core.await_children", "Дождаться дочерних процессов"), workflowComponent("core.merge", "Объединение веток"), workflowComponent("core.review", "Подтверждение пользователем", "Согласен", "Отклонено"), workflowComponent("core.wait", "Ожидание"), workflowComponent("core.finish", "Завершение"), workflowComponent("core.create_task", "Создать задачу"), workflowComponent("core.create_assignment", "Создать поручение"), workflowComponent("core.task.confirm", "Подтвердить задачу"), workflowComponent("core.task.reject", "Отклонить задачу"), workflowComponent("core.assignment.confirm", "Подтвердить поручение"), workflowComponent("core.assignment.reject", "Отклонить поручение"), workflowComponent("core.plan", "Пересчитать план"), workflowComponent("core.llm", "Анализ LM"), workflowComponent("core.publish", "Внешнее действие"), workflowComponent("core.confluence.publish", "Сохранить в Confluence")}
 	c = append(c, workflowComponent("core.address_book.search", "Найти адресатов"))
 	c = append(c, calendarToolComponents()...)
+	c = append(c, processingToolComponents()...)
 	c = append(c, peopleToolComponents()...)
+	c = append(c, skillToolComponents()...)
+	c = append(c, memoryToolComponents()...)
+	c = append(c, chatContextToolComponents()...)
+	c = append(c, M{"id": "core.files.read_text", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Прочитать текст файла", "llm_instructions": "Читает PDF, TXT, Markdown и CSV из хранилища ядра. Для Office используй инструмент установленного плагина из read_tools. Следующую страницу читай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"file_id": M{"type": "string", "format": "uuid"}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 1, "maximum": 20000}}, "file_id"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
+
+	c = append(c, M{"id": "core.files.list", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Найти созданные файлы", "llm_instructions": "Показывает файлы, сохранённые ядром, и их file_id для вызовов обработки. Не сканирует источники или папки. Можно указать project_id. Следующую страницу запрашивай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"offset": M{"type": "integer", "minimum": 0, "maximum": 100000}, "project_id": M{"type": "string", "format": "uuid"}}), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
 	c = append(c, workflowSaveTool())
 	for _, stage := range []struct{ id, name string }{{"prepare", "Подготовка события и источников"}, {"analyze", "Анализ сообщения"}, {"tasks", "Выделение задач"}, {"meeting_summary", "Итоги встречи"}, {"save", "Сохранение результата"}, {"delegations", "Выделение поручений"}, {"plan", "Обновление плана"}} {
 		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))
@@ -243,9 +251,12 @@ func (q *request) workflowSeed() {
 func (q *request) workflowCatalog() []M {
 	items := workflowBuiltinComponents()
 	items = append(items, q.workflowFunctionComponents()...)
-	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.source_id,s.label FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE s.enabled AND (package_manifest->'workflow_components' IS NOT NULL OR package_manifest->'tools' IS NOT NULL) AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT s.configuration_deleted AND NOT p.is_adapter`) {
+	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.permissions,p.source_id,coalesce(s.label,p.package_manifest->>'label',p.id) AS label FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id WHERE ((p.source_id IS NULL AND p.package_manifest->>'kind'='tools') OR (s.enabled AND NOT s.configuration_deleted)) AND (package_manifest->'workflow_components' IS NOT NULL OR package_manifest->'tools' IS NOT NULL) AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT p.is_adapter`) {
 		for _, raw := range pluginToolComponents(obj(p, "package_manifest")) {
 			c := workflowClone(raw)
+			if !slices.Contains(stringsArray(p["permissions"]), pluginFilesRead) && str(obj(p, "package_manifest"), "file_transport") != "binary" {
+				delete(c, "file_reader")
+			}
 			c["id"] = str(p, "id") + ":" + str(c, "id")
 			c["plugin_id"], c["digest"] = p["id"], p["package_sha256"]
 			c["package_id"], c["capability_id"] = p["package_id"], p["capability_id"]
@@ -258,7 +269,7 @@ func (q *request) workflowCatalog() []M {
 			items = append(items, c)
 		}
 	}
-	return items
+	return append(items, q.mcpToolComponents()...)
 }
 func (q *request) validateWorkflow(g workflowGraph) { q.validateWorkflowDepth(g, 0) }
 func (q *request) validateWorkflowDepth(g workflowGraph, depth int) {

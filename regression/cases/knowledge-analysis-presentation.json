@@ -1,0 +1,12 @@
+{
+  "id": "knowledge-analysis-presentation",
+  "kind": "knowledge_analysis_presentation",
+  "status": "implemented",
+  "condition": "An owner opens a generated conversation analysis from an AI-chat citation, reads its decisions and follows the original source. The indexed text contains a Markdown summary followed by structured topic JSON.",
+  "reported_behavior": "The reading pane shows JSON field names and event identifiers as one continuous block; no internal back button returns to the chat.",
+  "expected_behavior": "Render existing analysis with headings and lists, preserve raw indexed text and pagination, and return through the original source to the same chat and draft without leaving the app.",
+  "checks": [
+    "TestKnowledgeAnalysisMarkdownPreservesRawAndPagination",
+    "TestKnowledgeMarkdownMeetingAndOrdinaryDocuments"
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "name": "secretary-microsoft-office-plugin",
+  "version": "1.0.5",
+  "description": "Offline Microsoft Office tools for AI Secretary",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
+    "docx": "9.15.0",
+    "exceljs": "4.4.0",
+    "fast-xml-parser": "5.11.2",
+    "fflate": "0.8.3",
+    "pptxgenjs": "4.0.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "overrides": {
+    "image-size": "2.0.4",
+    "uuid": "11.1.1"
+  },
+  "private": true
+}

@@ -14,8 +14,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           "'": "&#39;",
         })[c],
     );
+  function fileDownloadURL(value) {
+    return typeof value === "string" && /^\/api\/v1\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/download$/i.test(value);
+  }
   function safeURL(value) {
     if (!value || /[\u0000-\u0020\u007f]/.test(value)) return "";
+    if (fileDownloadURL(value)) return value;
     try {
       const u = new URL(value);
       return ["https:", "http:", "mailto:"].includes(u.protocol) ? u.href : "";
@@ -33,12 +37,29 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     ((tokens, idx, options, env, self) =>
       self.renderToken(tokens, idx, options));
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+    if (fileDownloadURL(tokens[idx].attrGet("href"))) {
+      tokens[idx].attrSet("download", "");
+      tokens[idx].attrSet("data-generated-file", tokens[idx].attrGet("href").split("/")[4]);
+      return linkOpen(tokens, idx, options, env, self);
+    }
     tokens[idx].attrSet("target", "_blank");
     tokens[idx].attrSet("rel", "noopener noreferrer");
     return linkOpen(tokens, idx, options, env, self);
   };
   function markdown(value) {
     return md.render(String(value || ""));
+  }
+  function chatMarkdown(value) {
+    const env = {}, tokens = md.parse(String(value || ""), env);
+    for (const token of tokens) {
+      if (token.type !== "inline" || !token.children) continue;
+      const index = token.children.findIndex(child => child.type === "link_open" && fileDownloadURL(child.attrGet("href")));
+      if (index < 1) continue;
+      const prefix = token.children.slice(0, index);
+      if (!prefix.every(child => ["text", "strong_open", "strong_close", "em_open", "em_close"].includes(child.type))) continue;
+      if (/^(?:Ссылка\s+для\s+скачивания|Download\s+link)\s*:\s*$/iu.test(prefix.map(child => child.content).join(""))) token.children.splice(0, index);
+    }
+    return md.renderer.render(tokens, md.options, env);
   }
   // Link existing read-only text without interpreting it as HTML or nesting
   // anchors. The Markdown parser already provides URL/punctuation matching.
@@ -126,6 +147,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     escape,
     safeURL,
     markdown,
+    chatMarkdown,
     plainText,
     linkifyText,
     healthClass,

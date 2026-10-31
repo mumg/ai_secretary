@@ -43,7 +43,7 @@ func TestChatWorkStateAndElapsedAnchorStreamWithoutNewProgress(t *testing.T) {
 	}
 	call(t, s, "POST", "/api/v1/chat/requests/"+str(row, "id")+"/control", M{"action": "pause"}, 200)
 	paused := next()
-	if paused["work_state"] != "paused" || paused["control_state"] != "PAUSED" || paused["created_at"] != initial["created_at"] {
+	if paused["work_state"] != "paused" || paused["control_state"] != "PAUSED" || paused["created_at"] != initial["created_at"] || timestamp(paused["updated_at"]) == nil {
 		t.Fatal("pause failed to reach SSE without a progress revision", paused)
 	}
 	policySQL(t, s, `UPDATE chat_requests SET status='COMPLETED',answer='Synthetic result' WHERE id=$1`, row["id"])

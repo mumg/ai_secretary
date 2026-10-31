@@ -23,6 +23,7 @@ dist/
 build/
 /platforms/web/public/downloads/
 /demo/
+/skills/
 
 # Runtime data and secrets
 /data/

@@ -8,6 +8,18 @@ import (
 	"github.com/mumg/ai_secretary/backend/internal/config"
 )
 
+func builtinLLMProvider(provider string) bool {
+	return provider == "llama_cpp" || provider == "fastflowlm"
+}
+
+func builtinLLMURL(provider string) (string, error) {
+	base, err := localLLMURL()
+	if provider == "fastflowlm" && err == nil {
+		base += "/npu"
+	}
+	return base, err
+}
+
 func localLLMURL() (string, error) {
 	base := os.Getenv("LOCAL_LLM_URL")
 	u, err := url.Parse(base)
@@ -21,10 +33,10 @@ func localLLMConfig(cfg M) M {
 	if str(cfg, "connection_error") != "" {
 		return cfg
 	}
-	if str(cfg, "provider") != "llama_cpp" {
+	if !builtinLLMProvider(str(cfg, "provider")) {
 		return cfg
 	}
-	base, err := localLLMURL()
+	base, err := builtinLLMURL(str(cfg, "provider"))
 	key, keyErr := config.Secret(os.Getenv("RAG_EMBEDDING_KEY_FILE"))
 	cfg["base_url"], cfg["api_key"] = base, key
 	if err != nil || keyErr != nil || key == "" {
@@ -45,6 +57,7 @@ func supportedLocalModel(id string) bool {
 }
 
 func (s *Server) localModelRoutes() {
+	s.ryzenAIRoutes()
 	s.route("GET /api/v1/admin/llm/local-models", false, func(q *request) any {
 		base, err := localLLMURL()
 		if err != nil {

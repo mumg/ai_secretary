@@ -75,6 +75,74 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "chat_generated_file_link" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=generated file answer|Markdown and source URLs", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("generated file link regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "generated_file_native_open" || tc.Kind == "office_presentation_generation" {
+				var args []string
+				if tc.Kind == "generated_file_native_open" {
+					TestBinaryToolTemporaryDraftsSurviveRevisions(t)
+					args = []string{"--test", filepath.Join("..", "..", "..", "platforms", "macos", "tests", "generated-files.test.cjs")}
+				} else {
+					TestDocumentReviewsRetainPrimarySourceDespiteLossySummary(t)
+					args = []string{"--test", "--test-name-pattern=PPTX explicit layout", filepath.Join("..", "..", "..", "plugins", "microsoft_office", "engine.test.mjs")}
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				if output, err := exec.CommandContext(ctx, "node", args...).CombinedOutput(); err != nil {
+					t.Fatalf("generated document regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_paused_clock" {
+				TestChatWorkStateAndElapsedAnchorStreamWithoutNewProgress(t)
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=paused request clock", filepath.Join("..", "..", "..", "platforms", "web", "tests", "object-chat.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("paused clock regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "office_binary_host_io" {
+				TestBinaryToolHostOwnsFilesAndCompletionReplay(t)
+				TestBinaryToolRejectsCancelledExpiredAndUndeclaredOutput(t)
+				TestBinaryToolCannotReadOrWriteHostFilesystem(t)
+				TestSourceDocumentUsesBinaryConverter(t)
+				TestSourceDocumentExpiresAndCancelsConversion(t)
+				TestOfficeBundledRuntimeThroughToolCatalog(t)
+				return
+			}
+			if tc.Kind == "chat_summary_watchdog_loop" {
+				TestSlowChatSummarySurvivesWatchdogRecovery(t)
+				TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass(t)
+				return
+			}
+			if tc.Kind == "knowledge_analysis_presentation" {
+				TestKnowledgeAnalysisMarkdownPreservesRawAndPagination(t)
+				TestKnowledgeMarkdownMeetingAndOrdinaryDocuments(t)
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=knowledge renders|knowledge pagination|knowledge direct", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("knowledge presentation/navigation regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "llm_legacy_connection_visibility" {
+				TestLegacyLLMConnectionSurvivesHistoricalUpgrade(t)
+				TestLegacyLLMConnectionSurvivesDefaultSwitch(t)
+				TestLegacyLLMConnectionPreservesFileInheritance(t)
+				TestLegacyLLMConnectionEditScopesCredentials(t)
+				TestLegacyLLMDefaultsStayVisibleWithBundledRuntime(t)
+				return
+			}
 			if tc.Kind == "worker_main_heartbeat" {
 				TestWorkerMainStatusUsesIndependentHeartbeat(t)
 				TestWorkerWatchdogStatusDoesNotReportMissingHeartbeatHealthy(t)
@@ -130,6 +198,17 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatRequiresModelCompletionAssessment(t)
 				TestDynamicChatBlockedShowsBasis(t)
 				TestDynamicChatNoProgressPausesAcrossRestart(t)
+				return
+			}
+			if tc.Kind == "skill_resource_read_loop" {
+				TestSkillLargeInventoryRemainsAvailableToChat(t)
+				TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t)
+				TestSkillOldResourcePageRetainsFileCursor(t)
+				return
+			}
+			if tc.Kind == "office_result_search_loop" {
+				TestOfficeResultSearchSkipsUnrelatedPages(t)
+				TestOfficeResultPagingExcludesAccumulatedWorkflowContext(t)
 				return
 			}
 			if tc.Kind == "chat_result_pages" {
@@ -501,9 +580,19 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMIdleTimeoutPreservesParentCancellation(t)
 				return
 			}
+			if tc.Kind == "chat_preview_context_memory" {
+				TestOfficePreviewDoesNotRequireFinalFilename(t)
+				TestChatContextIdenticalSaveDoesNotAdvanceRevision(t)
+				TestChatPreviewRendersRequestedPageAndDoesNotAssembleAutomatically(t)
+				TestChatContextPartialUpdatesScopeAndStaleVersion(t)
+				TestChatContextIndexRemainsBoundedAndKeepsLargeDraftReference(t)
+				TestChatLLMChoosesPreviewThenFinalToolFromConversation(t)
+				return
+			}
 			if tc.Kind == "llm_stream_idle_timeout" {
 				TestLLMGenerationUsesInactivityTimeout(t)
 				TestLLMIdleTimeoutPreservesParentCancellation(t)
+				t.Run("watchdog_publication", TestLLMIdleTimeoutPublishesWatchdogTimerSafely)
 				return
 			}
 			if tc.Kind == "llm_context_limit_status" {
@@ -710,7 +799,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "pr_processing_recovery" {
 				t.Run("manual_retry", TestFailedEventReanalyze)
-				t.Run("sync_failure", TestFailedSourceSyncDoesNotBlockQueuedMailAnalysis)
+				t.Run("sync_failure", TestFailedIncrementalSourceSyncDoesNotBlockQueuedMailAnalysis)
 				t.Run("provider_privacy", TestLLMProviderErrorDoesNotExposeResponseData)
 				t.Run("provider_retries", TestProviderRejectionStopsEventRetries)
 				t.Run("folder_optin", TestFolderCodeOptInRoundTripAndRemoval)
@@ -779,11 +868,24 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				runExchangeResumeCase(t)
 				return
 			}
+			if tc.Kind == "newest_thread_queue" {
+				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
+					t.Fatal("incomplete conversation ordering regression case")
+				}
+				t.Run("newest_thread", TestMailQueueNewestThreadsStartAtBeginning)
+				t.Run("native_links", TestMailQueueNativeRepliesAndAmbiguousTitles)
+				t.Run("unfinished_prefix", TestMailQueueAppendedReplyKeepsUnfinishedPrefixFirst)
+				t.Run("independent_work", TestMailQueueActiveChainDoesNotBlockOtherThreads)
+				t.Run("backfill_retry", TestInitialMailBackfillFailureKeepsAnalysisBlocked)
+				t.Run("reply_order", TestMailQueueReplyOrderOverridesEqualOrSkewedTimestamps)
+				t.Run("whole_chain_summary", TestMailTopicSummaryWaitsForWholeConversation)
+				return
+			}
 			if tc.Kind == "chronological_mail_import" {
 				if tc.ID == "" || tc.ReportedBehavior == "" || tc.ExpectedBehavior == "" {
 					t.Fatal("incomplete chronological mail regression case")
 				}
-				TestEventQueueWaitsForCompleteMailSyncBeforeChronologicalAnalysis(t)
+				TestEventQueueWaitsForCompleteMailSyncBeforeNewestThreadAnalysis(t)
 				return
 			}
 			if tc.Kind == "outgoing_reply_not_delegation" {

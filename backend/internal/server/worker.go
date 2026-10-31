@@ -123,8 +123,10 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("contexts", 15*time.Second, s.processContext)
 	loop("rag-index", 10*time.Second, s.processRAG)
 	loop("person-directory", 5*time.Second, s.processPersonDirectory)
+	loop("rag-file-extraction", 2*time.Second, s.processRAGFileExtraction)
 	loop("rag-folders", 15*time.Second, s.processRAGFolder)
 	loop("sources", 10*time.Second, s.syncSources)
+	loop("mcp-catalog", 5*time.Second, s.syncMCPCatalog)
 	loop("maintenance", 30*time.Second, s.maintenance)
 	loop("notifications", 10*time.Second, s.dispatchNotifications)
 	loop("meeting-mail", 5*time.Second, s.dispatchMeetingMail)
@@ -216,18 +218,9 @@ func (s *Server) processEvent(ctx context.Context) bool {
 		if q.processingPaused() {
 			return false
 		}
-		// A permanently failing oldest mail must not hold every later mail in
-		// the source behind its retry timer forever.
-		retired := q.rows(`SELECT id FROM communication_events WHERE analysis_state='PENDING' AND event_type<>'message'
-			AND analysis_attempts>=$1 ORDER BY occurred_at,id FOR NO KEY UPDATE SKIP LOCKED LIMIT 1`, maxEventAnalysisAttempts)
-		if len(retired) > 0 {
-			q.exec(`UPDATE communication_events SET analysis_state='FAILED',
-				analysis_error=coalesce(analysis_error,'Ошибка обработки') || '; автоматические повторы остановлены после 8 неудачных попыток',
-				next_analysis_at=NULL,updated_at=now() WHERE id=$1`, retired[0]["id"])
-			return true
-		}
-		// Start with the earliest available event. An older mail in the same
-		// thread must finish before a later one can use its summary as context.
+		q.prepareQueuedMail()
+		// Rank complete conversations by their newest event, then keep the
+		// original chronological order inside each conversation.
 		rows := q.rows(eventClaimSQL(), s.eventPreferTranscript.Load())
 		if len(rows) == 0 {
 			rows = q.rows(eventRequeueSQL())
@@ -236,10 +229,15 @@ func (s *Server) processEvent(ctx context.Context) bool {
 			return false
 		}
 		event := rows[0]
+		if event["analysis_state"] == "PENDING" && int(num(event, "analysis_attempts")) >= maxEventAnalysisAttempts {
+			q.exec(`UPDATE communication_events SET analysis_state='FAILED',analysis_error=coalesce(analysis_error,'Ошибка обработки') || '; автоматические повторы остановлены после 8 неудачных попыток',next_analysis_at=NULL,updated_at=now() WHERE id=$1`, event["id"])
+			return true
+		}
 		s.eventPreferTranscript.Store(event["event_type"] != "meeting_transcript")
 		eventID = event["id"]
 		attempts = int(num(event, "analysis_attempts")) + 1
 		q.update("communication_events", eventID, M{"analysis_state": "PROCESSING", "analysis_attempts": attempts, "next_analysis_at": nil})
+		q.clearProcessingPriority("events", eventID)
 		return true
 	})
 	if e == nil && worked && eventID != nil {
@@ -255,10 +253,14 @@ func (s *Server) processEvent(ctx context.Context) bool {
 			if len(rows) == 0 {
 				return false
 			}
-			if !q.eventThreadReady(rows[0]) {
+			event := rows[0]
+			if q.filtered(event) == nil {
+				event = q.reconcileThread(event)
+			}
+			if !q.eventThreadReady(event) {
 				return false
 			}
-			workflowID = q.workflowStartEvent(rows[0])
+			workflowID = q.workflowStartEvent(event)
 			return true
 		})
 	}
@@ -327,9 +329,10 @@ func (q *request) eventThreadReady(event M) bool {
 		WHERE earlier.source_id=$1 AND earlier.id<>$2 AND earlier.event_type='email'
 		AND (($3<>'' AND earlier.thread_external_id=$3) OR ($3='' AND $4<>'' AND earlier.subject=$4))
 		AND `+eventBlockingSQL("earlier", true)+`
-		AND (earlier.occurred_at,earlier.id)<($5,$2)
-	) AS blocked`, event["source_id"], event["id"], thread, subject, event["occurred_at"])
-	if !boolean(blocked, "blocked") {
+		AND (`+mailQueuePositionSQL("earlier")+`,earlier.occurred_at,earlier.id)<($6::bigint,$5,$2)
+	) AS blocked`, event["source_id"], event["id"], thread, subject, event["occurred_at"], mailQueuePosition(event))
+	prepared := obj(obj(event, "raw_headers"), "Mail-Queue-Thread")
+	if !boolean(blocked, "blocked") && str(prepared, "thread_id") == thread {
 		return true
 	}
 	q.update("communication_events", event["id"], M{"analysis_state": "PENDING", "analysis_attempts": max(0, int(num(event, "analysis_attempts"))-1), "next_analysis_at": time.Now().Add(time.Second)})
@@ -673,6 +676,7 @@ func (s *Server) processChat(ctx context.Context) bool {
 		live.publish(chatUpdate{Stage: "starting", Message: "Начинаю обработку вопроса"})
 		if m["session_id"] != nil {
 			m["history"] = q.chatSessionHistory(m)
+			m["attachments"] = q.chatFileContext(m)
 		}
 		q.updateChatRequest(id, M{"status": "PROCESSING", "started_at": time.Now(), "attempts": attempt, "history": m["history"]})
 		workflowID = q.workflowStartBackground("chat.requested", "chat", str(m, "id"), m)
@@ -718,7 +722,7 @@ func (s *Server) processContext(ctx context.Context) bool {
 		if q.processingPaused() {
 			return false
 		}
-		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.status<>'PROCESSING' AND c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
+		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.status<>'PROCESSING' AND c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY " + processingPrioritySQL("contexts", "c.meeting_id") + " m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
 		if len(rows) == 0 {
 			return false
 		}
@@ -730,6 +734,7 @@ func (s *Server) processContext(ctx context.Context) bool {
 		}
 		m["generation"] = newID()
 		q.exec("UPDATE meeting_contexts SET status='PROCESSING',started_at=now(),generation=$2 WHERE meeting_id=$1", m["meeting_id"], m["generation"])
+		q.clearProcessingPriority("contexts", meetingID)
 		workflowID = q.workflowStartBackground("meeting_context.requested", "meeting_context", str(m, "meeting_id"), m)
 
 		return true

@@ -993,6 +993,20 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "raw preserves stored text; markdown renders structured analysis for reading before pagination.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "raw",
+                "markdown"
+              ],
+              "default": "raw"
+            }
           }
         ]
       }
@@ -2298,7 +2312,8 @@
                       "openai",
                       "lmstudio",
                       "openai_compatible",
-                      "llama_cpp"
+                      "llama_cpp",
+                      "fastflowlm"
                     ]
                   },
                   "base_url": {
@@ -7676,6 +7691,10 @@
                     "delegations": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "chat": {
+                      "type": "integer",
+                      "minimum": 0
                     }
                   }
                 }
@@ -7777,6 +7796,188 @@
           }
         }
       }
+    },
+    "/api/v1/chat/sessions/{session}/files": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Прикрепить файл к разговору",
+        "operationId": "attach_chat_file",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Только локальная настольная оболочка: одноразовый доступ к временной папке."
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Метаданные сохранённого файла"
+          },
+          "403": {
+            "description": "Локальный файловый обмен недоступен этому клиенту"
+          },
+          "413": {
+            "description": "Превышен размер файла"
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}/open-local": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Подготовить локальную рабочую копию без HTTP-передачи файла",
+        "operationId": "open_local_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Метаданные локальной копии"
+          },
+          "403": {
+            "description": "Требуется локальная настольная оболочка"
+          }
+        }
+      }
+    },
+    "/api/v1/chat/requests/{id}/viewed": {
+      "put": {
+        "summary": "Отметить показанную версию результата AI-чата прочитанной",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatResultViewed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Отметка чтения и актуальные счётчики",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "request": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "result_revision",
+                        "read_revision"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "result_revision": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "read_revision": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "new_counts": {
+                      "type": "object",
+                      "properties": {
+                        "review": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "tasks": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "delegations": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "chat": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Запрос не найден"
+          },
+          "422": {
+            "description": "Некорректная версия"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7869,7 +8070,8 @@
               "openai",
               "lmstudio",
               "openai_compatible",
-              "llama_cpp"
+              "llama_cpp",
+              "fastflowlm"
             ]
           },
           "base_url": {
@@ -7908,7 +8110,8 @@
               "openai",
               "lmstudio",
               "openai_compatible",
-              "llama_cpp"
+              "llama_cpp",
+              "fastflowlm"
             ]
           },
           "base_url": {
@@ -8178,6 +8381,15 @@
             "default": false,
             "description": "Deprecated; debugger is enabled only by an open live stream.",
             "deprecated": true
+          },
+          "file_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 10,
+            "description": "Идентификаторы файлов, прикреплённых к этой сессии."
           }
         },
         "type": "object",
@@ -8443,6 +8655,22 @@
               "cancelled"
             ],
             "description": "Current execution state, distinguishing active work from queues, pauses and waiting for a user."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "result_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true
+          },
+          "read_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true
           }
         },
         "type": "object",
@@ -10723,6 +10951,31 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "mcp": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tool_count": {
+                    "type": "integer"
+                  },
+                  "server_name": {
+                    "type": "string"
+                  },
+                  "protocol_version": {
+                    "type": "string"
+                  },
+                  "catalog_updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -10763,7 +11016,8 @@
               "exchange",
               "mts_link",
               "external_tasks",
-              "folder"
+              "folder",
+              "mcp"
             ],
             "title": "Source Type"
           },
@@ -10802,6 +11056,10 @@
               }
             ],
             "title": "Tag Ids"
+          },
+          "clear_credential": {
+            "type": "boolean",
+            "default": false
           }
         },
         "type": "object",
@@ -12391,6 +12649,11 @@
               "string",
               "null"
             ]
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true
           }
         },
         "required": [
@@ -13034,6 +13297,19 @@
                 }
               }
             }
+          }
+        }
+      },
+      "ChatResultViewed": {
+        "type": "object",
+        "required": [
+          "result_revision"
+        ],
+        "properties": {
+          "result_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
           }
         }
       }

@@ -13,7 +13,7 @@ func TestEventPolicyTransitions(t *testing.T) {
 	}{
 		{EventPending, false, true}, {EventProcessing, false, true},
 		{EventCompleted, false, false}, {EventCompleted, true, true},
-		{EventIgnored, true, false}, {EventSkipped, false, false}, {EventFailed, false, false},
+		{EventIgnored, true, false}, {EventSkipped, false, false}, {EventFailed, false, false}, {EventCancelled, false, false},
 	} {
 		if eventBlocksFollowing(tc.state, tc.extraction) != tc.blocked {
 			t.Fatalf("unexpected transition for %s", tc.state)
@@ -26,7 +26,7 @@ func TestEventPolicyTransitions(t *testing.T) {
 
 func TestEventSQLAndInMemoryPolicyAgree(t *testing.T) {
 	s := testServer(t)
-	for _, state := range []EventAnalysisState{EventPending, EventProcessing, EventCompleted, EventIgnored, EventSkipped, EventFailed} {
+	for _, state := range []EventAnalysisState{EventPending, EventProcessing, EventCompleted, EventIgnored, EventSkipped, EventFailed, EventCancelled} {
 		for _, pending := range []bool{false, true} {
 			var blocked bool
 			err := s.Pool.QueryRow(context.Background(), "SELECT "+eventBlockingSQL("e", true)+" FROM (SELECT $1::text AS analysis_state,jsonb_build_object('task_extraction',jsonb_build_object('status',$2::text)) AS analysis_result) e", string(state), map[bool]string{true: "PENDING", false: "COMPLETED"}[pending]).Scan(&blocked)

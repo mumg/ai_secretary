@@ -1,0 +1,12 @@
+{
+  "id": "office-result-search-loop",
+  "kind": "office_result_search_loop",
+  "status": "implemented",
+  "condition": "A targeted capability lookup in a large synthetic Office document. Workflow context contains earlier large outputs.",
+  "reported_behavior": "The assistant repeatedly reads saved Office extraction pages instead of finding a relevant capability.",
+  "expected_behavior": "Read only tool_result, search directly by phrase using Unicode cursors, mark not-found and end-of-result explicitly.",
+  "checks": [
+    "TestOfficeResultSearchSkipsUnrelatedPages",
+    "TestOfficeResultPagingExcludesAccumulatedWorkflowContext"
+  ]
+}

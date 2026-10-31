@@ -100,7 +100,7 @@ func (q *request) pluginMonitoringComponents(sources []M) map[string]M {
 			}
 			if str(source, "runtime_state") == "ERROR" {
 				row["status"], row["message"] = "ERROR", source["runtime_error"]
-			} else if str(source, "runtime_state") != "RUNNING" {
+			} else if str(source, "runtime_state") != "RUNNING" && num(metrics, "workflow_running")+num(metrics, "workflow_pending") > 0 {
 				row["status"], row["message"] = "BUSY", "Плагин запускается"
 			}
 		}
@@ -125,6 +125,10 @@ func pluginOnDemandSource(source M) bool {
 		return false
 	}
 	reads := false
+	manifest := obj(source, "package_manifest")
+	if str(manifest, "kind") == "workflow" || len(array(manifest["tools"])) > 0 {
+		reads = true
+	}
 	for _, permission := range stringsArray(source["permissions"]) {
 		switch permission {
 		case pluginResourceRead:

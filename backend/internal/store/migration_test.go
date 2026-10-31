@@ -23,7 +23,7 @@ func TestLatestRevisionMatchesEmbeddedMigrations(t *testing.T) {
 }
 
 func TestUpgradeExistingRevisionPreservesData(t *testing.T) {
-	for _, start := range []int{21, 58, 67, 76} {
+	for _, start := range []int{21, 58, 67, 76, 106} {
 		t.Run(fmt.Sprint(start), func(t *testing.T) { testUpgradeExistingRevision(t, start) })
 	}
 }
@@ -72,6 +72,13 @@ func testUpgradeExistingRevision(t *testing.T, start int) {
 			t.Fatal(err)
 		}
 	}
+	if start == 106 {
+		_, err = pool.Exec(ctx, `INSERT INTO chat_sessions(id,title) VALUES('00000000-0000-4000-8000-000000000004','Synthetic history');
+INSERT INTO chat_requests(id,session_id,query,status,answer) VALUES('00000000-0000-4000-8000-000000000005','00000000-0000-4000-8000-000000000004','Historical question','COMPLETED','Historical answer')`)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	if start == 58 {
 		_, err = pool.Exec(ctx, `INSERT INTO tags(id,name,normalized_name) VALUES('00000000-0000-4000-8000-000000000001','Example project','example project');
   INSERT INTO rag_folders(id,label,root,project_id) VALUES('00000000-0000-4000-8000-000000000002','Example folder','/sample/documents','00000000-0000-4000-8000-000000000001');
@@ -100,6 +107,13 @@ INSERT INTO chat_request_live(request_id,partial_answer) VALUES('00000000-0000-4
 	}
 	if err = Migrate(ctx, pool); err != nil {
 		t.Fatal("repeat", err)
+	}
+	if start == 106 {
+		var unread int
+		err = pool.QueryRow(ctx, `SELECT count(*) FROM chat_requests WHERE result_revision>read_revision`).Scan(&unread)
+		if err != nil || unread != 0 {
+			t.Fatal("upgrade marked historical results unread", unread, err)
+		}
 	}
 	if start == 76 {
 		var count int

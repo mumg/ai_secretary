@@ -1,0 +1,171 @@
+package server
+
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"image/png"
+	"net/http"
+	"regexp"
+)
+
+var previewPageKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$`)
+
+// Preview and final assembly are independent tools selected by the LLM. The
+// host only stores images, resolves context references, and enforces transport.
+func previewParameters(parameters M) M {
+	p := workflowClone(parameters)
+	slides := workflowRecords(p["slides"])
+	if len(slides) < 1 || len(slides) > 100 || len(workflowJSON(p)) > 65536 {
+		fail(422, "Нужно от 1 до 100 слайдов и до 64 КиБ структуры")
+	}
+	seen := map[string]bool{}
+	for i, slide := range slides {
+		key := str(slide, "id")
+		if key == "" {
+			key = fmt.Sprintf("slide-%d", i+1)
+			slide["id"] = key
+		}
+		if !previewPageKey.MatchString(key) || seen[key] {
+			fail(422, "Коды слайдов должны быть уникальными: латинские буквы, цифры, _ и -, до 80 символов")
+		}
+		seen[key] = true
+	}
+	p["slides"] = slides
+	if p["page"] != nil && (num(p, "page") < 1 || num(p, "page") > float64(len(slides))) {
+		fail(422, "Такой страницы в макете нет")
+	}
+	return p
+}
+func validPreviewPNG(data []byte) bool {
+	if len(data) == 0 || len(data) > 4<<20 {
+		return false
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > 4096 || config.Height > 4096 || config.Width*config.Height > 8294400 {
+		return false
+	}
+	_, err = png.Decode(bytes.NewReader(data))
+	return err == nil
+}
+func (q *request) previewPublic(row M) M {
+	out := pick(row, "id", "request_id", "title", "context_ref", "created_at")
+	out["status"] = "rendered"
+	out["instruction"] = "Запрошенные страницы отрендерены и показаны в AI-чате. Если пользователь просил показать их, запрос выполнен: заверши ответ. Не читай и не сохраняй макет снова без новых правок пользователя."
+	out["preview_id"] = row["id"]
+	out["pages"] = []M{}
+	for _, p := range q.rows("SELECT page_key,position,title,notes FROM chat_preview_pages WHERE preview_id=$1 ORDER BY position", row["id"]) {
+		p["image_url"] = fmt.Sprintf("/api/v1/chat/sessions/%s/previews/%s/pages/%s", str(row, "session_id"), str(row, "id"), str(p, "page_key"))
+		out["pages"] = append(out["pages"].([]M), p)
+	}
+	return out
+}
+func (q *request) pluginPreviewOutput(plugin, step, run, body M) M {
+	op := obj(step, "operation")
+	session := q.previewSession(obj(obj(step, "input"), "original"))
+	preview := obj(body, "preview_output")
+	pages := workflowRecords(preview["pages"])
+	parameters := obj(op, "parameters")
+	slides := workflowRecords(parameters["slides"])
+	position := 0
+	if parameters["page"] != nil {
+		position = int(num(parameters, "page")) - 1
+		if position < 0 || position >= len(slides) {
+			fail(422, "Некорректная страница")
+		}
+		slides = slides[position : position+1]
+	}
+	if body["binary_output"] != nil || preview["format"] != "slides" || len(pages) != len(slides) || len(pages) < 1 {
+		fail(422, "Плагин вернул некорректный предпросмотр")
+	}
+	renderHash := hash(preview)
+	rows := q.rows("SELECT * FROM chat_previews WHERE operation_id=$1", step["id"])
+	if len(rows) > 0 {
+		if rows[0]["render_hash"] != renderHash || rows[0]["package_digest"] != plugin["package_sha256"] {
+			fail(409, "Результат предпросмотра уже сохранён")
+		}
+		return obj(step, "output")
+	}
+	total := 0
+	images := [][]byte{}
+	for i, page := range pages {
+		if len(str(page, "data_base64")) > base64.StdEncoding.EncodedLen(4<<20) {
+			fail(413, "Страница превышает 4 МиБ")
+		}
+		data, err := base64.StdEncoding.DecodeString(str(page, "data_base64"))
+		total += len(data)
+		if err != nil || page["media_type"] != "image/png" || !validPreviewPNG(data) || total > 16<<20 || page["key"] != slides[i]["id"] || len([]rune(str(page, "title"))) > 500 || len([]rune(str(page, "notes"))) > 10000 {
+			fail(422, "Плагин вернул повреждённую или слишком большую PNG-страницу")
+		}
+		images = append(images, data)
+	}
+	q.one("SELECT id FROM chat_sessions WHERE id=$1 FOR UPDATE", session)
+	if num(q.one("SELECT count(*) AS n FROM chat_previews WHERE session_id=$1", session), "n") >= 100 {
+		fail(422, "В разговоре уже 100 предпросмотров")
+	}
+	contextRef := obj(op, "context_ref")
+	id := newID()
+	title := str(parameters, "filename")
+	if title == "" {
+		title = str(parameters, "title")
+	}
+	if title == "" {
+		title = str(contextRef, "title")
+	}
+	if title == "" {
+		title = "Предпросмотр"
+	}
+	q.exec(`INSERT INTO chat_previews(id,session_id,request_id,operation_id,plugin_id,package_digest,title,context_ref,render_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, session, obj(obj(step, "input"), "original")["id"], step["id"], plugin["id"], plugin["package_sha256"], title, workflowJSON(contextRef), renderHash)
+	row := q.one("SELECT * FROM chat_previews WHERE id=$1", id)
+	for i, page := range pages {
+		saved := q.saveToolFile(plugin, M{"filename": fmt.Sprintf("preview-%s-%d.png", id, position+i+1), "destination": "temporary"}, images[i], nil, true)
+		q.exec(`INSERT INTO chat_preview_pages(preview_id,page_key,position,title,notes,image_file_id) VALUES($1,$2,$3,$4,$5,$6)`, id, page["key"], position+i, str(page, "title"), str(page, "notes"), saved["id"])
+	}
+	output := workflowClone(obj(step, "input"))
+	obj(output, "context")["tool_result"] = q.previewPublic(row)
+	return output
+}
+func (q *request) chatPreviewContext(original M) []M {
+	if !validUUID(str(original, "id")) {
+		return nil
+	}
+	out := []M{}
+	for _, row := range q.rows(`SELECT id,title,context_ref,created_at FROM chat_previews WHERE session_id=(SELECT session_id FROM chat_requests WHERE id=$1) ORDER BY created_at DESC LIMIT 5`, original["id"]) {
+		row["pages"] = q.rows("SELECT page_key,position,title FROM chat_preview_pages WHERE preview_id=$1 ORDER BY position LIMIT 10", row["id"])
+		out = append(out, row)
+	}
+	return out
+}
+
+type previewImageResponse struct{ data []byte }
+
+func (p previewImageResponse) write(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.WriteHeader(200)
+	_, _ = w.Write(p.data)
+}
+func (s *Server) chatPreviewRoutes() {
+	base := "/api/v1/chat/sessions/{session}/previews"
+	s.route("GET "+base, false, func(q *request) any {
+		session := q.id("session")
+		q.chatSession(session)
+		out := []M{}
+		for _, row := range q.rows("SELECT * FROM chat_previews WHERE session_id=$1 ORDER BY created_at DESC LIMIT 100", session) {
+			out = append(out, q.previewPublic(row))
+		}
+		return M{"items": out}
+	})
+	s.route("GET "+base+"/{preview}/pages/{page}", false, func(q *request) any {
+		session := q.id("session")
+		q.chatSession(session)
+		file := q.one(`SELECT f.* FROM chat_previews v JOIN chat_preview_pages p ON p.preview_id=v.id JOIN plugin_files f ON f.id=p.image_file_id WHERE v.id=$1 AND v.session_id=$2 AND p.page_key=$3 AND f.deleted_at IS NULL`, q.id("preview"), session, q.r.PathValue("page"))
+		data := q.pluginFileReadBytes(file)
+		if !validPreviewPNG(data) {
+			fail(422, "Предпросмотр повреждён")
+		}
+		return previewImageResponse{data}
+	})
+}

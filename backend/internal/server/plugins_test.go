@@ -1544,6 +1544,9 @@ func TestPluginPackageCreatesIndependentSourceInstancesAndIcon(t *testing.T) {
 		t.Fatal("other source was disabled", err)
 	}
 	if node, err := exec.LookPath("node"); err == nil {
+		if _, err := s.Pool.Exec(context.Background(), `INSERT INTO plugin_resource_searches(id,plugin_id,query) VALUES($1,$2,'Synthetic lookup')`, newID(), second["id"]); err != nil {
+			t.Fatal(err)
+		}
 		t.Setenv("SECRETARY_PLUGIN_NODE", node)
 		httpServer := httptest.NewServer(s)
 		defer httpServer.Close()

@@ -138,7 +138,7 @@ export async function syncKnowledge(provider, transport, extract, {signal, progr
   }
   documents++;
   for await(const attachment of catalogPages(provider,`/rest/api/content/${item.id}/child/attachment?limit=100&expand=version`,{signal})) {
-   const suffix=attachment.title?.split('.').pop().toLowerCase(),parsed=['pdf','docx','xlsx'].includes(suffix),text=['txt','md','csv','json','yaml','yml'].includes(suffix);
+   const suffix=attachment.title?.split('.').pop().toLowerCase(),parsed=['pdf','docx','xlsx','pptx'].includes(suffix),text=['txt','md','csv','json','yaml','yml'].includes(suffix);
    if(!parsed && !text){skipped_attachments++;continue;}
    if(!/^\d+$/.test(attachment.id||'') || !attachment.version?.number)throw Error('Incomplete Confluence attachment');
    const id=`attachment:${attachment.id}`,version=format+attachment.version.number;

@@ -1,0 +1,8 @@
+{
+  "id": "chat-preview-context-memory",
+  "kind": "chat_preview_context_memory",
+  "condition": "Пользователь просит показать один слайд черновика, затем меняет число в нём, а сборку подтверждает отдельным сообщением. Рабочий макет может ещё не иметь имени итогового файла.",
+  "reported_behavior": "Рендеринг отказывается из-за отсутствия имени PPTX. После правки одинаковые сохранения создают новые версии и воспринимаются как продвижение, модель повторяет шаги.",
+  "expected_behavior": "Рендеринг выбранной PNG-страницы не требует имени PPTX. Повторное сохранение неизменённых данных сохраняет версию; статусы сохранения и рендеринга однозначны. Данные изолированы по сессиям, итоговый файл создаёт отдельный вызов LLM.",
+  "automated_check": "TestOfficePreviewDoesNotRequireFinalFilename; TestChatContextIdenticalSaveDoesNotAdvanceRevision; TestChatPreviewRendersRequestedPageAndDoesNotAssembleAutomatically; TestChatContextPartialUpdatesScopeAndStaleVersion; TestChatLLMChoosesPreviewThenFinalToolFromConversation; TestChatContextIndexRemainsBoundedAndKeepsLargeDraftReference"
+}

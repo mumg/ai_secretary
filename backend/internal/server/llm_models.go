@@ -13,13 +13,13 @@ import (
 )
 
 func openAICompatible(provider string) bool {
-	return provider == "openai" || provider == "lmstudio" || provider == "openai_compatible" || provider == "llama_cpp"
+	return provider == "openai" || provider == "lmstudio" || provider == "openai_compatible" || builtinLLMProvider(provider)
 }
 
 func modelListURL(provider, base string) (string, error) {
-	if provider == "llama_cpp" {
+	if builtinLLMProvider(provider) {
 		var err error
-		base, err = localLLMURL()
+		base, err = builtinLLMURL(provider)
 		if err != nil {
 			return "", err
 		}
@@ -33,7 +33,7 @@ func modelListURL(provider, base string) (string, error) {
 	switch provider {
 	case "ollama":
 		u.Path += "/api/tags"
-	case "openai", "lmstudio", "openai_compatible", "llama_cpp":
+	case "openai", "lmstudio", "openai_compatible", "llama_cpp", "fastflowlm":
 		if !strings.HasSuffix(u.Path, "/v1") {
 			u.Path += "/v1"
 		}
@@ -53,7 +53,7 @@ func (q *request) availableLLMModels() any {
 		fail(422, err.Error())
 	}
 	key := strings.TrimSpace(str(m, "api_key"))
-	if provider == "llama_cpp" {
+	if builtinLLMProvider(provider) {
 		key = str(localLLMConfig(M{"provider": provider}), "api_key")
 	}
 	// An edited connection must never receive the saved credential belonging

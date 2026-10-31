@@ -6,7 +6,23 @@ import (
 
 func (q *request) chatSession(id string) M {
 	textField(M{"id": id}, "id", 36, 36, true)
-	return q.one("SELECT * FROM chat_sessions WHERE id::text=$1", id)
+	return q.chatSessionObjectTitle(q.one("SELECT s.*,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id AND "+unreadChatResult+") AS unread_count FROM chat_sessions s WHERE s.id::text=$1", id))
+}
+
+// Resolve the object's current title for existing and newly created sessions.
+// Reading only the title avoids loading transcripts for the session selector.
+func (q *request) chatSessionObjectTitle(session M) M {
+	if session["unread_count"] == nil {
+		session["unread_count"] = 0
+	}
+	table := map[string]string{"task": "tasks", "delegation": "delegations", "result": "meeting_results", "thread": "conversation_threads"}[str(session, "context_type")]
+	if table != "" && validUUID(str(session, "context_id")) {
+		rows := q.rows("SELECT title FROM "+table+" WHERE id=$1", session["context_id"])
+		if len(rows) > 0 && str(rows[0], "title") != "" {
+			session["title"] = bounded(str(rows[0], "title"), 200)
+		}
+	}
+	return session
 }
 
 func (q *request) deleteChatSession(id string) {
@@ -18,12 +34,12 @@ func (q *request) deleteChatSession(id string) {
 
 func (q *request) chatSessionHistory(request M) []any {
 	history := []any{}
-	rows := q.rows(`SELECT query,answer FROM chat_requests WHERE session_id=$1 AND status='COMPLETED'
+	rows := q.rows(`SELECT query,answer,attachments FROM chat_requests WHERE session_id=$1 AND status='COMPLETED'
   AND context_valid AND (created_at,id)<($2::timestamptz,$3::uuid)
   ORDER BY created_at DESC,id DESC LIMIT 10`, request["session_id"], request["created_at"], request["id"])
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := rows[i]
-		history = append(history, map[string]any{"role": "user", "content": bounded(str(row, "query"), 8000)})
+		history = append(history, map[string]any{"role": "user", "content": bounded(str(row, "query"), 8000) + chatAttachmentHistory(row)})
 		if answer := stripSemanticSearchWarning(str(row, "answer")); answer != "" {
 			history = append(history, map[string]any{"role": "assistant", "content": bounded(answer, 8000)})
 		}
@@ -49,6 +65,7 @@ func (q *request) chatScopeSQL(scope string, args []any) (string, []any) {
 
 func (s *Server) chatSessionRoutes() {
 	s.chatExecutionRoutes()
+	s.chatUnreadRoutes()
 	s.route("POST /api/v1/chat/sessions/reset", true, func(q *request) any {
 		body := q.body()
 		textField(body, "context_type", 1, 20, true)
@@ -60,7 +77,7 @@ func (s *Server) chatSessionRoutes() {
 			q.deleteChatSession(str(session, "id"))
 		}
 		row := q.insert("chat_sessions", M{"title": "Чат по объекту", "context_type": kind, "context_id": id})
-		return project("ChatSessionRead", row)
+		return project("ChatSessionRead", q.chatSessionObjectTitle(row))
 	})
 	s.route("POST /api/v1/chat/sessions", true, func(q *request) any {
 		body := q.body()
@@ -87,19 +104,21 @@ func (s *Server) chatSessionRoutes() {
 			q.exec(`UPDATE chat_sessions SET context_type=$2,context_id=$3 WHERE id=$1`, row["id"], kind, id)
 			row["context_type"], row["context_id"] = kind, id
 		}
-		return project("ChatSessionRead", row)
+		return project("ChatSessionRead", q.chatSessionObjectTitle(row))
 	})
 	s.route("GET /api/v1/chat/sessions", false, func(q *request) any {
 		args := []any{q.paramInt("limit", 100, 1, 500)}
 		predicate, args := q.chatScopeSQL(q.r.URL.Query().Get("scope"), args)
 		kind, id := q.r.URL.Query().Get("context_type"), q.r.URL.Query().Get("context_id")
 		q.chatObject(kind, id)
-		args = append(args, kind, id)
-		predicate += fmt.Sprintf(" AND context_type=$%d AND ($%d='' OR context_id::text=$%d)", len(args)-1, len(args), len(args))
-		rows := q.rows("SELECT s.*,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id) AS message_count FROM chat_sessions s WHERE true"+predicate+" ORDER BY updated_at DESC,id DESC LIMIT $1", args...)
+		if kind != "" || q.r.URL.Query().Get("include_objects") != "true" {
+			args = append(args, kind, id)
+			predicate += fmt.Sprintf(" AND context_type=$%d AND ($%d='' OR context_id::text=$%d)", len(args)-1, len(args), len(args))
+		}
+		rows := q.rows("SELECT s.*,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id) AS message_count,(SELECT count(*) FROM chat_requests r WHERE r.session_id=s.id AND "+unreadChatResult+") AS unread_count FROM chat_sessions s WHERE true"+predicate+" ORDER BY updated_at DESC,id DESC LIMIT $1", args...)
 		result := []M{}
 		for _, row := range rows {
-			result = append(result, project("ChatSessionRead", row))
+			result = append(result, project("ChatSessionRead", q.chatSessionObjectTitle(row)))
 		}
 		return result
 	})

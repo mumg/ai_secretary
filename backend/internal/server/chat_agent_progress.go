@@ -20,7 +20,7 @@ func (q *request) chatAgentProgress(id, stepID any, agent M, progressed bool, li
 	// An explicit user continuation gets another bounded attempt. Keep the
 	// warning so resuming does not silently forget why execution was paused.
 	agent["stalled_turns"] = 0
-	q.exec(`UPDATE chat_requests SET control_state='PAUSED' WHERE id=$1`, id)
+	q.exec(`UPDATE chat_requests SET control_state='PAUSED',updated_at=now() WHERE id=$1`, id)
 	message := q.contactText("Выполнение приостановлено: AI повторяет шаги без продвижения. Напишите уточнение или попросите продолжить в чате.", "Execution paused: AI is repeating steps without progress. Clarify or ask to continue in the chat.", "执行已暂停：AI 重复步骤但未取得进展。请在聊天中补充说明或要求继续。")
 	reason := bounded(str(agent, "last_problem"), 2000)
 	if reason != "" {

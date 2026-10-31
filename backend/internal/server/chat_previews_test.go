@@ -1,0 +1,355 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func previewFixture(t *testing.T) (*Server, M, string, M) {
+	t.Helper()
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	props := M{"filename": M{"type": "string"}, "theme": M{"type": "object"}, "slides": M{"type": "array", "items": M{"type": "object"}}, "page": M{"type": "integer"}, "context_id": M{"type": "string", "format": "uuid"}, "context_revision": M{"type": "integer"}}
+	schema := toolObject(props)
+	schema["anyOf"] = []M{{"required": []string{"filename", "slides"}}, {"required": []string{"context_id", "context_revision"}}}
+	raw := rewritePluginManifest(t, syntheticToolsPackage(t, "1.0.0", false), func(m M) {
+		m["file_transport"] = "binary"
+		m["permissions"] = []string{pluginWorkflowExecute}
+		m["tools"] = []pluginTool{
+			{ID: "preview", Name: "Synthetic page renderer", Instructions: "Render requested pages", Version: 1, InputSchema: schema, OutputSchema: M{"type": "object"}, SideEffects: true, Idempotent: true, PreviewFormat: "slides", PreviewExportTool: "create"},
+			{ID: "create", Name: "Synthetic final assembly", Instructions: "Assemble when requested", Version: 1, InputSchema: schema, OutputSchema: M{"type": "object"}, SideEffects: true, Idempotent: true, BinaryOutput: true},
+		}
+	})
+	p := uploadSourcePluginPackage(t, s, raw, 201)
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Покажи второй слайд тестовой презентации", "session_id": session["id"]}, 202).(map[string]any))
+	return s, p, str(session, "id"), turn
+}
+func previewRun(t *testing.T, s *Server, turn M, tool string, args M) string {
+	t.Helper()
+	var id string
+	policyJob(t, s, func(q *request) {
+		q.workflowSeed()
+		g := workflowLinear([]string{"core.trigger", tool, "core.finish"})
+		g.Nodes[0].Parameters = M{"object_type": "chat"}
+		g.Nodes[1].Parameters = args
+		env := M{"date": time.Now().Format(time.RFC3339), "source": M{"kind": "synthetic"}, "sender": nil, "participants": []any{}, "title": "Synthetic preview", "original": M{"id": turn["id"]}, "context": M{}}
+		q.validateWorkflow(g)
+		run := q.workflowStart(q.workflowDefinition("builtin.chat"), g, g.Nodes[0].ID, env, newID(), "live", "chat", str(turn, "id"), "", nil)
+		id = str(run, "id")
+	})
+	s.drainWorkflow(context.Background(), id)
+	return id
+}
+func previewSpec() M {
+	return M{"filename": "overview.pptx", "theme": M{"font": "Arial"}, "slides": []M{{"id": "first", "title": "Первый слайд", "blocks": []M{}}, {"id": "second", "title": "Второй слайд", "blocks": []M{}}}}
+}
+func previewPNG(text string) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 16, 9))
+	img.Set(0, 0, color.RGBA{uint8(crc32.ChecksumIEEE([]byte(text))), 50, 100, 255})
+	var b bytes.Buffer
+	_ = png.Encode(&b, img)
+	return b.Bytes()
+}
+func previewBody(step M) M {
+	parameters := obj(step, "parameters")
+	slides := workflowRecords(parameters["slides"])
+	if parameters["page"] != nil {
+		i := int(num(parameters, "page")) - 1
+		slides = slides[i : i+1]
+	}
+	pages := []M{}
+	for _, slide := range slides {
+		pages = append(pages, M{"key": slide["id"], "title": slide["title"], "notes": "Тестовые заметки", "media_type": "image/png", "data_base64": base64.StdEncoding.EncodeToString(previewPNG(str(slide, "title")))})
+	}
+	return M{"step_id": step["id"], "lease_token": step["lease_token"], "result": M{}, "preview_output": M{"format": "slides", "pages": pages}}
+}
+func previewGet(t *testing.T, s *Server, session string) M {
+	t.Helper()
+	result := M(call(t, s, "GET", "/api/v1/chat/sessions/"+session+"/previews", nil, 200).(map[string]any))
+	rows := workflowRecords(result["items"])
+	if len(rows) != 1 {
+		t.Fatal("Expected one preview", rows)
+	}
+	return rows[0]
+}
+func contextSave(t *testing.T, s *Server, turn M, args M) M {
+	t.Helper()
+	run := previewRun(t, s, turn, "core.chat_context.save", args)
+	var result M
+	policyJob(t, s, func(q *request) {
+		if q.wfOne("SELECT state FROM wf_runs WHERE id=$1", run)["state"] != "COMPLETED" {
+			t.Fatal("Context save did not complete", q.wfOne("SELECT * FROM wf_runs WHERE id=$1", run), q.wfRows("SELECT state,error FROM wf_steps WHERE run_id=$1", run))
+		}
+		result = q.one("SELECT * FROM chat_context_items ORDER BY updated_at DESC LIMIT 1")
+	})
+	return result
+}
+func TestChatPreviewRendersRequestedPageAndDoesNotAssembleAutomatically(t *testing.T) {
+	s, p, session, turn := previewFixture(t)
+	saved := contextSave(t, s, turn, M{"title": "Synthetic draft", "summary": "Два тестовых слайда", "value": previewSpec()})
+	run := previewRun(t, s, turn, str(p, "id")+":preview", M{"context_id": saved["id"], "context_revision": 1, "page": 2})
+	step := obj(ragReaderInvoke(t, s, p, "workflow:component-claim", M{}, 200), "step")
+	if obj(step, "parameters")["context_id"] != nil || num(obj(step, "parameters"), "page") != 2 {
+		t.Fatal("Context not resolved by host", step)
+	}
+	body := previewBody(step)
+	ragReaderInvoke(t, s, p, "workflow:component-complete", body, 200)
+	ragReaderInvoke(t, s, p, "workflow:component-complete", body, 200)
+	view := previewGet(t, s, session)
+	pages := workflowRecords(view["pages"])
+	if len(pages) != 1 || pages[0]["page_key"] != "second" || num(pages[0], "position") != 1 {
+		t.Fatal("Wrong page rendered", view)
+	}
+	if obj(view, "context_ref")["id"] != saved["id"] {
+		t.Fatal("Context reference lost", view)
+	}
+	policyJob(t, s, func(q *request) {
+		if num(q.one("SELECT count(*) AS n FROM plugin_files WHERE filename='overview.pptx'"), "n") != 0 {
+			t.Fatal("Preview triggered a final build")
+		}
+		for _, row := range q.wfRows("SELECT output FROM wf_steps WHERE run_id=$1", run) {
+			if strings.Contains(string(workflowJSON(row["output"])), "data_base64") {
+				t.Fatal("Raster bytes leaked into workflow output")
+			}
+		}
+	})
+	url := str(pages[0], "image_url")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("GET", url, nil))
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" || !validPreviewPNG(w.Body.Bytes()) {
+		t.Fatal("Bad inline PNG", w.Code)
+	}
+	other := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	call(t, s, "GET", strings.Replace(url, session, str(other, "id"), 1), nil, 404)
+	// Final assembly is a separate, explicit tool call. No host approval state.
+	previewRun(t, s, turn, str(p, "id")+":create", M{"context_id": saved["id"], "context_revision": 1})
+	final := obj(ragReaderInvoke(t, s, p, "workflow:component-claim", M{}, 200), "step")
+	if final["component"] != str(p, "id")+":create" || len(workflowRecords(obj(final, "parameters")["slides"])) != 2 {
+		t.Fatal("Final tool did not receive saved context", final)
+	}
+	complete := binaryCompletion(final, "Synthetic final presentation")
+	ragReaderInvoke(t, s, p, "workflow:component-complete", complete, 200)
+	ragReaderInvoke(t, s, p, "workflow:component-complete", complete, 200)
+	policyJob(t, s, func(q *request) {
+		if num(q.one("SELECT count(*) AS n FROM plugin_files WHERE filename='overview.pptx'"), "n") != 1 {
+			t.Fatal("Final result missing or duplicated")
+		}
+	})
+}
+func TestChatPreviewRejectsSVGAndCorruptedPNGAtomically(t *testing.T) {
+	s, p, session, turn := previewFixture(t)
+	previewRun(t, s, turn, str(p, "id")+":preview", previewSpec())
+	step := obj(ragReaderInvoke(t, s, p, "workflow:component-claim", M{}, 200), "step")
+	bad := previewBody(step)
+	badPages := workflowRecords(obj(bad, "preview_output")["pages"])
+	page := badPages[1]
+	page["data_base64"] = base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>`))
+	obj(bad, "preview_output")["pages"] = badPages
+	ragReaderInvoke(t, s, p, "workflow:component-complete", bad, 422)
+	policyJob(t, s, func(q *request) {
+		if num(q.one("SELECT count(*) AS n FROM chat_previews"), "n") != 0 || num(q.one("SELECT count(*) AS n FROM plugin_files"), "n") != 0 {
+			t.Fatal("Bad raster partially persisted")
+		}
+	})
+	ragReaderInvoke(t, s, p, "workflow:component-complete", previewBody(step), 200)
+	previewGet(t, s, session)
+}
+func TestPreviewPNGValidation(t *testing.T) {
+	good := previewPNG("valid")
+	if !validPreviewPNG(good) {
+		t.Fatal("Valid raster rejected")
+	}
+	for _, bad := range [][]byte{[]byte("<svg/>"), good[:len(good)/2], bytes.Repeat([]byte{0}, (4<<20)+1)} {
+		if validPreviewPNG(bad) {
+			t.Fatal("Invalid raster accepted")
+		}
+	}
+	// A claimed decompression size must be rejected before allocating pixels.
+	large := append([]byte{}, good...)
+	large[16], large[17], large[18], large[19] = 0, 1, 0, 0
+	if validPreviewPNG(large) {
+		t.Fatal("Oversized image accepted")
+	}
+}
+func TestChatContextPartialUpdatesScopeAndStaleVersion(t *testing.T) {
+	s, p, session, turn := previewFixture(t)
+	saved := contextSave(t, s, turn, M{"title": "Synthetic plan", "summary": "Рабочий макет", "value": previewSpec()})
+	updated := contextSave(t, s, turn, M{"id": saved["id"], "revision": 1, "path": "/slides/1", "value": M{"id": "second", "title": "Изменённый слайд", "blocks": []M{}}})
+	if num(updated, "revision") != 2 || workflowRecords(obj(updated, "value")["slides"])[0]["title"] != "Первый слайд" {
+		t.Fatal("Partial update lost other pages", updated)
+	}
+	appended := contextSave(t, s, turn, M{"id": saved["id"], "revision": 2, "path": "/slides/-", "value": M{"id": "third", "title": "Третий слайд", "blocks": []M{}}})
+	if num(appended, "revision") != 3 || len(workflowRecords(obj(appended, "value")["slides"])) != 3 {
+		t.Fatal("Appending a page lost context", appended)
+	}
+	readRun := previewRun(t, s, turn, "core.chat_context.read", M{"id": saved["id"], "revision": 3, "path": "/slides/1"})
+	policyJob(t, s, func(q *request) {
+		found := false
+		for _, step := range q.wfRows("SELECT output FROM wf_steps WHERE run_id=$1", readRun) {
+			result := obj(obj(step, "output"), "context")
+			if obj(obj(result, "tool_result"), "value")["title"] == "Изменённый слайд" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("Partial context read did not return the requested page")
+		}
+	})
+	run := previewRun(t, s, turn, str(p, "id")+":create", M{"context_id": saved["id"], "context_revision": 1})
+	policyJob(t, s, func(q *request) {
+		if q.wfOne("SELECT state FROM wf_runs WHERE id=$1", run)["state"] != "FAILED" {
+			t.Fatal("Stale context accepted")
+		}
+	})
+	other := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	otherTurn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Synthetic request", "session_id": other["id"]}, 202).(map[string]any))
+	foreign := previewRun(t, s, otherTurn, str(p, "id")+":create", M{"context_id": saved["id"], "context_revision": 3})
+	policyJob(t, s, func(q *request) {
+		if q.wfOne("SELECT state FROM wf_runs WHERE id=$1", foreign)["state"] != "FAILED" {
+			t.Fatal("Another session could read the context", q.wfOne("SELECT state,error FROM wf_runs WHERE id=$1", foreign), q.wfRows("SELECT state,error FROM wf_steps WHERE run_id=$1", foreign))
+		}
+		index := q.chatContextIndex(M{"id": turn["id"]})
+		if len(index) != 1 || strings.Contains(string(workflowJSON(index)), "blocks") {
+			t.Fatal("Full context leaked into prompt index", index)
+		}
+	})
+	call(t, s, "DELETE", "/api/v1/chat/sessions/"+session, nil, 204)
+	policyJob(t, s, func(q *request) {
+		if num(q.one("SELECT count(*) AS n FROM chat_context_items WHERE id=$1", saved["id"]), "n") != 0 {
+			t.Fatal("Session deletion left working memory")
+		}
+	})
+}
+func TestChatContextObservationsKeepReferencesNotRepeatedBodies(t *testing.T) {
+	rows := []M{{"tool_id": "core.chat_context.save", "arguments": M{"value": M{"text": "large private working data"}}, "result": M{"id": "synthetic", "revision": 2}}, {"tool_id": "core.chat_context.read", "result": M{"id": "synthetic", "value": M{"text": "old selected page"}}}, {"tool_id": "unrelated", "result": M{}}, {"tool_id": "unrelated", "result": M{}}}
+	out := chatModelObservations(rows)
+	text := string(workflowJSON(out))
+	if strings.Contains(text, "large private") || strings.Contains(text, "old selected") {
+		t.Fatal("Repeated context content retained", text)
+	}
+	if obj(rows[0], "arguments")["value"] == nil {
+		t.Fatal("Audit copy was mutated")
+	}
+}
+
+func TestChatLLMChoosesPreviewThenFinalToolFromConversation(t *testing.T) {
+	s, p, session, turn := previewFixture(t)
+	saved := contextSave(t, s, turn, M{"title": "Synthetic presentation", "summary": "Два слайда для обсуждения", "value": previewSpec()})
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		obs := workflowRecords(input["observations"])
+		if len(obs) == 0 {
+			index := workflowRecords(input["working_context"])
+			if len(index) != 1 || index[0]["id"] != saved["id"] || index[0]["value"] != nil {
+				t.Error("Expected compact working context index", index)
+			}
+			args := M{"context_id": saved["id"], "context_revision": 1}
+			if strings.Contains(str(input, "user_request"), "собери") {
+				return M{"action": "call", "tool_id": str(p, "id") + ":create", "arguments": args}
+			}
+			args["page"] = 2
+			return M{"action": "call", "tool_id": str(p, "id") + ":preview", "arguments": args}
+		}
+		if strings.Contains(str(input, "user_request"), "собери") {
+			return M{"action": "answer", "answer": "Файл overview.pptx создан.", "completion": M{"status": "achieved", "basis": "Инструмент сборки сохранил итоговый файл."}}
+		}
+		return M{"action": "answer", "answer": "Показываю второй слайд. Какие правки нужны?", "completion": M{"status": "achieved", "basis": "Запрошенная страница показана; финальная сборка не запрашивалась."}}
+	})
+	s.processChat(t.Context())
+	pumpToolWorkflow(t, s, 10)
+	first := obj(ragReaderInvoke(t, s, p, "workflow:component-claim", M{}, 200), "step")
+	if first["component"] != str(p, "id")+":preview" {
+		t.Fatal("LLM did not choose renderer", first)
+	}
+	ragReaderInvoke(t, s, p, "workflow:component-complete", previewBody(first), 200)
+	pumpToolWorkflow(t, s, 20)
+	response := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if response["status"] != "COMPLETED" {
+		t.Fatal("Preview conversation kept running", response["status"])
+	}
+	policyJob(t, s, func(q *request) {
+		if num(q.one("SELECT count(*) AS n FROM plugin_files WHERE filename='overview.pptx'"), "n") != 0 {
+			t.Fatal("Host assembled without a conversation decision")
+		}
+	})
+	follow := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session, "query": "Всё подходит, собери файл"}, 202).(map[string]any))
+	s.processChat(t.Context())
+	pumpToolWorkflow(t, s, 10)
+	final := obj(ragReaderInvoke(t, s, p, "workflow:component-claim", M{}, 200), "step")
+	if final["component"] != str(p, "id")+":create" || len(workflowRecords(obj(final, "parameters")["slides"])) != 2 {
+		t.Fatal("LLM did not call final assembly from the stored context", final)
+	}
+	ragReaderInvoke(t, s, p, "workflow:component-complete", binaryCompletion(final, "Synthetic final presentation"), 200)
+	pumpToolWorkflow(t, s, 20)
+	response = M(call(t, s, "GET", "/api/v1/chat/requests/"+str(follow, "id"), nil, 200).(map[string]any))
+	if response["status"] != "COMPLETED" {
+		t.Fatal("Final assembly did not finish", response["status"], response["answer"])
+	}
+}
+
+func TestOfficePreviewDoesNotRequireFinalFilename(t *testing.T) {
+	var tools []pluginTool
+	check(json.Unmarshal(must(os.ReadFile("../../../plugins/microsoft_office/tools.json")), &tools))
+	for _, tool := range tools {
+		if tool.ID != "preview_pptx" && tool.ID != "create_pptx" {
+			continue
+		}
+		spec := M{"title": "Synthetic draft", "slides": []M{{"id": "intro", "title": "Макет", "blocks": []M{}}}}
+		if got := workflowValidateSchema(tool.InputSchema, spec); got != (tool.ID == "preview_pptx") {
+			t.Fatal("Output filename contract mismatch", tool.ID, got)
+		}
+		spec["filename"] = "overview.pptx"
+		if !workflowValidateSchema(tool.InputSchema, spec) {
+			t.Fatal("Named presentation rejected", tool.ID)
+		}
+	}
+}
+
+func TestChatContextIdenticalSaveDoesNotAdvanceRevision(t *testing.T) {
+	s, _, _, turn := previewFixture(t)
+	saved := contextSave(t, s, turn, M{"title": "Synthetic stable draft", "value": previewSpec()})
+	again := contextSave(t, s, turn, M{"id": saved["id"], "revision": 1, "value": obj(saved, "value")})
+	if num(again, "revision") != 1 || again["updated_at"] != saved["updated_at"] {
+		t.Fatal("An unchanged save looked like progress", again)
+	}
+	changed := contextSave(t, s, turn, M{"id": saved["id"], "revision": 1, "path": "/slides/1", "value": M{"id": "second", "title": "Новая версия", "blocks": []M{}}})
+	if num(changed, "revision") != 2 {
+		t.Fatal("A real change did not advance the revision")
+	}
+}
+
+func TestChatContextIndexRemainsBoundedAndKeepsLargeDraftReference(t *testing.T) {
+	s, _, _, turn := previewFixture(t)
+	slides := []M{}
+	for i := 0; i < 10; i++ {
+		slides = append(slides, M{"title": strings.Repeat("Тест", 25), "blocks": []M{{"type": "text", "text": strings.Repeat("Содержимое страницы ", 40)}}})
+	}
+	saved := contextSave(t, s, turn, M{"title": "Synthetic large draft", "value": M{"slides": slides}})
+	policyJob(t, s, func(q *request) {
+		index := q.chatContextIndex(M{"id": turn["id"]})
+		if len(index) != 1 || index[0]["id"] != saved["id"] || len(workflowJSON(index)) > 6100 {
+			t.Fatal("Index lost its reference or exceeded the budget", len(workflowJSON(index)))
+		}
+		if index[0]["value"] != nil {
+			t.Fatal("Entire draft leaked into prompt")
+		}
+		pages := workflowRecords(obj(index[0], "overview")["pages"])
+		if len(pages) == 0 || len([]rune(str(pages[0], "excerpt"))) > 300 {
+			t.Fatal("Bounded page excerpt missing")
+		}
+	})
+}
