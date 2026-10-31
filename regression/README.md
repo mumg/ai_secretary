@@ -5,7 +5,39 @@
 (`TestChatWorkflowSummaryPublicationRoutesBeforeArchive`, отдельный браузерный
 прогон `TestWorkflowBrowserJourney`).
 
+## Случаи живой проверки AI-чата
+
+`cases/chat-preview-context-memory.json`: рендеринг до выбора имени PPTX,
+идемпотентные правки рабочей памяти, изоляция сессий и отдельный вызов сборщика.
+Автоматический набор проверяет контракт и оркестрацию; реальные ответы LLM
+проверяются отдельно через опциональный тег `live_llm`.
+
 ## Случаи, о которых сообщил пользователь
+
+Презентация содержала наложенные заголовки и выдавала рекомендации за поручения:
+`cases/office-presentation-generation.json`. Проверяются XML слайдов и передача
+первичного текста в обе проверки документа, даже при ошибочном резюме.
+
+Файл открывал диалог скачивания вместо редактора:
+`cases/generated-file-native-open.json`. Проверяются отдельные временные версии,
+открытие рабочей копии системным приложением и защита нативного интерфейса.
+
+Созданный файл показывался текстом Markdown с неработающей ссылкой:
+`cases/chat-generated-file-link.json`. Проверяется кликабельное имя файла,
+убранная подпись и защита от произвольных относительных и опасных URL.
+
+Счётчик времени продолжал идти в приостановленном чате:
+`cases/chat-paused-clock.json`. Проверяются время приостановки в live-событии,
+заморозка счётчика при тиках и повторном рендеринге и продолжение отсчёта
+после возобновления.
+
+Повторное чтение ресурсов навыка вместо создания презентации:
+`cases/skill-resource-read-loop.json`
+(`TestSkillUnicodeResourcePagesReachChatWithoutReadLoop`,
+`TestSkillOldResourcePageRetainsFileCursor`,
+`TestSkillLargeInventoryRemainsAvailableToChat`). Проверяются длинные русские
+порции, переход по курсору без потери текста и сохранение исходного file_id
+при сворачивании старой страницы.
 
 Приоритет свежих цепочек после полной первичной загрузки с обработкой начала
 перед ответами: `cases/mail-newest-thread-first.json`. Проверяются полный и
@@ -512,3 +544,5 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 `cases/chat-detailed-progress.json` дополнен индикатором работы с elapsed-временем, состояниями ожидания и паузы, сохранением отсчёта при смене шага и доставкой управляющего состояния через SSE (`TestChatWorkState*`, `platforms/web/tests/object-chat.test.cjs`, `platforms/web/tests/ui.test.cjs`).
 
 `cases/office-binary-host-io.json`: получение файлов источником, передача байтов конвертеру без настройки папок и файлового API, сохранение результата ядром, изоляция процесса, отмена и повтор результата; `TestBinaryTool*`, `TestSourceDocument*`, `TestOfficeBundledRuntimeThroughToolCatalog`.
+
+`cases/office-result-search-loop.json`: прямое чтение результата Office без накопленного контекста, поиск фразы с Unicode-смещением и явное завершение (`TestOfficeResultSearchSkipsUnrelatedPages`, `TestOfficeResultPagingExcludesAccumulatedWorkflowContext`).

@@ -37,6 +37,33 @@ func binaryClaim(t *testing.T, s *Server, p M, tool string, args M) M {
 func binaryCompletion(step M, data string) M {
 	return M{"step_id": step["id"], "lease_token": step["lease_token"], "result": M{}, "binary_output": M{"data_base64": base64.StdEncoding.EncodeToString([]byte(data))}}
 }
+func TestBinaryToolTemporaryDraftsSurviveRevisions(t *testing.T) {
+	s, p := binaryToolFixture(t)
+	ids := []string{}
+	for _, content := range []string{"Synthetic first draft", "Synthetic corrected draft"} {
+		step := binaryClaim(t, s, p, "create", M{"filename": "overview.pptx", "destination": "temporary"})
+		ragReaderInvoke(t, s, p, "workflow:component-complete", binaryCompletion(step, content), 200)
+		ragJob(t, s, func(q *request) {
+			file := q.one("SELECT * FROM plugin_files WHERE operation_id=$1", step["id"])
+			if file["storage_kind"] != "temporary" || str(file, "project_id") != "" || string(q.pluginFileReadBytes(file)) != content {
+				t.Fatal("Draft was not saved in core temporary storage", file)
+			}
+			ids = append(ids, str(file, "id"))
+		})
+	}
+	if ids[0] == ids[1] {
+		t.Fatal("Revision overwrote the first draft")
+	}
+	for _, id := range ids {
+		metadata := M(call(t, s, "GET", "/api/v1/files/"+id, nil, 200).(map[string]any))
+		if metadata["id"] != id || metadata["filename"] != "overview.pptx" || metadata["sha256"] == nil || metadata["storage_key"] != nil {
+			t.Fatal("Native opening metadata missing or discloses local path", metadata)
+		}
+	}
+	call(t, s, "DELETE", "/api/v1/admin/plugin-files/"+str(p, "id")+"/"+ids[0], nil, 200)
+	call(t, s, "GET", "/api/v1/files/"+ids[0], nil, 404)
+	call(t, s, "GET", "/api/v1/files/"+ids[1], nil, 200)
+}
 func TestBinaryToolHostOwnsFilesAndCompletionReplay(t *testing.T) {
 	s, p := binaryToolFixture(t)
 	project := M(call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Synthetic output project"}, 201).(map[string]any))

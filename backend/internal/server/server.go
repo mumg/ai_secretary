@@ -387,6 +387,10 @@ func (s *Server) route(pattern string, transaction bool, fn func(*request) any) 
 		}
 		committed = true
 		finalizeFiles()
+		if preview, ok := result.(previewImageResponse); ok {
+			preview.write(w)
+			return
+		}
 		if file, ok := result.(pluginFileDownload); ok {
 			file.write(w)
 			return

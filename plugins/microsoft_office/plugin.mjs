@@ -1,5 +1,6 @@
 import {runToolWorker} from '../../plugin-sdk/tools.mjs';
 import * as office from './engine.mjs';
+import {renderPresentationPreview} from './presentation-preview.mjs';
 
 // Pure transformations. The host supplies bytes and stores output bytes; this
 // plugin never lists, reads or writes host files and has no configuration.
@@ -24,6 +25,7 @@ export function handlers() {
    if(!args.filename?.toLowerCase().endsWith('.'+format))throw new Error('Output extension does not match the tool');
    return {...io.save(await create(args,io.read)),format,...(format==='xlsx'?{formulas_recalculated:false}:{})};
   });
+ result.preview_pptx=wrap(async(args,io)=>({preview_output:await renderPresentationPreview(args,io.read)}));
  result.extract_image=wrap(async(args,io)=>{
   if(!/\.(png|jpe?g)$/i.test(args.filename)||!/\.(png|jpe?g)$/i.test(args.part)||/\.png$/i.test(args.filename)!==/\.png$/i.test(args.part))throw new Error('Expected PNG/JPEG filename');
   return io.save(office.extractImage(Buffer.from((await io.read(args.file_id)).data_base64,'base64'),args.part));

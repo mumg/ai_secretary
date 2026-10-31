@@ -111,3 +111,16 @@ test('failed reset preserves the conversation and draft and prevents duplicate r
  rejectReset(Error('Synthetic reset error'));await wait();
  assert.match(host.textContent,/Synthetic retained answer/);assert.equal(input.value,'Synthetic retained draft');assert.match(host.querySelector('.object-chat-error').textContent,/Synthetic reset error/);assert.equal(button.disabled,false);
 });
+
+test('paused request clock freezes across ticks and rerenders and resumes on continuation',t=>{
+ const w=setup(t,()=>[]),host=w.document.getElementById('detail');
+ Object.defineProperty(w.document,'hidden',{value:false,configurable:true});
+ const start=Date.parse('2026-11-05T09:00:00Z');let now=start+120000;w.Date.now=()=>now;
+ const row={id:'synthetic-paused-turn',status:'PROCESSING',control_state:'PAUSED',created_at:'2026-11-05T09:00:00Z',updated_at:'2026-11-05T09:01:15Z'};
+ host.innerHTML=w.SecretaryObjectChat.workStateHTML(row);assert.equal(host.querySelector('time').textContent,'01:15');
+ now+=300000;w.SecretaryObjectChat.tickElapsed();assert.equal(host.querySelector('time').textContent,'01:15');
+ host.innerHTML=w.SecretaryObjectChat.workStateHTML(row);assert.equal(host.querySelector('time').textContent,'01:15');
+ assert.equal(host.querySelector('[data-chat-elapsed-start]'),null);
+ row.control_state='RUNNING';host.innerHTML=w.SecretaryObjectChat.workStateHTML(row);assert.equal(host.querySelector('time').textContent,'07:00');
+ now+=1000;w.SecretaryObjectChat.tickElapsed();assert.equal(host.querySelector('time').textContent,'07:01');
+});

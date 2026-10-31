@@ -81,6 +81,16 @@
     "binary_output": {
       "type": "boolean",
       "description": "Host-saved binary result; requires file_transport=binary, side_effects and idempotent."
+    },
+    "preview_format": {
+      "type": "string",
+      "enum": [
+        "slides"
+      ]
+    },
+    "preview_export_tool": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
     }
   }
 }

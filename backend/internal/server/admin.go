@@ -255,8 +255,8 @@ func (s *Server) adminRoutes() {
 		p := config.Merge(config.Object(q.settings()), incoming)
 		config.MigrateMailSignature(p, incoming)
 		config.MigrateMeetingAutomation(p, incoming)
-		if config.Text(config.Section(p, "llm"), "provider") == "llama_cpp" {
-			base, err := localLLMURL()
+		if builtinLLMProvider(config.Text(config.Section(p, "llm"), "provider")) {
+			base, err := builtinLLMURL(config.Text(config.Section(p, "llm"), "provider"))
 			if err != nil {
 				fail(422, err.Error())
 			}

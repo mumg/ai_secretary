@@ -424,13 +424,24 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	}
 	for _, capability := range manifest.SourceCapabilities {
 		for _, tool := range capability.Tools {
-			if tool.BinaryOutput {
+			if tool.BinaryOutput || tool.PreviewFormat != "" {
 				return manifest, "", invalid
 			}
 		}
 	}
 	for _, tool := range manifest.Tools {
-		if tool.BinaryOutput && manifest.FileTransport != "binary" {
+		if tool.PreviewFormat != "" {
+			found := false
+			for _, target := range manifest.Tools {
+				if target.ID == tool.PreviewExportTool && target.BinaryOutput {
+					found = true
+				}
+			}
+			if !found {
+				return manifest, "", invalid
+			}
+		}
+		if (tool.BinaryOutput || tool.PreviewFormat != "") && manifest.FileTransport != "binary" {
 			return manifest, "", invalid
 		}
 	}

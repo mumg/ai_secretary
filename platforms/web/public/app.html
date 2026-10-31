@@ -15,14 +15,17 @@
       type="image/svg+xml"
       href="/app/assets/secretary-robot.svg"
     />
-    <link rel="stylesheet" href="/app/assets/app.css?v=mts-composer-2" />
+    <link rel="stylesheet" href="/app/assets/app.css?v=mts-previews-1" />
     <script src="/app/assets/version.js?v=2" defer></script>
     <script src="/app/assets/markdown-it.min.js" defer></script>
     <script src="/app/assets/app-core.js?v=details-links-1" defer></script>
     <script src="/app/assets/realtime.js" defer></script>
     <script src="/app/assets/setup-wizard-redirect.js?v=1" defer></script>
     <script src="/app/assets/object-chat.js" defer></script>
-    <script src="/app/assets/app.js?v=list-failure-1" defer></script>
+    <script src="/app/assets/chat-files.js" defer></script>
+    <script src="/app/assets/chat-previews.js" defer></script>
+    <script src="/app/assets/chat-unread.js" defer></script>
+    <script src="/app/assets/app.js?v=previews-1" defer></script>
   </head>
   <body>
     <header class="app-header">
@@ -61,6 +64,7 @@
             <button data-tab="chat">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"/><path d="m12 7 1.2 3.3 3.3 1.2-3.3 1.2L12 16l-1.2-3.3-3.3-1.2 3.3-1.2z"/></svg>
               <span class="tab-label">Чат с AI</span>
+              <span class="tab-new-count" data-new-count="chat" role="status" aria-live="polite" hidden></span>
             </button>
             <button data-tab="review"><span aria-hidden="true">✓</span><span class="tab-label">Рецензия</span><span class="tab-new-count" data-new-count="review" hidden></span></button>
             <button data-tab="tasks" aria-current="page">
@@ -186,6 +190,7 @@
             </div>
           </div>
           <div id="chat-pane" class="chat-pane" hidden>
+            <div class="chat-drop-hint" aria-hidden="true">Перетащите файлы, чтобы прикрепить к сообщению</div>
             <div class="chat-header">
               <div>
                 <h2>Чат с AI</h2>
@@ -213,18 +218,21 @@
                 Загрузить предыдущие вопросы
               </button>
               <div id="chat-messages"></div>
+              <div id="chat-previews" class="chat-previews" aria-live="polite" hidden></div>
             </div>
             <button id="new-messages" hidden>К новым сообщениям ↓</button>
             <form id="chat-form" class="composer">
               <label>Проект<select id="chat-project"><option value="">Общее пространство</option><option value="*">Все проекты</option></select></label>
               <div id="chat-quick-replies" class="chat-quick-replies" aria-live="polite"></div>
+              <div id="chat-files" class="chat-files" aria-live="polite"></div>
+              <input id="chat-file-input" type="file" multiple accept=".docx,.xlsx,.pptx,.pdf,.txt,.md,.csv,.png,.jpg,.jpeg" hidden />
+              <button id="chat-attach" type="button" class="chat-attach" aria-label="Прикрепить файл" title="Прикрепить файл"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7L13 2m-7 12 8-8"/></svg></button>
               <label class="sr-only" for="message">Вопрос AI</label
               ><textarea
                 id="message"
                 maxlength="8000"
                 rows="3"
                 placeholder="Найти ответ, договорённость или задачу…"
-                required
               ></textarea
               ><button class="primary" id="send" type="submit">
                 Отправить

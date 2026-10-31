@@ -265,7 +265,7 @@
         <form id="llmConnectionForm" class="settings-grid" hidden>
           <h3 class="wide">Подключение модели</h3>
           <label>Название<input id="llmConnectionLabel" required maxlength="255"></label>
-          <label>Тип API<select id="llmConnectionProvider"><option value="llama_cpp">Встроенная LLM</option><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
+          <label>Тип API<select id="llmConnectionProvider"><option value="llama_cpp">Встроенная LLM</option><option value="fastflowlm">AMD Ryzen AI NPU</option><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
           <label>URL API<input id="llmConnectionUrl" type="url" required></label>
           <label>API-ключ<input id="llmConnectionKey" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
           <label>Доступные модели<select id="llmConnectionModels"><option value="">Загрузите список или введите модель вручную</option></select></label>
@@ -306,9 +306,16 @@
           </form>
         </section>
       </section>
+      <section id="ryzenAI" class="source-card" hidden>
+        <h3>AMD Ryzen AI NPU · FastFlowLM</h3>
+        <p>Модели NPU загружаются отдельно от GGUF. Требуются Windows 11, совместимый NPU XDNA 2 и актуальный драйвер AMD NPU.</p>
+        <p id="ryzenAIStatus" role="status"></p>
+        <button id="ryzenAICheck" type="button">Проверить NPU</button>
+        <div id="ryzenAIModels" class="source-list"></div>
+      </section>
       <form id="analysisConfigForm" class="settings-grid">
         <fieldset id="llmSettings" class="wide" data-configuration-widget="llm"><legend>Модель и настройки по умолчанию</legend>
-          <label>Подключение модели<select id="llmProvider"><option value="llama_cpp">Встроенная LLM</option><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option><option value="openai_compatible">Совместимый API</option></select></label>
+          <label>Подключение модели<select id="llmProvider"><option value="llama_cpp">Встроенная LLM</option><option value="fastflowlm">AMD Ryzen AI NPU</option><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option><option value="openai_compatible">Совместимый API</option></select></label>
           <div id="remoteModelSettings">
           <div class="two-columns"><label>URL API<input id="llmUrl" type="url"><small id="ollamaUrlHint">Адрес сервера Ollama, например http://localhost:11434</small><small id="lmstudioUrlHint" hidden>Запустите сервер в LM Studio. Адрес, доступный серверу AI Секретаря: например http://localhost:1234/v1. Ключ нужен, только если включена авторизация.</small><small id="compatibleUrlHint" hidden>Укажите базовый URL совместимого API и любую доступную текстовую модель. Для анализа нужна поддержка JSON Schema.</small><small id="openaiUrlHint" hidden>Для OpenAI укажите https://api.openai.com/v1 или URL совместимого API.</small></label><label>Модель<select id="llmModel" aria-describedby="llmModelsStatus"></select><small id="llmModelsStatus" role="status" aria-live="polite"></small></label></div>
           <div class="actions"><button id="refreshLlmModels" type="button">Обновить список моделей</button><label class="toggle"><input id="llmManualModel" type="checkbox">Указать модель вручную</label></div>
@@ -510,6 +517,7 @@
   <script src="/admin/assets/folder-sources.js" defer></script>
   <script src="/admin/assets/rag-settings.js" defer></script>
   <script src="/admin/assets/local-models.js?v=1" defer></script>
+  <script src="/admin/assets/ryzen-ai.js?v=1" defer></script>
   <script src="/admin/assets/terminology.js" defer></script>
   <script src="/admin/assets/ai-instructions.js" defer></script>
   <script src="/admin/assets/persons.js" defer></script>

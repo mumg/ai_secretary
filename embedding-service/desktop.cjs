@@ -360,7 +360,7 @@ class Manager {
     await this.accelerationCheck?.catch(() => {});
   }
 }
-function serve(manager, listen, local = null, accelerationMonitor = null) {
+function serve(manager, listen, local = null, accelerationMonitor = null, npu = null) {
   const server = http.createServer(async (req, res) => {
     const reply = (code, value) => { if (res.destroyed || res.writableEnded) return; if (res.headersSent) { res.destroy(); return; } res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
     // No CORS; also require a private key, including all management operations.
@@ -368,6 +368,11 @@ function serve(manager, listen, local = null, accelerationMonitor = null) {
     const actual = Buffer.from(req.headers.authorization || ''), expected = Buffer.from('Bearer ' + manager.token);
     if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return reply(401, { error: 'Unauthorized' });
     try {
+      if (npu && req.method === 'GET' && req.url === '/npu/status') return reply(200, npu.status());
+      if (npu && req.method === 'POST' && req.url === '/npu/check') return reply(200, await npu.check());
+      const npuOperation = /^\/npu\/(download|activate|deactivate|delete)\/([a-z0-9.:-]+)$/.exec(req.url);
+      if (npu && req.method === 'POST' && npuOperation) return reply(npuOperation[1] === 'download' ? 202 : 200, await npu.operate(npuOperation[1], npuOperation[2]));
+      if (npu && req.method === 'GET' && req.url === '/npu/v1/models') return reply(200, { object: 'list', data: npu.status().models.filter(m => m.installed && m.enabled).map(m => ({ id: m.id, object: 'model', owned_by: 'FastFlowLM' })) });
       const runtime = accelerationMonitor ? { runtime_acceleration: accelerationMonitor.status() } : {};
       if (local && req.method === 'GET' && req.url === '/llm/status') return reply(200, { ...local.status(), ...runtime });
       if (local && req.method === 'GET' && req.url === '/v1/models') return reply(200, { object: 'list', data: local.status().models.filter(model => model.installed).map(model => ({ id: model.id, object: 'model', owned_by: 'Qwen' })) });
@@ -389,7 +394,7 @@ function serve(manager, listen, local = null, accelerationMonitor = null) {
           action === 'deactivate' ? manager.deactivateVariant(id) : manager.removeVariant(id));
         return reply(action === 'download' ? 202 : 200, result);
       }
-      if (req.method === 'POST' && (req.url === '/v1/embeddings' || (local && req.url === '/v1/chat/completions'))) {
+      if (req.method === 'POST' && (req.url === '/v1/embeddings' || (local && req.url === '/v1/chat/completions') || (npu && req.url === '/npu/v1/chat/completions'))) {
         const controller = new AbortController();
         const cancel = () => { if (!res.writableFinished) controller.abort(); };
         req.once('aborted', cancel); res.once('close', cancel);
@@ -397,6 +402,7 @@ function serve(manager, listen, local = null, accelerationMonitor = null) {
           let size = 0; const parts = [];
           for await (const chunk of req) { size += chunk.length; if (size > 4 * 1024 * 1024) return reply(413, { error: 'Request too large' }); parts.push(chunk); }
           const body = JSON.parse(Buffer.concat(parts));
+          if (req.url === '/npu/v1/chat/completions') { await npu.chat(body, res, controller.signal); return; }
           if (req.url === '/v1/chat/completions') { await local.chat(body, res, controller.signal); return; }
           return reply(200, await manager.encode(body, { signal: controller.signal }));
         } finally { req.removeListener('aborted', cancel); res.removeListener('close', cancel); }
@@ -413,12 +419,15 @@ async function main() {
   const { LocalModels } = require('./local-models.cjs');
   const local = new LocalModels({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: manager.keyFile, token: manager.token, logger: console });
   await local.init();
+  const { RyzenAI } = require('./ryzen-ai.cjs');
+  const npu = new RyzenAI({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR });
+  await npu.init();
   const accelerationMonitor = new AccelerationMonitor([manager, local]);
-  const server = serve(manager, Number(process.env.EMBEDDING_PORT), local, accelerationMonitor);
+  const server = serve(manager, Number(process.env.EMBEDDING_PORT), local, accelerationMonitor, npu);
   const stop = async signal => {
     console.log(JSON.stringify({ event: 'local model service stopping', signal, model: local.downloadState.id,
       download_state: local.downloadState.state, downloaded_bytes: local.downloadState.downloaded }));
-    server.close(); await Promise.all([manager.close(), local.close()]); await accelerationMonitor.stop(); process.exit(0);
+    server.close(); await Promise.all([manager.close(), local.close(), npu.close()]); await accelerationMonitor.stop(); process.exit(0);
   };
   process.once('SIGTERM', () => void stop('SIGTERM')); process.once('SIGINT', () => void stop('SIGINT'));
   await manager.init({ lazy: true });

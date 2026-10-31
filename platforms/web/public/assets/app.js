@@ -1038,7 +1038,25 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     renderWorkflowObjectActions();
     C.linkifyText($("detail"));
     enhance($("detail"), refs);
-    window.SecretaryObjectChat?.attach($("detail"),state.selected);
+    if (['task','delegation','result'].includes(state.selected?.kind)) {
+      const selection={...state.selected}, title=$("detail").querySelector('h2')?.textContent || tr("Чат по объекту");
+      const button=document.createElement('button');
+      button.type='button';button.className='object-chat-launch';button.dataset.objectChatLaunch='';
+      button.textContent=tr("Чат с AI");button.setAttribute('aria-label',tr("Чат с AI")+': '+title);
+      button.onclick=async()=>{
+        if(button.disabled)return;button.disabled=true;
+        const key=selectionKey(selection);
+        try {
+          const session=await api('/chat/sessions',{method:'POST',body:JSON.stringify({...chatScopeBody(),context_type:selection.kind,context_id:selection.id,title:title.slice(0,200)})});
+          if(key!==selectionKey(state.selected))return;
+          saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=session.id;
+          state.chatSessions.unshift(session);state.chatRows=[];state.chatRowsSession=session.id;
+          restoreChatDraft();renderChatSessions();renderChat();
+          await switchTab('chat');
+        }catch(error){toast(failText(error),true);}finally{button.disabled=false;}
+      };
+      $("detail").append(button);
+    } else window.SecretaryObjectChat?.attach($("detail"),state.selected);
     $("detail").scrollTop = preserve ? scroll : 0;
   }
   const diagnosticKinds = {
@@ -1247,7 +1265,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
   }
   function paintNewCounts(counts) {
-    for (const tab of ["review","tasks","delegations"]) {const badge=document.querySelector(`[data-new-count="${tab}"]`);if(!badge)continue;const count=Math.max(0,Number(counts?.[tab])||0);badge.hidden=count===0;badge.textContent=count>999?"999+":String(count);badge.title=tr("Новых объектов: {0}",count);badge.setAttribute("aria-label",badge.title);}
+    for (const tab of ["chat","review","tasks","delegations"]) {const badge=document.querySelector(`[data-new-count="${tab}"]`);if(!badge)continue;const count=Math.max(0,Number(counts?.[tab])||0);badge.hidden=count===0;badge.textContent=count>999?"999+":String(count);badge.title=tab==="chat"?tr("Обработка завершена. Непрочитанных результатов: {0}",count):tr("Новых объектов: {0}",count);badge.setAttribute("aria-label",badge.title);if(tab==="chat")badge.closest("button").title=count?badge.title:tr("Чат с AI");}
   }
   async function loadNewCounts(){try{paintNewCounts(await api("/ui/new-counts"));}catch{/* Retain last known counts during a disconnect. */}}
   void loadNewCounts();
@@ -1311,7 +1329,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         if (!current) return;
         current.live = update;
         if (update.status) current.status = update.status;
-        for (const key of ['control_state', 'work_state', 'created_at']) if (update[key] != null) current[key] = update[key];
+        for (const key of ['control_state', 'work_state', 'created_at', 'updated_at']) if (update[key] != null) current[key] = update[key];
         if (Array.isArray(update.messages)) current.messages = update.messages;
         if (Array.isArray(update.suggestions)) current.suggestions = update.suggestions;
         if (update.status === "COMPLETED" || update.status === "FAILED") {
@@ -1332,7 +1350,21 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       };
     }
   }
-  function renderChat() {
+  const chatPreviews=window.SecretaryChatPreviews?.create({host:$("chat-previews"),api,tr,isVisible:()=>state.chat&&!document.hidden,onError:message=>errorBox("chat-error",message)});
+  const chatUnread=window.SecretaryChatUnread?.create({host:$("chat-messages"),scroller:$("chat-scroll"),api,
+    isVisible:()=>state.chat&&!document.querySelector("dialog[open]"),
+    onViewed:(result,session)=>{
+      const saved=result.request,row=state.chatRows.find(r=>r.id===saved?.id);
+      if(session===state.chatSession&&row){
+        const wasUnread=["COMPLETED","FAILED"].includes(row.status)&&Number(row.result_revision)>Number(row.read_revision||0);
+        row.read_revision=Math.max(Number(row.read_revision)||0,Number(saved.read_revision)||0);
+        if(wasUnread&&Number(row.result_revision)<=row.read_revision){const chat=state.chatSessions.find(s=>s.id===session);if(chat)chat.unread_count=Math.max(0,Number(chat.unread_count||0)-1);}
+        renderChatSessions();
+      }
+      paintNewCounts(result.new_counts);
+    }});
+ function renderChat() {
+ chatPreviews?.selectSession(state.chatSession);
     const scroller = $("chat-scroll"),
       atBottom =
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
@@ -1346,7 +1378,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
               const partial = live?.partial_answer || "";
               const progress = live ? window.SecretaryObjectChat?.progressHTML(r) || "" : "";
               const shownStatus = live && live.stage !== "queued" && live.stage !== "retrying" ? "PROCESSING" : r.status;
-              return `<article class="chat-turn" data-request-id="${e(r.id)}"><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${window.SecretaryObjectChat?.dialogueHTML(r.messages)||""}${progress}<div class="answer">${r.answer ? markdown(r.answer) : partial ? markdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
+              const receipt=["COMPLETED","FAILED"].includes(r.status)?` data-result-revision="${Number(r.result_revision)||0}" data-read-revision="${Number(r.read_revision)||0}"`:"";
+              return `<article class="chat-turn" data-request-id="${e(r.id)}"${receipt}><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${chatFileLinks(r.attachments)}${window.SecretaryObjectChat?.dialogueHTML(r.messages)||""}${progress}<div class="answer">${r.answer ? C.chatMarkdown(r.answer) : partial ? C.chatMarkdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
             },
           )
           .join("")
@@ -1361,13 +1394,20 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       scroller.scrollTop = scroll;
       $("new-messages").hidden = false;
     }
+    chatUnread?.refresh(state.chatSession);
   }
+  function chatFileLinks(files) {
+    return (files||[]).length ? `<div class="chat-turn-files">${files.map(file=>`<a href="${e(C.safeURL(file.download_url))}" data-generated-file="${e(file.id)}" download>${e(file.filename)}</a>`).join("")}</div>` : "";
+  }
+  const chatFiles=window.SecretaryChatFiles.create({pane:$("chat-pane"),list:$("chat-files"),button:$("chat-attach"),input:$("chat-file-input"),
+    getKey:()=>state.chatSession||"new:"+(state.chatScope||""),onError:message=>errorBox("chat-error",message),
+    upload:(session,file)=>api(`/chat/sessions/${encodeURIComponent(session)}/files?filename=${encodeURIComponent(file.name)}`,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file})});
   function saveChatDraft(){state.chatDrafts[state.chatSession||"new:"+(state.chatScope||"")]=$("message").value;}
-  function restoreChatDraft(){$("message").value=state.chatDrafts[state.chatSession||"new:"+(state.chatScope||"")]||"";}
+  function restoreChatDraft(){$("message").value=state.chatDrafts[state.chatSession||"new:"+(state.chatScope||"")]||"";chatFiles.render();}
   $("message").addEventListener("input",saveChatDraft);
   function renderChatSessions() {
     const select=$("chat-session");
-    select.replaceChildren(...(state.chatSessions.length ? state.chatSessions.map(session=>new Option(tr(session.title),session.id)) : [new Option(tr("Новый чат"),"")]));
+    select.replaceChildren(...(state.chatSessions.length ? state.chatSessions.map(session=>new Option(tr(session.title)+(Number(session.unread_count)>0?" · "+tr("Непрочитанных результатов: {0}",session.unread_count):""),session.id)) : [new Option(tr("Новый чат"),"")]));
     select.value=state.chatSession||"";
     $("chat-delete").disabled=!state.chatSession;
   }
@@ -1377,11 +1417,13 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     chatBusy=true;const revision=chatRevision;
     try {
       await loadMemoryProjects();if(revision!==chatRevision)return;
-      const sessions=await api(`/chat/sessions?limit=500&scope=${chatScopeQuery()}`);
+      const sessions=await api(`/chat/sessions?limit=500&include_objects=true&scope=${chatScopeQuery()}`);
       if(revision!==chatRevision)return;
       state.chatSessions=sessions;
       if(!sessions.some(session=>session.id===state.chatSession)) {
+        const oldKey=state.chatSession||"new:"+(state.chatScope||"");
         state.chatSession=sessions[0]?.id||null;state.chatRows=[];
+        if(oldKey.startsWith("new:") && state.chatSession && chatFiles.items(oldKey).length) chatFiles.move(oldKey,state.chatSession);
       }
       if (state.chat) saveLocation(true);
       renderChatSessions();
@@ -1395,6 +1437,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const merged=[...byId.values()].sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
       if(initial)$("older-chat").hidden=rows.length<100;
       if(JSON.stringify(merged)!==JSON.stringify(state.chatRows)){state.chatRows=merged;renderChat();}else if(!rows.length)renderChat();
+      await chatPreviews?.refresh(session);
+      chatUnread?.refresh(session);
       watchChatRows();
       errorBox("chat-error","");
     } catch(error) {if(revision===chatRevision)errorBox("chat-error",failText(error),"chat");}
@@ -1416,7 +1460,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const button=$("chat-delete");button.disabled=true;
     try {
       await api(`/chat/sessions/${encodeURIComponent(id)}`,{method:"DELETE"});
-      if(state.chatSession===id){delete state.chatDrafts[id];$("message").value="";chatRevision++;closeChatStreams();state.chatSession=null;state.chatRows=[];state.chatSessions=state.chatSessions.filter(session=>session.id!==id);saveLocation(true);renderChatSessions();renderChat();void loadChat();}
+      if(state.chatSession===id){delete state.chatDrafts[id];chatFiles.clear(id);$("message").value="";chatRevision++;closeChatStreams();state.chatSession=null;state.chatRows=[];state.chatSessions=state.chatSessions.filter(session=>session.id!==id);saveLocation(true);renderChatSessions();renderChat();void loadChat();}
     }catch(error){errorBox("chat-error",failText(error),"chat");}finally{button.disabled=!state.chatSession;}
   };
   async function mutate(button, path, options = {}) {
@@ -1868,6 +1912,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     acknowledge(b.dataset.openKind, b.dataset.openId).catch((err) => toast(failText(err), true));
   });
   document.addEventListener("click", (event) => {
+    const file = event.target.closest("a[data-generated-file]");
+    if (file && window.SecretaryDesktopFiles?.open && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      window.SecretaryDesktopFiles.open(file.dataset.generatedFile).then(result => {
+        if (!result?.ok) toast(tr("Не удалось открыть файл. Проверьте, установлено ли приложение для этого формата."), true);
+      }).catch(() => toast(tr("Не удалось открыть файл. Проверьте, установлено ли приложение для этого формата."), true));
+      return;
+    }
     action(event).catch((err) => toast(failText(err), true));
   });
   $("tabs").addEventListener("click", (ev) => {
@@ -2000,8 +2052,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   };
   $("chat-form").onsubmit = async (ev) => {
     ev.preventDefault();
-    const query = $("message").value.trim();
+    const draftQuery=$("message").value.trim();
+    const query=draftQuery||(chatFiles.items().length?tr("Помоги с прикреплёнными файлами."):"");
     if (!query || $("send").disabled) return;
+    let fileKey=state.chatSession||"new:"+(state.chatScope||"");
+    chatFiles.setBusy(true);
     $("send").disabled = true;
     $("chat-quick-replies").replaceChildren();
     state.pendingChatDraft=null;
@@ -2011,13 +2066,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const scope=chatScopeBody();
       if(!session) {
         const created=await api("/chat/sessions",{method:"POST",body:JSON.stringify(scope)});session=created.id;
-        if(revision===chatRevision){state.chatSession=session;state.chatSessions.unshift(created);renderChatSessions();saveLocation(true);}
+        if(revision===chatRevision){state.chatSession=session;state.chatSessions.unshift(created);chatFiles.move(fileKey,session);fileKey=session;state.chatDrafts[session]=$("message").value;renderChatSessions();saveLocation(true);}
       }
-      const row=await api("/chat/requests",{method:"POST",body:JSON.stringify({query,history:[],session_id:session,...scope})});
+      const file_ids=await chatFiles.collect(session,fileKey);
+      const row=await api("/chat/requests",{method:"POST",body:JSON.stringify({query,history:[],session_id:session,...scope,...(file_ids.length?{file_ids}:{})})});
+      chatFiles.clear(fileKey);
       if(revision!==chatRevision||session!==state.chatSession)return;
       chatRevision++;
       state.chatRows=state.chatRows.filter(old=>old.id!==row.id);state.chatRows.push(row);
-      if($("message").value.trim()===query){$("message").value="";state.chatDrafts[session]="";}
+      if($("message").value.trim()===draftQuery){$("message").value="";state.chatDrafts[session]="";}
       void loadChat();
       renderChat();
       watchChatRows();
@@ -2029,7 +2086,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         "chat",
       );
     } finally {
-      $("send").disabled = false;
+      $("send").disabled = false;chatFiles.setBusy(false);
     }
   };
   $("message").onkeydown = (ev) => {

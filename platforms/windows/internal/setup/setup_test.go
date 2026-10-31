@@ -554,3 +554,23 @@ func TestEmbeddingServiceKeyAndUpdatedModelSurviveUpgrade(t *testing.T) {
 		t.Fatal("legacy configuration did not acquire default embedding port")
 	}
 }
+
+func TestFreshWindowsDatabaseUsesUnicodeLocale(t *testing.T) {
+	h := newHarness(t)
+	check(h.e.Configure(DefaultOptions()))
+	found := false
+	for _, c := range h.commands {
+		if filepath.Base(c.Path) == "initdb.exe" && len(c.Args) > 0 && c.Args[0] == "-D" {
+			found = true
+			args := strings.Join(c.Args, " ")
+			for _, flag := range []string{"--encoding=UTF8", "--locale=en-US", "--locale-provider=icu", "--icu-locale=en-US"} {
+				if !strings.Contains(args, flag) {
+					t.Errorf("missing Unicode database initialization flag %s", flag)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("fresh database was not initialized")
+	}
+}

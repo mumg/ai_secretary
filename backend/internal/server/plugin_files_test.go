@@ -124,10 +124,11 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		}
 	}
 	catalog := M(call(t, s, "GET", "/api/v1/tools", nil, 200).(map[string]any))
-	count, readers := 0, 0
+	readers := 0
+	available := map[string]M{}
 	for _, tool := range workflowRecords(catalog["items"]) {
 		if strings.HasPrefix(str(tool, "id"), id+":") {
-			count++
+			available[str(tool, "id")] = tool
 			if reader := obj(tool, "file_reader"); len(reader) > 0 {
 				readers++
 				if reader["tool_id"] != id+":extract_text" || len(stringsArray(reader["extensions"])) != 3 || num(reader, "max_file_bytes") != 16<<20 {
@@ -144,8 +145,14 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	if readers != 1 {
 		t.Fatalf("Office file readers missing: %d", readers)
 	}
-	if count != 10 {
-		t.Fatalf("Office tools missing from LLM catalog: %d", count)
+	for _, name := range []string{"list_styles", "inspect_file", "read_docx", "read_xlsx", "read_pptx", "create_docx", "create_xlsx", "create_pptx", "extract_text", "extract_image", "preview_pptx"} {
+		if available[id+":"+name] == nil {
+			t.Fatalf("Office tool missing from LLM catalog: %s", name)
+		}
+	}
+	preview := available[id+":preview_pptx"]
+	if preview["preview_format"] != "slides" || preview["preview_export_tool"] != "create_pptx" {
+		t.Fatal("Rendering capability missing from LLM catalog", preview)
 	}
 	httpServer := httptest.NewServer(s)
 	defer httpServer.Close()

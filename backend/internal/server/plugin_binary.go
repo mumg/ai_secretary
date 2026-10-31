@@ -83,6 +83,12 @@ func (q *request) pluginBinaryInputs(plugin, step M) (inputs M, problem string) 
 func (q *request) pluginBinaryOutput(plugin, step, run, body M) M {
 	node, _ := workflowDecode(run["graph"]).node(str(step, "node_id"))
 	component := workflowEffectiveComponent(node)
+	if str(obj(step, "operation"), "preview_action") == "render" {
+		return q.pluginPreviewOutput(plugin, step, run, body)
+	}
+	if body["preview_output"] != nil {
+		fail(422, "Preview transport was not requested by the host")
+	}
 	binary := obj(body, "binary_output")
 	wantsFile := boolean(component, "binary_output")
 	if wantsFile != (len(binary) > 0) {

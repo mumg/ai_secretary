@@ -676,6 +676,7 @@ func (s *Server) processChat(ctx context.Context) bool {
 		live.publish(chatUpdate{Stage: "starting", Message: "Начинаю обработку вопроса"})
 		if m["session_id"] != nil {
 			m["history"] = q.chatSessionHistory(m)
+			m["attachments"] = q.chatFileContext(m)
 		}
 		q.updateChatRequest(id, M{"status": "PROCESSING", "started_at": time.Now(), "attempts": attempt, "history": m["history"]})
 		workflowID = q.workflowStartBackground("chat.requested", "chat", str(m, "id"), m)

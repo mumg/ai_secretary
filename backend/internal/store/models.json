@@ -126,6 +126,20 @@
       "type": "JSON",
       "primary": false,
       "default": []
+    },
+    "result_revision": {
+      "nullable": false,
+      "type": "INTEGER",
+      "primary": false,
+      "default": 0,
+      "server_default": true
+    },
+    "read_revision": {
+      "nullable": false,
+      "type": "INTEGER",
+      "primary": false,
+      "default": 0,
+      "server_default": true
     }
   },
   "communication_sources": {

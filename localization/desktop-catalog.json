@@ -3634,5 +3634,113 @@
   "Удалить плагин «{0}»?": {
     "en": "Delete plugin “{0}”?",
     "zh": "删除插件“{0}”？"
+  },
+  "Не удалось открыть файл. Проверьте, установлено ли приложение для этого формата.": {
+    "en": "Could not open the file. Check that an application for this format is installed.",
+    "zh": "无法打开文件。请确认已安装支持此格式的应用程序。"
+  },
+  "Прикрепить файл": {
+    "en": "Attach file",
+    "zh": "附加文件"
+  },
+  "Убрать файл {0}": {
+    "en": "Remove file {0}",
+    "zh": "移除文件 {0}"
+  },
+  "Перетащите файлы, чтобы прикрепить к сообщению": {
+    "en": "Drop files to attach them to your message",
+    "zh": "拖放文件以将其附加到消息"
+  },
+  "Прикрепите до 10 файлов: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, PNG или JPEG. До 16 МБ на файл и 32 МБ на сообщение.": {
+    "en": "Attach up to 10 files: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, PNG or JPEG. Up to 16 MB per file and 32 MB per message.",
+    "zh": "最多可附加 10 个文件：DOCX、XLSX、PPTX、PDF、TXT、Markdown、CSV、PNG 或 JPEG。每个文件最大 16 MB，每条消息最大 32 MB。"
+  },
+  "Не удалось выбрать файлы. Проверьте формат, размер и доступ к файлу.": {
+    "en": "Could not select files. Check the format, size and file access.",
+    "zh": "无法选择文件。请检查格式、大小和文件访问权限。"
+  },
+  "Не удалось прикрепить файл. Проверьте доступ к нему и повторите отправку.": {
+    "en": "Could not attach the file. Check file access and try sending again.",
+    "zh": "无法附加文件。请检查文件访问权限并重试发送。"
+  },
+  "Помоги с прикреплёнными файлами.": {
+    "en": "Help me with the attached files.",
+    "zh": "请帮助我处理附加文件。"
+  },
+  "Укажите простое имя файла поддерживаемого формата, без пути, размером до 16 МБ": {
+    "en": "Use a simple filename without a path, a supported format, and a file up to 16 MB",
+    "zh": "请使用不含路径的简单文件名和受支持的格式，文件大小不超过 16 MB"
+  },
+  "AMD Ryzen AI NPU": {
+    "en": "AMD Ryzen AI NPU",
+    "zh": "AMD Ryzen AI NPU"
+  },
+  "Проверить NPU": {
+    "en": "Check NPU",
+    "zh": "检查 NPU"
+  },
+  "Проверка NPU ещё не выполнена": {
+    "en": "NPU has not been checked yet",
+    "zh": "尚未检查 NPU"
+  },
+  "NPU готов. Активированная модель загрузится при первом запросе.": {
+    "en": "NPU ready. Connected models load on the first request.",
+    "zh": "NPU 已就绪。连接的模型将在首次请求时加载。"
+  },
+  "Модель загружена на NPU": {
+    "en": "Model loaded on NPU",
+    "zh": "模型已加载至 NPU"
+  },
+  "Загрузка модели на NPU": {
+    "en": "Loading model on NPU",
+    "zh": "正在将模型加载至 NPU"
+  },
+  "Загрузка модели NPU": {
+    "en": "Downloading NPU model",
+    "zh": "正在下载 NPU 模型"
+  },
+  "Совместимый NPU XDNA 2 не найден": {
+    "en": "No compatible XDNA 2 NPU found",
+    "zh": "未找到兼容的 XDNA 2 NPU"
+  },
+  "Установите или обновите драйвер AMD NPU и повторите проверку": {
+    "en": "Install or update the AMD NPU driver and check again",
+    "zh": "请安装或更新 AMD NPU 驱动程序后重试"
+  },
+  "FastFlowLM отсутствует. Обновите Windows-приложение.": {
+    "en": "FastFlowLM is missing. Update the Windows app.",
+    "zh": "缺少 FastFlowLM。请更新 Windows 应用。"
+  },
+  "Не удалось прочитать настройки NPU": {
+    "en": "Could not read NPU settings",
+    "zh": "无法读取 NPU 设置"
+  },
+  "Не удалось проверить NPU. Проверьте оборудование и драйвер AMD.": {
+    "en": "Could not check NPU. Check hardware and AMD driver.",
+    "zh": "无法检查 NPU。请检查硬件及 AMD 驱动程序。"
+  },
+  "Не удалось загрузить модель на NPU. Проверьте драйвер и свободную память.": {
+    "en": "Could not load model on NPU. Check driver and available memory.",
+    "zh": "无法将模型加载至 NPU。请检查驱动程序及可用内存。"
+  },
+  "NPU недоступен": {
+    "en": "NPU unavailable",
+    "zh": "NPU 不可用"
+  },
+  "Операция с моделью NPU не выполнена": {
+    "en": "NPU model operation failed",
+    "zh": "NPU 模型操作失败"
+  },
+  "Модели NPU загружаются отдельно от GGUF. Требуются Windows 11, совместимый NPU XDNA 2 и актуальный драйвер AMD NPU.": {
+    "en": "NPU models are downloaded separately from GGUF. Windows 11, a compatible XDNA 2 NPU and a current AMD NPU driver are required.",
+    "zh": "NPU 模型与 GGUF 分别下载。需要 Windows 11、兼容的 XDNA 2 NPU 及最新 AMD NPU 驱动程序。"
+  },
+  "Не удалось скачать модель NPU. Повторите загрузку.": {
+    "en": "Could not download NPU model. Try again.",
+    "zh": "无法下载 NPU 模型。请重试。"
+  },
+  "Не удалось обновить список моделей NPU": {
+    "en": "Could not refresh NPU models",
+    "zh": "无法刷新 NPU 模型列表"
   }
 }

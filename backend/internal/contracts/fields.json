@@ -337,7 +337,10 @@
     "live",
     "control_state",
     "suggestions",
-    "work_state"
+    "work_state",
+    "attachments",
+    "result_revision",
+    "read_revision"
   ],
   "AdminSettingsWrite": [
     "settings",
@@ -484,6 +487,7 @@
     "updated_at",
     "message_count",
     "context_type",
-    "context_id"
+    "context_id",
+    "unread_count"
   ]
 }

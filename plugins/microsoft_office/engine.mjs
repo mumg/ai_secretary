@@ -1,6 +1,7 @@
 import {Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, HeadingLevel, ImageRun, WidthType} from 'docx';
 import ExcelJS from 'exceljs';
 import PptxGenJS from 'pptxgenjs';
+import {presentationLayout} from './presentation-preview.mjs';
 import {unzipSync} from 'fflate';
 import {XMLParser, XMLValidator} from 'fast-xml-parser';
 import path from 'node:path';
@@ -208,16 +209,19 @@ export async function createXlsx(spec) {
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 export async function createPptx(spec,loadAsset) {
+  spec=presentationLayout(spec);
   const t=theme(spec),pptx=new PptxGenJS();pptx.layout='LAYOUT_WIDE';pptx.author='AI Secretary';pptx.subject=spec.title||'';pptx.title=spec.title||'';
   pptx.theme={headFontFace:t.font,bodyFontFace:t.font,lang:'ru-RU'};
   for(const input of items(spec.slides,100)) {
     const slide=pptx.addSlide();slide.background={color:t.background};
-    if(input.title)slide.addText(string(input.title,500),{x:.6,y:.35,w:12.1,h:.7,fontSize:30,bold:true,color:t.accent,breakLine:false,margin:0});
-    for(const b of items(input.blocks||[],100)) {
+    const blocks=items(input.blocks||[],100);
+    const explicitTitle=blocks.some(b=>b.type==='text'&&String(b.text||'').trim()&&number(b.font_size,20,8,80)>=28&&number(b.x,.6,0,13)<=1.5&&number(b.y,1.35,0,7.4)<=1.1&&number(b.w,12.1,.1,13.333)>=4);
+    if(input.title&&!explicitTitle)slide.addText(string(input.title,500),{x:.6,y:.35,w:12.1,h:.7,fontSize:30,bold:true,color:t.accent,breakLine:false,margin:0});
+    for(const b of blocks) {
       const geom={x:number(b.x,.6,0,13),y:number(b.y,1.35,0,7.4),w:number(b.w,12.1,.1,13.333),h:number(b.h,4.8,.1,7.5)};
       limit(geom.x+geom.w<=13.334&&geom.y+geom.h<=7.501,'Slide block exceeds canvas');
-      if(b.type==='text')slide.addText(string(b.text),{...geom,fontSize:number(b.font_size,20,8,80),color:t.foreground,bold:!!b.bold,margin:0,breakLine:false,fit:'resize'});
-      else if(b.type==='bullets')slide.addText(items(b.items,30).map(text=>({text:string(text,1000),options:{bullet:true,breakLine:true}})),{...geom,fontSize:number(b.font_size,20,8,80),color:t.foreground,paraSpaceAfterPt:12,margin:0});
+      if(b.type==='text')slide.addText(string(b.text),{...geom,fontSize:number(b.font_size,20,8,80),color:b._title?t.accent:t.foreground,bold:!!b.bold,margin:0,breakLine:false,valign:'top',fit:'shrink',lineSpacingMultiple:1.22});
+      else if(b.type==='bullets')slide.addText(string(b.text),{...geom,fontSize:number(b.font_size,20,8,80),color:t.foreground,margin:0,valign:'top',fit:'shrink',lineSpacingMultiple:1.22});
       else if(b.type==='image'){const image=await imageData(b.file_id,loadAsset);slide.addImage({...geom,data:image.data,altText:b.alt||''});}
       else if(b.type==='table')slide.addTable(items(b.rows,50).map(r=>items(r,20).map(v=>string(String(v),4000))),{...geom,fontSize:number(b.font_size,14,8,40),color:t.foreground,fill:t.background,border:{color:t.accent,pt:1},margin:.08,autoPage:false});
       else if(b.type==='chart'){

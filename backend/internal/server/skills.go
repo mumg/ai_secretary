@@ -142,6 +142,7 @@ func (q *request) skillReadFile(id string, offset, limit int) M {
 		offset = len(runes)
 	}
 	end := min(offset+limit, len(runes))
+	file["offset"], file["total"] = offset, len(runes)
 	file["text"] = string(runes[offset:end])
 	file["next_offset"] = nil
 	if end < len(runes) {

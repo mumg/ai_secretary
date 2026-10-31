@@ -1,0 +1,9 @@
+{
+  "id": "generated-file-native-open",
+  "kind": "generated_file_native_open",
+  "status": "implemented",
+  "condition": "A user creates and corrects an Office document, then clicks its filename in the desktop chat.",
+  "reported_behavior": "The link opens a download dialog instead of the associated application; intermediate versions are not explicitly retained in the generation workflow.",
+  "expected_behavior": "Each generated draft is saved separately in core temporary storage. Clicking a filename opens a private temporary working copy through the system application, preserving local edits on repeated clicks. The renderer cannot supply local paths or external URLs.",
+  "checks": ["TestBinaryToolTemporaryDraftsSurviveRevisions", "generated file desktop link opens in the associated app without browser navigation", "platforms/macos/tests/generated-files.test.cjs"]
+}

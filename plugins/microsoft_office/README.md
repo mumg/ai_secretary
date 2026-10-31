@@ -1,7 +1,7 @@
 # Microsoft Office plugin
 
 Offline Node.js tools for DOCX, XLSX and PPTX. The server must support the
-binary transport and migration 0104 (source attachment conversion queue). No Microsoft Office installation is
+binary transport and migration 0106 (chat working context and raster previews). No Microsoft Office installation is
 needed for generation or structural reading.
 
 Requirements: [Microsoft Office](../../requirements/plugins/microsoft-office.md).
@@ -18,9 +18,10 @@ npm run build --prefix plugins/microsoft_office
 python3 plugins/microsoft_office/build_plugin.py
 ```
 
-Output: `dist/microsoft-office-1.0.3.secretary-plugin`. The archive includes the
+Output: `dist/microsoft-office-1.0.5.secretary-plugin`. The archive includes the
 bundled JavaScript runtime, dependency notices, SDK license, tool schemas and
-the plugin icon. Its editable vector source is `assets/icon.svg`; see
+the plugin icon, an embedded WASM rasterizer and the Arimo fallback font.
+The renderer runs offline from the same read-only entrypoint. Its editable icon source is `assets/icon.svg`; see
 `assets/NOTICE.md` for the PNG regeneration command.
 It does not include npm or native executables. The installer verifies every
 packaged file against the manifest. The dependency overrides in `package.json`

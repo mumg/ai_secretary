@@ -44,7 +44,7 @@ def bundle(root, out, payload, download):
         subprocess.run(['lipo', '-create', *map(str, binaries), '-output', str(binary)], check=True)
         variants.append({'backend': backend, 'binary': name})
     (destination / 'engine/engines.json').write_text(json.dumps(variants))
-    for name in ['desktop.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'embedding-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
+    for name in ['desktop.cjs', 'ryzen-ai.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'embedding-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
         shutil.copy2(root / 'embedding-service' / name, destination / name)
     shutil.copy2(src / 'LICENSE', destination / 'engine/LICENSE')
     for notice in (src / 'vendor').rglob('LICENSE*'):

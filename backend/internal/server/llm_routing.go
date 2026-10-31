@@ -79,7 +79,7 @@ func llmLegacyPublicConnection(cfg M) M {
 	}
 	return M{"id": "default", "label": bounded(str(cfg, "model"), 255), "provider": cfg["provider"],
 		"base_url": cfg["base_url"], "model": cfg["model"], "settings": settings, "enabled": true,
-		"api_key_configured":  str(cfg, "provider") != "llama_cpp" && str(cfg, "api_key") != "",
+		"api_key_configured":  !builtinLLMProvider(str(cfg, "provider")) && str(cfg, "api_key") != "",
 		"is_selected_default": true}
 }
 
@@ -124,7 +124,7 @@ func (q *request) selectDefaultLLMConnection(id string, preserveLegacy bool) {
 				// Choosing another default must not discard the earlier model.
 				old := llmLegacyPublicConnection(previous)
 				encrypted := ""
-				if str(previous, "provider") != "llama_cpp" && str(previous, "api_key") != "" {
+				if !builtinLLMProvider(str(previous, "provider")) && str(previous, "api_key") != "" {
 					encrypted = must(q.server.Config.Encrypt(str(previous, "api_key")))
 				}
 				q.exec(`INSERT INTO llm_connections(id,label,provider,base_url,model,api_key_encrypted,settings,enabled)
@@ -299,8 +299,8 @@ func (s *Server) llmRoutingRoutes() {
 	})
 	writeConnection := func(q *request) any {
 		body := q.body()
-		if str(body, "provider") == "llama_cpp" {
-			base, err := localLLMURL()
+		if builtinLLMProvider(str(body, "provider")) {
+			base, err := builtinLLMURL(str(body, "provider"))
 			if err != nil {
 				fail(422, err.Error())
 			}
@@ -318,7 +318,7 @@ func (s *Server) llmRoutingRoutes() {
 			}
 			old = pick(cfg, "provider", "base_url", "model")
 			legacyDefaults = cfg
-			if str(cfg, "provider") != "llama_cpp" {
+			if !builtinLLMProvider(str(cfg, "provider")) {
 				legacyKey = str(cfg, "api_key")
 			}
 			id = newID()
@@ -342,6 +342,12 @@ func (s *Server) llmRoutingRoutes() {
 			}
 		}
 		settings := obj(body, "settings")
+		if str(body, "provider") == "fastflowlm" {
+			settings = copyMap(settings)
+			if _, ok := settings["max_parallel_requests"]; !ok {
+				settings["max_parallel_requests"] = 1
+			}
+		}
 		if err := validateLLMOverrides(settings); err != nil {
 			fail(422, err.Error())
 		}

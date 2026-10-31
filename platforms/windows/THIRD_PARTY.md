@@ -24,3 +24,5 @@ Go и зависимости сервера: лицензии в third_party, в
 Go-парсер документов: лицензии и версии зависимостей в third_party/document-parser.
 
 Установочный помощник Go: лицензии и версии зависимостей в third_party/windows-setup.
+
+FastFlowLM 1.0.11 — AMD NPU runtime; LICENSE_RUNTIME.txt (MIT), LICENSE_BINARY.txt и THIRD_PARTY_NOTICES.txt включены без изменений в embedding/fastflowlm. Ядра NPU распространяются в исходном бинарном виде по разрешению AMD; https://github.com/ROCm/FastFlowLM/tree/v1.0.11. Веса моделей и драйвер AMD NPU не включены.

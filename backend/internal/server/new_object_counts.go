@@ -2,6 +2,7 @@ package server
 
 func (q *request) newObjectCounts() M {
 	return q.one(`SELECT
+ (SELECT count(*) FROM chat_requests WHERE session_id IS NOT NULL AND ` + unreadChatResult + `) AS chat,
  (SELECT count(*) FROM tasks WHERE viewed_at IS NULL AND status NOT IN ('COMPLETED','CANCELLED')) AS tasks,
  (SELECT count(*) FROM delegations WHERE viewed_at IS NULL AND status NOT IN ('COMPLETED','CANCELLED')) AS delegations,
  (SELECT count(*) FROM review_items i WHERE i.status='PENDING' AND NOT EXISTS(SELECT 1 FROM review_seen v WHERE v.review_id=i.id) AND (i.run_id IS NULL OR EXISTS(SELECT 1 FROM workflow_runs r WHERE r.id=i.run_id AND r.state='WAITING_REVIEW')))

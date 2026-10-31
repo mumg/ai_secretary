@@ -14,6 +14,12 @@
 
 | Область | Документ |
 | --- | --- |
+| Актуальные релизы GitHub и удаление предыдущих поставок | [github-release-retention.md](github-release-retention.md) |
+| Уведомления о завершении и непрочитанных результатах AI-чата | [chat-unread-results.md](chat-unread-results.md) |
+| Запись и повторное использование знаний в AI-чате | [chat-memory-tools.md](chat-memory-tools.md) |
+| Рабочая контекстная память AI-чата | [chat-context-memory.md](chat-context-memory.md) |
+| Предпросмотр по запросу и сборка из диалога | [chat-previews.md](chat-previews.md) |
+| Вложения AI-чата: скрепка, drag-and-drop и локальная передача | [chat-files.md](chat-files.md) |
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Веб-интерфейс | [WEB_UI_REQUIREMENTS.md](WEB_UI_REQUIREMENTS.md) |
 | Вкладка «Персоны», общий справочник и проверка транскрипций | [person-directory.md](person-directory.md) |
@@ -25,6 +31,7 @@
 | Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | Внешние навыки, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
+| Навык презентаций MWS и фирменные ресурсы | [mts-presentation-skill.md](mts-presentation-skill.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
 | Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
@@ -35,6 +42,7 @@
 | Удалённая диагностика Windows без передачи пользовательских данных | [support.md](support.md) |
 | Каталог диагностических функций плагинов и инструкции для LLM | [plugins/diagnostics.md](plugins/diagnostics.md) |
 | Удаление Windows-установки с сохранением данных | [windows-cleaner.md](windows-cleaner.md) |
+| AMD Ryzen AI NPU в Windows | [windows-ryzen-ai.md](windows-ryzen-ai.md) |
 | Варианты Windows-установщика, включая EmbeddingGemma 2 | [windows-packaging.md](windows-packaging.md) |
 | Локальные обновления macOS и Linux | [local-updates.md](local-updates.md) |
 | Ускорение общего сервиса llama.cpp | [local-model-acceleration.md](local-model-acceleration.md) |

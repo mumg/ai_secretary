@@ -1,0 +1,9 @@
+{
+  "id": "office-presentation-generation",
+  "kind": "office_presentation_generation",
+  "status": "implemented",
+  "condition": "A presentation is generated from a meeting using a branded layout with explicit heading blocks. The summary has incorrectly converted source recommendations into assignments.",
+  "reported_behavior": "Automatic and layout headings overlap. A recommendation to contact a team becomes the speaker's obligation, and an equipment concern becomes an assigned task.",
+  "expected_behavior": "Explicit layout headings replace automatic headings and text stays inside its bounds. Document preflight and completion receive the primary source to distinguish recommendations, responsibilities and actual assignments, even when the summary is inaccurate.",
+  "checks": ["PPTX explicit layout headings replace automatic titles and text stays in its box", "TestDocumentReviewsRetainPrimarySourceDespiteLossySummary"]
+}
