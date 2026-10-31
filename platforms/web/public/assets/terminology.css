@@ -1,6 +1,5 @@
 .dictionary-settings .intro {display:none}
-.dictionary-settings .shell {padding-top:12px}
-.dictionary-settings #dictionary.panel {padding:12px;margin-top:10px;border-radius:6px}
+.dictionary-settings #dictionary.panel {padding:12px;margin-top:0;border-radius:6px}
 [data-dictionary] {font-size:13px}
 [data-dictionary] .dictionary-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 8px}
 [data-dictionary] .dictionary-heading h2 {font-size:17px;line-height:24px;margin:0}

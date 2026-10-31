@@ -132,8 +132,17 @@ func (q *request) saveToolFile(plugin M, body M, data []byte, operation any, hos
 	filename := str(body, "filename")
 	extension := strings.ToLower(path.Ext(filename))
 	mediaType := pluginFileTypes[extension]
+	if host && mediaType == "" {
+		mediaType = chatInputTypes[extension]
+	}
+	return q.saveToolFileMedia(plugin, body, data, operation, host, mediaType)
+}
+
+// Explicit media types are reserved for core-owned file transformations.
+func (q *request) saveToolFileMedia(plugin M, body M, data []byte, operation any, host bool, mediaType string) M {
+	filename := str(body, "filename")
 	if len(filename) == 0 || len([]byte(filename)) > 200 || strings.ContainsAny(filename, "/\\:\x00\r\n<>\"|?*") || strings.Trim(filename, " .") != filename || strings.IndexFunc(filename, unicode.IsControl) >= 0 || mediaType == "" || len(data) == 0 || len(data) > maxPluginFileBytes {
-		fail(422, "Use a simple DOCX, XLSX, PPTX, PNG or JPEG filename and a file up to 16 MiB")
+		fail(422, "Укажите простое имя файла поддерживаемого формата, без пути, размером до 16 МБ")
 	}
 	stem := strings.ToUpper(strings.TrimRight(strings.SplitN(filename, ".", 2)[0], " ."))
 	if slices.Contains([]string{"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}, stem) {
@@ -185,7 +194,8 @@ func (q *request) saveToolFile(plugin M, body M, data []byte, operation any, hos
 			return q.pluginFileMetadata(previous)
 		}
 	}
-	usage := q.one("SELECT count(*) AS n,coalesce(sum(size_bytes),0) AS bytes FROM plugin_files WHERE plugin_id=$1 AND deleted_at IS NULL", plugin["id"])
+	q.exec("SELECT pg_advisory_xact_lock(hashtext($1))", "file-quota:"+str(plugin, "id"))
+	usage := q.one("SELECT count(*) AS n,coalesce(sum(size_bytes),0) AS bytes FROM plugin_files WHERE plugin_id IS NOT DISTINCT FROM $1::text AND deleted_at IS NULL", plugin["id"])
 	if num(usage, "n") >= 2000 || num(usage, "bytes")+float64(len(data)) > 512<<20 {
 		fail(413, "Plugin file storage quota exceeded; remove unused files")
 	}
@@ -230,6 +240,7 @@ func (q *request) saveToolFile(plugin M, body M, data []byte, operation any, hos
 	return q.pluginFileMetadata(q.one("SELECT * FROM plugin_files WHERE id=$1", id))
 }
 func (s *Server) pluginFileRoutes() {
+	s.chatFileRoutes()
 	s.route("GET /api/v1/admin/plugin-files/{plugin}", true, func(q *request) any {
 		p := q.pluginFileOwner(q.r.PathValue("plugin"))
 		offset := 0
@@ -274,6 +285,9 @@ func (s *Server) pluginFileRoutes() {
 		q.one("SELECT id FROM plugin_installations WHERE id=$1 FOR UPDATE", p["id"])
 		data := must(io.ReadAll(io.LimitReader(q.r.Body, maxPluginFileBytes+1)))
 		return q.pluginFileSave(p, M{"filename": q.r.URL.Query().Get("filename")}, data, nil)
+	})
+	s.route("GET /api/v1/files/{id}", false, func(q *request) any {
+		return q.pluginFileMetadata(q.one("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", q.id("id")))
 	})
 	s.route("GET /api/v1/files/{id}/download", false, func(q *request) any {
 		file := q.one("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", q.id("id"))

@@ -27,7 +27,11 @@ func newLLMIdleTimeout(parent context.Context, duration time.Duration) (context.
 	ctx, cancel := context.WithCancelCause(parent)
 	now := time.Now()
 	idle := &llmIdleTimeout{duration: duration, deadline: now.Add(duration), wallDeadline: now.Round(0).Add(duration), cancel: cancel}
+	// AfterFunc starts its goroutine before timer is assigned. Publish the
+	// pointer under the same lock used by the watchdog (including Reset).
+	idle.mu.Lock()
 	idle.timer = time.AfterFunc(min(duration, time.Second), idle.expire)
+	idle.mu.Unlock()
 	return ctx, idle
 }
 

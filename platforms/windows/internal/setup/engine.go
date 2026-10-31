@@ -215,7 +215,7 @@ func (e *Engine) configure(proposed Options) {
 				e.run("icacls.exe", e.Data, "/grant:r", "*"+sid+":(OI)(CI)M")
 				defer func() { e.run("icacls.exe", e.Data, "/remove:g", "*"+sid, "/T", "/Q") }()
 			}
-			e.run(filepath.Join(e.Root, "postgres", "bin", "initdb.exe"), "-D", filepath.Join(e.Data, "postgres"), "-U", "postgres", "--pwfile", filepath.Join(e.Data, "secrets", "postgres-admin-password"), "--auth=scram-sha-256", "--encoding=UTF8", "--locale=C")
+			e.run(filepath.Join(e.Root, "postgres", "bin", "initdb.exe"), "-D", filepath.Join(e.Data, "postgres"), "-U", "postgres", "--pwfile", filepath.Join(e.Data, "secrets", "postgres-admin-password"), "--auth=scram-sha-256", "--encoding=UTF8", "--locale=en-US", "--locale-provider=icu", "--icu-locale=en-US")
 			e.run("icacls.exe", filepath.Join(e.Data, "postgres"), "/grant", "*S-1-5-19:(OI)(CI)M", "/T", "/Q")
 		}()
 	}

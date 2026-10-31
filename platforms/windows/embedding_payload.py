@@ -40,8 +40,22 @@ def bundle(root, out, payload, vendors, download, include_model=False):
         'sha256': 'd07ca001968d167743b97841298845bdabf86cc5a4e555f39e522e57b7ea0207'}, out / 'vendor')
     with tarfile.open(source) as archive:
         (engine / 'LICENSE').write_bytes(archive.extractfile('llama.cpp-b11609/LICENSE').read())
-    for name in ['desktop.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'embedding-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
+    for name in ['desktop.cjs', 'ryzen-ai.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'embedding-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
         shutil.copy2(root / 'embedding-service' / name, destination / name)
+    npu = destination / 'fastflowlm'
+    npu.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(vendors['fastflowlm']) as archive:
+        for entry in archive.infolist():
+            target = npu / entry.filename
+            if not target.resolve().is_relative_to(npu.resolve()):
+                raise ValueError('Unsafe NPU runtime archive path')
+            if not entry.is_dir():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(entry) as source, target.open('wb') as output:
+                    shutil.copyfileobj(source, output)
+    for name in ['flm.exe', 'model_list.json', 'LICENSE_BINARY.txt', 'LICENSE_RUNTIME.txt', 'THIRD_PARTY_NOTICES.txt']:
+        if not (npu / name).is_file():
+            raise ValueError('Incomplete NPU runtime')
     if include_model:
         bundle_model(destination, out / 'vendor', download)
 

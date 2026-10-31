@@ -1,6 +1,7 @@
 """Build the Windows EXE on macOS with CrossOver (does not test Windows services)."""
 from pathlib import Path
 import hashlib
+import argparse
 import json
 import os
 import subprocess
@@ -36,7 +37,10 @@ def main():
         entry = json.loads((build.ROOT / 'platforms/windows/vendor.json').read_text(encoding='utf-8'))['innosetup']
         installer = build.verified_download(entry, build.OUT / 'vendor')
         wine(windows(installer), '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/DIR=C:\\InnoSetup')
-    build.build(cross=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--development", action="store_true")
+    args = parser.parse_args()
+    build_version = build.build(cross=True, development=args.development)
     version = (build.ROOT / 'version').read_text(encoding='utf-8').strip()
     # electron-builder leaves resource editing to this step on macOS. Use the
     # pinned rcedit bundled by the npm lockfile; the application stays unsigned.
@@ -49,9 +53,9 @@ def main():
          '--set-version-string', 'CompanyName', 'AI Secretary contributors',
          '--set-version-string', 'OriginalFilename', 'AI Secretary.exe',
          '--set-version-string', 'InternalName', 'AI Secretary')
-    wine(windows(compiler), f'/DAppVersion={version}',
+    wine(windows(compiler), f'/DAppVersion={version}', f'/DAppBuildVersion={build_version}',
          f'/DPayloadDir={windows(build.OUT / "payload")}', windows(build.ROOT / 'platforms/windows/installer.iss'))
-    installer = build.OUT / f'AI-Secretary-Setup-{version}-windows-x64.exe'
+    installer = build.OUT / f'AI-Secretary-Setup-{build_version}-windows-x64.exe'
     with installer.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     (build.OUT / 'SHA256SUMS').write_text(f'{digest}  {installer.name}\n', encoding='utf-8')

@@ -16,17 +16,19 @@ import (
 // Published tools are also workflow components. There is one contract and one
 // durable executor; the catalog never grants permission to an unavailable source.
 type pluginTool struct {
-	BinaryOutput bool   `json:"binary_output,omitempty"`
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	Instructions string `json:"instructions"`
-	Version      int    `json:"version"`
-	InputSchema  M      `json:"input_schema"`
-	OutputSchema M      `json:"output_schema"`
-	Examples     []M    `json:"examples,omitempty"`
-	SideEffects  bool   `json:"side_effects"`
-	Idempotent   bool   `json:"idempotent"`
+	PreviewFormat     string `json:"preview_format,omitempty"`
+	PreviewExportTool string `json:"preview_export_tool,omitempty"`
+	BinaryOutput      bool   `json:"binary_output,omitempty"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	Description       string `json:"description"`
+	Instructions      string `json:"instructions"`
+	Version           int    `json:"version"`
+	InputSchema       M      `json:"input_schema"`
+	OutputSchema      M      `json:"output_schema"`
+	Examples          []M    `json:"examples,omitempty"`
+	SideEffects       bool   `json:"side_effects"`
+	Idempotent        bool   `json:"idempotent"`
 }
 
 func (t *pluginTool) UnmarshalJSON(raw []byte) error {
@@ -54,6 +56,9 @@ func validPluginTools(items []pluginTool, components []workflowPluginComponent, 
 		seen[c.ID] = true
 	}
 	for _, t := range items {
+		if (t.PreviewFormat != "" && (t.PreviewFormat != "slides" || t.BinaryOutput || !t.SideEffects || !t.Idempotent || !pluginMetricName.MatchString(t.PreviewExportTool))) || (t.PreviewFormat == "" && t.PreviewExportTool != "") {
+			return false
+		}
 		if t.BinaryOutput && (!t.SideEffects || !t.Idempotent) {
 			return false
 		}
@@ -84,7 +89,7 @@ func pluginToolComponents(manifest M) []M {
 		readers[str(reader, "tool_id")] = reader
 	}
 	for _, raw := range workflowRecords(manifest["tools"]) {
-		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"], "binary_output": raw["binary_output"], "file_transport": manifest["file_transport"]})
+		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"], "binary_output": raw["binary_output"], "preview_format": raw["preview_format"], "preview_export_tool": raw["preview_export_tool"], "file_transport": manifest["file_transport"]})
 		if reader := readers[str(raw, "id")]; reader != nil {
 			items[len(items)-1]["file_reader"] = reader
 		}
@@ -102,6 +107,10 @@ func (q *request) toolCatalog() []M {
 			continue
 		}
 		items = append(items, M{"id": c["id"], "name": c["name"], "description": c["description"], "instructions": c["llm_instructions"], "version": c["version"], "input_schema": c["parameters_schema"], "output_schema": c["output_schema"], "examples": c["examples"], "side_effects": boolean(c, "side_effects"), "idempotent": boolean(c, "idempotent"), "source_id": c["source_id"], "source_label": c["source_label"]})
+		if str(c, "preview_format") != "" {
+			items[len(items)-1]["preview_format"] = c["preview_format"]
+			items[len(items)-1]["preview_export_tool"] = c["preview_export_tool"]
+		}
 		if reader := obj(c, "file_reader"); len(reader) > 0 {
 			reader = workflowClone(reader)
 			reader["tool_id"] = c["id"]

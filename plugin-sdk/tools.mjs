@@ -20,8 +20,8 @@ export async function runToolWorker({ transport, handlers, signal, onError = () 
             const result = await handler(step.parameters, { operationId: step.operation_id, stepId: step.id, leaseToken: step.lease_token, binaryInputs: step.binary_inputs, signal });
             if (!result || typeof result !== 'object' || Array.isArray(result)) throw new TypeError('Tool result must be an object');
             if (step.file_transport === 'binary') {
-              const {binary_output, ...value} = result;
-              completion = {result: value, outputs: [0], ...(binary_output ? {binary_output} : {})};
+              const {binary_output, preview_output, ...value} = result;
+              completion = {result: value, outputs: [0], ...(binary_output ? {binary_output} : {}), ...(preview_output ? {preview_output} : {})};
             } else completion = { output: { ...step.input, context: { ...step.input.context, tool_result: result } }, outputs: [0] };
           } catch (error) {
             completion = { error: 'Tool execution failed; inspect the provider before repeating an external action', outcome_unknown: error?.outcomeUnknown !== false };

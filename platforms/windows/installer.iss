@@ -1,6 +1,9 @@
 #ifndef AppVersion
   #define AppVersion "0.8.56"
 #endif
+#ifndef AppBuildVersion
+  #define AppBuildVersion AppVersion
+#endif
 #ifndef InstallerSuffix
   #define InstallerSuffix ""
 #endif
@@ -13,7 +16,8 @@ AppId={{D7C76C6A-1829-4BE8-B54E-026615D011EE}
 VersionInfoDescription=AI Secretary Setup
 VersionInfoProductName=AI Secretary
 AppName=AI {cm:Texte97f94f593}
-AppVersion={#AppVersion}
+AppVersion={#AppBuildVersion}
+VersionInfoVersion={#AppVersion}
 AppPublisher=mumg
 AppPublisherURL=https://github.com/mumg/ai_secretary
 DefaultDirName={autopf}\AI Secretary
@@ -24,7 +28,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.14393
 OutputDir=..\..\dist\windows
-OutputBaseFilename=AI-Secretary-Setup-{#AppVersion}-windows-x64{#InstallerSuffix}
+OutputBaseFilename=AI-Secretary-Setup-{#AppBuildVersion}-windows-x64{#InstallerSuffix}
 Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern

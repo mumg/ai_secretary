@@ -157,6 +157,7 @@ else {
   app.whenReady().then(async () => {
     language.configure(app);
     language.registerIPC(electron.ipcMain, () => window?.webContents, internal);
+    require('./generated-files.cjs').registerIPC(electron.ipcMain, () => window?.webContents, () => origin, shell, os.tmpdir(), {dialog});
     if (!isWindows && app.isPackaged && process.execPath.startsWith('/Volumes/')) {
       dialog.showErrorBox(tr("Установка AI Секретаря"), tr("Перетащите AI Secretary в папку «Программы», затем запустите его оттуда."));
       app.quit(); return;

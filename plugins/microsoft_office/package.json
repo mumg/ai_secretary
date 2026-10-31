@@ -1,6 +1,6 @@
 {
   "name": "secretary-microsoft-office-plugin",
-  "version": "1.0.3",
+  "version": "1.0.5",
   "description": "Offline Microsoft Office tools for AI Secretary",
   "main": "index.js",
   "scripts": {
@@ -12,6 +12,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2",
     "docx": "9.15.0",
     "exceljs": "4.4.0",
     "fast-xml-parser": "5.11.2",

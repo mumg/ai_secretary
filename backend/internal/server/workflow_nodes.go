@@ -131,13 +131,21 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowSendMail(n, env, step, run)
 	case "core.confluence.publish":
 		return q.workflowConfluencePublish(n, env, step, run)
-	case "core.files.list":
+	case "core.files.list", "core.files.read_text":
 		parameters := workflowNodeParameters(n)
 		for key, value := range parameters {
 			parameters[key] = workflowParameter(value, env)
 		}
-		obj(env, "context")["tool_result"] = q.hostFileList(parameters)
+		if n.Type == "core.files.read_text" {
+			obj(env, "context")["tool_result"] = q.hostFileReadText(parameters)
+		} else {
+			obj(env, "context")["tool_result"] = q.hostFileList(parameters)
+		}
 		return "COMPLETED", []int{0}
+	case "core.chat_context.save", "core.chat_context.read", "core.chat_context.list":
+		return q.workflowChatContextTool(n, env, step, run)
+	case "core.memory.save", "core.memory.search", "core.memory.read":
+		return q.workflowMemoryTool(n, env, step, run)
 	case "core.skills.search", "core.skills.read", "core.skills.read_file":
 		return q.workflowSkillTool(n, env)
 	case "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result":
@@ -391,10 +399,31 @@ func (q *request) workflowPluginNode(n workflowNode, env, step, run M, component
 			fail(422, "Tool arguments do not match its schema")
 		}
 	}
+	p, contextRef := q.chatContextPluginParameters(component, p, env, run)
+	if contextRef != nil && !workflowValidateSchema(obj(component, "parameters_schema"), p) {
+		fail(422, "Рабочий контекст не соответствует инструменту")
+	}
+	if str(component, "preview_format") != "" {
+		if str(run, "object_type") != "chat" || run["mode"] != "live" {
+			fail(422, "Предпросмотр доступен в AI-чате")
+		}
+		q.previewSession(obj(env, "original"))
+		p = previewParameters(p)
+	}
 	if str(component, "mcp_source_id") != "" {
 		q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"kind": "mcp", "status": "PENDING", "source_id": component["mcp_source_id"], "remote_name": component["mcp_tool_name"], "component": component["id"], "digest": component["digest"], "parameters": p, "side_effects": true, "idempotent": false}))
 		return "WAITING_PLUGIN", []int{}
 	}
 	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"plugin_id": component["plugin_id"], "component": component["id"], "digest": component["digest"], "parameters": p, "mode": run["mode"], "side_effects": component["side_effects"], "idempotent": component["idempotent"]}))
+	if str(component, "preview_format") != "" || contextRef != nil {
+		op := obj(q.wfOne("SELECT operation FROM wf_steps WHERE id=$1", step["id"]), "operation")
+		if str(component, "preview_format") != "" {
+			op["preview_action"] = "render"
+		}
+		if contextRef != nil {
+			op["context_ref"] = contextRef
+		}
+		q.wfExec("UPDATE wf_steps SET operation=$2 WHERE id=$1", step["id"], workflowJSON(op))
+	}
 	return "WAITING_PLUGIN", []int{}
 }

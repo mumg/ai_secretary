@@ -1,0 +1,11 @@
+{
+  "id": "chat-generated-file-link",
+  "kind": "chat_generated_file_link",
+  "status": "implemented",
+  "condition": "An AI response contains a generated presentation filename linked to the canonical internal /api/v1/files/{uuid}/download endpoint.",
+  "reported_behavior": "The Markdown link is printed literally, cannot be clicked and has a redundant download-link caption.",
+  "expected_behavior": "Render the exact filename as a clickable internal download link without a caption or raw URL, including existing replies. Continue rejecting arbitrary relative routes, path traversal and unsafe URL schemes.",
+  "checks": [
+    "generated file answer renders only the filename as an internal download link"
+  ]
+}

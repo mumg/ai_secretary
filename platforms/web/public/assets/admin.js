@@ -393,8 +393,8 @@ function savedModelProvider(llm) { return llm.provider || "ollama"; }
 function renderModelSettings() {
   const provider = $("llmProvider").value;
   $("remoteModelSettings").hidden = false;
-  $("llmUrl").disabled = provider === "llama_cpp";
-  $("llmUrl").closest('label').hidden = provider === "llama_cpp";
+  $("llmUrl").disabled = ["llama_cpp", "fastflowlm"].includes(provider);
+  $("llmUrl").closest('label').hidden = ["llama_cpp", "fastflowlm"].includes(provider);
   $("openaiKeySettings").hidden = !compatibleModelProvider(provider);
   $("lmstudioUrlHint").hidden = provider !== "lmstudio";
   $("compatibleUrlHint").hidden = provider !== "openai_compatible";
@@ -411,9 +411,9 @@ $("llmProvider").addEventListener("change", () => {
   }
   $("llmApiKey").value="";
   $("clearLlmApiKey").checked=false;
-  if ($("llmProvider").value === "llama_cpp") {
+  if (["llama_cpp", "fastflowlm"].includes($("llmProvider").value)) {
     $("llmUrl").value = 'http://127.0.0.1';
-    setSelectedModel('qwen3-4b-q4-k-m');
+    setSelectedModel($("llmProvider").value === 'fastflowlm' ? '' : 'qwen3-4b-q4-k-m');
   }
   renderModelSettings();
   scheduleLLMModels(0);
@@ -944,12 +944,12 @@ function renderPlugins() {
     return;
   }
   list.innerHTML = packages.map(plugin => `
-    <article class="source-card plugin-card${plugin.kind === "tools" ? " plugin-card-tools" : ""}" data-plugin-id="${escapeAttr(plugin.id)}">
+    <article class="source-card plugin-card" data-plugin-id="${escapeAttr(plugin.id)}">
       <div class="plugin-card-main"><div class="source-card-header"><div class="plugin-heading">${plugin.icon_url ? `<img class="plugin-icon" src="${escapeAttr(plugin.icon_url)}" alt="">` : ""}<div><h3>${escapeText(plugin.label || plugin.id)}</h3><p>${escapeText(plugin.id)}${plugin.package_version ? ` · ${escapeText(plugin.package_version)}` : ""}${plugin.kind === "tools" ? ` · ${tr("Инструменты")}` : plugin.kind === "workflow" ? " · Процесс" : plugin.capability_id ? ` · ${tr("Источник плагина")}` : ""}</p></div></div>
         </div>
-        ${plugin.kind === "tools" ? `<p>${tr("Инструменты доступны после установки. Выполнение запускается по требованию.")}</p><p>${plugin.enabled ? tr("ВКЛЮЧЁН") : tr("ВЫКЛЮЧЕН")}</p>${plugin.runtime_state === "ERROR" ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}` : ""}
+        ${plugin.kind === "tools" && plugin.runtime_state === "ERROR" ? `<p class="error">${escapeText(plugin.runtime_error)}</p>` : ""}
       </div>
-      <div class="card-actions plugin-card-delete">${plugin.kind === "tools" ? `${plugin.permissions?.some(permission => ["files.read", "files.write"].includes(permission)) ? `<button type="button" data-plugin-action="files" data-id="${escapeAttr(plugin.id)}">${tr("Файлы и папки")}</button>` : ""}<button type="button" data-plugin-action="${plugin.enabled ? "disable" : "enable"}" data-id="${escapeAttr(plugin.id)}">${plugin.enabled ? tr("Деактивировать") : tr("Активировать")}</button>` : ""}<button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
+      <div class="card-actions plugin-card-delete"><button type="button" class="danger" data-plugin-action="delete" data-id="${escapeAttr(plugin.id)}">${tr("Удалить")}</button></div>
     </article>`).join("");
 }
 
@@ -995,11 +995,7 @@ async function pluginAction(event) {
   if (!button) return;
   const id = button.dataset.id;
   const action = button.dataset.pluginAction;
-  if (action === "files") {
-    try { await globalThis.SecretaryPluginFiles.open({id, request, tr, escapeText}); }
-    catch (error) { toast(error.message, true); }
-    return;
-  }
+  if (button.closest("#pluginList") && action !== "delete") return;
   if (action === "configure") {
     await openPluginSourceWizard(id);
     return;

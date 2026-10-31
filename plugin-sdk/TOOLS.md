@@ -165,3 +165,34 @@ remains available for its supported formats.
 
 Behavioral requirements: [RAG file tools](../requirements/rag-file-tools.md) and
 [file reader declarations](../requirements/plugins/adapters-and-sources.md#декларации-чтения-файлов).
+
+## Preview transport
+
+Product behavior is specified in [AI-chat previews](../requirements/chat-previews.md).
+A binary tool may declare `preview_format: "slides"` and
+`preview_export_tool: "create_pptx"`. The latter identifies the companion assembly
+tool in its own package. Both are ordinary tools selected by the chat LLM.
+Readiness is interpreted from the user conversation; the host never starts
+assembly in response to a preview or a UI approval control.
+
+The handler returns raster bytes through a separate transport:
+
+```js
+return {preview_output: {format: 'slides', pages: [
+  {key: 'intro', title: 'Example', notes: 'Speaker notes',
+   media_type: 'image/png', data_base64: pngBytes.toString('base64')}
+]}};
+```
+
+Keys match the corresponding `arguments.slides[].id`; omitted slide IDs are
+assigned by the host. An optional `page` selects a single 1-based slide. The SDK
+keeps `preview_output` separate from ordinary `result`; core validates and stores
+the PNG and returns only metadata to the model. No SVG or HTML preview transport
+is accepted. Images are delivered only within the originating chat session.
+
+Office tools accept either full arguments or `context_id` + `context_revision`.
+The host resolves the current session's [working memory](../requirements/chat-context-memory.md)
+into arguments at the execution boundary, with optimistic version validation.
+The processor receives the data, never an API for browsing chat memory. Declare
+both alternatives in the input schema (`anyOf`). Ordinary final assembly remains
+an explicit LLM tool call; only that call can produce the final file.

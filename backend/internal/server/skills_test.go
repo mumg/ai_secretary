@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http/httptest"
 	"os"
@@ -302,4 +303,84 @@ func TestSkillExamplePackageMatchesOfficeContract(t *testing.T) {
 		}
 	}
 	t.Fatal("Office tool not found")
+}
+
+func TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t *testing.T) {
+	s := testServer(t)
+	text := strings.Repeat("Нейтральное правило оформления. ", 600) + "Конечная метка."
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("paged-style"), "references/style.md": []byte(text)}), "", 201)
+	var fileID, received string
+	reads := 0
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		obs := workflowRecords(input["observations"])
+		if len(obs) == 0 {
+			return M{"action": "call", "tool_id": "core.skills.read", "arguments": M{"skill_id": "paged-style"}}
+		}
+		if len(obs) == 1 {
+			for _, f := range workflowRecords(obj(obs[0], "result")["files"]) {
+				if f["path"] == "references/style.md" {
+					fileID = str(f, "id")
+				}
+			}
+		} else {
+			result := obj(obs[len(obs)-1], "result")
+			page := str(result, "text")
+			if page == "" || result["stored_result_run_id"] != nil {
+				t.Fatal("bounded resource hidden from model", result)
+			}
+			if int(num(result, "offset")) != len([]rune(received)) {
+				t.Fatal("resource cursor lost")
+			}
+			received += page
+			reads++
+			if result["next_offset"] == nil {
+				if received != text {
+					t.Fatal("resource was truncated or duplicated")
+				}
+				return M{"action": "answer", "answer": "Оформление прочитано полностью.", "completion": M{"status": "achieved", "basis": "Все порции прочитаны без повторов"}}
+			}
+		}
+		return M{"action": "call", "tool_id": "core.skills.read_file", "arguments": M{"file_id": fileID, "offset": len([]rune(received)), "limit": 8000}}
+	})
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Прочитай правила $paged-style целиком"}, 202).(map[string]any))
+	s.processChat(context.Background())
+	pumpToolWorkflow(t, s, 40)
+	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if row["status"] != "COMPLETED" || reads < 2 {
+		t.Fatal("skill resource paging failed", row["status"], reads)
+	}
+}
+
+func TestSkillOldResourcePageRetainsFileCursor(t *testing.T) {
+	args := M{"file_id": newID(), "offset": 8000, "limit": 16000}
+	rows := []M{{"tool_id": "core.skills.read_file", "arguments": args, "run_id": newID(), "status": "COMPLETED", "result": M{"id": args["file_id"], "path": "references/style.md", "text": strings.Repeat("Я", 16000), "offset": 8000, "total": 32000, "next_offset": 24000}}}
+	for i := 0; i < 41; i++ {
+		rows = append(rows, M{"tool_id": "core.context.refresh", "result": M{}})
+	}
+	result := obj(chatModelObservations(rows)[0], "result")
+	if result["id"] != args["file_id"] || result["next_offset"] != 24000 || result["stored_result_run_id"] != nil || !strings.Contains(str(result, "instruction"), "file_id") {
+		t.Fatal("old skill page lost original cursor", result)
+	}
+	if str(obj(rows[0], "result"), "text") == "" {
+		t.Fatal("compaction mutated stored resource")
+	}
+}
+
+func TestSkillLargeInventoryRemainsAvailableToChat(t *testing.T) {
+	files := []M{}
+	for i := 0; i < 100; i++ {
+		files = append(files, M{"id": newID(), "path": "assets/icons/" + strings.Repeat("icon", 12) + fmt.Sprint(i) + ".png", "media_type": "image/png", "sha256": strings.Repeat("a", 64)})
+	}
+	row := M{"tool_id": "core.skills.read", "status": "COMPLETED", "run_id": newID(), "result": M{"id": "synthetic-inventory", "files": files}}
+	if len(workflowJSON(row["result"])) <= 8000 {
+		t.Fatal("fixture must exceed ordinary result budget")
+	}
+	actual := obj(chatModelObservations([]M{row})[0], "result")
+	inventory := workflowRecords(actual["files"])
+	if len(inventory) != 100 || hash(inventory) != hash(files) || actual["stored_result_run_id"] != nil {
+		t.Fatal("skill path-to-ID inventory was hidden")
+	}
 }

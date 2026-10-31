@@ -68,3 +68,20 @@ test('RAG extraction covers all document blocks, workbook sheets, slides and not
  const long=await createDocx({blocks:Array.from({length:30},()=>({type:'paragraph',text:'x'.repeat(9000)}))});
  const bounded=await extractText(long);assert.equal(bounded.truncated,true);assert.ok(bounded.text.length<=200000);
 });
+
+test('PPTX explicit layout headings replace automatic titles and text stays in its box',async()=>{
+ const file=await createPptx({theme:{font:'Arial',accent:'FF0032'},slides:[
+  {title:'Титульный слайд',blocks:[{type:'text',text:'Вымышленная архитектура',x:.55,y:.8,w:10.5,h:1.5,font_size:48,bold:true}]},
+  {title:'Следующие шаги',blocks:[{type:'text',text:'Следующие шаги',x:.55,y:.48,w:11.15,h:.75,font_size:32,bold:true},{type:'bullets',items:['Рекомендовано уточнить требования'],x:.6,y:2.7,w:11,h:3,font_size:20}]},
+  {title:'Автоматический заголовок',blocks:[{type:'text',text:'Основной текст',x:.6,y:1.5,w:11,h:2,font_size:20}]}
+ ]});
+ const read=readPptx(file),texts=i=>read.items[i].blocks.filter(b=>b.type==='text').map(b=>b.text);
+ assert.ok(!texts(0).includes('Титульный слайд'));
+ assert.equal(texts(1).filter(t=>t==='Следующие шаги').length,1);
+ assert.ok(texts(2).includes('Автоматический заголовок'));
+ const parts=unpack(file);
+ for(let i=1;i<=3;i++){
+  const xml=Buffer.from(parts[`ppt/slides/slide${i}.xml`]).toString();
+  assert.match(xml,/<a:normAutofit/);assert.doesNotMatch(xml,/<a:spAutoFit/);
+ }
+});
