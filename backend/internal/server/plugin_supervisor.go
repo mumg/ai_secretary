@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,6 +31,9 @@ type pluginProcess struct {
 	fingerprint string
 	kind        string
 	restarting  bool
+	stopping    bool
+	syncPending bool
+	idleSince   time.Time
 	startedAt   time.Time
 	outOfMemory bool
 }
@@ -60,7 +64,12 @@ func pluginAPIOrigin(listen string) (string, error) {
 }
 
 func pluginNodeArgs(node, directory, entrypoint, configFile string) []string {
-	args := []string{"--permission", "--allow-fs-read=" + directory, "--allow-fs-read=" + configFile}
+	args := []string{"--permission"}
+	if configFile == "" {
+		args = append(args, "--allow-fs-read="+filepath.Join(directory, filepath.FromSlash(entrypoint)))
+	} else {
+		args = append(args, "--allow-fs-read="+directory, "--allow-fs-read="+configFile)
+	}
 	// Node 25+ also restricts network access under --permission. Source plugins
 	// need outbound HTTP; the signed API still enforces their granted actions.
 	if output, err := exec.Command(node, "--version").Output(); err == nil {
@@ -135,7 +144,7 @@ func extractPluginPackage(root, id, packageID, expected string, raw []byte) (str
 
 func (s *Server) pluginRuntimeState(ctx context.Context, id, state, detail string) {
 	_, err := s.Pool.Exec(ctx, `UPDATE plugin_installations SET runtime_state=$2,runtime_error=$3,
-		runtime_updated_at=now() WHERE id=$1 AND enabled=true`, id, state, detail)
+		runtime_updated_at=now() WHERE id=$1 AND enabled=true AND (runtime_state IS DISTINCT FROM $2 OR runtime_error IS DISTINCT FROM $3)`, id, state, detail)
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("plugin status update failed", "plugin_id", id, "error_type", fmt.Sprintf("%T", err))
 	}
@@ -166,32 +175,30 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		_ = os.RemoveAll(directory)
 		return nil, err
 	}
-	configRoot := filepath.Join(s.Config.DataDir, "plugin-configs")
-	if err = os.MkdirAll(configRoot, 0700); err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, err
-	}
-	if configRoot, err = filepath.EvalSymlinks(configRoot); err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, err
-	}
-	settings, err := s.runtimePluginConfig(ctx, s.Pool, id)
-	if err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, err
-	}
-	configFile := filepath.Join(directory, "runtime-config.json")
-	if err = os.WriteFile(configFile, settings, 0600); err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, err
+	settings := []byte("{}")
+	configFile := ""
+	if manifest.FileTransport != "binary" {
+		settings, err = s.runtimePluginConfig(ctx, s.Pool, id)
+		if err != nil {
+			_ = os.RemoveAll(directory)
+			return nil, err
+		}
+		configFile = filepath.Join(directory, "runtime-config.json")
+		if err = os.WriteFile(configFile, settings, 0600); err != nil {
+			_ = os.RemoveAll(directory)
+			return nil, err
+		}
 	}
 	childCtx, cancel := context.WithCancel(ctx)
 	command := exec.CommandContext(childCtx, node, pluginNodeArgs(node, directory, manifest.Entrypoint, configFile)...)
 	command.Dir = directory
 	command.Env = []string{"SECRETARY_PLUGIN_ID=" + id, "SECRETARY_PLUGIN_SECRET=" + secret,
-		"SECRETARY_PLUGIN_BASE_URL=" + origin, "SECRETARY_PLUGIN_CONFIG_FILE=" + configFile,
+		"SECRETARY_PLUGIN_BASE_URL=" + origin,
 		"SECRETARY_PLUGIN_PACKAGE_ID=" + packageID, "SECRETARY_PLUGIN_CAPABILITY_ID=" + capabilityID,
 		"HOME=" + directory, "TMPDIR=" + directory}
+	if configFile != "" {
+		command.Env = append(command.Env, "SECRETARY_PLUGIN_CONFIG_FILE="+configFile)
+	}
 	if runtime.GOOS == "windows" {
 		for _, name := range []string{"SystemRoot", "WINDIR"} {
 			if value := os.Getenv(name); value != "" {
@@ -201,6 +208,7 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 	}
 	stdout, stderr := safelog.NewPluginWriter(packageID), safelog.NewPluginWriter(packageID)
 	command.Stdout, command.Stderr = stdout, stderr
+	startedAt := time.Now()
 	if err = command.Start(); err != nil {
 		cancel()
 		_ = os.RemoveAll(directory)
@@ -214,7 +222,7 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		"node_version", nodeVersion, "host_os", runtime.GOOS, "host_arch", runtime.GOARCH,
 		"host_memory", pluginHostMemory())
 	process := &pluginProcess{cancel: cancel, done: make(chan error, 1), directory: directory,
-		fingerprint: digest + ":" + encrypted + ":" + hash(settings), kind: safelog.PluginKind(packageID), startedAt: time.Now()}
+		fingerprint: digest + ":" + encrypted + ":" + hash(settings), kind: safelog.PluginKind(packageID), startedAt: startedAt}
 	go func() {
 		waitErr := command.Wait()
 		stdout.Flush()
@@ -256,8 +264,9 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 			}
 			continue
 		}
-		rows, err := store.Rows(ctx, s.Pool, `SELECT p.id,p.package_sha256,p.secret_encrypted FROM plugin_installations p
-			JOIN communication_sources s ON s.id=p.source_id WHERE p.enabled AND s.enabled
+		rows, err := store.Rows(ctx, s.Pool, `SELECT p.id,p.id AS plugin_id,p.package_id,p.package_sha256,p.secret_encrypted,p.package_manifest,p.permissions,
+            p.runtime_state,s.settings,s.last_sync_at,c.observed_at AS sync_observed_at,c.status AS sync_status FROM plugin_installations p
+			LEFT JOIN communication_sources s ON s.id=p.source_id LEFT JOIN component_statuses c ON c.id='plugin-'||p.id WHERE p.enabled AND ((p.source_id IS NULL AND p.package_manifest->>'kind'='tools') OR (s.enabled AND NOT s.configuration_deleted))
 			AND NOT p.is_template AND NOT p.is_adapter AND (p.adapter_id IS NULL OR EXISTS (SELECT 1 FROM plugin_installations a WHERE a.id=p.adapter_id AND a.enabled AND a.configuration_completed_at IS NOT NULL)) AND p.package_bytes IS NOT NULL ORDER BY p.id`)
 		if err != nil {
 			slog.Warn("plugin supervisor query failed", "error_type", fmt.Sprintf("%T", err))
@@ -265,26 +274,49 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 			wanted := map[string]string{}
 			for _, row := range rows {
 				id, digest, encrypted := str(row, "id"), str(row, "package_sha256"), str(row, "secret_encrypted")
-				settings, settingsErr := s.runtimePluginConfig(ctx, s.Pool, id)
+				settings, settingsErr := []byte("{}"), error(nil)
+				if str(obj(row, "package_manifest"), "file_transport") != "binary" {
+					settings, settingsErr = s.runtimePluginConfig(ctx, s.Pool, id)
+				}
 				if settingsErr != nil {
 					continue
 				}
 				wanted[id] = digest + ":" + encrypted + ":" + hash(settings)
+				work, workErr := s.pluginWorkPending(ctx, s.Pool, id, digest, running[id] != nil)
+				if workErr != nil {
+					// An unavailable queue is not evidence that a worker is idle.
+					slog.Warn("plugin work check failed", "error_type", fmt.Sprintf("%T", workErr))
+					continue
+				}
+				var config M
+				if json.Unmarshal(settings, &config) != nil {
+					continue
+				}
+				due := pluginSyncDue(row, map[string]string{"poll_interval_seconds": fmt.Sprint(config["poll_interval_seconds"])}, time.Now())
 				if process := running[id]; process != nil {
 					select {
 					case waitErr := <-process.done:
 						process.cancel()
 						_ = os.RemoveAll(process.directory)
 						delete(running, id)
+						if process.stopping {
+							delete(cooldown, id)
+							s.pluginRuntimeState(ctx, id, "STOPPED", "")
+							break
+						}
 						if process.restarting {
 							delete(cooldown, id)
 							slog.Info("plugin restarting after configuration change", "_plugin_event", true, "_plugin_kind", process.kind)
 							break
 						}
-						cooldown[id] = time.Now().Add(30 * time.Second)
+						if waitErr != nil || work || due {
+							cooldown[id] = time.Now().Add(30 * time.Second)
+						} else {
+							delete(cooldown, id)
+						}
 						if waitErr == nil {
 							slog.Info("plugin exited normally", "_plugin_event", true, "_plugin_kind", process.kind)
-							s.pluginRuntimeState(ctx, id, "STOPPED", "Плагин завершил работу; повторный запуск через 30 секунд")
+							s.pluginRuntimeState(ctx, id, "STOPPED", "Плагин завершил работу")
 						} else {
 							code := -1
 							var exitErr *exec.ExitError
@@ -305,7 +337,27 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 						if process.fingerprint != wanted[id] {
 							process.restarting = true
 							process.cancel()
+						} else if !process.stopping {
+							if process.syncPending && pluginSyncFinished(row, process.startedAt) {
+								process.syncPending = false
+							}
+							if work || process.syncPending || due {
+								process.idleSince = time.Time{}
+							} else if process.idleSince.IsZero() {
+								process.idleSince = time.Now()
+							} else if time.Since(process.idleSince) >= 3*time.Second {
+								// New jobs stay durable and are picked up by the next launch.
+								if err := s.stopIdlePlugin(ctx, id, digest, process); err != nil {
+									slog.Warn("plugin idle stop postponed", "error_type", fmt.Sprintf("%T", err))
+								}
+							}
 						}
+					}
+					continue
+				}
+				if !work && !due {
+					if str(row, "runtime_state") != "ERROR" {
+						s.pluginRuntimeState(ctx, id, "STOPPED", "")
 					}
 					continue
 				}
@@ -320,6 +372,7 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 						"error", launchErr.Error(), "error_type", fmt.Sprintf("%T", launchErr), "host_memory", pluginHostMemory())
 					continue
 				}
+				process.syncPending = due
 				running[id] = process
 				s.pluginRuntimeState(ctx, id, "RUNNING", "")
 			}

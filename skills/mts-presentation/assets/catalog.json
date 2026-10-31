@@ -1,0 +1,1180 @@
+{
+  "images": [
+    {
+      "path": "assets/brand/mws-logo.png",
+      "purpose": "Логотип MWS; не заменять текстом",
+      "width_px": 1152,
+      "height_px": 1152,
+      "source_part": "ppt/media/image1.png",
+      "id": "brand.mws-logo",
+      "title": "Логотип MWS",
+      "category": "brand",
+      "keywords": [
+        "бренд",
+        "фирменный стиль",
+        "MWS",
+        "МТС"
+      ],
+      "instructions": "Используй как знак бренда в углу фирменного слайда по макету. Сохраняй целиком и в исходных пропорциях; логотип не заменяет смысловую иллюстрацию."
+    },
+    {
+      "path": "assets/illustrations/cover.png",
+      "purpose": "Титульная композиция",
+      "width_px": 1600,
+      "height_px": 1141,
+      "source_part": "ppt/media/image3.png",
+      "id": "illustration.cover",
+      "title": "Титульная композиция MWS",
+      "category": "illustrations",
+      "keywords": [
+        "титульный слайд",
+        "обложка",
+        "вступление",
+        "бренд",
+        "цифровые продукты"
+      ],
+      "instructions": "Выбирай для обложки или начала общего раздела о продуктах MWS: объёмные клавиши и фирменные символы. Размещай крупно рядом с коротким заголовком; для подробного содержания выбери тематическую иллюстрацию."
+    },
+    {
+      "path": "assets/illustrations/assistant.png",
+      "purpose": "Ассистент и цифровой продукт",
+      "width_px": 1600,
+      "height_px": 1567,
+      "source_part": "ppt/media/image4.png",
+      "id": "illustration.assistant",
+      "title": "Цифровой ассистент",
+      "category": "illustrations",
+      "keywords": [
+        "ассистент",
+        "помощник",
+        "AI",
+        "ИИ",
+        "автоматизация",
+        "диалог",
+        "поддержка"
+      ],
+      "instructions": "Выбирай для цифрового помощника, диалогового продукта и автоматизации работы: объёмная композиция с гарнитурой. Не используй как доказательство наличия голосового канала или функции распознавания речи."
+    },
+    {
+      "path": "assets/illustrations/cloud-stack.png",
+      "purpose": "Облачная платформа",
+      "width_px": 1596,
+      "height_px": 1600,
+      "source_part": "ppt/media/image6.png",
+      "id": "illustration.cloud-stack",
+      "title": "Облачная платформа IaaS",
+      "category": "illustrations",
+      "keywords": [
+        "облако",
+        "IaaS",
+        "платформа",
+        "сервер",
+        "хостинг",
+        "виртуализация"
+      ],
+      "instructions": "Выбирай для облачной инфраструктуры и предоставления вычислительных ресурсов: серверные блоки и клавиша IaaS. Располагай в высокой правой колонке; для прикладного AI-продукта предпочтительнее ассистент."
+    },
+    {
+      "path": "assets/illustrations/infrastructure.png",
+      "purpose": "Инфраструктура",
+      "width_px": 1600,
+      "height_px": 623,
+      "source_part": "ppt/media/image10.png",
+      "id": "illustration.infrastructure",
+      "title": "Инфраструктура в облаке",
+      "category": "illustrations",
+      "keywords": [
+        "инфраструктура",
+        "сеть",
+        "ЦОД",
+        "размещение",
+        "платформа",
+        "архитектура"
+      ],
+      "instructions": "Выбирай для размещения систем, инфраструктурного контура и облачных связей: широкая композиция облака и технического блока. Помещай снизу или в широкой колонке; реальные узлы и каналы показывай отдельной схемой."
+    },
+    {
+      "path": "assets/illustrations/servers.png",
+      "purpose": "Серверные решения",
+      "width_px": 1600,
+      "height_px": 677,
+      "source_part": "ppt/media/image11.png",
+      "id": "illustration.servers",
+      "title": "Серверные компоненты",
+      "category": "illustrations",
+      "keywords": [
+        "сервер",
+        "оборудование",
+        "хранение",
+        "ЦОД",
+        "развёртывание",
+        "компоненты"
+      ],
+      "instructions": "Выбирай для серверных компонентов, оборудования и развёртывания: широкая композиция технических модулей. Не используй как точное изображение модели оборудования или фактического числа серверов."
+    },
+    {
+      "path": "assets/illustrations/compute.png",
+      "purpose": "Вычисления",
+      "width_px": 1600,
+      "height_px": 623,
+      "source_part": "ppt/media/image12.png",
+      "id": "illustration.compute",
+      "title": "Вычисления и обработка",
+      "category": "illustrations",
+      "keywords": [
+        "вычисления",
+        "процессор",
+        "обработка",
+        "производительность",
+        "нагрузка",
+        "ресурсы"
+      ],
+      "instructions": "Выбирай для вычислительных ресурсов, обработки и производительности: широкая композиция с символом процессора. Подписи и реальные показатели добавляй отдельно; иллюстрация не является диаграммой мощности."
+    },
+    {
+      "path": "assets/illustrations/analytics.png",
+      "purpose": "Аналитика",
+      "width_px": 1240,
+      "height_px": 822,
+      "source_part": "ppt/media/image13.png",
+      "id": "illustration.analytics",
+      "title": "Аналитика и бизнес-результат",
+      "category": "illustrations",
+      "keywords": [
+        "аналитика",
+        "данные",
+        "показатели",
+        "результат",
+        "бизнес",
+        "отчёт"
+      ],
+      "instructions": "Выбирай для аналитики, деловых результатов и работы с показателями: клавиши с графиком, галочкой, портфелем и пользователем. Не подменяй ею график с фактическими данными; для рисков подбери предупреждение."
+    },
+    {
+      "path": "assets/icons/shield-check.png",
+      "purpose": "Защита",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image15.png",
+      "id": "icon.shield-check",
+      "title": "Защита и контроль",
+      "category": "icons",
+      "keywords": [
+        "безопасность",
+        "защита",
+        "контроль",
+        "доступ",
+        "соответствие"
+      ],
+      "instructions": "Используй возле мер защиты, контроля доступа или требований безопасности. Щит с галочкой не означает проведённый аудит или полученный сертификат без подтверждения в тексте."
+    },
+    {
+      "path": "assets/icons/cloud.png",
+      "purpose": "Облако",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image17.png",
+      "id": "icon.cloud",
+      "title": "Облако",
+      "category": "icons",
+      "keywords": [
+        "облако",
+        "облачный сервис",
+        "хостинг",
+        "IaaS",
+        "SaaS"
+      ],
+      "instructions": "Используй для облачной среды или внешнего облачного сервиса. Не обозначай им локальный сервер, если облачная модель размещения не указана."
+    },
+    {
+      "path": "assets/icons/star.png",
+      "purpose": "Ключевой тезис",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image19.png",
+      "id": "icon.star",
+      "title": "Ключевой акцент",
+      "category": "icons",
+      "keywords": [
+        "главное",
+        "приоритет",
+        "преимущество",
+        "ключевой тезис"
+      ],
+      "instructions": "Выделяй ключевой вывод или приоритетный пункт. Не используй звезду как подтверждение награды, рейтинга или измеримого лидерства."
+    },
+    {
+      "path": "assets/icons/warning-triangle.png",
+      "purpose": "Риск",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image21.png",
+      "id": "icon.warning-triangle",
+      "title": "Существенный риск",
+      "category": "icons",
+      "keywords": [
+        "риск",
+        "опасность",
+        "критическое ограничение",
+        "предупреждение"
+      ],
+      "instructions": "Ставь возле явно названного риска или существенного ограничения. Для нейтрального уточнения используй восклицательный знак; не объявляй риск реализовавшимся инцидентом."
+    },
+    {
+      "path": "assets/icons/check-circle.png",
+      "purpose": "Результат",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image28.png",
+      "id": "icon.check-circle",
+      "title": "Подтверждённый результат",
+      "category": "icons",
+      "keywords": [
+        "готово",
+        "результат",
+        "выполнено",
+        "принято",
+        "согласовано"
+      ],
+      "instructions": "Обозначай выполненный шаг, подтверждённый результат или явно принятое решение. План и предложение этой иконкой не отмечай."
+    },
+    {
+      "path": "assets/icons/cross-circle.png",
+      "purpose": "Ограничение",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image30.png",
+      "id": "icon.cross-circle",
+      "title": "Отказ или исключение",
+      "category": "icons",
+      "keywords": [
+        "отказ",
+        "исключено",
+        "запрещено",
+        "не поддерживается",
+        "ограничение"
+      ],
+      "instructions": "Обозначай отклонённый вариант, запрет или неподдерживаемую функцию. Нерассмотренный вопрос и потенциальный риск не равны отказу."
+    },
+    {
+      "path": "assets/icons/stack-plus.png",
+      "purpose": "Добавление",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image39.png",
+      "id": "icon.stack-plus",
+      "title": "Добавление компонента",
+      "category": "icons",
+      "keywords": [
+        "добавление",
+        "компонент",
+        "расширение",
+        "подключение",
+        "модуль"
+      ],
+      "instructions": "Используй для добавления модуля или расширения набора возможностей. Для нового документа выбирай document-plus, для пользователя — user-add."
+    },
+    {
+      "path": "assets/icons/document-plus.png",
+      "purpose": "Новый документ",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image41.png",
+      "id": "icon.document-plus",
+      "title": "Создание документа",
+      "category": "icons",
+      "keywords": [
+        "документ",
+        "создание",
+        "новый документ",
+        "форма",
+        "отчёт"
+      ],
+      "instructions": "Обозначай подготовку нового документа, формы или отчёта. Не используй вместо поиска существующего материала или добавления вложения."
+    },
+    {
+      "path": "assets/icons/user-add-side.png",
+      "purpose": "Новый пользователь",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image43.png",
+      "id": "icon.user-add-side",
+      "title": "Подключение пользователя, профиль",
+      "category": "icons",
+      "keywords": [
+        "пользователь",
+        "подключение",
+        "онбординг",
+        "профиль",
+        "участник"
+      ],
+      "instructions": "Используй для подключения пользователя или участника; вариант силуэта с открытым контуром. Сохраняй один вариант user-add в однородной серии; рисунок не задаёт пол или роль человека."
+    },
+    {
+      "path": "assets/icons/user-add.png",
+      "purpose": "Участник",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image45.png",
+      "id": "icon.user-add",
+      "title": "Добавление участника",
+      "category": "icons",
+      "keywords": [
+        "участник",
+        "пользователь",
+        "команда",
+        "приглашение",
+        "онбординг"
+      ],
+      "instructions": "Используй для добавления участника, расширения команды или приглашения. Рядом указывай подтверждённую роль; значок сам не назначает ответственного."
+    },
+    {
+      "path": "assets/icons/stopwatch.png",
+      "purpose": "Сроки",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image47.png",
+      "id": "icon.stopwatch",
+      "title": "Длительность и скорость",
+      "category": "icons",
+      "keywords": [
+        "длительность",
+        "скорость",
+        "время обработки",
+        "латентность",
+        "SLA"
+      ],
+      "instructions": "Обозначай длительность, скорость обработки или временной норматив. Для календарной даты или расписания выбирай calendar; числовое время бери из источника."
+    },
+    {
+      "path": "assets/icons/document-search.png",
+      "purpose": "Поиск документа",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image49.png",
+      "id": "icon.document-search",
+      "title": "Поиск и проверка документа",
+      "category": "icons",
+      "keywords": [
+        "поиск",
+        "документ",
+        "проверка",
+        "анализ материалов",
+        "RAG"
+      ],
+      "instructions": "Используй для поиска по документам, извлечения или проверки материалов. Для наблюдения за внешними изменениями выбирай binoculars."
+    },
+    {
+      "path": "assets/icons/buildings.png",
+      "purpose": "Организация",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image51.png",
+      "id": "icon.buildings",
+      "title": "Организация и подразделения",
+      "category": "icons",
+      "keywords": [
+        "организация",
+        "офис",
+        "подразделения",
+        "компания",
+        "корпоративный контур"
+      ],
+      "instructions": "Обозначай организацию, офис или взаимодействие подразделений. Не выдавай абстрактное здание за конкретный адрес или ЦОД."
+    },
+    {
+      "path": "assets/icons/volume-off.png",
+      "purpose": "Без звука",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image53.png",
+      "id": "icon.volume-off",
+      "title": "Отключённый звук",
+      "category": "icons",
+      "keywords": [
+        "без звука",
+        "отключение звука",
+        "аудио",
+        "тишина"
+      ],
+      "instructions": "Используй для отключения звука или отсутствия аудиоканала. Для речевой аналитики или голосового ассистента без отключения звука эта иконка не подходит."
+    },
+    {
+      "path": "assets/icons/atom.png",
+      "purpose": "Технологии",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image55.png",
+      "id": "icon.atom",
+      "title": "Технологии и исследования",
+      "category": "icons",
+      "keywords": [
+        "технологии",
+        "исследование",
+        "наука",
+        "инновации",
+        "эксперимент"
+      ],
+      "instructions": "Обозначай исследовательскую или технологическую тему. Для нейросетей и AI-моделей точнее brain; атом не доказывает научную новизну."
+    },
+    {
+      "path": "assets/icons/orbit.png",
+      "purpose": "Экосистема",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image57.png",
+      "id": "icon.orbit",
+      "title": "Экосистема и взаимосвязи",
+      "category": "icons",
+      "keywords": [
+        "экосистема",
+        "взаимосвязи",
+        "платформа",
+        "взаимодействие",
+        "система"
+      ],
+      "instructions": "Используй для экосистемы и связанных сервисов; орбиты сходятся вокруг центра. Это смысловой маркер, а реальные интеграции и направления связей показывай схемой."
+    },
+    {
+      "path": "assets/icons/paperclip.png",
+      "purpose": "Вложение",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image59.png",
+      "id": "icon.paperclip",
+      "title": "Вложение",
+      "category": "icons",
+      "keywords": [
+        "вложение",
+        "прикрепить",
+        "файл",
+        "дополнительный материал"
+      ],
+      "instructions": "Обозначай прикреплённый файл или дополнительный материал. Скрепка не означает, что файл уже прочитан, загружен или проверен."
+    },
+    {
+      "path": "assets/icons/shopping-bag.png",
+      "purpose": "Покупки",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image61.png",
+      "id": "icon.shopping-bag",
+      "title": "Покупка и розничный клиент",
+      "category": "icons",
+      "keywords": [
+        "покупка",
+        "розница",
+        "клиент",
+        "продажа",
+        "магазин"
+      ],
+      "instructions": "Используй для покупки или клиентского результата в рознице. Для состава корзины выбирай basket, для операций заказа — семейство cart."
+    },
+    {
+      "path": "assets/icons/basket.png",
+      "purpose": "Корзина",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image63.png",
+      "id": "icon.basket",
+      "title": "Покупательская корзина",
+      "category": "icons",
+      "keywords": [
+        "корзина",
+        "ассортимент",
+        "подбор товаров",
+        "состав покупки"
+      ],
+      "instructions": "Обозначай состав покупки или подбор товаров. Для добавления, удаления или принятия заказа используй соответствующий вариант cart."
+    },
+    {
+      "path": "assets/icons/scales.png",
+      "purpose": "Баланс",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image65.png",
+      "id": "icon.scales",
+      "title": "Баланс критериев",
+      "category": "icons",
+      "keywords": [
+        "баланс",
+        "компромисс",
+        "выбор",
+        "затраты и эффект",
+        "критерии"
+      ],
+      "instructions": "Используй для баланса критериев, компромисса и оценки затрат с эффектом. Не выдавай весы за доказательство юридической проверки."
+    },
+    {
+      "path": "assets/icons/scales-alt.png",
+      "purpose": "Сравнение",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image67.png",
+      "id": "icon.scales-alt",
+      "title": "Сравнение вариантов",
+      "category": "icons",
+      "keywords": [
+        "сравнение",
+        "альтернативы",
+        "оценка",
+        "варианты",
+        "взвешивание"
+      ],
+      "instructions": "Выбирай для сопоставления альтернатив; это другой рисунок весов. Придерживайся одного варианта весов в серии; фактические преимущества показывай текстом или таблицей."
+    },
+    {
+      "path": "assets/icons/bank.png",
+      "purpose": "Финансы",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image69.png",
+      "id": "icon.bank",
+      "title": "Финансы и бюджет",
+      "category": "icons",
+      "keywords": [
+        "финансы",
+        "бюджет",
+        "стоимость",
+        "оплата",
+        "банк"
+      ],
+      "instructions": "Используй возле финансовых расчётов, бюджета и банковской темы. Числа и валюту указывай отдельно; не подразумевай банковскую лицензию продукта."
+    },
+    {
+      "path": "assets/icons/battery-empty.png",
+      "purpose": "Низкий заряд",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image71.png",
+      "id": "icon.battery-empty",
+      "title": "Низкий запас ресурса",
+      "category": "icons",
+      "keywords": [
+        "низкий заряд",
+        "истощение",
+        "дефицит ресурса",
+        "остаток"
+      ],
+      "instructions": "Показывай явно описанный низкий заряд или малый запас ресурса. Для степени готовности проекта не используй батарею без пояснения шкалы."
+    },
+    {
+      "path": "assets/icons/battery-half.png",
+      "purpose": "Заряд",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image73.png",
+      "id": "icon.battery-half",
+      "title": "Частичный запас ресурса",
+      "category": "icons",
+      "keywords": [
+        "заряд",
+        "запас",
+        "ресурс",
+        "ёмкость",
+        "частичное заполнение"
+      ],
+      "instructions": "Обозначай частичный заряд или доступный запас с пояснением. Не приписывай ресурсу точное значение 50% по самому рисунку."
+    },
+    {
+      "path": "assets/icons/battery-power.png",
+      "purpose": "Энергия",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image75.png",
+      "id": "icon.battery-power",
+      "title": "Питание и энергия",
+      "category": "icons",
+      "keywords": [
+        "энергия",
+        "питание",
+        "зарядка",
+        "ресурс",
+        "энергоснабжение"
+      ],
+      "instructions": "Используй для питания, зарядки и энергоснабжения. Для серверной производительности точнее compute; молния не является метрикой ускорения."
+    },
+    {
+      "path": "assets/icons/binoculars.png",
+      "purpose": "Наблюдение",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image77.png",
+      "id": "icon.binoculars",
+      "title": "Наблюдение и обзор",
+      "category": "icons",
+      "keywords": [
+        "наблюдение",
+        "мониторинг",
+        "обзор",
+        "прогноз",
+        "исследование рынка"
+      ],
+      "instructions": "Используй для обзора ситуации, наблюдения и поиска возможностей. Для поиска по конкретному документу выбирай document-search."
+    },
+    {
+      "path": "assets/icons/briefcase.png",
+      "purpose": "Работа",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image79.png",
+      "id": "icon.briefcase",
+      "title": "Деловая работа",
+      "category": "icons",
+      "keywords": [
+        "работа",
+        "бизнес",
+        "проект",
+        "деловая задача",
+        "операции"
+      ],
+      "instructions": "Обозначай деловую задачу, проектную работу или бизнес-контекст. Для назначения конкретного исполнителя нужны имя и основание из источника."
+    },
+    {
+      "path": "assets/icons/drop.png",
+      "purpose": "Ресурс",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image81.png",
+      "id": "icon.drop",
+      "title": "Расходуемый ресурс",
+      "category": "icons",
+      "keywords": [
+        "вода",
+        "ресурс",
+        "расход",
+        "эффективность",
+        "экономия"
+      ],
+      "instructions": "Используй для воды или метафоры расходуемого ресурса с явной подписью. Для абстрактных данных или финансов без такого контекста подбери другую иконку."
+    },
+    {
+      "path": "assets/icons/bookmark.png",
+      "purpose": "Закладка",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image83.png",
+      "id": "icon.bookmark",
+      "title": "Сохранённый материал",
+      "category": "icons",
+      "keywords": [
+        "закладка",
+        "сохранить",
+        "избранное",
+        "вернуться",
+        "важный материал"
+      ],
+      "instructions": "Помечай сохранённый материал, закладку или пункт для возврата. Для базы знаний или обучения точнее book."
+    },
+    {
+      "path": "assets/icons/download.png",
+      "purpose": "Загрузка",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image85.png",
+      "id": "icon.download",
+      "title": "Получение файла",
+      "category": "icons",
+      "keywords": [
+        "скачивание",
+        "получить",
+        "выгрузка",
+        "экспорт",
+        "файл"
+      ],
+      "instructions": "Обозначай получение файла пользователем или выгрузку результата. Не используй стрелку вниз для отправки файла на сервер или утверждения, что загрузка завершена."
+    },
+    {
+      "path": "assets/icons/book.png",
+      "purpose": "Знания",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image87.png",
+      "id": "icon.book",
+      "title": "Знания и обучение",
+      "category": "icons",
+      "keywords": [
+        "знания",
+        "обучение",
+        "документация",
+        "база знаний",
+        "инструкция"
+      ],
+      "instructions": "Используй для базы знаний, инструкций и обучения. Не обозначай этой иконкой созданную память или прочитанный документ без подтверждения действия."
+    },
+    {
+      "path": "assets/icons/brackets-square.png",
+      "purpose": "Код",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image89.png",
+      "id": "icon.brackets-square",
+      "title": "Код и интерфейс",
+      "category": "icons",
+      "keywords": [
+        "код",
+        "разработка",
+        "API",
+        "интерфейс",
+        "программирование"
+      ],
+      "instructions": "Ставь возле программного кода, интерфейсов или разработки. Для структурированных объектов JSON точнее brackets-curly; не добавляй вымышленные API."
+    },
+    {
+      "path": "assets/icons/brackets-curly.png",
+      "purpose": "Данные",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image91.png",
+      "id": "icon.brackets-curly",
+      "title": "Структурированные данные",
+      "category": "icons",
+      "keywords": [
+        "данные",
+        "JSON",
+        "структура",
+        "объект",
+        "контракт"
+      ],
+      "instructions": "Используй для JSON, объектов данных и формальных контрактов. Для общей статистики или бизнес-аналитики точнее chart-growth или analytics."
+    },
+    {
+      "path": "assets/icons/brain.png",
+      "purpose": "Интеллект",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image93.png",
+      "id": "icon.brain",
+      "title": "Искусственный интеллект",
+      "category": "icons",
+      "keywords": [
+        "ИИ",
+        "AI",
+        "LLM",
+        "модель",
+        "нейросеть",
+        "интеллект"
+      ],
+      "instructions": "Обозначай AI-модель, интеллектуальную обработку или нейросеть. Для пользовательского помощника можно выбрать assistant; не приписывай системе неподтверждённые способности."
+    },
+    {
+      "path": "assets/icons/brickwall.png",
+      "purpose": "Стена",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image95.png",
+      "id": "icon.brickwall",
+      "title": "Барьер и граница",
+      "category": "icons",
+      "keywords": [
+        "барьер",
+        "граница",
+        "изоляция",
+        "ограничение",
+        "препятствие"
+      ],
+      "instructions": "Используй для границы контура, барьера или препятствия. Наличие стены на схеме не означает настроенный firewall или гарантированную изоляцию."
+    },
+    {
+      "path": "assets/icons/sun.png",
+      "purpose": "Свет",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image97.png",
+      "id": "icon.sun",
+      "title": "Освещение и ясность",
+      "category": "icons",
+      "keywords": [
+        "свет",
+        "освещение",
+        "день",
+        "ясность",
+        "светлая тема"
+      ],
+      "instructions": "Используй для света, дневного режима или пояснённой метафоры ясности. Для положительного результата выбирай check-circle, для роста — chart-growth."
+    },
+    {
+      "path": "assets/icons/layers-two.png",
+      "purpose": "Два слоя",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image99.png",
+      "id": "icon.layers-two",
+      "title": "Два слоя",
+      "category": "icons",
+      "keywords": [
+        "два слоя",
+        "двухуровневая структура",
+        "сопоставление",
+        "разделение"
+      ],
+      "instructions": "Обозначай двухслойную структуру или разделение двух уровней. Подписывай уровни; число нарисованных квадратов не устанавливает состав реальной архитектуры."
+    },
+    {
+      "path": "assets/icons/layers-three.png",
+      "purpose": "Три слоя",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image101.png",
+      "id": "icon.layers-three",
+      "title": "Многоуровневая структура",
+      "category": "icons",
+      "keywords": [
+        "слои",
+        "многоуровневая архитектура",
+        "структура",
+        "уровни",
+        "платформа"
+      ],
+      "instructions": "Используй для многоуровневой архитектуры и слоёв платформы. Для ровно двух уровней выбирай layers-two; сами связи и состав показывай отдельно."
+    },
+    {
+      "path": "assets/icons/globe.png",
+      "purpose": "Глобальная сеть",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image103.png",
+      "id": "icon.globe",
+      "title": "Сеть и география",
+      "category": "icons",
+      "keywords": [
+        "сеть",
+        "интернет",
+        "география",
+        "международный",
+        "распределённый контур"
+      ],
+      "instructions": "Обозначай интернет, распределённую сеть или географический охват. Не подразумевай глобальную доступность сервиса без подтверждения."
+    },
+    {
+      "path": "assets/icons/bug.png",
+      "purpose": "Ошибка",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image105.png",
+      "id": "icon.bug",
+      "title": "Дефект и отладка",
+      "category": "icons",
+      "keywords": [
+        "ошибка",
+        "баг",
+        "дефект",
+        "отладка",
+        "исправление"
+      ],
+      "instructions": "Используй для обнаруженного дефекта, отладки или исправления. Потенциальный риск обозначай warning-triangle; насекомое не означает вредоносную атаку."
+    },
+    {
+      "path": "assets/icons/target.png",
+      "purpose": "Цель",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image107.png",
+      "id": "icon.target",
+      "title": "Цель и фокус",
+      "category": "icons",
+      "keywords": [
+        "цель",
+        "целевое состояние",
+        "фокус",
+        "задача",
+        "критерий успеха"
+      ],
+      "instructions": "Ставь возле цели, целевого состояния или критерия успеха. Достижение цели обозначай только по подтверждённым результатам, а не по наличию мишени."
+    },
+    {
+      "path": "assets/icons/id-card.png",
+      "purpose": "Идентификация",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image109.png",
+      "id": "icon.id-card",
+      "title": "Идентификация",
+      "category": "icons",
+      "keywords": [
+        "идентификация",
+        "профиль",
+        "учётная запись",
+        "личность",
+        "доступ"
+      ],
+      "instructions": "Обозначай идентификацию, профиль или учётную запись. Карточка не означает проведённую проверку личности или выданное право доступа."
+    },
+    {
+      "path": "assets/icons/calendar.png",
+      "purpose": "Календарь",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image111.png",
+      "id": "icon.calendar",
+      "title": "Даты и расписание",
+      "category": "icons",
+      "keywords": [
+        "дата",
+        "календарь",
+        "расписание",
+        "встреча",
+        "этап",
+        "дедлайн"
+      ],
+      "instructions": "Используй для календарных дат, встреч и расписания этапов. Длительность и время выполнения показывай stopwatch; не придумывай сроки."
+    },
+    {
+      "path": "assets/icons/phone-incoming.png",
+      "purpose": "Входящий звонок",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image113.png",
+      "id": "icon.phone-incoming",
+      "title": "Входящий контакт",
+      "category": "icons",
+      "keywords": [
+        "входящий звонок",
+        "приём обращений",
+        "контакт-центр",
+        "поддержка"
+      ],
+      "instructions": "Обозначай входящий звонок или приём обращений. Для исходящего обзвона выбирай phone-outgoing; направление должно совпадать с описанием."
+    },
+    {
+      "path": "assets/icons/phone-outgoing.png",
+      "purpose": "Исходящий звонок",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image115.png",
+      "id": "icon.phone-outgoing",
+      "title": "Исходящий контакт",
+      "category": "icons",
+      "keywords": [
+        "исходящий звонок",
+        "обзвон",
+        "контакт с клиентом",
+        "связаться"
+      ],
+      "instructions": "Обозначай исходящий звонок или инициативный контакт. Значок не превращает рекомендацию связаться в поручение конкретному человеку."
+    },
+    {
+      "path": "assets/icons/megaphone.png",
+      "purpose": "Анонс",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image117.png",
+      "id": "icon.megaphone",
+      "title": "Анонс и коммуникация",
+      "category": "icons",
+      "keywords": [
+        "анонс",
+        "объявление",
+        "маркетинг",
+        "коммуникация",
+        "кампания"
+      ],
+      "instructions": "Используй для анонса, коммуникационной кампании или информирования аудитории. Запланированную коммуникацию не выдавай за опубликованную."
+    },
+    {
+      "path": "assets/icons/delivery.png",
+      "purpose": "Доставка",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image119.png",
+      "id": "icon.delivery",
+      "title": "Доставка и логистика",
+      "category": "icons",
+      "keywords": [
+        "доставка",
+        "логистика",
+        "перевозка",
+        "поставка",
+        "отгрузка"
+      ],
+      "instructions": "Обозначай физическую доставку, поставку или логистический этап. Для передачи данных используй сетевой маркер, если транспортная метафора не объяснена."
+    },
+    {
+      "path": "assets/icons/cart-add.png",
+      "purpose": "Добавить товар",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image121.png",
+      "id": "icon.cart-add",
+      "title": "Добавление в корзину",
+      "category": "icons",
+      "keywords": [
+        "добавить товар",
+        "корзина",
+        "выбор товара",
+        "добавление позиции"
+      ],
+      "instructions": "Используй для добавления товара или позиции в заказ. Не подменяй этой иконкой завершённую покупку или создание документа."
+    },
+    {
+      "path": "assets/icons/cart.png",
+      "purpose": "Заказ",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image123.png",
+      "id": "icon.cart",
+      "title": "Заказ и оформление покупки",
+      "category": "icons",
+      "keywords": [
+        "заказ",
+        "покупка",
+        "оформление",
+        "корзина",
+        "торговля"
+      ],
+      "instructions": "Используй для заказа или общего процесса оформления покупки. Для конкретного изменения состава или подтверждения выбирай cart-add, cart-remove или cart-check."
+    },
+    {
+      "path": "assets/icons/cart-check.png",
+      "purpose": "Заказ принят",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image125.png",
+      "id": "icon.cart-check",
+      "title": "Подтверждённый заказ",
+      "category": "icons",
+      "keywords": [
+        "заказ принят",
+        "подтверждение заказа",
+        "покупка завершена"
+      ],
+      "instructions": "Ставь возле явно подтверждённого или завершённого заказа. Для предложения оформить покупку и незавершённого заказа выбирай cart."
+    },
+    {
+      "path": "assets/icons/cart-remove.png",
+      "purpose": "Удалить товар",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image127.png",
+      "id": "icon.cart-remove",
+      "title": "Удаление позиции или отмена",
+      "category": "icons",
+      "keywords": [
+        "удалить товар",
+        "отмена",
+        "исключить позицию",
+        "корзина"
+      ],
+      "instructions": "Обозначай удаление позиции или явно указанную отмену заказа. Подпись должна уточнять операцию; отсутствие товара само по себе не означает отменённый заказ."
+    },
+    {
+      "path": "assets/icons/exclamation.png",
+      "purpose": "Внимание",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image129.png",
+      "id": "icon.exclamation",
+      "title": "Важное уточнение",
+      "category": "icons",
+      "keywords": [
+        "внимание",
+        "важно",
+        "уточнение",
+        "примечание",
+        "акцент"
+      ],
+      "instructions": "Выделяй важное условие или примечание без утверждения об опасности. Для существенного риска точнее warning-triangle."
+    },
+    {
+      "path": "assets/icons/warning-circle.png",
+      "purpose": "Предупреждение",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image131.png",
+      "id": "icon.warning-circle",
+      "title": "Предупреждение и проверка",
+      "category": "icons",
+      "keywords": [
+        "предупреждение",
+        "проверить",
+        "требует внимания",
+        "условие"
+      ],
+      "instructions": "Обозначай предупреждение или условие, требующее проверки. Для состоявшегося дефекта выбирай bug; для критического риска — warning-triangle."
+    },
+    {
+      "path": "assets/icons/location.png",
+      "purpose": "Место",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image133.png",
+      "id": "icon.location",
+      "title": "Место и размещение",
+      "category": "icons",
+      "keywords": [
+        "место",
+        "география",
+        "адрес",
+        "размещение",
+        "площадка",
+        "локация"
+      ],
+      "instructions": "Используй для места встречи, площадки или географии размещения. Не подставляй вымышленный адрес; для организации без географического акцента выбирай buildings."
+    },
+    {
+      "path": "assets/icons/chart-growth.png",
+      "purpose": "Рост",
+      "width_px": 192,
+      "height_px": 192,
+      "source_part": "ppt/media/image135.png",
+      "id": "icon.chart-growth",
+      "title": "Рост и динамика",
+      "category": "icons",
+      "keywords": [
+        "рост",
+        "динамика",
+        "показатели",
+        "эффект",
+        "масштабирование"
+      ],
+      "instructions": "Выбирай для роста показателя или целевой динамики, явно названных в тексте. Иконка не является графиком фактических данных и не подтверждает достигнутый рост."
+    }
+  ],
+  "fonts": [
+    {
+      "path": "assets/fonts/MTSSans-Regular.ttf",
+      "family": "MTS Sans",
+      "weight": "Regular",
+      "sha256": "db1f291d18fabde99140cbd01c916309b77598edda1c53ea974029b1fe0300d1",
+      "id": "font.mts-sans-regular",
+      "title": "MTS Sans Regular",
+      "instructions": "Для основного текста укажи theme.font: \"MTS Sans\" — точное имя семейства, без слова Regular. Для PNG передай file_id этого TTF в theme.fonts вместе с Bold. Шрифт читается из байтов без установки в ОС. В итоговый PPTX TTF не встраивается."
+    },
+    {
+      "path": "assets/fonts/MTSSans-Bold.ttf",
+      "family": "MTS Sans",
+      "weight": "Bold",
+      "sha256": "a8a6a463ac9acabc3caa21d898ec1dcb3127ee02afc6694c3f890a19e52e5f65",
+      "id": "font.mts-sans-bold",
+      "title": "MTS Sans Bold",
+      "instructions": "Для заголовков используй theme.font: \"MTS Sans\" и bold: true. Для PNG добавь file_id этого TTF в theme.fonts вместе с Regular. Не используй \"MTS Sans Bold\" как имя общей гарнитуры. В PPTX сохраняется имя семейства без встраивания TTF."
+    },
+    {
+      "path": "assets/fonts/MTSSans-Medium.ttf",
+      "family": "MTS Sans Medium",
+      "weight": "Medium",
+      "sha256": "3a59440be8b57b547699780cbbfd6226bac5e722747b3678a90528fc7fdadf5e",
+      "id": "font.mts-sans-medium",
+      "title": "MTS Sans Medium Medium",
+      "instructions": "Сохраняй как ресурс для подзаголовков и инструментов с выбором начертания. Текущий генератор не поддерживает отдельную гарнитуру для блока."
+    },
+    {
+      "path": "assets/fonts/MTSSans-Black.ttf",
+      "family": "MTS Sans Black",
+      "weight": "Black",
+      "sha256": "d12f857fc537af64b87d135fcccf312750d9fe62f9f1ca963e289a1d1fe68c9f",
+      "id": "font.mts-sans-black",
+      "title": "MTS Sans Black Black",
+      "instructions": "Используй для крупных акцентов только при поддержке выбора начертания инструментом; наличие TTF не включает его автоматически."
+    },
+    {
+      "path": "assets/fonts/MTSSans-UltraWide.ttf",
+      "family": "MTS Sans UltraWide",
+      "weight": "UltraWide",
+      "sha256": "21fcf21f5a2cd2cda4e5923df0699b9609ab768cd36a4a483b4a3d2f81729ec1",
+      "id": "font.mts-sans-ultrawide",
+      "title": "MTS Sans UltraWide UltraWide",
+      "instructions": "Используй для коротких широких заголовков только при поддержке отдельной гарнитуры; проверяй ширину и переносы. Не заменяй этим начертанием основной текст."
+    }
+  ]
+}

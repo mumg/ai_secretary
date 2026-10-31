@@ -100,7 +100,7 @@ async function start() {
         })`);
         const state = await window.webContents.executeJavaScript(`({ title: document.title,
           tabs: document.querySelectorAll('#tabs button').length, node: typeof process, require: typeof require })`);
-        if (state.tabs !== 8 || state.node !== 'undefined' || state.require !== 'undefined') throw Error('Renderer smoke check failed');
+        if (state.tabs !== 9 || state.node !== 'undefined' || state.require !== 'undefined') throw Error('Renderer smoke check failed');
         await fs.writeFile(path.join(smokeRoot, 'electron-app.png'), (await window.webContents.capturePage()).toPNG());
         await window.loadURL(`${origin}/admin`);
         state.settings = await window.webContents.executeJavaScript('document.querySelectorAll("input").length');
@@ -157,6 +157,7 @@ else {
   app.whenReady().then(async () => {
     language.configure(app);
     language.registerIPC(electron.ipcMain, () => window?.webContents, internal);
+    require('./generated-files.cjs').registerIPC(electron.ipcMain, () => window?.webContents, () => origin, shell, os.tmpdir(), {dialog});
     if (!isWindows && app.isPackaged && process.execPath.startsWith('/Volumes/')) {
       dialog.showErrorBox(tr("Установка AI Секретаря"), tr("Перетащите AI Secretary в папку «Программы», затем запустите его оттуда."));
       app.quit(); return;

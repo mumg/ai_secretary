@@ -17,7 +17,7 @@ func (q *request) workflowProviderRows(sql string, args ...any) []M {
 }
 func (q *request) workflowOptionalTarget(n workflowNode) M {
 	p := n.Parameters
-	providers := q.workflowProviderRows(`SELECT p.id,p.package_sha256,p.package_manifest->>'kind' AS kind FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE coalesce(p.package_id,p.id)=$1 AND coalesce(p.capability_id,'')=$2 AND p.enabled AND s.enabled AND NOT p.is_template AND NOT p.is_adapter AND p.permissions ? 'workflow.execute'`, p["package_id"], str(p, "capability_id"))
+	providers := q.workflowProviderRows(`SELECT p.id,p.package_sha256,p.package_manifest->>'kind' AS kind FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id WHERE coalesce(p.package_id,p.id)=$1 AND coalesce(p.capability_id,'')=$2 AND p.enabled AND ((p.source_id IS NULL AND p.package_manifest->>'kind'='tools') OR (s.enabled AND NOT s.configuration_deleted)) AND NOT p.is_template AND NOT p.is_adapter AND p.permissions ? 'workflow.execute'`, p["package_id"], str(p, "capability_id"))
 	version := int(num(p, "component_version"))
 	if version == 0 {
 		version = 1

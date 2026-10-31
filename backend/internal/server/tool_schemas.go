@@ -9,6 +9,18 @@ func toolResultSchema(id string) M {
 	list := func(item M) M { return M{"type": "array", "items": item} }
 	props := M{}
 	switch id {
+	case "core.processing.status":
+		props = M{"checked_at": stamp, "paused": flag, "queues": object, "llm": object, "items": list(M{"type": "object", "properties": M{"queue": text, "id": text, "title": text, "source_id": text, "status": text, "next_at": M{"type": []string{"string", "null"}}, "error": M{"type": []string{"string", "null"}}}}), "truncated": flag, "complete": flag}
+	case "core.processing.prioritize":
+		props = M{"queue": text, "id": text, "status": M{"type": "string", "enum": []string{"prioritized", "running", "busy", "unchanged", "simulated"}}, "started": flag, "paused": flag}
+	case "core.processing.clear_preview":
+		props = M{"status": text, "snapshot_id": text, "queues": object, "selected": M{"type": "integer"}, "total": M{"type": "integer"}, "truncated": flag, "expires_at": stamp, "active_jobs_preserved": flag, "source_data_preserved": flag}
+	case "core.processing.clear":
+		props = M{"status": text, "snapshot_id": text, "queues": object, "cleared": M{"type": "integer"}, "skipped": M{"type": "integer"}, "truncated": flag, "active_jobs_preserved": flag, "source_data_preserved": flag}
+	case "core.processing.pause":
+		props = M{"paused": flag, "status": text}
+	case "core.processing.force":
+		props = M{"released": M{"type": "integer"}, "queues": object, "status": text}
 	case "core.calendar.find_time":
 		count := M{"type": "integer", "minimum": 0}
 		slot := M{"type": "object", "properties": M{"start": stamp, "end": stamp, "free_count": count, "busy_count": count, "tentative_count": count, "unknown_count": count, "total_participants": count, "fully_free": flag, "free_percent": M{"type": "number"}, "busy_participants": list(M{"type": "object", "properties": M{"email": text, "status": M{"enum": []string{"busy", "tentative", "oof", "unknown"}}}})}}

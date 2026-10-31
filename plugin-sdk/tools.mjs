@@ -17,9 +17,12 @@ export async function runToolWorker({ transport, handlers, signal, onError = () 
         else if (step.mode !== 'live') completion = { error: 'External tool cannot execute in simulation', outcome_unknown: false };
         else {
           try {
-            const result = await handler(step.parameters, { operationId: step.operation_id, signal });
+            const result = await handler(step.parameters, { operationId: step.operation_id, stepId: step.id, leaseToken: step.lease_token, binaryInputs: step.binary_inputs, signal });
             if (!result || typeof result !== 'object' || Array.isArray(result)) throw new TypeError('Tool result must be an object');
-            completion = { output: { ...step.input, context: { ...step.input.context, tool_result: result } }, outputs: [0] };
+            if (step.file_transport === 'binary') {
+              const {binary_output, preview_output, ...value} = result;
+              completion = {result: value, outputs: [0], ...(binary_output ? {binary_output} : {}), ...(preview_output ? {preview_output} : {})};
+            } else completion = { output: { ...step.input, context: { ...step.input.context, tool_result: result } }, outputs: [0] };
           } catch (error) {
             completion = { error: 'Tool execution failed; inspect the provider before repeating an external action', outcome_unknown: error?.outcomeUnknown !== false };
             onError(error);

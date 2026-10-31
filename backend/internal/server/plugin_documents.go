@@ -17,23 +17,42 @@ import (
 // attachments to download and when their text belongs in an analysis.
 func (s *Server) pluginDocumentRoutes() {
 	s.route("POST /api/v1/plugins/{plugin}/documents:extract", true, func(q *request) any {
-		_, raw := q.signedPlugin(pluginDocumentExtract)
+		source, raw := q.signedPlugin(pluginDocumentExtract)
 		var body struct {
+			RequestID  string `json:"request_id"`
 			Filename   string `json:"filename"`
 			DataBase64 string `json:"data_base64"`
 		}
-		if json.Unmarshal(raw, &body) != nil || len(body.Filename) == 0 || len(body.Filename) > 255 ||
+		if json.Unmarshal(raw, &body) != nil {
+			fail(422, "Invalid plugin document")
+		}
+		if body.RequestID != "" {
+			return q.sourceFileResult(source, body.RequestID)
+		}
+		if len(body.Filename) == 0 || len(body.Filename) > 255 ||
 			strings.ContainsAny(body.Filename, "/\\\x00\r\n") ||
 			len(body.DataBase64) == 0 || len(body.DataBase64) > 22<<20 {
 			fail(422, "Invalid plugin document")
 		}
 		suffix := strings.ToLower(filepath.Ext(body.Filename))
-		if suffix != ".pdf" && suffix != ".docx" && suffix != ".xlsx" {
-			fail(415, "Unsupported document type")
-		}
 		data, err := base64.StdEncoding.DecodeString(body.DataBase64)
 		if err != nil || len(data) == 0 || len(data) > 16<<20 {
 			fail(422, "Invalid plugin document")
+		}
+		readers := []M{}
+		for _, reader := range q.ragFileReaders("") {
+			if str(reader, "file_transport") == "binary" {
+				readers = append(readers, reader)
+			}
+		}
+		if reader := ragReaderForFile(readers, body.Filename, int64(len(data))); reader != nil {
+			return q.sourceFileExtract(source, body.Filename, data, reader)
+		}
+		if ragHasReader(readers, body.Filename) {
+			fail(413, "Document exceeds the selected converter limit")
+		}
+		if suffix != ".pdf" && suffix != ".docx" && suffix != ".xlsx" {
+			fail(415, "Unsupported document type")
 		}
 		var upload bytes.Buffer
 		writer := multipart.NewWriter(&upload)

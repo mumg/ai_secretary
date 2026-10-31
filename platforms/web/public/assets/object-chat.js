@@ -19,6 +19,7 @@
     const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60), rest = seconds % 60;
     return (hours ? String(hours).padStart(2, '0') + ':' : '') + String(minutes).padStart(2, '0') + ':' + String(rest).padStart(2, '0');
   }
+  const pausedClocks = new Map();
   function workStateHTML(row) {
     if (['COMPLETED', 'FAILED'].includes(row.status)) return '';
     const live = row.live || {};
@@ -29,7 +30,15 @@
     const labels = {working:tr('Работаю…'), queued:tr('В очереди…'), paused:tr('Приостановлено'), waiting_user:tr('Ожидаю вашего ответа'), waiting_model:tr('Ожидаю модель…'), waiting:tr('Ожидаю…')};
     if (!labels[state]) state = 'working';
     const start = Date.parse(row.created_at || live.created_at || '');
-    const clock = Number.isFinite(start) ? `<span aria-hidden="true">·</span><time class="chat-elapsed" data-chat-elapsed-start="${start}" aria-live="off" title="${esc(tr('Время с начала запроса'))}">${elapsedText(start)}</time>` : '';
+    const key = row.id || String(start);
+    let end = Date.now();
+    if (state === 'paused') {
+      const stopped = Date.parse(row.updated_at || live.updated_at || '');
+      end = Number.isFinite(stopped) ? stopped : pausedClocks.get(key) ?? end;
+      pausedClocks.set(key, end);
+    } else pausedClocks.delete(key);
+    const ticking = state === 'paused' ? '' : ` data-chat-elapsed-start="${start}"`;
+    const clock = Number.isFinite(start) ? `<span aria-hidden="true">·</span><time class="chat-elapsed"${ticking} aria-live="off" title="${esc(tr('Время с начала запроса'))}">${elapsedText(start, end)}</time>` : '';
     return `<div class="chat-work-state" data-chat-work-state="${state}"><span class="chat-work-dot" aria-hidden="true"></span><span>${esc(labels[state])}</span>${clock}</div>`;
   }
   function tickElapsed() {

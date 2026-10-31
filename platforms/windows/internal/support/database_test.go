@@ -141,7 +141,7 @@ func testDiagnosticSchemaGuards(t *testing.T, ctx context.Context, conn *pgx.Con
 		}
 	}
 	t.Cleanup(func() { set(fmt.Sprintf("%04d", original)) })
-	for _, value := range []string{"0091", "0100", "9999"} {
+	for _, value := range []string{fmt.Sprintf("%04d", diagnosticMinRevision-1), fmt.Sprintf("%04d", diagnosticMaxRevision+1), "9999"} {
 		set(value)
 		for name := range aggregateSQL {
 			r := host.Probe(ctx, name, 0)

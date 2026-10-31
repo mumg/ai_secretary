@@ -1,0 +1,12 @@
+{
+  "id": "chat-paused-clock",
+  "kind": "chat_paused_clock",
+  "status": "implemented",
+  "condition": "A synthetic chat request is paused after a repeated-action error and remains visible while live events and the one-second timer continue.",
+  "reported_behavior": "The request says paused but its elapsed clock keeps increasing, making the failed execution appear endless.",
+  "expected_behavior": "Freeze elapsed time at the persisted pause timestamp across timer ticks, live updates, rerenders and page reloads. Resume ticking only after continuation.",
+  "checks": [
+    "TestChatWorkStateAndElapsedAnchorStreamWithoutNewProgress",
+    "paused request clock freezes across ticks and rerenders and resumes on continuation"
+  ]
+}

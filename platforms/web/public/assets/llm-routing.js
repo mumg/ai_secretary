@@ -34,8 +34,8 @@
   }
   function render() {
     $('llmConnectionList').innerHTML = connections.map(c => {
-      const local=c.provider==='llama_cpp'||(c.provider==='ollama'&&/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::|\/|$)/i.test(c.base_url||''));
-      const title=local?t('Локальная модель')+' — '+c.model:c.label;
+      const local=['llama_cpp','fastflowlm'].includes(c.provider)||(c.provider==='ollama'&&/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::|\/|$)/i.test(c.base_url||''));
+      const title=c.provider==='fastflowlm'?'Ryzen AI NPU — '+c.model:local?t('Локальная модель')+' — '+c.model:c.label;
       const details=local?'':`<p>${escape(c.provider)} · ${escape(c.model)}</p><p>${escape(c.base_url)}</p>`;
       const key=local?'':` · ${escape(t(c.api_key_configured ? 'Ключ сохранён' : 'Ключ не настроен'))}`;
       const status=local&&c.enabled?'':`<small>${escape(t(c.enabled ? 'Подключение включено' : 'Подключение выключено'))}${key}</small>`;
@@ -67,7 +67,7 @@
     builtinFields();
   }
   function builtinFields(){
-    const builtin=$('llmConnectionProvider').value==='llama_cpp';
+    const builtin=['llama_cpp','fastflowlm'].includes($('llmConnectionProvider').value);
     for(const id of ['llmConnectionUrl','llmConnectionKey','llmConnectionClearKey']){
       $(id).closest('label').hidden=builtin;$(id).disabled=builtin;
     }
@@ -81,7 +81,7 @@
   function renderSteps() {
     const selected=connections.find(c=>c.is_selected_default);
     const defaultLabel=t('Модель по умолчанию')+' · '+(selected?selected.label+' · '+selected.model:t('Выберите модель'));
-    $('llmCascadeSteps').innerHTML = steps.map((step,index) => `<section class="llm-cascade-step" data-cascade-step="${index}"><div class="section-heading"><h4>${escape(t('Попытка'))} ${index+1}</h4><div class="actions"><button type="button" data-step-up="${index}" ${index ? '' : 'disabled'} aria-label="${escape(t('Переместить выше'))}">↑</button><button type="button" data-step-down="${index}" ${index<steps.length-1 ? '' : 'disabled'} aria-label="${escape(t('Переместить ниже'))}">↓</button><button type="button" data-step-remove="${index}">${escape(t('Удалить'))}</button></div></div><label>${escape(t('Модель'))}<select data-step-model>${step.connection_id==='default'||connections.some(c => c.id === step.connection_id) ? '' : `<option selected value="${escape(step.connection_id)}">${escape(t('Недоступная модель'))}</option>`}<option value="default" ${step.connection_id==='default'?'selected':''}>${escape(defaultLabel)}</option>${connections.map(c => `<option value="${escape(c.id)}" ${c.id===step.connection_id?'selected':''}>${escape(c.label)} · ${escape(c.model)}${c.enabled?'':' · '+escape(t('Выключено'))}</option>`).join('')}</select></label><div class="llm-parameter-grid" data-step-settings></div></section>`).join('');
+    $('llmCascadeSteps').innerHTML = steps.map((step,index) => `<section class="llm-cascade-step" data-cascade-step="${index}"><div class="section-heading"><h4>${escape(t('Попытка'))} ${index+1}</h4><div class="actions"><button type="button" data-step-up="${index}" ${index ? '' : 'disabled'} aria-label="${escape(t('Переместить выше'))}">↑</button><button type="button" data-step-down="${index}" ${index<steps.length-1 ? '' : 'disabled'} aria-label="${escape(t('Переместить ниже'))}">↓</button><button type="button" data-step-remove="${index}">${escape(t('Удалить'))}</button></div></div><label>${escape(t('Модель'))}<select data-step-model>${step.connection_id==='default'||connections.some(c => c.id === step.connection_id) ? '' : `<option selected value="${escape(step.connection_id)}">${escape(t('Недоступная модель'))}</option>`}<option value="default" ${step.connection_id==='default'?'selected':''}>${escape(defaultLabel)}</option>${connections.filter(c => c.id!=='default').map(c => `<option value="${escape(c.id)}" ${c.id===step.connection_id?'selected':''}>${escape(c.label)} · ${escape(c.model)}${c.enabled?'':' · '+escape(t('Выключено'))}</option>`).join('')}</select></label><div class="llm-parameter-grid" data-step-settings></div></section>`).join('');
     for (const [index,row] of [...$('llmCascadeSteps').children].entries()) {
       const connection = connections.find(c => c.id === steps[index].connection_id) || (steps[index].connection_id==='default'?selected:null);
       fields(row.querySelector('[data-step-settings]'),steps[index].settings,{...defaults,...connection?.settings,...editingType?.default_settings,...readFields($('llmTypeDefaults'))});

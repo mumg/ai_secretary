@@ -30,7 +30,11 @@
                             "type": "string"
                           },
                           "source_id": {
-                            "type": "string"
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Null for tool-only packages, which do not create data sources."
                           },
                           "label": {
                             "type": "string"
@@ -67,6 +71,7 @@
                             "enum": [
                               "STOPPED",
                               "RUNNING",
+                              "STOPPING",
                               "ERROR"
                             ]
                           },
@@ -239,8 +244,20 @@
                             "enum": [
                               "integration",
                               "workflow",
+                              "tools",
                               null
                             ]
+                          },
+                          "file_readers": {
+                            "type": [
+                              "array",
+                              "null"
+                            ],
+                            "maxItems": 64,
+                            "items": {
+                              "$ref": "#/components/schemas/PluginFileReader"
+                            },
+                            "description": "Declared readable formats, scoped to the source. Used for RAG routing of connected folders; does not grant access to additional files or projects."
                           }
                         }
                       }
@@ -296,7 +313,9 @@
                         "workflow.submit",
                         "workflow.execute",
                         "documents.write",
-                        "address_book.search"
+                        "address_book.search",
+                        "files.read",
+                        "files.write"
                       ]
                     }
                   }
@@ -427,7 +446,10 @@
                       "type": "string"
                     },
                     "source_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "label": {
                       "type": "string"
@@ -452,6 +474,7 @@
                       "enum": [
                         "STOPPED",
                         "RUNNING",
+                        "STOPPING",
                         "ERROR"
                       ]
                     },
@@ -707,7 +730,10 @@
                       "type": "string"
                     },
                     "source_id": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "label": {
                       "type": "string"
@@ -732,6 +758,7 @@
                       "enum": [
                         "STOPPED",
                         "RUNNING",
+                        "STOPPING",
                         "ERROR"
                       ]
                     },
@@ -3555,7 +3582,7 @@
             "description": "Invalid component output"
           }
         },
-        "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol."
+        "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol. For file_transport=binary the host supplies bounded binary_inputs keyed by explicit file_id arguments. It omits the workflow envelope and destination/project routing. No file browsing or plugin settings are required."
       }
     },
     "/api/v1/plugins/{plugin}/workflow:component-complete": {
@@ -3602,6 +3629,22 @@
                   },
                   "outcome_unknown": {
                     "type": "boolean"
+                  },
+                  "result": {
+                    "type": "object"
+                  },
+                  "binary_output": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "data_base64"
+                    ],
+                    "properties": {
+                      "data_base64": {
+                        "type": "string",
+                        "maxLength": 22369624
+                      }
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -3626,7 +3669,8 @@
           "422": {
             "description": "Invalid component output"
           }
-        }
+        },
+        "description": "Binary tool workers return result and optional binary_output.data_base64. The host saves output bytes using the original invocation destination and stores only metadata in workflow output. Identical completion retries return the same file; cancelled or expired calls cannot save bytes."
       }
     },
     "/api/v1/admin/mts-link/authorization:reset": {
@@ -3860,6 +3904,561 @@
           },
           "422": {
             "description": "Invalid slot, revision or attempt to supply extra arguments"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/files:list": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Access plugin files through the host; requires an active tool lease",
+        "description": "Requires files.read. No arbitrary filesystem paths. Writes are idempotent per step. Project folders must be granted by the user.",
+        "operationId": "plugin_files_list",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  }
+                },
+                "required": [
+                  "step_id",
+                  "lease_token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/files:read": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Access plugin files through the host; requires an active tool lease",
+        "description": "Requires files.read. No arbitrary filesystem paths. Writes are idempotent per step. Project folders must be granted by the user.",
+        "operationId": "plugin_files_read",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "file_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "step_id",
+                  "lease_token",
+                  "file_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/files:write": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Access plugin files through the host; requires an active tool lease",
+        "description": "Requires files.write. No arbitrary filesystem paths. Writes are idempotent per step. Project folders must be granted by the user.",
+        "operationId": "plugin_files_write",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "PluginSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "step_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "filename": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "data_base64": {
+                    "type": "string",
+                    "maxLength": 22369624
+                  },
+                  "destination": {
+                    "type": "string",
+                    "enum": [
+                      "temporary",
+                      "project"
+                    ]
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "step_id",
+                  "lease_token",
+                  "filename",
+                  "data_base64"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugin-files/{plugin}": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "List files, granted folders and available projects",
+        "operationId": "admin_plugin_files_list",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Upload an input file to the configured folder",
+        "operationId": "admin_plugin_files_upload",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugin-files/{plugin}/storage": {
+      "put": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Grant project folders and select default output destination",
+        "operationId": "admin_plugin_file_storage",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "project_ids": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "default_project_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "project_ids"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/plugin-files/{plugin}/{id}": {
+      "delete": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Delete a file while preserving operation receipt",
+        "operationId": "admin_plugin_file_delete",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "403": {
+            "description": "Permission or folder not granted"
+          },
+          "409": {
+            "description": "Stale operation or conflict"
+          },
+          "422": {
+            "description": "Invalid request"
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}/download": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Download an output or uploaded input file",
+        "operationId": "plugin_file_download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plugins/{plugin}/documents:extract": {
+      "post": {
+        "operationId": "plugin_document_extract",
+        "summary": "Extract a source attachment with a binary reader or built-in parser",
+        "description": "Signed request; requires documents.extract. Source connector supplies bytes. Pending requests are scoped to that connector and expire after 15 minutes. Poll with request_id without resending bytes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "filename",
+                      "data_base64"
+                    ],
+                    "properties": {
+                      "filename": {
+                        "type": "string",
+                        "maxLength": 255
+                      },
+                      "data_base64": {
+                        "type": "string",
+                        "maxLength": 22369624
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "request_id"
+                    ],
+                    "properties": {
+                      "request_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Extracted text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "truncated"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Conversion queued; poll with request_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "pending",
+                    "request_id"
+                  ],
+                  "properties": {
+                    "pending": {
+                      "type": "boolean"
+                    },
+                    "request_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Selected conversion failed; not replaced by another parser"
           }
         }
       }
@@ -4102,7 +4701,9 @@
                 "workflow.submit",
                 "workflow.execute",
                 "documents.write",
-                "address_book.search"
+                "address_book.search",
+                "files.read",
+                "files.write"
               ]
             }
           },
@@ -4239,6 +4840,14 @@
             "items": {
               "$ref": "#/components/schemas/PluginTool"
             }
+          },
+          "file_readers": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/PluginFileReader"
+            },
+            "description": "Declared readable formats, scoped to the source. Used for RAG routing of connected folders; does not grant access to additional files or projects."
           }
         }
       },
@@ -4765,6 +5374,53 @@
           },
           "idempotent": {
             "type": "boolean"
+          },
+          "binary_output": {
+            "type": "boolean",
+            "description": "Host-saved binary result; requires file_transport=binary, side_effects and idempotent."
+          }
+        }
+      },
+      "PluginFileReader": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tool_id",
+          "extensions",
+          "mime_types",
+          "max_file_bytes"
+        ],
+        "properties": {
+          "tool_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "description": "Local ID of an idempotent read-only tool in the same scope. Accepts file_id alone and returns required text (at most 200000 characters) and truncated (boolean), covering the whole document within the limit."
+          },
+          "extensions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^\\.[a-z0-9][a-z0-9._+-]{0,31}$"
+            }
+          },
+          "mime_types": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 255,
+              "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"
+            }
+          },
+          "max_file_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16777216
           }
         }
       }

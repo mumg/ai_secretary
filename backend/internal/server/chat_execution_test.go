@@ -15,6 +15,9 @@ func TestObjectChatLoadsTrustedContextAndSeparatesSessions(t *testing.T) {
 	s := testServer(t)
 	task := M(call(t, s, "POST", "/api/v1/tasks", M{"title": "Synthetic object", "description": "Synthetic constraints"}, 201).(map[string]any))
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{"context_type": "task", "context_id": task["id"]}, 201).(map[string]any))
+	if session["title"] != task["title"] {
+		t.Fatal("object session must use task title", session["title"])
+	}
 	if session["context_type"] != "task" {
 		t.Fatal("object binding missing")
 	}
@@ -22,9 +25,27 @@ func TestObjectChatLoadsTrustedContextAndSeparatesSessions(t *testing.T) {
 	if len(general) != 0 {
 		t.Fatal("object chat leaked into general scope")
 	}
+	all := call(t, s, "GET", "/api/v1/chat/sessions?include_objects=true&scope=common", nil, 200).([]any)
+	if len(all) != 1 || M(all[0].(map[string]any))["id"] != session["id"] {
+		t.Fatal("contextual session missing from unified chat list", all)
+	}
+	empty := call(t, s, "GET", "/api/v1/chat/sessions?include_objects=true&scope=all", nil, 200).([]any)
+	if len(empty) != 0 {
+		t.Fatal("object sessions bypassed project scope")
+	}
 	list := call(t, s, "GET", "/api/v1/chat/sessions?context_type=task&context_id="+str(task, "id"), nil, 200).([]any)
 	if len(list) != 1 {
 		t.Fatal("bound chat not found")
+	}
+	// Existing generic titles must also resolve in the unified list and direct read.
+	policySQL(t, s, "UPDATE chat_sessions SET title='Чат по объекту' WHERE id=$1", session["id"])
+	current := M(call(t, s, "GET", "/api/v1/chat/sessions/"+str(session, "id"), nil, 200).(map[string]any))
+	if current["title"] != task["title"] {
+		t.Fatal("legacy generic session title remained", current["title"])
+	}
+	unified := call(t, s, "GET", "/api/v1/chat/sessions?include_objects=true", nil, 200).([]any)
+	if M(unified[0].(map[string]any))["title"] != task["title"] {
+		t.Fatal("unified session list lost object title")
 	}
 	chatWorkflowModel(t, s, func(input M) any {
 		if obj(obj(input, "object_context"), "data")["title"] != "Synthetic object" {

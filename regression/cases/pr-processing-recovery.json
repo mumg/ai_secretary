@@ -1,7 +1,7 @@
 {
   "id": "pr-processing-recovery",
   "kind": "pr_processing_recovery",
-  "condition": "A synthetic mail source fails to synchronize and an event has a failed model analysis.",
+  "condition": "A synthetic mail source with a completed initial import fails during an incremental poll, and an event has a failed model analysis.",
   "reported_behavior": "The import flag blocks queued mail; failed events cannot be retried; provider rejection details risk exposing input content in logs.",
-  "expected_behavior": "Failed sync releases queued mail, explicit retry queues a failed event once, and provider diagnostics contain only fixed categories."
+  "expected_behavior": "Failed incremental sync releases already downloaded mail; incomplete initial backfill remains blocked until successful resume. Explicit retry queues a failed event once, and provider diagnostics contain only fixed categories."
 }

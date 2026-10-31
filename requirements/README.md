@@ -14,6 +14,12 @@
 
 | Область | Документ |
 | --- | --- |
+| Актуальные релизы GitHub и удаление предыдущих поставок | [github-release-retention.md](github-release-retention.md) |
+| Уведомления о завершении и непрочитанных результатах AI-чата | [chat-unread-results.md](chat-unread-results.md) |
+| Запись и повторное использование знаний в AI-чате | [chat-memory-tools.md](chat-memory-tools.md) |
+| Рабочая контекстная память AI-чата | [chat-context-memory.md](chat-context-memory.md) |
+| Предпросмотр по запросу и сборка из диалога | [chat-previews.md](chat-previews.md) |
+| Вложения AI-чата: скрепка, drag-and-drop и локальная передача | [chat-files.md](chat-files.md) |
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Веб-интерфейс | [WEB_UI_REQUIREMENTS.md](WEB_UI_REQUIREMENTS.md) |
 | Вкладка «Персоны», общий справочник и проверка транскрипций | [person-directory.md](person-directory.md) |
@@ -21,15 +27,22 @@
 | Склонение имён и фамилий для заголовков | [person-name-formatting.md](person-name-formatting.md) |
 | Чат объектов и динамические процессы AI | [dynamic-object-chat.md](dynamic-object-chat.md) |
 | Автоматизация исходящей почты и правило сохранения в черновики | [outgoing-mail-automation.md](outgoing-mail-automation.md) |
+| Очерёдность цепочек после первичного backfill | [message-processing-order.md](message-processing-order.md) |
+| Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
+| Внешние навыки, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
+| Навык презентаций MWS и фирменные ресурсы | [mts-presentation-skill.md](mts-presentation-skill.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
+| Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
+| Подключение внешних MCP-серверов и инструменты LLM-чата | [external-mcp.md](external-mcp.md) |
 | Переписки и объединение писем | [EMAIL_THREADS.md](EMAIL_THREADS.md) |
 | Ручной терминологический словарь и коррекция ASR-транскриптов, включая МТС Линк | [terminology-dictionary-service.md](terminology-dictionary-service.md) |
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
 | Удалённая диагностика Windows без передачи пользовательских данных | [support.md](support.md) |
 | Каталог диагностических функций плагинов и инструкции для LLM | [plugins/diagnostics.md](plugins/diagnostics.md) |
 | Удаление Windows-установки с сохранением данных | [windows-cleaner.md](windows-cleaner.md) |
+| AMD Ryzen AI NPU в Windows | [windows-ryzen-ai.md](windows-ryzen-ai.md) |
 | Варианты Windows-установщика, включая EmbeddingGemma 2 | [windows-packaging.md](windows-packaging.md) |
 | Локальные обновления macOS и Linux | [local-updates.md](local-updates.md) |
 | Ускорение общего сервиса llama.cpp | [local-model-acceleration.md](local-model-acceleration.md) |
@@ -45,10 +58,12 @@
 | Watchdog обработчиков и очереди | [worker-watchdog.md](worker-watchdog.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
+| Инструментальные плагины без источника и подключения | [plugins/tool-packages.md](plugins/tool-packages.md) |
 | Плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
 | Асинхронные подтверждения и редактирование контекста в Review | [review.md](review.md) |
 | Событийный конвейер, workflow, редактор n8n, симуляция, пакетные процессы, базовая обработка объектов, опциональные вызовы, JS, отправка писем и изменение графа по промпту | [workflow.md](workflow.md) |
 | Формат переноса workflow, проверка плагинов и сопоставление источников | [workflow-transfer.md](workflow-transfer.md) |
+| Плагин Microsoft Office, файлы и папки проектов | [plugins/microsoft-office.md](plugins/microsoft-office.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |

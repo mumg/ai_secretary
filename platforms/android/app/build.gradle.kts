@@ -46,7 +46,7 @@ android {
         applicationId = "net.muratov.assistant"
         minSdk = 26
         targetSdk = 36
-        versionCode = 76
+        versionCode = 82
         versionName = rootProject.file("../../version").readText().trim()
         manifestPlaceholders["usesCleartextTraffic"] = "false"
 

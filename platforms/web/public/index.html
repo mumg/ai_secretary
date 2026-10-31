@@ -39,6 +39,7 @@
       <button class="tab active" data-panel="sources">Источники</button>
       <button class="tab" data-panel="workflows">Процессы</button>
       <button class="tab" data-panel="plugins">Плагины</button>
+      <button class="tab" data-panel="skills">Навыки</button>
       <button class="tab" data-panel="tags">Проекты</button>
       <button class="tab" data-panel="dictionary">Словарь</button>
       <button class="tab" data-panel="aiInstructions">Инструкции AI</button>
@@ -51,6 +52,7 @@
       <button class="tab" data-panel="logs">Логи</button>
     </nav>
 
+    <section id="skills" class="panel"></section>
     <section id="aiInstructions" class="panel"><h2>Инструкции AI</h2><p>Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.</p><form id="ai-instructions-form"><label>Дополнительные правила<textarea name="text" rows="18" maxlength="32000" placeholder="Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события."></textarea></label><button>Сохранить</button></form><p id="ai-instructions-message" role="status"></p></section>
     <section id="persons" class="panel" data-person-directory><h2>Персоны</h2>
 
@@ -263,7 +265,7 @@
         <form id="llmConnectionForm" class="settings-grid" hidden>
           <h3 class="wide">Подключение модели</h3>
           <label>Название<input id="llmConnectionLabel" required maxlength="255"></label>
-          <label>Тип API<select id="llmConnectionProvider"><option value="llama_cpp">Встроенная LLM</option><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
+          <label>Тип API<select id="llmConnectionProvider"><option value="llama_cpp">Встроенная LLM</option><option value="fastflowlm">AMD Ryzen AI NPU</option><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
           <label>URL API<input id="llmConnectionUrl" type="url" required></label>
           <label>API-ключ<input id="llmConnectionKey" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
           <label>Доступные модели<select id="llmConnectionModels"><option value="">Загрузите список или введите модель вручную</option></select></label>
@@ -304,9 +306,16 @@
           </form>
         </section>
       </section>
+      <section id="ryzenAI" class="source-card" hidden>
+        <h3>AMD Ryzen AI NPU · FastFlowLM</h3>
+        <p>Модели NPU загружаются отдельно от GGUF. Требуются Windows 11, совместимый NPU XDNA 2 и актуальный драйвер AMD NPU.</p>
+        <p id="ryzenAIStatus" role="status"></p>
+        <button id="ryzenAICheck" type="button">Проверить NPU</button>
+        <div id="ryzenAIModels" class="source-list"></div>
+      </section>
       <form id="analysisConfigForm" class="settings-grid">
         <fieldset id="llmSettings" class="wide" data-configuration-widget="llm"><legend>Модель и настройки по умолчанию</legend>
-          <label>Подключение модели<select id="llmProvider"><option value="llama_cpp">Встроенная LLM</option><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option><option value="openai_compatible">Совместимый API</option></select></label>
+          <label>Подключение модели<select id="llmProvider"><option value="llama_cpp">Встроенная LLM</option><option value="fastflowlm">AMD Ryzen AI NPU</option><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option><option value="openai_compatible">Совместимый API</option></select></label>
           <div id="remoteModelSettings">
           <div class="two-columns"><label>URL API<input id="llmUrl" type="url"><small id="ollamaUrlHint">Адрес сервера Ollama, например http://localhost:11434</small><small id="lmstudioUrlHint" hidden>Запустите сервер в LM Studio. Адрес, доступный серверу AI Секретаря: например http://localhost:1234/v1. Ключ нужен, только если включена авторизация.</small><small id="compatibleUrlHint" hidden>Укажите базовый URL совместимого API и любую доступную текстовую модель. Для анализа нужна поддержка JSON Schema.</small><small id="openaiUrlHint" hidden>Для OpenAI укажите https://api.openai.com/v1 или URL совместимого API.</small></label><label>Модель<select id="llmModel" aria-describedby="llmModelsStatus"></select><small id="llmModelsStatus" role="status" aria-live="polite"></small></label></div>
           <div class="actions"><button id="refreshLlmModels" type="button">Обновить список моделей</button><label class="toggle"><input id="llmManualModel" type="checkbox">Указать модель вручную</label></div>
@@ -431,15 +440,15 @@
         <a id="sourceWizardHelp" target="_blank" rel="noopener noreferrer" hidden>Открыть инструкцию</a>
       </div>
       <div class="form-stack">
-        <label>Тип<select id="sourceType"><option value="imap">IMAP</option><option value="exchange">Microsoft Exchange (EWS)</option><option value="mts_link" disabled>МТС Линк (старый источник)</option><option value="external_tasks">Внешний API задач</option></select></label>
+        <label>Тип<select id="sourceType"><option value="imap">IMAP</option><option value="exchange">Microsoft Exchange (EWS)</option><option value="mts_link" disabled>МТС Линк (старый источник)</option><option value="external_tasks">Внешний API задач</option><option value="mcp">Внешний MCP-сервер</option></select></label>
         <div id="nativeSourceFields">
         <div class="inline"><label>Идентификатор<input id="sourceId" pattern="[a-zA-Z0-9_-]+" required placeholder="work_mail"></label><label>Название<input id="sourceLabel" required placeholder="Рабочая почта"></label></div>
         <label class="toggle"><input id="sourceEnabled" type="checkbox" checked><span>Подключение включено</span></label>
         <fieldset class="source-tag-fieldset"><legend>Проекты</legend><div id="sourceTagPicker" class="tag-picker"></div></fieldset>
         <div id="sourceFields"></div>
-        <label>Глубина создания задач и поручений, дней<input id="sourceAssignmentDays" type="number" min="0" max="365" step="1" required></label>
+        <div id="sourceHistoryFields"><label>Глубина создания задач и поручений, дней<input id="sourceAssignmentDays" type="number" min="0" max="365" step="1" required></label>
         <p class="hint">Период до добавления источника, из которого можно создавать задачи и поручения. 0 — только новые события. Более старая переписка остаётся в архиве. Глубина загрузки истории задаётся отдельно.</p>
-        <p id="sourceAssignmentLegacyHint" class="hint" hidden>У этого источника ограничение не задано. Оставьте поле пустым, чтобы сохранить прежнее поведение. Уже созданные задачи и поручения сохранятся.</p>
+        <p id="sourceAssignmentLegacyHint" class="hint" hidden>У этого источника ограничение не задано. Оставьте поле пустым, чтобы сохранить прежнее поведение. Уже созданные задачи и поручения сохранятся.</p></div>
         <details id="sourceLinkRules">
           <summary>Правила разбора ссылок на источник</summary>
           <p class="hint">По одному регулярному выражению на строку. Идентификатор встречи извлекается из группы <code>(?P&lt;meeting_id&gt;...)</code>. Тип и идентификатор источника берутся из этой формы. Применяется первое совпавшее правило.</p>
@@ -450,7 +459,8 @@
           <p id="sourceLinkTestResult" class="hint" role="status" aria-live="polite"></p>
           <p class="hint">Проверка использует введённые правила без сохранения. Чтобы применить их, сохраните источник.</p>
         </details>
-        <label><span id="credentialLabel">Пароль или токен</span> <small id="credentialHint">обязателен при первом подключении</small><input id="sourceCredential" type="password" autocomplete="new-password"></label>
+        <label id="sourceCredentialField"><span id="credentialLabel">Пароль или токен</span> <small id="credentialHint">обязателен при первом подключении</small><input id="sourceCredential" type="password" autocomplete="new-password"></label>
+        <label id="sourceClearCredentialField" class="toggle" hidden><input id="sourceClearCredential" type="checkbox"><span>Удалить сохранённый токен</span></label>
         </div>
         <div id="pluginSourceFields" hidden>
           <label>Название источника<input id="pluginSourceLabel" maxlength="255"></label>
@@ -496,6 +506,9 @@
   </dialog>
 
   <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/admin/assets/markdown-it.min.js" defer></script>
+  <script src="/admin/assets/skills.js" defer></script>
+  <script src="/admin/assets/plugin-files.js" defer></script>
   <script src="/admin/assets/admin.js?v=0.7.168" defer></script>
   <script src="/admin/assets/llm-routing.js?v=2" defer></script>
   <script src="/admin/assets/plugin-source-wizard.js?v=0.7.168" defer></script>
@@ -504,6 +517,7 @@
   <script src="/admin/assets/folder-sources.js" defer></script>
   <script src="/admin/assets/rag-settings.js" defer></script>
   <script src="/admin/assets/local-models.js?v=1" defer></script>
+  <script src="/admin/assets/ryzen-ai.js?v=1" defer></script>
   <script src="/admin/assets/terminology.js" defer></script>
   <script src="/admin/assets/ai-instructions.js" defer></script>
   <script src="/admin/assets/persons.js" defer></script>

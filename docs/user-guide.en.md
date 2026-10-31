@@ -23,6 +23,10 @@ New tasks and assignments remain highlighted until acknowledged. Opening one ack
 
 Actions include **Confirm**, **Complete**, **Cancel**, **Remind**, and **Edit task**. The editor fills the reading pane and changes title, description, priority, and due date. Scheduled reminders can be removed before delivery. **New task** creates a task manually; closing the form keeps the entered draft. Mobile apps can turn a dictated note into a task: speech is recognized on the device and the model formats the task.
 
+In **Chat with AI**, ask for queue status, find and prioritize a processing job, or pause and resume background work. To clear a queue, specify message analysis, task checks, conversation summaries, or meeting context. The preview lists waiting jobs; clearing retains original materials and completed results and skips new or active work. Cancelled jobs can be explicitly returned to processing. Prioritizing a job does not mean its analysis has finished.
+
+After the initial source import, conversations with the most recent messages are processed first. Within each conversation, original messages precede replies. A new reply raises its conversation’s priority but waits for its unfinished prefix; completed results remain available as context. An interrupted initial import resumes before analysis starts.
+
 ## Assignments
 
 An assignment has an assignee, expected outcome, evidence, and a history of changes. Filter by assignee, status, or due date. You can mark it in progress, send it for review, accept completion, or cancel it. Terminal assignments move to **Archive**. When an assignee delegates work in a later message, the system may update the assignee; inspect the source and change history if the assignment looks wrong.
@@ -43,7 +47,7 @@ Under **User and calendar → Meeting results**, set **Summary automation for me
 
 **Threads** groups related messages. Each thread shows its current overview, individual topics, decisions, open questions, next steps, and a history of changes. Messages appear newest first and can be opened in full. The overview is updated for new messages and when a changed analysis algorithm explicitly triggers reanalysis.
 
-**Chat with AI** answers questions using the saved archive and may cite messages or meeting results. Select a citation to inspect its source. Enter sends a question; Shift+Enter inserts a line break. Verify consequential answers against their cited sources: a model answer is not proof that another person acted.
+The **Chat with AI** tab in the sidebar opens chat across the workspace. Answers may cite messages or meeting results. Select a citation to inspect its source, then use **Back** to return to chat. Switching sections preserves your conversation and unsent text. Enter sends a question; Shift+Enter inserts a line break. Verify consequential answers against their cited sources: a model answer is not proof that another person acted.
 
 **New chat** starts an independent conversation in the selected space or project. Select a conversation above the messages and ask follow-up questions: the server retains and uses only that chat’s history. **Delete chat** removes its questions, answers and pending jobs. Existing history is preserved in conversations for the corresponding project scopes. Conversations survive app restarts.
 
@@ -62,6 +66,8 @@ You can configure meeting-link extraction rules and test a URL in the source for
 On the **Plugins** tab, upload or remove a package. On the **Sources** tab, select **Connect source** and choose a type provided by the package. Each connection gets its own card for credentials, sign-in and activation. One package can serve multiple independently configured sources. Removing a package removes all its sources and saved credentials from settings. Imported-data retention depends on the plugin: GitLab removes its cards and analysis history with the source.
 
 For GitLab, create a source, enter the HTTPS URL and a PAT with `read_api` access, then select projects, groups, or both from the catalogs. A group includes projects in its subgroups; overlaps are processed once. Source details show names instead of IDs. Set the initial history depth in days and polling interval in seconds. The plugin creates one card per directly assigned issue or merge request, analyzes it with the configured LLM, and displays the result in the card. **Repeat analysis** checks for new issue comments or MR commits. Removing a project or group deletes cards and analysis history that are no longer in the selected scope.
+
+The **Microsoft Office** plugin is installed as a separate package and adds DOCX, XLSX and PPTX reading and creation tools to AI Chat. After configuring the source, open **Files and folders**, grant project folders and select the default save location. You can also upload documents and PNG/JPEG assets, download results and delete files there. Temporary files remain until you delete them; changing the default folder does not move existing files. Excel formulas are saved without recalculation. Plugins start when work is queued or synchronization is due and stop after completing work; their tool catalog remains available while idle.
 
 ## Attachments and SSO sign-in
 

@@ -119,12 +119,15 @@ func (q *request) budgetLLM(ctx context.Context, cfg M, messages []M, schema jso
 	current := sharedLLMContext(cfg)
 	// An estimate is not an authoritative tokenizer for a remote model. Never
 	// reject its request or derive a tiny generation cap from that estimate.
-	if str(cfg, "provider") != "llama_cpp" {
+	if !builtinLLMProvider(str(cfg, "provider")) {
 		effective := copyMap(cfg)
 		effective["context_length"] = current
 		effective["effective_output_tokens"] = 0
 		slog.Info("LLM token budget", "input_tokens_estimated", input, "context_owner", "model_server", "generation_limit", "provider_default", "count_method", "generic_tokenizer_with_margin")
 		return effective, nil
+	}
+	if str(cfg, "provider") == "fastflowlm" && current > 16384 {
+		return nil, &llmFailure{terminal: true, contextLimit: true, message: "Для Ryzen AI NPU задайте общий контекст модели не более 16384 токенов"}
 	}
 	reserve := max(1, output)
 	chosen, err := chooseLLMContext(input, reserve, current, current)

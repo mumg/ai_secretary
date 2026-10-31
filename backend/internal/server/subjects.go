@@ -206,8 +206,12 @@ func (q *request) reconcileThread(event M) M {
 	sort.Strings(tokens)
 	headers := obj(event, "raw_headers")
 	headers["Subject-Token-Classification"] = M{"version": 1, "subject_key": key, "tokens": classification}
+	prepared := obj(headers, "Mail-Queue-Thread")
+	if num(prepared, "version") == mailQueueThreadVersion && str(prepared, "basis") == "source" && str(prepared, "thread_id") == str(event, "thread_external_id") {
+		return q.update("communication_events", event["id"], M{"subject_key": key, "subject_tokens": tokens, "raw_headers": headers})
+	}
 	event = q.update("communication_events", event["id"], M{"subject_key": key, "subject_tokens": tokens, "raw_headers": headers})
-	group := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND event_type='email' AND subject_key=$2 ORDER BY occurred_at,id", event["source_id"], key)
+	group := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND event_type='email' AND subject_key=$2 AND (coalesce(raw_headers::jsonb->'Mail-Queue-Thread'->>'basis','')<>'source' OR thread_external_id=$3) ORDER BY occurred_at,id", event["source_id"], key, event["thread_external_id"])
 	audit := M{"version": 2, "method": "exact_subject", "subject_key": key}
 	target := key
 	known := false

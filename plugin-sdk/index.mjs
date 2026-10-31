@@ -342,6 +342,7 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
   const routes = {conversations: 'conversations:batch', tasks: 'tasks:batch', meetings: 'meetings:batch',
     taskList: 'tasks:list', taskState: 'tasks:state', taskDelete: 'tasks:delete',
     taskAnalysisResult: 'tasks:analysis-result', documentExtract: 'documents:extract', documentSync: 'documents:sync', status: 'status',
+    filesList: 'files:list', filesRead: 'files:read', filesWrite: 'files:write',
     resourceClaim: 'resource-jobs:claim', resourceComplete: 'resource-jobs:complete',
     workflowSubmit: 'workflow:submit', workflowPoll: 'workflow:poll', workflowDataComplete: 'workflow:data-complete',
     workflowComponentClaim: 'workflow:component-claim', workflowComponentComplete: 'workflow:component-complete',
@@ -350,7 +351,7 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
     contextPut: 'context:put', contextDelete: 'context:delete', llm: 'llm:analyze'};
   if (!routes[resource]) throw new TypeError('invalid plugin resource');
   const path = `/api/v1/plugins/${pluginId}/${routes[resource]}`;
-  return async (payload, { signal } = {}) => {
+  const send = async (payload, { signal } = {}) => {
     const body = JSON.stringify(payload);
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (signal?.aborted) throw signal.reason || new Error('Request aborted');
@@ -369,12 +370,23 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
         await sleep(250 * 2 ** (attempt - 1), signal);
         continue;
       }
-      if (response.status === (resource === 'conversations' ? 202 : 200)) return response.json();
+      if (response.status === (resource === 'conversations' ? 202 : 200) || resource === 'documentExtract' && response.status === 202) return response.json();
       const detail = await response.json().then(value => value?.detail).catch(() => '');
       const error = new PluginApiError(response.status, detail);
       if (!error.retryable || attempt === maxAttempts) throw error;
       await sleep(250 * 2 ** (attempt - 1), signal);
     }
+  };
+  if(resource !== 'documentExtract') return send;
+  return async(payload, options={})=>{
+    let result=await send(payload, options);
+    for(let poll=0;result.pending===true;poll++){
+      if(poll>=900 || typeof result.request_id!=='string')throw new Error('Document conversion did not complete');
+      if(options.signal?.aborted)throw options.signal.reason || new Error('Request aborted');
+      await sleep(1000,options.signal);
+      result=await send({request_id:result.request_id},options);
+    }
+    return result;
   };
 }
 

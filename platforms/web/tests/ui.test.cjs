@@ -20,6 +20,7 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
   w.fetch = api.handle;
   w.AbortController = AbortController;
   w.structuredClone = structuredClone;
+  if (options.desktopFiles) w.SecretaryDesktopFiles = options.desktopFiles;
   w.setInterval = () => 0;
   const statusTimers = new Map();
   const setTimeout = w.setTimeout.bind(w), clearTimeout = w.clearTimeout.bind(w);
@@ -30,6 +31,9 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
     return id;
   };
   w.clearTimeout = (id) => { if (!statusTimers.delete(id)) clearTimeout(id); };
+  // jsdom implements animation frames using intervals, which this fixture
+  // disables to suppress background polling. Visibility tests need real frames.
+  if(options.animationFrames){w.requestAnimationFrame=fn=>w.setTimeout(fn,0);w.cancelAnimationFrame=id=>w.clearTimeout(id);}
   const sockets = [];
   const chatStreams = [];
   if (options.chatStreams) w.EventSource = class {
@@ -76,6 +80,8 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
     "app-core.js",
     "realtime.js",
     "object-chat.js",
+    "chat-files.js",
+    "chat-unread.js",
     "app.js",
   ])
     w.eval(fs.readFileSync(path.join(root, "assets", file), "utf8"));
@@ -444,10 +450,73 @@ test("failed refresh retains current list and provides a retry", async (t) => {
   await settle();
   assert.equal(d.querySelector("#list-error").hidden, true);
 });
+test("AI chat is a full navigation section and preserves drafts across tabs and browser history", async (t) => {
+  const { w, d, api } = setup(t);
+  await settle();
+  assert.equal(d.querySelector("#chat-toggle"), null);
+  assert.equal(d.querySelector("#chat-close"), null);
+  click(d, '[data-tab="chat"]');
+  await settle();
+  assert.equal(d.querySelector('[data-tab="chat"]').getAttribute("aria-current"), "page");
+  assert.equal(d.querySelector('[data-tab="tasks"]').getAttribute("aria-current"), "false");
+  assert.equal(d.querySelector(".layout").classList.contains("chat-section"), true);
+  assert.equal(d.querySelector(".list-body").hidden, true);
+  assert.equal(d.querySelector("#chat-pane").hidden, false);
+  assert.match(w.location.hash, /^#tab=chat/);
+  assert.doesNotMatch(d.querySelector("#chat-pane").textContent, /Архив переписок|Что найти в архиве|Спросите о решении, поручении или договорённости/);
+  d.querySelector("#message").value = "Synthetic unsent text";
+  d.querySelector("#chat-scroll").scrollTop = 95;
+  const chatHash = w.location.hash;
+  click(d, '[data-tab="tasks"]');
+  await settle();
+  assert.equal(d.querySelector(".list-body").hidden, false);
+  assert.equal(d.querySelector(".layout").classList.contains("chat-section"), false);
+  w.history.back();
+  await settle(); await settle();
+  assert.equal(w.location.hash, chatHash);
+  assert.equal(d.querySelector("#message").value, "Synthetic unsent text");
+  assert.equal(d.querySelector("#chat-scroll").scrollTop, 95);
+  click(d, '[data-tab="threads"]');
+  await settle();
+  const callsBeforeChat = api.calls.length;
+  click(d, '[data-tab="chat"]');
+  await settle();
+  assert.equal(d.querySelector("#message").value, "Synthetic unsent text");
+  assert.equal(api.calls.slice(callsBeforeChat).some(call => ["/tasks", "/threads", "/meetings"].includes(call.path)), false);
+});
+
+test("new and legacy chat links open the dedicated section without loading other lists", async (t) => {
+  for (const hash of ["#tab=chat", "#tab=tasks&chat=1&chat_id=session1"]) {
+    await t.test(hash, async (t) => {
+      const { w, d, api } = setup(t, createAPI(), hash);
+      await settle();
+      assert.equal(d.querySelector('[data-tab="chat"]').getAttribute("aria-current"), "page");
+      assert.equal(d.querySelector(".list-body").hidden, true);
+      assert.equal(d.querySelector("#chat-pane").hidden, false);
+      assert.ok(d.querySelector("#chat-messages strong"));
+      assert.equal(api.calls.some(call => ["/tasks", "/threads", "/meetings"].includes(call.path)), false);
+      assert.match(w.location.hash, /^#tab=chat/);
+    });
+  }
+});
+
+test("empty AI chat has a composer and conversation controls without archive introduction", async (t) => {
+  const api = createAPI();
+  api.data.chat = [];
+  api.data.chatSessions = [];
+  const { d } = setup(t, api, "#tab=chat");
+  await settle();
+  assert.equal(d.querySelector("#chat-messages").textContent, "");
+  assert.equal(d.querySelector("#chat-pane .empty"), null);
+  assert.equal(d.querySelector("#message").disabled, false);
+  assert.ok(d.querySelector("#chat-new"));
+  assert.ok(d.querySelector("#chat-project"));
+});
+
 test("chat Markdown, references and queue survive switching sections", async (t) => {
   const { w, d, api } = setup(t);
   await settle();
-  click(d, "#chat-toggle");
+  click(d, '[data-tab="chat"]');
   await settle();
   assert.ok(d.querySelector("#chat-messages strong"));
   assert.ok(d.querySelector("#chat-messages table"));
@@ -460,7 +529,7 @@ test("chat Markdown, references and queue survive switching sections", async (t)
   assert.match(d.querySelector("#chat-messages").textContent, /В очереди/);
   click(d, '[data-tab="threads"]');
   await settle();
-  click(d, "#chat-toggle");
+  click(d, '[data-tab="chat"]');
   await settle();
   assert.match(d.querySelector("#chat-messages").textContent, /Какие сроки/);
   click(d, '#chat-messages [data-open-id="event1"]');
@@ -471,7 +540,7 @@ test("chat Markdown, references and queue survive switching sections", async (t)
 test("chat shows live search sources and streamed draft, then replaces it on retry", async (t) => {
   const { w, d, api, chatStreams } = setup(t, createAPI(), "", "ru", { chatStreams: true });
   await settle();
-  click(d, "#chat-toggle");
+  click(d, '[data-tab="chat"]');
   await settle();
   d.querySelector("#message").value = "Нейтральный вопрос";
   d.querySelector("#chat-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
@@ -503,14 +572,15 @@ test("chat shows live search sources and streamed draft, then replaces it on ret
 });
 test("chat work indicator keeps elapsed time across live state changes", async t => {
   const {w,d,api,chatStreams}=setup(t,createAPI(),"","ru",{chatStreams:true});
-  await settle();click(d,'#chat-toggle');await settle();
+  await settle();click(d,'[data-tab="chat"]');await settle();
   d.querySelector('#message').value='Synthetic elapsed request';d.querySelector('#chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
   const row=api.data.chat.at(-1),stream=chatStreams.at(-1),start=Date.parse('2026-11-05T09:00:00Z');let now=start+125000;w.Date.now=()=>now;
   const update={type:'chat_update',id:row.id,status:'PROCESSING',control_state:'RUNNING',work_state:'working',created_at:'2026-11-05T09:00:00Z',stage:'tool_execution',message:'Synthetic current action',sources:[]};
   stream.message(update);const progress=()=>d.querySelector(`[data-request-id="${row.id}"] .chat-progress`);
   assert.match(progress().querySelector('.chat-work-state').textContent,/Работаю…/);assert.equal(progress().querySelector('time').textContent,'02:05');assert.equal(progress().querySelector('.chat-progress-title').textContent,'Synthetic current action');
   now+=1000;w.SecretaryObjectChat.tickElapsed();assert.equal(progress().querySelector('time').textContent,'02:06');
-  stream.message({...update,control_state:'PAUSED',work_state:'paused'});assert.match(progress().querySelector('.chat-work-state').textContent,/Приостановлено/);assert.equal(progress().querySelector('time').textContent,'02:06');
+  stream.message({...update,control_state:'PAUSED',work_state:'paused',updated_at:'2026-11-05T09:02:06Z'});assert.match(progress().querySelector('.chat-work-state').textContent,/Приостановлено/);assert.equal(progress().querySelector('time').textContent,'02:06');
+  now+=60000;w.SecretaryObjectChat.tickElapsed();assert.equal(progress().querySelector('time').textContent,'02:06');
   stream.message({...update,work_state:'waiting_user',stage:'tool_wait'});assert.match(progress().querySelector('.chat-work-state').textContent,/Ожидаю вашего ответа/);assert.doesNotMatch(progress().querySelector('.chat-work-state').textContent,/Работаю/);
   row.status='COMPLETED';row.answer='Synthetic result';stream.message({...update,status:'COMPLETED',work_state:'complete',answer:row.answer,references:[]});assert.equal(progress(),null);await settle();assert.equal(progress(),null);
 });
@@ -520,7 +590,7 @@ test("chat and status debug buttons immediately open and reuse one live debugger
   const opened = []; let focused = 0;
   const popup = { closed: false, focus() { focused++; } };
   w.open = (...args) => { opened.push(args); return popup; };
-  await settle(); click(d, "#chat-toggle"); await settle();
+  await settle(); click(d, '[data-tab="chat"]'); await settle();
   click(d, "#chat-debug"); click(d, "#chat-debug");
   assert.equal(opened.length, 1); assert.equal(focused, 2);
   assert.equal(opened[0][0], "/app/chat-debug");
@@ -741,7 +811,7 @@ test("websocket invalidation updates list and reading pane, preserving draft and
     /Название обновлено другим клиентом/,
   );
   assert.equal(d.querySelector("#list-scroll").scrollTop, 140);
-  click(d, "#chat-toggle");
+  click(d, '[data-tab="chat"]');
   await settle();
   const input = d.querySelector("#message");
   input.value = "Неотправленный вопрос";
@@ -1096,7 +1166,7 @@ test('project scope is selected explicitly and chat omits invalidated context', 
     if(u.pathname==='/api/v1/chat/requests')return reply(u.searchParams.get('scope')==='sample-project'?[{id:'old',query:'Old project question',answer:'Obsolete decision',tag_ids:['sample-project'],context_valid:false,status:'COMPLETED',created_at:'2025-01-01T00:00:00Z'}]:[]);
     return original(url,options);
   };
-  const {d,w}=setup(t,base);await settle();click(d,'#chat-toggle');await settle();
+  const {d,w}=setup(t,base);await settle();click(d,'[data-tab="chat"]');await settle();
   assert.equal(d.getElementById('suggest-project'),null);
   const project=d.getElementById('chat-project');project.value='sample-project';project.dispatchEvent(new w.Event('change'));await settle();
   d.getElementById('message').value='How does the sample protocol work?';
@@ -1190,7 +1260,7 @@ test("source declarations control arbitrary metric labels, order, summary and fo
 
 test('chat conversations can be created, switched and deleted without mixing messages', async t => {
  const api=createAPI();api.data.chat=[{id:"initial-turn",query:"Initial synthetic question",answer:"Initial synthetic answer",status:"COMPLETED",created_at:"2026-01-01T00:00:00Z",references:[],tag_ids:[],context_valid:true}];const {d,w}=setup(t,api);w.confirm=()=>true;
- await settle();click(d,'#chat-toggle');await settle();
+ await settle();click(d,'[data-tab="chat"]');await settle();
  assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);
  click(d,'#chat-new');await settle();const created=d.getElementById('chat-session').value;
  assert.notEqual(created,'session1');assert.equal(d.querySelectorAll('.chat-turn').length,0);
@@ -1207,7 +1277,7 @@ test('chat conversations can be created, switched and deleted without mixing mes
 test('failed chat deletion preserves conversation and history',async t=>{
  const api=createAPI();api.data.chat=[{id:"initial-turn",query:"Initial synthetic question",answer:"Initial synthetic answer",status:"COMPLETED",created_at:"2026-01-01T00:00:00Z",references:[],tag_ids:[],context_valid:true}];const original=api.handle;
  api.handle=async(url,options={})=>options.method==='DELETE'&&String(url).includes('/chat/sessions/')?{ok:false,status:503,json:async()=>({detail:'Temporary failure'})}:original(url,options);
- const {d,w}=setup(t,api);w.confirm=()=>true;await settle();click(d,'#chat-toggle');await settle();
+ const {d,w}=setup(t,api);w.confirm=()=>true;await settle();click(d,'[data-tab="chat"]');await settle();
  const id=d.getElementById('chat-session').value;click(d,'#chat-delete');await settle();
  assert.equal(d.getElementById('chat-session').value,id);assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);assert.match(d.getElementById('chat-error').textContent,/Temporary failure/);
 });
@@ -1637,7 +1707,7 @@ test('chat distinguishes waiting for a provider slot from intent classification 
  for(const [language,message] of [['ru','Ожидаю свободный слот LLM'],['en','Waiting for a free LLM slot'],['zh','正在等待可用的 LLM 槽位']]){
   await t.test(language,async t=>{
    const {w,d,api,chatStreams}=setup(t,createAPI(),'',language,{chatStreams:true});await settle();
-   click(d,'#chat-toggle');await settle();d.querySelector('#message').value='Synthetic question';
+   click(d,'[data-tab="chat"]');await settle();d.querySelector('#message').value='Synthetic question';
    d.querySelector('#chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
    const row=api.data.chat.at(-1),stream=chatStreams.at(-1);
    stream.message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'waiting_llm',message:'Ожидаю свободный слот LLM',sources:[],partial_answer:''});
@@ -1676,4 +1746,162 @@ test('navigation badges show all unread objects and hide zero without moving sel
  sockets[0].message({type:'status',data:{...api.data.system,new_counts:{review:0,tasks:0,delegations:2}}});await settle();
  assert.equal(d.querySelector('[data-new-count="review"]').hidden,true);
  assert.equal(d.querySelector('[data-new-count="delegations"]').textContent,'2');
+});
+
+test('AI tab announces completed unread results and session options keep their own counts',async t=>{
+ const api=createAPI();api.data.chatSessions=[{id:'session1',title:'Synthetic first chat',tag_ids:[],unread_count:2},{id:'session2',title:'Synthetic second chat',tag_ids:[],unread_count:1}];
+ const {d,sockets}=setup(t,api);await settle();
+ sockets[0].message({type:'status',data:{...api.data.system,new_counts:{chat:3}}});await settle();
+ const badge=d.querySelector('[data-new-count="chat"]');assert.equal(badge.hidden,false);assert.equal(badge.textContent,'3');assert.match(badge.title,/Обработка завершена/);
+ click(d,'[data-tab="chat"]');await settle();
+ assert.match(d.querySelector('#chat-session option[value="session1"]').textContent,/Synthetic first chat.*2/);
+ assert.match(d.querySelector('#chat-session option[value="session2"]').textContent,/Synthetic second chat.*1/);
+ assert.equal(badge.textContent,'3','opening a conversation without seeing the result must not clear it');
+ sockets[0].message({type:'status',data:{...api.data.system,new_counts:{chat:0}}});await settle();assert.equal(badge.hidden,true);
+});
+
+test('seeing a completed AI answer persists a receipt and clears its tab and session badges',async t=>{
+ const api=createAPI(),base=api.handle,receipts=[];
+ api.data.chatSessions=[{id:'session1',title:'Synthetic unread chat',tag_ids:[],unread_count:1}];
+ api.data.chat=[{...api.data.chat[0],id:'synthetic-result',session_id:'session1',status:'COMPLETED',answer:'Synthetic completed answer',result_revision:1,read_revision:0}];
+ api.data.system.new_counts={chat:1};
+ api.handle=async(url,options={})=>{
+  if(new URL(url,'http://localhost').pathname==='/api/v1/chat/requests/synthetic-result/viewed'){
+   receipts.push(JSON.parse(options.body));return {ok:true,status:200,json:async()=>({request:{id:'synthetic-result',result_revision:1,read_revision:1},new_counts:{chat:0}})};
+  }
+  return base(url,options);
+ };
+ const {d,w}=setup(t,api,"","ru",{animationFrames:true});await settle();click(d,'[data-tab="chat"]');await settle();assert.equal(receipts.length,0);
+ const rect={top:0,bottom:400,left:0,right:500,height:400,width:500};
+ d.getElementById('chat-scroll').getBoundingClientRect=()=>rect;
+ d.querySelector('#chat-messages .answer').getBoundingClientRect=()=>({...rect,top:100,bottom:200,height:100});
+ d.getElementById('chat-scroll').dispatchEvent(new w.Event('scroll'));await settle();
+ assert.deepEqual(receipts,[{result_revision:1}]);assert.equal(d.querySelector('[data-new-count="chat"]').hidden,true);
+ assert.doesNotMatch(d.querySelector('#chat-session').textContent,/Непрочитанных/);
+});
+
+test('knowledge renders Markdown and returns through original to the same chat',async t=>{
+ const api=createAPI(),base=api.handle;
+ const content='# Synthetic platform plan\n\n**Pilot confirmed**.\n\n## Решения\n\n- Use the existing service.\n\n## Следующие шаги\n\n- Prepare a report.\n\n<script>globalThis.syntheticInjected=true</script>';
+ const ref={key:'E1',kind:'knowledge',id:'synthetic-knowledge',title:'Synthetic knowledge',snippet:'Pilot confirmed'};api.data.chat[0].references=[ref];
+ const queries=[];api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');if(u.pathname==='/api/v1/rag/documents/synthetic-knowledge'){queries.push(u);return {ok:true,status:200,json:async()=>({id:ref.id,title:ref.title,kind:'thread',content:u.searchParams.get('offset')?'\n\n## Extra\n\n- Tail fact.':content,metadata:{kind:'analysis',source_kind:'thread',source_record_id:'thread1'},has_more:!u.searchParams.get('offset'),next_offset:u.searchParams.get('offset')?content.length+30:content.length,updated_at:'2026-01-01T10:00:00Z'})};}return base(url,options);};
+ const {w,d}=setup(t,api);await settle();click(d,'[data-tab="chat"]');await settle();d.querySelector('#message').value='Synthetic unsent draft';
+ const chatHash=w.location.hash;click(d,'#chat-messages [data-open-id="synthetic-knowledge"]');await settle();
+ assert.equal(queries[0].searchParams.get('format'),'markdown');const detail=d.querySelector('#detail');
+ assert.match(detail.textContent,/Результаты анализа/);assert.ok(detail.querySelector('.markdown strong'));assert.equal(detail.querySelectorAll('.markdown li').length,2);
+ assert.equal(detail.querySelector('script'),null);assert.equal(w.syntheticInjected,undefined);assert.equal(detail.querySelector('[data-detail-back]').textContent,'← Назад');
+ click(d,'[data-knowledge-more]');await settle();assert.equal(detail.querySelectorAll('.markdown li').length,3);
+ const knowledgeHash=w.location.hash;detail.scrollTop=155;d.querySelector('#list-scroll').scrollTop=70;
+ click(d,'#detail [data-open-id="thread1"]');await settle();assert.ok(d.querySelector('[data-detail-back]'));
+ click(d,'[data-detail-back]');await settle();await settle();assert.equal(w.location.hash,knowledgeHash);assert.equal(d.querySelectorAll('#detail .markdown li').length,3);assert.equal(d.querySelector('#detail').scrollTop,155);assert.equal(d.querySelector('#list-scroll').scrollTop,70);
+ click(d,'[data-detail-back]');await settle();await settle();assert.equal(w.location.hash,chatHash);assert.equal(d.querySelector('#chat-pane').hidden,false);assert.equal(d.querySelector('#message').value,'Synthetic unsent draft');assert.ok(d.querySelector('#chat-messages [data-open-id="synthetic-knowledge"]'));
+});
+
+test('knowledge pagination appends Markdown and direct links have no unrelated back target',async t=>{
+ const api=createAPI(),base=api.handle,queries=[];
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');if(u.pathname==='/api/v1/rag/documents/synthetic-page'){queries.push(u);const offset=Number(u.searchParams.get('offset')||0);return {ok:true,status:200,json:async()=>({id:'synthetic-page',title:'Synthetic knowledge page',kind:'document',metadata:{kind:'document'},content:offset?'\n- Second fact.':'## Facts\n\n- First fact.',has_more:!offset,next_offset:23,updated_at:'2026-01-01T10:00:00Z'})};}return base(url,options);};
+ const {d}=setup(t,api,'#tab=tasks&kind=knowledge&id=synthetic-page');await settle();assert.equal(d.querySelector('[data-detail-back]'),null);click(d,'[data-knowledge-more]');await settle();assert.equal(queries[1].searchParams.get('format'),'markdown');assert.equal(queries[1].searchParams.get('offset'),'23');assert.equal(d.querySelectorAll('#detail .markdown li').length,2);assert.equal(d.querySelector('[data-knowledge-more]'),null);
+});
+
+
+test('knowledge direct project scope survives loading before project options',async t=>{
+ const api=createAPI(),base=api.handle;let scope;
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');if(u.pathname==='/api/v1/rag/documents/scoped-knowledge'){scope=u.searchParams.get('project_ids');return {ok:true,status:200,json:async()=>({id:'scoped-knowledge',title:'Synthetic scoped knowledge',kind:'document',content:'Scoped material',metadata:{kind:'document'},has_more:false})};}return base(url,options);};
+ const {d}=setup(t,api,'#tab=tasks&kind=knowledge&id=scoped-knowledge&chat_scope=synthetic-project');await settle();assert.equal(scope,'synthetic-project');assert.match(d.querySelector('#detail').textContent,/Scoped material/);
+});
+
+for (const [tab,kind,id] of [['tasks','task','task1'],['results','result','result1'],['delegations','delegation','synthetic-delegation']]) {
+ test(`floating AI button opens a fresh contextual session from ${kind}`,async t=>{
+  const api=createAPI(),original=api.handle;const created=[];
+  api.handle=async(url,options={})=>{
+   const p=new URL(url,'http://localhost').pathname;
+   if(p==='/api/v1/chat/sessions'&&options.method==='POST')created.push(JSON.parse(options.body));
+   if(p.includes('/delegations')){
+    const record={id,title:'Вымышленное поручение',description:'Описание',expected_result:'Результат',status:'ASSIGNED',history:[]};
+    return {ok:true,status:200,json:async()=>p.endsWith('/delegations')?{items:[record],has_more:false,recipients:[]}:record};
+   }
+   return original(url,options);
+  };
+  const {d,w}=setup(t,api,`#tab=${tab}&kind=${kind}&id=${id}`);await settle();
+  assert.equal(d.querySelector('#detail .object-chat'),null);
+  assert.equal(d.querySelector('#detail textarea'),null);
+  const button=d.querySelector('[data-object-chat-launch]');assert.ok(button);assert.match(button.textContent,/Чат с AI/);
+  assert.equal(created.length,0,'Opening a detail must not create a session');
+  button.click();button.click();await settle();await settle();
+  assert.equal(created.length,1);assert.equal(created[0].context_type,kind);assert.equal(created[0].context_id,id);
+  assert.equal(d.querySelector('[data-tab="chat"]').getAttribute('aria-current'),'page');
+  assert.equal(d.querySelector('#chat-pane').hidden,false);
+  const first=d.querySelector('#chat-session').value;assert.equal(api.data.chatSessions.find(s=>s.id===first).context_id,id);
+  d.querySelector('#message').value='Вопрос по объекту';d.querySelector('#chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+  assert.equal(api.data.chat.at(-1).session_id,first);
+  click(d,`[data-tab="${tab}"]`);await settle();click(d,`[data-open-id="${id}"]`);await settle();
+  click(d,'[data-object-chat-launch]');await settle();await settle();
+  assert.notEqual(d.querySelector('#chat-session').value,first);assert.equal(created.length,2);
+  assert.ok(api.data.chatSessions.some(s=>s.id===first),'Previous conversation retained');
+ });
+}
+
+test('failed contextual session creation keeps detail available for retry',async t=>{
+ const api=createAPI(),original=api.handle;let fail=true;
+ api.handle=async(url,options={})=>{
+  if(new URL(url,'http://localhost').pathname==='/api/v1/chat/sessions'&&options.method==='POST'&&fail)return {ok:false,status:503,json:async()=>({detail:'Временная ошибка создания чата'})};
+  return original(url,options);
+ };
+ const {d}=setup(t,api,'#tab=tasks&kind=task&id=task1');await settle();
+ click(d,'[data-object-chat-launch]');await settle();
+ assert.equal(d.querySelector('[data-tab="tasks"]').getAttribute('aria-current'),'page');
+ assert.equal(d.querySelector('[data-object-chat-launch]').disabled,false);
+ assert.match(d.body.textContent,/Временная ошибка создания чата/);
+ fail=false;click(d,'[data-object-chat-launch]');await settle();await settle();
+ assert.equal(d.querySelector('[data-tab="chat"]').getAttribute('aria-current'),'page');
+});
+
+test('generated file answer renders only the filename as an internal download link',async t=>{
+ const api=createAPI(),url='/api/v1/files/11111111-2222-4333-8444-555555555555/download';
+ api.data.chat=[{id:'synthetic-file-turn',query:'Создай презентацию',answer:`**Ссылка для скачивания:** [Обзор_решения.pptx](${url})\n\n> Примечание о шрифте.`,status:'COMPLETED',created_at:'2026-01-01T00:00:00Z',references:[],tag_ids:[],context_valid:true}];
+ const {d,w}=setup(t,api,'#tab=chat&chat=1');await settle();
+ const answer=d.querySelector('[data-request-id="synthetic-file-turn"] .answer'),link=answer.querySelector('a');
+ assert.ok(link);assert.equal(link.textContent,'Обзор_решения.pptx');assert.equal(link.getAttribute('href'),url);
+ assert.ok(link.hasAttribute('download'));assert.equal(link.hasAttribute('target'),false);
+ assert.doesNotMatch(answer.textContent,/Ссылка для скачивания|api\/v1\/files/);assert.match(answer.textContent,/Примечание о шрифте/);
+ const C=w.SecretaryCore;
+ for(const unsafe of ['//evil.example/file','/admin','/api/v1/files/not-an-id/download',url+'/../admin',url+'?redirect=https://evil.example',url.replace('/download','/%64ownload')]){
+  assert.equal(C.safeURL(unsafe),'');assert.doesNotMatch(C.markdown(`[x](${unsafe})`),/<a /);
+ }
+ const example=w.document.createElement('div');example.innerHTML=C.chatMarkdown('`Ссылка для скачивания:` [Обзор.pptx]('+url+')');assert.ok(example.querySelector('code'));
+});
+
+test('generated file desktop link opens in the associated app without browser navigation', async t => {
+ const api=createAPI(),id='11111111-2222-4333-8444-555555555555',opened=[];
+ api.data.chat=[{id:'synthetic-native-file',query:'Создай документ',answer:`[Обзор.docx](/api/v1/files/${id}/download)`,status:'COMPLETED',created_at:'2026-01-01T00:00:00Z',references:[],tag_ids:[],context_valid:true}];
+ let ok=true;
+ const {d,w}=setup(t,api,'#tab=chat&chat=1','ru',{desktopFiles:{async open(value){opened.push(value);return {ok};}}});
+ await settle();
+ const link=d.querySelector('[data-request-id="synthetic-native-file"] a');
+ const event=new w.MouseEvent('click',{bubbles:true,cancelable:true});link.dispatchEvent(event);await settle();
+ assert.equal(event.defaultPrevented,true);assert.deepEqual(opened,[id]);
+ assert.equal(w.location.pathname,'/app/');
+ ok=false;link.dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));await settle();
+ assert.match(d.body.textContent,/Не удалось открыть файл/);
+});
+
+test('chat drop attaches files only when sending and renders their filenames',async t=>{
+ const api=createAPI(),original=api.handle,id='11111111-2222-4333-8444-555555555555';api.data.chat=[];
+ const metadata={id,filename:'overview.txt',size_bytes:9,download_url:`/api/v1/files/${id}/download`};
+ api.handle=async(url,options={})=>{
+   if(String(url).includes('/files?')&&options.method==='POST'){
+     assert.equal(options.headers['Content-Type'],'application/octet-stream');api.calls.push({path:'file-upload',body:options.body});return {ok:true,json:async()=>metadata};
+   }
+   const reply=await original(url,options);
+   if(String(url)==='/api/v1/chat/requests'&&options.method==='POST')api.data.chat.at(-1).attachments=[metadata];
+   return reply;
+ };
+ const {d,w}=setup(t,api,'#tab=chat&chat=1');await settle();
+ const drop=new w.Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(drop,'dataTransfer',{value:{types:['Files'],files:[new w.File(['Synthetic'],'overview.txt')]}});
+ d.getElementById('chat-pane').dispatchEvent(drop);
+ assert.match(d.getElementById('chat-files').textContent,/overview.txt/);assert.equal(api.calls.some(call=>call.path==='file-upload'),false);
+ d.getElementById('message').value='Прочитай документ';d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+ assert.equal(api.calls.filter(call=>call.path==='file-upload').length,1);
+ const sent=api.calls.find(call=>call.path==='/chat/requests'&&call.method==='POST');assert.deepEqual(sent.body.file_ids,[id]);
+ assert.equal(d.getElementById('chat-files').textContent,'');assert.equal(d.querySelector('.chat-turn-files a').textContent,'overview.txt');
 });

@@ -53,8 +53,8 @@ func chatReferencedContext(history any, understanding M) ([]M, string) {
 
 func (q *request) chatGoalReview(original, current, understanding M, context []M) M {
 	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: chatGoalReviewPrompt, Input: q.chatTimeInput(M{
-		"goal_review":            true,
-		"user_request":           original["query"],
+		"goal_review":    true,
+		"attached_files": original["attachments"], "user_request": original["query"],
 		"user_updates":           current["user_updates"],
 		"user_identity":          original["user_identity"],
 		"object_context":         q.chatModelObjectContext(original["object_context"]),

@@ -109,6 +109,8 @@ func (s *Server) workflowControlRoutes() {
 		}
 		if b["resolution"] == "not_performed" && obj(step, "operation")["kind"] == "calendar_create" {
 			q.wfExec(`UPDATE wf_steps SET state='WAITING_TOOL',operation=jsonb_set(operation,'{status}','"PENDING"'),lease_token=NULL,lease_until=NULL,error='',updated_at=now() WHERE id=$1`, step["id"])
+		} else if b["resolution"] == "not_performed" && obj(step, "operation")["kind"] == "mcp" {
+			q.wfExec(`UPDATE wf_steps SET state='WAITING_PLUGIN',operation=jsonb_set(operation,'{status}','"PENDING"'),lease_token=NULL,lease_until=NULL,error='',updated_at=now() WHERE id=$1`, step["id"])
 		} else if b["resolution"] == "not_performed" {
 			q.wfExec(`UPDATE wf_steps SET state='WAITING_PLUGIN',lease_token=NULL,lease_until=NULL,error='',updated_at=now() WHERE id=$1`, step["id"])
 		} else {

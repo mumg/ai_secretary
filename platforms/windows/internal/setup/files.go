@@ -71,7 +71,20 @@ func secret(n int) (string, error) {
 }
 func versionParts(v string) ([3]uint64, error) {
 	var parts [3]uint64
-	a := strings.Split(strings.TrimSpace(v), ".")
+	base := strings.TrimSpace(v)
+	if at := strings.Index(base, "+"); at >= 0 {
+		metadata := base[at+1:]
+		if len(metadata) != 18 || !strings.HasPrefix(metadata, "dev.") {
+			return parts, errors.New(i18n.Tr("некорректный номер версии"))
+		}
+		for _, c := range metadata[4:] {
+			if c < '0' || c > '9' {
+				return parts, errors.New(i18n.Tr("некорректный номер версии"))
+			}
+		}
+		base = base[:at]
+	}
+	a := strings.Split(base, ".")
 	if len(a) != 3 {
 		return parts, errors.New(i18n.Tr("некорректный номер версии"))
 	}
