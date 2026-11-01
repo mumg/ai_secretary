@@ -191,7 +191,7 @@ func TestDocumentOverflowProviderAndCheckpoint(t *testing.T) {
 		case strings.HasPrefix(prompt, documentGroupsPrompt):
 			if !failed {
 				failed = true
-				writeJSON(w, 503, M{"error": "synthetic unavailable"})
+				writeJSON(w, 504, M{"error": "synthetic gateway timeout"})
 				return
 			}
 			value = documentTestGroup(t, input)
@@ -215,8 +215,7 @@ func TestDocumentOverflowProviderAndCheckpoint(t *testing.T) {
 	cfg := M{}
 	_, err := s.job(context.Background(), func(q *request) bool {
 		cfg = q.llmConfig()
-		cfg["explicit_cascade"] = true
-		_, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь документ", Input: M{"body": body, "current_datetime": "2026-01-01T10:00:00Z"}, Language: "ru", Retry: AnalysisRetry{Kind: RetryEvent, ID: id}}, cfg, false)
+		_, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь документ", Input: M{"body": body, "current_datetime": "2026-01-01T10:00:00Z"}, Language: "ru", Retry: AnalysisRetry{Kind: RetryEvent, ID: id}}, cfg)
 		if e == nil {
 			t.Error("synthetic failure must interrupt")
 		}
@@ -227,7 +226,7 @@ func TestDocumentOverflowProviderAndCheckpoint(t *testing.T) {
 	}
 	firstFacts := facts
 	_, err = s.job(context.Background(), func(q *request) bool {
-		answer, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь документ", Input: M{"body": body, "current_datetime": "2026-01-01T10:05:00Z"}, Language: "ru", Retry: AnalysisRetry{Kind: RetryEvent, ID: id}}, cfg, false)
+		answer, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь документ", Input: M{"body": body, "current_datetime": "2026-01-01T10:05:00Z"}, Language: "ru", Retry: AnalysisRetry{Kind: RetryEvent, ID: id}}, cfg)
 		if e != nil || str(answer, "answer") != "Завершено" {
 			t.Error(answer, e)
 		}
@@ -237,7 +236,7 @@ func TestDocumentOverflowProviderAndCheckpoint(t *testing.T) {
 		t.Fatal("completed fragments did not resume", err, firstFacts, facts)
 	}
 	_, err = s.job(context.Background(), func(q *request) bool {
-		_, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь документ", Input: M{"body": body + "\nНовые сведения.", "current_datetime": "2026-01-01T10:05:00Z"}, Language: "ru", Retry: AnalysisRetry{Kind: RetryEvent, ID: id}}, cfg, false)
+		_, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь документ", Input: M{"body": body + "\nНовые сведения.", "current_datetime": "2026-01-01T10:05:00Z"}, Language: "ru", Retry: AnalysisRetry{Kind: RetryEvent, ID: id}}, cfg)
 		if e != nil {
 			t.Error(e)
 		}
@@ -322,7 +321,7 @@ func TestDocumentOverflowPreservesDomainReferences(t *testing.T) {
 	defer upstream.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": upstream.URL}}}, 200)
 	_, err := s.job(context.Background(), func(q *request) bool {
-		_, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь поручения", Input: M{"body": "Проверка согласована.", "existing_delegations": []M{{"id": allowed}}}, Schema: "MeetingDelegationAnalysis"}, q.llmConfig(), false)
+		_, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь поручения", Input: M{"body": "Проверка согласована.", "existing_delegations": []M{{"id": allowed}}}, Schema: "MeetingDelegationAnalysis"}, q.llmConfig())
 		if e != nil {
 			t.Error(e)
 		}

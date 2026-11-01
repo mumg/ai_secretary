@@ -97,6 +97,7 @@ class Services {
     this.domain = `gui/${process.getuid()}`;
     this.progress = progress;
     this.bundledEmbedding = true;
+    this.fastDatabaseShutdown = true;
   }
   get serviceNames() { return SERVICE_NAMES.filter(name => this.bundledEmbedding || name !== 'embedding'); }
   target(name) { return `${this.domain}/${this.label}.${name}`; }
@@ -191,6 +192,7 @@ class Services {
       case 'database':
         args = [path.join(this.runtime, 'postgres/bin/postgres'), '-D', path.join(this.data, 'postgres'),
           '-p', String(c.databasePort), '-h', '127.0.0.1', '-c', "unix_socket_directories=", '-c', 'password_encryption=scram-sha-256'];
+        if (this.fastDatabaseShutdown) args.unshift('/bin/sh', path.join(this.runtime, 'postgres-launch.sh'));
         env = { LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' }; break;
       case 'parser': args = [binary('document-parser'), 'serve', '--listen', `127.0.0.1:${c.parserPort}`]; break;
       case 'embedding':
@@ -207,12 +209,40 @@ class Services {
       // Let macOS attribute background jobs to the app instead of the signing identity.
       AssociatedBundleIdentifiers: ['net.muratov.secretary.desktop'],
       WorkingDirectory: this.data, RunAtLoad: true, KeepAlive: true, ThrottleInterval: 10,
-      ExitTimeOut: 60, Umask: 63, ProcessType: 'Background',
+      ExitTimeOut: name === 'database' ? 120 : 60, Umask: 63,
+      ProcessType: ['database', 'api', 'parser', 'proxy'].includes(name) ? 'Standard' : 'Background',
       StandardOutPath: path.join(this.data, 'logs', `${name}.log`),
       StandardErrorPath: path.join(this.data, 'logs', `${name}.log`) };
   }
   async loaded(name) {
     try { return await run('/bin/launchctl', ['print', this.target(name)]); } catch { return ''; }
+  }
+  async launchControl(args) { return run('/bin/launchctl', args); }
+  loginDefinition(application) {
+    const root = path.resolve(application);
+    if (!root.endsWith('.app') || root.startsWith('/Volumes/')) throw Error('Login application must be installed outside the DMG');
+    return { Label: `${this.label}.login`, ProgramArguments: ['/usr/bin/open', '-a', root, '--args', '--login'],
+      AssociatedBundleIdentifiers: ['net.muratov.secretary.desktop'], LimitLoadToSessionType: 'Aqua',
+      RunAtLoad: true, KeepAlive: false, ProcessType: 'Standard',
+      StandardOutPath: path.join(this.data, 'logs/desktop-launch.log'),
+      StandardErrorPath: path.join(this.data, 'logs/desktop-launch.log') };
+  }
+  async installLoginItem(application) {
+    const definition = this.loginDefinition(application);
+    const content = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">${plist(definition)}</plist>\n`;
+    await fs.mkdir(this.agents, { recursive: true });
+    await fs.mkdir(path.join(this.data, 'logs'), { recursive: true, mode: 0o700 });
+    const file = this.agentFile('login');
+    let previous = ''; try { previous = await fs.readFile(file, 'utf8'); } catch { /* first registration */ }
+    if (previous !== content) { await this.stop('login'); await atomic(file, content); }
+    const disabled = await this.launchControl(['print-disabled', this.domain]).catch(() => '');
+    if (disabled.split('\n').some(line => line.includes(JSON.stringify(definition.Label)) && /=>\s*(true|disabled)\b/.test(line)))
+      return { enabled: false, reason: 'disabled_in_macos' };
+    if (!await this.loaded('login')) {
+      await this.launchControl(['enable', this.target('login')]);
+      await this.launchControl(['bootstrap', this.domain, file]);
+    }
+    return { enabled: true };
   }
   async start(name, c) {
     const definition = this.definition(name, c);
@@ -244,6 +274,8 @@ class Services {
   async uninstall() {
     return this.lock(async () => {
       await this.stopAll();
+      await this.stop('login');
+      await fs.rm(this.agentFile('login'), { force: true });
       for (const name of this.serviceNames) await fs.rm(this.agentFile(name), { force: true });
     });
   }
@@ -255,7 +287,13 @@ class Services {
     });
   }
   async waitDatabase(c) {
-    for (let i = 0; i < 90; i++) { try { await this.sql(c, 'SELECT 1;'); return; } catch { await sleep(1000); } }
+    for (let i = 0; i < 90; i++) {
+      try { await this.sql(c, 'SELECT 1;'); return; }
+      catch {
+        if (i === 5) this.progress(tr("База данных запускается или восстанавливается после перезагрузки…"));
+        await sleep(1000);
+      }
+    }
     throw Error(tr("PostgreSQL не запустился. Подробности в logs/database.log"));
   }
   async waitURL(url, version) {
@@ -276,8 +314,8 @@ class Services {
     const installed = (await response.json()).items;
     if (!Array.isArray(installed)) throw Error(tr("Некорректный список установленных плагинов"));
     for (const item of packages) {
-      if (!['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow'].includes(item.id) ||
-          !/^(jira|confluence|mts_link|gitlab|mr_workflow)\.secretary-plugin$/.test(item.file) ||
+      if (!['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow', 'microsoft_office'].includes(item.id) ||
+          !/^(jira|confluence|mts_link|gitlab|mr_workflow|microsoft_office)\.secretary-plugin$/.test(item.file) ||
           !/^\d+\.\d+\.\d+$/.test(item.version) || !/^[a-f0-9]{64}$/.test(item.sha256))
         throw Error(tr("Повреждён список встроенных плагинов"));
       const current = installed.find(plugin => plugin.id === item.id);
@@ -293,6 +331,27 @@ class Services {
       });
       if (uploaded.status !== 200 && uploaded.status !== 201)
         throw Error(tr("Не удалось установить плагин {0}: HTTP {1}", item.id, uploaded.status));
+    }
+  }
+  async installBundledSkills(origin) {
+    const directory = path.join(path.dirname(this.payload), 'plugins');
+    const packages = await readJSON(path.join(directory, 'skills.json'));
+    const response = await fetch(`${origin}/api/v1/admin/skills`, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw Error(`Cannot list bundled skills: HTTP ${response.status}`);
+    const installed = (await response.json()).items;
+    if (!Array.isArray(installed)) throw Error('Invalid installed skill list');
+    for (const item of packages) {
+      if (item.id !== 'mts-presentation' || item.file !== 'mts-presentation.zip' || !/^[a-f0-9]{64}$/.test(item.sha256))
+        throw Error('Invalid bundled skill manifest');
+      // A skill may have local edits or be disabled explicitly. Never replace it.
+      if (installed.some(skill => skill.id === item.id)) continue;
+      const data = await fs.readFile(path.join(directory, item.file));
+      if (!data.length || data.length > 32 * 1024 * 1024 || crypto.createHash('sha256').update(data).digest('hex') !== item.sha256)
+        throw Error('Invalid bundled skill checksum');
+      const uploaded = await fetch(`${origin}/api/v1/admin/skills/packages`, {
+        method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: data, signal: AbortSignal.timeout(60000)
+      });
+      if (uploaded.status !== 200 && uploaded.status !== 201) throw Error(`Cannot install bundled skill: HTTP ${uploaded.status}`);
     }
   }
   async ensure() { return this.lock(() => this.configure()); }
@@ -347,7 +406,7 @@ class Services {
       const temp = path.join(this.data, 'postgres.initializing');
       await fs.rm(temp, { recursive: true, force: true });
       await run(path.join(this.runtime, 'postgres/bin/initdb'), ['-D', temp, '-U', 'postgres',
-        '--pwfile', path.join(this.data, 'secrets/postgres-admin-password'), '--auth=scram-sha-256', '--encoding=UTF8', '--locale=C']);
+        '--pwfile', path.join(this.data, 'secrets/postgres-admin-password'), '--auth=scram-sha-256', '--encoding=UTF8', '--locale=en_US.UTF-8']);
       await fs.rename(temp, cluster);
     }
     this.progress(tr("Запуск базы данных…"));
@@ -379,6 +438,7 @@ class Services {
     await this.waitURL(`${origin}/health/ready`);
     this.progress(tr("Установка встроенных плагинов…"));
     await this.installBundledPlugins(origin);
+    if (process.platform === 'darwin') await this.installBundledSkills(origin);
     if (c.publicHost) {
       const ca = JSON.stringify(path.join(this.data, 'certificates/client-ca.pem'));
       await atomic(path.join(this.data, 'Caddyfile'), `{

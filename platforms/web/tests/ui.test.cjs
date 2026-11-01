@@ -1673,6 +1673,17 @@ test('chat conversation displays one summary without topic chains or change hist
  assert.match(text,/Сообщения/);
 });
 
+test('MTS chat summary renders Markdown topic headings and lists',async t=>{
+ const api=createAPI(),thread=api.data.threads[0];
+ thread.summary='Общий итог демо-чата.\n\n## Каталог\n\n- Убрать DEMO-42.\n- Срок не согласован.\n\n## Ошибки стенда\n\n- Ошибки 503; причина уточняется.';
+ thread.topic_summary_status='READY';thread.topic_summary_version='chat-summary-v1:synthetic-format';
+ const {d}=setup(t,api,'#tab=threads&kind=thread&id=thread1');await settle();
+ assert.ok([...d.querySelectorAll('#detail h2')].some(h=>h.textContent==='Каталог'));
+ assert.ok([...d.querySelectorAll('#detail h2')].some(h=>h.textContent==='Ошибки стенда'));
+ assert.equal([...d.querySelectorAll('#detail li')].filter(li=>/DEMO-42|Срок не согласован|Ошибки 503/.test(li.textContent)).length,3);
+ assert.doesNotMatch(d.querySelector('#detail').textContent,/## Каталог/);
+});
+
 test('chat action sources expose every cited message without rendering source HTML',async t=>{
  const api=createAPI();api.data.tasks[0].source_messages=[
   {event_id:'event1',message_id:'synthetic-m1',author:'Вымышленный отправитель',occurred_at:'2026-10-20T10:00:00Z',evidence:'Первая вымышленная цитата <img src=x onerror=alert(1)>'},
@@ -1810,7 +1821,7 @@ test('knowledge direct project scope survives loading before project options',as
  const {d}=setup(t,api,'#tab=tasks&kind=knowledge&id=scoped-knowledge&chat_scope=synthetic-project');await settle();assert.equal(scope,'synthetic-project');assert.match(d.querySelector('#detail').textContent,/Scoped material/);
 });
 
-for (const [tab,kind,id] of [['tasks','task','task1'],['results','result','result1'],['delegations','delegation','synthetic-delegation']]) {
+for (const [tab,kind,id] of [['tasks','task','task1'],['results','result','result1'],['delegations','delegation','synthetic-delegation'],['threads','thread','thread1']]) {
  test(`floating AI button opens a fresh contextual session from ${kind}`,async t=>{
   const api=createAPI(),original=api.handle;const created=[];
   api.handle=async(url,options={})=>{
@@ -1904,4 +1915,52 @@ test('chat drop attaches files only when sending and renders their filenames',as
  assert.equal(api.calls.filter(call=>call.path==='file-upload').length,1);
  const sent=api.calls.find(call=>call.path==='/chat/requests'&&call.method==='POST');assert.deepEqual(sent.body.file_ids,[id]);
  assert.equal(d.getElementById('chat-files').textContent,'');assert.equal(d.querySelector('.chat-turn-files a').textContent,'overview.txt');
+});
+
+test('chat message Markdown preserves user formatting, dialogue and safe code across reloads', async t => {
+  const query = '# План демонстрации\n\n**Цель:** проверить оформление.\n\n- Первый этап\n- Второй этап\n\n| Этап | Статус |\n| --- | --- |\n| Проверка | Готово |\n\n> Примечание\n\n```html\n<script>bad()</script>\n```\n\n<img src="https://example.test/pixel" onerror="bad()">\n\n[Опасная ссылка](javascript:bad())';
+  const api=createAPI();
+  api.data.chat[0].query=query;
+  api.data.chat[0].messages=[{role:'assistant',content:'## Уточнение\n\n1. **Первый вариант**\n2. Второй вариант'},{role:'user',content:'Выбираю **первый** вариант.'}];
+  const {w,d}=setup(t,api,'#tab=chat');await settle();
+  function checkFormatting(){
+    const question=d.querySelector('.chat-turn > .question');
+    assert.equal(question.querySelector('h1').textContent,'План демонстрации');
+    assert.equal(question.querySelector('strong').textContent,'Цель:');
+    assert.equal(question.querySelectorAll('li').length,2);
+    assert.equal(question.querySelector('tbody td').textContent,'Проверка');
+    assert.ok(question.querySelector('blockquote'));
+    assert.equal(question.querySelector('pre code').textContent,'<script>bad()</script>\n');
+    assert.equal(question.querySelector('script,img,a[href^="javascript:"]'),null);
+    assert.ok(d.querySelector('.chat-dialogue-message.answer h2'));
+    assert.ok(d.querySelector('.chat-dialogue-message.answer ol strong'));
+    assert.ok(d.querySelector('.chat-dialogue-message.question strong'));
+    assert.ok(d.querySelector('.chat-turn > .answer.markdown h2'));
+  }
+  checkFormatting();
+  click(d,'[data-tab="tasks"]');await settle();click(d,'[data-tab="chat"]');await settle();checkFormatting();
+  d.getElementById('message').value=query;
+  d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
+  assert.equal(api.data.chat.at(-1).query,query);
+});
+
+test('chat message Markdown also formats streamed dialogue and partial answers',async t=>{
+  const api=createAPI(),row=api.data.chat[0];row.status='PROCESSING';row.answer=null;
+  const {d,chatStreams}=setup(t,api,'#tab=chat','ru',{chatStreams:true});await settle();
+  chatStreams[0].message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'answer',partial_answer:'## Черновик\n\n- **Готово**',messages:[{role:'assistant',content:'### Уточнение\n\n> Выберите вариант'},{role:'user',content:'**Первый**'}]});
+  const turn=d.querySelector('.chat-turn');
+  assert.equal(turn.querySelector('.answer.markdown h2').textContent,'Черновик');
+  assert.equal(turn.querySelector('.answer.markdown li strong').textContent,'Готово');
+  assert.equal(turn.querySelector('.chat-dialogue-message.answer h3').textContent,'Уточнение');
+  assert.ok(turn.querySelector('.chat-dialogue-message.answer blockquote'));
+  assert.equal(turn.querySelector('.chat-dialogue-message.question strong').textContent,'Первый');
+});
+
+test('chat composer preserves leading code indentation and trailing newlines',async t=>{
+ const api=createAPI(),{w,d}=setup(t,api,'#tab=chat');await settle();
+ const text='    synthetic code\n\n# План\n\n- Пункт\n';
+ d.getElementById('message').value=text;d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
+ const sent=api.data.chat.at(-1);
+ assert.equal(sent.query,text);
+ assert.equal(d.querySelector(`[data-request-id="${sent.id}"] .question pre code`).textContent,'synthetic code\n');
 });

@@ -34,14 +34,14 @@ func (q *request) deleteChatSession(id string) {
 
 func (q *request) chatSessionHistory(request M) []any {
 	history := []any{}
-	rows := q.rows(`SELECT query,answer,attachments FROM chat_requests WHERE session_id=$1 AND status='COMPLETED'
+	rows := q.rows(`SELECT id,query,answer,attachments FROM chat_requests WHERE session_id=$1 AND status='COMPLETED'
   AND context_valid AND (created_at,id)<($2::timestamptz,$3::uuid)
   ORDER BY created_at DESC,id DESC LIMIT 10`, request["session_id"], request["created_at"], request["id"])
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := rows[i]
-		history = append(history, map[string]any{"role": "user", "content": bounded(str(row, "query"), 8000) + chatAttachmentHistory(row)})
+		history = append(history, map[string]any{"role": "user", "request_id": row["id"], "source": chatMessageSource(row, "query"), "content": str(row, "query") + chatAttachmentHistory(row)})
 		if answer := stripSemanticSearchWarning(str(row, "answer")); answer != "" {
-			history = append(history, map[string]any{"role": "assistant", "content": bounded(answer, 8000)})
+			history = append(history, map[string]any{"role": "assistant", "request_id": row["id"], "source": chatMessageSource(row, "answer"), "content": answer})
 		}
 	}
 	return history
@@ -135,7 +135,7 @@ func (s *Server) chatSessionRoutes() {
 
 func (q *request) conversationalAnswer(m M, emit func(string), progress func(string)) M {
 	prompt := "Ты — AI секретарь. Ответь на вопрос пользователя с учётом истории текущего разговора. Помогай уточнять и развивать предыдущие ответы. История содержит слова пользователя и прежние ответы, а не подтверждённые факты архива. Если для ответа нужны сведения из архива, прямо сообщи, что подходящих источников сейчас не найдено. Не выдумывай данные, ссылки, выполненные действия или доступ к внешним системам."
-	result := must(q.analysisValue(AnalysisRequest{Prompt: prompt, Input: M{"object_context": m["object_context"], "query": m["query"], "history": fitHistory(m["history"], 8000), "current_datetime": q.now()}, Schema: "", Stream: AnalysisStream{Emit: emit, Progress: progress, Live: progress != nil}, Purpose: AnalysisPurpose("chat_conversation")}))
+	result := must(q.analysisValue(AnalysisRequest{Prompt: prompt, Input: M{"object_context": m["object_context"], "query": m["query"], "history": fitChatHistory(m["history"]), "current_datetime": q.now()}, Schema: "", Stream: AnalysisStream{Emit: emit, Progress: progress, Live: progress != nil}, Purpose: AnalysisPurpose("chat_conversation")}))
 	result["references"] = []M{}
 	return result
 }

@@ -28,21 +28,24 @@ import (
 
 type M = store.Record
 type Server struct {
-	Pool           *pgxpool.Pool
-	Config         config.Config
-	Version        string
-	mux            *http.ServeMux
-	live           liveState
-	llmHealth      llmHealthState
-	gateway        gatewayState
-	push           notificationTransport
-	processingWake processingWake
-	watchdog       workerWatchState
-	addressBook    addressBookState
-	supportDiag    supportDiagnosticCatalogState
-	llmTokenRatios sync.Map // conservative observed token/byte ratios
-	llmDebug       llmDebugHub
-	recentActive   sync.Map // request IDs owned by this server process
+	Pool                   *pgxpool.Pool
+	Config                 config.Config
+	Version                string
+	mux                    *http.ServeMux
+	live                   liveState
+	llmHealth              llmHealthState
+	gateway                gatewayState
+	push                   notificationTransport
+	processingWake         processingWake
+	watchdog               workerWatchState
+	addressBook            addressBookState
+	supportDiag            supportDiagnosticCatalogState
+	llmTokenRatios         sync.Map // conservative observed token/byte ratios
+	llmChatBudgets         sync.Map // per-model advertised or learned chat packing budgets
+	llmThinkingUnsupported sync.Map // models whose server refused the reasoning mode
+	chatCompactionChecked  sync.Map // session → latest completed turn already prepared
+	llmDebug               llmDebugHub
+	recentActive           sync.Map // request IDs owned by this server process
 	// Alternate long meeting transcripts with other events so a slow model
 	// cannot keep mail waiting behind an entire transcript import.
 	eventPreferTranscript atomic.Bool
@@ -259,6 +262,7 @@ func (q *request) settings() M {
 	if q.server.Config.LocalOnly {
 		config.Section(p, "server")["public_url"] = q.server.Config.PublicURL
 	}
+	config.RemovePersonalLLMCorrections(p)
 	return M(p)
 }
 func (q *request) now() time.Time {

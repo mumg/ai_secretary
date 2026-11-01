@@ -173,6 +173,13 @@ func (q *request) retrieveArchive(m M) ([]M, []M) {
 		intent.end = before
 	}
 	projects := q.projectSubtree(stringsArray(m["tag_ids"]))
+	// Messages are also found by meaning: vectors of their analysed semantic
+	// index are fused with full-text matches. Without vectors search is lexical.
+	var vector []float32
+	profile := ""
+	if len(intent.terms) > 0 && intent.scope != "tasks" && intent.scope != "delegations" {
+		vector, profile = q.archiveQueryVector(resolveSearch(str(m, "query"), m["history"]))
+	}
 	retrieve := func(tasks, delegations bool) []M {
 		args := []any{projects}
 		add := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
@@ -203,6 +210,22 @@ func (q *request) retrieveArchive(m M) ([]M, []M) {
 		}
 		if intent.end != nil {
 			where = append(where, date+"<"+add(*intent.end))
+		}
+		baseWhere, baseArgs := append([]string{}, where...), append([]any{}, args...)
+		entityClause := func(add func(any) string) string {
+			conditions := []string{}
+			for _, term := range intent.entity {
+				p := add(term)
+				haystack := "coalesce(e.author,'')||e.participants::text||e.semantic_index"
+				if tasks {
+					if delegations {
+						haystack += "||t.assignee_name||t.assignee_email"
+					}
+					haystack += "||coalesce(t.title,'')||coalesce(t.description,'')||coalesce(t.evidence,'')"
+				}
+				conditions = append(conditions, "strpos(lower("+haystack+"),"+p+")>0")
+			}
+			return "(" + strings.Join(conditions, " OR ") + ")"
 		}
 		if tasks && len(intent.statuses) > 0 {
 			where = append(where, "t.status=ANY("+add(func() []string {
@@ -239,21 +262,27 @@ func (q *request) retrieveArchive(m M) ([]M, []M) {
 			where = append(where, "("+match+")")
 		}
 		if len(intent.entity) > 0 {
-			conditions := []string{}
-			for _, term := range intent.entity {
-				p := add(term)
-				haystack := "coalesce(e.author,'')||e.participants::text||e.semantic_index"
-				if tasks {
-					if delegations {
-						haystack += "||t.assignee_name||t.assignee_email"
-					}
-					haystack += "||coalesce(t.title,'')||coalesce(t.description,'')||coalesce(t.evidence,'')"
-				}
-				conditions = append(conditions, "strpos(lower("+haystack+"),"+p+")>0")
-			}
-			where = append(where, "("+strings.Join(conditions, " OR ")+")")
+			where = append(where, entityClause(add))
 		}
-		return q.rows(query+" WHERE "+strings.Join(where, " AND ")+" ORDER BY "+order+fmt.Sprintf(" LIMIT %d", limit), args...)
+		rows := q.rows(query+" WHERE "+strings.Join(where, " AND ")+" ORDER BY "+order+fmt.Sprintf(" LIMIT %d", limit), args...)
+		if tasks || vector == nil {
+			return rows
+		}
+		// Same scope, period and people filters; the topic is matched by meaning.
+		semanticArgs := baseArgs
+		semanticAdd := func(v any) string {
+			semanticArgs = append(semanticArgs, v)
+			return fmt.Sprintf("$%d", len(semanticArgs))
+		}
+		semanticWhere := baseWhere
+		if len(intent.entity) > 0 {
+			semanticWhere = append(semanticWhere, entityClause(semanticAdd))
+		}
+		semanticWhere = append(semanticWhere, "x.embedding IS NOT NULL AND x.profile="+semanticAdd(profile))
+		distance, encoded := q.archiveSemanticDistance(fmt.Sprintf("$%d", len(semanticArgs)+1), vector)
+		semanticArgs = append(semanticArgs, encoded)
+		semantic := q.rows("SELECT e.*,s.label AS source_label,"+distance+" AS semantic_distance FROM communication_events e JOIN communication_event_embeddings x ON x.event_id=e.id LEFT JOIN communication_sources s ON s.id=e.source_id WHERE "+strings.Join(semanticWhere, " AND ")+" ORDER BY "+distance+" ASC NULLS LAST"+fmt.Sprintf(" LIMIT %d", limit), semanticArgs...)
+		return archiveFuse(rows, archiveSemanticRelevant(semantic), limit)
 	}
 	events, tasks := []M{}, []M{}
 	if intent.scope != "tasks" && intent.scope != "delegations" {

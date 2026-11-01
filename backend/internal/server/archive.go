@@ -223,7 +223,7 @@ func (s *Server) archiveRoutes() {
 		m["has_more_events"] = num(m, "event_count") > float64(offset+limit)
 		m["events_offset"] = offset
 		m["events_limit"] = limit
-		return project("ConversationThreadDetail", m)
+		return project("ConversationThreadDetail", chatSummaryPresentation(m))
 	})
 	s.route("GET /api/v1/meetings", false, func(q *request) any {
 		offset, limit, query := q.pagination()

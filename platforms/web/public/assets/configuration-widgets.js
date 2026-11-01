@@ -136,10 +136,10 @@
     show: async context => {
       if (context.host) context.host.append(analysisConfig);
       else analysisConfigHome.after(analysisConfig);
-      get("llmProvider").scrollIntoView({ block: "center" });
-      get("llmProvider").focus();
+      await window.SecretaryLLMRouting.editDefault({makeDefault:true,onSaved:()=>registry.get("llm").verify()});
+      get("llmConnectionForm").scrollIntoView({ block: "center" });
     },
-    restore: () => analysisConfigHome.after(analysisConfig),
+    restore: () => { window.SecretaryLLMRouting?.closeEditor(); analysisConfigHome.after(analysisConfig); },
   }));
 
   registry.set("identity", new ConfigurationWidget("identity", {
@@ -188,6 +188,9 @@
   document.addEventListener("secretary:settings-saved", event => {
     if (event.detail?.llm) void registry.get("llm").verify();
     if (event.detail?.panel) void registry.get(event.detail.panel)?.verify();
+  });
+  window.addEventListener('local-llm-selected', event => {
+    if (document.body.classList.contains('setup-model') && !event.detail?.editorSave) void registry.get('llm').verify();
   });
   document.addEventListener("secretary:widget-saved", event => {
     if (event.detail?.id) void registry.get(event.detail.id)?.verify();

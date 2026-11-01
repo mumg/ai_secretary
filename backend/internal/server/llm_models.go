@@ -107,6 +107,20 @@ func (q *request) availableLLMModels() any {
 		if name != "" && !seen[name] {
 			seen[name] = true
 			names = append(names, name)
+			cfg := M{"provider": provider, "base_url": str(m, "base_url"), "model": name, "api_key": key}
+			budget := 0
+			for _, field := range []string{"max_model_len", "context_length", "context_window"} {
+				if n := int(num(item, field)); n >= 4096 && n <= 1<<24 {
+					budget = n
+					break
+				}
+			}
+			if budget > 0 {
+				q.server.llmChatBudgets.Store(llmBudgetKey(cfg), M{"budget": budget, "source": "server_metadata", "known": true})
+			} else {
+				q.server.llmChatBudgets.Delete(llmBudgetKey(cfg))
+			}
+
 		}
 	}
 	sort.Strings(names)

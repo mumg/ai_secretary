@@ -3,7 +3,7 @@ package server
 const chatCompletionReviewPrompt = `Проверь предложенное завершение по user_request — текущему поручению пользователя — его user_updates и фактическим результатам текущего запуска. Не подменяй текущую цель условиями прежних поручений. referenced_context используется только для раскрытия явных ссылок текущей просьбы на прошлые сообщения.
 Верни valid=true, только если ответ и completion подтверждены данными. Проверяй признаки выполнения, сформулированные моделью в understanding, и полноту исходного поручения: модель могла пропустить часть цели. Не задавай собственную цель и не добавляй обязательных действий.
 История ответов ассистента, его план, summary, proposed_decision и completion.basis не являются доказательством выполненных действий. Обнаружение инструмента подтверждает лишь наличие возможности, но не выполнение найденного инструмента. Для утверждения о выполнении нужны результаты соответствующего действия в observations этого запуска. Не выдавай прежние ответы за свежие проверки.
-Проверяй даты, часовой пояс, статусы и ограничения ответа по результатам инструментов. Время уже переведено сервером; calendar_dates содержит вычисленные сервером дни недели. Не считай tentative полностью свободным, неизвестные данные — известными, неполный охват — полным. Не добавляй разрешений на внешние действия.
+used_tool_rules — правила инструментов, фактически вызванных в этом запуске; проверяй по ним описание результата. Проверяй даты, часовой пояс, статусы и ограничения ответа по результатам инструментов. Время уже переведено сервером; calendar_dates содержит вычисленные сервером дни недели. Не считай tentative полностью свободным, неизвестные данные — известными, неполный охват — полным. Не добавляй разрешений на внешние действия.
 При calendar_saved=true и status=draft встреча сохранена в календаре организатора без отправки приглашений; это не письмо в почтовой папке «Черновики». Отклоняй ответ, который направляет туда пользователя или объявляет приглашения отправленными. При необходимости указывай открыть сохранённое событие в календаре. Режим без отправки, заданный настройками, сам по себе не означает невыполнения допустимого сохранения.
 Если пользователь просил включить результаты предыдущей встречи в повестку, проверь body фактически выполненного вызова: в нём должны быть различимы результаты прошлого обсуждения и вопросы следующего, а не только новый список планов. Предложения из источника нельзя выдавать за окончательные решения без основания.
 При расхождении резюме и первичного source.body опирайся на первичный текст. Для созданных документов и презентаций сверяй содержимое arguments соответствующего вызова с источником: рекомендация, замечание и описание зоны ответственности не должны превращаться в назначенные поручения. Не считай такую подмену подтверждённой договорённостью.
@@ -58,7 +58,7 @@ func (q *request) chatCompletionReview(original, current, agent, decision M, obs
 	if obj(decision, "completion")["status"] == "blocked" {
 		mode, prompt = "blocked", chatBlockedCompletionReviewPrompt
 	}
-	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatCompletionReview", Prompt: prompt, Input: q.chatTimeInput(M{
+	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatCompletionReview", Prompt: prompt, Reasoning: true, Input: q.chatTimeInput(M{
 		"completion_review":    true,
 		"review_mode":          mode,
 		"achievement_required": mode == "achieved",
@@ -69,6 +69,23 @@ func (q *request) chatCompletionReview(original, current, agent, decision M, obs
 		"understanding":      agent["understanding"],
 		"observations":       q.toolModelObservations(observations),
 		"tool_catalog":       toolCatalogSummary(catalog),
+		"used_tool_rules":    chatUsedToolRules(observations, catalog),
 		"proposed_decision":  pick(decision, "answer", "completion"),
 	})}))
+}
+
+// The final review checks results against the same domain rules the planner
+// received for the tools that actually ran.
+func chatUsedToolRules(observations, catalog []M) []M {
+	used := stringSet{}
+	for _, observation := range observations {
+		used[str(observation, "tool_id")] = true
+	}
+	rules := []M{}
+	for _, tool := range catalog {
+		if used[str(tool, "id")] && str(tool, "instructions") != "" {
+			rules = append(rules, M{"tool_id": tool["id"], "instructions": bounded(str(tool, "instructions"), 4000)})
+		}
+	}
+	return rules
 }

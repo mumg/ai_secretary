@@ -27,6 +27,10 @@
     "en": " It will be removed from {0} source(s).",
     "zh": " 将从 {0} 个来源中移除。"
   },
+  " Проверка архива поставлена в очередь и выполнится в фоне.": {
+    "en": " Archive filtering is queued and will run in the background.",
+    "zh": " 归档筛选已加入队列，将在后台执行。"
+  },
   " Ранее загруженные данные сохранены.": {
     "en": " Previously loaded data has been preserved.",
     "zh": " 已保留先前加载的数据。"
@@ -38,6 +42,10 @@
   "%s: превышено время ожидания": {
     "en": "%s: timed out",
     "zh": "%s：超时"
+  },
+  ") и их варианты произношения.": {
+    "en": ") and their pronunciation variants.",
+    "zh": "）及其发音变体。"
   },
   "+ Подключить источник": {
     "en": "+ Connect source",
@@ -75,9 +83,29 @@
     "en": "AI Secretary — Home",
     "zh": "AI 秘书 — 首页"
   },
+  "AI анализирует архив…": {
+    "en": "AI is analyzing the archive…",
+    "zh": "AI 正在分析归档…"
+  },
+  "AI анализирует материалы встречи…": {
+    "en": "AI is analyzing meeting materials…",
+    "zh": "AI 正在分析会议资料…"
+  },
+  "AI найдёт подходящие записи в сохранённом архиве и покажет источники.": {
+    "en": "AI will find relevant records in the saved archive and show the sources.",
+    "zh": "AI 将在已保存的归档中查找相关记录并显示来源。"
+  },
+  "AI оформляет надиктованную задачу…": {
+    "en": "AI is creating a task from your dictation…",
+    "zh": "AI 正在根据您的语音创建任务…"
+  },
   "API модели доступен": {
     "en": "Model API is available",
     "zh": "模型 API 可用"
+  },
+  "API-ключ в заголовке": {
+    "en": "API key in header",
+    "zh": "请求头中的 API 密钥"
   },
   "APK загружен не полностью": {
     "en": "APK download is incomplete",
@@ -179,22 +207,6 @@
     "en": "The QR code contains a secret access key. Do not share it or save a screenshot.",
     "zh": "二维码包含秘密访问密钥。请勿分享或保存截图。"
   },
-  "AI анализирует архив…": {
-    "en": "AI is analyzing the archive…",
-    "zh": "AI 正在分析归档…"
-  },
-  "AI анализирует материалы встречи…": {
-    "en": "AI is analyzing meeting materials…",
-    "zh": "AI 正在分析会议资料…"
-  },
-  "AI найдёт подходящие записи в сохранённом архиве и покажет источники.": {
-    "en": "AI will find relevant records in the saved archive and show the sources.",
-    "zh": "AI 将在已保存的归档中查找相关记录并显示来源。"
-  },
-  "AI оформляет надиктованную задачу…": {
-    "en": "AI is creating a task from your dictation…",
-    "zh": "AI 正在根据您的语音创建任务…"
-  },
   "SSO поддерживается для шлюза https://gw.mts-link.ru": {
     "en": "SSO is supported for the https://gw.mts-link.ru gateway",
     "zh": "SSO 支持 https://gw.mts-link.ru 网关"
@@ -219,9 +231,29 @@
     "en": "The UID is generated automatically. Only the gateway address is needed to register.",
     "zh": "UID 自动生成。注册只需要网关地址。"
   },
+  "URL MCP-сервера": {
+    "en": "MCP server URL",
+    "zh": "MCP 服务器 URL"
+  },
   "URL шлюза МТС Линк": {
     "en": "MTS Link gateway URL",
     "zh": "MTS Link 网关 URL"
+  },
+  "URL эмбеддингов": {
+    "en": "Embedding endpoint URL",
+    "zh": "嵌入接口地址"
+  },
+  "Watchdog восстанавливает обработку": {
+    "en": "Watchdog is recovering processing",
+    "zh": "监控正在恢复处理"
+  },
+  "Watchdog перезапускает обработчик": {
+    "en": "Watchdog is restarting the worker",
+    "zh": "监控正在重启处理器"
+  },
+  "Watchdog повторяет проверку очереди в БД": {
+    "en": "Watchdog is retrying the database queue check",
+    "zh": "监控正在重试数据库队列检查"
   },
   "YYYY-MM-DD, через запятую": {
     "en": "YYYY-MM-DD, comma-separated",
@@ -279,9 +311,17 @@
     "en": "ADAPTERS",
     "zh": "适配器"
   },
+  "Автовосстановление обработчика не завершилось; нужна диагностика": {
+    "en": "Worker recovery has not completed; diagnostics are needed",
+    "zh": "处理器自动恢复尚未完成，需要诊断"
+  },
   "Автоматически скачивать обновления по Wi-Fi": {
     "en": "Download updates automatically over Wi-Fi",
     "zh": "通过 Wi-Fi 自动下载更新"
+  },
+  "Автоматических перезапусков": {
+    "en": "Automatic restarts",
+    "zh": "自动重启次数"
   },
   "Автоматическое обновление токенов не настроено": {
     "en": "Automatic token renewal is not configured",
@@ -322,6 +362,18 @@
   "Адрес шлюза": {
     "en": "Gateway address",
     "zh": "网关地址"
+  },
+  "Адресная книга не найдена": {
+    "en": "Address book not found",
+    "zh": "未找到地址簿"
+  },
+  "Адресная книга недоступна": {
+    "en": "Address book unavailable",
+    "zh": "地址簿不可用"
+  },
+  "Адресные книги": {
+    "en": "Address books",
+    "zh": "地址簿"
   },
   "Активные": {
     "en": "Active",
@@ -379,13 +431,25 @@
     "en": "Authentication",
     "zh": "身份验证"
   },
+  "База данных запускается или восстанавливается после перезагрузки…": {
+    "en": "The database is starting or recovering after restart…",
+    "zh": "数据库正在启动或在重启后恢复…"
+  },
   "База, вложения, настройки и ключи сохраняются в ": {
     "en": "Database, attachments, settings and keys will be preserved in ",
     "zh": "数据库、附件、设置和密钥将保留在 "
   },
+  "Без авторизации": {
+    "en": "No authentication",
+    "zh": "无需身份验证"
+  },
   "Без клиентского сертификата": {
     "en": "Without a client certificate",
     "zh": "不使用客户端证书"
+  },
+  "Без прогресса, с": {
+    "en": "Seconds without progress",
+    "zh": "无进度秒数"
   },
   "Без срока": {
     "en": "No due date",
@@ -394,6 +458,14 @@
   "Без темы": {
     "en": "No subject",
     "zh": "无主题"
+  },
+  "Ближний круг": {
+    "en": "Close contacts",
+    "zh": "常用联系人"
+  },
+  "Будут удалены все словосочетания (": {
+    "en": "All phrases will be deleted (",
+    "zh": "将删除所有词组（"
   },
   "В Android выберите «Сканировать QR-код». Код скроется через 2 минуты; это не отзывает доступ.": {
     "en": "On Android, choose “Scan QR code”. The code will hide in 2 minutes; this does not revoke access.",
@@ -410,6 +482,10 @@
   "В архиве пока нет задач": {
     "en": "No archived tasks yet",
     "zh": "归档中暂无任务"
+  },
+  "В ближний круг": {
+    "en": "Pin as close contact",
+    "zh": "设为常用联系人"
   },
   "В каталоге программы остались данные прежнего деинсталлятора. Завершите удаление прежней версии и повторите установку.": {
     "en": "Previous uninstaller data remains in the program directory. Finish uninstalling the previous version and retry installation.",
@@ -443,6 +519,10 @@
     "en": "Real-time",
     "zh": "实时"
   },
+  "В справочнике": {
+    "en": "In directory",
+    "zh": "已在通讯录中"
+  },
   "ВКЛЮЧЁН": {
     "en": "ENABLED",
     "zh": "已启用"
@@ -450,6 +530,14 @@
   "ВЫКЛЮЧЕН": {
     "en": "DISABLED",
     "zh": "已停用"
+  },
+  "Варианты ответа или =context.options": {
+    "en": "Answer options or =context.options",
+    "zh": "答案选项或 =context.options"
+  },
+  "Ваш ответ": {
+    "en": "Your answer",
+    "zh": "您的回答"
   },
   "Введите access token ниже или установите расширение «AI Секретарь» для входа через корпоративный SSO.": {
     "en": "Enter an access token below or install the AI Secretary extension to sign in through corporate SSO.",
@@ -499,6 +587,14 @@
     "en": "External task API",
     "zh": "外部任务 API"
   },
+  "Внешний API эмбеддингов": {
+    "en": "External embedding API",
+    "zh": "外部嵌入 API"
+  },
+  "Внешний MCP-сервер": {
+    "en": "External MCP server",
+    "zh": "外部 MCP 服务器"
+  },
   "Внешний загрузчик": {
     "en": "External uploader",
     "zh": "外部上传工具"
@@ -535,6 +631,10 @@
     "en": "Resume access",
     "zh": "恢复访问"
   },
+  "Возобновить обработку": {
+    "en": "Resume processing",
+    "zh": "恢复处理"
+  },
   "Войти через SSO": {
     "en": "Sign in with SSO",
     "zh": "使用 SSO 登录"
@@ -554,6 +654,14 @@
   "Вопрос: {0}": {
     "en": "Question: {0}",
     "zh": "问题：{0}"
+  },
+  "Восстановление": {
+    "en": "Recovery",
+    "zh": "恢复中"
+  },
+  "Восстановлено заданий и циклов": {
+    "en": "Jobs and loops recovered",
+    "zh": "已恢复的任务和循环"
   },
   "Время": {
     "en": "Time",
@@ -639,6 +747,14 @@
     "en": "Today's meetings and active tasks",
     "zh": "今日会议和待办任务"
   },
+  "Встроенная EmbeddingGemma 2": {
+    "en": "Bundled EmbeddingGemma 2",
+    "zh": "内置 EmbeddingGemma 2"
+  },
+  "Встроенные эмбеддинги отключены": {
+    "en": "Bundled embeddings disabled",
+    "zh": "内置嵌入已禁用"
+  },
   "Вход МТС Линк": {
     "en": "MTS Link sign-in",
     "zh": "MTS Link 登录"
@@ -674,6 +790,10 @@
   "Входящие": {
     "en": "Inbox",
     "zh": "收件箱"
+  },
+  "Выберите вариант ответа": {
+    "en": "Select an answer",
+    "zh": "请选择一个答案"
   },
   "Выберите задачу, встречу или переписку — подробности появятся здесь.": {
     "en": "Select a task, meeting or conversation to see details here.",
@@ -719,6 +839,14 @@
     "en": "Select a report draft.",
     "zh": "请选择报告草稿。"
   },
+  "Выбираю следующий инструмент": {
+    "en": "Choosing the next tool",
+    "zh": "选择下一个工具"
+  },
+  "Выбор и выполнение инструментов": {
+    "en": "Tool selection and execution",
+    "zh": "工具选择与执行"
+  },
   "Выбор источников для ответа по архиву": {
     "en": "Source selection for archive answers",
     "zh": "为档案回答选择来源"
@@ -731,9 +859,17 @@
     "en": "Select",
     "zh": "选择"
   },
+  "Выбрать модель": {
+    "en": "Select model",
+    "zh": "选择模型"
+  },
   "Выделение задач": {
     "en": "Task extraction",
     "zh": "任务提取"
+  },
+  "Выполнение завершено": {
+    "en": "Execution completed",
+    "zh": "执行已完成"
   },
   "Выполнение от": {
     "en": "Completion threshold",
@@ -746,6 +882,10 @@
   "Выполните корпоративный вход в открывшемся окне.": {
     "en": "Complete corporate sign-in in the window that opened.",
     "zh": "请在打开的窗口中完成企业登录。"
+  },
+  "Выполняется": {
+    "en": "Running",
+    "zh": "正在运行"
   },
   "Высокий": {
     "en": "High",
@@ -795,6 +935,10 @@
     "en": "Data is outdated",
     "zh": "数据已过期"
   },
+  "Данные этапа": {
+    "en": "Step data",
+    "zh": "步骤数据"
+  },
   "Дата": {
     "en": "Date",
     "zh": "日期"
@@ -810,6 +954,10 @@
   "Деинсталлятор прежней версии отсутствует или повреждён. Установка поверх неё запрещена.": {
     "en": "The previous uninstaller is missing or corrupted. Installation over it is not allowed.",
     "zh": "旧卸载程序缺失或损坏。不允许覆盖安装。"
+  },
+  "Действие": {
+    "en": "Action",
+    "zh": "操作"
   },
   "Действия": {
     "en": "Actions",
@@ -847,6 +995,10 @@
     "en": "Sign in to use this source",
     "zh": "请登录以使用此来源"
   },
+  "Для эмбеддингов можно использовать встроенную EmbeddingGemma 2 или внешнюю модель с API /v1/embeddings и векторами размерности 768. Модели, назначенные типам запросов, не создают поисковые векторы.": {
+    "en": "Embeddings can use bundled EmbeddingGemma 2 or an external model with the /v1/embeddings API and 768-dimensional vectors. Models assigned to request types do not create search vectors.",
+    "zh": "嵌入可使用内置 EmbeddingGemma 2，或提供 /v1/embeddings API 和 768 维向量的外部模型。分配给请求类型的模型不生成搜索向量。"
+  },
   "Для этого email не найдены способы SAML/OAuth. Проверьте адрес.": {
     "en": "No SAML/OAuth sign-in methods were found for this email. Check the address.",
     "zh": "未找到此邮箱的 SAML/OAuth 登录方式。请检查地址。"
@@ -866,6 +1018,10 @@
   "Добавить": {
     "en": "Add",
     "zh": "添加"
+  },
+  "Добавить в справочник": {
+    "en": "Add to directory",
+    "zh": "添加到通讯录"
   },
   "Добавить задачу": {
     "en": "Add task",
@@ -887,6 +1043,14 @@
     "en": "Add tag",
     "zh": "添加标签"
   },
+  "Добавлено: {0}, объединено: {1}": {
+    "en": "Added: {0}, merged: {1}",
+    "zh": "新增：{0}，合并：{1}"
+  },
+  "Добавляйте словосочетания вручную. Произношения рассчитываются только при добавлении; пользовательские варианты указывайте по одному на строке.": {
+    "en": "Add phrases manually. Pronunciations are calculated only when added; enter one custom variant per line.",
+    "zh": "手动添加词组。仅在添加时计算发音；自定义变体每行输入一个。"
+  },
   "Добавьте дополнительные требования из разобранного обращения в нужное поле. Основные инструкции и формат ответа останутся неизменными. Пустое поле отключает коррекцию.": {
     "en": "Add requirements from a reviewed report to the relevant field. Core instructions and response format remain unchanged. Leave a field empty to disable its correction.",
     "zh": "将已审查报告中的补充要求填入对应字段。核心指令和响应格式保持不变。留空可禁用该修正规则。"
@@ -907,9 +1071,17 @@
     "en": "Wait for saving to finish.",
     "zh": "请等待保存完成。"
   },
+  "Документ": {
+    "en": "Document",
+    "zh": "文档"
+  },
   "Доля разобранных событий": {
     "en": "Parsed event ratio",
     "zh": "已解析事件比例"
+  },
+  "Домашний телефон": {
+    "en": "Home phone",
+    "zh": "家庭电话"
   },
   "Домен вашей установки": {
     "en": "Your installation domain",
@@ -939,6 +1111,10 @@
     "en": "Additional non-working dates",
     "zh": "额外休息日"
   },
+  "Дополнительные правила": {
+    "en": "Additional rules",
+    "zh": "附加规则"
+  },
   "Дополнительные рабочие даты": {
     "en": "Additional working dates",
     "zh": "额外工作日"
@@ -950,6 +1126,10 @@
   "Достигнут лимит соединений со шлюзом (HTTP 429)": {
     "en": "Gateway connection limit reached (HTTP 429)",
     "zh": "已达到网关连接数限制（HTTP 429）"
+  },
+  "Достигнут лимит этапов: проверьте процесс и продолжите": {
+    "en": "Step limit reached: review the process and resume",
+    "zh": "已达到步骤限制：请检查流程并继续"
   },
   "Доступ к приложению": {
     "en": "App access",
@@ -983,6 +1163,10 @@
     "en": "Other changes",
     "zh": "其他变更"
   },
+  "Другие объекты": {
+    "en": "Other objects",
+    "zh": "其他对象"
+  },
   "Другие плагины": {
     "en": "Other plugins",
     "zh": "其他插件"
@@ -994,6 +1178,10 @@
   "Есть компоненты, требующие внимания": {
     "en": "Some components need attention",
     "zh": "部分组件需要关注"
+  },
+  "Есть несохранённые изменения": {
+    "en": "Unsaved changes",
+    "zh": "有未保存的更改"
   },
   "Есть обработчики без прогресса более 15 минут": {
     "en": "Some workers have made no progress for over 15 minutes",
@@ -1026,6 +1214,10 @@
   "Загружаем последние 1000 записей…": {
     "en": "Loading the latest 1000 entries…",
     "zh": "正在加载最近 1000 条记录…"
+  },
+  "Загрузите список моделей": {
+    "en": "Load the model list",
+    "zh": "加载模型列表"
   },
   "Загрузить ещё": {
     "en": "Load more",
@@ -1102,6 +1294,10 @@
   "Задачи загружаются через защищённый API по идентификатору источника. Пароль или токен не требуется; доступ защищён клиентским сертификатом.": {
     "en": "Tasks are loaded through a secure API using the source identifier. No password or token is required; access is protected by a client certificate.",
     "zh": "使用来源标识符通过安全 API 加载任务。无需密码或令牌，访问由客户端证书保护。"
+  },
+  "Задачи и поручения": {
+    "en": "Tasks and delegations",
+    "zh": "任务和委派"
   },
   "Закрыть": {
     "en": "Close",
@@ -1231,6 +1427,10 @@
     "en": "Name",
     "zh": "姓名"
   },
+  "Имя заголовка API-ключа": {
+    "en": "API key header name",
+    "zh": "API 密钥请求头名称"
+  },
   "Имя и фамилия пользователя": {
     "en": "User's full name",
     "zh": "用户姓名"
@@ -1238,6 +1438,34 @@
   "Имя пользователя": {
     "en": "Username",
     "zh": "用户名"
+  },
+  "Имя, почта или логин адресата": {
+    "en": "Recipient name, email or login",
+    "zh": "收件人姓名、邮箱或登录名"
+  },
+  "Индексация каталога инструментов": {
+    "en": "Tool catalog indexing",
+    "zh": "工具目录索引"
+  },
+  "Индексировать исходный код": {
+    "en": "Index source code",
+    "zh": "索引源代码"
+  },
+  "Индивидуальные коррекции отключены": {
+    "en": "Individual corrections are disabled",
+    "zh": "个人修正已停用"
+  },
+  "Инструкции AI": {
+    "en": "AI instructions",
+    "zh": "AI 指令"
+  },
+  "Инструментов MCP:": {
+    "en": "MCP tools:",
+    "zh": "MCP 工具："
+  },
+  "Инструменты сервера будут доступны LLM-чату в общем каталоге.": {
+    "en": "Server tools will be available to LLM chat in the shared catalog.",
+    "zh": "服务器工具将在共享目录中供 LLM 聊天使用。"
   },
   "Интервал опроса, секунд": {
     "en": "Polling interval, seconds",
@@ -1263,6 +1491,10 @@
     "en": "Assignee not identified",
     "zh": "未确定执行人"
   },
+  "История выполнения": {
+    "en": "Execution history",
+    "zh": "执行历史"
+  },
   "История изменений": {
     "en": "Change history",
     "zh": "更改历史"
@@ -1287,6 +1519,14 @@
     "en": "Source saved",
     "zh": "来源已保存"
   },
+  "Источник эмбеддингов": {
+    "en": "Embedding source",
+    "zh": "嵌入来源"
+  },
+  "Источник эмбеддингов сохранён": {
+    "en": "Embedding source saved",
+    "zh": "嵌入来源已保存"
+  },
   "Источник: {0} ({1}); meeting_id: {2}": {
     "en": "Source: {0} ({1}); meeting_id: {2}",
     "zh": "来源：{0}（{1}）；meeting_id：{2}"
@@ -1307,6 +1547,10 @@
     "en": "Sources:",
     "zh": "来源："
   },
+  "Исход внешнего действия требует проверки": {
+    "en": "External action outcome needs verification",
+    "zh": "外部操作的结果需要核实"
+  },
   "Исходное письмо": {
     "en": "Original email",
     "zh": "原始邮件"
@@ -1315,9 +1559,17 @@
     "en": "Original message",
     "zh": "原始消息"
   },
+  "Исходные сообщения": {
+    "en": "Source messages",
+    "zh": "依据消息"
+  },
   "Исходящее": {
     "en": "Outgoing",
     "zh": "发出的"
+  },
+  "Исходящие письма": {
+    "en": "Outgoing mail",
+    "zh": "待发送邮件"
   },
   "Итоги": {
     "en": "Results",
@@ -1331,6 +1583,10 @@
     "en": "Looking up corporate sign-in methods…",
     "zh": "正在查找企业登录方式…"
   },
+  "Ищу контакты в адресных книгах…": {
+    "en": "Searching address books…",
+    "zh": "正在搜索地址簿…"
+  },
   "К новым сообщениям ↓": {
     "en": "To new messages ↓",
     "zh": "跳转到新消息 ↓"
@@ -1338,6 +1594,10 @@
   "К приложению": {
     "en": "Open app",
     "zh": "打开应用"
+  },
+  "Каждый запрос выполняется назначенной моделью. При ошибке запрос сохраняется для повтора с этой моделью.": {
+    "en": "Each request uses its assigned model. On failure, the request is retained for retry with that model.",
+    "zh": "每个请求使用其指定模型。出错后保留请求，以便使用同一模型重试。"
   },
   "Как в системе": {
     "en": "System default",
@@ -1370,6 +1630,10 @@
   "Ключ настроен": {
     "en": "Key configured",
     "zh": "密钥已配置"
+  },
+  "Ключ не задан": {
+    "en": "No key configured",
+    "zh": "未设置密钥"
   },
   "Ключ не настроен": {
     "en": "Key not configured",
@@ -1407,6 +1671,10 @@
     "en": "Comment",
     "zh": "备注"
   },
+  "Комментарий AI": {
+    "en": "AI comment",
+    "zh": "AI 说明"
+  },
   "Компонент": {
     "en": "Component",
     "zh": "组件"
@@ -1422,6 +1690,18 @@
   "Конец": {
     "en": "End",
     "zh": "结束"
+  },
+  "Контакт": {
+    "en": "Contact",
+    "zh": "联系人"
+  },
+  "Контакт не найден": {
+    "en": "Contact not found",
+    "zh": "未找到联系人"
+  },
+  "Контакты в адресных книгах не найдены.": {
+    "en": "No contacts found in address books.",
+    "zh": "地址簿中未找到联系人。"
   },
   "Контекст": {
     "en": "Context",
@@ -1462,6 +1742,14 @@
   "Контекст пока не запрашивался. Нажмите «Создать контекст», чтобы подготовить материалы.": {
     "en": "Context has not been requested yet. Click “Create context” to prepare the materials.",
     "zh": "尚未请求上下文。点击“创建上下文”以准备资料。"
+  },
+  "Контроль обработки работает": {
+    "en": "Worker monitoring is active",
+    "zh": "处理监控正在运行"
+  },
+  "Контроль обработчиков и очереди": {
+    "en": "Worker and queue watchdog",
+    "zh": "处理器和队列监控"
   },
   "Контрольная сумма APK не совпадает": {
     "en": "APK checksum does not match",
@@ -1543,13 +1831,33 @@
     "en": "Migrations",
     "zh": "迁移"
   },
+  "Мобильный телефон": {
+    "en": "Mobile phone",
+    "zh": "手机"
+  },
+  "Модели по типам запросов": {
+    "en": "Models by request type",
+    "zh": "按请求类型分配模型"
+  },
   "Модель": {
     "en": "Model",
     "zh": "模型"
   },
+  "Модель будет загружена в память при первом запросе": {
+    "en": "The model will load into memory on the first request",
+    "zh": "模型将在首次请求时加载到内存"
+  },
   "Модель вернула пустой ответ": {
     "en": "Model returned an empty response",
     "zh": "模型返回空响应"
+  },
+  "Модель для типа запроса сохранена": {
+    "en": "Request type model saved",
+    "zh": "已保存该请求类型的模型"
+  },
+  "Модель назначена типу запроса. Сначала измените назначения.": {
+    "en": "The model is assigned to a request type. Change its assignments first.",
+    "zh": "该模型已分配给请求类型。请先更改分配。"
   },
   "Можно ввести access token вручную. Он действует только 84 часа с момента выдачи, затем потребуется замена.": {
     "en": "You can enter an access token manually. It is valid for only 84 hours after issuance and must then be replaced.",
@@ -1578,6 +1886,10 @@
   "НОВЫЙ АДАПТЕР": {
     "en": "NEW ADAPTER",
     "zh": "新建适配器"
+  },
+  "На паузе": {
+    "en": "Paused",
+    "zh": "已暂停"
   },
   "На проверке": {
     "en": "In review",
@@ -1655,13 +1967,29 @@
     "en": "Detected item {0}: {1}",
     "zh": "识别项目 {0}：{1}"
   },
+  "Найдено контактов: {0}": {
+    "en": "Contacts found: {0}",
+    "zh": "找到的联系人：{0}"
+  },
   "Найдите организацию для нового email.": {
     "en": "Find an organization for the new email.",
     "zh": "请为新邮箱重新查找组织。"
   },
+  "Найти адресатов": {
+    "en": "Find recipients",
+    "zh": "查找收件人"
+  },
   "Найти во всех полях": {
     "en": "Find in all fields",
     "zh": "在所有字段中查找"
+  },
+  "Найти календари": {
+    "en": "Find calendars",
+    "zh": "查找日历"
+  },
+  "Найти общие свободные окна": {
+    "en": "Find common free slots",
+    "zh": "查找共同空闲时间"
   },
   "Найти организацию": {
     "en": "Find organization",
@@ -1706,6 +2034,14 @@
   "Например, автоматическое уведомление": {
     "en": "For example, automatic notification",
     "zh": "例如，自动通知"
+  },
+  "Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события.": {
+    "en": "For example: organize every meeting through MTS Link and include the link and joining details in the event description.",
+    "zh": "例如：通过 MTS Link 组织所有会议，并在日程说明中包含链接和加入信息。"
+  },
+  "Настроен внешний API эмбеддингов; подключение проверяется в базе знаний": {
+    "en": "External embedding API configured; verify the connection in Knowledge base",
+    "zh": "已配置外部嵌入 API；请在知识库中检查连接"
   },
   "Настройка AI Секретаря": {
     "en": "AI Secretary setup",
@@ -1787,6 +2123,10 @@
     "en": "Could not load meeting context",
     "zh": "无法加载会议上下文"
   },
+  "Не удалось загрузить модели: {0}. Проверьте подключение и повторите запрос.": {
+    "en": "Could not load models: {0}. Check the connection and try again.",
+    "zh": "无法加载模型：{0}。请检查连接并重试。"
+  },
   "Не удалось загрузить обращения": {
     "en": "Could not load reports",
     "zh": "无法加载报告"
@@ -1815,6 +2155,10 @@
     "en": "Could not load employees",
     "zh": "无法加载员工"
   },
+  "Не удалось загрузить ход выполнения": {
+    "en": "Could not load execution progress",
+    "zh": "无法加载执行进度"
+  },
   "Не удалось загрузить чат": {
     "en": "Could not load chat",
     "zh": "无法加载聊天"
@@ -1822,6 +2166,10 @@
   "Не удалось загрузить черновик": {
     "en": "Could not load the draft",
     "zh": "无法加载草稿"
+  },
+  "Не удалось загрузить.": {
+    "en": "Could not load.",
+    "zh": "无法加载。"
   },
   "Не удалось закрыть AI Секретарь перед обновлением. Закройте приложение и запустите установщик повторно.": {
     "en": "Could not close AI Secretary before updating. Close the application and run the installer again.",
@@ -1918,6 +2266,10 @@
   "Не удалось оформить голосовую задачу": {
     "en": "Could not create task from dictation",
     "zh": "无法根据语音创建任务"
+  },
+  "Не удалось переключить встроенную модель; проверьте состояние службы": {
+    "en": "Could not switch the bundled model; check the service status",
+    "zh": "无法切换内置模型；请检查服务状态"
   },
   "Не удалось повторить отправку": {
     "en": "Could not retry delivery",
@@ -2055,6 +2407,10 @@
     "en": "Invalid path in manifest",
     "zh": "清单中的路径无效"
   },
+  "Недоступен источник: {0}": {
+    "en": "Source unavailable: {0}",
+    "zh": "来源不可用：{0}"
+  },
   "Недоступно": {
     "en": "Unavailable",
     "zh": "不可用"
@@ -2062,6 +2418,10 @@
   "Неизвестно": {
     "en": "Unknown",
     "zh": "未知"
+  },
+  "Неизвестное поле назначения модели": {
+    "en": "Unknown model assignment field",
+    "zh": "未知的模型分配字段"
   },
   "Неизвестный адрес загрузки": {
     "en": "Unknown download address",
@@ -2118,6 +2478,10 @@
   "Неполный комплект клиентской CA": {
     "en": "Incomplete client CA files",
     "zh": "客户端 CA 文件不完整"
+  },
+  "Непрочитанных результатов: {0}": {
+    "en": "Unread results: {0}",
+    "zh": "未读结果：{0}"
   },
   "Нет данных": {
     "en": "No data",
@@ -2191,6 +2555,10 @@
     "en": "New",
     "zh": "新内容"
   },
+  "Новое словосочетание": {
+    "en": "New phrase",
+    "zh": "新词组"
+  },
   "Новые версии": {
     "en": "New releases",
     "zh": "新版本"
@@ -2211,6 +2579,10 @@
     "en": "No new versions.",
     "zh": "没有新版本。"
   },
+  "Новых объектов: {0}": {
+    "en": "New items: {0}",
+    "zh": "新项目：{0}"
+  },
   "Номер обращения": {
     "en": "Report ID",
     "zh": "报告编号"
@@ -2222,6 +2594,18 @@
   "Норма": {
     "en": "Healthy",
     "zh": "正常"
+  },
+  "Нужен ваш ответ в разделе «Рецензия»": {
+    "en": "Your answer is needed in Review",
+    "zh": "请在审核中作答"
+  },
+  "Нужен ответ": {
+    "en": "Answer needed",
+    "zh": "需要回答"
+  },
+  "Нужно ваше решение": {
+    "en": "Your decision is needed",
+    "zh": "需要您的决定"
   },
   "Нужно подтвердить": {
     "en": "Needs confirmation",
@@ -2331,21 +2715,65 @@
     "en": "Updated: {0}",
     "zh": "更新于：{0}"
   },
+  "Обработать заново": {
+    "en": "Process again",
+    "zh": "重新处理"
+  },
   "Обработка": {
     "en": "Processing",
     "zh": "处理中"
+  },
+  "Обработка возобновлена": {
+    "en": "Processing resumed",
+    "zh": "处理已恢复"
   },
   "Обработка данных и удалённое подключение остановятся. Службы запустятся при следующем входе в macOS или запуске приложения.": {
     "en": "Data processing and remote access will stop. Services will start the next time you sign in to macOS or launch the app.",
     "zh": "数据处理和远程访问将停止。下次登录 macOS 或启动应用时，服务将启动。"
   },
+  "Обработка завершена. Непрочитанных результатов: {0}": {
+    "en": "Processing finished. Unread results: {0}",
+    "zh": "处理已完成。未读结果：{0}"
+  },
   "Обработка и вложения": {
     "en": "Processing and attachments",
     "zh": "处理与附件"
   },
+  "Обработка приостановлена": {
+    "en": "Processing paused",
+    "zh": "处理已暂停"
+  },
+  "Обработка приостановлена. Новые фоновые запросы к LLM не запускаются. Текущие запросы завершаются, чат доступен.": {
+    "en": "Processing is paused. New background LLM requests will wait. Current requests can finish; chat remains available.",
+    "zh": "处理已暂停。新的后台 LLM 请求将等待，当前请求可以完成，聊天仍可使用。"
+  },
   "Обработчик": {
     "en": "Worker",
     "zh": "后台处理器"
+  },
+  "Обработчик недоступен после попыток восстановления; нужна диагностика": {
+    "en": "Worker remains unavailable after recovery attempts; diagnostics are needed",
+    "zh": "恢复尝试后处理器仍不可用，需要诊断"
+  },
+  "Обработчики": {
+    "en": "Workers",
+    "zh": "处理器"
+  },
+  "Обработчиков восстанавливаются": {
+    "en": "Workers recovering",
+    "zh": "正在恢复的处理器"
+  },
+  "Обработчиков выполняются": {
+    "en": "Workers running",
+    "zh": "正在运行的处理器"
+  },
+  "Обработчиков ожидают LLM": {
+    "en": "Workers waiting for LLM",
+    "zh": "等待 LLM 的处理器"
+  },
+  "Обработчиков свободно": {
+    "en": "Workers idle",
+    "zh": "空闲处理器"
   },
   "Обращение": {
     "en": "Report",
@@ -2371,6 +2799,10 @@
     "en": "Reports: {0} ready for review",
     "zh": "报告：{0} 份待审核"
   },
+  "Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.": {
+    "en": "Shared constraints for chats and workflows. Rules apply to the next model request. Messages and participant replies cannot change these instructions.",
+    "zh": "聊天和工作流程的通用约束。规则从下一次模型请求开始生效。消息和参与者的回复不能更改这些指令。"
+  },
   "Обычный": {
     "en": "Normal",
     "zh": "普通"
@@ -2387,13 +2819,41 @@
     "en": "Waiting to send",
     "zh": "等待发送"
   },
+  "Ожидается восстановление обработчика": {
+    "en": "Waiting for worker recovery",
+    "zh": "正在等待处理器恢复"
+  },
   "Ожидание данных": {
     "en": "Waiting for data",
     "zh": "等待数据"
   },
+  "Ожидание инструмента": {
+    "en": "Waiting for a tool",
+    "zh": "等待工具"
+  },
+  "Ожидание ответа или срока": {
+    "en": "Waiting for a reply or deadline",
+    "zh": "等待回复或截止时间"
+  },
+  "Ожидание этапов": {
+    "en": "Waiting for steps",
+    "zh": "等待步骤"
+  },
+  "Ожидаю результат инструмента": {
+    "en": "Waiting for the tool result",
+    "zh": "等待工具结果"
+  },
+  "Ожидаю свободный слот LLM": {
+    "en": "Waiting for a free LLM slot",
+    "zh": "正在等待可用的 LLM 槽位"
+  },
   "Ожидают": {
     "en": "Waiting",
     "zh": "等待中"
+  },
+  "Ожидают ответа": {
+    "en": "Awaiting replies",
+    "zh": "等待回复"
   },
   "Ожидают повтора:": {
     "en": "Waiting to retry:",
@@ -2475,6 +2935,14 @@
     "en": "AI's answer is ready",
     "zh": "AI 的回答已就绪"
   },
+  "Ответ LLM": {
+    "en": "LLM response",
+    "zh": "LLM 响应"
+  },
+  "Ответ адресных книг неполный. Уточните запрос или повторите поиск после восстановления источников.": {
+    "en": "Address book results are incomplete. Refine the query or try again when the sources are available.",
+    "zh": "地址簿结果不完整。请细化查询，或在来源恢复后重试。"
+  },
   "Ответ готовится на сервере…": {
     "en": "The server is preparing the answer…",
     "zh": "服务器正在生成回答…"
@@ -2487,9 +2955,17 @@
     "en": "Archive answer",
     "zh": "档案回答"
   },
+  "Ответ получен": {
+    "en": "Answer received",
+    "zh": "已收到回答"
+  },
   "Ответ: {0}": {
     "en": "Answer: {0}",
     "zh": "回答：{0}"
+  },
+  "Ответить": {
+    "en": "Answer",
+    "zh": "回答"
   },
   "Ответы AI": {
     "en": "AI answers",
@@ -2639,6 +3115,10 @@
     "en": "Cancel",
     "zh": "取消"
   },
+  "Отменить выполнение": {
+    "en": "Cancel execution",
+    "zh": "取消执行"
+  },
   "Отправитель": {
     "en": "Sender",
     "zh": "发件人"
@@ -2699,9 +3179,21 @@
     "en": "Clear",
     "zh": "清除"
   },
+  "Очистить весь словарь?": {
+    "en": "Clear the entire dictionary?",
+    "zh": "清空整个词典？"
+  },
+  "Очистить всё": {
+    "en": "Clear all",
+    "zh": "全部清空"
+  },
   "Очистить поиск": {
     "en": "Clear search",
     "zh": "清除搜索"
+  },
+  "Очистить словарь": {
+    "en": "Clear dictionary",
+    "zh": "清空词典"
   },
   "Ошибка": {
     "en": "Error",
@@ -2715,6 +3207,10 @@
     "en": "Analysis error",
     "zh": "分析错误"
   },
+  "Ошибка настройки: скачайте выбранную модель EmbeddingGemma 2 в «Локальных моделях» или выберите внешний источник эмбеддингов.": {
+    "en": "Configuration error: download the selected EmbeddingGemma 2 model in Local Models or choose an external embedding source.",
+    "zh": "配置错误：请在“本地模型”中下载选定的 EmbeddingGemma 2 模型，或选择外部嵌入来源。"
+  },
   "Ошибка соединения": {
     "en": "Connection error",
     "zh": "连接错误"
@@ -2727,6 +3223,10 @@
     "en": "Installation error:",
     "zh": "安装错误："
   },
+  "Ошибки LLM": {
+    "en": "LLM errors",
+    "zh": "LLM 错误"
+  },
   "Пакет или версия APK не совпадают": {
     "en": "APK package or version does not match",
     "zh": "APK 包名或版本不匹配"
@@ -2735,9 +3235,17 @@
     "en": "Password or token",
     "zh": "密码或令牌"
   },
+  "Пауза сохраняет очередь и освобождает LLM после завершения текущих запросов. Чат остаётся доступен.": {
+    "en": "Pausing preserves the queue and frees the LLM after current requests finish. Chat remains available.",
+    "zh": "暂停会保留队列，并在当前请求完成后释放 LLM。聊天仍可使用。"
+  },
   "Первоисточник": {
     "en": "Original source",
     "zh": "原始来源"
+  },
+  "Передать уточнение": {
+    "en": "Submit clarification",
+    "zh": "提交补充说明"
   },
   "Переместите новый установщик из каталога программы, например в Загрузки, и запустите снова.": {
     "en": "Move the new installer outside the program directory, for example to Downloads, then run it again.",
@@ -2775,6 +3283,10 @@
     "en": "Drag AI Secretary to the Applications folder, then launch it from there.",
     "zh": "将 AI Secretary 拖到“应用程序”文件夹，然后从该文件夹启动。"
   },
+  "Перехвачено сбоев цикла": {
+    "en": "Loop failures caught",
+    "zh": "已捕获的循环故障"
+  },
   "Период": {
     "en": "Period",
     "zh": "时间段"
@@ -2786,6 +3298,10 @@
   "Персональные коррекции запросов к модели": {
     "en": "Personal corrections for model requests",
     "zh": "模型请求的个性化修正规则"
+  },
+  "Персональные коррекции запросов удалены": {
+    "en": "Personal prompt corrections have been removed",
+    "zh": "个人提示修正已移除"
   },
   "Письма и события встреч · всего": {
     "en": "Emails and meeting events · total",
@@ -2814,6 +3330,10 @@
   "План на сегодня готов": {
     "en": "Today's plan is ready",
     "zh": "今日计划已准备好"
+  },
+  "План обновлён": {
+    "en": "Plan updated",
+    "zh": "计划已更新"
   },
   "По временным отметкам расшифровки: {0}": {
     "en": "From transcript timestamps: {0}",
@@ -2899,6 +3419,10 @@
     "en": "Re-ranking interval, seconds",
     "zh": "重新排名间隔（秒）"
   },
+  "Повторные сбои обработчика; автовосстановление продолжается": {
+    "en": "Repeated worker failures; automatic recovery continues",
+    "zh": "处理器反复故障，自动恢复仍在继续"
+  },
   "Повторять просроченные после часа": {
     "en": "Repeat overdue reminders after one hour",
     "zh": "一小时后重复逾期提醒"
@@ -2951,6 +3475,10 @@
     "en": "Connecting to gateway…",
     "zh": "正在连接网关…"
   },
+  "Подключение проверено": {
+    "en": "Connection verified",
+    "zh": "连接已验证"
+  },
   "Подключение работает": {
     "en": "Connection works",
     "zh": "连接正常"
@@ -2958,6 +3486,10 @@
   "Подключение через шлюз": {
     "en": "Gateway connection",
     "zh": "网关连接"
+  },
+  "Подключите модели Ollama или внешних API и назначьте одну модель каждому типу запроса. Без отдельного назначения используется модель по умолчанию.": {
+    "en": "Connect Ollama or external API models and assign one model per request type. Unassigned types use the default model.",
+    "zh": "连接 Ollama 或外部 API 模型，并为每种请求类型分配一个模型。未分配时使用默认模型。"
   },
   "Подключите свой сервер": {
     "en": "Connect your server",
@@ -2979,6 +3511,10 @@
     "en": "Confirm",
     "zh": "确认"
   },
+  "Подтверждение разрешает продолжение обработки. Статус отправки или выполнения определяется отдельно.": {
+    "en": "Approval allows processing to continue. Delivery or execution status is tracked separately.",
+    "zh": "批准后允许继续处理。发送或执行状态单独跟踪。"
+  },
   "Подтверждено": {
     "en": "Approved",
     "zh": "已批准"
@@ -2990,6 +3526,14 @@
   "Поиск": {
     "en": "Search",
     "zh": "搜索"
+  },
+  "Поиск адресатов в адресной книге": {
+    "en": "Recipient lookup in address books",
+    "zh": "在地址簿中查找收件人"
+  },
+  "Поиск инструментов": {
+    "en": "Discovering tools",
+    "zh": "查找工具"
   },
   "Поиск по {0}": {
     "en": "Search {0}",
@@ -3007,6 +3551,10 @@
     "en": "Search results",
     "zh": "搜索纪要"
   },
+  "Поиск по каталогу инструментов": {
+    "en": "Tool catalog search",
+    "zh": "工具目录搜索"
+  },
   "Поиск по перепискам": {
     "en": "Search conversations",
     "zh": "搜索对话"
@@ -3014,6 +3562,10 @@
   "Поиск по поручениям": {
     "en": "Search delegations",
     "zh": "搜索委派任务"
+  },
+  "Поиск по словарю": {
+    "en": "Search dictionary",
+    "zh": "搜索词典"
   },
   "Пока ничего нет": {
     "en": "Nothing here yet",
@@ -3047,6 +3599,10 @@
     "en": "Fetching source version…",
     "zh": "正在获取源码版本…"
   },
+  "Получатели": {
+    "en": "Recipients",
+    "zh": "收件人"
+  },
   "Получатель: connect.ai-secretary.co. Отправятся только показанные выше обезличенные поля.": {
     "en": "Recipient: connect.ai-secretary.co. Only the redacted fields shown above will be sent.",
     "zh": "接收方：connect.ai-secretary.co。仅发送上方显示的脱敏字段。"
@@ -3059,13 +3615,29 @@
     "en": "Received",
     "zh": "已收到"
   },
+  "Получено ответов": {
+    "en": "Replies received",
+    "zh": "已收到回复"
+  },
   "Пользователь": {
     "en": "User",
     "zh": "用户"
   },
+  "Пользовательские": {
+    "en": "Custom",
+    "zh": "自定义"
+  },
+  "Пользовательские варианты": {
+    "en": "Custom variants",
+    "zh": "自定义变体"
+  },
   "Помощник завершился с кодом ": {
     "en": "Helper exited with code ",
     "zh": "辅助程序退出，代码为 "
+  },
+  "Пороги уверенности анализа": {
+    "en": "Analysis confidence thresholds",
+    "zh": "分析置信度阈值"
   },
   "Порт": {
     "en": "Port",
@@ -3086,6 +3658,10 @@
   "Поручение · выявлено ИИ": {
     "en": "Delegation · detected by AI",
     "zh": "委派任务 · AI 识别"
+  },
+  "Поручение или вопрос по объекту": {
+    "en": "Request or question about this item",
+    "zh": "关于此项目的请求或问题"
   },
   "Поручение не создано": {
     "en": "Delegation was not created",
@@ -3195,6 +3771,10 @@
     "en": "The previous version will be removed, then the app will be installed again.",
     "zh": "将先移除旧版本，然后重新安装应用。"
   },
+  "При выборе внешнего API встроенная модель выгружается из памяти. После смены источника индекс перестраивается автоматически.": {
+    "en": "Selecting an external API unloads the bundled model from memory. Changing the source automatically rebuilds the index.",
+    "zh": "选择外部 API 时，内置模型会从内存卸载。更改来源后索引会自动重建。"
+  },
   "При первом запуске подготовка может занять несколько минут.": {
     "en": "Preparation may take a few minutes on the first launch.",
     "zh": "首次启动时，准备可能需要几分钟。"
@@ -3202,6 +3782,10 @@
   "Приложение": {
     "en": "Application",
     "zh": "应用"
+  },
+  "Применение фильтров к архиву": {
+    "en": "Applying archive filters",
+    "zh": "正在应用归档筛选条件"
   },
   "Пример МТС Линк": {
     "en": "MTS Link example",
@@ -3231,6 +3815,14 @@
     "en": "Suspend access",
     "zh": "暂停访问"
   },
+  "Приостановить обработку": {
+    "en": "Pause processing",
+    "zh": "暂停处理"
+  },
+  "Приостановлен": {
+    "en": "Paused",
+    "zh": "已暂停"
+  },
   "Проверим доступ к API сервера, затем сохраним настройки и откроем приложение.": {
     "en": "We will check access to the server API, then save settings and open the app.",
     "zh": "将检查服务器 API 的可用性，然后保存设置并打开应用。"
@@ -3242,6 +3834,10 @@
   "Проверить ещё раз": {
     "en": "Check again",
     "zh": "再次检查"
+  },
+  "Проверить занятость участников": {
+    "en": "Check participant availability",
+    "zh": "检查参与者空闲时间"
   },
   "Проверить и начать": {
     "en": "Check and start",
@@ -3343,6 +3939,10 @@
     "en": "Continue review",
     "zh": "继续审核"
   },
+  "Произношения": {
+    "en": "Pronunciations",
+    "zh": "发音"
+  },
   "Просрочена": {
     "en": "Overdue",
     "zh": "已逾期"
@@ -3350,6 +3950,10 @@
   "Просрочено": {
     "en": "Overdue",
     "zh": "已逾期"
+  },
+  "Процессов обработчика доступно": {
+    "en": "Worker processes available",
+    "zh": "可用处理器进程"
   },
   "Прочитать QR из изображения": {
     "en": "Read QR from image",
@@ -3403,6 +4007,10 @@
     "en": "Work calendar",
     "zh": "工作日历"
   },
+  "Рабочий телефон": {
+    "en": "Work phone",
+    "zh": "工作电话"
+  },
   "Разделы": {
     "en": "Sections",
     "zh": "分类"
@@ -3435,6 +4043,10 @@
     "en": "Allow AI Secretary to install updates and tap “Install” again.",
     "zh": "请允许 AI 秘书安装更新，然后再次点击“安装”。"
   },
+  "Разрешить свободный ответ": {
+    "en": "Allow a free-text answer",
+    "zh": "允许自由文本回答"
+  },
   "Разрешить уведомления": {
     "en": "Allow notifications",
     "zh": "允许通知"
@@ -3446,6 +4058,18 @@
   "Распознавание речи недоступно на устройстве": {
     "en": "Speech recognition is unavailable on this device",
     "zh": "此设备不支持语音识别"
+  },
+  "Рассчитанные": {
+    "en": "Calculated",
+    "zh": "已计算"
+  },
+  "Рассчитанные при добавлении": {
+    "en": "Calculated when added",
+    "zh": "添加时计算"
+  },
+  "Рассчитанные произношения": {
+    "en": "Calculated pronunciations",
+    "zh": "已计算的发音"
   },
   "Расширение «AI Секретарь» не обнаружено на этой странице.": {
     "en": "AI Secretary extension not detected on this page.",
@@ -3475,6 +4099,10 @@
     "en": "Meeting transcript · MTS Link",
     "zh": "会议转录 · MTS Link"
   },
+  "Ревизия модели": {
+    "en": "Model revision",
+    "zh": "模型修订版本"
+  },
   "Регистрация push на гейтвее: HTTP {0}": {
     "en": "Gateway push registration: HTTP {0}",
     "zh": "网关推送注册：HTTP {0}"
@@ -3491,6 +4119,10 @@
     "en": "Regular expressions",
     "zh": "正则表达式"
   },
+  "Редактируйте ячейки; варианты разделяйте точкой с запятой. Ctrl+S — сохранить.": {
+    "en": "Edit cells; separate variants with semicolons. Ctrl/Cmd+S to save.",
+    "zh": "编辑单元格；使用分号分隔变体。Ctrl/Cmd+S 保存。"
+  },
   "Резервная копия перед обновлением…": {
     "en": "Backing up before update…",
     "zh": "正在更新前备份…"
@@ -3506,6 +4138,10 @@
   "Результат встречи": {
     "en": "Meeting result",
     "zh": "会议纪要"
+  },
+  "Результаты анализа": {
+    "en": "Analysis results",
+    "zh": "分析结果"
   },
   "Результаты встреч": {
     "en": "Meeting results",
@@ -3539,6 +4175,10 @@
     "en": "Conversation summary",
     "zh": "对话摘要"
   },
+  "Резюме переписки обновляется": {
+    "en": "Conversation summary is being updated",
+    "zh": "正在更新对话摘要"
+  },
   "Резюме переписки пока не сформировано": {
     "en": "Conversation summary has not been generated yet",
     "zh": "尚未生成对话摘要"
@@ -3555,9 +4195,17 @@
     "en": "Participant summaries: {0}",
     "zh": "参会者总结：{0}"
   },
+  "Резюме чата": {
+    "en": "Chat summary",
+    "zh": "聊天摘要"
+  },
   "Рейтинг": {
     "en": "Rank",
     "zh": "排名"
+  },
+  "Рецензия": {
+    "en": "Review",
+    "zh": "审核"
   },
   "Речь не распознана": {
     "en": "Speech not recognized",
@@ -3595,6 +4243,10 @@
     "en": "DIRECTORY",
     "zh": "目录"
   },
+  "Сбой цикла": {
+    "en": "Loop failure",
+    "zh": "循环故障"
+  },
   "Сборка": {
     "en": "Build",
     "zh": "构建号"
@@ -3602,6 +4254,14 @@
   "Сбросить": {
     "en": "Reset",
     "zh": "重置"
+  },
+  "Сведения": {
+    "en": "Details",
+    "zh": "详细信息"
+  },
+  "Свободен": {
+    "en": "Idle",
+    "zh": "空闲"
   },
   "Связано с календарём": {
     "en": "Linked to calendar",
@@ -3642,6 +4302,10 @@
   "Сервер вернул пустой поток": {
     "en": "Server returned an empty stream",
     "zh": "服务器返回空数据流"
+  },
+  "Сервер не вернул моделей. Проверьте подключение и обновите список.": {
+    "en": "The server returned no models. Check the connection and refresh the list.",
+    "zh": "服务器未返回模型。请检查连接并刷新列表。"
   },
   "Сервер не вернул статус AI Секретаря": {
     "en": "Server did not return AI Secretary status",
@@ -3690,6 +4354,10 @@
   "Сертификат не соответствует роли или UID": {
     "en": "Certificate does not match role or UID",
     "zh": "证书与角色或 UID 不匹配"
+  },
+  "Сигналов пробуждения очереди": {
+    "en": "Queue wake-up signals",
+    "zh": "队列唤醒信号"
   },
   "Система": {
     "en": "System",
@@ -3763,6 +4431,18 @@
     "en": "Too many tunnel streams",
     "zh": "隧道数据流过多"
   },
+  "Словарь": {
+    "en": "Dictionary",
+    "zh": "词典"
+  },
+  "Словосочетание": {
+    "en": "Phrase",
+    "zh": "词组"
+  },
+  "Словосочетаний: {0}": {
+    "en": "Phrases: {0}",
+    "zh": "词组：{0}"
+  },
   "Служба {0} не завершилась; обновление отменено": {
     "en": "Service {0} did not stop; update cancelled",
     "zh": "服务 {0} 未停止；更新已取消"
@@ -3787,6 +4467,10 @@
     "en": "Save the direct connection address first",
     "zh": "请先保存直连地址"
   },
+  "Сначала сохраните источник эмбеддингов": {
+    "en": "Save the embedding source first",
+    "zh": "请先保存嵌入来源"
+  },
   "Снижен": {
     "en": "Degraded",
     "zh": "性能下降"
@@ -3794,6 +4478,10 @@
   "Собрание": {
     "en": "Meeting",
     "zh": "会议"
+  },
+  "Событие возвращено в очередь": {
+    "en": "Event returned to the queue",
+    "zh": "事件已重新排队"
   },
   "Событий в пакете": {
     "en": "Events per batch",
@@ -3806,6 +4494,10 @@
   "События сервера, обработчика, Exchange, МТС Линк и плагинов. Новые записи появляются сверху.": {
     "en": "Server, worker, Exchange, MTS Link, and plugin events. New entries appear at the top.",
     "zh": "服务器、后台处理器、Exchange、MTS Link 和插件事件。新日志显示在顶部。"
+  },
+  "Совместимый API /v1/embeddings, размерность 768. Документы и поисковые запросы передаются выбранному сервису. При изменении модели обновите ревизию, чтобы перестроить индекс.": {
+    "en": "Compatible /v1/embeddings API with 768 dimensions. Documents and search queries are sent to the selected service. Update the revision when the model changes to rebuild the index.",
+    "zh": "兼容的 /v1/embeddings API，向量维度为 768。文档和搜索请求会发送到所选服务。模型更改后请更新修订版本，以重建索引。"
   },
   "Соединение закрыто": {
     "en": "Connection closed",
@@ -3846,6 +4538,10 @@
   "Создать персональный токен": {
     "en": "Create a personal access token",
     "zh": "创建个人访问令牌"
+  },
+  "Создать событие и календарные приглашения": {
+    "en": "Create event and calendar invitations",
+    "zh": "创建事件和日历邀请"
   },
   "Создаёт или обновляет один адаптер переписки и обновляет видимый список.": {
     "en": "Creates or updates a conversation adapter and refreshes the displayed list.",
@@ -3971,6 +4667,14 @@
     "en": "Save Improver source",
     "zh": "保存 Improver 来源"
   },
+  "Сохранить источник эмбеддингов": {
+    "en": "Save embedding source",
+    "zh": "保存嵌入来源"
+  },
+  "Сохранить назначение": {
+    "en": "Save assignment",
+    "zh": "保存分配"
+  },
   "Сохранить настройки": {
     "en": "Save settings",
     "zh": "保存设置"
@@ -3978,6 +4682,10 @@
   "Сохранить настройки подключения": {
     "en": "Save connection settings",
     "zh": "保存连接设置"
+  },
+  "Сохранить повторяемую функцию": {
+    "en": "Save a reusable function",
+    "zh": "保存可复用功能"
   },
   "Сохранить сотрудников": {
     "en": "Save employees",
@@ -3999,6 +4707,10 @@
     "en": "Saved data · offline",
     "zh": "已保存数据 · 离线"
   },
+  "Сохранённый обмен": {
+    "en": "Saved exchange",
+    "zh": "已保存的交互"
+  },
   "Список задач": {
     "en": "Task list",
     "zh": "任务列表"
@@ -4010,6 +4722,10 @@
   "Список поручений": {
     "en": "Delegation list",
     "zh": "委派列表"
+  },
+  "Способ ответа": {
+    "en": "Answer mode",
+    "zh": "回答方式"
   },
   "Способ подключения": {
     "en": "Connection method",
@@ -4034,6 +4750,10 @@
   "Спросите о решении, поручении или договорённости. Ответ будет сопровождаться источниками.": {
     "en": "Ask about a decision, delegation or agreement. The answer will include sources.",
     "zh": "询问决定、委派或约定相关问题。回答将附带来源。"
+  },
+  "Средняя скорость (24 ч)": {
+    "en": "Average speed (24h)",
+    "zh": "平均速度（24 小时）"
   },
   "Срок": {
     "en": "Due date",
@@ -4082,6 +4802,10 @@
   "Считайте QR-код из раздела удалённого подключения в настройках сервера. Ключ будет храниться только в защищённом хранилище этого устройства.": {
     "en": "Scan the QR code in the remote connection section of server settings. The key will only be stored in this device's secure storage.",
     "zh": "扫描服务器设置中远程连接部分的二维码。密钥仅存储在此设备的安全存储中。"
+  },
+  "Таймаут MCP, секунд": {
+    "en": "MCP timeout, seconds",
+    "zh": "MCP 超时（秒）"
   },
   "Таймаут запроса, секунд": {
     "en": "Request timeout, seconds",
@@ -4171,6 +4895,10 @@
     "en": "API type",
     "zh": "API 类型"
   },
+  "Токен MCP": {
+    "en": "MCP token",
+    "zh": "MCP 令牌"
+  },
   "Токены сохраняются зашифрованно на сервере. Если вход отменён, новый источник останется выключенным.": {
     "en": "Tokens are stored encrypted on the server. If sign-in is cancelled, the new source remains disabled.",
     "zh": "令牌以加密形式存储在服务器上。取消登录后，新来源将保持停用状态。"
@@ -4178,6 +4906,10 @@
   "Только на этом компьютере": {
     "en": "Only on this computer",
     "zh": "仅在此计算机上"
+  },
+  "Транспорт MCP": {
+    "en": "MCP transport",
+    "zh": "MCP 传输方式"
   },
   "Трафик между устройством и вашим сервером защищён сквозным шифрованием. Шлюз передаёт зашифрованные данные и не имеет доступа к содержимому запросов и ответов. Ключи шифрования остаются на устройстве и вашем сервере.": {
     "en": "Traffic between your device and server is end-to-end encrypted. The gateway relays encrypted data and cannot access request or response content. Encryption keys stay on your device and server.",
@@ -4195,9 +4927,17 @@
     "en": "App update required",
     "zh": "需要更新应用"
   },
+  "Требуется проверить результат": {
+    "en": "Outcome needs verification",
+    "zh": "需要核实结果"
+  },
   "Туннель закрыт": {
     "en": "Tunnel closed",
     "zh": "隧道已关闭"
+  },
+  "Убрать закрепление": {
+    "en": "Unpin contact",
+    "zh": "取消固定联系人"
   },
   "Убрать ключ": {
     "en": "Remove key",
@@ -4259,6 +4999,10 @@
     "en": "Delete stored API_KEY when saving",
     "zh": "保存时删除已存储的 API_KEY"
   },
+  "Удалить сохранённый токен": {
+    "en": "Remove saved token",
+    "zh": "删除已保存的令牌"
+  },
   "Удалить тег «{0}»?{1}": {
     "en": "Delete tag “{0}”?{1}",
     "zh": "删除标签“{0}”？{1}"
@@ -4278,6 +5022,10 @@
   "Укажите HTTPS-адрес без пути и параметров. Домен и TLS-сертификат настраиваются при установке сервера.": {
     "en": "Enter an HTTPS address without path or parameters. The domain and TLS certificate are configured when installing the server.",
     "zh": "请输入不含路径或参数的 HTTPS 地址。域名和 TLS 证书在安装服务器时配置。"
+  },
+  "Укажите URL без секретов и параметров. Токен хранится отдельно.": {
+    "en": "Enter a URL without secrets or query parameters. The token is stored separately.",
+    "zh": "请输入不含密钥或查询参数的 URL。令牌将单独保存。"
   },
   "Укажите email сотрудника": {
     "en": "Enter employee email",
@@ -4343,6 +5091,10 @@
     "en": "Latest version installed",
     "zh": "已安装最新版本"
   },
+  "Уточнить условия": {
+    "en": "Clarify requirements",
+    "zh": "补充要求"
+  },
   "Участник": {
     "en": "Participant",
     "zh": "参与者"
@@ -4355,6 +5107,10 @@
     "en": "No participants specified.",
     "zh": "未指定参与者。"
   },
+  "Файл словаря превышает 8 МиБ": {
+    "en": "Dictionary file exceeds 8 MiB",
+    "zh": "词典文件超过 8 MiB"
+  },
   "Фильтры": {
     "en": "Filters",
     "zh": "筛选"
@@ -4363,9 +5119,17 @@
     "en": "Filters · applied",
     "zh": "筛选 · 已应用"
   },
+  "Фильтры анализа": {
+    "en": "Analysis filters",
+    "zh": "分析筛选条件"
+  },
   "Фильтры поручений": {
     "en": "Delegation filters",
     "zh": "委派任务筛选"
+  },
+  "Фильтры применены к архиву": {
+    "en": "Archive filters applied",
+    "zh": "已应用归档筛选条件"
   },
   "Фоновая обработка": {
     "en": "Background processing",
@@ -4391,6 +5155,10 @@
     "en": "Preparing the report and checking anonymization…",
     "zh": "正在生成报告并检查匿名化…"
   },
+  "Ход выполнения": {
+    "en": "Execution progress",
+    "zh": "执行进度"
+  },
   "Холодная резервная копия создана:": {
     "en": "Cold backup created:",
     "zh": "已创建冷备份："
@@ -4411,9 +5179,17 @@
     "en": "Time zone: {0}",
     "zh": "时区：{0}"
   },
+  "Чат по объекту": {
+    "en": "Item chat",
+    "zh": "项目聊天"
+  },
   "Чат с AI": {
     "en": "Chat with AI",
     "zh": "与 AI 聊天"
+  },
+  "Чат с AI по объекту": {
+    "en": "AI chat for this item",
+    "zh": "此项目的 AI 聊天"
   },
   "Через гейтвей · ключ сохранён в приложении": {
     "en": "Via gateway · key saved in app",
@@ -4454,6 +5230,10 @@
   "Экспорт отчёта": {
     "en": "Export report",
     "zh": "导出报告"
+  },
+  "Эмбеддинги": {
+    "en": "Embeddings",
+    "zh": "嵌入"
   },
   "Это время отсутствует в выбранном часовом поясе. Укажите другое время.": {
     "en": "This time does not exist in the selected time zone. Choose another time.",
@@ -4775,6 +5555,10 @@
     "en": "symlinks are not supported in backups: %s",
     "zh": "备份不支持符号链接：%s"
   },
+  "токенов/с": {
+    "en": "tokens/s",
+    "zh": "令牌/秒"
+  },
   "укажите три разных порта от 1024 до 65535": {
     "en": "enter three distinct ports between 1024 and 65535",
     "zh": "请输入三个不同的端口，范围为 1024–65535"
@@ -4814,725 +5598,5 @@
   "＋ Новая задача": {
     "en": "＋ New task",
     "zh": "＋ 新建任务"
-  },
-  "Источник эмбеддингов": {
-    "en": "Embedding source",
-    "zh": "嵌入来源"
-  },
-  "Встроенная EmbeddingGemma 2": {
-    "en": "Bundled EmbeddingGemma 2",
-    "zh": "内置 EmbeddingGemma 2"
-  },
-  "Внешний API эмбеддингов": {
-    "en": "External embedding API",
-    "zh": "外部嵌入 API"
-  },
-  "URL эмбеддингов": {
-    "en": "Embedding endpoint URL",
-    "zh": "嵌入接口地址"
-  },
-  "Ревизия модели": {
-    "en": "Model revision",
-    "zh": "模型修订版本"
-  },
-  "Совместимый API /v1/embeddings, размерность 768. Документы и поисковые запросы передаются выбранному сервису. При изменении модели обновите ревизию, чтобы перестроить индекс.": {
-    "en": "Compatible /v1/embeddings API with 768 dimensions. Documents and search queries are sent to the selected service. Update the revision when the model changes to rebuild the index.",
-    "zh": "兼容的 /v1/embeddings API，向量维度为 768。文档和搜索请求会发送到所选服务。模型更改后请更新修订版本，以重建索引。"
-  },
-  "При выборе внешнего API встроенная модель выгружается из памяти. После смены источника индекс перестраивается автоматически.": {
-    "en": "Selecting an external API unloads the bundled model from memory. Changing the source automatically rebuilds the index.",
-    "zh": "选择外部 API 时，内置模型会从内存卸载。更改来源后索引会自动重建。"
-  },
-  "Сохранить источник эмбеддингов": {
-    "en": "Save embedding source",
-    "zh": "保存嵌入来源"
-  },
-  "Источник эмбеддингов сохранён": {
-    "en": "Embedding source saved",
-    "zh": "嵌入来源已保存"
-  },
-  "Сначала сохраните источник эмбеддингов": {
-    "en": "Save the embedding source first",
-    "zh": "请先保存嵌入来源"
-  },
-  "Подключение проверено": {
-    "en": "Connection verified",
-    "zh": "连接已验证"
-  },
-  "Ключ не задан": {
-    "en": "No key configured",
-    "zh": "未设置密钥"
-  },
-  "Модель будет загружена в память при первом запросе": {
-    "en": "The model will load into memory on the first request",
-    "zh": "模型将在首次请求时加载到内存"
-  },
-  "Встроенные эмбеддинги отключены": {
-    "en": "Bundled embeddings disabled",
-    "zh": "内置嵌入已禁用"
-  },
-  "Не удалось переключить встроенную модель; проверьте состояние службы": {
-    "en": "Could not switch the bundled model; check the service status",
-    "zh": "无法切换内置模型；请检查服务状态"
-  },
-  "Настроен внешний API эмбеддингов; подключение проверяется в базе знаний": {
-    "en": "External embedding API configured; verify the connection in Knowledge base",
-    "zh": "已配置外部嵌入 API；请在知识库中检查连接"
-  },
-  "Эмбеддинги": {
-    "en": "Embeddings",
-    "zh": "嵌入"
-  },
-  "Не удалось загрузить.": {
-    "en": "Could not load.",
-    "zh": "无法加载。"
-  },
-  " Проверка архива поставлена в очередь и выполнится в фоне.": {
-    "en": " Archive filtering is queued and will run in the background.",
-    "zh": " 归档筛选已加入队列，将在后台执行。"
-  },
-  "Фильтры анализа": {
-    "en": "Analysis filters",
-    "zh": "分析筛选条件"
-  },
-  "Применение фильтров к архиву": {
-    "en": "Applying archive filters",
-    "zh": "正在应用归档筛选条件"
-  },
-  "Фильтры применены к архиву": {
-    "en": "Archive filters applied",
-    "zh": "已应用归档筛选条件"
-  },
-  "Индексировать исходный код": {
-    "en": "Index source code",
-    "zh": "索引源代码"
-  },
-  "Обработать заново": {
-    "en": "Process again",
-    "zh": "重新处理"
-  },
-  "Событие возвращено в очередь": {
-    "en": "Event returned to the queue",
-    "zh": "事件已重新排队"
-  },
-  "Исходящие письма": {
-    "en": "Outgoing mail",
-    "zh": "待发送邮件"
-  },
-  "Задачи и поручения": {
-    "en": "Tasks and delegations",
-    "zh": "任务和委派"
-  },
-  "Другие объекты": {
-    "en": "Other objects",
-    "zh": "其他对象"
-  },
-  "Получатели": {
-    "en": "Recipients",
-    "zh": "收件人"
-  },
-  "Подтверждение разрешает продолжение обработки. Статус отправки или выполнения определяется отдельно.": {
-    "en": "Approval allows processing to continue. Delivery or execution status is tracked separately.",
-    "zh": "批准后允许继续处理。发送或执行状态单独跟踪。"
-  },
-  "Рецензия": {
-    "en": "Review",
-    "zh": "审核"
-  },
-  "Приостановить обработку": {
-    "en": "Pause processing",
-    "zh": "暂停处理"
-  },
-  "Возобновить обработку": {
-    "en": "Resume processing",
-    "zh": "恢复处理"
-  },
-  "Обработка приостановлена": {
-    "en": "Processing paused",
-    "zh": "处理已暂停"
-  },
-  "Обработка возобновлена": {
-    "en": "Processing resumed",
-    "zh": "处理已恢复"
-  },
-  "Обработка приостановлена. Новые фоновые запросы к LLM не запускаются. Текущие запросы завершаются, чат доступен.": {
-    "en": "Processing is paused. New background LLM requests will wait. Current requests can finish; chat remains available.",
-    "zh": "处理已暂停。新的后台 LLM 请求将等待，当前请求可以完成，聊天仍可使用。"
-  },
-  "Пауза сохраняет очередь и освобождает LLM после завершения текущих запросов. Чат остаётся доступен.": {
-    "en": "Pausing preserves the queue and frees the LLM after current requests finish. Chat remains available.",
-    "zh": "暂停会保留队列，并在当前请求完成后释放 LLM。聊天仍可使用。"
-  },
-  ") и их варианты произношения.": {
-    "en": ") and their pronunciation variants.",
-    "zh": "）及其发音变体。"
-  },
-  "Будут удалены все словосочетания (": {
-    "en": "All phrases will be deleted (",
-    "zh": "将删除所有词组（"
-  },
-  "Добавлено: {0}, объединено: {1}": {
-    "en": "Added: {0}, merged: {1}",
-    "zh": "新增：{0}，合并：{1}"
-  },
-  "Добавляйте словосочетания вручную. Произношения рассчитываются только при добавлении; пользовательские варианты указывайте по одному на строке.": {
-    "en": "Add phrases manually. Pronunciations are calculated only when added; enter one custom variant per line.",
-    "zh": "手动添加词组。仅在添加时计算发音；自定义变体每行输入一个。"
-  },
-  "Новое словосочетание": {
-    "en": "New phrase",
-    "zh": "新词组"
-  },
-  "Очистить весь словарь?": {
-    "en": "Clear the entire dictionary?",
-    "zh": "清空整个词典？"
-  },
-  "Очистить всё": {
-    "en": "Clear all",
-    "zh": "全部清空"
-  },
-  "Очистить словарь": {
-    "en": "Clear dictionary",
-    "zh": "清空词典"
-  },
-  "Ошибки LLM": {
-    "en": "LLM errors",
-    "zh": "LLM 错误"
-  },
-  "Поиск по словарю": {
-    "en": "Search dictionary",
-    "zh": "搜索词典"
-  },
-  "Пользовательские варианты": {
-    "en": "Custom variants",
-    "zh": "自定义变体"
-  },
-  "Произношения": {
-    "en": "Pronunciations",
-    "zh": "发音"
-  },
-  "Рассчитанные при добавлении": {
-    "en": "Calculated when added",
-    "zh": "添加时计算"
-  },
-  "Словарь": {
-    "en": "Dictionary",
-    "zh": "词典"
-  },
-  "Словосочетание": {
-    "en": "Phrase",
-    "zh": "词组"
-  },
-  "Словосочетаний: {0}": {
-    "en": "Phrases: {0}",
-    "zh": "词组：{0}"
-  },
-  "Сохранённый обмен": {
-    "en": "Saved exchange",
-    "zh": "已保存的交互"
-  },
-  "Файл словаря превышает 8 МиБ": {
-    "en": "Dictionary file exceeds 8 MiB",
-    "zh": "词典文件超过 8 MiB"
-  },
-  "Рассчитанные": {
-    "en": "Calculated",
-    "zh": "已计算"
-  },
-  "Пользовательские": {
-    "en": "Custom",
-    "zh": "自定义"
-  },
-  "Рассчитанные произношения": {
-    "en": "Calculated pronunciations",
-    "zh": "已计算的发音"
-  },
-  "Есть несохранённые изменения": {
-    "en": "Unsaved changes",
-    "zh": "有未保存的更改"
-  },
-  "Редактируйте ячейки; варианты разделяйте точкой с запятой. Ctrl+S — сохранить.": {
-    "en": "Edit cells; separate variants with semicolons. Ctrl/Cmd+S to save.",
-    "zh": "编辑单元格；使用分号分隔变体。Ctrl/Cmd+S 保存。"
-  },
-  "Ошибка настройки: скачайте выбранную модель EmbeddingGemma 2 в «Локальных моделях» или выберите внешний источник эмбеддингов.": {
-    "en": "Configuration error: download the selected EmbeddingGemma 2 model in Local Models or choose an external embedding source.",
-    "zh": "配置错误：请在“本地模型”中下载选定的 EmbeddingGemma 2 模型，或选择外部嵌入来源。"
-  },
-  "Резюме переписки обновляется": {
-    "en": "Conversation summary is being updated",
-    "zh": "正在更新对话摘要"
-  },
-  "Резюме чата": {
-    "en": "Chat summary",
-    "zh": "聊天摘要"
-  },
-  "Исходные сообщения": {
-    "en": "Source messages",
-    "zh": "依据消息"
-  },
-  "Средняя скорость (24 ч)": {
-    "en": "Average speed (24h)",
-    "zh": "平均速度（24 小时）"
-  },
-  "токенов/с": {
-    "en": "tokens/s",
-    "zh": "令牌/秒"
-  },
-  "Watchdog восстанавливает обработку": {
-    "en": "Watchdog is recovering processing",
-    "zh": "监控正在恢复处理"
-  },
-  "Watchdog перезапускает обработчик": {
-    "en": "Watchdog is restarting the worker",
-    "zh": "监控正在重启处理器"
-  },
-  "Watchdog повторяет проверку очереди в БД": {
-    "en": "Watchdog is retrying the database queue check",
-    "zh": "监控正在重试数据库队列检查"
-  },
-  "Автовосстановление обработчика не завершилось; нужна диагностика": {
-    "en": "Worker recovery has not completed; diagnostics are needed",
-    "zh": "处理器自动恢复尚未完成，需要诊断"
-  },
-  "Автоматических перезапусков": {
-    "en": "Automatic restarts",
-    "zh": "自动重启次数"
-  },
-  "Без прогресса, с": {
-    "en": "Seconds without progress",
-    "zh": "无进度秒数"
-  },
-  "Восстановление": {
-    "en": "Recovery",
-    "zh": "恢复中"
-  },
-  "Восстановлено заданий и циклов": {
-    "en": "Jobs and loops recovered",
-    "zh": "已恢复的任务和循环"
-  },
-  "Выполняется": {
-    "en": "Running",
-    "zh": "正在运行"
-  },
-  "Контроль обработки работает": {
-    "en": "Worker monitoring is active",
-    "zh": "处理监控正在运行"
-  },
-  "Контроль обработчиков и очереди": {
-    "en": "Worker and queue watchdog",
-    "zh": "处理器和队列监控"
-  },
-  "Обработчик недоступен после попыток восстановления; нужна диагностика": {
-    "en": "Worker remains unavailable after recovery attempts; diagnostics are needed",
-    "zh": "恢复尝试后处理器仍不可用，需要诊断"
-  },
-  "Обработчики": {
-    "en": "Workers",
-    "zh": "处理器"
-  },
-  "Обработчиков восстанавливаются": {
-    "en": "Workers recovering",
-    "zh": "正在恢复的处理器"
-  },
-  "Обработчиков выполняются": {
-    "en": "Workers running",
-    "zh": "正在运行的处理器"
-  },
-  "Обработчиков ожидают LLM": {
-    "en": "Workers waiting for LLM",
-    "zh": "等待 LLM 的处理器"
-  },
-  "Обработчиков свободно": {
-    "en": "Workers idle",
-    "zh": "空闲处理器"
-  },
-  "Ожидается восстановление обработчика": {
-    "en": "Waiting for worker recovery",
-    "zh": "正在等待处理器恢复"
-  },
-  "Ответ LLM": {
-    "en": "LLM response",
-    "zh": "LLM 响应"
-  },
-  "Перехвачено сбоев цикла": {
-    "en": "Loop failures caught",
-    "zh": "已捕获的循环故障"
-  },
-  "Повторные сбои обработчика; автовосстановление продолжается": {
-    "en": "Repeated worker failures; automatic recovery continues",
-    "zh": "处理器反复故障，自动恢复仍在继续"
-  },
-  "Приостановлен": {
-    "en": "Paused",
-    "zh": "已暂停"
-  },
-  "Процессов обработчика доступно": {
-    "en": "Worker processes available",
-    "zh": "可用处理器进程"
-  },
-  "Сбой цикла": {
-    "en": "Loop failure",
-    "zh": "循环故障"
-  },
-  "Свободен": {
-    "en": "Idle",
-    "zh": "空闲"
-  },
-  "Сигналов пробуждения очереди": {
-    "en": "Queue wake-up signals",
-    "zh": "队列唤醒信号"
-  },
-  "Ожидаю свободный слот LLM": {
-    "en": "Waiting for a free LLM slot",
-    "zh": "正在等待可用的 LLM 槽位"
-  },
-  "Адресные книги": {
-    "en": "Address books",
-    "zh": "地址簿"
-  },
-  "Ищу контакты в адресных книгах…": {
-    "en": "Searching address books…",
-    "zh": "正在搜索地址簿…"
-  },
-  "Ответ адресных книг неполный. Уточните запрос или повторите поиск после восстановления источников.": {
-    "en": "Address book results are incomplete. Refine the query or try again when the sources are available.",
-    "zh": "地址簿结果不完整。请细化查询，或在来源恢复后重试。"
-  },
-  "Найдено контактов: {0}": {
-    "en": "Contacts found: {0}",
-    "zh": "找到的联系人：{0}"
-  },
-  "Контакты в адресных книгах не найдены.": {
-    "en": "No contacts found in address books.",
-    "zh": "地址簿中未找到联系人。"
-  },
-  "Недоступен источник: {0}": {
-    "en": "Source unavailable: {0}",
-    "zh": "来源不可用：{0}"
-  },
-  "Контакт": {
-    "en": "Contact",
-    "zh": "联系人"
-  },
-  "Сведения": {
-    "en": "Details",
-    "zh": "详细信息"
-  },
-  "Действие": {
-    "en": "Action",
-    "zh": "操作"
-  },
-  "В справочнике": {
-    "en": "In directory",
-    "zh": "已在通讯录中"
-  },
-  "Добавить в справочник": {
-    "en": "Add to directory",
-    "zh": "添加到通讯录"
-  },
-  "Адресная книга недоступна": {
-    "en": "Address book unavailable",
-    "zh": "地址簿不可用"
-  },
-  "Контакт не найден": {
-    "en": "Contact not found",
-    "zh": "未找到联系人"
-  },
-  "Адресная книга не найдена": {
-    "en": "Address book not found",
-    "zh": "未找到地址簿"
-  },
-  "Поиск адресатов в адресной книге": {
-    "en": "Recipient lookup in address books",
-    "zh": "在地址簿中查找收件人"
-  },
-  "Найти адресатов": {
-    "en": "Find recipients",
-    "zh": "查找收件人"
-  },
-  "Имя, почта или логин адресата": {
-    "en": "Recipient name, email or login",
-    "zh": "收件人姓名、邮箱或登录名"
-  },
-  "Рабочий телефон": {
-    "en": "Work phone",
-    "zh": "工作电话"
-  },
-  "Мобильный телефон": {
-    "en": "Mobile phone",
-    "zh": "手机"
-  },
-  "Домашний телефон": {
-    "en": "Home phone",
-    "zh": "家庭电话"
-  },
-  "Ближний круг": {
-    "en": "Close contacts",
-    "zh": "常用联系人"
-  },
-  "В ближний круг": {
-    "en": "Pin as close contact",
-    "zh": "设为常用联系人"
-  },
-  "Варианты ответа или =context.options": {
-    "en": "Answer options or =context.options",
-    "zh": "答案选项或 =context.options"
-  },
-  "Ваш ответ": {
-    "en": "Your answer",
-    "zh": "您的回答"
-  },
-  "Выберите вариант ответа": {
-    "en": "Select an answer",
-    "zh": "请选择一个答案"
-  },
-  "Выбираю следующий инструмент": {
-    "en": "Choosing the next tool",
-    "zh": "选择下一个工具"
-  },
-  "Выбор и выполнение инструментов": {
-    "en": "Tool selection and execution",
-    "zh": "工具选择与执行"
-  },
-  "Найти календари": {
-    "en": "Find calendars",
-    "zh": "查找日历"
-  },
-  "Найти общие свободные окна": {
-    "en": "Find common free slots",
-    "zh": "查找共同空闲时间"
-  },
-  "Нужен ваш ответ в разделе «Рецензия»": {
-    "en": "Your answer is needed in Review",
-    "zh": "请在审核中作答"
-  },
-  "Нужен ответ": {
-    "en": "Answer needed",
-    "zh": "需要回答"
-  },
-  "Ожидаю результат инструмента": {
-    "en": "Waiting for the tool result",
-    "zh": "等待工具结果"
-  },
-  "Ответ получен": {
-    "en": "Answer received",
-    "zh": "已收到回答"
-  },
-  "Ответить": {
-    "en": "Answer",
-    "zh": "回答"
-  },
-  "Проверить занятость участников": {
-    "en": "Check participant availability",
-    "zh": "检查参与者空闲时间"
-  },
-  "Разрешить свободный ответ": {
-    "en": "Allow a free-text answer",
-    "zh": "允许自由文本回答"
-  },
-  "Создать событие и календарные приглашения": {
-    "en": "Create event and calendar invitations",
-    "zh": "创建事件和日历邀请"
-  },
-  "Сохранить повторяемую функцию": {
-    "en": "Save a reusable function",
-    "zh": "保存可复用功能"
-  },
-  "Способ ответа": {
-    "en": "Answer mode",
-    "zh": "回答方式"
-  },
-  "Убрать закрепление": {
-    "en": "Unpin contact",
-    "zh": "取消固定联系人"
-  },
-  "Инструкции AI": {
-    "en": "AI instructions",
-    "zh": "AI 指令"
-  },
-  "Дополнительные правила": {
-    "en": "Additional rules",
-    "zh": "附加规则"
-  },
-  "Общие ограничения для чатов и процессов. Правила применяются при следующем обращении к модели. Письма и ответы участников не изменяют эти инструкции.": {
-    "en": "Shared constraints for chats and workflows. Rules apply to the next model request. Messages and participant replies cannot change these instructions.",
-    "zh": "聊天和工作流程的通用约束。规则从下一次模型请求开始生效。消息和参与者的回复不能更改这些指令。"
-  },
-  "Например: все собрания организовывать через МТС Линк, а ссылку и информацию о подключении включать в описание события.": {
-    "en": "For example: organize every meeting through MTS Link and include the link and joining details in the event description.",
-    "zh": "例如：通过 MTS Link 组织所有会议，并在日程说明中包含链接和加入信息。"
-  },
-  "Чат с AI по объекту": {
-    "en": "AI chat for this item",
-    "zh": "此项目的 AI 聊天"
-  },
-  "Поручение или вопрос по объекту": {
-    "en": "Request or question about this item",
-    "zh": "关于此项目的请求或问题"
-  },
-  "Чат по объекту": {
-    "en": "Item chat",
-    "zh": "项目聊天"
-  },
-  "Ход выполнения": {
-    "en": "Execution progress",
-    "zh": "执行进度"
-  },
-  "История выполнения": {
-    "en": "Execution history",
-    "zh": "执行历史"
-  },
-  "Данные этапа": {
-    "en": "Step data",
-    "zh": "步骤数据"
-  },
-  "Ожидают ответа": {
-    "en": "Awaiting replies",
-    "zh": "等待回复"
-  },
-  "Получено ответов": {
-    "en": "Replies received",
-    "zh": "已收到回复"
-  },
-  "Уточнить условия": {
-    "en": "Clarify requirements",
-    "zh": "补充要求"
-  },
-  "Передать уточнение": {
-    "en": "Submit clarification",
-    "zh": "提交补充说明"
-  },
-  "Отменить выполнение": {
-    "en": "Cancel execution",
-    "zh": "取消执行"
-  },
-  "Не удалось загрузить ход выполнения": {
-    "en": "Could not load execution progress",
-    "zh": "无法加载执行进度"
-  },
-  "Ожидание этапов": {
-    "en": "Waiting for steps",
-    "zh": "等待步骤"
-  },
-  "Ожидание ответа или срока": {
-    "en": "Waiting for a reply or deadline",
-    "zh": "等待回复或截止时间"
-  },
-  "Нужно ваше решение": {
-    "en": "Your decision is needed",
-    "zh": "需要您的决定"
-  },
-  "Ожидание инструмента": {
-    "en": "Waiting for a tool",
-    "zh": "等待工具"
-  },
-  "Требуется проверить результат": {
-    "en": "Outcome needs verification",
-    "zh": "需要核实结果"
-  },
-  "На паузе": {
-    "en": "Paused",
-    "zh": "已暂停"
-  },
-  "Новых объектов: {0}": {
-    "en": "New items: {0}",
-    "zh": "新项目：{0}"
-  },
-  "Комментарий AI": {
-    "en": "AI comment",
-    "zh": "AI 说明"
-  },
-  "План обновлён": {
-    "en": "Plan updated",
-    "zh": "计划已更新"
-  },
-  "Поиск инструментов": {
-    "en": "Discovering tools",
-    "zh": "查找工具"
-  },
-  "Выполнение завершено": {
-    "en": "Execution completed",
-    "zh": "执行已完成"
-  },
-  "Достигнут лимит этапов: проверьте процесс и продолжите": {
-    "en": "Step limit reached: review the process and resume",
-    "zh": "已达到步骤限制：请检查流程并继续"
-  },
-  "Исход внешнего действия требует проверки": {
-    "en": "External action outcome needs verification",
-    "zh": "外部操作的结果需要核实"
-  },
-  "Индексация каталога инструментов": {
-    "en": "Tool catalog indexing",
-    "zh": "工具目录索引"
-  },
-  "Поиск по каталогу инструментов": {
-    "en": "Tool catalog search",
-    "zh": "工具目录搜索"
-  },
-  "Внешний MCP-сервер": {
-    "en": "External MCP server",
-    "zh": "外部 MCP 服务器"
-  },
-  "Инструментов MCP:": {
-    "en": "MCP tools:",
-    "zh": "MCP 工具："
-  },
-  "Токен MCP": {
-    "en": "MCP token",
-    "zh": "MCP 令牌"
-  },
-  "Инструменты сервера будут доступны LLM-чату в общем каталоге.": {
-    "en": "Server tools will be available to LLM chat in the shared catalog.",
-    "zh": "服务器工具将在共享目录中供 LLM 聊天使用。"
-  },
-  "URL MCP-сервера": {
-    "en": "MCP server URL",
-    "zh": "MCP 服务器 URL"
-  },
-  "Укажите URL без секретов и параметров. Токен хранится отдельно.": {
-    "en": "Enter a URL without secrets or query parameters. The token is stored separately.",
-    "zh": "请输入不含密钥或查询参数的 URL。令牌将单独保存。"
-  },
-  "Транспорт MCP": {
-    "en": "MCP transport",
-    "zh": "MCP 传输方式"
-  },
-  "Без авторизации": {
-    "en": "No authentication",
-    "zh": "无需身份验证"
-  },
-  "API-ключ в заголовке": {
-    "en": "API key in header",
-    "zh": "请求头中的 API 密钥"
-  },
-  "Имя заголовка API-ключа": {
-    "en": "API key header name",
-    "zh": "API 密钥请求头名称"
-  },
-  "Таймаут MCP, секунд": {
-    "en": "MCP timeout, seconds",
-    "zh": "MCP 超时（秒）"
-  },
-  "Удалить сохранённый токен": {
-    "en": "Remove saved token",
-    "zh": "删除已保存的令牌"
-  },
-  "Результаты анализа": {
-    "en": "Analysis results",
-    "zh": "分析结果"
-  },
-  "Документ": {
-    "en": "Document",
-    "zh": "文档"
-  },
-  "Обработка завершена. Непрочитанных результатов: {0}": {
-    "en": "Processing finished. Unread results: {0}",
-    "zh": "处理已完成。未读结果：{0}"
-  },
-  "Непрочитанных результатов: {0}": {
-    "en": "Unread results: {0}",
-    "zh": "未读结果：{0}"
   }
 }

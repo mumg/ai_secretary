@@ -256,9 +256,9 @@
           <p id="rag-embedding-error" role="alert"></p>
         </section>
       </article>
-      <section id="llmRouting" aria-label="Модели и виды анализа">
+      <section id="llmRouting" aria-label="Модели и виды анализа" data-configuration-widget="llm">
         <div class="section-heading"><h3>Модели анализа</h3><button id="llmConnectionAdd" type="button">Подключить модель</button></div>
-        <p class="hint">Подключите несколько моделей Ollama или внешних API. Каждому виду анализа назначьте свой каскад. Следующая попытка выполняется при обрезанном или некорректном ответе. Если модель временно недоступна, повтор ждёт её на том же шаге.</p>
+        <p class="hint">Подключите модели Ollama или внешних API и назначьте одну модель каждому типу запроса. Без отдельного назначения используется модель по умолчанию.</p>
         <p id="llmRoutingStatus" role="status" aria-live="polite"></p>
         <p id="llmDefaultHint" class="hint">Подключите модель и назначьте её по умолчанию.</p>
         <div id="llmConnectionList" class="llm-connection-list"></div>
@@ -268,26 +268,23 @@
           <label>Тип API<select id="llmConnectionProvider"><option value="llama_cpp">Встроенная LLM</option><option value="fastflowlm">AMD Ryzen AI NPU</option><option value="ollama">Ollama (локальная или серверная)</option><option value="openai_compatible">LLMOps / совместимый API</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option></select></label>
           <label>URL API<input id="llmConnectionUrl" type="url" required></label>
           <label>API-ключ<input id="llmConnectionKey" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
-          <label>Доступные модели<select id="llmConnectionModels"><option value="">Загрузите список или введите модель вручную</option></select></label>
-          <label>Название модели<input id="llmConnectionModel" required spellcheck="false"></label>
+          <label>Доступные модели<select id="llmConnectionModels" required><option value="">Загрузите список моделей</option></select></label>
           <div class="wide actions"><button id="llmConnectionDiscover" type="button">Загрузить модели</button><label class="toggle"><input id="llmConnectionClearKey" type="checkbox">Удалить сохранённый ключ</label><label class="toggle"><input id="llmConnectionEnabled" type="checkbox" checked>Подключение включено</label></div>
           <div id="llmConnectionDefaults" class="wide llm-parameter-grid"></div>
           <div class="wide actions"><button type="submit" class="primary">Сохранить подключение</button><button id="llmConnectionCancel" type="button">Отмена</button></div>
         </form>
-        <h3>Виды анализа и каскады</h3>
-        <p class="hint">Без отдельного назначения используется модель по умолчанию. Пустые настройки наследуются; значение 0 для лимита ответа означает автоматический выбор. При успехе каскад останавливается.</p>
+        <h3>Модели по типам запросов</h3>
+        <p class="hint">Каждый запрос выполняется назначенной моделью. При ошибке запрос сохраняется для повтора с этой моделью.</p>
         <div id="llmAnalysisTypeList" class="llm-analysis-list"></div>
-        <form id="llmCascadeForm" hidden>
-          <h3 id="llmCascadeTitle"></h3>
-          <p class="hint">Попытки выполняются сверху вниз. Можно несколько раз выбрать одно подключение с разными настройками.</p>
-          <details><summary>Настройки по умолчанию для этого вида анализа</summary><div id="llmTypeDefaults" class="llm-parameter-grid"></div></details>
-          <div id="llmCascadeSteps"></div>
-          <div class="actions"><button id="llmCascadeAdd" type="button">Добавить попытку</button><button id="llmCascadeReset" type="button">Использовать модель по умолчанию</button></div>
-          <div class="actions"><button type="submit" class="primary">Сохранить каскад</button><button id="llmCascadeCancel" type="button">Отмена</button></div>
+        <form id="llmRouteForm" hidden>
+          <h3 id="llmRouteTitle"></h3>
+          <label>Модель<select id="llmRouteModel" required></select></label>
+          <div class="actions"><button id="llmRouteReset" type="button">Использовать модель по умолчанию</button></div>
+          <div class="actions"><button type="submit" class="primary">Сохранить назначение</button><button id="llmRouteCancel" type="button">Отмена</button></div>
         </form>
         <section id="ragEmbeddingSettings" class="source-card" aria-labelledby="ragEmbeddingTitle">
           <h3 id="ragEmbeddingTitle">Модель для смыслового поиска</h3>
-          <p class="hint">Для эмбеддингов можно использовать встроенную EmbeddingGemma 2 или внешнюю модель с API /v1/embeddings и векторами размерности 768. Модели, отвечающие в каскадах анализа, не создают поисковые векторы.</p>
+          <p class="hint">Для эмбеддингов можно использовать встроенную EmbeddingGemma 2 или внешнюю модель с API /v1/embeddings и векторами размерности 768. Модели, назначенные типам запросов, не создают поисковые векторы.</p>
           <p id="rag-status" role="status"></p>
           <form id="rag-embedding-source" class="settings-grid">
             <label>Источник<select id="rag-embedding-source-type"><option value="builtin">Встроенная EmbeddingGemma 2</option><option value="external">Внешний API эмбеддингов</option></select></label>
@@ -314,40 +311,13 @@
         <div id="ryzenAIModels" class="source-list"></div>
       </section>
       <form id="analysisConfigForm" class="settings-grid">
-        <fieldset id="llmSettings" class="wide" data-configuration-widget="llm"><legend>Модель и настройки по умолчанию</legend>
-          <label>Подключение модели<select id="llmProvider"><option value="llama_cpp">Встроенная LLM</option><option value="fastflowlm">AMD Ryzen AI NPU</option><option value="ollama">Ollama</option><option value="openai">OpenAI</option><option value="lmstudio">LM Studio</option><option value="openai_compatible">Совместимый API</option></select></label>
-          <div id="remoteModelSettings">
-          <div class="two-columns"><label>URL API<input id="llmUrl" type="url"><small id="ollamaUrlHint">Адрес сервера Ollama, например http://localhost:11434</small><small id="lmstudioUrlHint" hidden>Запустите сервер в LM Studio. Адрес, доступный серверу AI Секретаря: например http://localhost:1234/v1. Ключ нужен, только если включена авторизация.</small><small id="compatibleUrlHint" hidden>Укажите базовый URL совместимого API и любую доступную текстовую модель. Для анализа нужна поддержка JSON Schema.</small><small id="openaiUrlHint" hidden>Для OpenAI укажите https://api.openai.com/v1 или URL совместимого API.</small></label><label>Модель<select id="llmModel" aria-describedby="llmModelsStatus"></select><small id="llmModelsStatus" role="status" aria-live="polite"></small></label></div>
-          <div class="actions"><button id="refreshLlmModels" type="button">Обновить список моделей</button><label class="toggle"><input id="llmManualModel" type="checkbox">Указать модель вручную</label></div>
-          <label id="llmCustomModelField" hidden>Название модели<input id="llmCustomModel" spellcheck="false"></label>
-          <div id="openaiKeySettings" hidden><label>API_KEY <small id="llmKeyState">Ключ не настроен</small><input id="llmApiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="Оставьте пустым, чтобы сохранить текущий ключ"></label>
-          <label class="toggle"><input id="clearLlmApiKey" type="checkbox">Удалить сохранённый API_KEY при сохранении</label></div>
-          </div>
-          <div class="three-columns"><label>Температура<input id="temperature" type="number" min="0" max="2" step="0.05"></label><label>Автосоздание от<input id="autoConfidence" type="number" min="0" max="1" step="0.01"></label><label>Выполнение от<input id="completionConfidence" type="number" min="0" max="1" step="0.01"></label></div>
-          <div class="two-columns"><label>Таймаут без данных, секунд<input id="llmTimeout" type="number" min="10" max="1800"></label><label>Параллельных запросов к LLM<input id="llmParallel" type="number" min="1" max="16" step="1"></label></div>
-          <details class="llm-corrections">
-            <summary>Персональные коррекции запросов к модели</summary>
-            <p class="hint">Добавьте дополнительные требования из разобранного обращения в нужное поле. Основные инструкции и формат ответа останутся неизменными. Пустое поле отключает коррекцию.</p>
-            <label>Анализ сообщения<textarea data-llm-correction="message_analysis" rows="3" maxlength="4000"></textarea></label>
-            <label>Темы и состояние переписки<textarea data-llm-correction="thread_topics" rows="3" maxlength="4000"></textarea></label>
-            <label>Выделение задач<textarea data-llm-correction="task_extraction" rows="3" maxlength="4000"></textarea></label>
-            <label>Поручения из переписки<textarea data-llm-correction="delegation_analysis" rows="3" maxlength="4000"></textarea></label>
-            <label>Поручения из результатов встреч<textarea data-llm-correction="meeting_delegations" rows="3" maxlength="4000"></textarea></label>
-            <label>Извлечение фактов встречи<textarea data-llm-correction="meeting_summary_facts" rows="3" maxlength="4000"></textarea></label>
-            <label>Резюме встречи<textarea data-llm-correction="meeting_summary" rows="3" maxlength="4000"></textarea></label>
-            <label>Сопоставление писем в цепочке<textarea data-llm-correction="email_thread_match" rows="3" maxlength="4000"></textarea></label>
-            <label>Сопоставление результатов встречи<textarea data-llm-correction="meeting_topic_match" rows="3" maxlength="4000"></textarea></label>
-            <label>Выбор источников для ответа по архиву<textarea data-llm-correction="archive_reference_selection" rows="3" maxlength="4000"></textarea></label>
-            <label>Ответ по архиву<textarea data-llm-correction="archive_answer" rows="3" maxlength="4000"></textarea></label>
-            <label>Создание задачи из заметки<textarea data-llm-correction="task_formalization" rows="3" maxlength="4000"></textarea></label>
-            <label>Определение срока задачи<textarea data-llm-correction="due_date_resolution" rows="3" maxlength="4000"></textarea></label>
-            <label>Обезличивание обращения<textarea data-llm-correction="diagnostic_redaction" rows="3" maxlength="4000"></textarea></label>
-          </details>
           <section id="temporaryCorrections" class="llm-corrections" hidden>
             <h3>Временные коррекции поддержки</h3>
             <p class="hint">Коррекция отключается, когда манифест установленного серверного релиза подтверждает исправление для этой модели и шаблона запроса.</p>
             <div id="temporaryCorrectionsList"></div>
           </section>
+        <fieldset class="wide"><legend>Пороги уверенности анализа</legend>
+          <div class="two-columns"><label>Автосоздание от<input id="autoConfidence" type="number" min="0" max="1" step="0.01"></label><label>Выполнение от<input id="completionConfidence" type="number" min="0" max="1" step="0.01"></label></div>
         </fieldset>
         <fieldset class="wide"><legend>Обработка и вложения</legend>
           <div class="four-columns"><label>Событий в пакете<input id="batchSize" type="number" min="1" max="100"></label><label>Макс. вложение, МБ<input id="attachmentMb" type="number" min="1" max="25"></label><label>Макс. текст, символов<input id="attachmentCharacters" type="number" min="1000" max="100000"></label><label>Таймаут парсера, секунд<input id="parserTimeout" type="number" min="5" max="300"></label></div>
@@ -509,10 +479,10 @@
   <script src="/admin/assets/markdown-it.min.js" defer></script>
   <script src="/admin/assets/skills.js" defer></script>
   <script src="/admin/assets/plugin-files.js" defer></script>
-  <script src="/admin/assets/admin.js?v=0.7.168" defer></script>
-  <script src="/admin/assets/llm-routing.js?v=2" defer></script>
+  <script src="/admin/assets/admin.js?v=0.8.57-model-editor" defer></script>
+  <script src="/admin/assets/llm-routing.js?v=3" defer></script>
   <script src="/admin/assets/plugin-source-wizard.js?v=0.7.168" defer></script>
-  <script src="/admin/assets/configuration-widgets.js?v=0.7.168" defer></script>
+  <script src="/admin/assets/configuration-widgets.js?v=0.8.57-model-editor" defer></script>
   <script src="/admin/assets/setup-wizard.js?v=0.7.168" defer></script>
   <script src="/admin/assets/folder-sources.js" defer></script>
   <script src="/admin/assets/rag-settings.js" defer></script>

@@ -59,7 +59,17 @@ async function main() {
   await fs.writeFile(path.join(data, 'connection.json'), JSON.stringify(c));
   try {
     const origin = await services.ensure();
+    assert.equal(await services.sql(c, "SELECT lower('Таблица');"), 'таблица');
+    const plugins = await fetch(`${origin}/api/v1/admin/plugins`).then(r => r.json());
+    assert.ok(plugins.items.some(plugin => plugin.id === 'microsoft_office'));
+    const skills = await fetch(`${origin}/api/v1/admin/skills`).then(r => r.json());
+    const presentation = skills.items.find(skill => skill.id === 'mts-presentation');
+    assert.ok(presentation?.enabled);
+    assert.equal(presentation.dependencies.available, true);
     assert.equal((await fetch(`${origin}/health/ready`).then(r => r.json())).status, 'ready');
+    assert.equal(await services.sql(c, "SELECT to_regclass('chat_session_compactions') IS NOT NULL;", 'improver'), 't');
+    const components = await fetch(`${origin}/api/v1/admin/workflow-components`).then(r => r.json());
+    assert.ok(components.items.some(component => component.id === 'core.chat_context.list_messages'));
     assert.equal(await services.sql(c, "SELECT extname FROM pg_extension WHERE extname='vector';", 'improver'), 'vector');
     const rag = await fetch(`${origin}/api/v1/rag/status`).then(r => r.json());
     assert.equal(rag.vector_available, true);
@@ -116,7 +126,39 @@ async function main() {
       await run('/bin/launchctl', ['kill', 'SIGKILL', services.target('api')]);
     }
     await services.waitURL(`${origin}/health/live`);
+    // A logout signals all user jobs, including a database with live clients.
+    // The supervisor must request fast shutdown and leave a clean control file.
+    const held = services.sql(c, "SET application_name='secretary_stop_probe'; SELECT pg_sleep(60);", 'improver').then(() => false, () => true);
+    let connected = false;
+    for (let n = 0; n < 30; n++) {
+      if (Number(await services.sql(c, "SELECT count(*) FROM pg_stat_activity WHERE application_name='secretary_stop_probe';")) > 0) { connected = true; break; }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(connected, 'shutdown probe did not connect');
+    const stoppingAt = Date.now();
+    await services.stop('database');
+    assert.ok(Date.now() - stoppingAt < 15000, 'database waited for clients during logout');
+    assert.equal(await held, true);
+    const control = await run(path.join(services.runtime, 'postgres/bin/pg_controldata'), [path.join(data, 'postgres')],
+      { env: { ...process.env, LANG: 'C', LC_ALL: 'C' } });
+    assert.match(control, /Database cluster state:\s+shut down\b/);
     await services.stopAll();
+    // Emulate login: launchd loads independent plists, and may start API/worker
+    // before PostgreSQL. Neither Electron nor ensure() may be needed to recover.
+    const bootAt = Date.now() / 1000;
+    for (const name of ['api', 'worker', 'parser', 'embedding']) await services.start(name, c);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await services.start('database', c);
+    await services.waitDatabase(c);
+    await services.waitURL(`${origin}/health/ready`);
+    let heartbeat = false;
+    for (let n = 0; n < 90; n++) {
+      if (Number(await services.sql(c, `SELECT count(*) FROM worker_watchdog_instances WHERE started_at>=to_timestamp(${bootAt.toFixed(3)}) AND heartbeat_at>now()-interval '20 seconds' AND state NOT IN ('stopped','restart_required');`, 'improver')) > 0) { heartbeat = true; break; }
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    assert.ok(heartbeat, 'worker did not resume after login ordering');
+    assert.equal(await services.sql(c, 'SELECT id FROM secretary_smoke_marker;'), '42');
+    console.log('PASS: clean PostgreSQL logout with active clients; independent login startup without Electron');
     await services.ensure();
     assert.equal(await services.sql(c, 'SELECT id FROM secretary_smoke_marker;'), '42');
     assert.deepEqual(await fs.readFile(path.join(data, 'secrets/master-key')), key);

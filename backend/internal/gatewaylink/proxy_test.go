@@ -199,41 +199,57 @@ func TestGatewayProxyNTLMConnect(t *testing.T) {
 	copy(challenge[24:], []byte{1, 2, 3, 4, 5, 6, 7, 8})
 	var calls atomic.Int32
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodConnect {
-			t.Errorf("unexpected method: %s", r.Method)
+		if r.Method != http.MethodConnect || calls.Add(1) != 1 {
+			t.Error("unexpected initial CONNECT")
 			w.WriteHeader(400)
 			return
 		}
-		current := calls.Add(1)
-		encoded := r.Header.Get("Proxy-Authorization")
-		if current == 1 {
-			if len(encoded) < 6 || encoded[:5] != "NTLM " {
-				t.Errorf("missing NTLM negotiate token: %q", encoded)
-			}
-			w.Header().Set("Proxy-Authenticate", "NTLM "+base64.StdEncoding.EncodeToString(challenge))
-			w.Header().Set("Content-Length", "0")
-			w.WriteHeader(http.StatusProxyAuthRequired)
+		if encoded := r.Header.Get("Proxy-Authorization"); len(encoded) < 6 || encoded[:5] != "NTLM " {
+			t.Error("missing NTLM negotiate token")
+			w.WriteHeader(407)
 			return
 		}
-		if current != 2 || len(encoded) < 6 || encoded[:5] != "NTLM " {
-			t.Errorf("missing NTLM authenticate token: %q", encoded)
-			w.WriteHeader(http.StatusProxyAuthRequired)
+		// Go's HTTP server closes a rejected CONNECT. A real NTLM proxy must
+		// keep this socket for type 1/2/3, so own the fixture socket explicitly.
+		client, buffered, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer client.Close()
+		_, err = client.Write([]byte("HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\nConnection: keep-alive\r\nProxy-Authenticate: NTLM " + base64.StdEncoding.EncodeToString(challenge) + "\r\n\r\n"))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		authenticated, err := http.ReadRequest(buffered.Reader)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer authenticated.Body.Close()
+		encoded := authenticated.Header.Get("Proxy-Authorization")
+		if calls.Add(1) != 2 || authenticated.Method != http.MethodConnect || authenticated.Host != r.Host || len(encoded) < 6 || encoded[:5] != "NTLM " {
+			t.Error("invalid authenticated CONNECT")
+			return
+		}
+		token, err := base64.StdEncoding.DecodeString(encoded[5:])
+		if err != nil || len(token) < 12 || binary.LittleEndian.Uint32(token[8:]) != 3 {
+			t.Error("missing NTLM authenticate message")
 			return
 		}
 		upstream, err := net.Dial("tcp", r.Host)
 		if err != nil {
-			w.WriteHeader(http.StatusBadGateway)
+			t.Error(err)
 			return
 		}
-		client, _, err := w.(http.Hijacker).Hijack()
-		if err != nil {
-			upstream.Close()
+		defer upstream.Close()
+		if _, err = client.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n")); err != nil {
+			t.Error(err)
 			return
 		}
-		_, _ = client.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
-		go func() { _, _ = io.Copy(upstream, client); upstream.Close() }()
+		go func() { _, _ = io.Copy(upstream, buffered); upstream.Close() }()
 		_, _ = io.Copy(client, upstream)
-		client.Close()
 	}))
 	defer proxy.Close()
 	client, err := trustedHTTPWithProxy(root, nil, ProxySettings{URL: proxy.URL, AuthMode: "ntlm", Username: "DOMAIN\\employee", Password: "secret"})

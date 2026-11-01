@@ -120,6 +120,14 @@ func (q *request) toolCatalog() []M {
 	sort.Slice(items, func(i, j int) bool { return str(items[i], "id") < str(items[j], "id") })
 	return items
 }
+
+var toolStopWords = stringSet{"для": true, "что": true, "как": true, "это": true, "или": true, "все": true, "мне": true, "мой": true, "моя": true, "надо": true, "нужно": true, "the": true, "and": true, "for": true, "with": true, "from": true, "that": true, "this": true}
+
+// Substring scoring makes short or common words match every contract.
+func toolStopWord(word string) bool {
+	return len([]rune(word)) < 3 || toolStopWords[word]
+}
+
 func toolWords(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
@@ -156,6 +164,9 @@ func (q *request) searchTools(query string, limit int) M {
 			scores[i] += 100
 		}
 		for _, word := range toolWords(query) {
+			if toolStopWord(word) {
+				continue
+			}
 			if strings.Contains(hay, word) {
 				scores[i] += 1
 			}

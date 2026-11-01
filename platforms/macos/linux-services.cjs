@@ -20,6 +20,7 @@ class LinuxServices extends Services {
     data = path.join(dataHome(), 'ai-secretary'), label = 'net.muratov.secretary', progress = () => {} }) {
     super({ payload, configurationFile, data, label, progress });
     this.bundledEmbedding = false;
+    this.fastDatabaseShutdown = false;
     this.agents = path.join(configHome(), 'systemd/user');
   }
   target(name) { return `${this.label}.${name}.service`; }

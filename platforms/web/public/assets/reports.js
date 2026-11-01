@@ -105,7 +105,7 @@
     const answered = !!report.response?.trim();
     $("report-answer").hidden = !answered;
     $("report-answer-text").textContent = answered ? report.response : "";
-    const corrections = report.corrections || [];
+    const corrections = (report.corrections || []).filter(offer => offer.payload?.scope === "systemic");
     $("report-corrections").hidden = corrections.length === 0;
     $("report-corrections-list").innerHTML = corrections.map((offer) => {
       const c = offer.payload || {};

@@ -122,6 +122,7 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("analysis-filters", 2*time.Second, s.processFilterReconciliation)
 	loop("contexts", 15*time.Second, s.processContext)
 	loop("rag-index", 10*time.Second, s.processRAG)
+	loop("event-embeddings", 30*time.Second, s.processEventEmbeddings)
 	loop("person-directory", 5*time.Second, s.processPersonDirectory)
 	loop("rag-file-extraction", 2*time.Second, s.processRAGFileExtraction)
 	loop("rag-folders", 15*time.Second, s.processRAGFolder)
@@ -674,6 +675,12 @@ func (s *Server) processChat(ctx context.Context) bool {
 		attempt = int(num(m, "attempts")) + 1
 		live = &chatLiveWriter{server: s, ctx: ctx, id: id}
 		live.publish(chatUpdate{Stage: "starting", Message: "Начинаю обработку вопроса"})
+		if !validUUID(str(m, "session_id")) {
+			// Older/imported queued requests still get an isolated source scope.
+			session := q.insert("chat_sessions", M{"title": bounded(clean(str(m, "query")), 200), "tag_ids": m["tag_ids"], "all_projects": boolean(m, "all_projects")})
+			m["session_id"] = session["id"]
+			q.exec(`UPDATE chat_requests SET session_id=$2 WHERE id=$1`, m["id"], m["session_id"])
+		}
 		if m["session_id"] != nil {
 			m["history"] = q.chatSessionHistory(m)
 			m["attachments"] = q.chatFileContext(m)
@@ -683,6 +690,9 @@ func (s *Server) processChat(ctx context.Context) bool {
 
 		return true
 	})
+	if e == nil && !worked {
+		return s.processChatCompaction(ctx)
+	}
 	if e == nil && workflowID != "" {
 		s.drainWorkflow(ctx, workflowID)
 	}

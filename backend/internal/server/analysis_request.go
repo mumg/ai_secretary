@@ -40,8 +40,11 @@ type AnalysisRequest struct {
 	routing         *llmRoutingAdmission
 	reservation     *llmReservedSlot
 	Stream          AnalysisStream
-	Scope           *AnalysisScope
-	Retry           AnalysisRetry
+	// Reasoning asks the model for its reasoning channel by default for this
+	// call; an explicit "thinking" setting of the request type overrides it.
+	Reasoning bool
+	Scope     *AnalysisScope
+	Retry     AnalysisRetry
 }
 
 // Only non-secret, effective model settings may cross the analysis boundary
@@ -49,7 +52,6 @@ type AnalysisRequest struct {
 type AnalysisModel struct {
 	Name                         string  `json:"name"`
 	ConnectionID                 string  `json:"connection_id"`
-	CascadeStep                  int     `json:"cascade_step"`
 	ContextLength                int     `json:"context_length"`
 	AutoCreateConfidence         float64 `json:"auto_create_confidence"`
 	PossibleCompletionConfidence float64 `json:"possible_completion_confidence"`
@@ -63,7 +65,7 @@ type AnalysisResponse struct {
 func analysisModel(cfg M) AnalysisModel {
 	return AnalysisModel{
 		Name: str(cfg, "model"), ConnectionID: str(cfg, "connection_id"),
-		CascadeStep: int(num(cfg, "cascade_step")), ContextLength: int(num(cfg, "context_length")),
+		ContextLength:                int(num(cfg, "context_length")),
 		AutoCreateConfidence:         num(cfg, "auto_create_confidence"),
 		PossibleCompletionConfidence: num(cfg, "possible_completion_confidence"),
 	}
@@ -73,7 +75,7 @@ func (m AnalysisModel) settings(fallback M) M {
 	if m.Name == "" {
 		return fallback // Checkpoints written before model metadata was recorded.
 	}
-	return M{"model": m.Name, "connection_id": m.ConnectionID, "cascade_step": m.CascadeStep,
+	return M{"model": m.Name, "connection_id": m.ConnectionID,
 		"context_length": m.ContextLength, "auto_create_confidence": m.AutoCreateConfidence,
 		"possible_completion_confidence": m.PossibleCompletionConfidence}
 }
@@ -92,7 +94,7 @@ func (q *request) analyze(call AnalysisRequest) (AnalysisResponse, error) {
 		}
 	}
 	if call.Scope == nil {
-		return q.runLLMCascade(call)
+		return q.runLLMRoute(call)
 	}
 	if call.Retry.ID == nil {
 		if kind := builtinAnalysisDefinitions[call.Purpose].Retry; kind != "" {
