@@ -17,6 +17,34 @@ SPEC.loader.exec_module(BUILDER)
 
 
 class BundledOfficeLauncherTests(unittest.TestCase):
+    def test_office_package_preserves_unicode_with_windows_default_encoding(self):
+        original_read_text = Path.read_text
+        def windows_read_text(path, encoding=None, errors=None, **kwargs):
+            return original_read_text(path, encoding=encoding or 'cp1252', errors=errors, **kwargs)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            office = root / 'plugins/microsoft_office'
+            for name in ('dist/plugin.cjs', 'dist/THIRD_PARTY_NOTICES.txt',
+                         'assets/icon.png', 'assets/NOTICE.md'):
+                path = office / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'synthetic payload')
+            license_path = root / 'plugin-sdk/LICENSE'
+            license_path.parent.mkdir(parents=True)
+            license_path.write_bytes(b'synthetic license')
+            tools = [{'id': 'extract_text', 'description': '\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 \u0442\u0435\u043a\u0441\u0442\u0430'}]
+            (office / 'tools.json').write_text(json.dumps(tools, ensure_ascii=False), encoding='utf-8')
+            spec = importlib.util.spec_from_file_location('office_packager', ROOT / 'plugins/microsoft_office/build_plugin.py')
+            packager = importlib.util.module_from_spec(spec)
+            with patch.object(Path, 'read_text', windows_read_text):
+                spec.loader.exec_module(packager)
+                with patch.object(packager, 'HERE', office), patch.object(packager, 'ROOT', root):
+                    output = root / 'office.secretary-plugin'
+                    packager.build(output)
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(json.loads(archive.read('manifest.json'))['tools'], tools)
+                self.assertEqual(json.loads(archive.read('tools.json')), tools)
+
     def test_resolved_launcher_is_used_for_install_and_build(self):
         for platform, launcher, resolved in (
             ('nt', 'npm.cmd', r'C:\Program Files\nodejs\npm.cmd'),
