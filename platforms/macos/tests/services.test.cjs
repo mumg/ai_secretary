@@ -37,7 +37,7 @@ test('launchd runs independent jobs with private secret files, loopback ports an
   for (const name of ['worker', 'embedding']) assert.equal(s.definition(name, connection).ProcessType, 'Background');
 });
 
-test('login launch agent opens the installed application once and registration is idempotent',async t=>{
+test('login launch agent opens the installed application once and registration is idempotent', { skip: process.platform === 'win32' },async t=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'secretary-login-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
  const s=new Services({payload:'/tmp/payload',data:path.join(directory,'data'),label:'net.muratov.secretary.test'});s.agents=path.join(directory,'agents');
  const application=path.join(directory,'Программы & тест','AI Secretary.app');
@@ -57,7 +57,7 @@ test('login launch agent opens the installed application once and registration i
  assert.throws(()=>s.loginDefinition('/Volumes/Test/AI Secretary.app'));
 });
 
-test('login registration respects an explicit macOS disable',async t=>{
+test('login registration respects an explicit macOS disable', { skip: process.platform === 'win32' },async t=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'secretary-login-disabled-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
  const s=new Services({payload:'/tmp/payload',data:directory,label:'net.muratov.secretary.test'});s.agents=path.join(directory,'agents');s.stop=async()=>{};
  s.launchControl=async args=>{assert.equal(args[0],'print-disabled');return '"net.muratov.secretary.test.login" => disabled';};
@@ -155,7 +155,7 @@ test('bundled plugins install once and leave same or newer installed packages in
 });
 
 
-test('bundled presentation skill installs offline once, preserves local edits and rejects corruption',async t=>{
+test('bundled presentation skill installs offline once, preserves local edits and rejects corruption', { skip: process.platform === 'win32' },async t=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'secretary-skills-'));
  t.after(()=>fs.rm(directory,{recursive:true,force:true}));
  const s=new Services({payload:path.join(directory,'server'),data:directory});
