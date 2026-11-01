@@ -30,8 +30,8 @@ func TestLLMTransmitsAuthoredSchemaOrder(t *testing.T) {
 					Role    string `json:"role"`
 					Content string `json:"content"`
 				}
-				if err := json.Unmarshal(payload["messages"], &messages); err != nil || len(messages) == 0 || messages[0].Role != "system" || !strings.Contains(messages[0].Content, "Только персональная коррекция анализа") {
-					t.Error("selected correction missing from system prompt", err)
+				if err := json.Unmarshal(payload["messages"], &messages); err != nil || len(messages) == 0 || messages[0].Role != "system" {
+					t.Error("system prompt missing", err)
 				}
 				schema := payload["format"]
 				if provider == "openai" {
@@ -58,7 +58,7 @@ func TestLLMTransmitsAuthoredSchemaOrder(t *testing.T) {
 				}
 			}))
 			defer upstream.Close()
-			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": provider, "base_url": upstream.URL}, "llm_prompt_corrections": M{"message_analysis": "Только персональная коррекция анализа"}}}, 200)
+			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": provider, "base_url": upstream.URL}}}, 200)
 			_, err := s.job(context.Background(), func(q *request) bool {
 				answer := must(q.llm("Analyze", M{"body": "Message"}, "AnalysisResult", nil, "message_analysis"))
 				if str(answer, "summary") != "Message summary" {

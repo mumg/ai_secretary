@@ -1,8 +1,8 @@
 {
   "id": "llm-cascade-model-unavailable",
-  "kind": "llm_cascade_unavailable",
-  "condition": "A synthetic analysis cascade has three models. The first returns an empty answer; the second temporarily returns HTTP 503.",
+  "kind": "llm_assigned_model_unavailable",
+  "condition": "A synthetic request type has one assigned model and another connected default model. The assigned model temporarily returns HTTP 503, an empty answer or a deterministic refusal.",
   "reported_behavior": "Any error advances to the next model, including temporary unavailability. A retry starts from the first model.",
-  "expected_behavior": "Stop at the unavailable second model. Retry the same model, including after restart. The third model is never called; success clears the waiting cursor.",
-  "automated_check": "TestLLMRoutingUnavailableModelWaitsAtSameStep"
+  "expected_behavior": "Report the assigned model error without switching to the other connection. A later retry uses the assigned model, including after restart; no cascade cursor is used.",
+  "automated_check": "TestAssignedModelErrorsNeverSwitchToAnotherConnection"
 }

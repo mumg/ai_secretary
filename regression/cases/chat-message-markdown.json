@@ -1,0 +1,11 @@
+{
+  "id": "chat-message-markdown",
+  "kind": "chat_message_markdown",
+  "status": "implemented",
+  "condition": "A synthetic user submits a multiline Markdown outline with headings, emphasis, lists, a table, a quote and fenced code; the assistant adds a clarification and the user replies with emphasis.",
+  "reported_behavior": "The initial user message and follow-up dialogue display raw Markdown markers instead of formatted content.",
+  "expected_behavior": "Render safe Markdown for every message and the streamed/final answer; preserve source newlines on submission and conversation reload, escape HTML and reject executable links and external images.",
+  "checks": [
+    "chat message Markdown preserves user formatting, dialogue and safe code across reloads"
+  ]
+}

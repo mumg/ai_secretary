@@ -8,8 +8,13 @@
     if (!response.ok) throw Error(value.detail || response.status);
     return value;
   }
+  function messageMarkdown(value, role) {
+    const core = window.SecretaryCore;
+    const render = role === 'user' ? core?.markdown : core?.chatMarkdown;
+    return render ? render(value) : esc(value);
+  }
   function dialogueHTML(messages) {
-    return (Array.isArray(messages) ? messages : []).map(message => `<div class="chat-dialogue-message ${message.role === 'user' ? 'question' : 'answer'}">${esc(message.content)}</div>`).join('');
+    return (Array.isArray(messages) ? messages : []).map(message => `<div class="chat-dialogue-message markdown ${message.role === 'user' ? 'question' : 'answer'}">${messageMarkdown(message.content, message.role)}</div>`).join('');
   }
   function suggestionsHTML(suggestions) {
     return (Array.isArray(suggestions) ? suggestions : []).map(choice => `<button type="button" data-quick-reply="${esc(choice.text)}">${esc(choice.label)}</button>`).join('');
@@ -78,7 +83,7 @@
     if (!current) {
       const host = document.createElement('section');
       host.className = 'object-chat';
-      host.innerHTML = `<details><summary>${esc(tr('Чат с AI по объекту'))}</summary><div class="object-chat-messages"></div><form><div class="chat-quick-replies" aria-live="polite"></div><label>${esc(tr('Поручение или вопрос по объекту'))}<textarea name="query" maxlength="8000" required></textarea></label><div class="object-chat-actions"><button type="submit">${esc(tr('Отправить'))}</button><button type="button" data-object-chat-reset>${esc(tr('Сбросить'))}</button></div></form><p class="object-chat-error" role="alert"></p></details>`;
+      host.innerHTML = `<details><summary>${esc(tr('Чат с AI по объекту'))}</summary><div class="object-chat-messages"></div><form><div class="chat-quick-replies" aria-live="polite"></div><label>${esc(tr('Поручение или вопрос по объекту'))}<textarea name="query" maxlength="262144" required></textarea></label><div class="object-chat-actions"><button type="submit">${esc(tr('Отправить'))}</button><button type="button" data-object-chat-reset>${esc(tr('Сбросить'))}</button></div></form><p class="object-chat-error" role="alert"></p></details>`;
       current = {key, host, selection, session:null, pollRevision:null, revision:0};
       states.set(key, current);
       const state = current;
@@ -113,8 +118,8 @@
       };
       host.querySelector('form').onsubmit = async event => {
         event.preventDefault();
-        const form = event.target, button = form.querySelector('button:not([data-quick-reply])'), query = form.elements.query.value.trim();
-        if (!query || button.disabled || state.resetting || state.sending) return;
+        const form = event.target, button = form.querySelector('button:not([data-quick-reply])'), query = form.elements.query.value;
+        if (!query.trim() || button.disabled || state.resetting || state.sending) return;
         button.disabled = true;
         state.sending = true;
         reset.disabled = true;
@@ -122,7 +127,7 @@
         try {
           await ensureSession(state);
           await api('/chat/requests', {session_id:state.session, query});
-          if (form.elements.query.value.trim() === query) form.reset();
+          if (form.elements.query.value === query) form.reset();
           await refresh(state);
         } catch (error) { host.querySelector('.object-chat-error').textContent = error.message; }
         finally { button.disabled = false; state.sending = false; reset.disabled = false; }
@@ -154,7 +159,7 @@
       const box = state.host.querySelector('.object-chat-messages'), key = JSON.stringify(rows);
       if (box.dataset.value !== key) {
         const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80, scroll = box.scrollTop;
-        box.innerHTML = rows.map(row => `<article class="chat-turn"><div class="question">${esc(row.query)}</div>${dialogueHTML(row.messages)}${progressHTML(row)}<div class="object-chat-answer">${esc(row.answer || row.error || row.live?.partial_answer || '')}</div></article>`).join('');
+        box.innerHTML = rows.map(row => `<article class="chat-turn"><div class="question markdown">${messageMarkdown(row.query, 'user')}</div>${dialogueHTML(row.messages)}${progressHTML(row)}<div class="object-chat-answer markdown">${messageMarkdown(row.answer || row.error || row.live?.partial_answer || '', 'assistant')}</div></article>`).join('');
         box.dataset.value = key;
         box.scrollTop = atBottom ? box.scrollHeight : scroll;
       }

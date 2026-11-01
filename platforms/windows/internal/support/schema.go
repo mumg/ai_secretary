@@ -11,7 +11,7 @@ import (
 // Review the fixed queries and run the migrated-schema matrix before extending
 // this range. A future schema must not silently inherit compatibility.
 const diagnosticMinRevision int64 = 92
-const diagnosticMaxRevision int64 = 107
+const diagnosticMaxRevision int64 = 110
 
 func diagnosticSchemaSupported(revision int64) bool {
 	return revision >= diagnosticMinRevision && revision <= diagnosticMaxRevision

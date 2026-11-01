@@ -15,31 +15,15 @@ var recommendationUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9
 func validSupportCorrection(c M) bool {
 	a := obj(c, "applicability")
 	id, scope, issue := str(c, "correction_id"), str(c, "scope"), str(c, "issue_id")
-	if !recommendationUUID.MatchString(id) || (scope != "individual" && scope != "systemic") || (scope == "individual" && issue != "") || (scope == "systemic" && !recommendationUUID.MatchString(issue)) {
+	if !recommendationUUID.MatchString(id) || scope != "systemic" || !recommendationUUID.MatchString(issue) {
 		return false
 	}
 	if int(num(c, "revision")) < 1 || a["component"] != "backend" || str(a, "template_revision") == "" || str(a, "versions") == "" || len(str(a, "model")) > 200 {
 		return false
 	}
-	_, known := config.Section(config.Config{}.Defaults(), "llm_prompt_corrections")[str(c, "request_type")]
+	_, known := config.SupportCorrectionTypes()[str(c, "request_type")]
 	text := str(c, "text")
 	return known && utf8.ValidString(text) && strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= 4000 && str(c, "reason") != "" && str(c, "expected") != "" && str(c, "check") != ""
-}
-
-// A user has already approved the rule text. Reclassifying that same rule as a
-// systemic fix link does not change the prompt and does not need new consent.
-func sameApprovedRule(old, next M) bool {
-	if str(old, "scope") != "individual" || str(next, "scope") != "systemic" ||
-		str(old, "request_type") != str(next, "request_type") || str(old, "text") != str(next, "text") {
-		return false
-	}
-	before, after := obj(old, "applicability"), obj(next, "applicability")
-	for _, key := range []string{"component", "versions", "template_revision", "model"} {
-		if str(before, key) != str(after, key) {
-			return false
-		}
-	}
-	return true
 }
 
 // Only the mTLS gateway's public reply events may create an offer. Candidate
@@ -69,27 +53,10 @@ func (q *request) receiveDiagnosticRecommendations(reportID string, status gatew
 		id := str(content.Correction, "correction_id")
 		revision := int(num(content.Correction, "revision"))
 		previous := q.rows(`SELECT revision,status,payload FROM diagnostic_recommendations WHERE correction_id=$1`, id)
-		autoApplied := false
 		if len(previous) > 0 && int(num(previous[0], "revision")) < revision && str(previous[0], "status") == "applied" {
-			if sameApprovedRule(obj(previous[0], "payload"), content.Correction) {
-				applied := q.rows(`SELECT scope,status,rule_text,request_type,recommendation_revision FROM llm_temporary_corrections WHERE correction_id=$1 FOR UPDATE`, id)
-				if len(applied) == 1 && str(applied[0], "scope") == "individual" && str(applied[0], "status") == "active" &&
-					str(applied[0], "rule_text") == str(content.Correction, "text") && str(applied[0], "request_type") == str(content.Correction, "request_type") &&
-					int(num(applied[0], "recommendation_revision")) == int(num(previous[0], "revision")) {
-					issueID := str(content.Correction, "issue_id")
-					q.exec(`INSERT INTO llm_system_issues(issue_id,title) VALUES($1,$2) ON CONFLICT(issue_id) DO NOTHING`, issueID, str(content.Correction, "reason"))
-					issue := q.one(`SELECT release_fix_eligible FROM llm_system_issues WHERE issue_id=$1`, issueID)
-					if boolean(issue, "release_fix_eligible") {
-						q.exec(`UPDATE llm_temporary_corrections SET scope='systemic',issue_id=$2,recommendation_revision=$3,status_changed_at=now()
-							WHERE correction_id=$1 AND scope='individual' AND status='active'`, id, issueID, revision)
-						autoApplied = true
-					}
-				}
-			}
-			if !autoApplied {
-				q.exec(`UPDATE llm_temporary_corrections SET status='needs_review',status_reason='Поддержка обновила рекомендацию',status_changed_at=now() WHERE correction_id=$1 AND status='active'`, id)
-			}
+			q.exec(`UPDATE llm_temporary_corrections SET status='needs_review',status_reason='Поддержка обновила рекомендацию',status_changed_at=now() WHERE correction_id=$1 AND status='active'`, id)
 		}
+
 		if str(content.Correction, "scope") == "systemic" {
 			q.exec(`UPDATE llm_temporary_corrections SET status='needs_review',status_reason='Предложена системная коррекция',status_changed_at=now()
 				WHERE report_id=$1 AND request_type=$2 AND correction_id<>$3 AND scope='individual' AND status='active'`, reportID, str(content.Correction, "request_type"), id)
@@ -98,9 +65,6 @@ func (q *request) receiveDiagnosticRecommendations(reportID string, status gatew
 		}
 		encoded, _ := json.Marshal(content.Correction)
 		offerStatus := "offered"
-		if autoApplied {
-			offerStatus = "applied"
-		}
 		q.exec(`INSERT INTO diagnostic_recommendations(correction_id,report_id,revision,event_id,payload,status,decided_at)
 			VALUES($1,$2,$3,$4,$5::jsonb,$6,CASE WHEN $6='applied' THEN now() ELSE NULL END) ON CONFLICT(correction_id) DO UPDATE SET
 			revision=EXCLUDED.revision,event_id=EXCLUDED.event_id,payload=EXCLUDED.payload,status=EXCLUDED.status,decided_at=EXCLUDED.decided_at
@@ -116,6 +80,9 @@ func (s *Server) diagnosticRecommendationRoutes() {
 	s.route("POST /api/v1/diagnostic-reports/{id}/corrections/{correction_id}/apply", true, func(q *request) any {
 		reportID, correctionID := q.id("id"), q.id("correction_id")
 		offer := q.one(`SELECT payload,status FROM diagnostic_recommendations WHERE report_id=$1 AND correction_id=$2`, reportID, correctionID)
+		if str(obj(offer, "payload"), "scope") != "systemic" {
+			fail(422, "Индивидуальные коррекции отключены")
+		}
 		if str(offer, "status") == "applied" {
 			return M{"correction_id": correctionID, "status": "applied"}
 		}
@@ -143,7 +110,7 @@ func (s *Server) diagnosticRecommendationRoutes() {
 				fail(409, "Системная проблема отозвана")
 			}
 		}
-		personal := str(obj(settings, "llm_prompt_corrections"), str(c, "request_type"))
+		personal := ""
 		manifest, err := parseLLMReleaseManifest(llmFixManifestJSON, q.server.Version)
 		if err != nil {
 			fail(409, "Манифест установленного релиза недоступен")

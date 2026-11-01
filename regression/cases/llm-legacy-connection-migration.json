@@ -4,7 +4,7 @@
   "status": "implemented",
   "condition": "A synthetic installation is migrated from real database revisions 0058, 0062, 0076 or 0099 with a model configured through the former global settings. Another installation inherits its model and key from a configuration file.",
   "reported_behavior": "The prior model is absent from the connected-model list because the list reads only the newer connection registry, although inference still uses the original global settings.",
-  "expected_behavior": "Show the configured legacy model as the selected default without rewriting inherited settings or exposing credentials. Preserve inference, file inheritance and parameter values. Allow editing into one managed connection without duplicate cards or cascade choices; retain a key only within the same provider and endpoint. Do not add an unselected model on a fresh installation. Preserve the original model as a usable connection when another default is selected; do not duplicate an equivalent selected profile.",
+  "expected_behavior": "Show the configured legacy model as the selected default without rewriting inherited settings or exposing credentials. Preserve inference, file inheritance and parameter values. Allow editing into one managed connection without duplicate cards or model assignment choices; retain a key only within the same provider and endpoint. Do not add an unselected model on a fresh installation. Preserve the original model as a usable connection when another default is selected; do not duplicate an equivalent selected profile.",
   "checks": [
     "TestLegacyLLMConnectionSurvivesHistoricalUpgrade",
     "TestLegacyLLMConnectionPreservesFileInheritance",

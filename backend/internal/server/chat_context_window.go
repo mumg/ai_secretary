@@ -1,0 +1,286 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"unicode/utf8"
+)
+
+func chatTokenExcerpt(text string, budget int) (string, bool) {
+	fits := func(value string) bool { return (genericTokenCount(value)*5+3)/4 <= budget }
+	if fits(text) {
+		return text, false
+	}
+	runes := []rune(text)
+	lo, hi := 0, len(runes)
+	excerpt := func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		left := (n + 1) / 2
+		right := n / 2
+		return string(runes[:left]) + "\n[…]\n" + string(runes[len(runes)-right:])
+	}
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if fits(excerpt(mid)) {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return excerpt(lo), true
+}
+func chatHistoryTokenIndex(history any, budget int) []M {
+	rows := fitChatHistory(history)
+	out := make([]M, 0, len(rows))
+	per := max(1, budget/max(1, len(rows)))
+	for _, record := range rows {
+		row := workflowClone(record)
+		if text, cut := chatTokenExcerpt(str(row, "content"), per); cut {
+			row["content"], row["content_truncated"] = text, true
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func chatEssentialContextTool(id string) bool {
+	switch id {
+	case "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.list", "core.chat_context.read", "core.chat_context.save", "core.tools.search", "core.execution.result", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh":
+		return true
+	}
+	return false
+}
+
+// Only model-visible copies are shortened. Full sources, accepted goals and
+// workflow observations stay durable and addressable through their readers.
+func packChatInput(input M, system string, schema json.RawMessage, contextTokens, outputTokens int, observedRatios ...float64) (M, error) {
+	user := workflowClone(input)
+	preferred := stringSet{}
+	for _, id := range stringsArray(user["preferred_tool_ids"]) {
+		preferred[id] = true
+	}
+	reserve := outputTokens
+	if reserve <= 0 {
+		reserve = max(512, contextTokens/8)
+	}
+	limit := contextTokens - reserve - 64
+	measure := func() int {
+		text, _ := llmUserContent(user)
+		n, size := llmInputEstimate([]M{{"role": "system", "content": system}, {"role": "user", "content": text}}, schema)
+		if len(observedRatios) > 0 && observedRatios[0] > 0 {
+			n = max(n, int(math.Ceil(float64(size)*observedRatios[0]))+512)
+		}
+		return n
+	}
+	window := M{"context_tokens": contextTokens, "output_tokens_reserved": reserve, "input_tokens_before": measure(), "reader": "core.chat_context.read_message"}
+	user["context_window"] = window
+	// Conversation history is an index into sources, not an ever-growing
+	// document pasted into every planning call. Message indexes stay stable.
+	for _, key := range []string{"history", "referenced_context", "dialogue"} {
+		if rows := workflowRecords(user[key]); len(rows) > 0 {
+			user[key] = chatHistoryTokenIndex(rows, contextTokens/16)
+		}
+	}
+	// Allocate a variable fraction of the actual runner context, then reduce
+	// optional material until the complete prompt, schema and reply reserve fit.
+	for share := max(64, contextTokens/4); measure() > limit && share >= 1; share /= 2 {
+		changed := false
+		for _, key := range []string{"history", "referenced_context", "dialogue"} {
+			rows := workflowRecords(user[key])
+			if len(rows) == 0 {
+				continue
+			}
+			per := max(1, share/len(rows))
+			for _, row := range rows {
+				if text, cut := chatTokenExcerpt(str(row, "content"), per); cut {
+					row["content"], row["content_truncated"] = text, true
+					changed = true
+				}
+			}
+			user[key] = rows
+		}
+		for _, key := range []string{"user_request", "query"} {
+			if text, cut := chatTokenExcerpt(str(user, key), share); cut {
+				user[key], user[key+"_truncated"] = text, true
+				changed = true
+			}
+		}
+		if state := obj(user, "task_context"); len(state) > 0 {
+			ids := stringsArray(state["source_requests"])
+			if llmTokenSize(ids) > share && len(ids) > 2 {
+				state["source_requests"] = []string{ids[0], ids[len(ids)-1]}
+				state["source_index_truncated"] = true
+				changed = true
+			}
+		}
+		tasks := workflowRecords(user["previous_tasks"])
+		for _, task := range tasks {
+			if llmTokenSize(task) > max(1, share/max(1, len(tasks))) {
+				delete(task, "plan")
+				delete(task, "understanding")
+				ids := stringsArray(task["source_requests"])
+				if len(ids) > 2 {
+					task["source_requests"] = []string{ids[0], ids[len(ids)-1]}
+					task["source_index_truncated"] = true
+				}
+				changed = true
+			}
+		}
+		if len(tasks) > 0 {
+			user["previous_tasks"] = tasks
+		}
+		// Keep the newest observation intact, especially a freshly read source page.
+		rows := workflowRecords(user["observations"])
+		for i := 0; i < len(rows)-1; i++ {
+			row := rows[i]
+			if llmTokenSize(row["result"]) > max(1, share/max(1, len(rows))) && validUUID(str(row, "run_id")) {
+				sourceRun := str(row, "run_id")
+				if row["tool_id"] == "core.execution.result" {
+					sourceRun = str(obj(row, "arguments"), "run_id")
+				}
+				if row["tool_id"] == "core.chat_context.read_message" {
+					page := pick(obj(row, "result"), "request_id", "field", "sha256", "offset", "next_offset", "total_chars", "has_more")
+					page["stored"], page["reader"] = true, "core.chat_context.read_message"
+					row["result"] = page
+				} else {
+					row["result"] = M{"stored": true, "reader": "core.execution.result", "run_id": sourceRun, "instruction": "Результат сохранён; прочитайте нужную часть по исходному run_id."}
+				}
+				row["context_compacted"] = true
+				changed = true
+			}
+		}
+		if len(rows) > 0 {
+			user["observations"] = rows
+		}
+		if measure() > limit {
+			tools := workflowRecords(user["tools"])
+			for i := len(tools) - 1; i >= 0 && measure() > limit; i-- {
+				if !chatEssentialContextTool(str(tools[i], "id")) && !preferred[str(tools[i], "id")] {
+					tools = append(tools[:i], tools[i+1:]...)
+					user["tools"] = tools
+					user["catalog_partial"] = true
+					changed = true
+				}
+			}
+		}
+		// Large source-object content is also addressable via core.context.refresh.
+		if measure() > limit && len(obj(user, "object_context")) > 0 {
+			object := obj(user, "object_context")
+			if llmTokenSize(object) > share {
+				user["object_context"] = M{"type": object["type"], "id": object["id"], "context_compacted": true, "reader": "core.context.refresh"}
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	window["input_tokens_estimated"] = measure()
+	window["compacted"] = num(window, "input_tokens_before") > num(window, "input_tokens_estimated")
+	if measure() > limit {
+		return nil, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Контекст AI-чата не помещается в окно модели: оценка входа %d токенов, резерв ответа %d, окно %d. Обязательная цель и служебные инструкции не обрезаны.", measure(), reserve, contextTokens)}
+	}
+	return user, nil
+}
+func chatDeliveredRanges(input M) []M {
+	spans := []M{}
+	add := func(source M, text string, cut bool, offset int) {
+		if !cut && validUUID(str(source, "request_id")) {
+			span := pick(source, "request_id", "field", "sha256")
+			span["offset"], span["end"] = offset, min(int(num(source, "total_chars")), offset+utf8.RuneCountInString(text))
+			spans = append(spans, span)
+		}
+	}
+	for _, key := range []string{"user_request", "query"} {
+		if text, ok := input[key].(string); ok {
+			add(obj(input, "request_source"), text, boolean(input, key+"_truncated"), 0)
+		}
+	}
+	for _, key := range []string{"history", "referenced_context", "dialogue"} {
+		for _, row := range workflowRecords(input[key]) {
+			add(obj(row, "source"), str(row, "content"), boolean(row, "content_truncated"), 0)
+		}
+	}
+	for _, row := range workflowRecords(input["observations"]) {
+		if row["tool_id"] == "core.chat_context.read_message" && row["status"] == "COMPLETED" && !boolean(row, "context_compacted") {
+			page := obj(row, "result")
+			add(page, str(page, "text"), false, int(num(page, "offset")))
+		}
+	}
+	return spans
+}
+func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (any, string, error) {
+	if call.Schema == "ChatCompaction" || !chatPurpose(call.Purpose) || q.workflowRun == nil || q.workflowRun["object_type"] != "chat" || !validUUID(str(q.workflowRun, "object_id")) {
+		return call.Input, call.Prompt, nil
+	}
+	row := q.get("chat_requests", str(q.workflowRun, "object_id"))
+	input := workflowClone(obj(M{"input": call.Input}, "input"))
+	if len(input) == 0 {
+		return call.Input, call.Prompt, nil
+	}
+	input["request_source"] = chatMessageSource(row, "query")
+	input["task_context"] = q.chatTaskSnapshot(row)
+	if _, present := input["available_skills"]; present {
+		input["available_skills"] = q.skillSearch(str(obj(input, "task_context"), "goal")+" "+str(input, "user_request"), 8)
+	}
+
+	if boolean(input, "classification_only") {
+		input["previous_tasks"] = q.chatPriorTasks(row)
+	}
+	system := call.Prompt + "\n" + chatContextWindowInstruction
+	var schema json.RawMessage
+	if call.Schema != "" {
+		schema = generationSchema(call.Schema, call.Input)
+	}
+	target := sharedLLMContext(cfg)
+	source := "runner_configuration"
+	known := true
+	if !builtinLLMProvider(str(cfg, "provider")) {
+		if override := int(num(cfg, "chat_context_tokens")); override > 0 {
+			target, source, known = override, "provider_refusal", false
+		} else if cached, ok := q.server.llmChatBudgets.Load(llmBudgetKey(cfg)); ok {
+			state := cached.(M)
+			target = int(num(state, "budget"))
+			source = str(state, "source")
+			known = boolean(state, "known")
+		} else {
+			// Unknown is not a 16K server limit. Initially retain the complete
+			// input; an actual provider refusal triggers bounded repacking.
+			content, _ := llmUserContent(input)
+			estimated, _ := llmInputEstimate([]M{{"role": "system", "content": system}, {"role": "user", "content": content}}, schema)
+			target = max(target, estimated+max(512, estimated/7)+1024)
+			source = "server_window_unknown"
+			known = false
+		}
+	}
+	ratio := 0.0
+	if value, ok := q.server.llmTokenRatios.Load(llmBudgetKey(cfg)); ok {
+		ratio = value.(float64)
+	}
+	packed, err := packChatInput(input, system, schema, target, outputTokens, ratio)
+	if err != nil {
+		return nil, system, err
+	}
+	window := obj(packed, "context_window")
+	window["budget_source"], window["server_limit_known"] = source, known
+	return packed, system, nil
+}
+
+func (q *request) chatRecordContext(call AnalysisRequest, user any) {
+	input := obj(M{"input": user}, "input")
+	if len(obj(input, "context_window")) == 0 || q.workflowRun == nil || q.workflowRun["object_type"] != "chat" {
+		return
+	}
+	ranges := []M{}
+	if call.Schema == "ChatToolStart" || call.Schema == "ChatToolDecision" {
+		ranges = chatDeliveredRanges(input)
+	}
+	details := copyMap(obj(input, "context_window"))
+	q.chatRecordSourceRanges(q.workflowRun["object_id"], ranges)
+	details["source_ranges_count"] = len(ranges)
+	details["purpose"] = string(call.Purpose)
+	q.chatActivity(q.workflowRun["object_id"], "context-window:"+hash(details), "context_window", "Контекст модели собран", details)
+}

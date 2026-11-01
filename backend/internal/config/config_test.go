@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -129,24 +128,20 @@ func TestNotificationPolicyValidation(t *testing.T) {
 	}
 }
 
-func TestLLMPromptCorrectionsValidation(t *testing.T) {
-	c := Config{PublicURL: "https://localhost", LLMURL: "http://localhost:11434"}
+func TestLegacyPersonalCorrectionsAreIgnoredByDefaults(t *testing.T) {
+	c := Config{PublicURL: "https://localhost", LLMURL: "http://localhost:11434", Preconfiguration: Preconfiguration{Settings: Object{"llm_prompt_corrections": Object{"task_extraction": "obsolete rule"}, "llm": Object{"prompt_correction": "obsolete connection rule", "temperature": 0.4}}}}
 	p := c.Defaults()
-	Section(p, "llm_prompt_corrections")["task_extraction"] = "Не создавай задачу из информационного статуса."
+	if _, exists := p["llm_prompt_corrections"]; exists {
+		t.Fatal("personal settings exposed")
+	}
+	if _, exists := Section(p, "llm")["prompt_correction"]; exists {
+		t.Fatal("connection prompt exposed")
+	}
+	if Section(p, "llm")["temperature"] != 0.4 {
+		t.Fatal("generation setting lost")
+	}
 	if err := Validate(p); err != nil {
 		t.Fatal(err)
-	}
-	for _, invalid := range []any{42, strings.Repeat("a", 4001), "test\x00value"} {
-		bad := c.Defaults()
-		Section(bad, "llm_prompt_corrections")["task_extraction"] = invalid
-		if Validate(bad) == nil {
-			t.Fatal("invalid prompt correction accepted")
-		}
-	}
-	bad := c.Defaults()
-	Section(bad, "llm_prompt_corrections")["unknown"] = "text"
-	if Validate(bad) == nil {
-		t.Fatal("unknown prompt correction accepted")
 	}
 }
 

@@ -178,7 +178,7 @@ func (q *request) toolModelObservations(rows []M) []M {
 		out[i]["timezone"] = location.String()
 		out[i]["calendar_dates"] = toolCalendarDates(out[i]["result"], location, language)
 	}
-	return chatModelObservations(out)
+	return chatModelObservations(out, q.chatCompactionWindow(q.llmRoute("chat_tools")))
 }
 
 func (q *request) chatTimeInput(input M) M {

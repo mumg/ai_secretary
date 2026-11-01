@@ -21,8 +21,8 @@ func TestReleaseFixDisablesOnlyMatchingTemporaryCorrection(t *testing.T) {
 		t.Fatal("correction for another model was treated as fixed")
 	}
 	row["scope"] = "individual"
-	if status, _, _, _ := correctionTransition(row, manifest, "qwen", ""); status != "active" {
-		t.Fatal("individual correction was disabled by a release fix")
+	if status, _, _, _ := correctionTransition(row, manifest, "qwen", ""); status != "manual_disabled" {
+		t.Fatal("individual correction remains applicable")
 	}
 	row["scope"] = "systemic"
 	row["release_fix_eligible"] = false
@@ -39,8 +39,8 @@ func TestReleaseFixDisablesOnlyMatchingTemporaryCorrection(t *testing.T) {
 		t.Fatal("rollback did not restore an applicable correction")
 	}
 	row["personal_correction_hash"] = correctionHash("old personal instruction")
-	if status, _, _, _ := correctionTransition(row, llmReleaseManifest{}, "qwen", "changed personal instruction"); status != "needs_review" {
-		t.Fatal("changed personal instructions did not require review")
+	if status, _, _, _ := correctionTransition(row, llmReleaseManifest{}, "qwen", "changed personal instruction"); status != "active" {
+		t.Fatal("obsolete personal hash affected a systemic rule")
 	}
 }
 
@@ -152,8 +152,8 @@ func TestInstalledFixReconciliationIsIdempotentAndRollbackRestores(t *testing.T)
 	if err = s.Pool.QueryRow(ctx, "SELECT status,fixed_version FROM llm_temporary_corrections WHERE correction_id=$1", id).Scan(&status, &fixedVersion); err != nil || status != "disabled_by_fix" || fixedVersion != "0.7.51" {
 		t.Fatal(status, fixedVersion, err)
 	}
-	if err = s.Pool.QueryRow(ctx, "SELECT status FROM llm_temporary_corrections WHERE correction_id=$1", individualID).Scan(&status); err != nil || status != "active" {
-		t.Fatal("individual correction changed after release fix", status, err)
+	if err = s.Pool.QueryRow(ctx, "SELECT status FROM llm_temporary_corrections WHERE correction_id=$1", individualID).Scan(&status); err != nil || status != "manual_disabled" {
+		t.Fatal("individual correction remains active", status, err)
 	}
 	var transitions int
 	if err = s.Pool.QueryRow(ctx, "SELECT count(*) FROM llm_temporary_correction_history WHERE correction_id=$1", id).Scan(&transitions); err != nil || transitions != 1 {

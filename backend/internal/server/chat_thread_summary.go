@@ -109,7 +109,7 @@ func (q *request) summarizeChatThread(thread M) {
 	input["active_tasks"] = q.rows(`SELECT task.id,task.title,task.status,task.evidence FROM tasks task JOIN communication_events e ON e.id=task.source_event_id WHERE e.source_id=$1 AND e.thread_external_id=$2 AND task.status NOT IN ('CANCELLED','COMPLETED') AND `+visibleEvent, thread["source_id"], thread["thread_external_id"])
 	input["existing_delegations"] = q.rows(`SELECT d.id,d.title,d.status,d.assignee_name,d.assignee_email FROM delegations d JOIN communication_events e ON e.id=d.source_event_id WHERE e.source_id=$1 AND e.thread_external_id=$2 AND d.status NOT IN ('COMPLETED','CANCELLED')`, thread["source_id"], thread["thread_external_id"])
 	response := must(q.analyze(AnalysisRequest{Purpose: "conversation_summary", Schema: "ChatThreadSummary", Prompt: str(obj(llmDefinitions, "prompts"), "conversation_summary"), Input: compactLLMInput(compactConversationParticipants(input)), Scope: &AnalysisScope{ID: thread["id"], Key: snapshot}}))
-	summary := strings.TrimSpace(str(response.Value, "summary"))
+	summary := formatChatSummary(str(response.Value, "summary"))
 	if summary == "" {
 		panic(fmt.Errorf("empty chat summary"))
 	}

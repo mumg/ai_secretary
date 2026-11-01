@@ -16,6 +16,18 @@ const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 
 let window, services, origin, busy = false;
+const startedAt = Date.now();
+let startupJournal = Promise.resolve();
+function recordStartup(event, details = {}) {
+  if (process.platform !== 'darwin' || !services) return Promise.resolve();
+  startupJournal = startupJournal.then(async () => {
+    const directory = path.join(services.data, 'logs');
+    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+    await fs.appendFile(path.join(directory, 'desktop.log'), JSON.stringify({ time: new Date().toISOString(),
+      pid: process.pid, event, elapsed_ms: Date.now() - startedAt, ...details }) + '\n', { mode: 0o600 });
+  }).catch(() => {});
+  return startupJournal;
+}
 const splash = path.join(__dirname, 'splash.html');
 // CI uses a separate userData directory, data root and launchd labels. This is
 // only enabled by an explicit command-line switch, never by renderer content.
@@ -84,8 +96,10 @@ async function start() {
   try {
     if (!window) await createWindow(); else { await window.loadFile(splash); await localizeSplash(); }
     origin = await services.ensure();
+    await recordStartup('server-ready', { version: app.getVersion() });
     if (window && !window.isDestroyed()) {
       await window.loadURL(`${origin}${process.argv.includes('--settings') && !smoke ? '/admin' : '/app/'}`);
+      await recordStartup('window-ready', { version: app.getVersion() });
       if (smoke) {
         // Wait for a real API-backed render, not just the initial HTML skeleton.
         await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
@@ -122,6 +136,7 @@ async function start() {
       }
     }
   } catch (error) {
+    await recordStartup('failed', { error_type: error.code || error.name });
     if (smoke) { console.error(error); app.exit(1); return; }
     await status(tr("Не удалось запустить сервер. Откройте журналы или перезапустите приложение."));
     const result = await dialog.showMessageBox({ type: 'error', title: tr("AI Секретарь"), message: tr("Не удалось запустить службы"),
@@ -152,6 +167,12 @@ else {
     }
     if (window) { window.restore(); window.focus(); if (origin && argv.includes('--settings')) void window.loadURL(`${origin}/admin`); }
     else void start();
+    if (!origin && !busy) void start();
+  });
+  app.on('activate', () => {
+    if (!services) return;
+    if (window) { window.show(); window.focus(); }
+    if (!origin && !busy) void start();
   });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(async () => {
@@ -174,7 +195,9 @@ else {
       isLinux ? new LinuxServices({ payload,
         ...(smoke ? { data: smokeRoot, label: process.env.AI_SECRETARY_SMOKE_LABEL } : {}), progress: text => void status(text) }) :
       new Services({ configurationFile: path.join(app.isPackaged ? path.resolve(process.resourcesPath, '../../..') : path.resolve(__dirname, '../..'), 'secretary-config.json'),
-        payload, ...(smoke ? { data: smokeRoot, label: process.env.AI_SECRETARY_SMOKE_LABEL } : {}), progress: text => void status(text) });
+        payload, ...(smoke ? { data: smokeRoot, label: process.env.AI_SECRETARY_SMOKE_LABEL } : {}), progress: text => {
+          void recordStartup('progress', { message: text }); void status(text);
+        } });
     Menu.setApplicationMenu(null);
     if (process.platform === 'darwin') {
       // macOS normally dispatches these shortcuts through the application menu.
@@ -190,6 +213,11 @@ else {
     if (!isWindows && (process.argv.includes('--stop-services') || process.argv.includes('--remove-services'))) {
       await stopAndQuit(process.argv.includes('--remove-services'));
       app.quit(); return;
+    }
+    await recordStartup('start', { version: app.getVersion(), at_login: process.argv.includes('--login') });
+    if (process.platform === 'darwin' && app.isPackaged && !smoke) {
+      try { await recordStartup('login-item', await services.installLoginItem(path.resolve(process.resourcesPath, '../..'))); }
+      catch (error) { await recordStartup('login-item-failed', { error_type: error.code || error.name }); }
     }
     await start();
   }).catch(error => { dialog.showErrorBox(tr("AI Секретарь"), error.message); app.quit(); });

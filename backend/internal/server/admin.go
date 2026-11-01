@@ -204,6 +204,8 @@ func validatePatterns(value any) {
 }
 func (q *request) settingsRead() M {
 	settings := q.settings()
+	delete(settings, "llm_prompt_corrections")
+	settings["llm"] = llmGenerationSettings(obj(settings, "llm"))
 	delete(settings, "embedding_api_key_encrypted")
 	delete(settings, "embedding_api_key_cleared")
 	rows := q.rows("SELECT * FROM system_settings WHERE id=1")
@@ -243,6 +245,12 @@ func (s *Server) adminRoutes() {
 		m := q.body()
 		if _, ok := m["settings"].(map[string]any); !ok {
 			fail(422, "settings must be an object")
+		}
+		if _, exists := obj(m, "settings")["llm_prompt_corrections"]; exists {
+			fail(422, "Персональные коррекции запросов удалены")
+		}
+		if _, exists := obj(obj(m, "settings"), "llm")["prompt_correction"]; exists {
+			fail(422, "Персональные коррекции запросов удалены")
 		}
 		if value, exists := obj(m, "settings")["relationships"]; exists {
 			if _, ok := value.(map[string]any); !ok {

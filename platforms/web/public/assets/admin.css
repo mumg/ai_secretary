@@ -35,11 +35,12 @@ body.setup-mode :is(#closeDialog, #cancelDialog, #pluginSourceWizardClose, #fold
 body.setup-mode.setup-model #setupWizard #analysisConfig { display: block !important; margin: 20px 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 body.setup-mode.setup-identity #setupWizard #analysis { display: block !important; margin: 20px 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 body.setup-mode.setup-model #analysisConfig .section-heading,
-body.setup-mode.setup-identity #analysis .section-heading,
-body.setup-mode.setup-model #analysisConfigForm > fieldset:not(#llmSettings) { display: none; }
+body.setup-mode.setup-identity #analysis .section-heading { display: none; }
 body.setup-mode.setup-identity #settingsForm > fieldset:not(#identitySettings) { display: none; }
-body.setup-mode.setup-model #analysisConfigForm, body.setup-mode.setup-identity #settingsForm { display: block; }
-body.setup-mode.setup-model #llmSettings { width: 100%; }
+body.setup-mode.setup-identity #settingsForm { display: block; }
+body.setup-mode.setup-model #analysisConfig > :not(#llmRouting):not(#localModels):not(#ryzenAI),
+body.setup-mode.setup-model #llmRouting > :not(#llmConnectionForm):not(#llmRoutingStatus),
+body.setup-mode.setup-model #llmConnectionCancel { display: none !important; }
 body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .source-wizard-context { margin: 12px 0 20px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: var(--radius-m); background: var(--tint-info); }
 .source-wizard-context[hidden] { display: none; }
@@ -74,14 +75,22 @@ body.setup-mode.setup-identity #identitySettings { width: 100%; }
 .local-model-group { margin-top: 20px; }
 .local-model-group h4 { margin: 0 0 8px; font-size: 16px; }
 .local-model-group > p { margin-bottom: 12px; }
-.local-model-card { display: grid; align-content: start; gap: 9px; min-width: 0; }
+#localModelsList, #embeddingModelsList { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 8px; }
+.source-card.local-model-card { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: var(--radius-s); }
+.source-card.local-model-card > h4 { margin: 0; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.source-card.local-model-card > p { margin: 0; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
 .local-model-card[data-state="active"] { border-color: var(--positive); box-shadow: inset 3px 0 var(--positive); }
 .local-model-card[data-state="installed"] { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
 .local-model-card[data-state="missing"] { border-style: dashed; }
 .local-model-card[data-state="downloading"] { border-color: var(--warning); box-shadow: inset 3px 0 var(--warning); }
-.local-model-card .card-actions { margin-top: 5px; }
+.local-model-card .card-actions { margin-top: 3px; gap: 5px; }
+.local-model-card .card-actions button { padding: 5px 9px; min-height: 28px; font-size: 12px; line-height: 1.2; }
+.local-model-card .source-tags { gap: 4px; font-size: 11px; }
 .local-model-card button:disabled { opacity: .5; cursor: default; }
-#rag-embedding-updates { margin: 14px 0 8px; }
+@media (max-width: 760px) {
+  #localModelsList, #embeddingModelsList { grid-template-columns: 1fr; }
+}
+
 .source-card { padding: 19px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--card); }
 .plugin-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
 .plugin-card-main, .plugin-card .plugin-heading > div { min-width: 0; }
@@ -385,17 +394,16 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 #folderSourceError:empty { display: none; }
 
 .llm-connection-list, .llm-analysis-list { display: grid; gap: 12px; margin-block: 16px; }
-.llm-connection-card, .llm-analysis-row, .llm-cascade-step { border: 1px solid var(--line); border-radius: var(--radius-m); padding: 16px; }
+.llm-connection-card, .llm-analysis-row { border: 1px solid var(--line); border-radius: var(--radius-m); padding: 16px; }
 .llm-connection-card, .llm-analysis-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .llm-connection-card.is-default { border-color: var(--positive); box-shadow: inset 3px 0 0 var(--positive); }
 .llm-connection-card p, .llm-analysis-row p { margin: 4px 0; overflow-wrap: anywhere; }
 .llm-parameter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px,1fr)); gap: 12px; margin-block: 16px; }
 .llm-parameter-grid .llm-prompt { grid-column: 1 / -1; }
-.llm-cascade-step { margin-block: 12px; }
-#llmConnectionForm, #llmCascadeForm { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-m); margin-block: 20px; }
+#llmConnectionForm, #llmRouteForm { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-m); margin-block: 20px; }
 #llmRoutingStatus:empty { display: none; }
 #ragEmbeddingSettings { margin-block: 20px; }
-body.setup-mode #llmRouting { display: none; }
+body.setup-mode:not(.setup-model) #llmRouting { display: none; }
 
 .llm-parameter-grid > label { display: flex; flex-direction: column; gap: 6px; margin: 0; min-width: 0; }
 .llm-parameter-label { min-height: 3em; flex: 1; }

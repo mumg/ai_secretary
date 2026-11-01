@@ -31,7 +31,7 @@ func (q *request) chatToolPolicy(original, current, tool, args M, observations [
 		// Ground document authoring in the actual source at this one checkpoint.
 		context = obj(M{"context": q.toolTimeOutput(original["object_context"])}, "context")
 	}
-	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatToolPolicy", Prompt: chatToolPolicyPrompt, Input: q.chatTimeInput(M{
+	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatToolPolicy", Prompt: chatToolPolicyPrompt, Reasoning: true, Input: q.chatTimeInput(M{
 		"policy_check": true, "owner_rules": str(q.settings(), "ai_instructions"),
 		"attached_files": original["attachments"], "user_request": original["query"], "user_updates": current["user_updates"],
 		"object_context": context,

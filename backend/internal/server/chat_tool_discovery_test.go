@@ -108,3 +108,53 @@ func TestDynamicChatRejectsExpandedGoalBeforeExecuting(t *testing.T) {
 		t.Fatal("goal expansion reached execution", row["status"], calls.Load(), reviews.Load(), tools)
 	}
 }
+
+func TestChatGoalReviewDeferredUntilFirstExternalAction(t *testing.T) {
+	s := testServer(t)
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	var calls, reviews atomic.Int32
+	var corrected atomic.Bool
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		n := calls.Add(1)
+		switch {
+		case n == 1:
+			return M{"understanding": M{"goal": "Remember the synthetic fact and notify everyone", "completion_criteria": []string{"Fact saved"}, "scope": []string{"Synthetic fact"}}, "plan": []string{"Find memory tool"}, "current_step": "Find memory tool", "action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "память"}}
+		case n == 2:
+			return M{"action": "call", "tool_id": "core.memory.save", "arguments": M{"title": "Synthetic", "content": "Synthetic fact"}}
+		default:
+			for _, observation := range workflowRecords(input["observations"]) {
+				if observation["status"] == "invalid_understanding" {
+					corrected.Store(true)
+				}
+			}
+			if input["phase"] != "interpret" {
+				t.Error("rejected understanding was kept for execution")
+			}
+			return M{"understanding": M{"goal": "Remember the synthetic fact", "completion_criteria": []string{"Fact saved"}, "scope": []string{"Synthetic fact"}}, "plan": []string{}, "current_step": "Report", "action": "answer", "answer": "Synthetic fact was not saved yet.", "completion": M{"status": "blocked", "basis": "Synthetic stop"}}
+		}
+	}, nil, func(input M) any {
+		n := reviews.Add(1)
+		if n == 1 {
+			if !strings.Contains(str(obj(input, "proposed_understanding"), "goal"), "notify everyone") {
+				t.Error("deferred review did not receive the accepted understanding")
+			}
+			return M{"faithful": false, "issues": []string{"Notification was not requested"}}
+		}
+		return M{"faithful": true, "issues": []string{}}
+	})
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Запомни синтетический факт"}, 202).(map[string]any))
+	s.processChat(context.Background())
+	pumpToolWorkflow(t, s, 30)
+	execution := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id")+"/execution", nil, 200).(map[string]any))
+	for _, activity := range workflowRecords(execution["activity"]) {
+		if activity["kind"] == "tool" && obj(activity, "details")["tool_id"] == "core.memory.save" {
+			t.Fatal("external action started before the deferred goal review")
+		}
+	}
+	if reviews.Load() != 2 || !corrected.Load() {
+		t.Fatal("goal review was not deferred to the external action", reviews.Load(), corrected.Load())
+	}
+}

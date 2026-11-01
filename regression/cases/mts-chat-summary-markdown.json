@@ -1,0 +1,13 @@
+{
+  "id": "mts-chat-summary-markdown",
+  "kind": "mts_chat_summary_markdown",
+  "status": "implemented",
+  "condition": "A synthetic MTS Link support group discusses catalog changes, test-environment errors and route data. The generated current summary contains consecutive inline numbered topic labels in one paragraph.",
+  "reported_behavior": "All topics are displayed as one long paragraph without headings, lists or paragraph separation.",
+  "expected_behavior": "Request structured Markdown with topic headings and short fact lists, preserve it through storage and HTTP, and present explicit topic labels in old summaries as sections without changing source content, triggering analysis or creating tasks.",
+  "checks": [
+    "TestChatSummaryPresentationDoesNotReinterpretText",
+    "TestLegacyChatSummaryHasStructuredPresentationWithoutReanalysis",
+    "TestChatSummaryMarkdownSurvivesGenerationAndRead"
+  ]
+}
