@@ -50,7 +50,7 @@ func parseLLMReleaseManifest(data []byte, installedVersion string) (llmReleaseMa
 	if manifest.SchemaVersion != 1 || manifest.Component != "backend" || manifest.ReleaseVersion != installedVersion || manifest.Fixes == nil {
 		return manifest, errors.New("LLM fix manifest does not match the installed backend")
 	}
-	allowed := config.Section(config.Config{}.Defaults(), "llm_prompt_corrections")
+	allowed := config.SupportCorrectionTypes()
 	seen := map[string]bool{}
 	seenScope := map[string]bool{}
 	for _, fix := range manifest.Fixes {
@@ -114,7 +114,10 @@ func correctionTransition(row M, manifest llmReleaseManifest, model, personal st
 	if str(row, "status") == "manual_disabled" {
 		return "manual_disabled", str(row, "status_reason"), "", ""
 	}
-	allowed := config.Section(config.Config{}.Defaults(), "llm_prompt_corrections")
+	if str(row, "scope") != "systemic" {
+		return "manual_disabled", "Индивидуальные коррекции отключены", "", ""
+	}
+	allowed := config.SupportCorrectionTypes()
 	requestType := str(row, "request_type")
 	if _, ok := allowed[requestType]; !ok || !utf8.ValidString(str(row, "rule_text")) || strings.TrimSpace(str(row, "rule_text")) == "" || utf8.RuneCountInString(str(row, "rule_text")) > 4000 {
 		return "needs_review", "Недопустимый тип или текст коррекции", "", ""
@@ -134,10 +137,7 @@ func correctionTransition(row M, manifest llmReleaseManifest, model, personal st
 	if str(row, "template_revision") != llmPromptTemplateRevision {
 		return "needs_review", "Модель или шаблон запроса изменились", "", ""
 	}
-	approvedPersonalHash := str(row, "personal_correction_hash")
-	if approvedPersonalHash != correctionHash(personal) && !(approvedPersonalHash == "" && strings.TrimSpace(personal) == "") {
-		return "needs_review", "Постоянные персональные инструкции изменились", "", ""
-	}
+
 	if str(row, "status") == "needs_review" && str(row, "status_reason") == "Несколько правил для одного типа запроса" {
 		return "needs_review", str(row, "status_reason"), "", ""
 	}
@@ -171,7 +171,7 @@ func (q *request) activeTemporaryCorrections(model string, permanent M) M {
 		) INSERT INTO llm_temporary_correction_history(correction_id,old_status,new_status,reason,fix_id,release_version)
 		SELECT correction_id,$2,$3,$4,$5,$6 FROM changed`, str(row, "correction_id"), str(row, "status"), status, reason, fixID, fixedVersion)
 	}
-	active := q.rows(`SELECT correction_id::text,request_type,rule_text FROM llm_temporary_corrections WHERE status='active' ORDER BY request_type,correction_id`)
+	active := q.rows(`SELECT correction_id::text,request_type,rule_text FROM llm_temporary_corrections WHERE status='active' AND scope='systemic' ORDER BY request_type,correction_id`)
 	byType := map[string][]M{}
 	for _, row := range active {
 		byType[str(row, "request_type")] = append(byType[str(row, "request_type")], row)
@@ -197,7 +197,7 @@ func (q *request) activeTemporaryCorrections(model string, permanent M) M {
 // Stored statuses are reconciled against the default model only, so every
 // rule is checked again here for this model without changing its status.
 func (q *request) connectionPromptCorrections(settings M, model string) M {
-	permanent := obj(settings, "llm_prompt_corrections")
+	permanent := M{}
 	manifest, err := parseLLMReleaseManifest(llmFixManifestJSON, q.server.Version)
 	if err != nil {
 		manifest = llmReleaseManifest{}
@@ -206,7 +206,7 @@ func (q *request) connectionPromptCorrections(settings M, model string) M {
 	for _, row := range q.rows(`SELECT c.request_type,c.scope,c.issue_id,c.rule_text,c.model,c.template_revision,
 		c.personal_correction_hash,c.status,c.status_reason,COALESCE(i.release_fix_eligible,false) AS release_fix_eligible
 		FROM llm_temporary_corrections c LEFT JOIN llm_system_issues i ON i.issue_id=c.issue_id
-		WHERE c.status='active' ORDER BY c.request_type,c.correction_id`) {
+		WHERE c.status='active' AND c.scope='systemic' ORDER BY c.request_type,c.correction_id`) {
 		if status, _, _, _ := correctionTransition(row, manifest, model, str(permanent, str(row, "request_type"))); status == "active" {
 			byType[str(row, "request_type")] = append(byType[str(row, "request_type")], str(row, "rule_text"))
 		}
@@ -217,7 +217,7 @@ func (q *request) connectionPromptCorrections(settings M, model string) M {
 			temporary[requestType] = rules[0]
 		}
 	}
-	return withTemporaryCorrections(permanent, temporary)
+	return temporary
 }
 
 // ReconcileTemporaryCorrections runs before the first request or worker job.
@@ -225,7 +225,7 @@ func (q *request) connectionPromptCorrections(settings M, model string) M {
 func (s *Server) ReconcileTemporaryCorrections(ctx context.Context) error {
 	_, err := s.job(ctx, func(q *request) bool {
 		settings := q.settings()
-		q.activeTemporaryCorrections(str(obj(settings, "llm"), "model"), obj(settings, "llm_prompt_corrections"))
+		q.activeTemporaryCorrections(str(obj(settings, "llm"), "model"), M{})
 		return true
 	})
 	return err

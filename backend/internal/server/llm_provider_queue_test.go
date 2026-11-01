@@ -26,7 +26,7 @@ func TestProviderQueuesDoNotBlockOtherProviders(t *testing.T) {
 				a := routingConnection(t, s, "Synthetic busy provider", "ollama", up.URL, "synthetic-a", "", M{})
 				b := routingConnection(t, s, "Synthetic available provider", provider, up.URL, "synthetic-b", "", M{})
 				call(t, s, "POST", "/api/v1/admin/llm/connections/"+str(a, "id")+"/default", nil, 200)
-				routingSteps(t, s, "message_analysis", M{}, M{"connection_id": b["id"], "settings": M{}})
+				routingModel(t, s, "message_analysis", M{}, M{"connection_id": b["id"], "settings": M{}})
 				held := must(s.Pool.Begin(ctx))
 				defer held.Rollback(context.Background())
 				check(acquireLLMConnectionSlot(ctx, held, 1, str(a, "id")))
@@ -49,7 +49,7 @@ func TestProviderQueuesDoNotBlockOtherProviders(t *testing.T) {
 					_, err := s.job(ctx, func(q *request) bool {
 						cfg, err := q.llmConnection(str(b, "id"))
 						check(err)
-						result, err := q.configuredLLM(AnalysisRequest{Purpose: "message_analysis", Prompt: "Synthetic document stage", Input: M{"body": "Synthetic document"}}, cfg, false)
+						result, err := q.configuredLLM(AnalysisRequest{Purpose: "message_analysis", Prompt: "Synthetic document stage", Input: M{"body": "Synthetic document"}}, cfg)
 						if err != nil || str(result, "answer") != "Synthetic answer" {
 							t.Fatal("another provider's chat blocked a document stage", err)
 						}

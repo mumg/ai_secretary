@@ -1,0 +1,9 @@
+{
+  "id": "chat-long-source-search-limit",
+  "kind": "chat_long_source_search_limit",
+  "status": "implemented",
+  "condition": "A fictional chat message contains a source over 8000 characters and asks for facts located at the beginning, middle and end.",
+  "reported_behavior": "Connected-model evaluation classified the request as search; the full source became an archive search phrase and failed with Invalid search query.",
+  "expected_behavior": "Keep the complete source and route long search-category messages to the executable agent, which reads source pages and can issue separate short archive queries. Do not truncate the message or change workflow-write intent routing.",
+  "checks": ["TestLongChatSourceUsesToolsInsteadOfArchiveSearch"]
+}

@@ -23,7 +23,7 @@ func TestLatestRevisionMatchesEmbeddedMigrations(t *testing.T) {
 }
 
 func TestUpgradeExistingRevisionPreservesData(t *testing.T) {
-	for _, start := range []int{21, 58, 67, 76, 106} {
+	for _, start := range []int{21, 58, 67, 76, 106, 109} {
 		t.Run(fmt.Sprint(start), func(t *testing.T) { testUpgradeExistingRevision(t, start) })
 	}
 }
@@ -102,11 +102,36 @@ INSERT INTO chat_request_live(request_id,partial_answer) VALUES('00000000-0000-4
 			t.Fatal("prepare existing desktop schema", err)
 		}
 	}
+	if start == 109 {
+		_, err = pool.Exec(ctx, `INSERT INTO llm_connections(id,label,provider,base_url,model,api_key_encrypted,settings) VALUES('primary','Synthetic primary','ollama','http://localhost:11434','primary-model','synthetic-cipher','{"prompt_correction":"obsolete connection"}');
+INSERT INTO llm_analysis_routes(id,steps,settings) VALUES('archive_answer','[{"connection_id":"primary","settings":{"temperature":0.2,"prompt_correction":"obsolete step"}},{"connection_id":"other"}]','{"temperature":0.5}');
+INSERT INTO system_settings(id,payload) VALUES(1,'{"llm_prompt_corrections":{"archive_answer":"obsolete manual"},"llm":{"prompt_correction":"obsolete default"}}');
+INSERT INTO llm_system_issues(issue_id,title) VALUES('synthetic-issue','Synthetic systemic issue');
+INSERT INTO llm_temporary_corrections(correction_id,scope,request_type,rule_text,template_revision,status) VALUES('00000000-0000-4000-8000-000000000011','individual','archive_answer','obsolete individual','synthetic','needs_review');
+INSERT INTO llm_temporary_corrections(correction_id,scope,issue_id,request_type,rule_text,template_revision,status) VALUES('00000000-0000-4000-8000-000000000012','systemic','synthetic-issue','task_extraction','approved systemic','synthetic','active');`)
+		if err != nil {
+			t.Fatal("prepare old model assignments", err)
+		}
+	}
 	if err = Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	if err = Migrate(ctx, pool); err != nil {
 		t.Fatal("repeat", err)
+	}
+	if start == 109 {
+		var preserved bool
+		err = pool.QueryRow(ctx, `SELECT
+   (SELECT connection_id='primary' AND settings='{"temperature":0.2}'::jsonb FROM llm_analysis_routes WHERE id='archive_answer')
+   AND (SELECT api_key_encrypted='synthetic-cipher' AND settings='{}'::jsonb FROM llm_connections WHERE id='primary')
+   AND (SELECT NOT (payload::jsonb ? 'llm_prompt_corrections') AND NOT ((payload::jsonb->'llm') ? 'prompt_correction') FROM system_settings WHERE id=1)
+   AND (SELECT status='manual_disabled' FROM llm_temporary_corrections WHERE correction_id='00000000-0000-4000-8000-000000000011')
+   AND (SELECT count(*)=1 FROM llm_temporary_correction_history WHERE correction_id='00000000-0000-4000-8000-000000000011' AND old_status='needs_review' AND new_status='manual_disabled')
+   AND (SELECT status='active' AND rule_text='approved systemic' FROM llm_temporary_corrections WHERE correction_id='00000000-0000-4000-8000-000000000012')
+   AND to_regclass('llm_cascade_waits') IS NULL`).Scan(&preserved)
+		if err != nil || !preserved {
+			t.Fatal("single-model upgrade lost configuration or retained personal rules", preserved, err)
+		}
 	}
 	if start == 106 {
 		var unread int
@@ -146,7 +171,7 @@ INSERT INTO chat_request_live(request_id,partial_answer) VALUES('00000000-0000-4
    AND p.source_id='legacy_source' AND s.settings->>'cursor'='saved-position'
    AND a.secret_encrypted=p.secret_encrypted AND NOT p.adapter_settings_migrated)
  AND (SELECT count(*)=1 FROM llm_analysis_routes old JOIN llm_analysis_routes new
-  ON new.steps=old.steps AND new.settings=old.settings
+  ON new.connection_id=old.connection_id AND new.settings=old.settings
   WHERE old.id='plugin:gitlab_resources:gitlab_mr_review' AND new.id='plugin:mr_review_workflow:code_review')
  AND (SELECT count(*)=1 FROM llm_recent_requests WHERE running_at IS NOT NULL AND wait_ms=125)
  AND (SELECT count(*)=1 FROM chat_request_live WHERE partial_answer='Saved draft')

@@ -165,6 +165,7 @@ func workflowBuiltinComponents() []M {
 	c = append(c, peopleToolComponents()...)
 	c = append(c, skillToolComponents()...)
 	c = append(c, memoryToolComponents()...)
+	c = append(c, archiveToolComponents()...)
 	c = append(c, chatContextToolComponents()...)
 	c = append(c, M{"id": "core.files.read_text", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Прочитать текст файла", "llm_instructions": "Читает PDF, TXT, Markdown и CSV из хранилища ядра. Для Office используй инструмент установленного плагина из read_tools. Следующую страницу читай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"file_id": M{"type": "string", "format": "uuid"}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 1, "maximum": 20000}}, "file_id"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
 

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -77,8 +76,6 @@ func TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest(t *testing
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload M
 		check(json.NewDecoder(r.Body).Decode(&payload))
-		messages := payload["messages"].([]any)
-		prompt := str(M(messages[0].(map[string]any)), "content")
 		switch str(payload, "model") {
 		case "synthetic-old":
 			oldCount := oldCalls.Add(1)
@@ -99,17 +96,14 @@ func TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest(t *testing
 			if r.Header.Get("Authorization") != "Bearer synthetic-current-key" || num(obj(payload, "options"), "temperature") != 0.7 {
 				t.Error("new settings were not resolved at execution")
 			}
-			if !strings.Contains(prompt, "SYNTHETIC_CURRENT_POLICY") || strings.Contains(prompt, "SYNTHETIC_OLD_POLICY") {
-				t.Error("prompt was assembled using the old model settings")
-			}
 		default:
 			t.Error("unexpected model")
 		}
 		writeJSON(w, 200, M{"message": M{"content": "Synthetic complete answer"}, "done": true})
 	}))
 	defer upstream.Close()
-	old := routingConnection(t, s, "Synthetic old", "ollama", upstream.URL, "synthetic-old", "synthetic-old-key", M{"prompt_correction": "SYNTHETIC_OLD_POLICY"})
-	current := routingConnection(t, s, "Synthetic current", "ollama", upstream.URL, "synthetic-current", "synthetic-current-key", M{"temperature": 0.7, "prompt_correction": "SYNTHETIC_CURRENT_POLICY"})
+	old := routingConnection(t, s, "Synthetic old", "ollama", upstream.URL, "synthetic-old", "synthetic-old-key", M{"temperature": 0.1})
+	current := routingConnection(t, s, "Synthetic current", "ollama", upstream.URL, "synthetic-current", "synthetic-current-key", M{"temperature": 0.7})
 	call(t, s, "POST", "/api/v1/admin/llm/connections/"+str(old, "id")+"/default", nil, 200)
 	worker := New(s.Pool, s.Config, s.Version)
 	running := startQueuedAnalysis(worker, ctx, "archive_answer")
@@ -190,7 +184,7 @@ func TestPausedLLMResolvesModelAfterResume(t *testing.T) {
 	queuedResult(t, ctx, pending, "synthetic-current")
 }
 
-func TestQueuedLLMUsesCurrentCascadeWithoutWaitingForRemovedConnection(t *testing.T) {
+func TestQueuedLLMUsesCurrentAssignmentWithoutWaitingForRemovedConnection(t *testing.T) {
 	s := testServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -200,29 +194,27 @@ func TestQueuedLLMUsesCurrentCascadeWithoutWaitingForRemovedConnection(t *testin
 		var body M
 		check(json.NewDecoder(r.Body).Decode(&body))
 		if str(body, "model") != "synthetic-current" {
-			t.Error("old cascade was executed")
+			t.Error("old assignment was executed")
 		}
 		writeJSON(w, 200, M{"message": M{"content": "Complete"}})
 	}))
 	defer up.Close()
 	old := routingConnection(t, s, "Synthetic old", "ollama", up.URL, "synthetic-old", "", M{})
 	current := routingConnection(t, s, "Synthetic current", "ollama", up.URL, "synthetic-current", "", M{})
-	routingSteps(t, s, "archive_answer", M{}, M{"connection_id": old["id"], "settings": M{}})
+	routingModel(t, s, "archive_answer", M{}, M{"connection_id": old["id"], "settings": M{}})
 	held := must(s.Pool.Begin(ctx))
 	defer held.Rollback(context.Background())
 	check(acquireLLMConnectionSlot(ctx, held, 1, str(old, "id")))
 	pending := startQueuedAnalysis(New(s.Pool, s.Config, s.Version), ctx, "archive_answer")
 	id := waitUnboundLLM(t, s, ctx)
-	routingSteps(t, s, "archive_answer", M{}, M{"connection_id": current["id"], "settings": M{}})
+	routingModel(t, s, "archive_answer", M{}, M{"connection_id": current["id"], "settings": M{}})
 	// The old connection stays occupied. Its removal from the route must wake
 	// work onto the current connection without requiring that old slot to free.
 	queuedResult(t, ctx, pending, "synthetic-current")
-	var count int
 	var model string
-	check(s.Pool.QueryRow(ctx, "SELECT count(*) FROM llm_cascade_waits").Scan(&count))
 	check(s.Pool.QueryRow(ctx, "SELECT model FROM llm_recent_requests WHERE id=$1", id).Scan(&model))
-	if count != 0 || model != "synthetic-current" || requests.Load() != 1 {
-		t.Fatal("stale cursor/model or repeated attempt", count, model, requests.Load())
+	if model != "synthetic-current" || requests.Load() != 1 {
+		t.Fatal("stale model or repeated attempt", model, requests.Load())
 	}
 }
 

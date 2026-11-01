@@ -3,7 +3,7 @@ package server
 func (s *Server) temporaryCorrectionRoutes() {
 	s.route("GET /api/v1/admin/llm-temporary-corrections", false, func(q *request) any {
 		settings := q.settings()
-		q.activeTemporaryCorrections(str(obj(settings, "llm"), "model"), obj(settings, "llm_prompt_corrections"))
+		q.activeTemporaryCorrections(str(obj(settings, "llm"), "model"), M{})
 		items := q.rows(`SELECT c.correction_id::text,c.report_id::text,c.scope,c.issue_id,c.request_type,c.rule_text,c.model,
 			c.template_revision,c.status,c.status_reason,c.fix_id,c.fixed_version,c.applied_at,c.status_changed_at,
 			COALESCE(i.release_fix_eligible,false) AS release_fix_eligible

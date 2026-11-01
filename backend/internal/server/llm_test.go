@@ -4,86 +4,55 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestAnalysisCascadeKeepsUnavailableModelAndResumesThere(t *testing.T) {
-	steps := []M{{"model": "first", "cascade_step": 1}, {"model": "second", "cascade_step": 2}, {"model": "third", "cascade_step": 3}}
-	called, waiting := []int{}, 0
-	ports := analysisCascade{Steps: steps, Start: 1, Explicit: true,
-		Wait: func(cfg M) { waiting = int(num(cfg, "cascade_step")) }, Clear: func() { waiting = 0 },
-		Attempt: func(call AnalysisRequest, cfg M, explicit bool) (M, error) {
-			step := int(num(cfg, "cascade_step"))
-			called = append(called, step)
-			if step == 1 {
-				return nil, &llmFailure{message: "invalid response"}
-			}
-			return nil, &llmFailure{message: "temporarily unavailable", unavailable: true}
-		}}
-	_, err := executeAnalysisCascade(context.Background(), AnalysisRequest{Purpose: "message_analysis"}, ports)
-	if err == nil || waiting != 2 || !reflect.DeepEqual(called, []int{1, 2}) {
-		t.Fatalf("unexpected cascade: called=%v wait=%d error=%v", called, waiting, err)
-	}
-	ports.Start, called = waiting, nil
-	ports.Attempt = func(call AnalysisRequest, cfg M, explicit bool) (M, error) {
-		called = append(called, int(num(cfg, "cascade_step")))
-		return M{"answer": "complete"}, nil
-	}
-	result, err := executeAnalysisCascade(context.Background(), AnalysisRequest{}, ports)
-	if err != nil || waiting != 0 || result.Model.Name != "second" || !reflect.DeepEqual(called, []int{2}) {
-		t.Fatalf("resume changed model: %+v called=%v wait=%d error=%v", result, called, waiting, err)
-	}
-}
-
-func TestAnalysisCascadePublishesOnlySuccessfulOutputAndSafeModelMetadata(t *testing.T) {
-	var emitted, progress string
-	call := AnalysisRequest{Stream: AnalysisStream{Emit: func(s string) { emitted += s }, Progress: func(s string) { progress = s }}}
-	result, err := executeAnalysisCascade(context.Background(), call, analysisCascade{
-		Steps: []M{{"cascade_step": 1}, {"cascade_step": 2, "model": "sample", "api_key": "synthetic-secret", "context_length": 8192}}, Start: 1, Explicit: true,
-		Wait: func(M) {}, Clear: func() {},
-		Attempt: func(call AnalysisRequest, cfg M, explicit bool) (M, error) {
-			if num(cfg, "cascade_step") == 1 {
-				call.Stream.Emit("discard")
-				call.Stream.Progress("discard")
+func TestAnalysisPreservesDraftAndPublishesOnlySuccessfulOutput(t *testing.T) {
+	for _, success := range []bool{false, true} {
+		emitted, progress := "", ""
+		cfg := M{"model": "sample", "api_key": "synthetic-secret", "context_length": 8192}
+		result, err := executeAnalysis(context.Background(), AnalysisRequest{Stream: AnalysisStream{Emit: func(s string) { emitted += s }, Progress: func(s string) { progress = s }}}, cfg, func(call AnalysisRequest, _ M) (M, error) {
+			call.Stream.Emit("draft")
+			call.Stream.Progress("draft")
+			if !success {
 				return nil, &llmFailure{message: "truncated", tokenLimit: true}
 			}
-			call.Stream.Emit("complete")
-			call.Stream.Progress("complete")
 			return M{"answer": "complete"}, nil
-		}})
-	if err != nil || emitted != "complete" || progress != "complete" || result.Model.ContextLength != 8192 {
-		t.Fatalf("failed output escaped: emitted=%q progress=%q model=%+v error=%v", emitted, progress, result.Model, err)
-	}
-	encoded, _ := json.Marshal(result.Model)
-	if strings.Contains(string(encoded), "synthetic-secret") || strings.Contains(string(encoded), "api_key") {
-		t.Fatal("model metadata contains credentials")
+		})
+		if !success {
+			if err == nil || emitted != "" || progress != "draft" {
+				t.Fatal("draft lost or failed final output escaped", emitted, progress, err)
+			}
+			continue
+		}
+		if err != nil || emitted != "draft" || progress != "draft" || result.Model.ContextLength != 8192 {
+			t.Fatal(result, emitted, progress, err)
+		}
+		encoded, _ := json.Marshal(result.Model)
+		if strings.Contains(string(encoded), "synthetic-secret") || strings.Contains(string(encoded), "api_key") {
+			t.Fatal("credential exposed")
+		}
 	}
 }
-
-func TestAnalysisCascadeCancellationDoesNotStartAnAttempt(t *testing.T) {
+func TestAnalysisCancellationDoesNotStartAnAttempt(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := executeAnalysisCascade(ctx, AnalysisRequest{}, analysisCascade{Steps: []M{{"cascade_step": 1}}, Start: 1, Attempt: func(AnalysisRequest, M, bool) (M, error) { t.Fatal("cancelled request started"); return nil, nil }})
+	_, err := executeAnalysis(ctx, AnalysisRequest{}, M{}, func(AnalysisRequest, M) (M, error) { t.Fatal("cancelled request started"); return nil, nil })
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
-
-func TestExplicitChatCascadePublishesDraftBeforeAttemptFinishes(t *testing.T) {
-	var draft string
-	_, err := executeAnalysisCascade(context.Background(), AnalysisRequest{
-		Purpose: "chat_conversation", Stream: AnalysisStream{Progress: func(value string) { draft = value }, Live: true},
-	}, analysisCascade{Steps: []M{{"cascade_step": 1}}, Start: 1, Explicit: true, Clear: func() {},
-		Attempt: func(call AnalysisRequest, _ M, _ bool) (M, error) {
-			call.Stream.Progress("Черновик")
-			if draft != "Черновик" {
-				t.Fatal("chat progress stayed buffered")
-			}
-			return M{"answer": "Готовый ответ"}, nil
-		}})
+func TestAssignedChatModelPublishesDraftBeforeAttemptFinishes(t *testing.T) {
+	draft := ""
+	_, err := executeAnalysis(context.Background(), AnalysisRequest{Stream: AnalysisStream{Progress: func(s string) { draft = s }, Live: true}}, M{}, func(call AnalysisRequest, _ M) (M, error) {
+		call.Stream.Progress("Черновик")
+		if draft != "Черновик" {
+			t.Fatal("chat progress buffered")
+		}
+		return M{"answer": "Готово"}, nil
+	})
 	if err != nil || draft != "Черновик" {
-		t.Fatalf("chat progress %q: %v", draft, err)
+		t.Fatal(draft, err)
 	}
 }

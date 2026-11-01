@@ -24,6 +24,7 @@ function page(t) {
   w.loadSources = async () => {};
   w.setSourceFormError = () => {};
   const el = id => w.document.getElementById(id);
+  w.SecretaryLLMRouting={editDefault:async()=>{el('llmConnectionForm').hidden=false;},closeEditor:()=>{el('llmConnectionForm').hidden=true;}};
   const boot = () => { w.eval(asset('configuration-widgets.js')); w.eval(asset('setup-wizard.js')); };
   const saved = id => w.document.dispatchEvent(new w.CustomEvent('secretary:source-saved', { detail: { sourceId: id } }));
   return { w, el, boot, saved };
@@ -40,7 +41,7 @@ test('wizard displays only its shared admin widget', () => {
     for (const id of ['setupWizardConfigure', 'setupWizardVerify', 'setupWizardBack', 'setupWizardNext'])
       assert.equal(el(id), null);
     assert.equal(el('analysis').dataset.configurationWidget, 'analysis');
-    assert.equal(el('llmSettings').dataset.configurationWidget, 'llm');
+    assert.equal(el('llmRouting').dataset.configurationWidget, 'llm');
     assert.equal(el('identitySettings').dataset.configurationWidget, 'identity');
     w.document.body.classList.add('setup-mode');
     el('setupWizard').hidden = false;
@@ -55,7 +56,7 @@ test('wizard displays only its shared admin widget', () => {
     el('setupWizardModel').hidden = false;
     el('setupWizardModel').append(el('analysisConfig'));
     assert.equal(w.getComputedStyle(el('analysisConfig')).display, 'block');
-    assert.equal(w.getComputedStyle(el('llmSettings')).display, 'block');
+    assert.equal(w.getComputedStyle(el('llmRouting')).display, 'block');
     assert.equal(w.getComputedStyle(el('analysis')).display, 'none');
     w.document.body.classList.remove('setup-model');
     w.document.body.classList.add('setup-identity');

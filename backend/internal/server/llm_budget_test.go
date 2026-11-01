@@ -98,7 +98,7 @@ func TestLLMAutoContextLongMessage(t *testing.T) {
 	}))
 	defer upstream.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": upstream.URL}}}, 200)
-	call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/message_analysis", M{"steps": []any{}, "settings": M{"max_output_tokens": float64(16384)}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/message_analysis", M{"connection_id": "default", "settings": M{"max_output_tokens": float64(16384)}}, 200)
 	_, err := s.job(context.Background(), func(q *request) bool {
 		answer := must(q.llm("Analyze", M{"body": input}, "AnalysisResult", nil, "message_analysis"))
 		if str(answer, "summary") == "" {
@@ -110,7 +110,7 @@ func TestLLMAutoContextLongMessage(t *testing.T) {
 		t.Fatalf("analysis did not complete in one generation: calls=%d err=%v", calls, err)
 	}
 
-	call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/message_analysis", M{"steps": []any{}, "settings": M{"max_output_tokens": 16384, "max_context_length": 16384}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/message_analysis", M{"connection_id": "default", "settings": M{"max_output_tokens": 16384, "max_context_length": 16384}}, 200)
 	_, err = s.job(context.Background(), func(q *request) bool {
 		must(q.llm("Analyze", M{"body": input}, "AnalysisResult", nil, "message_analysis"))
 		return true
@@ -196,7 +196,7 @@ func TestLLMMeetingPreservesServerContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/meeting_summary", M{"steps": []any{}, "settings": M{"context_mode": "auto"}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/meeting_summary", M{"connection_id": "default", "settings": M{"context_mode": "auto"}}, 200)
 	_, err = s.job(context.Background(), func(q *request) bool {
 		must(q.llm("Summarize", "Synthetic transcript", "", nil, "meeting_summary"))
 		return true

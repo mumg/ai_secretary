@@ -36,7 +36,7 @@ func TestLLMUsesSelectedResponseLanguage(t *testing.T) {
 				}
 			}))
 			defer upstream.Close()
-			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": provider, "base_url": upstream.URL}, "llm_prompt_corrections": M{"message_analysis": "Synthetic purpose correction"}}}, 200)
+			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": provider, "base_url": upstream.URL}}}, 200)
 			for _, tc := range []struct{ language, marker string }{
 				{"ru", "Обязательный язык ответа: русский (ru)"},
 				{"en", "Required response language: English (en)"},
@@ -46,8 +46,8 @@ func TestLLMUsesSelectedResponseLanguage(t *testing.T) {
 				policyJob(t, s, func(q *request) {
 					must(q.analysisValue(AnalysisRequest{Purpose: "message_analysis", Prompt: "Synthetic analysis instructions", Input: "Synthetic English source with API and JSON identifiers."}))
 				})
-				if !strings.HasSuffix(gotPrompt, strings.TrimSpace(strings.TrimPrefix(languagePrompt("", tc.language), "\n\n"))) || !strings.Contains(gotPrompt, tc.marker) || !strings.Contains(gotPrompt, "Synthetic purpose correction") {
-					t.Fatal("language policy missing or lost precedence after purpose corrections")
+				if !strings.HasSuffix(gotPrompt, strings.TrimSpace(strings.TrimPrefix(languagePrompt("", tc.language), "\n\n"))) || !strings.Contains(gotPrompt, tc.marker) {
+					t.Fatal("language policy missing or lost precedence in routed request")
 				}
 				if gotInput != "Synthetic English source with API and JSON identifiers." {
 					t.Fatal("source text changed")

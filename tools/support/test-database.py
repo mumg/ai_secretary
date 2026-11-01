@@ -10,6 +10,7 @@ name = f'ai-secretary-support-test-{os.getpid()}'
 try:
     subprocess.run(['docker', 'run', '--rm', '-d', '--name', name, '-e', 'POSTGRES_USER=improver',
                     '-e', 'POSTGRES_PASSWORD=synthetic-support-password', '-e', 'POSTGRES_DB=improver',
+                    '-e', 'POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=en_US.utf8',
                     '-p', '127.0.0.1::5432', 'pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d'], check=True, stdout=subprocess.DEVNULL)
     for _ in range(30):
         # The image's temporary init server accepts Unix sockets and then
@@ -20,6 +21,8 @@ try:
     else: raise RuntimeError('Test database did not start')
     port = subprocess.check_output(['docker','port',name,'5432/tcp'],text=True).strip().rsplit(':',1)[1]
     subprocess.run(['docker','exec',name,'psql','-U','improver','-d','improver','-v','ON_ERROR_STOP=1','-c','CREATE EXTENSION pg_trgm;'],check=True)
+    folded = subprocess.check_output(['docker','exec',name,'psql','-U','improver','-d','improver','-Atqc',"SELECT lower('Таблица');"],text=True).strip()
+    if folded != 'таблица': raise RuntimeError('Test database requires a Cyrillic-capable UTF8 locale')
     # Core tests create and drop their own schemas. Run them before public
     # application migrations, so no test can accidentally inherit public tables.
     subprocess.run(['go','test','-race','./internal/server','-run',

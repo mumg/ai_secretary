@@ -137,7 +137,7 @@ func (c *llmErrorCapture) save(outcome, message, output string) {
 		"response_complete": c.eof || (c.length >= 0 && c.bytes >= c.length), "response_utf8_valid": valid,
 		"output": strings.ReplaceAll(c.scrub(output), "\x00", "�"), "error": message, "http_attempt": c.attempt, "http_status": c.status,
 		"provider": c.cfg["provider"], "connection_id": telemetryConnectionID(c.cfg),
-		"cascade_step": c.cfg["cascade_step"], "schema": c.call.Schema, "app_version": c.server.Version,
+		"schema": c.call.Schema, "app_version": c.server.Version,
 		"retry_kind": string(c.call.Retry.Kind), "retry_id": c.call.Retry.ID}
 	if c.digest != nil {
 		data["response_sha256"] = hex.EncodeToString(c.digest.Sum(nil))

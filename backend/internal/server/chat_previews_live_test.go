@@ -72,6 +72,7 @@ func livePreviewServer(t *testing.T) *Server {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { s.supervisePlugins(ctx); close(done) }()
+	go s.maintainLLMRecent(ctx)
 	t.Cleanup(func() { cancel(); <-done })
 	t.Logf("Connected model: %s; installed app data stays read-only", str(connection, "model"))
 	return s

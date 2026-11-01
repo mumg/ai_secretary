@@ -48,6 +48,8 @@ func TestDynamicChatReadsLargeUnicodeResultPages(t *testing.T) {
 		}
 		return M{"action": "call", "tool_id": "core.execution.result", "arguments": M{"run_id": sourceID, "offset": offset}}
 	})
+	// A result is replaced by its reader only above a quarter of the window.
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"context_length": 16384}}}, 200)
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Прочитай актуальное описание задачи целиком и проверь конечную метку."}, 202).(map[string]any))
 	s.processChat(context.Background())
 	pumpToolWorkflow(t, s, 50)

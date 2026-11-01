@@ -80,7 +80,7 @@ func (q *request) chatActivity(id any, key, kind, title string, details M) {
 		details = pick(details, "review_id", "revision")
 		details["summary"], details["bytes"] = "Результат сохранён в процессе", size
 	}
-	q.exec(`INSERT INTO chat_activity(request_id,event_key,kind,title,details) SELECT $1,$2,$3,$4,$5 WHERE EXISTS(SELECT 1 FROM chat_requests WHERE id=$1) ON CONFLICT(request_id,event_key) DO NOTHING`, id, key, kind, title, workflowJSON(details))
+	q.chatStateExec(`INSERT INTO chat_activity(request_id,event_key,kind,title,details) SELECT $1,$2,$3,$4,$5 WHERE EXISTS(SELECT 1 FROM chat_requests WHERE id=$1) ON CONFLICT(request_id,event_key) DO NOTHING`, id, key, kind, title, workflowJSON(details))
 }
 func toString(v any) string { s, _ := v.(string); return s }
 func (q *request) chatExecution(id string) M {

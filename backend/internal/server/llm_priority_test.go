@@ -70,8 +70,7 @@ func TestChatLLMPriorityAcrossProcessesAndDocumentStages(t *testing.T) {
 				_, err := worker.job(ctx, func(q *request) bool {
 					request := AnalysisRequest{Purpose: "message_analysis", Prompt: "Synthetic next stage", Input: M{"body": "Synthetic document"}}
 					if fixed {
-						steps, _ := q.llmCascade("message_analysis")
-						cfg := steps[0]
+						cfg := q.llmRoute("message_analysis")
 						_, failure = q.attemptLLM(request, cfg, 0)
 					} else {
 						response, failure = q.analyze(request)

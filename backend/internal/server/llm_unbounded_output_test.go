@@ -34,7 +34,7 @@ func TestRemoteLLMDoesNotCapAnswerOrRejectEstimatedContext(t *testing.T) {
 	}))
 	defer upstream.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL, "context_length": 16384}}}, 200)
-	call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/message_analysis", M{"steps": []any{}, "settings": M{"max_output_tokens": 374}}, 200)
+	call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/message_analysis", M{"connection_id": "default", "settings": M{"max_output_tokens": 374}}, 200)
 	_, err := s.job(context.Background(), func(q *request) bool {
 		result := must(q.llm("Analyze synthetic content", M{"body": input}, "", nil, "message_analysis"))
 		if result["answer"] != "Completed synthetic analysis" {

@@ -1,0 +1,22 @@
+{
+  "id": "chat-retry-after-tools-installed",
+  "kind": "chat_retry_after_tools_installed",
+  "status": "implemented",
+  "condition": "A user supplies a long Cyrillic synthetic document outline; the assistant reports an unavailable file tool. After adding tools and a skill, the user explicitly asks to repeat the previous request.",
+  "reported_behavior": "The byte-limited history drops the long user outline and keeps only the assistant refusal. The follow-up is classified as an archive search about adding tools and returns unrelated messages.",
+  "expected_behavior": "Persist the task, accepted goal and source references. Assemble model-specific token context with stable, explicitly excerpted history; read complete source messages by Unicode cursors within the same session. Repack on actual remote context refusal without changing stored sources. Count source coverage only for successful planning inputs; explicit retries use prior user goals and current capabilities. Independent requests retain their own scope.",
+  "checks": [
+    "TestChatFollowupKeepsLongUserRequestWithCapabilityRefusal",
+    "TestChatHistoryNeverRetainsAnOrphanedAssistantReply",
+    "TestChatRetryRoutesWithLongSavedSourceInsteadOfArchiveSearch",
+    "TestDynamicChatNewRequestDoesNotInheritPriorParticipants",
+    "TestChatContextFollowsModelTokensAndRetainsSourcePointers",
+    "TestChatSourcePagesPreserveUnicodeNewlinesAndIsolation",
+    "TestChatTaskStateSurvivesRestartAndCoverageRequiresWholeSource",
+    "TestChatRemoteContextRepackingLearnsFromRefusalWithoutLosingSource",
+    "TestChatCannotFinishFromAnUnreadContinuedSource",
+    "TestChatTaskSourcesSurviveBeyondTheRecentHistoryIndex",
+    "TestChatContextCompactionKeepsOriginalReaderAndCursor",
+    "TestChatContextRetainsTheNewlyDiscoveredToolContract"
+  ]
+}

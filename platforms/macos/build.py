@@ -258,8 +258,10 @@ def build(payload_only=False, development=False):
     (payload / 'bin/node').chmod(0o755)
     shutil.copytree(ROOT / 'platforms/web/public', payload / 'web', ignore=shutil.ignore_patterns('downloads', '.DS_Store'))
     run(sys.executable, ROOT / 'scripts/build_builtin_plugins.py', OUT / 'plugins')
+    run(sys.executable, ROOT / 'scripts/build_builtin_skills.py', OUT / 'plugins')
     run(sys.executable, ROOT / 'platforms/browser-extension/build.py', '--output', OUT / 'ai-secretary-extension.zip', '--backend-web', payload / 'web')
     shutil.copy2(HERE / 'ca.cnf', payload / 'ca.cnf')
+    shutil.copy2(HERE / 'postgres-launch.sh', payload / 'postgres-launch.sh')
     shutil.copy2(HERE / 'vendor.json', payload / 'third_party/vendor.json')
     # Remove finder metadata, never package a working tree, user configuration or secrets.
     for file in payload.rglob('.DS_Store'):
@@ -373,13 +375,18 @@ def verify_dmg(dmg, version):
 
 def verify_bundled_plugins(directory):
     packages = json.loads((directory / 'plugins.json').read_text())
-    if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow'}:
-        raise ValueError('DMG must contain Jira, Confluence, MTS Link, GitLab and MR workflow plugins')
-    expected_files = {'jira.secretary-plugin', 'confluence.secretary-plugin', 'mts_link.secretary-plugin', 'gitlab.secretary-plugin', 'mr_workflow.secretary-plugin'}
+    if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow', 'microsoft_office'}:
+        raise ValueError('DMG must contain Jira, Confluence, MTS Link, GitLab, MR workflow and Microsoft Office plugins')
+    expected_files = {'jira.secretary-plugin', 'confluence.secretary-plugin', 'mts_link.secretary-plugin', 'gitlab.secretary-plugin', 'mr_workflow.secretary-plugin', 'microsoft_office.secretary-plugin'}
     for item in packages:
         file = directory / item['file']
         if file.name not in expected_files or digest(file) != item['sha256']:
             raise ValueError(f'Invalid bundled plugin: {item["id"]}')
+    skills = json.loads((directory / 'skills.json').read_text())
+    if len(skills) != 1 or skills[0]['id'] != 'mts-presentation' or skills[0]['file'] != 'mts-presentation.zip':
+        raise ValueError('DMG must contain the MWS presentation skill')
+    if digest(directory / skills[0]['file']) != skills[0]['sha256']:
+        raise ValueError('Invalid bundled presentation skill checksum')
 
 
 if __name__ == '__main__':

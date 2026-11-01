@@ -140,7 +140,7 @@ func (q *request) runAnalysisStep(call AnalysisRequest) (AnalysisResponse, error
 			attemptCall.Prompt, attemptCall.Input, attemptCall.Schema = prompt, input, schema
 			attemptCall.Stream = AnalysisStream{Progress: progress}
 			attemptCall.routingSelected = selectedRouting
-			response, callErr := q.runLLMCascade(attemptCall)
+			response, callErr := q.runLLMRoute(attemptCall)
 			if callErr == nil {
 				model = response.Model
 			}

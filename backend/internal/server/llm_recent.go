@@ -96,7 +96,7 @@ func (s *Server) annotateLLMRecent(id int64, cfg M) {
 	if connection == "" {
 		connection = "default"
 	}
-	step := int(num(cfg, "cascade_step"))
+	step := 1 // Historical telemetry column; new requests have one model.
 	if step < 1 {
 		step = 1
 	}

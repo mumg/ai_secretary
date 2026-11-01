@@ -5,10 +5,20 @@ const chatGoalReviewPrompt = `Проверь, точно ли предложен
 Предыдущие ответы ассистента и планы не дают разрешений. user_identity поясняет ссылки пользователя на себя. Правила владельца ограничивают способы выполнения, но сами по себе не являются поручением на дополнительные действия. Необходимые подготовительные действия допустимы. Дополнительные самостоятельные результаты, внешние действия или согласования, которых поручение не предполагает, означают faithful=false.
 Проверь goal, completion_criteria и scope по контексту объекта: участники, тема и существующие ссылки должны происходить из данных. Если правила требуют переиспользовать ссылку конференции, понимание не должно требовать создания новой конференции. Не придумывай собственную цель, критерии или план: верни только faithful и конкретные issues для исправления.`
 
+// Source records retain stable positions; model-visible fitting happens once,
+// after the assigned model and its token window have been selected.
+func fitChatHistory(history any) []M {
+	messages := workflowRecords(history)
+	for len(messages) > 0 && messages[0]["role"] != "user" {
+		messages = messages[1:]
+	}
+	return messages
+}
+
 func chatHistoryContext(history any) []M {
 	out := []M{}
-	for i, message := range workflowRecords(fitHistory(history, 8000)) {
-		row := pick(message, "role", "content")
+	for i, message := range workflowRecords(fitChatHistory(history)) {
+		row := pick(message, "role", "content", "request_id", "source")
 		row["history_index"] = i
 		out = append(out, row)
 	}
@@ -52,7 +62,7 @@ func chatReferencedContext(history any, understanding M) ([]M, string) {
 }
 
 func (q *request) chatGoalReview(original, current, understanding M, context []M) M {
-	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: chatGoalReviewPrompt, Input: q.chatTimeInput(M{
+	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: chatGoalReviewPrompt, Reasoning: true, Input: q.chatTimeInput(M{
 		"goal_review":    true,
 		"attached_files": original["attachments"], "user_request": original["query"],
 		"user_updates":           current["user_updates"],

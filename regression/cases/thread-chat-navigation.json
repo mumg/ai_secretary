@@ -1,0 +1,11 @@
+{
+  "id": "thread-chat-navigation",
+  "kind": "thread_chat_navigation",
+  "status": "implemented",
+  "condition": "A synthetic conversation thread is opened in the reading pane and the user requests the same AI chat navigation used in meeting results.",
+  "reported_behavior": "The thread still shows an embedded AI chat composer instead of a navigation button.",
+  "expected_behavior": "Show a floating AI chat button without an embedded composer. Only clicking creates a fresh contextual thread session and navigates to the main chat. Prevent duplicate creation and retain previous sessions.",
+  "checks": [
+    "floating AI button opens a fresh contextual session from thread"
+  ]
+}

@@ -1260,3 +1260,8 @@ dialog select {
 .chat-preview figcaption {margin-top:8px;color:var(--muted);}
 .preview-notes {white-space:pre-wrap;overflow-wrap:anywhere;}
 .preview-render-note {font-size:12px;}
+
+.question.markdown, .chat-dialogue-message.markdown, .object-chat-answer.markdown {
+  white-space: normal;
+  min-width: 0;
+}

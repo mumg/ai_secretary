@@ -49,6 +49,10 @@ Under **User and calendar → Meeting results**, set **Summary automation for me
 
 The **Chat with AI** tab in the sidebar opens chat across the workspace. Answers may cite messages or meeting results. Select a citation to inspect its source, then use **Back** to return to chat. Switching sections preserves your conversation and unsent text. Enter sends a question; Shift+Enter inserts a line break. Verify consequential answers against their cited sources: a model answer is not proof that another person acted.
 
+Full messages retain line breaks and indentation. The model can read long sources in parts; retrying a task uses its saved goal and the currently available tools.
+
+Long conversations automatically retain a compact checkpoint of older facts, constraints and decisions with references to their messages. Recent turns and corrections remain separate. Checkpoints survive restart, and original messages remain fully accessible; no manual memory command is needed.
+
 **New chat** starts an independent conversation in the selected space or project. Select a conversation above the messages and ask follow-up questions: the server retains and uses only that chat’s history. **Delete chat** removes its questions, answers and pending jobs. Existing history is preserved in conversations for the corresponding project scopes. Conversations survive app restarts.
 
 ## Status and notifications
@@ -81,17 +85,18 @@ Enter every form of your name plus your managers and direct reports with their e
 
 Edit the shared outgoing signature under Mail. You can paste text from Outlook and paste an image into the editor. If Outlook provides only an image reference, copy the image itself separately. The signature is used in outgoing mail created by the application.
 
-## Models and personal corrections
+## Models by request type
 
-Under **Analysis configuration → Analysis models**, add a connection for each model; several models on one Ollama server can share a URL. For an external LLMOps service, choose a compatible API and enter its address, model and optional key. Load the model list or enter a name manually, then save and test the connection.
+The connection editor opens from Add model or Edit on a model card. There is no separate default-model form; initial setup uses this same editor. Confidence thresholds remain in general analysis settings.
 
-Under **Analysis types and cascades**, order attempts for each analysis, including types declared by plugins. Reuse a model with simpler settings or select another model. Success ends the cascade; truncated, empty or incorrectly formatted output advances to the next option. Temporary unavailability, network failures, rate limits and timeouts stop the attempt: retries wait for the same model at the same step, including after a server restart. Changing cascade settings starts a new selection.
+Under **Analysis configuration → Analysis models**, add a connection for each model. Models on the same Ollama server may share a URL. Enter the API address and optional key, load the model list and select a model, then save and test the connection. A model card can also select the default model.
 
-Settings inherit in order: application → model connection → plugin defaults → analysis type → individual attempt. Empty fields inherit, temperature 0 is explicit, and output limit 0 is automatic. Override context, output limit, temperature, timeout, concurrency, generation parameters and additional instructions per type or attempt. Top K and repetition penalty apply to Ollama and bundled llama.cpp. Without an assigned cascade, the existing default model remains in use.
+Under **Models by request type**, use the model dropdown in each built-in or plugin request-type table row. Select one connection or **Default model**; the assignment saves immediately with a status in the same row. Different request types may use different LLMs. Errors stay with the selected model without switching to another LLM. Upgrading keeps the first model of each old cascade and preserves all connections.
 
-**Analysis configuration** supports remote Ollama, OpenAI-compatible APIs, and bundled llama.cpp. OpenAI-compatible services require a URL, model name, and key. In Local Qwen models, select Download, then Connect model to assign cascades or Use as default. Analysis never downloads weights automatically. Qwen3 4B, 8B, 14B and 32B are available in Q4_K_M; installation requires at least the displayed size of free disk space. The model loads into memory on its first request. Existing Ollama sources remain until you explicitly switch. Context length, timeout, confidence thresholds, and attachment processing also affect analysis.
+Temperature, timeout and concurrency belong to the model connection. The model server owns the context window; original materials remain available and can be read in parts. Under **Local models**, download a model and connect it for request-type assignments or use it as the default. Analysis does not automatically download weights.
 
-**Personal corrections** append narrow instructions to particular model requests without replacing the base prompt. Test a precise correction on later events. Temporary support corrections may carry an `issue_id` and retire when a release containing that fix is installed. Stop phrases and excluded email addresses prevent selected messages from entering automatic analysis.
+Manual personal prompt corrections and individual support recommendations are removed. Old individual rules are disabled with their history preserved. Reports may still offer temporary systemic support fixes linked to an `issue_id`; installing the corresponding release fix retires them. Owner instructions, work role and accepted memory remain available. Stop phrases and excluded addresses still control which messages enter analysis.
+
 
 ## Phones, offline copy, and remote access
 
@@ -123,10 +128,12 @@ In Settings → Projects, create roots and nested projects of any depth, or move
 
 Select the common space, a project with its descendants or All projects in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех проектов: …” saves personal memory for all projects. Switching projects does not include the other project's chat history.
 
+You can ask the chat to save a rule for later, retrieve saved information or delete a specific memory entry. For example: “Find the pilot rule and delete only that entry.” Include the relevant code or phrase when asking about a specific fact in a large entry.
+
 In Settings → Sources, choose Connect folders and select one or more directories on the server. Each selected folder becomes a separate source, including its nested files. Choose a project and exclusion patterns or leave the common space. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. macOS, Windows and Docker/Linux provide semantic search automatically using the bundled model. Chat reports when only keyword search is available during a model outage.
 
 EmbeddingGemma 2 and its engine are bundled with the macOS and Windows apps and the Linux Docker stack. They work without internet access or a separate installation. Android and iOS use the connected server’s model. PostgreSQL includes pgvector and activates it automatically; standard PostgreSQL vector search remains available without the extension. Settings → Knowledge base → Built-in embeddings shows model status and revision and offers update checks and downloads. A failed update retains the working model; a successful update rebuilds the search index automatically. Internet requests only check and download the model; documents remain local. The engine updates with the application.
 
 In Settings → Knowledge base → Embedding source, select bundled EmbeddingGemma 2 or an external compatible API. For an external API, enter the full `/v1/embeddings` endpoint, model name, revision, and an optional separate key. The API must return 768 dimensions and support Gemma search prefixes. Save, then select Check connection. Documents and search queries are sent to the selected external service; bundled Gemma is unloaded and stays unloaded after restart. With the bundled source, the model loads into memory on the first request. Changing source or revision automatically rebuilds the index without mixing model vectors. When weights change behind the same endpoint, update the revision. Analysis and chat models are configured independently.
 
-Model settings support Ollama, bundled llama.cpp, OpenAI, LM Studio and compatible APIs. Select a model from the server list or enter its identifier manually. In LM Studio, start the server in Developer and enter its address, for example `http://localhost:1234/v1`. The address must be reachable from the AI Secretary server, not only the browser; in Docker, localhost refers to the container. API keys are optional for LM Studio and compatible APIs unless the server requires authentication. Enter a new key when changing the connection. Analysis requires structured JSON support; verify the connection after saving.
+Model settings support Ollama, bundled llama.cpp, OpenAI, LM Studio and compatible APIs. Select a model from the server list. In LM Studio, start the server in Developer and enter its address, for example `http://localhost:1234/v1`. The address must be reachable from the AI Secretary server, not only the browser; in Docker, localhost refers to the container. API keys are optional for LM Studio and compatible APIs unless the server requires authentication. Enter a new key when changing the connection. Analysis requires structured JSON support; verify the connection after saving.

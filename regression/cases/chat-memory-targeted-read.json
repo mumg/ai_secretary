@@ -1,0 +1,9 @@
+{
+  "id": "chat-memory-targeted-read",
+  "kind": "chat_memory_targeted_read",
+  "status": "implemented",
+  "condition": "A fictional reference is saved in long memory entries. A user asks for a fact located beyond the first page.",
+  "reported_behavior": "Connected-model evaluation read sequential memory pages unnecessarily. The memory reader did not expose its supported query argument and returned instructions referring to an execution run instead of the memory entry.",
+  "expected_behavior": "Locate a matching excerpt directly with query and retain the memory entry identifier and Unicode cursor. A point question does not require reading unrelated pages.",
+  "checks": ["TestMemoryReadLocatesFactBeyondFirstPage"]
+}

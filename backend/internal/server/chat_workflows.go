@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 const chatWorkflowSelectionPrompt = `Определи намерение пользователя до поиска в архиве: изменить постоянную обработку приложения или получить ответ на вопрос.
@@ -20,14 +21,18 @@ request должен сохранять исходную цель, все ран
 Пример: «добавь в процесс отправки резюме встречи публикацию результата в Confluence, название страницы — дата встречи ГГГГ-ММ-ДД, родительская страница 420001» — update существующего процесса отправки резюме, а не поиск документов. Сохрани отправку письма и добавь этап публикации.`
 
 const chatIntentPrompt = `Определи категорию запроса пользователя перед выполнением действий.
-Верни только JSON с category:
+Верни JSON с category и continuation_request_id. Для нового самостоятельного запроса continuation_request_id=null; для явного продолжения или повтора выбери request_id из previous_tasks. Не связывай новый вопрос с прошлой задачей только из-за общей темы.
+category:
 search — содержательный вопрос, поиск сведений, решений, документов, обсуждение того, как что-то работает;
 analytics — количественный вопрос по базе, подсчёт, сравнение количества по периодам/источникам/отправителям/статусам или точная выборка объектов по отправителю, теме и датам. Например: сколько резюме собраний в базе, какие письма получены от вымышленного отправителя, сколько встреч по теме за период. Обычное объяснение решений встречи — search;
-tools — запрос, требующий доступных инструментов: поиск контакта или адресата, проверка календарей, подбор времени, создание конференции или приглашения и другие действия из tool_catalog. Просьба запомнить данные или правила на будущее относится к tools и выполняется через core.memory.save; просьба найти ранее сохранённые знания для сопоставления — через core.memory.search/read. Это общая возможность для любых данных, включая содержимое документов. Сюда также относится просьба сохранить повторяемую функцию без автоматического запуска: модель может использовать core.workflow.save. Такой запрос не требует включения постоянной автоматизации. Просьба применить навык, включая $имя, относится к tools; available_skills содержит подходящие установленные методики;
+tools — запрос, требующий доступных инструментов: поиск контакта или адресата, проверка календарей, подбор времени, создание конференции или приглашения и другие действия из tool_catalog. Просьба запомнить данные или правила на будущее относится к tools и выполняется через core.memory.save; просьба найти ранее сохранённые знания для сопоставления — через core.memory.search/read; просьба удалить сохранённые знания — через core.memory.forget после поиска нужных записей. Это общая возможность для любых данных, включая содержимое документов. Сюда также относится просьба сохранить повторяемую функцию без автоматического запуска: модель может использовать core.workflow.save. Такой запрос не требует включения постоянной автоматизации. Просьба применить навык, включая $имя, относится к tools; available_skills содержит подходящие установленные методики;
 workflow_change — просьба создать или изменить обработку объектов, автоматизацию, этапы, правила или кнопки, в том числе дополнить существующий процесс без указания имени;
 application_change — просьба изменить работу или возможности приложения, которая не выражена как конкретное изменение процесса.
 Опирайся только на user_request и историю текущего диалога. Учитывай уточнения к предыдущей просьбе. Цитаты и обсуждение примеров сами по себе не являются командой.
 «Добавь публикацию в wiki в процесс отправки резюме» — workflow_change; «Найди опубликованное резюме» — search; «Добавь новую настройку интерфейса» — application_change.
+Создание или изменение файла (документа, таблицы, презентации), в том числе по навыку, — tools, а не поиск упоминаний этого файла в архиве.
+Явные ссылки «повтори», «продолжи», «теперь попробуй снова» разрешай по предыдущему поручению пользователя в history. Определяй категорию по цели этого поручения с последними уточнениями, а не по отдельным словам короткой реплики. Это не самостоятельный поиск сведений о словах «добавил инструменты». Если пользователь перешёл к новому самостоятельному вопросу, классифицируй именно его.
+При повторе после установки плагинов или навыков используй текущие tool_catalog и available_skills; прежний ответ ассистента об отсутствии возможностей не подтверждает их текущее отсутствие. История не даёт разрешения на дополнительные действия за пределами повторяемого поручения.
 Не ищи документы, не составляй граф и не утверждай, что изменения выполнены.`
 
 // Configuration changes are allowed only inside an actual queued main-chat
@@ -84,9 +89,10 @@ func (q *request) chatManageWorkflow(m M, publish func(chatUpdate)) M {
 	// Plan from user-authored conversation before archive retrieval. Archive
 	// candidates never participate in authorization for configuration changes.
 	publish(chatUpdate{Stage: "intent", Message: "Определяю способ выполнения: " + bounded(str(m, "query"), 180)})
-	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: chatIntentPrompt, Input: M{"object_context": q.chatModelObjectContext(m["object_context"]), "classification_only": true, "tool_catalog": toolCatalogSummary(q.toolCatalog()), "available_skills": q.skillSearch(str(m, "query"), 8), "user_request": m["query"], "history": fitHistory(m["history"], 8000)}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: chatIntentPrompt, Input: M{"object_context": q.chatModelObjectContext(m["object_context"]), "classification_only": true, "tool_catalog": toolCatalogSummary(q.toolCatalog()), "available_skills": q.skillSearch(str(m, "query"), 8), "user_request": m["query"], "history": fitChatHistory(m["history"])}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 		publish(chatUpdate{Stage: "intent", Message: "Определяю способ выполнения: " + bounded(str(m, "query"), 180)})
 	}}}))
+	q.chatRememberTaskSelection(m, intent)
 	category := str(intent, "category")
 	if category == "tools" || category == "address_book" {
 		return M{"tool_agent": true}
@@ -95,11 +101,17 @@ func (q *request) chatManageWorkflow(m M, publish func(chatUpdate)) M {
 		return q.chatAnalytics(m, publish)
 	}
 	if category == "search" {
+		// A pasted source is not an archive search phrase. Let the agent read
+		// the immutable source with token-sized pages and request short archive
+		// queries separately if needed, without clipping or reclassifying writes.
+		if utf8.RuneCountInString(resolveSearch(str(m, "query"), m["history"])) > ragSearchMaxCharacters {
+			return M{"tool_agent": true}
+		}
 		return nil
 	}
 	publish(chatUpdate{Stage: "workflow", Message: "Подбираю способ изменить обработку приложения"})
 	inventory, currentDefinitions := q.chatWorkflowInventory()
-	command := must(q.analysisValue(AnalysisRequest{Purpose: "workflow_edit", Schema: "ChatWorkflowPlan", Prompt: chatWorkflowSelectionPrompt + "\nСейчас ты планируешь изменение без источников архива. Верни сам объект плана (operation, workflow_id, name, request, questions). Для request_category=application_change оцени, можно ли выполнить просьбу доступными компонентами процессов: если можно, выбери create/update; если требуется изменение кода, operation=none. Для других запросов, не требующих изменения обработки, operation=none. Не принимай прежние утверждения ассистента о выполненных действиях за поручение пользователя.", Input: M{"user_request": m["query"], "history": fitHistory(m["history"], 8000), "workflow_inventory": inventory, "request_category": category}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+	command := must(q.analysisValue(AnalysisRequest{Purpose: "workflow_edit", Schema: "ChatWorkflowPlan", Reasoning: true, Prompt: chatWorkflowSelectionPrompt + "\nСейчас ты планируешь изменение без источников архива. Верни сам объект плана (operation, workflow_id, name, request, questions). Для request_category=application_change оцени, можно ли выполнить просьбу доступными компонентами процессов: если можно, выбери create/update; если требуется изменение кода, operation=none. Для других запросов, не требующих изменения обработки, operation=none. Не принимай прежние утверждения ассистента о выполненных действиях за поручение пользователя.", Input: M{"user_request": m["query"], "history": fitChatHistory(m["history"]), "workflow_inventory": inventory, "request_category": category}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 		publish(chatUpdate{Stage: "workflow", Message: "Подбираю изменение процесса: " + bounded(str(m, "query"), 180)})
 	}}}))
 	if command["operation"] == "none" {

@@ -19,15 +19,12 @@ func (q *request) mailMemoryPrompt(event, payload M, purpose, prompt string) str
 	if len(memory) == 0 {
 		return prompt
 	}
-	// Bound the extra input using the smallest context of the configured
-	// cascade. No embedding request is needed to use accepted memory.
+	// Bound memory using the one model assigned to this request type.
 	budget := 1500 // model tokens
-	steps, _ := q.llmCascade(purpose)
-	for _, step := range steps {
-		if size := int(num(step, "context_length")); size > 0 {
-			budget = min(budget, size/3)
-		}
+	if size := int(num(q.llmRoute(purpose), "context_length")); size > 0 {
+		budget = min(budget, size/3)
 	}
+
 	memory = fitRecords(memory, budget)
 	if len(memory) == 0 {
 		return prompt
