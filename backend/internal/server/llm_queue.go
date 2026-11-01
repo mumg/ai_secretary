@@ -40,7 +40,7 @@ type llmReservedSlot struct {
 	used    bool
 }
 
-func (q *request) runLLMCascade(call AnalysisRequest) (response AnalysisResponse, err error) {
+func (q *request) runLLMRoute(call AnalysisRequest) (response AnalysisResponse, err error) {
 	call.routing = &llmRoutingAdmission{}
 	defer func() {
 		if cause := recover(); cause != nil {
@@ -59,7 +59,7 @@ func (q *request) runLLMCascade(call AnalysisRequest) (response AnalysisResponse
 		}
 	}()
 	for {
-		response, err = q.runLLMCascadeSnapshot(call)
+		response, err = q.runLLMRouteSnapshot(call)
 		if cancelled := q.Context.Err(); cancelled != nil {
 			var failure *llmFailure
 			if !errors.As(err, &failure) {
@@ -89,8 +89,8 @@ func (q *request) finishPendingLLM(pending *llmPendingRequest, err error) {
 }
 
 // Resolve routing on a fresh connection: a workflow transaction or a previous
-// cascade attempt must not pin settings while this work waits for capacity.
-func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, error) {
+// operation must not pin settings while this work waits for capacity.
+func (q *request) reserveCurrentLLM(call AnalysisRequest) (M, pgx.Tx, error) {
 	restore := workerPhase(q.Context, "waiting_llm", "", workerSilenceLimit)
 	defer restore()
 	waiting := false
@@ -105,14 +105,14 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 			return nil, nil, err
 		}
 		workerProgress(q.Context)
-		current, err := q.currentLLMCascadeOn(q.server.Pool, string(call.Purpose))
+		current, err := q.currentLLMRouteOn(q.server.Pool, string(call.Purpose))
 		if err != nil {
 			return nil, nil, err
 		}
-		if hash(llmStableCascade(current)) != call.routing.signature || step < 1 || step > len(current) {
+		if hash(llmStableRoute(current)) != call.routing.signature {
 			return nil, nil, errLLMRoutingChanged
 		}
-		cfg := current[step-1]
+		cfg := current
 		if w := workerSpan(q.Context); w != nil {
 			w.mu.Lock()
 			w.connection = telemetryConnectionID(cfg)
@@ -148,16 +148,16 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 				}
 				// Check after admission as well: settings or pause can change while a
 				// pool connection or advisory-lock query is in flight.
-				current, e = q.currentLLMCascadeOn(tx, string(call.Purpose))
+				current, e = q.currentLLMRouteOn(tx, string(call.Purpose))
 				if e != nil {
 					_ = tx.Rollback(context.Background())
 					return nil, nil, e
 				}
-				if hash(llmStableCascade(current)) != call.routing.signature {
+				if hash(llmStableRoute(current)) != call.routing.signature {
 					_ = tx.Rollback(context.Background())
 					return nil, nil, errLLMRoutingChanged
 				}
-				allowed, e = q.llmAdmissionAllowed(tx, call, current[step-1])
+				allowed, e = q.llmAdmissionAllowed(tx, call, current)
 				if e != nil {
 					_ = tx.Rollback(context.Background())
 					return nil, nil, e
@@ -166,7 +166,7 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 					break
 				}
 
-				return current[step-1], tx, nil
+				return current, tx, nil
 			}
 			_ = tx.Rollback(context.Background())
 		}
@@ -183,14 +183,15 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest, step int) (M, pgx.Tx, 
 	}
 }
 
-func (q *request) queuedConfiguredLLM(call AnalysisRequest, cfg M, explicit bool) (answer M, err error) {
+func (q *request) queuedConfiguredLLM(call AnalysisRequest, cfg M) (answer M, err error) {
+	call = q.chatPrepareCompaction(call, cfg)
 	pending := &call.routing.pending
 	if !pending.active {
 		pending.started = time.Now()
 		pending.id = q.server.startLLMRecentOnQueue(call.Schema, string(call.Purpose), call.Input, string(call.Retry.Kind), call.Retry.ID, q.llmQueuePriority(call), telemetryConnectionID(cfg))
 		pending.active = true
 	}
-	selected, tx, err := q.reserveCurrentLLM(call, int(num(cfg, "cascade_step")))
+	selected, tx, err := q.reserveCurrentLLM(call)
 	if err != nil {
 		if !errors.Is(err, errLLMRoutingChanged) {
 			q.finishPendingLLM(pending, err)
@@ -198,7 +199,7 @@ func (q *request) queuedConfiguredLLM(call AnalysisRequest, cfg M, explicit bool
 		return nil, err
 	}
 	defer tx.Rollback(context.Background())
-	// executeAnalysisCascade reports the model that actually executed, not the
+	// executeAnalysis reports the model that actually executed, not the
 	// snapshot which existed before waiting.
 	for key := range cfg {
 		delete(cfg, key)
@@ -214,7 +215,7 @@ func (q *request) queuedConfiguredLLM(call AnalysisRequest, cfg M, explicit bool
 			return nil, err
 		}
 	}
-	answer, err = q.configuredLLM(call, cfg, explicit)
+	answer, err = q.configuredLLM(call, cfg)
 	if !reservation.used {
 		q.finishPendingLLM(pending, err)
 	}
@@ -245,7 +246,7 @@ func (q *request) attemptSlot(call AnalysisRequest, cfg M) (pgx.Tx, error) {
 	return q.acquireAnalysisSlot(q.Context, cfg, call)
 }
 
-func (q *request) currentLLMCascadeOn(db store.DB, purpose string) (steps []M, err error) {
+func (q *request) currentLLMRouteOn(db store.DB, purpose string) (cfg M, err error) {
 	defer func() {
 		if cause := recover(); cause != nil {
 			if cancelled := q.Context.Err(); cancelled != nil {
@@ -261,8 +262,8 @@ func (q *request) currentLLMCascadeOn(db store.DB, purpose string) (steps []M, e
 	}()
 	reader := *q
 	reader.db = db
-	steps, _ = reader.llmCascade(purpose)
-	return steps, nil
+	cfg = reader.llmRoute(purpose)
+	return cfg, nil
 }
 
 // Priority belongs to the requesting operation, not its selected provider.

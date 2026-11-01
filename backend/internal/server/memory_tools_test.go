@@ -109,3 +109,102 @@ func TestMemorySearchRespectsProjectAndInactiveState(t *testing.T) {
 		}
 	})
 }
+
+func TestMemoryForgetScopesRevisionAndTombstones(t *testing.T) {
+	s := testServer(t)
+	a := M(call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Synthetic private project"}, 201).(map[string]any))
+	private := memoryFixture(t, s, "Private fixture", "PRIVATE-FORGET-701", "ACTIVE", a["id"], nil)
+	entry := memoryFixture(t, s, "Common fixture", "COMMON-FORGET-702", "ACTIVE", nil, nil)
+	apply := func(q *request, id any, revision any) M {
+		env := M{"original": M{}, "context": M{}}
+		q.workflowMemoryTool(workflowNode{Type: "core.memory.forget", Parameters: M{"id": id, "revision": revision}}, env, M{}, M{})
+		return obj(obj(env, "context"), "tool_result")
+	}
+	policyJob(t, s, func(q *request) {
+		if boolean(apply(q, private["id"], private["revision"]), "deleted") {
+			t.Fatal("Unselected project's memory was deleted")
+		}
+	})
+	_, err := s.job(t.Context(), func(q *request) bool { apply(q, entry["id"], 9); return true })
+	if api, ok := err.(apiError); !ok || api.Status != 409 {
+		t.Fatal("Stale deletion did not fail with a conflict", err)
+	}
+	policyJob(t, s, func(q *request) {
+		if !boolean(apply(q, entry["id"], entry["revision"]), "deleted") {
+			t.Fatal("Deletion did not execute")
+		}
+		if boolean(apply(q, entry["id"], entry["revision"]), "deleted") {
+			t.Fatal("Repeated deletion claimed a new change")
+		}
+		if num(q.one("SELECT count(*) n FROM rag_documents WHERE kind='memory' AND origin_id=$1", entry["id"]), "n") != 0 {
+			t.Fatal("Forgotten memory remains in search index")
+		}
+		if len(q.rows("SELECT id FROM memory_entries WHERE id=$1", private["id"])) != 1 {
+			t.Fatal("Unrelated memory changed")
+		}
+		doc := q.ragPutDocument("thread", "synthetic-forget-origin", "", "", "Derived fixture", "DERIVED-FORGET-703", M{})
+		q.ragRememberAnalysis(doc)
+		derived := q.one("SELECT * FROM memory_entries WHERE origin_document_id=$1", doc["id"])
+		if !boolean(apply(q, derived["id"], derived["revision"]), "deleted") {
+			t.Fatal("Derived memory was not deleted")
+		}
+		q.ragRememberAnalysis(doc)
+		if num(q.one("SELECT count(*) n FROM memory_entries WHERE origin_document_id=$1", doc["id"]), "n") != 0 {
+			t.Fatal("Forgotten automatic memory was reconstructed")
+		}
+		if num(q.one("SELECT count(*) n FROM memory_forgotten"), "n") != 1 {
+			t.Fatal("Missing automatic-memory tombstone")
+		}
+	})
+}
+
+func TestMemoryReadLocatesFactBeyondFirstPage(t *testing.T) {
+	s := testServer(t)
+	entry := memoryFixture(t, s, "Synthetic long reference", strings.Repeat("Нейтральная строка справочника.\n", 800)+"TARGET-MEMORY-806: проверка занимает 37 дней.", "ACTIVE", nil, nil)
+	policyJob(t, s, func(q *request) {
+		env := M{"original": M{}, "context": M{}}
+		q.workflowMemoryTool(workflowNode{Type: "core.memory.read", Parameters: M{"id": entry["id"], "query": "target-memory-806", "limit": 1000}}, env, M{}, M{})
+		result := obj(obj(env, "context"), "tool_result")
+		if !boolean(result, "match_found") || !strings.Contains(str(result, "text"), "37 дней") || num(result, "offset") < 8000 {
+			t.Fatal("Targeted read failed to locate a distant fact", result)
+		}
+		if strings.Contains(str(result, "instruction"), "run_id") || result["id"] != entry["id"] {
+			t.Fatal("Memory reader returned another tool's cursor instructions", result)
+		}
+	})
+}
+
+func TestChatCanForgetSelectedMemoryThroughToolWorkflow(t *testing.T) {
+	s := testServer(t)
+	entry := memoryFixture(t, s, "Synthetic selected rule", "FORGET-WORKFLOW-704", "ACTIVE", nil, nil)
+	other := memoryFixture(t, s, "Synthetic retained rule", "KEEP-WORKFLOW-705", "ACTIVE", nil, nil)
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		obs := workflowRecords(input["observations"])
+		if len(obs) == 0 {
+			return M{"action": "call", "tool_id": "core.memory.search", "arguments": M{"query": "FORGET-WORKFLOW-704"}}
+		}
+		last := obs[len(obs)-1]
+		if last["tool_id"] == "core.memory.search" {
+			items := workflowRecords(obj(last, "result")["items"])
+			return M{"action": "call", "tool_id": "core.memory.forget", "arguments": pick(items[0], "id", "revision")}
+		}
+		if !boolean(obj(last, "result"), "deleted") {
+			t.Error("Workflow failed to delete selected memory", last)
+		}
+		return M{"action": "answer", "answer": "Выбранная запись удалена."}
+	})
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Удали из памяти только FORGET-WORKFLOW-704"}, 202).(map[string]any))
+	s.processChat(t.Context())
+	pumpToolWorkflow(t, s, 25)
+	policyJob(t, s, func(q *request) {
+		if q.get("chat_requests", turn["id"])["status"] != "COMPLETED" {
+			t.Error("Chat deletion did not finish")
+		}
+		if len(q.rows("SELECT id FROM memory_entries WHERE id=$1", entry["id"])) != 0 || len(q.rows("SELECT id FROM memory_entries WHERE id=$1", other["id"])) != 1 {
+			t.Error("Chat deleted the wrong memory")
+		}
+	})
+}

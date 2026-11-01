@@ -314,119 +314,9 @@ const csv = (value) => (value || "").split(",").map((item) => item.trim()).filte
 const listValues = (value) => (value || "").split(/[\n,]/).map((item) => item.trim()).filter(Boolean);
 const setValue = (id, value) => { $(id).value = value ?? ""; };
 
-const compatibleModelProvider = provider => ["openai", "lmstudio", "openai_compatible"].includes(provider);
-let modelSelectionEdited = false;
-let llmModelsRevision = 0;
-let llmModelsTimer;
-let llmModelsAbort;
-function setModelOptions(names, selected) {
-  const values = [...new Set([selected, ...names].filter(Boolean))];
-  const placeholder = new Option(tr("Выберите модель"), "");
-  placeholder.disabled = true;
-  $("llmModel").replaceChildren(placeholder, ...values.map(name => new Option(name, name)));
-  $("llmModel").value = selected || "";
-}
-function setSelectedModel(model) {
-  setModelOptions([], model);
-  $("llmCustomModel").value = model || "";
-  $("llmManualModel").checked = false;
-  $("llmCustomModelField").hidden = true;
-  $("llmModel").disabled = false;
-}
-function scheduleLLMModels(delay = 400) {
-  clearTimeout(llmModelsTimer);
-  llmModelsAbort?.abort();
-  const revision = ++llmModelsRevision;
-  $("refreshLlmModels").disabled = false;
-  // Discard options from the old connection immediately, but retain the choice.
-  setModelOptions([], $("llmModel").value);
-  $("llmModelsStatus").textContent = tr("Загрузка списка моделей…");
-  llmModelsTimer = setTimeout(() => loadLLMModels(revision), delay);
-}
-async function loadLLMModels(revision) {
-  const base = $("llmUrl").value.trim();
-  try {
-    const url = new URL(base);
-    if (!["http:", "https:"].includes(url.protocol)) throw Error();
-  } catch (_) {
-    $("llmModelsStatus").textContent = tr("Укажите URL API для загрузки моделей");
-    return;
-  }
-  const controller = new AbortController();
-  llmModelsAbort = controller;
-  $("refreshLlmModels").disabled = true;
-  try {
-    const result = await request("/llm/models", {method: "POST", cache: "no-store", signal: controller.signal,
-      body: JSON.stringify({provider: $("llmProvider").value, base_url: base,
-        api_key: compatibleModelProvider($("llmProvider").value) ? $("llmApiKey").value.trim() : "",
-        clear_api_key: $("clearLlmApiKey").checked})});
-    if (revision !== llmModelsRevision) return;
-    if (!Array.isArray(result.models)) throw Error(tr("Некорректный ответ API списка моделей"));
-    const names = result.models.filter(name => typeof name === "string" && name.trim());
-    const selected = $("llmModel").value;
-    setModelOptions(names, selected);
-    $("llmModelsStatus").textContent = names.length === 0
-      ? tr("Сервер не вернул моделей. Можно указать название вручную.")
-      : selected && !names.includes(selected)
-        ? tr("Моделей: {0}. Текущая модель отсутствует в списке сервера.", names.length)
-        : tr("Доступно моделей: {0}", names.length);
-  } catch (error) {
-    if (revision !== llmModelsRevision || error.name === "AbortError") return;
-    $("llmModelsStatus").textContent = tr("Не удалось загрузить модели: {0}. Можно повторить запрос или указать модель вручную.", error.message);
-  } finally {
-    if (revision === llmModelsRevision) $("refreshLlmModels").disabled = false;
-  }
-}
-for (const id of ["llmUrl", "llmApiKey"]) $(id).addEventListener("input", () => scheduleLLMModels());
-$("clearLlmApiKey").addEventListener("change", () => scheduleLLMModels(0));
-$("refreshLlmModels").addEventListener("click", () => scheduleLLMModels(0));
-$("llmManualModel").addEventListener("change", () => {
-  const manual = $("llmManualModel").checked;
-  $("llmCustomModelField").hidden = !manual;
-  $("llmModel").disabled = manual;
-  if (manual) {
-    $("llmCustomModel").value = $("llmModel").value;
-    $("llmCustomModel").focus();
-  }
-});
-function savedModelProvider(llm) { return llm.provider || "ollama"; }
-function renderModelSettings() {
-  const provider = $("llmProvider").value;
-  $("remoteModelSettings").hidden = false;
-  $("llmUrl").disabled = ["llama_cpp", "fastflowlm"].includes(provider);
-  $("llmUrl").closest('label').hidden = ["llama_cpp", "fastflowlm"].includes(provider);
-  $("openaiKeySettings").hidden = !compatibleModelProvider(provider);
-  $("lmstudioUrlHint").hidden = provider !== "lmstudio";
-  $("compatibleUrlHint").hidden = provider !== "openai_compatible";
-  $("openaiUrlHint").hidden = provider !== "openai";
-  $("ollamaUrlHint").hidden = provider !== "ollama";
-  window.dispatchEvent(new Event("model-settings-rendered"));
-}
-$("llmProvider").addEventListener("change", () => {
-  modelSelectionEdited = true;
-  const defaults={ollama:"http://localhost:11434",lmstudio:"http://localhost:1234/v1",openai:"https://api.openai.com/v1"};
-  const current=$("llmUrl").value.trim().replace(/\/$/,"");
-  if (!current || Object.values(defaults).includes(current) || current==="http://ollama:11434" || current==="http://127.0.0.1:11434") {
-    $("llmUrl").value=defaults[$("llmProvider").value] || "";
-  }
-  $("llmApiKey").value="";
-  $("clearLlmApiKey").checked=false;
-  if (["llama_cpp", "fastflowlm"].includes($("llmProvider").value)) {
-    $("llmUrl").value = 'http://127.0.0.1';
-    setSelectedModel($("llmProvider").value === 'fastflowlm' ? '' : 'qwen3-4b-q4-k-m');
-  }
-  renderModelSettings();
-  scheduleLLMModels(0);
-});
-renderModelSettings();
-
+// Model connections have one editor, owned by SecretaryLLMRouting.
 window.addEventListener('local-llm-selected', event => {
-  if (!settingsState) return;
-  settingsState.llm = event.detail.settings.llm;
-  setValue('llmProvider', settingsState.llm.provider);
-  setValue('llmUrl', settingsState.llm.base_url);
-  setSelectedModel(settingsState.llm.model);
-  renderModelSettings(); scheduleLLMModels(0);
+  if (settingsState && event.detail?.settings?.llm) settingsState.llm = event.detail.settings.llm;
 });
 
 function populateSettings(data) {
@@ -461,23 +351,9 @@ function populateSettings(data) {
   $("outgoingDrafts").checked = !!s.automation?.outgoing_mail_to_drafts;
   signatureImages = structuredClone(s.mail_signature?.images || []);
   renderSignature(s.mail_signature?.text || "");
-  setValue("llmUrl", s.llm.base_url);
-  setValue("llmProvider", savedModelProvider(s.llm));
-  modelSelectionEdited = false;
-  renderModelSettings();
-  setValue("llmApiKey", "");
-  $("clearLlmApiKey").checked = false;
-  $("llmKeyState").textContent = data.llm_api_key_configured ? tr("Ключ сохранён") : tr("Ключ не настроен");
-  setSelectedModel(s.llm.model);
-  scheduleLLMModels(0);
-  setValue("temperature", s.llm.temperature);
   setValue("autoConfidence", s.llm.auto_create_confidence);
   setValue("completionConfidence", s.llm.possible_completion_confidence);
-  setValue("llmTimeout", s.llm.request_timeout_seconds);
-  setValue("llmParallel", s.llm.max_parallel_requests ?? 1);
-  document.querySelectorAll("[data-llm-correction]").forEach(field => {
-    field.value = s.llm_prompt_corrections?.[field.dataset.llmCorrection] || "";
-  });
+
   setValue("batchSize", s.worker.batch_size);
   setValue("attachmentMb", Math.round(s.document_parser.max_bytes / 1048576));
   setValue("attachmentCharacters", s.document_parser.max_characters);
@@ -507,11 +383,10 @@ async function saveSettings(event) {
     const setupIdentity = document.body.classList.contains("setup-identity");
     const setupModel = document.body.classList.contains("setup-model");
     const editor = document.body.classList.contains("setup-mode")
-      ? $(setupIdentity ? "identitySettings" : "llmSettings")
+      ? $(setupIdentity ? "identitySettings" : "llmConnectionForm")
       : event?.currentTarget?.closest(".panel");
-    const editingModel = !editor || ["llmSettings", "analysisConfig"].includes(editor.id);
     const fields = editor?.querySelectorAll("input, textarea, select") || [];
-    if (![...fields].filter(field => !field.closest("[hidden]"))
+    if (![...fields].filter(field => !field.closest("[hidden],#llmConnectionForm,#llmRouteForm,#rag-embedding-source"))
       .every(field => field.reportValidity())) return;
     const s = structuredClone(settingsState);
     // Embedding configuration is saved by its own form and may have changed
@@ -537,22 +412,15 @@ async function saveSettings(event) {
     delete s.mail_delivery;
     s.mail_signature = { text: signature, images: signatureImages.filter(image => signature.includes(`[[image:${image.id}]]`)) };
     s.communication_sources.initial_sync_days = Number($("initialDays").value);
-    const provider = $("llmProvider").value;
-    if (editingModel) {
-      s.llm.base_url = provider === 'llama_cpp' ? 'http://127.0.0.1' : $("llmUrl").value.trim();
-      s.llm.provider = provider;
-      s.llm.model = ($("llmManualModel").checked ? $("llmCustomModel").value : $("llmModel").value).trim();
-      if (!s.llm.model) throw Error(tr("Выберите модель"));
-      s.llm.temperature = Number($("temperature").value);
-      s.llm.auto_create_confidence = Number($("autoConfidence").value);
-      s.llm.possible_completion_confidence = Number($("completionConfidence").value);
-      s.llm.request_timeout_seconds = Number($("llmTimeout").value);
-      s.llm.max_parallel_requests = Number($("llmParallel").value);
-      s.llm_prompt_corrections = s.llm_prompt_corrections || {};
-      document.querySelectorAll("[data-llm-correction]").forEach(field => {
-        s.llm_prompt_corrections[field.dataset.llmCorrection] = field.value.trim();
-      });
+    // Global analysis saves must not resubmit a stale model, URL, key or
+    // generation parameters belonging to an independently edited connection.
+    delete s.llm;
+    const thresholds = {};
+    for (const [id,key] of [["autoConfidence","auto_create_confidence"],["completionConfidence","possible_completion_confidence"]]) {
+      const value=Number($(id).value);
+      if ($(id).value!=="" && value!==settingsState.llm[key]) thresholds[key]=value;
     }
+    if (Object.keys(thresholds).length) s.llm=thresholds;
     s.worker.batch_size = Number($("batchSize").value);
     s.document_parser.max_bytes = Number($("attachmentMb").value) * 1048576;
     s.document_parser.max_characters = Number($("attachmentCharacters").value);
@@ -582,16 +450,10 @@ async function saveSettings(event) {
 	// An older settings window must not restore its stale snapshot.
 	delete s.worker.processing_paused;
 	delete s.server.response_language;
-    const modelConnection = value => { const copy = { ...value }; delete copy.max_parallel_requests; return copy; };
-    const llmChanged = editingModel && (JSON.stringify(modelConnection(settingsState.llm)) !== JSON.stringify(modelConnection(s.llm)) ||
-      Boolean($("llmApiKey").value.trim()) || $("clearLlmApiKey").checked);
     checking = document.body.classList.contains("setup-mode");
     if (checking) window.ConfigurationWidgets.setChecking(true);
     const result = await request("/settings", { method: "PUT", body: JSON.stringify({
-      settings: s,
-
-      llm_api_key: editingModel && compatibleModelProvider(provider) ? $("llmApiKey").value.trim() || null : null,
-      clear_llm_api_key: editingModel && compatibleModelProvider(provider) && $("clearLlmApiKey").checked,
+      settings: s
     }) });
 
     populateSettings(result);
@@ -605,8 +467,6 @@ async function saveSettings(event) {
     loadTemporaryCorrections();
     if (checking) {
       await window.ConfigurationWidgets.get(setupIdentity ? "identity" : "llm").verify();
-    } else if (!setupIdentity && (llmChanged || setupModel)) {
-      document.dispatchEvent(new CustomEvent("secretary:settings-saved", { detail: { llm: true } }));
     }
     const panel = setupIdentity ? "identity" : event?.currentTarget?.closest(".panel")?.id;
     if (!checking && (panel === "identity" || (!setupModel && (panel === "analysis" || panel === "analysisConfig" || panel === "notifications")))) {
@@ -1380,7 +1240,7 @@ async function loadStatus() {
 
 async function loadTemporaryCorrections() {
   const result = await request("/llm-temporary-corrections");
-  const items = result.items || [];
+  const items = (result.items || []).filter(item => item.scope === "systemic");
   const section = $("temporaryCorrections");
   section.hidden = items.length === 0;
   const list = $("temporaryCorrectionsList");

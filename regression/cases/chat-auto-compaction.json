@@ -1,0 +1,17 @@
+{
+  "id": "chat-auto-compaction",
+  "kind": "chat_auto_compaction",
+  "status": "implemented",
+  "condition": "A synthetic conversation exceeds ten completed requests and contains a project identity, numeric constraints, a later correction, and a prohibition on sending the output. A long source contains a unique fact in its middle.",
+  "reported_behavior": "Only token excerpts and the recent-history window were available automatically; no durable conversation checkpoint preserved older details without a model-initiated memory write.",
+  "expected_behavior": "Automatically compact older turns into validated quotes with immutable source pointers, authorship and chronological order. Preserve recent corrections, original texts and current scope. Resume sequential source pages after restart, reject invented quotes and future or foreign context, and fall back to original-source readers on failure.",
+  "checks": [
+    "TestChatAutoCompactionRetainsOldFactsRecentCorrectionsAndRestart",
+    "TestChatAutoCompactionReadsLongSourceSequentially",
+    "TestChatCompactionRejectsInventedQuotesAndPreservesAuthorship",
+    "TestChatCompactionFailureKeepsHistoryAndResetInvalidatesCheckpoint",
+    "TestChatCompactedHistoryReaderIsPaginatedAndSessionScoped",
+    "TestChatCompactionCancellationDoesNotWriteCheckpoint",
+    "TestChatAutoCompactionStartsBeforeHistoryIndexDropsDetails"
+  ]
+}

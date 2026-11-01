@@ -89,6 +89,22 @@ func (q *request) memoryGet(id string) M {
 	return entry
 }
 
+// Both the memory UI and chat tools forget the search index and prevent an
+// automatically derived entry from being recreated on the next indexing pass.
+func (q *request) memoryForgetEntry(entry M) {
+	id := str(entry, "id")
+	if entry["origin_document_id"] != nil {
+		scope := "common"
+		if entry["project_id"] != nil {
+			scope = str(entry, "project_id")
+		}
+		doc := q.one("SELECT kind,origin_id FROM rag_documents WHERE id=$1", entry["origin_document_id"])
+		q.exec("INSERT INTO memory_forgotten(origin_key,scope) VALUES($1,$2) ON CONFLICT DO NOTHING", ragDigest(str(doc, "kind")+":"+str(doc, "origin_id")), scope)
+	}
+	q.exec("DELETE FROM rag_documents WHERE kind='memory' AND origin_id=$1", id)
+	q.exec("DELETE FROM memory_entries WHERE id=$1", id)
+}
+
 func (q *request) memoryIndex(entry M) {
 	// Non-active entries remain visible in the memory UI, never as effective context.
 	q.ragPutDocument("memory", str(entry, "id"), "", "", str(entry, "title"), str(entry, "content"),
@@ -194,16 +210,7 @@ func (s *Server) memoryRoutes() {
 	s.route("DELETE /api/v1/memory/{id}", true, func(q *request) any {
 		id := q.id("id")
 		entry := q.memoryGet(id)
-		if entry["origin_document_id"] != nil {
-			scope := "common"
-			if entry["project_id"] != nil {
-				scope = str(entry, "project_id")
-			}
-			doc := q.one("SELECT kind,origin_id FROM rag_documents WHERE id=$1", entry["origin_document_id"])
-			q.exec("INSERT INTO memory_forgotten(origin_key,scope) VALUES($1,$2) ON CONFLICT DO NOTHING", ragDigest(str(doc, "kind")+":"+str(doc, "origin_id")), scope)
-		}
-		q.exec("DELETE FROM rag_documents WHERE kind='memory' AND origin_id=$1", id)
-		q.exec("DELETE FROM memory_entries WHERE id=$1", id)
+		q.memoryForgetEntry(entry)
 		q.status = 204
 		return nil
 	})

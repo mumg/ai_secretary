@@ -1,13 +1,11 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
-	"time"
 )
 
 // Connections are independent credentials + model selections. The virtual
@@ -23,7 +21,7 @@ var llmSettingLimits = map[string][2]float64{
 	"context_length": {4096, 131072}, "max_context_length": {4096, 131072}, "temperature": {0, 2},
 	"request_timeout_seconds": {10, 1800}, "max_parallel_requests": {1, 16},
 	"max_output_tokens": {0, 131072}, "top_p": {0, 1}, "top_k": {0, 1000},
-	"repeat_penalty": {0, 2}, "seed": {-1, 2147483647},
+	"repeat_penalty": {0, 2}, "seed": {-1, 2147483647}, "thinking": {0, 1},
 }
 
 func validateLLMOverrides(settings M) error {
@@ -35,13 +33,7 @@ func validateLLMOverrides(settings M) error {
 			}
 			continue
 		}
-		if key == "prompt_correction" {
-			s, ok := value.(string)
-			if !ok || len([]rune(s)) > 4000 || strings.ContainsRune(s, 0) {
-				return fmt.Errorf("Invalid prompt correction")
-			}
-			continue
-		}
+
 		limit, allowed := llmSettingLimits[key]
 		number, ok := value.(float64)
 		if !ok {
@@ -61,7 +53,7 @@ func validateLLMOverrides(settings M) error {
 
 func llmPublicConnection(row M) M {
 	return M{"id": row["id"], "label": row["label"], "provider": row["provider"],
-		"base_url": row["base_url"], "model": row["model"], "settings": obj(row, "settings"),
+		"base_url": row["base_url"], "model": row["model"], "settings": llmGenerationSettings(obj(row, "settings")),
 		"enabled": row["enabled"], "api_key_configured": str(row, "api_key_encrypted") != ""}
 }
 
@@ -74,9 +66,7 @@ func llmLegacyPublicConnection(cfg M) M {
 			settings[key] = value
 		}
 	}
-	if value, ok := cfg["prompt_correction"]; ok {
-		settings["prompt_correction"] = value
-	}
+
 	return M{"id": "default", "label": bounded(str(cfg, "model"), 255), "provider": cfg["provider"],
 		"base_url": cfg["base_url"], "model": cfg["model"], "settings": settings, "enabled": true,
 		"api_key_configured":  !builtinLLMProvider(str(cfg, "provider")) && str(cfg, "api_key") != "",
@@ -110,7 +100,7 @@ func (q *request) selectDefaultLLMConnection(id string, preserveLegacy bool) {
 		previous := q.llmConfig()
 		if str(previous, "connection_error") != missingDefaultLLM {
 			next, _ := q.llmConnection(id)
-			keys := []string{"provider", "base_url", "model", "api_key", "prompt_correction"}
+			keys := []string{"provider", "base_url", "model", "api_key"}
 			for key := range llmSettingLimits {
 				keys = append(keys, key)
 			}
@@ -159,7 +149,7 @@ func (q *request) llmConnection(id string) (M, error) {
 	settings := q.settings()
 	cfg := copyMap(obj(settings, "llm"))
 	contextLength := sharedLLMContext(cfg)
-	for k, v := range obj(row, "settings") {
+	for k, v := range llmGenerationSettings(obj(row, "settings")) {
 		cfg[k] = v
 	}
 	for _, k := range []string{"provider", "base_url", "model"} {
@@ -197,7 +187,7 @@ func (q *request) llmAnalysisTypes() []M {
 				}
 				types = append(types, M{"id": "plugin:" + str(row, "package_id") + ":" + str(M(item), "id"),
 					"label": str(M(item), "label"), "description": str(M(item), "description"), "owner": row["package_id"],
-					"default_settings": obj(M(item), "default_settings")})
+					"default_settings": llmGenerationSettings(obj(M(item), "default_settings"))})
 			}
 		}
 	}
@@ -230,49 +220,49 @@ func (q *request) llmRoutingSignature(purpose string) string {
 	if reader.db == nil {
 		reader.db = q.server.Pool
 	}
-	steps, _ := reader.llmCascade(purpose)
-	return hash(llmStableCascade(steps))
+	cfg := reader.llmRoute(purpose)
+	return hash(llmStableRoute(cfg))
 }
 
-// Defaults are merged in order: application -> connection -> declared type ->
-// type overrides -> cascade step overrides. Empty steps inherit the default.
-func (q *request) llmCascade(purpose string) ([]M, bool) {
+// Legacy personal prompt settings are never exposed or applied. Numeric
+// generation settings remain separate from model credentials and selection.
+func llmGenerationSettings(settings M) M {
+	result := copyMap(settings)
+	delete(result, "prompt_correction")
+	return result
+}
+
+// Each request type resolves exactly one connection. Missing assignments follow
+// the current default; a failed connection never selects another model.
+func (q *request) llmRoute(purpose string) M {
 	id := llmRoutingPurpose(purpose)
 	declaration := q.llmAnalysisType(id)
-	rows := q.rows("SELECT steps,settings FROM llm_analysis_routes WHERE id=$1", id)
-	steps := []any{}
-	overrides := M{}
+	rows := q.rows("SELECT connection_id,settings FROM llm_analysis_routes WHERE id=$1", id)
+	connection, overrides := "default", M{}
 	if len(rows) > 0 {
-		steps, _ = rows[0]["steps"].([]any)
-		overrides = obj(rows[0], "settings")
+		connection, overrides = str(rows[0], "connection_id"), obj(rows[0], "settings")
 	}
-	explicit := len(steps) > 0
-	if !explicit {
-		steps = []any{map[string]any{"connection_id": "default", "settings": map[string]any{}}}
-	}
-	result := []M{}
-	for i, raw := range steps {
-		step := M(raw.(map[string]any))
-		cfg, err := q.llmConnection(str(step, "connection_id"))
-		if err != nil {
-			if cfg == nil {
-				cfg = M{"connection_id": step["connection_id"]}
-			}
-			cfg["connection_error"] = err.Error()
+	cfg, err := q.llmConnection(connection)
+	if err != nil {
+		if cfg == nil {
+			cfg = M{"connection_id": connection}
 		}
-		for _, layer := range []M{obj(declaration, "default_settings"), overrides, obj(step, "settings")} {
-			for k, v := range layer {
-				if isLLMContextSetting(k) {
-					continue
-				}
+		cfg["connection_error"] = err.Error()
+	}
+	for _, layer := range []M{obj(declaration, "default_settings"), overrides} {
+		for k, v := range llmGenerationSettings(layer) {
+			if !isLLMContextSetting(k) {
 				cfg[k] = v
 			}
 		}
-		cfg["cascade_step"] = i + 1
-		cfg["explicit_cascade"] = explicit
-		result = append(result, cfg)
 	}
-	return result, explicit
+	return cfg
+}
+
+func llmStableRoute(cfg M) M {
+	stable := copyMap(cfg)
+	delete(stable, "connection_error")
+	return stable
 }
 
 func (s *Server) llmRoutingRoutes() {
@@ -420,7 +410,7 @@ func (s *Server) llmRoutingRoutes() {
 		if err != nil {
 			fail(422, err.Error())
 		}
-		_, err = q.configuredLLM(AnalysisRequest{Prompt: "Ответьте одним словом: готово.", Input: M{"probe": "готово"}, Schema: "", Stream: AnalysisStream{Emit: nil, Progress: nil}, Purpose: AnalysisPurpose("freeform")}, cfg, true)
+		_, err = q.configuredLLM(AnalysisRequest{Prompt: "Ответьте одним словом: готово.", Input: M{"probe": "готово"}, Schema: "", Stream: AnalysisStream{Emit: nil, Progress: nil}, Purpose: AnalysisPurpose("freeform")}, cfg)
 		if err != nil {
 			panic(err)
 		}
@@ -435,8 +425,8 @@ func (s *Server) llmRoutingRoutes() {
 			fail(409, "Сначала выберите другую модель по умолчанию")
 		}
 		q.one("SELECT id FROM llm_connections WHERE id=$1 FOR UPDATE", id)
-		if len(q.rows(`SELECT id FROM llm_analysis_routes WHERE EXISTS(SELECT 1 FROM jsonb_array_elements(steps) step WHERE step->>'connection_id'=$1)`, id)) > 0 {
-			fail(409, "Модель используется в каскаде анализа. Сначала измените назначения.")
+		if len(q.rows(`SELECT id FROM llm_analysis_routes WHERE connection_id=$1`, id)) > 0 {
+			fail(409, "Модель назначена типу запроса. Сначала измените назначения.")
 		}
 		q.exec("DELETE FROM llm_connections WHERE id=$1", id)
 		q.status = 204
@@ -445,7 +435,7 @@ func (s *Server) llmRoutingRoutes() {
 	s.route("GET /api/v1/admin/llm/analysis-types", false, func(q *request) any {
 		types := q.llmAnalysisTypes()
 		routes := map[string]M{}
-		for _, r := range q.rows("SELECT id,steps,settings FROM llm_analysis_routes") {
+		for _, r := range q.rows("SELECT id,connection_id,settings FROM llm_analysis_routes") {
 			routes[str(r, "id")] = r
 		}
 		for id := range routes {
@@ -455,11 +445,11 @@ func (s *Server) llmRoutingRoutes() {
 		}
 		for _, t := range types {
 			r := routes[str(t, "id")]
-			t["steps"] = []any{}
+			t["connection_id"] = "default"
 			t["settings"] = M{}
 			if r != nil {
-				t["steps"] = r["steps"]
-				t["settings"] = obj(r, "settings")
+				t["connection_id"] = r["connection_id"]
+				t["settings"] = llmGenerationSettings(obj(r, "settings"))
 			}
 		}
 		return M{"items": types}
@@ -468,10 +458,19 @@ func (s *Server) llmRoutingRoutes() {
 		id := q.r.PathValue("kind")
 		known := q.llmAnalysisType(id) != nil
 		body := q.body()
-		steps, ok := body["steps"].([]any)
-		if !ok || len(steps) > 8 {
-			fail(422, "Каскад должен содержать не более 8 попыток")
+		for key := range body {
+			if key != "connection_id" && key != "settings" {
+				fail(422, "Неизвестное поле назначения модели")
+			}
 		}
+		connection := str(body, "connection_id")
+		if connection == "" {
+			fail(422, "Выберите подключение модели")
+		}
+		if connection != "default" {
+			q.one("SELECT id FROM llm_connections WHERE id=$1 FOR SHARE", connection)
+		}
+
 		if value, exists := body["settings"]; exists {
 			if _, ok := value.(map[string]any); !ok {
 				fail(422, "Settings must be an object")
@@ -479,81 +478,17 @@ func (s *Server) llmRoutingRoutes() {
 		}
 		settings := obj(body, "settings")
 		if !known {
-			if len(steps) == 0 && len(settings) == 0 && len(q.rows("SELECT id FROM llm_analysis_routes WHERE id=$1", id)) > 0 {
+			if connection == "default" && len(q.rows("SELECT id FROM llm_analysis_routes WHERE id=$1", id)) > 0 {
 				q.exec("DELETE FROM llm_analysis_routes WHERE id=$1", id)
-				return M{"id": id, "steps": steps, "settings": settings}
+				return M{"id": id, "connection_id": connection, "settings": M{}}
 			}
 			fail(422, "Неизвестный вид анализа")
 		}
 		if err := validateLLMOverrides(settings); err != nil {
 			fail(422, err.Error())
 		}
-		for _, raw := range steps {
-			v, ok := raw.(map[string]any)
-			if !ok {
-				fail(422, "Invalid cascade step")
-			}
-			step := M(v)
-			for key := range step {
-				if key != "connection_id" && key != "settings" {
-					fail(422, "Unknown cascade step field")
-				}
-			}
-			if value, exists := step["settings"]; exists {
-				if _, ok := value.(map[string]any); !ok {
-					fail(422, "Settings must be an object")
-				}
-			}
-			connection := str(step, "connection_id")
-			if connection == "" {
-				fail(422, "Выберите подключение модели")
-			}
-			if connection != "default" {
-				q.one("SELECT id FROM llm_connections WHERE id=$1 FOR SHARE", connection)
-			}
-			if err := validateLLMOverrides(obj(step, "settings")); err != nil {
-				fail(422, err.Error())
-			}
-		}
-		q.exec(`INSERT INTO llm_analysis_routes(id,steps,settings) VALUES($1,$2,$3) ON CONFLICT(id)
-			DO UPDATE SET steps=EXCLUDED.steps,settings=EXCLUDED.settings,updated_at=now()`, id, must(json.Marshal(steps)), must(json.Marshal(settings)))
-		return M{"id": id, "steps": steps, "settings": settings}
+		q.exec(`INSERT INTO llm_analysis_routes(id,connection_id,settings) VALUES($1,$2,$3) ON CONFLICT(id)
+			DO UPDATE SET connection_id=EXCLUDED.connection_id,settings=EXCLUDED.settings,updated_at=now()`, id, connection, must(json.Marshal(settings)))
+		return M{"id": id, "connection_id": connection, "settings": settings}
 	})
-}
-
-// Only digests and step numbers are persisted; input and credentials are not.
-func llmCascadeRequestKey(system string, input any, schema, purpose string, cascade []M) string {
-	if fields, ok := input.(map[string]any); ok {
-		input = M(fields)
-	}
-	if fields, ok := input.(M); ok {
-		stable := copyMap(fields)
-		delete(stable, "current_datetime")
-		input = stable
-	}
-	return hash([]any{system, input, schema, purpose, llmStableCascade(cascade)})
-}
-func (q *request) saveLLMCascadeWait(key string, step int) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(q.Context), 5*time.Second)
-	defer cancel()
-	_, err := q.server.Pool.Exec(ctx, `INSERT INTO llm_cascade_waits(request_hash,cascade_step) VALUES($1,$2)
- ON CONFLICT(request_hash) DO UPDATE SET cascade_step=excluded.cascade_step,updated_at=now()`, key, step)
-	if err != nil {
-		panic(err)
-	}
-	_, _ = q.server.Pool.Exec(ctx, "DELETE FROM llm_cascade_waits WHERE updated_at<now()-interval '30 days'")
-}
-func (q *request) clearLLMCascadeWait(key string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(q.Context), 5*time.Second)
-	defer cancel()
-	_, _ = q.server.Pool.Exec(ctx, "DELETE FROM llm_cascade_waits WHERE request_hash=$1", key)
-}
-
-func llmStableCascade(cascade []M) []M {
-	stable := make([]M, len(cascade))
-	for i, cfg := range cascade {
-		stable[i] = copyMap(cfg)
-		delete(stable[i], "connection_error")
-	}
-	return stable
 }

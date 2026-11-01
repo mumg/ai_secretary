@@ -1038,7 +1038,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     renderWorkflowObjectActions();
     C.linkifyText($("detail"));
     enhance($("detail"), refs);
-    if (['task','delegation','result'].includes(state.selected?.kind)) {
+    if (['task','delegation','result','thread'].includes(state.selected?.kind)) {
       const selection={...state.selected}, title=$("detail").querySelector('h2')?.textContent || tr("Чат по объекту");
       const button=document.createElement('button');
       button.type='button';button.className='object-chat-launch';button.dataset.objectChatLaunch='';
@@ -1379,7 +1379,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
               const progress = live ? window.SecretaryObjectChat?.progressHTML(r) || "" : "";
               const shownStatus = live && live.stage !== "queued" && live.stage !== "retrying" ? "PROCESSING" : r.status;
               const receipt=["COMPLETED","FAILED"].includes(r.status)?` data-result-revision="${Number(r.result_revision)||0}" data-read-revision="${Number(r.read_revision)||0}"`:"";
-              return `<article class="chat-turn" data-request-id="${e(r.id)}"${receipt}><div class="question">${e(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${chatFileLinks(r.attachments)}${window.SecretaryObjectChat?.dialogueHTML(r.messages)||""}${progress}<div class="answer">${r.answer ? C.chatMarkdown(r.answer) : partial ? C.chatMarkdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
+              return `<article class="chat-turn" data-request-id="${e(r.id)}"${receipt}><div class="question markdown">${C.markdown(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${chatFileLinks(r.attachments)}${window.SecretaryObjectChat?.dialogueHTML(r.messages)||""}${progress}<div class="answer markdown">${r.answer ? C.chatMarkdown(r.answer) : partial ? C.chatMarkdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
             },
           )
           .join("")
@@ -2052,8 +2052,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   };
   $("chat-form").onsubmit = async (ev) => {
     ev.preventDefault();
-    const draftQuery=$("message").value.trim();
-    const query=draftQuery||(chatFiles.items().length?tr("Помоги с прикреплёнными файлами."):"");
+    const draftQuery=$("message").value;
+    const query=draftQuery.trim()?draftQuery:(chatFiles.items().length?tr("Помоги с прикреплёнными файлами."):"");
     if (!query || $("send").disabled) return;
     let fileKey=state.chatSession||"new:"+(state.chatScope||"");
     chatFiles.setBusy(true);
@@ -2074,7 +2074,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if(revision!==chatRevision||session!==state.chatSession)return;
       chatRevision++;
       state.chatRows=state.chatRows.filter(old=>old.id!==row.id);state.chatRows.push(row);
-      if($("message").value.trim()===draftQuery){$("message").value="";state.chatDrafts[session]="";}
+      if($("message").value===draftQuery){$("message").value="";state.chatDrafts[session]="";}
       void loadChat();
       renderChat();
       watchChatRows();

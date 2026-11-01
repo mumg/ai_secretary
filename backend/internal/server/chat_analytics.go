@@ -16,7 +16,7 @@ offset — сколько записей списка или групп проп
 
 func (q *request) chatAnalytics(m M, publish func(chatUpdate)) M {
 	publish(chatUpdate{Stage: "analytics", Message: "Определяю параметры выборки: " + bounded(str(m, "query"), 180)})
-	plan := must(q.analysisValue(AnalysisRequest{Purpose: "chat_analytics", Schema: "ChatAnalyticsPlan", Prompt: chatAnalyticsPrompt, Input: M{"user_request": m["query"], "history": fitHistory(m["history"], 8000), "current_date": q.now().Format("2006-01-02"), "timezone": "UTC"}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+	plan := must(q.analysisValue(AnalysisRequest{Purpose: "chat_analytics", Schema: "ChatAnalyticsPlan", Reasoning: true, Prompt: chatAnalyticsPrompt, Input: M{"user_request": m["query"], "history": fitChatHistory(m["history"]), "current_date": q.now().Format("2006-01-02"), "timezone": "UTC"}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 		publish(chatUpdate{Stage: "analytics", Message: "Определяю параметры выборки: " + bounded(str(m, "query"), 180)})
 	}}}))
 	if plan["operation"] == "clarify" {

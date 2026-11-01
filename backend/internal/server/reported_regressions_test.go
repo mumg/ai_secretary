@@ -75,6 +75,72 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Kind == "mts_chat_summary_markdown" {
+				TestChatSummaryPresentationDoesNotReinterpretText(t)
+				TestLegacyChatSummaryHasStructuredPresentationWithoutReanalysis(t)
+				TestChatSummaryMarkdownSurvivesGenerationAndRead(t)
+				cmd := exec.CommandContext(t.Context(), "node", "--test", "--test-name-pattern=MTS chat summary renders Markdown", "../../../platforms/web/tests/ui.test.cjs")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("chat summary browser regression: %v\n%s", err, out)
+				}
+				return
+			}
+			if tc.Kind == "chat_auto_compaction" {
+				TestChatCompactionCancellationDoesNotWriteCheckpoint(t)
+				TestChatAutoCompactionRetainsOldFactsRecentCorrectionsAndRestart(t)
+				TestChatAutoCompactionReadsLongSourceSequentially(t)
+				TestChatAutoCompactionStartsBeforeHistoryIndexDropsDetails(t)
+				TestChatCompactionRejectsInventedQuotesAndPreservesAuthorship(t)
+				TestChatCompactionFailureKeepsHistoryAndResetInvalidatesCheckpoint(t)
+				TestChatCompactedHistoryReaderIsPaginatedAndSessionScoped(t)
+				return
+			}
+			if tc.Kind == "chat_memory_forget" {
+				TestMemoryForgetScopesRevisionAndTombstones(t)
+				TestChatCanForgetSelectedMemoryThroughToolWorkflow(t)
+				return
+			}
+			if tc.Kind == "chat_memory_targeted_read" {
+				TestMemoryReadLocatesFactBeyondFirstPage(t)
+				return
+			}
+			if tc.Kind == "chat_long_source_search_limit" {
+				TestLongChatSourceUsesToolsInsteadOfArchiveSearch(t)
+				return
+			}
+			if tc.Kind == "chat_retry_after_tools_installed" {
+				TestChatContextFollowsModelTokensAndRetainsSourcePointers(t)
+				TestChatSourcePagesPreserveUnicodeNewlinesAndIsolation(t)
+				TestChatTaskStateSurvivesRestartAndCoverageRequiresWholeSource(t)
+				TestChatRemoteContextRepackingLearnsFromRefusalWithoutLosingSource(t)
+				TestChatCannotFinishFromAnUnreadContinuedSource(t)
+				TestChatTaskSourcesSurviveBeyondTheRecentHistoryIndex(t)
+				TestChatContextCompactionKeepsOriginalReaderAndCursor(t)
+				TestChatContextRetainsTheNewlyDiscoveredToolContract(t)
+				TestChatFollowupKeepsLongUserRequestWithCapabilityRefusal(t)
+				TestChatHistoryNeverRetainsAnOrphanedAssistantReply(t)
+				TestChatRetryRoutesWithLongSavedSourceInsteadOfArchiveSearch(t)
+				TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t)
+				return
+			}
+			if tc.Kind == "thread_chat_navigation" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=floating AI button opens a fresh contextual session from thread", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("thread chat navigation regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_message_markdown" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=chat message Markdown", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("chat message Markdown regression: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "chat_generated_file_link" {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
@@ -647,7 +713,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Kind == "llm_queue_current_model" {
 				t.Run("default", TestQueuedLLMUsesCurrentDefaultWithoutInterruptingRunningRequest)
 				t.Run("pause", TestPausedLLMResolvesModelAfterResume)
-				t.Run("cascade", TestQueuedLLMUsesCurrentCascadeWithoutWaitingForRemovedConnection)
+				t.Run("assignment", TestQueuedLLMUsesCurrentAssignmentWithoutWaitingForRemovedConnection)
 				t.Run("cancel", TestQueuedLLMCancellationLeavesNoModelOrSlot)
 				return
 			}
@@ -827,8 +893,8 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestFolderSourceMonitoringUsesScanAndIndex(t)
 				return
 			}
-			if tc.Kind == "llm_cascade_unavailable" {
-				TestLLMRoutingUnavailableModelWaitsAtSameStep(t)
+			if tc.Kind == "llm_assigned_model_unavailable" {
+				TestAssignedModelErrorsNeverSwitchToAnotherConnection(t)
 				return
 			}
 			if tc.Kind == "streamed_json_continuation" {

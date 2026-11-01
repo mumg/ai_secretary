@@ -102,7 +102,7 @@ func TestProviderContextRefusalRecoversWholeDocument(t *testing.T) {
 					for i := 0; i < 350; i++ {
 						fmt.Fprintf(&body, "Вымышленное нейтральное сообщение %04d.\n", i)
 					}
-					answer, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь полный документ", Input: M{"body": body.String()}}, q.llmConfig(), false)
+					answer, e := q.configuredLLM(AnalysisRequest{Prompt: "Проверь полный документ", Input: M{"body": body.String()}}, q.llmConfig())
 					if e != nil || str(answer, "answer") != "Документ проверен целиком." {
 						t.Error("document recovery failed", answer, e)
 					}
@@ -141,8 +141,7 @@ func TestProviderNonContextRefusalsNeverSplit(t *testing.T) {
 			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai_compatible", "base_url": upstream.URL, "model": "synthetic-context-model"}}}, 200)
 			_, err := s.job(context.Background(), func(q *request) bool {
 				cfg := q.llmConfig()
-				cfg["explicit_cascade"] = true
-				_, failure := q.configuredLLM(AnalysisRequest{Prompt: "Проверь документ", Input: M{"body": "Вымышленные сведения."}}, cfg, false)
+				_, failure := q.configuredLLM(AnalysisRequest{Prompt: "Проверь документ", Input: M{"body": "Вымышленные сведения."}}, cfg)
 				if failure == nil || documentOverflowError(failure) {
 					t.Error("unrelated refusal classified as document overflow", failure)
 				}

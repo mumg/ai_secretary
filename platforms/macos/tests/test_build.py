@@ -78,3 +78,34 @@ class DevelopmentBuildTests(unittest.TestCase):
                 'const c=require(process.argv[1]);process.stdout.write(JSON.stringify({version:c.extraMetadata.version,plist:c.mac.extendInfo.CFBundleShortVersionString,hook:typeof c.afterPack}));', str(configuration)], text=True)
             self.assertEqual(json.loads(result), {'version': version, 'plist': version, 'hook': 'function'})
             self.assertEqual((build.HERE / 'package.json').read_bytes(), package)
+
+
+class BundledComponentsTests(unittest.TestCase):
+    def test_dmg_requires_office_and_presentation_skill_and_checks_hashes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            packages = []
+            names = {'jira': 'jira_resources', 'confluence': 'confluence_resources',
+                     'mts_link': 'mts_link_meetings', 'gitlab': 'gitlab_resources',
+                     'mr_workflow': 'mr_review_workflow', 'microsoft_office': 'microsoft_office'}
+            for name, plugin_id in names.items():
+                file = root / (name + '.secretary-plugin')
+                file.write_bytes(b'synthetic plugin')
+                packages.append({'id': plugin_id, 'file': file.name, 'sha256': build.digest(file)})
+            (root / 'plugins.json').write_text(json.dumps(packages))
+            skill = root / 'mts-presentation.zip'
+            skill.write_bytes(b'synthetic skill')
+            skills = [{'id': 'mts-presentation', 'file': skill.name, 'sha256': build.digest(skill)}]
+            (root / 'skills.json').write_text(json.dumps(skills))
+            build.verify_bundled_plugins(root)
+            (root / 'plugins.json').write_text(json.dumps(packages[:-1]))
+            with self.assertRaisesRegex(ValueError, 'Microsoft Office'):
+                build.verify_bundled_plugins(root)
+            (root / 'plugins.json').write_text(json.dumps(packages))
+            (root / 'skills.json').write_text('[]')
+            with self.assertRaisesRegex(ValueError, 'presentation skill'):
+                build.verify_bundled_plugins(root)
+            (root / 'skills.json').write_text(json.dumps(skills))
+            skill.write_bytes(b'corrupt')
+            with self.assertRaisesRegex(ValueError, 'checksum'):
+                build.verify_bundled_plugins(root)

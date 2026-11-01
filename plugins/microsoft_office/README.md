@@ -28,7 +28,9 @@ packaged file against the manifest. The dependency overrides in `package.json`
 use patched compatible versions of image-size and uuid; round-trip tests run
 against those exact versions.
 
-Install the archive in Settings → Plugins. Its tools become available immediately;
+The macOS DMG packages and installs this plugin automatically alongside the
+other bundled plugins. A separate archive can also be installed in Settings → Plugins.
+Its tools become available immediately;
 there is no source, connection, configuration wizard or file/folder settings.
 The source connector owns scanning/downloading; the host supplies selected
 binary inputs. Ask the AI chat to read a file or create a document, workbook or

@@ -302,6 +302,12 @@ func (q *request) workflowRunState(run M) {
 		}
 	}
 	q.wfExec(`UPDATE wf_runs SET state=$2,updated_at=now() WHERE id=$1 AND state NOT IN ('CANCELLED','REJECTED')`, run["id"], state)
+	// A finished child or a new review question resumes its waiting parent
+	// immediately; the parent's periodic poll remains only a fallback.
+	if parent := str(run, "parent_id"); validUUID(parent) && state != "RUNNING" && state != "WAITING" {
+		q.wfExec(`UPDATE wf_steps SET next_at=now() WHERE run_id=$1 AND state='WAITING_CHILDREN' AND next_at>now()`, parent)
+		q.wfExec("SELECT pg_notify('improver_processing_wake','')")
+	}
 }
 func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 	var step, run M

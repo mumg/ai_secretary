@@ -158,7 +158,7 @@ func (s *Server) setupWizardRoutes() {
 	s.route("GET /api/v1/admin/setup-wizard", false, func(q *request) any { return q.setupWizardStatus() })
 	s.route("POST /api/v1/admin/setup-wizard/llm/test", false, func(q *request) any {
 		cfg := must(q.llmConnection("default"))
-		if _, err := q.configuredLLM(AnalysisRequest{Prompt: "Ответьте одним словом: готово.", Input: M{"probe": "готово"}, Schema: "", Stream: AnalysisStream{Emit: nil, Progress: nil}, Purpose: AnalysisPurpose("freeform")}, cfg, true); err != nil {
+		if _, err := q.configuredLLM(AnalysisRequest{Prompt: "Ответьте одним словом: готово.", Input: M{"probe": "готово"}, Schema: "", Stream: AnalysisStream{Emit: nil, Progress: nil}, Purpose: AnalysisPurpose("freeform")}, cfg); err != nil {
 			panic(err)
 		}
 		q.exec("INSERT INTO setup_wizard_state(id,completed,llm_verified) VALUES(1,true,true) ON CONFLICT(id) DO UPDATE SET llm_verified=true,updated_at=now()")

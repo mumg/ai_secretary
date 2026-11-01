@@ -38,52 +38,42 @@ func TestFitRecordsUsesModelTokens(t *testing.T) {
 	}
 }
 
-func TestNonDefaultConnectionAppliesPromptCorrections(t *testing.T) {
+func TestRoutedModelsIgnorePersonalRulesAndKeepSystemicSupportFixes(t *testing.T) {
 	s := testServer(t)
-	var systems []string
+	var prompts []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body M
-		json.NewDecoder(r.Body).Decode(&body)
-		systems = append(systems, str(body["messages"].([]any)[0].(map[string]any), "content"))
+		check(json.NewDecoder(r.Body).Decode(&body))
+		prompts = append(prompts, str(M(body["messages"].([]any)[0].(map[string]any)), "content"))
 		writeJSON(w, 200, M{"choices": []M{{"message": M{"content": "Synthetic answer"}}}})
 	}))
 	defer upstream.Close()
-	connection := routingConnection(t, s, "Routed", "openai_compatible", upstream.URL, "routed-model", "", M{})
-	routingSteps(t, s, "archive_answer", M{}, M{"connection_id": connection["id"], "settings": M{}})
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm_prompt_corrections": M{"archive_answer": "Synthetic permanent rule"}}}, 200)
+	connection := routingConnection(t, s, "Selected", "openai_compatible", upstream.URL, "routed-model", "", M{})
+	routingModel(t, s, "archive_answer", M{}, M{"connection_id": connection["id"]})
 	ctx := context.Background()
-	for _, row := range []struct{ model, text string }{{"routed-model", "Synthetic matching rule"}, {"other-model", "Synthetic foreign rule"}} {
-		if _, err := s.Pool.Exec(ctx, `INSERT INTO llm_temporary_corrections(correction_id,scope,request_type,rule_text,model,template_revision,personal_correction_hash,status)
-			VALUES($1,'individual','archive_answer',$2,$3,$4,$5,'active')`, store.UUID(), row.text, row.model, llmPromptTemplateRevision, correctionHash("Synthetic permanent rule")); err != nil {
+	issue := store.UUID()
+	checkExec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := s.Pool.Exec(ctx, sql, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	signature := func() string {
-		var value string
-		s.job(ctx, func(q *request) bool { value = q.llmRoutingSignature("archive_answer"); return false })
-		return value
-	}
-	before := signature()
+	// Simulate obsolete configuration restored from a file or older database.
+	checkExec(`INSERT INTO system_settings(id,payload) VALUES(1,'{"llm_prompt_corrections":{"archive_answer":"Obsolete permanent rule"}}') ON CONFLICT(id) DO UPDATE SET payload=system_settings.payload::jsonb||excluded.payload::jsonb`)
+	checkExec(`UPDATE llm_connections SET settings='{"prompt_correction":"Obsolete connection rule"}' WHERE id=$1`, connection["id"])
+	checkExec(`INSERT INTO llm_system_issues(issue_id,title) VALUES($1,'Synthetic systemic fix')`, issue)
+	checkExec(`INSERT INTO llm_temporary_corrections(correction_id,scope,issue_id,request_type,rule_text,model,template_revision,status) VALUES($1,'systemic',$2,'archive_answer','Approved systemic rule','routed-model',$3,'active')`, store.UUID(), issue, llmPromptTemplateRevision)
+	checkExec(`INSERT INTO llm_temporary_corrections(correction_id,scope,request_type,rule_text,model,template_revision,status) VALUES($1,'individual','archive_answer','Obsolete individual rule','routed-model',$2,'active')`, store.UUID(), llmPromptTemplateRevision)
 	if _, err := runRoutedLLM(t, s, "archive_answer"); err != nil {
 		t.Fatal(err)
 	}
-	system := systems[len(systems)-1]
-	if !strings.Contains(system, "Synthetic permanent rule") || !strings.Contains(system, "Synthetic matching rule") || strings.Contains(system, "Synthetic foreign rule") {
-		t.Fatalf("connection corrections were not applied: %s", system)
+	prompt := prompts[len(prompts)-1]
+	if !strings.Contains(prompt, "Approved systemic rule") || strings.Contains(prompt, "Obsolete") {
+		t.Fatal("personal text reached model or systemic fix lost", prompt)
 	}
-	var active int
-	if err := s.Pool.QueryRow(ctx, "SELECT count(*) FROM llm_temporary_corrections WHERE status='active'").Scan(&active); err != nil || active != 2 {
-		t.Fatalf("a routed request changed correction statuses: %d %v", active, err)
-	}
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm_prompt_corrections": M{"archive_answer": "Synthetic changed rule"}}}, 200)
-	if signature() == before {
-		t.Fatal("changed correction kept the routing signature of saved checkpoints")
-	}
-	if _, err := runRoutedLLM(t, s, "archive_answer"); err != nil {
-		t.Fatal(err)
-	}
-	if system := systems[len(systems)-1]; !strings.Contains(system, "Synthetic changed rule") || strings.Contains(system, "Synthetic matching rule") {
-		t.Fatalf("temporary correction approved for other personal instructions was applied: %s", system)
+	response := M(call(t, s, "GET", "/api/v1/admin/settings", nil, 200).(map[string]any))
+	if obj(response, "settings")["llm_prompt_corrections"] != nil {
+		t.Fatal("obsolete personal settings exposed")
 	}
 }
 

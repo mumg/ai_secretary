@@ -641,7 +641,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Test this model without running its assigned cascades",
+        "summary": "Test this model connection",
         "responses": {
           "200": {
             "description": "Success",
@@ -682,7 +682,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "List built-in and plugin-declared analysis types with configured cascades",
+        "summary": "List request types and their assigned models",
         "responses": {
           "200": {
             "description": "Success",
@@ -713,7 +713,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Assign a sequential cascade and type overrides; unavailable models wait at their current step",
+        "summary": "Assign one model to a request type; default inherits the current default model",
         "responses": {
           "200": {
             "description": "Success",
@@ -8032,9 +8032,11 @@
             "minimum": -1,
             "maximum": 2147483647
           },
-          "prompt_correction": {
-            "type": "string",
-            "maxLength": 4000
+          "thinking": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "1 enables the model reasoning channel for this request type; omitted or 0 keeps it disabled."
           },
           "max_context_length": {
             "type": "integer",
@@ -8141,35 +8143,19 @@
       "LLMAnalysisRoute": {
         "type": "object",
         "required": [
-          "steps"
+          "connection_id"
         ],
         "properties": {
           "id": {
             "type": "string",
             "readOnly": true
           },
-          "steps": {
-            "type": "array",
-            "maxItems": 8,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "connection_id"
-              ],
-              "properties": {
-                "connection_id": {
-                  "type": "string"
-                },
-                "settings": {
-                  "$ref": "#/components/schemas/LLMAnalysisSettings"
-                }
-              }
-            },
-            "description": "Empty means the default model. Success stops; unavailable connections never advance."
-          },
           "settings": {
             "$ref": "#/components/schemas/LLMAnalysisSettings"
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "One connected model, or default to inherit the current default model."
           }
         }
       },
@@ -8179,26 +8165,6 @@
           "id": {
             "type": "string",
             "readOnly": true
-          },
-          "steps": {
-            "type": "array",
-            "maxItems": 8,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "connection_id"
-              ],
-              "properties": {
-                "connection_id": {
-                  "type": "string"
-                },
-                "settings": {
-                  "$ref": "#/components/schemas/LLMAnalysisSettings"
-                }
-              }
-            },
-            "description": "Empty means the default model. Success stops; unavailable connections never advance."
           },
           "settings": {
             "$ref": "#/components/schemas/LLMAnalysisSettings"
@@ -8217,6 +8183,10 @@
           },
           "available": {
             "type": "boolean"
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "One connected model, or default to inherit the current default model."
           }
         }
       },
@@ -8332,7 +8302,7 @@
           },
           "content": {
             "type": "string",
-            "maxLength": 8000,
+            "maxLength": 262144,
             "minLength": 1,
             "title": "Content"
           }
@@ -8351,7 +8321,7 @@
           },
           "query": {
             "type": "string",
-            "maxLength": 8000,
+            "maxLength": 262144,
             "minLength": 1,
             "title": "Query"
           },

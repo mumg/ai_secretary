@@ -1,0 +1,9 @@
+{
+  "id": "chat-memory-forget",
+  "kind": "chat_memory_forget",
+  "status": "implemented",
+  "condition": "A fictional rule has been saved and recalled in another conversation. The user asks to delete only this rule while retaining unrelated memory.",
+  "reported_behavior": "Connected-model evaluation found no memory deletion tool in the chat catalog; the agent searched repeatedly and could not perform the requested deletion.",
+  "expected_behavior": "Find the selected record, delete its current revision within the allowed project scope, remove its search index and prevent automatic reconstruction. Confirm only actual deletion; retain unrelated records and reject stale revisions.",
+  "checks": ["TestMemoryForgetScopesRevisionAndTombstones", "TestChatCanForgetSelectedMemoryThroughToolWorkflow"]
+}

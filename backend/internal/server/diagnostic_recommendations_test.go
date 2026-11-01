@@ -47,13 +47,14 @@ func TestSupportCorrectionRequiresOwnerDecisionAndRetiresWithReleaseFix(t *testi
 		}
 	}
 	var offers, applied int
-	if err = s.Pool.QueryRow(context.Background(), `SELECT count(*) FROM diagnostic_recommendations WHERE report_id=$1`, reportID).Scan(&offers); err != nil || offers != 2 {
+	if err = s.Pool.QueryRow(context.Background(), `SELECT count(*) FROM diagnostic_recommendations WHERE report_id=$1`, reportID).Scan(&offers); err != nil || offers != 1 {
 		t.Fatal("offers", offers, err)
 	}
-	var superseded string
-	if err = s.Pool.QueryRow(context.Background(), `SELECT status FROM diagnostic_recommendations WHERE correction_id=$1`, individualID).Scan(&superseded); err != nil || superseded != "superseded" {
-		t.Fatal("old individual proposal remained applicable", superseded, err)
+	var individualCount int
+	if err = s.Pool.QueryRow(context.Background(), `SELECT count(*) FROM diagnostic_recommendations WHERE correction_id=$1`, individualID).Scan(&individualCount); err != nil || individualCount != 0 {
+		t.Fatal("individual offer was accepted", individualCount, err)
 	}
+
 	if err = s.Pool.QueryRow(context.Background(), `SELECT count(*) FROM llm_temporary_corrections WHERE correction_id=$1`, correctionID).Scan(&applied); err != nil || applied != 0 {
 		t.Fatal("offer changed the prompt without consent", applied, err)
 	}
@@ -90,44 +91,30 @@ func TestSupportCorrectionRequiresOwnerDecisionAndRetiresWithReleaseFix(t *testi
 	}
 }
 
-func TestApprovedRuleKeepsConsentWhenLinkedToSystemicIssue(t *testing.T) {
+func TestIndividualRecommendationCannotBeAppliedOrReactivated(t *testing.T) {
 	s := testServer(t)
 	s.Version = strings.TrimSpace(string(must(os.ReadFile("../../../version"))))
 	reportID, correctionID, issueID := store.UUID(), store.UUID(), store.UUID()
 	ctx := context.Background()
-	if _, err := s.Pool.Exec(ctx, `INSERT INTO diagnostic_reports(report_id,payload_cipher,payload_sha256,state) VALUES($1,'cipher',$2,'in_review')`, reportID, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"); err != nil {
-		t.Fatal(err)
-	}
-	correction := M{"correction_id": correctionID, "revision": 1, "scope": "individual", "request_type": "task_extraction", "text": "Не назначать задачу пользователю только из-за копии письма", "reason": "Ложное назначение", "expected": "Нет задачи", "check": "Письмо без поручения", "applicability": M{"component": "backend", "versions": "0.7.53", "template_revision": llmPromptTemplateRevision}}
-	first, _ := json.Marshal(M{"correction": correction})
-	status := gatewaylink.DiagnosticStatus{Messages: []gatewaylink.DiagnosticMessage{{ID: 1, Kind: "reply", Public: true, Content: first}}}
-	if _, err := s.job(ctx, func(q *request) bool { q.receiveDiagnosticRecommendations(reportID, status); return true }); err != nil {
-		t.Fatal(err)
-	}
-	call(t, s, "POST", "/api/v1/diagnostic-reports/"+reportID+"/corrections/"+correctionID+"/apply", M{}, 200)
-	correction["revision"], correction["scope"], correction["issue_id"] = 2, "systemic", issueID
-	second, _ := json.Marshal(M{"correction": correction})
-	status.Messages = append(status.Messages, gatewaylink.DiagnosticMessage{ID: 2, Kind: "reply", Public: true, Content: second})
-	for range 2 {
-		if _, err := s.job(ctx, func(q *request) bool { q.receiveDiagnosticRecommendations(reportID, status); return true }); err != nil {
+	checkExec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := s.Pool.Exec(ctx, sql, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	var scope, storedIssue, activeStatus, offerStatus string
-	var revision int
-	if err := s.Pool.QueryRow(ctx, `SELECT scope,issue_id,status,recommendation_revision FROM llm_temporary_corrections WHERE correction_id=$1`, correctionID).Scan(&scope, &storedIssue, &activeStatus, &revision); err != nil || scope != "systemic" || storedIssue != issueID || activeStatus != "active" || revision != 2 {
-		t.Fatal("approved rule was not linked to systemic issue", scope, storedIssue, activeStatus, revision, err)
+	checkExec(`INSERT INTO diagnostic_reports(report_id,payload_cipher,payload_sha256,state) VALUES($1,'cipher',$2,'in_review')`, reportID, strings.Repeat("0", 64))
+	correction := M{"correction_id": correctionID, "revision": 1, "scope": "individual", "request_type": "task_extraction", "text": "Synthetic individual rule", "reason": "Synthetic correction", "expected": "No false task", "check": "Synthetic test", "applicability": M{"component": "backend", "versions": "0.8.57", "template_revision": llmPromptTemplateRevision}}
+	checkExec(`INSERT INTO diagnostic_recommendations(correction_id,report_id,revision,event_id,payload,status) VALUES($1,$2,1,1,$3,'applied')`, correctionID, reportID, must(json.Marshal(correction)))
+	call(t, s, "POST", "/api/v1/diagnostic-reports/"+reportID+"/corrections/"+correctionID+"/apply", M{}, 422)
+	correction["revision"], correction["scope"], correction["issue_id"] = 2, "systemic", issueID
+	content := must(json.Marshal(M{"correction": correction}))
+	policyJob(t, s, func(q *request) {
+		q.receiveDiagnosticRecommendations(reportID, gatewaylink.DiagnosticStatus{Messages: []gatewaylink.DiagnosticMessage{{ID: 2, Kind: "reply", Public: true, Content: content}}})
+	})
+	var status string
+	check(s.Pool.QueryRow(ctx, `SELECT status FROM diagnostic_recommendations WHERE correction_id=$1`, correctionID).Scan(&status))
+	if status != "offered" {
+		t.Fatal("individual consent transferred", status)
 	}
-	if err := s.Pool.QueryRow(ctx, `SELECT status FROM diagnostic_recommendations WHERE correction_id=$1`, correctionID).Scan(&offerStatus); err != nil || offerStatus != "applied" {
-		t.Fatal("same rule asked for consent again", offerStatus, err)
-	}
-	correction["revision"], correction["text"] = 3, "Другое правило для поручений"
-	third, _ := json.Marshal(M{"correction": correction})
-	status.Messages = append(status.Messages, gatewaylink.DiagnosticMessage{ID: 3, Kind: "reply", Public: true, Content: third})
-	if _, err := s.job(ctx, func(q *request) bool { q.receiveDiagnosticRecommendations(reportID, status); return true }); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Pool.QueryRow(ctx, `SELECT status FROM llm_temporary_corrections WHERE correction_id=$1`, correctionID).Scan(&activeStatus); err != nil || activeStatus != "needs_review" {
-		t.Fatal("changed rule did not require consent", activeStatus, err)
-	}
+	call(t, s, "POST", "/api/v1/diagnostic-reports/"+reportID+"/corrections/"+correctionID+"/apply", M{}, 200)
 }

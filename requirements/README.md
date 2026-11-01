@@ -14,9 +14,12 @@
 
 | Область | Документ |
 | --- | --- |
+| Назначение одной LLM по типу запроса | [llm-model-assignment.md](llm-model-assignment.md) |
+| Автозапуск и корректное завершение macOS | [macos-startup.md](macos-startup.md) |
 | Актуальные релизы GitHub и удаление предыдущих поставок | [github-release-retention.md](github-release-retention.md) |
 | Уведомления о завершении и непрочитанных результатах AI-чата | [chat-unread-results.md](chat-unread-results.md) |
 | Запись и повторное использование знаний в AI-чате | [chat-memory-tools.md](chat-memory-tools.md) |
+| Состояние задачи, автокомпактификация, токенный бюджет и чтение исходников AI-чата | [chat-context-management.md](chat-context-management.md) |
 | Рабочая контекстная память AI-чата | [chat-context-memory.md](chat-context-memory.md) |
 | Предпросмотр по запросу и сборка из диалога | [chat-previews.md](chat-previews.md) |
 | Вложения AI-чата: скрепка, drag-and-drop и локальная передача | [chat-files.md](chat-files.md) |

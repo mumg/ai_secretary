@@ -15,7 +15,12 @@ test('launchd runs independent jobs with private secret files, loopback ports an
     assert.equal(job.KeepAlive, true);
     assert.equal(job.RunAtLoad, true);
     assert.equal(job.Umask, 63);
-    assert.ok(job.ProgramArguments[0].startsWith(s.runtime));
+    if (name === 'database') {
+      assert.equal(job.ProgramArguments[0], '/bin/sh');
+      assert.equal(job.ProgramArguments[1], path.join(s.runtime, 'postgres-launch.sh'));
+      assert.equal(job.ProgramArguments[2], path.join(s.runtime, 'postgres/bin/postgres'));
+      assert.equal(job.ExitTimeOut, 120);
+    } else assert.ok(job.ProgramArguments[0].startsWith(s.runtime));
     assert.ok(!JSON.stringify(job).includes('PGPASSWORD'));
     assert.ok(!JSON.stringify(job).includes('Electron'));
     assert.match(plist(job), /&amp;/);
@@ -28,6 +33,35 @@ test('launchd runs independent jobs with private secret files, loopback ports an
   }
   assert.equal(s.environment({ ...connection, publicHost: 'secretary.example.org' }).PUBLIC_URL, 'https://secretary.example.org');
   assert.ok(s.definition('database', connection).ProgramArguments.includes('127.0.0.1'));
+  for (const name of ['database', 'api', 'parser', 'proxy']) assert.equal(s.definition(name, connection).ProcessType, 'Standard');
+  for (const name of ['worker', 'embedding']) assert.equal(s.definition(name, connection).ProcessType, 'Background');
+});
+
+test('login launch agent opens the installed application once and registration is idempotent',async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'secretary-login-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ const s=new Services({payload:'/tmp/payload',data:path.join(directory,'data'),label:'net.muratov.secretary.test'});s.agents=path.join(directory,'agents');
+ const application=path.join(directory,'Программы & тест','AI Secretary.app');
+ let loaded=false;const calls=[];
+ s.stop=async name=>{assert.equal(name,'login');loaded=false;};s.loaded=async()=>loaded?'state = waiting':'';
+ s.launchControl=async args=>{calls.push(args);if(args[0]==='bootstrap')loaded=true;return '';};
+ assert.deepEqual(await s.installLoginItem(application),{enabled:true});
+ assert.deepEqual(await s.installLoginItem(application),{enabled:true});
+ assert.equal(calls.filter(a=>a[0]==='bootstrap').length,1);
+ const definition=s.loginDefinition(application);
+ assert.deepEqual(definition.ProgramArguments,['/usr/bin/open','-a',application,'--args','--login']);
+ assert.equal(definition.RunAtLoad,true);assert.equal(definition.KeepAlive,false);assert.equal(definition.LimitLoadToSessionType,'Aqua');
+ assert.match(await fs.readFile(s.agentFile('login'),'utf8'),/Программы &amp; тест/);
+ assert.equal((await fs.stat(s.agentFile('login'))).mode&0o777,0o600);
+ s.stopAll=async()=>{};
+ await s.uninstall();await assert.rejects(fs.stat(s.agentFile('login')),{code:'ENOENT'});
+ assert.throws(()=>s.loginDefinition('/Volumes/Test/AI Secretary.app'));
+});
+
+test('login registration respects an explicit macOS disable',async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'secretary-login-disabled-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ const s=new Services({payload:'/tmp/payload',data:directory,label:'net.muratov.secretary.test'});s.agents=path.join(directory,'agents');s.stop=async()=>{};
+ s.launchControl=async args=>{assert.equal(args[0],'print-disabled');return '"net.muratov.secretary.test.login" => disabled';};
+ assert.deepEqual(await s.installLoginItem('/Applications/AI Secretary.app'),{enabled:false,reason:'disabled_in_macos'});
 });
 test('versions compare release bases and unique development identities', () => {
   assert.equal(compareVersions('0.1.10', '0.1.9'), 1);
@@ -75,11 +109,11 @@ test('bundled plugins install once and leave same or newer installed packages in
   const pluginDir = path.join(directory, 'plugins');
   await fs.mkdir(pluginDir);
   const packages = [];
-  for (const name of ['jira', 'confluence', 'mts_link', 'gitlab', 'mr_workflow']) {
+  for (const name of ['jira', 'confluence', 'mts_link', 'gitlab', 'mr_workflow', 'microsoft_office']) {
     const file = `${name}.secretary-plugin`;
     const data = Buffer.from(`fictional ${name} package`);
     await fs.writeFile(path.join(pluginDir, file), data);
-    packages.push({ id: ({mts_link:'mts_link_meetings',mr_workflow:'mr_review_workflow'})[name] || `${name}_resources`, version: '1.2.0', file,
+    packages.push({ id: ({mts_link:'mts_link_meetings',mr_workflow:'mr_review_workflow',microsoft_office:'microsoft_office'})[name] || `${name}_resources`, version: '1.2.0', file,
       sha256: crypto.createHash('sha256').update(data).digest('hex') });
   }
   await fs.writeFile(path.join(pluginDir, 'plugins.json'), JSON.stringify(packages));
@@ -94,20 +128,22 @@ test('bundled plugins install once and leave same or newer installed packages in
     return { status: 201 };
   };
   await s.installBundledPlugins('http://127.0.0.1:18000');
-  assert.equal(uploads.length, 4);
+  assert.equal(uploads.length, 5);
   assert.equal(uploads[0].options.headers['X-Plugin-Filename'], 'jira.secretary-plugin');
   assert.equal(uploads[1].options.headers['X-Plugin-Filename'], 'mts_link.secretary-plugin');
   assert.equal(uploads[2].options.headers['X-Plugin-Filename'], 'gitlab.secretary-plugin');
   assert.equal(uploads[3].options.headers['X-Plugin-Filename'], 'mr_workflow.secretary-plugin');
+  assert.equal(uploads[4].options.headers['X-Plugin-Filename'], 'microsoft_office.secretary-plugin');
   global.fetch = async (url) => ({ ok: true, json: async () => ({ items: [
     { id: 'jira_resources', package_sha256: packages[0].sha256 },
     { id: 'confluence_resources', package_version: '1.3.0' },
     { id: 'mts_link_meetings', package_sha256: packages[2].sha256 },
     { id: 'gitlab_resources', package_sha256: packages[3].sha256 },
-    { id: 'mr_review_workflow', package_sha256: packages[4].sha256 }
+    { id: 'mr_review_workflow', package_sha256: packages[4].sha256 },
+    { id: 'microsoft_office', package_sha256: packages[5].sha256 }
   ] }) });
   await s.installBundledPlugins('http://127.0.0.1:18000');
-  assert.equal(uploads.length, 4);
+  assert.equal(uploads.length, 5);
   global.fetch = async (url, options) => {
     assert.notEqual(options?.method, 'POST', 'same-version packages must not be uploaded again');
     return { ok: true, json: async () => ({ items: packages.map(item => ({
@@ -115,5 +151,28 @@ test('bundled plugins install once and leave same or newer installed packages in
     })) }) };
   };
   await s.installBundledPlugins('http://127.0.0.1:18000');
-  assert.equal(uploads.length, 4);
+  assert.equal(uploads.length, 5);
+});
+
+
+test('bundled presentation skill installs offline once, preserves local edits and rejects corruption',async t=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'secretary-skills-'));
+ t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+ const s=new Services({payload:path.join(directory,'server'),data:directory});
+ const dir=path.join(directory,'plugins');await fs.mkdir(dir);
+ const data=Buffer.from('synthetic skill archive');
+ const item={id:'mts-presentation',file:'mts-presentation.zip',sha256:crypto.createHash('sha256').update(data).digest('hex')};
+ await fs.writeFile(path.join(dir,item.file),data);await fs.writeFile(path.join(dir,'skills.json'),JSON.stringify([item]));
+ const original=global.fetch;t.after(()=>{global.fetch=original;});
+ let installed=[],uploads=0;
+ global.fetch=async(url,options)=>{
+  if(url.endsWith('/admin/skills'))return {ok:true,json:async()=>({items:installed})};
+  assert.ok(url.endsWith('/skills/packages'));assert.deepEqual(options.body,data);uploads++;
+  return {status:201};
+ };
+ await s.installBundledSkills('http://127.0.0.1:18000');assert.equal(uploads,1);
+ installed=[{id:item.id,digest:'local-modification',enabled:false}];
+ await s.installBundledSkills('http://127.0.0.1:18000');assert.equal(uploads,1);
+ installed=[];await fs.writeFile(path.join(dir,item.file),'corrupt');
+ await assert.rejects(()=>s.installBundledSkills('http://127.0.0.1:18000'),/checksum/);assert.equal(uploads,1);
 });
