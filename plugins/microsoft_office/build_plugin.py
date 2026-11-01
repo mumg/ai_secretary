@@ -7,7 +7,7 @@ from pathlib import Path
 import zipfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = json.loads((HERE / "package.json").read_text())["version"]
+VERSION = json.loads((HERE / "package.json").read_text(encoding="utf-8"))["version"]
 def build(output: Path) -> None:
     files = {name: (HERE / name).read_bytes() for name in ("dist/plugin.cjs", "dist/THIRD_PARTY_NOTICES.txt", "tools.json", "assets/icon.png", "assets/NOTICE.md")}
     files["sdk-LICENSE"] = (ROOT / "plugin-sdk/LICENSE").read_bytes()
@@ -15,7 +15,7 @@ def build(output: Path) -> None:
     manifest = {"id": "microsoft_office", "label": "Microsoft Office", "version": VERSION,
         "kind": "tools", "source_mode": "on_demand", "file_transport": "binary",
         "icon": "assets/icon.png", "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "dist/plugin.cjs", "permissions": permissions,
-        "tools": json.loads((HERE / "tools.json").read_text()),
+        "tools": json.loads((HERE / "tools.json").read_text(encoding="utf-8")),
         "file_readers": [{"tool_id": "extract_text", "extensions": [".docx", ".xlsx", ".pptx"],
             "mime_types": ["application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
