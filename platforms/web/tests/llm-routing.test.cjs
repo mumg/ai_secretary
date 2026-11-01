@@ -27,7 +27,7 @@ function fixture(t,{selected=false,legacy=false}={}) {
       return {ok:true,json:async()=>({settings:{llm:{provider:'openai_compatible',base_url:'https://llm.example.test/v1',model:'large'}}})};
     }
     if(options.method==='DELETE')return {ok:false,status:409,json:async()=>({detail:'Модель назначена типу запроса'})};
-    if(url.includes('/analysis-types/')){writes.push({url,body});const item=types.find(t=>url.endsWith(encodeURIComponent(t.id)));Object.assign(item,body);return{ok:true,json:async()=>body};}
+    if(url.includes('/analysis-types/')){writes.push({url,body});if(mode==='route-error')return{ok:false,status:503,json:async()=>({detail:'Synthetic save failure'})};const item=types.find(t=>url.endsWith(encodeURIComponent(t.id)));Object.assign(item,body);return{ok:true,json:async()=>body};}
     if(url.endsWith('/test'))return{ok:true,json:async()=>({status:'ok'})};
     if(legacy&&url.endsWith('/connections/default')&&options.method==='PUT'){
       writes.push({url,body});connections=[{...body,id:'migrated',api_key_configured:true,is_selected_default:true}];
@@ -47,7 +47,7 @@ test('model connections are independent sources; new connection can select an Ol
   el('llmConnectionAdd').click();assert.equal(el('llmConnectionForm').hidden,false);
   el('llmConnectionLabel').value='Synthetic second model';
   el('llmConnectionDiscover').click();await wait(()=>el('llmConnectionModels').options.length===3);
-  el('llmConnectionModels').value='other';el('llmConnectionModels').dispatchEvent(new w.Event('change'));
+  el('llmConnectionModels').value='other';el('llmConnectionModels').dispatchEvent(new w.Event('change',{bubbles:true}));
   assert.equal(el('llmConnectionModel'),null);
   assert.equal(el('llmConnectionModels').tagName,'SELECT');
   el('llmConnectionForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
@@ -62,8 +62,7 @@ test('upgraded legacy model is selected, editable and appears once in model sele
   await wait(()=>el('llmConnectionList').children.length===1);
   assert.equal(el('llmDefaultHint').hidden,true);
   assert.ok(el('llmConnectionList').children[0].classList.contains('is-default'));
-  w.document.querySelector('[data-route-edit="message_analysis"]').click();
-  const select=el('llmRouteModel');
+  const select=w.document.querySelector('[data-route-model="message_analysis"]');
   assert.equal(select.querySelectorAll('option[value="default"]').length,1);
   assert.match(select.selectedOptions[0].textContent,/large/);
   w.document.querySelector('[data-connection-edit="default"]').click();
@@ -122,33 +121,39 @@ test('empty discovery and connection changes prevent saving an unselected model'
   await wait(()=>el('llmConnectionModels').options.length===3);
   el('llmConnectionModels').value='other';
   el('llmConnectionProvider').value='lmstudio';
-  el('llmConnectionProvider').dispatchEvent(new w.Event('change'));
+  el('llmConnectionProvider').dispatchEvent(new w.Event('change',{bubbles:true}));
   assert.equal(el('llmConnectionModels').value,'');
   el('llmConnectionForm').dispatchEvent(new w.Event('submit',{cancelable:true}));
   assert.equal(writes.length,0);
 });
 
-test('one model is assigned per request type without cascade controls or personal prompts',async t=>{
+test('request types form a table with one model dropdown and immediate per-row saving',async t=>{
  const {w,el,writes,types}=fixture(t);await wait(()=>el('llmAnalysisTypeList').children.length===2);
- assert.equal(el('llmCascadeForm'),null);assert.equal(w.document.querySelector('[data-llm-correction]'),null);
- w.document.querySelector('[data-route-edit="plugin:synthetic:review"]').click();
- assert.equal(el('llmRouteModel').value,'default');assert.equal(el('llmRouteForm').querySelectorAll('select').length,1);
- assert.equal(el('llmRouteForm').querySelector('textarea'),null);
- el('llmRouteModel').value='external';el('llmRouteForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await wait(()=>writes.length===1);
- assert.deepEqual(writes[0].body,{connection_id:'external',settings:{}});assert.equal(types[0].connection_id,'default');
- await wait(()=>el('llmRoutingStatus').textContent==='Модель для типа запроса сохранена');
- w.document.querySelector('[data-connection-edit="external"]').click();
- assert.equal(el('llmConnectionDefaults').querySelector('textarea'),null);
+ assert.equal(el('llmAnalysisTypeList').tagName,'TBODY');assert.equal(el('llmRouteForm'),null);assert.equal(el('llmCascadeForm'),null);
+ const select=w.document.querySelector('[data-route-model="plugin:synthetic:review"]');
+ assert.equal(select.value,'default');assert.equal(select.closest('tr').querySelectorAll('select').length,1);
+ select.value='external';select.dispatchEvent(new w.Event('change',{bubbles:true}));
+ assert.equal(select.disabled,true);assert.equal(w.document.querySelector('[data-route-model="message_analysis"]').disabled,false);
+ await wait(()=>select.closest('td').querySelector('[data-route-status]').textContent==='Сохранено');
+ assert.deepEqual(writes[0].body,{connection_id:'external',settings:{}});assert.equal(types[0].connection_id,'default');assert.equal(types[1].connection_id,'external');
+ assert.equal(select.disabled,false);await w.SecretaryLLMRouting.reload();
+ assert.equal(w.document.querySelector('[data-route-model="plugin:synthetic:review"]').value,'external');
 });
 
-test('default model inheritance saves and reset clears an explicit assignment',async t=>{
+test('table dropdown can restore default inheritance without another editor',async t=>{
  const {w,el,writes}=fixture(t,{selected:true});await wait(()=>el('llmAnalysisTypeList').children.length===2);
- w.document.querySelector('[data-route-edit="message_analysis"]').click();
- assert.equal(el('llmRouteModel').querySelectorAll('option[value="default"]').length,1);
- assert.match(el('llmRouteModel').selectedOptions[0].textContent,/External.*large/);
- el('llmRouteModel').value='external';el('llmRouteReset').click();
- el('llmRouteForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await wait(()=>writes.length===1);
- assert.deepEqual(writes[0].body,{connection_id:'default',settings:{}});await wait(()=>el('llmRoutingStatus').textContent==='Модель для типа запроса сохранена');
+ const select=w.document.querySelector('[data-route-model="message_analysis"]');
+ assert.equal(select.querySelectorAll('option[value="default"]').length,1);assert.match(select.selectedOptions[0].textContent,/External.*large/);
+ select.value='external';select.dispatchEvent(new w.Event('change',{bubbles:true}));await wait(()=>!select.disabled);
+ select.value='default';select.dispatchEvent(new w.Event('change',{bubbles:true}));await wait(()=>writes.length===2&&!select.disabled);
+ assert.deepEqual(writes[1].body,{connection_id:'default',settings:{}});
+});
+
+test('failed row save restores its previous model and leaves other rows usable',async t=>{
+ const f=fixture(t),{w,el}=f;await wait(()=>el('llmAnalysisTypeList').children.length===2);f.setMode('route-error');
+ const select=w.document.querySelector('[data-route-model="message_analysis"]');select.value='external';select.dispatchEvent(new w.Event('change',{bubbles:true}));
+ await wait(()=>!select.disabled);assert.equal(select.value,'default');assert.match(select.closest('td').querySelector('[data-route-status]').textContent,/Synthetic/);
+ assert.equal(w.document.querySelector('[data-route-model="plugin:synthetic:review"]').disabled,false);
 });
 
 test('edited connection discards stale model discovery',async t=>{

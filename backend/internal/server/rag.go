@@ -344,8 +344,11 @@ func (q *request) ragSemanticCandidates(fields, from string, args []any, vector 
   AND length($2)>=0 ORDER BY `+order+" LIMIT 60", parameters...)
 }
 
+// This is a search phrase bound, never the size of a chat source or LLM context.
+const ragSearchMaxCharacters = 8000
+
 func (q *request) ragSearch(query string, projects []string, all bool, limit int, filters ...M) M {
-	if strings.TrimSpace(query) == "" || utf8.RuneCountInString(query) > 8000 {
+	if strings.TrimSpace(query) == "" || utf8.RuneCountInString(query) > ragSearchMaxCharacters {
 		fail(422, "Invalid search query")
 	}
 	q.ragReconcile()

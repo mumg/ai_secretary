@@ -129,6 +129,26 @@ func TestDiagnosticQueriesAgainstSyntheticDatabase(t *testing.T) {
 	}
 }
 
+func TestDiagnosticSchemaRangeCoversCurrentMigrations(t *testing.T) {
+	paths, err := filepath.Glob("../../../../backend/internal/store/migrations/*.sql")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("Application migrations unavailable: %v", err)
+	}
+	latest := int64(0)
+	for _, path := range paths {
+		revision, err := strconv.ParseInt(strings.TrimSuffix(filepath.Base(path), ".sql"), 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if revision > latest {
+			latest = revision
+		}
+	}
+	if diagnosticMaxRevision != latest {
+		t.Fatalf("Diagnostic schema range ends at %04d, application is %04d; review queries and run tools/support/test-database.py before extending support", diagnosticMaxRevision, latest)
+	}
+}
+
 func testDiagnosticSchemaGuards(t *testing.T, ctx context.Context, conn *pgx.Conn, host *LocalHost, original int64) {
 	t.Helper()
 	set := func(value string) {

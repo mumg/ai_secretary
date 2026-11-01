@@ -427,3 +427,19 @@ body.setup-mode:not(.setup-model) #llmRouting { display: none; }
 .skill-instructions {max-width:75ch;overflow-wrap:anywhere;margin:1rem 0;}
 .skill-instructions pre {white-space:pre-wrap;}
 [data-skill-preview], [data-skill-details] {padding:1rem;border:1px solid var(--line);border-radius:12px;margin:1rem 0;}
+
+.llm-routing-table-wrap { margin-block: 16px; overflow-x: auto; }
+.llm-routing-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.llm-routing-table th, .llm-routing-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.llm-routing-table th { color: var(--muted); font-size: 12px; }
+.llm-routing-table th:first-child { width: 46%; }
+.llm-routing-table td { overflow-wrap: anywhere; }
+.llm-routing-table small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.llm-routing-table select { width: 100%; min-width: 0; }
+.llm-routing-table [data-route-status] { min-height: 1.35em; }
+.llm-routing-table [data-route-status]:empty { display: none; }
+.llm-routing-table [data-route-status].error { color: var(--danger-text); }
+@media (max-width: 600px) {
+ .llm-routing-table th, .llm-routing-table td { padding: 8px 6px; }
+ .llm-routing-table th:first-child { width: 42%; }
+}

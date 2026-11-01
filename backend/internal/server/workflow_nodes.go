@@ -144,7 +144,7 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return "COMPLETED", []int{0}
 	case "core.chat_context.save", "core.chat_context.read", "core.chat_context.list", "core.chat_context.read_message":
 		return q.workflowChatContextTool(n, env, step, run)
-	case "core.memory.save", "core.memory.search", "core.memory.read":
+	case "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget":
 		return q.workflowMemoryTool(n, env, step, run)
 	case "core.archive.search":
 		return q.workflowArchiveSearch(n, env)
