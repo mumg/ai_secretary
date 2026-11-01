@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -21,9 +23,12 @@ def build(destination: Path) -> None:
         if name == "microsoft_office":
             # Always bundle the current source and locked dependencies, never a
             # stale locally built Office runtime.
-            subprocess.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+            npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+            if npm is None:
+                raise RuntimeError("npm is required to build the bundled Office plugin")
+            subprocess.run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
                            cwd=ROOT / "plugins" / name, check=True)
-            subprocess.run(["npm", "run", "build"], cwd=ROOT / "plugins" / name, check=True)
+            subprocess.run([npm, "run", "build"], cwd=ROOT / "plugins" / name, check=True)
         package = destination / f"{name}.secretary-plugin"
         subprocess.run([sys.executable, str(ROOT / "plugins" / name / "build_plugin.py"),
                         "--output", str(package)], check=True)
