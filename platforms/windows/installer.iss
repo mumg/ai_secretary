@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.8.57"
+  #define AppVersion "0.8.58"
 #endif
 #ifndef AppBuildVersion
   #define AppBuildVersion AppVersion
