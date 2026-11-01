@@ -6,9 +6,40 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 )
+
+func TestLongChatSourceUsesToolsInsteadOfArchiveSearch(t *testing.T) {
+	s := testServer(t)
+	var agentCalled atomic.Bool
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "search"}
+		}
+		if str(input, "phase") != "" {
+			agentCalled.Store(true)
+		}
+		return M{"understanding": M{"goal": "Выделить факты из полного исходника", "completion_criteria": []string{"Ответить по исходнику"}, "scope": []string{"Только текущий исходник"}}, "action": "answer", "answer": "SOURCE-BEGIN-714 и SOURCE-END-815 сохранены."}
+	})
+	text := "Прочитай материал и выдели контрольные факты. SOURCE-BEGIN-714.\n" + strings.Repeat("Нейтральное содержание исходного материала.\n", 800) + "\nSOURCE-END-815."
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": text}, 202).(map[string]any))
+	s.processChat(t.Context())
+	pumpToolWorkflow(t, s, 25)
+	policyJob(t, s, func(q *request) {
+		row := q.get("chat_requests", turn["id"])
+		if row["status"] != "COMPLETED" {
+			t.Fatal("Long source still failed", row["status"], row["error"])
+		}
+		if !agentCalled.Load() {
+			t.Fatal("Long source bypassed the source reader agent")
+		}
+		if row["query"] != text {
+			t.Fatal("Long source was truncated")
+		}
+	})
+}
 
 func TestChatContextFollowsModelTokensAndRetainsSourcePointers(t *testing.T) {
 	text := "# Вымышленный план\n\n" + strings.Repeat("Технические детали демонстрационного материала.\n", 1000) + "\nПоследнее условие: сохранить исходный порядок."

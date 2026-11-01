@@ -11,7 +11,9 @@
     ['top_k','Top K (локальные модели)',0,1000,1], ['repeat_penalty','Штраф повторов (локальные модели)',0,2,.05], ['seed','Seed',-1,2147483647,1],
     ['thinking','Рассуждения модели: 1 — включить, 0 — выключить, пусто — по типу запроса',0,1,1],
   ];
-  let connections = [], types = [], defaults = {}, editingConnection = null, editingType = null, revision = 0, editorContext = null, saving = false;
+  let connections = [], types = [], defaults = {}, editingConnection = null, revision = 0, editorContext = null, saving = false;
+  const pendingRoutes=new Map();
+  let loadRevision=0;
   const message = value => { $('llmRoutingStatus').textContent = value; };
   async function api(path, method = 'GET', body) {
     const response = await fetch('/api/v1/admin/llm' + path, {method, cache:'no-store',
@@ -43,14 +45,26 @@
       return `<article class="llm-connection-card${c.is_selected_default?' is-default':''}"><div><strong>${escape(title)}</strong>${details}${status}</div><div class="actions"><button type="button" data-connection-edit="${escape(c.id)}">${escape(t('Изменить'))}</button><button type="button" data-connection-test="${escape(c.id)}">${escape(t('Проверить'))}</button>${makeDefault}<button type="button" data-connection-delete="${escape(c.id)}">${escape(t('Удалить'))}</button></div></article>`;
     }).join('');
     $('llmDefaultHint').hidden=connections.some(c=>c.is_selected_default);
-    $('llmAnalysisTypeList').innerHTML = types.map(type => {
-      const id=type.connection_id || 'default';
-      const name=id==='default'?t('Модель по умолчанию'):connections.find(c=>c.id===id)?.label || t('Недоступная модель');
-      return `<article class="llm-analysis-row"><div><strong>${escape(t(type.label))}</strong><p>${escape(name)}</p>${type.description ? `<small>${escape(type.description)}</small>` : ''}</div><button type="button" data-route-edit="${escape(type.id)}">${escape(t('Выбрать модель'))}</button></article>`;
+    renderRoutes();
+  }
+  function routeOptions(current) {
+    const selected=connections.find(c=>c.is_selected_default);
+    return (current!=='default'&&!connections.some(c=>c.id===current)?`<option selected disabled value="${escape(current)}">${escape(t('Недоступная модель'))}</option>`:'')+
+      `<option value="default" ${current==='default'?'selected':''}>${escape(t('Модель по умолчанию'))}${selected?' · '+escape(selected.label+' · '+selected.model):''}</option>`+
+      connections.filter(c=>c.id!=='default').map(c=>`<option value="${escape(c.id)}" ${c.id===current?'selected':''} ${!c.enabled?'disabled':''}>${escape(c.label)} · ${escape(c.model)}${c.enabled?'':' · '+escape(t('Выключено'))}</option>`).join('');
+  }
+  function renderRoutes() {
+    $('llmAnalysisTypeList').innerHTML=types.map(type=>{
+      const pending=pendingRoutes.get(type.id),id=pending?.next || type.connection_id || 'default';
+      return `<tr data-request-type="${escape(type.id)}"><td><strong>${escape(t(type.label))}</strong>${type.description?`<small>${escape(type.description)}</small>`:''}</td><td><select data-route-model="${escape(type.id)}" aria-label="${escape(t('Модель для типа запроса {0}').replace('{0}',t(type.label)))}" ${pending?'disabled':''}>${routeOptions(id)}</select><small data-route-status role="status" aria-live="polite">${pending?escape(t('Сохранение…')):''}</small></td></tr>`;
     }).join('');
   }
+  function routeControl(id){return [...root.querySelectorAll('[data-route-model]')].find(node=>node.dataset.routeModel===id);}
+
   async function reload() {
+    const token=++loadRevision;
     const [models, registry] = await Promise.all([api('/connections'), api('/analysis-types')]);
+    if(token!==loadRevision)return;
     connections = models.items || []; defaults = models.default_settings || {}; types = registry.items || [];
     render();
   }
@@ -76,16 +90,6 @@
       $(id).closest('label').hidden=builtin;$(id).disabled=builtin;
     }
     if(builtin)$('llmConnectionUrl').value='http://127.0.0.1';
-  }
-  function editRoute(id) {
-    editingType=types.find(type=>type.id===id); if(!editingType)return;
-    $('llmRouteTitle').textContent=t(editingType.label);
-    const current=editingType.connection_id || 'default', selected=connections.find(c=>c.is_selected_default);
-    $('llmRouteModel').innerHTML=(current!=='default'&&!connections.some(c=>c.id===current)?`<option value="${escape(current)}">${escape(t('Недоступная модель'))}</option>`:'')+
-      `<option value="default">${escape(t('Модель по умолчанию'))}${selected?' · '+escape(selected.label+' · '+selected.model):''}</option>`+
-      connections.filter(c=>c.id!=='default').map(c=>`<option value="${escape(c.id)}">${escape(c.label)} · ${escape(c.model)}${c.enabled?'':' · '+escape(t('Выключено'))}</option>`).join('');
-    $('llmRouteModel').value=current;
-    $('llmRouteForm').hidden=false; $('llmRouteModel').focus();
   }
   $('llmConnectionAdd').addEventListener('click',() => editConnection(null));
   function closeEditor() {revision++;editorContext=null;$('llmConnectionForm').hidden=true;$('llmConnectionKey').value='';}
@@ -128,19 +132,29 @@
     const target=event.target.closest('button'); if (!target) return;
     try {
       if (target.dataset.connectionEdit) editConnection(target.dataset.connectionEdit);
-      if (target.dataset.routeEdit) editRoute(target.dataset.routeEdit);
       if (target.dataset.connectionTest) {target.disabled=true;message(t('Проверка модели…'));await api('/connections/'+encodeURIComponent(target.dataset.connectionTest)+'/test','POST',{});message(t('Модель отвечает'));}
       if (target.dataset.connectionDefault) {target.disabled=true;const result=await api('/connections/'+encodeURIComponent(target.dataset.connectionDefault)+'/default','POST',{});window.dispatchEvent(new CustomEvent('local-llm-selected',{detail:result}));await reload();message(t('Модель назначена по умолчанию'));}
       if (target.dataset.connectionDelete) {await api('/connections/'+encodeURIComponent(target.dataset.connectionDelete),'DELETE');await reload();message(t('Подключение модели удалено'));}
 
     } catch(error) {message(error.message);} finally {if(target.dataset.connectionTest||target.dataset.connectionDefault) target.disabled=false;}
   });
-  $('llmRouteReset').addEventListener('click',()=>{$('llmRouteModel').value='default';});
-  $('llmRouteCancel').addEventListener('click',()=>{$('llmRouteForm').hidden=true;});
-  $('llmRouteForm').addEventListener('submit',async event=>{
-    event.preventDefault();
-    try { await api('/analysis-types/'+encodeURIComponent(editingType.id),'PUT',{connection_id:$('llmRouteModel').value,settings:editingType.settings || {}});$('llmRouteForm').hidden=true;await reload();message(t('Модель для типа запроса сохранена')); }
-    catch(error){message(error.message);}
+  root.addEventListener('change',async event=>{
+    const select=event.target.closest('select[data-route-model]');if(!select)return;
+    const id=select.dataset.routeModel,type=types.find(item=>item.id===id);if(!type||pendingRoutes.has(id))return;
+    const previous=type.connection_id || 'default',next=select.value;
+    if(next===previous)return;
+    ++loadRevision;pendingRoutes.set(id,{next});select.disabled=true;
+    const status=select.closest('td').querySelector('[data-route-status]');status.textContent=t('Сохранение…');status.classList.remove('error');
+    let error;
+    try{
+      await api('/analysis-types/'+encodeURIComponent(id),'PUT',{connection_id:next,settings:type.settings || {}});
+      ++loadRevision;const current=types.find(item=>item.id===id);if(current)current.connection_id=next;
+    }catch(failure){error=failure;}
+    finally{
+      pendingRoutes.delete(id);
+      const current=routeControl(id);if(current){current.disabled=false;current.value=error?previous:next;const state=current.closest('td').querySelector('[data-route-status]');state.textContent=error?error.message:t('Сохранено');state.classList.toggle('error',!!error);}
+      if(error)message(error.message);
+    }
   });
   globalThis.SecretaryLLMRouting={reload,closeEditor,async editDefault(context={}){await reload();editConnection(connections.find(c=>c.is_selected_default)?.id || null,context);}};
   reload().catch(error => message(error.message));

@@ -91,7 +91,7 @@ The connection editor opens from Add model or Edit on a model card. There is no 
 
 Under **Analysis configuration → Analysis models**, add a connection for each model. Models on the same Ollama server may share a URL. Enter the API address and optional key, load the model list and select a model, then save and test the connection. A model card can also select the default model.
 
-Under **Models by request type**, choose **Select model** beside a built-in or plugin request type. Select one connection or **Default model**, then save the assignment. Different request types may use different LLMs. Errors stay with the selected model without switching to another LLM. Upgrading keeps the first model of each old cascade and preserves all connections.
+Under **Models by request type**, use the model dropdown in each built-in or plugin request-type table row. Select one connection or **Default model**; the assignment saves immediately with a status in the same row. Different request types may use different LLMs. Errors stay with the selected model without switching to another LLM. Upgrading keeps the first model of each old cascade and preserves all connections.
 
 Temperature, timeout and concurrency belong to the model connection. The model server owns the context window; original materials remain available and can be read in parts. Under **Local models**, download a model and connect it for request-type assignments or use it as the default. Analysis does not automatically download weights.
 
@@ -127,6 +127,8 @@ Automatic email analysis, task extraction and assignment analysis use active com
 In Settings → Projects, create roots and nested projects of any depth, or move a branch by changing its parent. Search and memory include all descendants of the selected project. Full paths distinguish duplicate names in separate branches. Move children before deleting their parent; linked folders and memory must also be handled explicitly first.
 
 Select the common space, a project with its descendants or All projects in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех проектов: …” saves personal memory for all projects. Switching projects does not include the other project's chat history.
+
+You can ask the chat to save a rule for later, retrieve saved information or delete a specific memory entry. For example: “Find the pilot rule and delete only that entry.” Include the relevant code or phrase when asking about a specific fact in a large entry.
 
 In Settings → Sources, choose Connect folders and select one or more directories on the server. Each selected folder becomes a separate source, including its nested files. Choose a project and exclusion patterns or leave the common space. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. macOS, Windows and Docker/Linux provide semantic search automatically using the bundled model. Chat reports when only keyword search is available during a model outage.
 

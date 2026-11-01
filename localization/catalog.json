@@ -1851,6 +1851,10 @@
     "en": "Model returned an empty response",
     "zh": "模型返回空响应"
   },
+  "Модель для типа запроса {0}": {
+    "en": "Model for request type {0}",
+    "zh": "请求类型 {0} 的模型"
+  },
   "Модель для типа запроса сохранена": {
     "en": "Request type model saved",
     "zh": "已保存该请求类型的模型"
@@ -4895,6 +4899,10 @@
     "en": "API type",
     "zh": "API 类型"
   },
+  "Тип запроса": {
+    "en": "Request type",
+    "zh": "请求类型"
+  },
   "Токен MCP": {
     "en": "MCP token",
     "zh": "MCP 令牌"
@@ -4970,6 +4978,10 @@
   "Удалить AI Секретарь": {
     "en": "Uninstall AI Secretary",
     "zh": "卸载 AI 秘书"
+  },
+  "Удалить запись памяти": {
+    "en": "Delete memory entry",
+    "zh": "删除记忆条目"
   },
   "Удалить источник «{0}» вместе со всеми его переписками, задачами и вложениями? Ручные задачи сохранятся.": {
     "en": "Delete source “{0}” along with all its conversations, tasks and attachments? Manual tasks will be preserved.",

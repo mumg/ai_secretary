@@ -275,13 +275,12 @@
         </form>
         <h3>Модели по типам запросов</h3>
         <p class="hint">Каждый запрос выполняется назначенной моделью. При ошибке запрос сохраняется для повтора с этой моделью.</p>
-        <div id="llmAnalysisTypeList" class="llm-analysis-list"></div>
-        <form id="llmRouteForm" hidden>
-          <h3 id="llmRouteTitle"></h3>
-          <label>Модель<select id="llmRouteModel" required></select></label>
-          <div class="actions"><button id="llmRouteReset" type="button">Использовать модель по умолчанию</button></div>
-          <div class="actions"><button type="submit" class="primary">Сохранить назначение</button><button id="llmRouteCancel" type="button">Отмена</button></div>
-        </form>
+        <div class="llm-routing-table-wrap">
+          <table class="llm-routing-table">
+            <thead><tr><th scope="col">Тип запроса</th><th scope="col">Модель</th></tr></thead>
+            <tbody id="llmAnalysisTypeList"></tbody>
+          </table>
+        </div>
         <section id="ragEmbeddingSettings" class="source-card" aria-labelledby="ragEmbeddingTitle">
           <h3 id="ragEmbeddingTitle">Модель для смыслового поиска</h3>
           <p class="hint">Для эмбеддингов можно использовать встроенную EmbeddingGemma 2 или внешнюю модель с API /v1/embeddings и векторами размерности 768. Модели, назначенные типам запросов, не создают поисковые векторы.</p>
@@ -480,7 +479,7 @@
   <script src="/admin/assets/skills.js" defer></script>
   <script src="/admin/assets/plugin-files.js" defer></script>
   <script src="/admin/assets/admin.js?v=0.8.57-model-editor" defer></script>
-  <script src="/admin/assets/llm-routing.js?v=3" defer></script>
+  <script src="/admin/assets/llm-routing.js?v=4-table" defer></script>
   <script src="/admin/assets/plugin-source-wizard.js?v=0.7.168" defer></script>
   <script src="/admin/assets/configuration-widgets.js?v=0.8.57-model-editor" defer></script>
   <script src="/admin/assets/setup-wizard.js?v=0.7.168" defer></script>

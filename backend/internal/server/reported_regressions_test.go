@@ -95,6 +95,19 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatCompactedHistoryReaderIsPaginatedAndSessionScoped(t)
 				return
 			}
+			if tc.Kind == "chat_memory_forget" {
+				TestMemoryForgetScopesRevisionAndTombstones(t)
+				TestChatCanForgetSelectedMemoryThroughToolWorkflow(t)
+				return
+			}
+			if tc.Kind == "chat_memory_targeted_read" {
+				TestMemoryReadLocatesFactBeyondFirstPage(t)
+				return
+			}
+			if tc.Kind == "chat_long_source_search_limit" {
+				TestLongChatSourceUsesToolsInsteadOfArchiveSearch(t)
+				return
+			}
 			if tc.Kind == "chat_retry_after_tools_installed" {
 				TestChatContextFollowsModelTokensAndRetainsSourcePointers(t)
 				TestChatSourcePagesPreserveUnicodeNewlinesAndIsolation(t)
