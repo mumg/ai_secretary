@@ -84,7 +84,7 @@ async function harness(t) {
     w.document.getElementById('pluginSourceWizardForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
     await settle();
   };
-  return {w,items,calls,saved,uploadResult,add,submit};
+  return {w,items,sources,calls,saved,uploadResult,add,submit};
 }
 
 test('all plugin sources own authorization without separate connections or Projects buttons', async t => {
@@ -674,4 +674,23 @@ test('Confluence table has no fifty row limit and unresolved lookups cannot be s
  assert.equal(saved.src_1.tracking_scopes,undefined);
  w.document.querySelector('[data-scope-remove="51"]').click();await submit();
  assert.equal(JSON.parse(saved.src_1.tracking_scopes).length,51);
+});
+
+
+test('Confluence data scopes default to the connection project without changing explicit assignments',async t=>{
+ const {w,items,sources,add}=await harness(t);await add('Synthetic shared wiki');
+ const plugin=items[1],project='11111111-1111-4111-8111-111111111111';plugin.package_id='confluence_resources';
+ plugin.settings_fields=[{id:'tracking_scopes',label:'Страницы и разделы',multiline:true,catalog_handler:'catalog.mjs',catalog_search:true}];
+ plugin.configuration_steps=[{id:'tracking',label:'Области',fields:['tracking_scopes']}];
+ plugin.settings_values={tracking_scopes:JSON.stringify([{type:'space',id:'COMMON',name:'Common section',project_id:'root'}])};
+ const original=w.fetch;w.fetch=async(url,options)=>url.endsWith('/tags')?{ok:true,json:async()=>[{id:project,name:'Synthetic project'}]}:original(url,options);
+ await w.openPluginSourceWizard('src_1',{defaultProject:project});
+ w.document.querySelector('[data-scope-add]').click();
+ assert.equal(w.document.querySelector('[data-scope-project="0"]').value,'root');
+ assert.equal(w.document.querySelector('[data-scope-project="1"]').value,project);
+ assert.equal(w.document.querySelector('[data-scope-type="1"]').value,'page');
+ sources[0].tags=[{id:project,name:'Synthetic project'}];
+ await w.openPluginSourceWizard('src_1');w.document.querySelector('[data-scope-add]').click();
+ assert.equal(w.document.querySelector('[data-scope-project="0"]').value,'root');
+ assert.equal(w.document.querySelector('[data-scope-project="1"]').value,project);
 });

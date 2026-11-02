@@ -29,7 +29,13 @@ func (q *request) deleteChatSession(id string) {
 	for _, run := range q.wfRows(`SELECT r.* FROM wf_runs r WHERE r.object_type='chat' AND r.object_id IN (SELECT id::text FROM chat_requests WHERE session_id=$1) AND r.parent_id IS NULL AND r.state NOT IN ('COMPLETED','FAILED','REJECTED','CANCELLED') ORDER BY r.created_at,r.id FOR UPDATE`, id) {
 		q.workflowCancel(run, true)
 	}
+	// Completed tool runs also contain private inputs/outputs. Release their
+	// file references and remove that conversation's execution snapshots.
+	owned := `WITH RECURSIVE owned AS (SELECT id FROM wf_runs WHERE object_type='chat' AND object_id IN (SELECT id::text FROM chat_requests WHERE session_id=$1) UNION SELECT r.id FROM wf_runs r JOIN owned o ON r.parent_id=o.id)`
+	q.exec(owned+" DELETE FROM wf_sessions WHERE run_id IN(SELECT id FROM owned)", id)
+	q.exec(owned+" DELETE FROM wf_runs WHERE id IN(SELECT id FROM owned)", id)
 	q.exec("DELETE FROM chat_sessions WHERE id=$1", id)
+	q.server.chatCompactionChecked.Delete(id)
 }
 
 func (q *request) chatSessionHistory(request M) []any {
@@ -134,7 +140,7 @@ func (s *Server) chatSessionRoutes() {
 }
 
 func (q *request) conversationalAnswer(m M, emit func(string), progress func(string)) M {
-	prompt := "Ты — AI секретарь. Ответь на вопрос пользователя с учётом истории текущего разговора. Помогай уточнять и развивать предыдущие ответы. История содержит слова пользователя и прежние ответы, а не подтверждённые факты архива. Если для ответа нужны сведения из архива, прямо сообщи, что подходящих источников сейчас не найдено. Не выдумывай данные, ссылки, выполненные действия или доступ к внешним системам."
+	prompt := "Ты — AI секретарь. Ответь на вопрос пользователя с учётом истории текущего разговора и актуального working_context — серверного индекса сохранённых рабочих объектов. При обсуждении их состава, названий, порядка и оформления опирайся на этот индекс; план или похожий исторический фрагмент не доказывает, что изменение внесено. Если детали в индексе нет, обозначь предел сведений, не выдумывай выбранные элементы. Помогай уточнять и развивать предыдущие ответы. История содержит слова пользователя и прежние ответы, а не подтверждённые факты архива. Если для ответа нужны сведения из архива, прямо сообщи, что подходящих источников сейчас не найдено. Не выдумывай данные, ссылки, выполненные действия или доступ к внешним системам."
 	result := must(q.analysisValue(AnalysisRequest{Prompt: prompt, Input: M{"object_context": m["object_context"], "query": m["query"], "history": fitChatHistory(m["history"]), "current_datetime": q.now()}, Schema: "", Stream: AnalysisStream{Emit: emit, Progress: progress, Live: progress != nil}, Purpose: AnalysisPurpose("chat_conversation")}))
 	result["references"] = []M{}
 	return result

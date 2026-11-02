@@ -1,0 +1,9 @@
+{
+  "id": "chat-context-overview-loop",
+  "kind": "chat_context_overview_loop",
+  "status": "implemented",
+  "condition": "A user asks for slide titles and selected graphics from a saved large presentation draft.",
+  "reported_behavior": "The assistant repeatedly reads the same root object, receives only its overview, then pauses without answering.",
+  "expected_behavior": "The overview names graphic resources. An identical overview-only read directs the agent to a specific page, and parallel page results remain available until token-based compaction is necessary.",
+  "checks": ["TestChatContextIndexIncludesGraphicsAndKeepsParallelReads", "TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing"]
+}

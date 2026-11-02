@@ -13,7 +13,7 @@ def build(output: Path) -> None:
     files["sdk-LICENSE"] = (ROOT / "plugin-sdk/LICENSE").read_bytes()
     permissions = ["workflow.execute"]
     manifest = {"id": "microsoft_office", "label": "Microsoft Office", "version": VERSION,
-        "kind": "tools", "source_mode": "on_demand", "file_transport": "binary",
+        "kind": "tools", "source_mode": "on_demand", "file_transport": "binary", "workspace_files": True,
         "icon": "assets/icon.png", "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "dist/plugin.cjs", "permissions": permissions,
         "tools": json.loads((HERE / "tools.json").read_text(encoding="utf-8")),
         "file_readers": [{"tool_id": "extract_text", "extensions": [".docx", ".xlsx", ".pptx"],

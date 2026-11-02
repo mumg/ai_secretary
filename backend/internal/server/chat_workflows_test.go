@@ -25,7 +25,11 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		messages := workflowRecords(body["messages"])
 		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
 		var answer any
-		if boolean(input, "completion_review") && len(policies) > 2 && policies[2] != nil {
+		if boolean(input, "delivery_checkpoint") && len(policies) > 3 && policies[3] != nil {
+			answer = policies[3](input)
+		} else if boolean(input, "delivery_checkpoint") {
+			answer = M{"complete": false, "answer": "", "basis": "", "remaining": "Continue the controlled fixture"}
+		} else if boolean(input, "completion_review") && len(policies) > 2 && policies[2] != nil {
 			answer = policies[2](input)
 		} else if boolean(input, "completion_review") {
 			answer = M{"valid": true, "issues": []string{}}

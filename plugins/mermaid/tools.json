@@ -1,0 +1,97 @@
+[
+  {
+    "id": "preview_mermaid",
+    "name": "Предпросмотр Mermaid",
+    "version": 1,
+    "description": "Офлайн PNG-предпросмотр Mermaid в AI-чате: flowchart/graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram и xychart-beta.",
+    "instructions": "Используй, когда пользователь просит показать или проверить диаграмму Mermaid. Передай один исходник source и при необходимости title. Поддерживаются flowchart/graph, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram и xychart-beta; прочие типы (включая pie, gantt, mindmap, gitGraph) этим рендерером не поддерживаются. Применяется beautiful-mermaid, а не полный браузерный движок mermaid.js: сложные конструкции могут отличаться. Предпочитай явные подписи узлов и простые стандартные конструкции; настройки init, frontmatter, click и внешние ресурсы недоступны. Инструмент показывает PNG непосредственно в текущем AI-чате через штатный предпросмотр: не придумывай ссылку на файл и не пересылай base64 пользователю. Это предпросмотр, не экспорт документа. Можно передать context_id и актуальную context_revision рабочего объекта с полем source; ядро разрешит ссылку перед вызовом. Сохраняй исходник общими средствами рабочего контекста для дальнейших правок. dark включает тёмное оформление; width ограничивает ширину PNG. Рендер локальный, без Chromium, сети и внешнего сервиса. При ошибке проверь синтаксис, тип и размер исходника, не объявляй диаграмму показанной. Сохраняй смысл исходной схемы; не заменяй неподдерживаемый тип другим без указаний пользователя.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000,
+          "description": "Исходник одной Mermaid-диаграммы поддерживаемого типа; допускается обёртка ```mermaid."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 500,
+          "x-context-override": true
+        },
+        "dark": {
+          "type": "boolean",
+          "default": false,
+          "x-context-override": true
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 320,
+          "maximum": 2048,
+          "default": 1600,
+          "x-context-override": true
+        },
+        "context_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "context_revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "source"
+          ]
+        },
+        {
+          "required": [
+            "context_id",
+            "context_revision"
+          ]
+        }
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        }
+      }
+    },
+    "examples": [
+      {
+        "arguments": {
+          "source": "flowchart TD\nA[Запрос] --> B{Проверка}\nB -->|Готово| C[Результат]",
+          "title": "Учебная схема"
+        }
+      },
+      {
+        "arguments": {
+          "source": "sequenceDiagram\nClient->>Service: Request\nService-->>Client: Response",
+          "title": "Обмен сообщениями",
+          "dark": true
+        }
+      }
+    ],
+    "side_effects": true,
+    "idempotent": true,
+    "preview_format": "pages"
+  }
+]

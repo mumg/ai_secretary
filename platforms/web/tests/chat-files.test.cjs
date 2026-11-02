@@ -29,7 +29,12 @@ test('native paperclip passes opaque tokens to the local broker without HTTP upl
  f.files.clear('one');assert.deepEqual(forgot,['opaque']);
 });
 test('attachments reject unsupported types, empty files and oversized batches before sending',t=>{
- const f=fixture(t);for(const file of [new f.w.File(['x'],'run.exe'),new f.w.File([],'empty.txt'),{name:'large.txt',size:17*1024*1024}])f.files.add([file]);
+ const f=fixture(t);for(const file of [new f.w.File(['x'],'run.exe'),new f.w.File([],'empty.txt'),{name:'large.txt',size:2*1024*1024*1024+1}])f.files.add([file]);
  f.files.add(Array.from({length:11},(_,i)=>new f.w.File(['x'],`file-${i}.txt`)));
  assert.equal(f.files.items().length,0);assert.equal(f.uploads.length,0);assert.equal(f.errors.length,4);
+});
+
+test('file transport accepts a 2 GiB attachment without the previous batch cap',t=>{
+ const f=fixture(t);f.files.add([{name:'large.txt',size:2*1024*1024*1024}]);
+ assert.equal(f.files.items().length,1);assert.equal(f.errors.length,0);
 });

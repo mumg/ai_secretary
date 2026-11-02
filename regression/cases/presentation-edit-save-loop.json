@@ -1,0 +1,12 @@
+{
+  "id": "presentation-edit-save-loop",
+  "kind": "presentation_edit_save_loop",
+  "status": "pending",
+  "condition": "After a preview, the user asks to separate an overlapping contour icon and brand logo on one page, preserving all text and metrics, and show only that page.",
+  "reported_behavior": "The model saves several successive coordinate variants without showing any preview; the request exceeds fifteen minutes. An earlier attempt also removed the logo while replacing an illustration with an icon.",
+  "expected_behavior": "Preserve brand graphics and source content, choose non-overlapping geometry with a gap, save a bounded targeted correction, then immediately show that confirmed version without unrelated page changes or premature PPTX assembly.",
+  "checks": [
+    "TestLiveChatLayoutCorrectionReachesPreview",
+    "TestLiveMWSPresentationSimulatedUser"
+  ]
+}

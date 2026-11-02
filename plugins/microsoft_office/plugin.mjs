@@ -7,19 +7,20 @@ import {renderPresentationPreview} from './presentation-preview.mjs';
 export function handlers() {
  const wrap=fn=>async(args,execution={})=>{
   const read=async id=>{
+   if(execution.workspace)return {file:execution.workspace.input(id),bytes:await execution.workspace.read(id)};
    const input=execution.binaryInputs?.[id];
    if(!input||typeof input.data_base64!=='string')throw new Error('Input bytes were not supplied by the host');
    return input;
   };
   const save=data=>{
-   if(!Buffer.isBuffer(data)||!data.length||data.length>16<<20)throw new Error('Output exceeds 16 MiB');
-   return {binary_output:{data_base64:data.toString('base64')}};
+   if(!Buffer.isBuffer(data)||!data.length||data.length>2**31)throw new Error('Output exceeds 2 GiB');
+   return {binary_output:execution.workspace?{bytes:data}:{data_base64:data.toString('base64')}};
   };
   try{return await fn(args,{read,save});}catch(error){error.outcomeUnknown=false;throw error;}
  };
  const result={list_styles:async()=>({styles:office.styles,custom_theme:'Можно передать theme с font, foreground, background, accent и muted; цвета RRGGBB.'})};
  for(const [id,read] of Object.entries({extract_text:office.extractText,inspect_file:office.inspectFile,read_docx:office.readDocx,read_xlsx:office.readXlsx,read_pptx:office.readPptx}))
-  result[id]=wrap(async(args,io)=>read(Buffer.from((await io.read(args.file_id)).data_base64,'base64'),args));
+  result[id]=wrap(async(args,io)=>{const input=await io.read(args.file_id);return read(input.bytes||Buffer.from(input.data_base64,'base64'),args);});
  for(const [format,create] of Object.entries({docx:office.createDocx,xlsx:office.createXlsx,pptx:office.createPptx}))
   result['create_'+format]=wrap(async(args,io)=>{
    if(!args.filename?.toLowerCase().endsWith('.'+format))throw new Error('Output extension does not match the tool');
@@ -28,7 +29,7 @@ export function handlers() {
  result.preview_pptx=wrap(async(args,io)=>({preview_output:await renderPresentationPreview(args,io.read)}));
  result.extract_image=wrap(async(args,io)=>{
   if(!/\.(png|jpe?g)$/i.test(args.filename)||!/\.(png|jpe?g)$/i.test(args.part)||/\.png$/i.test(args.filename)!==/\.png$/i.test(args.part))throw new Error('Expected PNG/JPEG filename');
-  return io.save(office.extractImage(Buffer.from((await io.read(args.file_id)).data_base64,'base64'),args.part));
+  const input=await io.read(args.file_id);return io.save(office.extractImage(input.bytes||Buffer.from(input.data_base64,'base64'),args.part));
  });
  return result;
 }

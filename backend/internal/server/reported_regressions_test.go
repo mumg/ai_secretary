@@ -28,6 +28,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			var tc struct {
 				Kind             string `json:"kind"`
 				ID               string `json:"id"`
+				Status           string `json:"status"`
 				ReportedBehavior string `json:"reported_behavior"`
 				ExpectedBehavior string `json:"expected_behavior"`
 				Event            struct {
@@ -74,6 +75,140 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
+			}
+			if tc.Status == "pending" {
+				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
+			}
+			if tc.Kind == "chat_saved_working_discussion" {
+				TestAllChatCallsReceiveSavedWorkingIndex(t)
+				return
+			}
+			if tc.Kind == "generic_artifact_preview" {
+				TestGenericPreviewAcceptsOpaqueSources(t)
+				TestGenericContextPatchFeedsOpaqueRenderer(t)
+				TestChatContextOverviewIndexesAnyJSONCollection(t)
+				TestSkillOptionalProviderDoesNotBlockOtherFormats(t)
+				TestPlantUMLPreviewComposesWithAnotherPlugin(t)
+				TestMermaidPreviewComposesWithAnotherPlugin(t)
+				return
+			}
+			if tc.Kind == "office_layout_policy" {
+				TestOfficePresentationLayoutPolicy(t)
+				return
+			}
+			if tc.Kind == "office_explicit_title" {
+				TestOfficeExplicitTitleDoesNotDuplicate(t)
+				return
+			}
+			if tc.Kind == "office_text_fit_guidance" {
+				TestOfficeMeasuredTextFitRecovery(t)
+				return
+			}
+			if tc.Kind == "office_filled_text_blocks" {
+				TestOfficeFilledTextBlocks(t)
+				return
+			}
+			if tc.Kind == "plugin_input_diagnostics" {
+				TestOfficePublicInputDiagnostics(t)
+				return
+			}
+			if tc.Kind == "chat_completion_unchanged_progress" {
+				TestChatDeliveryCheckpointIgnoresReadsAndFailedEffects(t)
+				TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview(t)
+				TestChatDeliveryCheckpointIsScopedAndNewUpdatesInvalidateIt(t)
+				return
+			}
+			if tc.Kind == "chat_invalid_continuation" {
+				TestChatIntentWireUsesServerScopedTaskCandidates(t)
+				TestChatInvalidTaskSelectionKeepsCurrentMessageAndIsolation(t)
+				TestChatClarificationSurvivesInventedContinuation(t)
+				return
+			}
+			if tc.Kind == "chat_checkpoint_context_overload" {
+				TestChatPolicyDirectVerdictHonorsExplicitReasoning(t)
+				TestPolicyKeepsUserEvidenceWithoutSkillResourceBodies(t)
+				TestDocumentReviewsRetainPrimarySourceDespiteLossySummary(t)
+				return
+			}
+			if tc.Kind == "chat_preview_delivery_loop" {
+				TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview(t)
+				TestChatDeliveryCheckpointIsScopedAndNewUpdatesInvalidateIt(t)
+				TestChatDeliveryCheckpointRecordsDeliveredSourcePages(t)
+				return
+			}
+			if tc.Kind == "chat_latest_saved_state_hidden" {
+				TestChatModelRetainsLatestConfirmedPatchAndMarksOldReads(t)
+				TestChatSavedPatchesShareTokenBudgetAndLargeWritesStayReferenced(t)
+				return
+			}
+			if tc.Kind == "presentation_text_font_metrics" {
+				TestPresentationTextFitsActualFonts(t)
+				return
+			}
+			if tc.Kind == "plugin_context_schema_diagnostics" {
+				TestPluginContextSchemaErrorsExplainActualLimit(t)
+				return
+			}
+			if tc.Kind == "chat_goal_review_recency" {
+				TestChatGoalReviewKeepsRecentDialogueInsteadOfUnrelatedRecall(t)
+				TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t)
+				return
+			}
+			if tc.Kind == "chat_tool_argument_crosswire" {
+				TestDynamicChatParallelReviewPauseAndClarification(t)
+				TestChatToolSchemaSeparatesSelectionFromArgumentValidation(t)
+				TestWorkflowSchemaProblemNamesArgumentPath(t)
+				TestChatFreeTextClarificationRevisesGoalAndMemory(t)
+				return
+			}
+			if tc.Kind == "chat_context_semantic_scope" {
+				TestChatClarificationReceivesCapabilitiesAndResumesReview(t)
+				TestChatFreeTextClarificationRevisesGoalAndMemory(t)
+				TestChatContextSemanticIsolationAndVersions(t)
+				TestChatContextRelevanceSelectionCachesAndRejectsForeignIDs(t)
+				TestChatContextDeletionWinsAgainstInFlightEmbedding(t)
+				TestChatContextDeletionWinsAgainstQueryVectorCache(t)
+				TestChatContextFileFragmentsFallbackAndRelease(t)
+				TestChatDecisionConstraintsOutrankLongApprovalLedger(t)
+				TestChatDecisionAssistantProposalCannotConfirmItself(t)
+				TestChatDecisionSourceEditInvalidatesStoredSummaryAndSearch(t)
+				TestChatDecisionsSurviveRestartAndCompactionWithProvenance(t)
+				TestLargeWorkingContextFiftyPagesAndPartialRead(t)
+				TestChatMemoryToolsSaveDecisionsAndClearOnlyCommonKnowledge(t)
+				TestExplicitGlobalMemorySurvivesConversationDeletion(t)
+				return
+			}
+			if tc.Kind == "chat_context_overview_loop" {
+				TestChatContextIndexIncludesGraphicsAndKeepsParallelReads(t)
+				TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing(t)
+				return
+			}
+			if tc.Kind == "presentation_chart_theme_palette" {
+				TestPresentationChartsRespectThemePalette(t)
+				return
+			}
+			if tc.Kind == "chat_presentation_source_coverage" {
+				TestPresentationSourceNotesRoundTrip(t)
+				return
+			}
+			if tc.Kind == "chat_presentation_file_transport" {
+				TestBinaryToolCompletionAboveOldJSONLimit(t)
+				TestPluginWorkspaceAcceptsTwoGiBAndCoreOwnsSnapshot(t)
+				TestPluginWorkspaceCopiesInputAndRejectsForeignOutput(t)
+				TestPluginWorkspaceNodeIsolationAndPersistentCache(t)
+				TestPluginFileCleanupRetainsSessionsAndReleasesOrphans(t)
+				TestStoppedFilePluginMakesLeasedCallFailWithoutWaitingForExpiry(t)
+				return
+			}
+			if tc.Kind == "chat_presentation_skill_continuation" {
+				TestChatCompletionReviewKeepsOneSkillMethodAndActualEvidence(t)
+				TestSavedArtifactRestoresSkillAcrossTurnsAndServerRestart(t)
+				TestSkillMethodUpdateKeepsUnchangedAssetReferences(t)
+				return
+			}
+			if tc.Kind == "chat_partial_preview_full_draft" {
+				TestPreviewCompletionReviewUsesSavedDraftScope(t)
+				return
 			}
 			if tc.Kind == "mts_chat_summary_markdown" {
 				TestChatSummaryPresentationDoesNotReinterpretText(t)

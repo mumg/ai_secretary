@@ -375,9 +375,9 @@ def verify_dmg(dmg, version):
 
 def verify_bundled_plugins(directory):
     packages = json.loads((directory / 'plugins.json').read_text())
-    if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow', 'microsoft_office'}:
-        raise ValueError('DMG must contain Jira, Confluence, MTS Link, GitLab, MR workflow and Microsoft Office plugins')
-    expected_files = {'jira.secretary-plugin', 'confluence.secretary-plugin', 'mts_link.secretary-plugin', 'gitlab.secretary-plugin', 'mr_workflow.secretary-plugin', 'microsoft_office.secretary-plugin'}
+    if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow', 'microsoft_office', 'plantuml', 'mermaid'}:
+        raise ValueError('DMG must contain Jira, Confluence, MTS Link, GitLab, MR workflow, Microsoft Office and PlantUML/Mermaid plugins')
+    expected_files = {'jira.secretary-plugin', 'confluence.secretary-plugin', 'mts_link.secretary-plugin', 'gitlab.secretary-plugin', 'mr_workflow.secretary-plugin', 'microsoft_office.secretary-plugin', 'plantuml.secretary-plugin', 'mermaid.secretary-plugin'}
     for item in packages:
         file = directory / item['file']
         if file.name not in expected_files or digest(file) != item['sha256']:

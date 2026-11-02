@@ -1,0 +1,16 @@
+{
+  "id": "chat-presentation-file-transport",
+  "kind": "chat_presentation_file_transport",
+  "status": "implemented",
+  "condition": "A chat requests a presentation with image assets; the generated file is 4 MiB and its legacy base64 envelope exceeds the old 4 MiB workflow request limit.",
+  "reported_behavior": "The processor repeats a failed completion after each lease expires while the chat waits without an error or a saved file.",
+  "expected_behavior": "Workspace file transport accepts files through 2 GiB by copying an isolated path into core-owned storage; failed handoff is visible, delivery does not repeat generation, and session references protect files from cleanup.",
+  "checks": [
+    "TestBinaryToolCompletionAboveOldJSONLimit",
+    "TestPluginWorkspaceAcceptsTwoGiBAndCoreOwnsSnapshot",
+    "TestPluginWorkspaceCopiesInputAndRejectsForeignOutput",
+    "TestPluginWorkspaceNodeIsolationAndPersistentCache",
+    "TestPluginFileCleanupRetainsSessionsAndReleasesOrphans",
+    "TestStoppedFilePluginMakesLeasedCallFailWithoutWaitingForExpiry"
+  ]
+}

@@ -32,6 +32,7 @@ def build(destination: Path) -> None:
     (destination / 'skills.json').write_text(json.dumps([{
         'id': 'mts-presentation', 'file': package.name,
         'sha256': hashlib.sha256(raw).hexdigest(),
+        'replaces': json.loads((ROOT / 'scripts/builtin_skill_replacements.json').read_text())['mts-presentation'],
     }], indent=2) + '\n', encoding='utf-8')
 
 

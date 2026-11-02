@@ -55,8 +55,8 @@ func TestObjectChatResetIsScopedAndCancelsPendingWork(t *testing.T) {
 	}
 	call(t, s, "GET", "/api/v1/tasks/"+str(task, "id"), nil, 200)
 	policyJob(t, s, func(q *request) {
-		if q.wfOne(`SELECT state FROM wf_runs WHERE id=$1`, runID)["state"] != "CANCELLED" || q.wfOne(`SELECT state FROM wf_reviews WHERE id=$1`, reviewID)["state"] != "CANCELLED" {
-			t.Error("reset left durable work or confirmation running")
+		if len(q.wfRows(`SELECT id FROM wf_runs WHERE id=$1`, runID)) != 0 || len(q.wfRows(`SELECT id FROM wf_reviews WHERE id=$1`, reviewID)) != 0 {
+			t.Error("reset retained private execution or confirmation snapshots")
 		}
 	})
 	if modelCalls.Load() != before {

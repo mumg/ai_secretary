@@ -2593,6 +2593,33 @@
           }
         }
       }
+    },
+    "ChatDeliveryCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "complete",
+        "answer",
+        "basis",
+        "remaining"
+      ],
+      "properties": {
+        "complete": {
+          "type": "boolean"
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "basis": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "remaining": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
     }
   }
 }

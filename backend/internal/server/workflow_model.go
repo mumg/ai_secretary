@@ -123,7 +123,7 @@ func workflowComponent(id, label string, outputs ...string) M {
 	if id == "core.review" {
 		component["tool"] = true
 		component["output_schema"] = toolResultSchema(id)
-		component["llm_instructions"] = "Запрашивает решение пользователя без занятого воркера. answer_mode: confirmation, single, multiple или text. options: массив {id,label,description,value} либо =context.options. Результат context.review_answer всегда содержит status=APPROVED или REJECTED, включая простое подтверждение без вариантов, а также selected_ids, values, labels, text. Выход 0 — ответ, выход 1 — отмена; ветвление по значению делай core.condition. При единственном подходящем календаре не спрашивай выбор. Не считай решение подтверждением любых последующих действий."
+		component["llm_instructions"] = "Запрашивает решение пользователя без занятого воркера. answer_mode: confirmation только для подтверждения уже известных параметров; text для свободного уточнения недостающих условий, single/multiple для выбора вариантов. По умолчанию confirmation: текст ответа в нём не сохраняется, поэтому для вопроса о содержании обязательно укажи text. options: массив {id,label,description,value} либо =context.options. Результат context.review_answer всегда содержит status=APPROVED или REJECTED, включая простое подтверждение без вариантов, а также selected_ids, values, labels, text. Выход 0 — ответ, выход 1 — отмена; ветвление по значению делай core.condition. При единственном подходящем календаре не спрашивай выбор. Не считай решение подтверждением любых последующих действий."
 	}
 	if id == "core.trigger" {
 		obj(component, "parameters_schema")["required"] = []string{"object_type"}
@@ -331,7 +331,11 @@ func (q *request) validateWorkflowDepth(g workflowGraph, depth int) {
 		if str(workflowNodeOptions(n), "on_error") == "continue" && !boolean(workflowNodeOptions(n), "optional") {
 			fail(422, "A required step cannot be skipped on error")
 		}
-		if len(workflowJSON(n.Parameters)) > 256<<10 {
+		parameterLimit := 256 << 10
+		if n.Type == "core.chat_context.save" || n.Type == "core.chat_context.patch" || n.Parameters["context_patch"] != nil && str(n.Parameters, "context_id") != "" {
+			parameterLimit = (32 << 20) + 4096
+		}
+		if len(workflowJSON(n.Parameters)) > parameterLimit {
 			fail(422, "Node parameters too large")
 		}
 	}

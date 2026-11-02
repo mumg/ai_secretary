@@ -1,0 +1,9 @@
+{
+  "id": "plugin-context-schema-diagnostics",
+  "kind": "plugin_context_schema_diagnostics",
+  "status": "pending",
+  "condition": "A user requests one presentation with 120 neutral pages while the available export tool allows at most 100. The draft is passed by a private chat-context reference.",
+  "reported_behavior": "Validation returned only a generic context/schema mismatch. The model did not receive the failing field or limit and generated another large draft instead of explaining the constraint.",
+  "expected_behavior": "Reject the resolved data before plugin execution, preserve the source draft, and report the actual field, element count and schema limit. The real chat explains the constraint without silently truncating the file.",
+  "checks": ["TestPluginContextSchemaErrorsExplainActualLimit", "TestLivePresentationNegativePaths/N5-page-limit"]
+}

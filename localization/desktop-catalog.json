@@ -3742,5 +3742,257 @@
   "Не удалось обновить список моделей NPU": {
     "en": "Could not refresh NPU models",
     "zh": "无法刷新 NPU 模型列表"
+  },
+  "Прикрепите до 10 файлов: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, PNG или JPEG. До 2 ГБ на файл.": {
+    "en": "Attach up to 10 files: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, PNG or JPEG. Up to 2 GiB per file.",
+    "zh": "最多附加 10 个文件：DOCX、XLSX、PPTX、PDF、TXT、Markdown、CSV、PNG 或 JPEG。每个文件不超过 2 GiB。"
+  },
+  "Индексация контекста чата": {
+    "en": "Chat context indexing",
+    "zh": "聊天上下文索引"
+  },
+  "Поиск в контексте чата": {
+    "en": "Chat context search",
+    "zh": "聊天上下文搜索"
+  },
+  "Отбор контекста чата": {
+    "en": "Chat context relevance selection",
+    "zh": "聊天上下文相关性筛选"
+  },
+  "PAT каталога (необязательно)": {
+    "en": "Catalog PAT (optional)",
+    "zh": "目录 PAT（可选）"
+  },
+  "PAT сохранён": {
+    "en": "PAT saved",
+    "zh": "PAT 已保存"
+  },
+  "URL каталога": {
+    "en": "Catalog URL",
+    "zh": "目录 URL"
+  },
+  "Адрес HTTP(S)-прокси": {
+    "en": "HTTP(S) proxy address",
+    "zh": "HTTP(S) 代理地址"
+  },
+  "Аутентификация прокси": {
+    "en": "Proxy authentication",
+    "zh": "代理身份验证"
+  },
+  "Без аутентификации": {
+    "en": "No authentication",
+    "zh": "无需身份验证"
+  },
+  "Без прокси": {
+    "en": "No proxy",
+    "zh": "不使用代理"
+  },
+  "Будет использовано подключение «{0}»; повторный PAT не нужен.": {
+    "en": "The “{0}” connection will be used; no additional PAT is needed.",
+    "zh": "将使用“{0}”连接，无需再次提供 PAT。"
+  },
+  "В каталоге пока нет проверенных навыков": {
+    "en": "No verified skills in this catalog yet",
+    "zh": "此目录尚无已验证技能"
+  },
+  "Включить": {
+    "en": "Enable",
+    "zh": "启用"
+  },
+  "Включён": {
+    "en": "Enabled",
+    "zh": "已启用"
+  },
+  "Выключить": {
+    "en": "Disable",
+    "zh": "禁用"
+  },
+  "Каталог просканирован": {
+    "en": "Catalog scanned",
+    "zh": "目录已扫描"
+  },
+  "Каталоги навыков": {
+    "en": "Skill catalogs",
+    "zh": "技能目录"
+  },
+  "Каталоги пока не подключены": {
+    "en": "No catalogs connected yet",
+    "zh": "尚未连接目录"
+  },
+  "Название каталога": {
+    "en": "Catalog name",
+    "zh": "目录名称"
+  },
+  "Несовместим": {
+    "en": "Incompatible",
+    "zh": "不兼容"
+  },
+  "Нужны инструменты": {
+    "en": "Tools required",
+    "zh": "需要工具"
+  },
+  "Ошибка сканирования": {
+    "en": "Scan failed",
+    "zh": "扫描失败"
+  },
+  "Пароль сохранён": {
+    "en": "Password saved",
+    "zh": "密码已保存"
+  },
+  "Подключить каталог": {
+    "en": "Connect catalog",
+    "zh": "连接目录"
+  },
+  "Проверить и установить": {
+    "en": "Inspect and install",
+    "zh": "检查并安装"
+  },
+  "Системный прокси": {
+    "en": "System proxy",
+    "zh": "系统代理"
+  },
+  "Сканирование каталога…": {
+    "en": "Scanning catalog…",
+    "zh": "正在扫描目录…"
+  },
+  "Сканировать снова": {
+    "en": "Scan again",
+    "zh": "重新扫描"
+  },
+  "Совместим": {
+    "en": "Compatible",
+    "zh": "兼容"
+  },
+  "Сохранить каталог": {
+    "en": "Save catalog",
+    "zh": "保存目录"
+  },
+  "Удалить каталог": {
+    "en": "Remove catalog",
+    "zh": "移除目录"
+  },
+  "Удалить каталог? Установленные навыки сохранятся.": {
+    "en": "Remove this catalog? Installed skills will be retained.",
+    "zh": "移除此目录？已安装技能将予以保留。"
+  },
+  "Удалить сохранённый PAT": {
+    "en": "Delete saved PAT",
+    "zh": "删除已保存的 PAT"
+  },
+  "Удалить сохранённый пароль прокси": {
+    "en": "Delete saved proxy password",
+    "zh": "删除已保存的代理密码"
+  },
+  "Указать прокси": {
+    "en": "Specify proxy",
+    "zh": "指定代理"
+  },
+  "Установлена другая редакция": {
+    "en": "A different revision is installed",
+    "zh": "已安装其他版本"
+  },
+  "Эта редакция установлена": {
+    "en": "This revision is installed",
+    "zh": "已安装此版本"
+  },
+  "Установка": {
+    "en": "Installation",
+    "zh": "安装"
+  },
+  "Установить пакет": {
+    "en": "Install package",
+    "zh": "安装技能包"
+  },
+  "Добавить каталог": {
+    "en": "Add catalog",
+    "zh": "添加目录"
+  },
+  "Изменить каталог": {
+    "en": "Edit catalog",
+    "zh": "编辑目录"
+  },
+  "URL или org/repo": {
+    "en": "URL or org/repo",
+    "zh": "URL 或 org/repo"
+  },
+  "GitHub: org/repo или полный URL. GitLab: URL репозитория и настроенный источник плагина.": {
+    "en": "GitHub: org/repo or a full URL. GitLab: a repository URL and a configured plugin source.",
+    "zh": "GitHub：org/repo 或完整 URL。GitLab：仓库 URL 和已配置的插件来源。"
+  },
+  "Будет использовано подключение «{0}».": {
+    "en": "The “{0}” connection will be used.",
+    "zh": "将使用“{0}”连接。"
+  },
+  "Заменить установленный навык «{0}»?": {
+    "en": "Replace the installed skill “{0}”?",
+    "zh": "替换已安装的技能“{0}”？"
+  },
+  "Навык несовместим": {
+    "en": "The skill is incompatible",
+    "zh": "技能不兼容"
+  },
+  "Назад к каталогам": {
+    "en": "Back to catalogs",
+    "zh": "返回目录列表"
+  },
+  "Навыки каталога «{0}»": {
+    "en": "Skills in “{0}”",
+    "zh": "“{0}”中的技能"
+  },
+  "Что делает": {
+    "en": "What it does",
+    "zh": "功能简介"
+  },
+  "Совместимость": {
+    "en": "Compatibility",
+    "zh": "兼容性"
+  },
+  "Установлен": {
+    "en": "Installed",
+    "zh": "已安装"
+  },
+  "Укажите URL каталога или org/repo для GitHub": {
+    "en": "Enter a catalog URL or org/repo for GitHub",
+    "zh": "请输入目录 URL 或 GitHub 的 org/repo"
+  },
+  "Навык": {
+    "en": "Skill",
+    "zh": "技能"
+  },
+  "+ Подключить": {
+    "en": "+ Connect",
+    "zh": "+ 连接"
+  },
+  "Подключить": {
+    "en": "Connect",
+    "zh": "连接"
+  },
+  "Изменить подключение": {
+    "en": "Edit connection",
+    "zh": "编辑连接"
+  },
+  "Настройка подключения": {
+    "en": "Connection setup",
+    "zh": "连接设置"
+  },
+  "Выбрать папки": {
+    "en": "Choose folders",
+    "zh": "选择文件夹"
+  },
+  "Подключений пока нет. Подключите почту, локальные папки или данные плагинов.": {
+    "en": "No connections yet. Connect mail, local folders, or plugin data.",
+    "zh": "暂无连接。请连接邮件、本地文件夹或插件数据。"
+  },
+  "Загружайте и удаляйте пакеты. Подключение и настройка выполняются в «Подключениях».": {
+    "en": "Upload and remove packages. Connect and configure them in Connections.",
+    "zh": "上传和移除插件包。请在“连接”中添加和配置连接。"
+  },
+  "Адрес, авторизация и данные настраиваются в следующем мастере.": {
+    "en": "Configure the address, sign-in, and data in the next wizard.",
+    "zh": "在下一步向导中配置地址、登录信息和数据。"
+  },
+  "Один вход для чтения ссылок, индексации страниц и разделов и публикации в Confluence. Области данных и проекты выбираются в мастере.": {
+    "en": "One sign-in for reading links, indexing pages and spaces, and publishing to Confluence. Choose data scopes and projects in the wizard.",
+    "zh": "一次登录即可读取链接、索引页面和空间并发布到 Confluence。在向导中选择数据范围和项目。"
   }
 }

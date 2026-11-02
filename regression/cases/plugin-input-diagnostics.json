@@ -1,0 +1,13 @@
+{
+  "id": "plugin-input-diagnostics",
+  "kind": "plugin_input_diagnostics",
+  "status": "pending",
+  "condition": "A saved document uses a configured font minimum and contains a text box too small for one technology line. The user asks to show the title page.",
+  "reported_behavior": "The renderer rejected the box with an exact field path, but the SDK replaced it with a generic execution error. The model repeated failed rendering attempts until the chat turn timed out without a preview.",
+  "expected_behavior": "An opted-in safe provider validation message reaches the model with its field path and corrective instruction. The model can repair layout while preserving content and font constraints. Unexpected library exceptions remain concealed; failed operations never count as delivered images.",
+  "checks": [
+    "TestOfficePublicInputDiagnostics",
+    "TestLiveChatRecoversFromProviderInputDiagnostic",
+    "TestLiveMWSPresentationSimulatedUser"
+  ]
+}

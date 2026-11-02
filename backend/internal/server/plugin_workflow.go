@@ -8,7 +8,11 @@ import (
 func (q *request) workflowBody(permission string) (M, M) {
 	plugin, raw := q.signedPlugin(permission)
 	var body M
-	if len(raw) > 4<<20 || json.Unmarshal(raw, &body) != nil || body == nil {
+	limit := 4 << 20
+	if permission == pluginWorkflowExecute && pluginBinary(plugin) {
+		limit = 32 << 20 // Compatibility for existing base64 processors.
+	}
+	if len(raw) > limit || json.Unmarshal(raw, &body) != nil || body == nil {
 		fail(422, "Invalid workflow request")
 	}
 	return plugin, body

@@ -94,7 +94,11 @@ func (q *request) archiveQueryVector(text string) ([]float32, string) {
 // archiveSemanticDistance is the cosine distance; pgvector uses its index,
 // standard PostgreSQL computes the same distance over arrays.
 func (q *request) archiveSemanticDistance(vectorParam string, vector []float32) (string, any) {
-	if ragVectorAvailable(q) {
+	return cosineDistanceSQL(vectorParam, vector, ragVectorAvailable(q))
+}
+
+func cosineDistanceSQL(vectorParam string, vector []float32, accelerated bool) (string, any) {
+	if accelerated {
 		raw, _ := json.Marshal(vector)
 		return `(x.embedding::public.vector(768) OPERATOR(public.<=>) ` + vectorParam + `::public.vector(768))`, string(raw)
 	}

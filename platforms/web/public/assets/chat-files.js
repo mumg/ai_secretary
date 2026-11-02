@@ -18,9 +18,9 @@
     }
     function add(files,id=key()) {
       const rows=files.map(file=>file.token?file:{file,filename:file.name,size_bytes:file.size});
-      if(items(id).length+rows.length>10 || rows.some(row=>!row.size_bytes||row.size_bytes>16*1024*1024||! /\.(docx|xlsx|pptx|pdf|txt|md|csv|png|jpe?g)$/i.test(row.filename)) || [...items(id),...rows].reduce((n,row)=>n+row.size_bytes,0)>32*1024*1024) {
+      if(items(id).length+rows.length>10 || rows.some(row=>!row.size_bytes||row.size_bytes>2*1024*1024*1024||! /\.(docx|xlsx|pptx|pdf|txt|md|csv|png|jpe?g)$/i.test(row.filename))) {
         for(const row of rows)if(row.token)window.SecretaryDesktopFiles?.forget?.(row.token);
-        onError(t('Прикрепите до 10 файлов: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, PNG или JPEG. До 16 МБ на файл и 32 МБ на сообщение.'));return;
+        onError(t('Прикрепите до 10 файлов: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, PNG или JPEG. До 2 ГБ на файл.'));return;
       }
       drafts.set(id,[...items(id),...rows]);render();
     }

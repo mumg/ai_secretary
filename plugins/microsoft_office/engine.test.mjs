@@ -6,6 +6,23 @@ import {createDocx,createXlsx,createPptx,readDocx,readXlsx,readPptx,inspectFile,
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQ1sAAAAASUVORK5CYII=','base64');
 const asset=async()=>({data_base64:png.toString('base64')});
 
+test('PPTX notes preserve the full source facts while visible text is brief',async()=>{
+ const source='План модернизации на 2032 год.\n\n'+Array.from({length:50},(_,i)=>`Исходный пункт ${i+1}: проверка границ, маршрутов и конфигураций.`).join('\n')+'\n\n| Показатель | До | После |\n| Отклик | 850 мс | 180 мс |\nПримечание: демонстрационные данные.';
+ const file=await createPptx({slides:[{title:'Нейтральный план',blocks:[{type:'text',text:'Один краткий вывод',font_size:24}],notes:source}]},asset);
+ const result=readPptx(file);
+ assert.equal(result.items[0].notes,source);
+ assert.ok(!result.items[0].blocks.some(block=>String(block.text||'').includes('Исходный пункт 50')));
+});
+
+test('PPTX chart uses the supplied theme palette',async()=>{
+ const file=await createPptx({theme:{accent:'FF0032',foreground:'000000',muted:'333333'},slides:[{blocks:[{type:'chart',chart_type:'bar',series:[{name:'Before',labels:['API'],values:[850]},{name:'After',labels:['API'],values:[180]}],x:1,y:1,w:10,h:5}]}]},asset);
+ const charts=Object.entries(unpack(file)).filter(([name])=>/^ppt\/charts\/chart\d+\.xml$/.test(name));
+ assert.equal(charts.length,1);
+ const colors=[...Buffer.from(charts[0][1]).toString().matchAll(/<a:srgbClr val="([A-Fa-f0-9]+)"/g)].map(m=>m[1].toUpperCase());
+ assert.ok(colors.includes('FF0032'));
+ assert.ok(colors.every(c=>['FF0032','000000','333333','FFFFFF'].includes(c)),colors.join(','));
+});
+
 test('DOCX preserves headings, paragraphs, Unicode, lists, tables and images',async()=>{
  const doc=await createDocx({title:'Synthetic document',blocks:[{type:'heading',text:'Нейтральный документ'},{type:'paragraph',text:'A & B < C'},{type:'list',text:'First item'},{type:'table',rows:[['Column A','Column B'],['Alpha','42']]},{type:'image',file_id:'synthetic-image',width:120,height:120}]},asset);
  assert.equal(inspectFile(doc).format,'docx');

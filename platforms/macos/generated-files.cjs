@@ -8,7 +8,7 @@ const execFile = promisify(require('node:child_process').execFile);
 const { tr } = require('./i18n.cjs');
 
 const channel = 'secretary:open-generated-file';
-const maxBytes = 16 * 1024 * 1024;
+const maxBytes = 2 * 1024 * 1024 * 1024;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function filenameAllowed(value) {
   return typeof value === 'string' && Buffer.byteLength(value) <= 200 &&
@@ -43,7 +43,7 @@ function registerIPC(ipcMain, getContents, getOrigin, shell, tempRoot = os.tmpdi
   }
   async function localRequest(route, body) {
     const response=await (options.fetch||globalThis.fetch)(getOrigin()+route,{method:'POST',redirect:'error',
-      signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/json','X-Secretary-Desktop':'files-v1'},body:JSON.stringify(body)});
+      signal:AbortSignal.timeout(300000),headers:{'Content-Type':'application/json','X-Secretary-Desktop':'files-v1'},body:JSON.stringify(body)});
     if(!response.ok)throw Error('Local file transfer failed');return response.json();
   }
   async function remember(paths) {
@@ -75,12 +75,8 @@ function registerIPC(ipcMain, getContents, getOrigin, shell, tempRoot = os.tmpdi
     if(file.saved?.session===session)return file.saved.metadata;
     try {
       return await transfer(false,async grant=>{
-        const input=await fs.open(file.source,'r'),chunks=[];let length=0;
-        try {for await(const part of input.createReadStream()){length+=part.length;if(length>maxBytes)throw Error('Invalid file size');chunks.push(part);}}
-        finally {await input.close().catch(()=>{});}
-        const bytes=Buffer.concat(chunks);
-        if(bytes.length<1||bytes.length>maxBytes)throw Error('Invalid file size');
-        await fs.writeFile(path.join(grant.directory,'payload'),bytes,{mode:0o600});
+        await fs.copyFile(file.source,path.join(grant.directory,'payload'));
+        await fs.chmod(path.join(grant.directory,'payload'),0o600);
         const metadata=await localRequest(`/api/v1/chat/sessions/${session}/files`,{...grant,filename:path.basename(file.source)});
         file.saved={session,metadata};await fs.rm(grant.directory,{recursive:true,force:true});return metadata;
       });
@@ -104,7 +100,7 @@ function registerIPC(ipcMain, getContents, getOrigin, shell, tempRoot = os.tmpdi
       });
     }
     const fetch = suffix => contents.session.fetch(`${origin}/api/v1/files/${id}${suffix}`, {
-      redirect: 'error', signal: AbortSignal.timeout(30000),
+      redirect: 'error', signal: AbortSignal.timeout(300000),
     });
     const response = await fetch('');
     if (!response.ok) throw Error('File metadata unavailable');
@@ -114,25 +110,21 @@ function registerIPC(ipcMain, getContents, getOrigin, shell, tempRoot = os.tmpdi
         !/^[a-f0-9]{64}$/.test(metadata.sha256)) throw Error('Invalid generated file');
     const download = await fetch('/download');
     if (!download.ok || !download.body) throw Error('File unavailable');
-    const reader = download.body.getReader(), chunks = [];
-    let length = 0;
-    try {
-      while (true) {
-        const part = await reader.read();
-        if (part.done) break;
-        length += part.value.length;
-        if (length > metadata.size_bytes) throw Error('File exceeds declared size');
-        chunks.push(Buffer.from(part.value));
-      }
-    } finally { await reader.cancel().catch(() => {}); }
-    const bytes = Buffer.concat(chunks);
-    if (length !== metadata.size_bytes || createHash('sha256').update(bytes).digest('hex') !== metadata.sha256)
-      throw Error('File integrity check failed');
     const directory = await fs.mkdtemp(path.join(tempRoot, 'AI-Secretary-file-'));
     await fs.chmod(directory, 0o700);
     const target = path.join(directory, metadata.filename);
-    try { await fs.writeFile(target, bytes, { flag: 'wx', mode: 0o600 }); }
-    catch (error) { await fs.rm(directory, { recursive: true, force: true }); throw error; }
+    const output = await fs.open(target, 'wx', 0o600), hash = createHash('sha256');
+    const reader = download.body.getReader(); let length = 0;
+    try {
+      while (true) {
+        const part = await reader.read(); if (part.done) break;
+        length += part.value.length;
+        if (length > metadata.size_bytes) throw Error('File exceeds declared size');
+        const chunk=Buffer.from(part.value); hash.update(chunk); await output.writeFile(chunk);
+      }
+      if (length !== metadata.size_bytes || hash.digest('hex') !== metadata.sha256) throw Error('File integrity check failed');
+    } catch(error) { await output.close();await fs.rm(directory,{recursive:true,force:true});throw error; }
+    finally { await output.close().catch(()=>{});await reader.cancel().catch(()=>{}); }
     copies.set(id, target);
     return target;
   }

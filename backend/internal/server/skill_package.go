@@ -24,6 +24,7 @@ var skillNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 type skillToolRequirement struct {
 	PackageID string `json:"package_id"`
 	ToolID    string `json:"tool_id"`
+	Optional  bool   `json:"optional,omitempty"`
 }
 type skillRequirements struct {
 	Tools []skillToolRequirement `json:"tools"`
@@ -71,6 +72,9 @@ func inspectSkillPackage(raw []byte) (skillPackage, error) {
 			}
 			if file.FileInfo().IsDir() {
 				continue
+			}
+			if file.Mode().Perm()&0111 != 0 {
+				return p, fmt.Errorf("Исполняемые ресурсы навыка запрещены: %s", name)
 			}
 			if !file.Mode().IsRegular() || names[strings.ToLower(name)] || len(p.Files) >= 128 || file.UncompressedSize64 > 16<<20 {
 				return p, invalid
@@ -161,6 +165,9 @@ func inspectSkillPackage(raw []byte) (skillPackage, error) {
 				return p, invalid
 			}
 		}
+	}
+	if err := validateSkillResources(p.Files); err != nil {
+		return p, err
 	}
 	names := make([]string, 0, len(p.Files))
 	for name := range p.Files {

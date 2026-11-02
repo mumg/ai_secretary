@@ -94,43 +94,27 @@ func acquireLLMSlotAt(ctx context.Context, tx pgx.Tx, capacity int, base int64) 
 var delegationIDProperty = regexp.MustCompile(`"delegation_id"\s*:\s*\{[^{}]*\}`)
 var chatToolIDProperty = regexp.MustCompile(`"tool_id"\s*:\s*\{[^{}]*\}`)
 
-var chatArgumentsProperty = regexp.MustCompile(`"arguments"\s*:\s*\{\s*"type"\s*:\s*"object"\s*\}`)
-
-// chatArgumentsSchema constrains generated arguments to the contracts of the
-// tools offered in this call. Self-contained schemas only: references and
-// oversized catalogs keep the generic object, validated before execution.
-func chatArgumentsSchema(tools []M) json.RawMessage {
-	variants, seen := []any{}, map[string]bool{}
-	for _, tool := range tools {
-		schema := obj(tool, "input_schema")
-		if len(schema) == 0 || str(schema, "type") != "object" {
-			return nil
-		}
-		encoded := string(workflowJSON(schema))
-		if strings.Contains(encoded, `"$ref"`) || strings.Contains(encoded, `"$defs"`) || strings.Contains(encoded, `"definitions"`) {
-			return nil
-		}
-		if !seen[encoded] {
-			seen[encoded] = true
-			variants = append(variants, schema)
-		}
-	}
-	if len(variants) == 0 {
-		return nil
-	}
-	encoded, err := json.Marshal(M{"anyOf": variants})
-	if err != nil || len(encoded) > 32768 {
-		return nil
-	}
-	return encoded
-}
-
+// Tool IDs are constrained to the offered catalog. Argument objects stay
+// generic here: a union independent of tool_id can force another tool's shape
+// (and even suppress an explicitly requested optional field). The executor
+// validates arguments against the selected tool's own contract before use.
 func generationSchema(name string, user any) json.RawMessage {
 	base := llmWireSchemas[name]
 	if name == "ChatIntent" {
 		var wire M
 		_ = json.Unmarshal(base, &wire)
 		wire["required"] = []string{"category", "continuation_request_id"}
+		if input, ok := user.(M); ok {
+			if tasks, present := input["previous_tasks"]; present {
+				ids, seen := []any{nil}, map[string]bool{}
+				for _, task := range workflowRecords(tasks) {
+					if id := str(task, "request_id"); validUUID(id) && !seen[id] {
+						ids, seen[id] = append(ids, id), true
+					}
+				}
+				obj(obj(wire, "properties"), "continuation_request_id")["enum"] = ids
+			}
+		}
 		return workflowJSON(wire)
 	}
 	if name == "ChatToolStart" || name == "ChatToolDecision" {
@@ -144,9 +128,7 @@ func generationSchema(name string, user any) json.RawMessage {
 			if len(ids) > 0 {
 				property := must(json.Marshal(M{"type": "string", "enum": ids}))
 				base = chatToolIDProperty.ReplaceAllLiteral(base, append([]byte(`"tool_id":`), property...))
-				if arguments := chatArgumentsSchema(workflowRecords(input["tools"])); arguments != nil {
-					base = chatArgumentsProperty.ReplaceAllLiteral(base, append([]byte(`"arguments":`), arguments...))
-				}
+
 				return base
 			}
 		}
@@ -419,6 +401,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	user, system, err = q.chatLLMInput(call, cfg, outputTokens)
 	if err != nil {
 		return nil, err
+	}
+	// Previous task candidates are added by the server during context assembly;
+	// constrain the wire to that scoped list, never to IDs from caller history.
+	if schema == "ChatIntent" && call.schemaInput == nil {
+		schemaUser = user
 	}
 	call.Input, call.Prompt = user, system
 	defer func() {
@@ -912,7 +899,7 @@ func llmUserContent(user any) (string, error) {
 var llmInputVolatileKeys = []string{
 	"task_context", "understanding", "plan", "active_skills", "working_context", "current_previews",
 	"observations", "user_decisions", "user_updates", "new_messages", "dialogue", "control_state", "active", "reviews", "active_waits",
-	"current_step", "phase", "execution_progress", "context_window", "automation_rules", "timezone", "now", "current_datetime",
+	"current_step", "phase", "execution_progress", "execution_timeline", "context_window", "automation_rules", "timezone", "now", "current_datetime",
 }
 
 func llmInputKeyRank(key string) int {

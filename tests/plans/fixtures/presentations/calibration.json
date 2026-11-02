@@ -1,0 +1,39 @@
+{
+  "controls": [
+    {
+      "file": "good-1.png",
+      "expected": "good",
+      "rubric": "style"
+    },
+    {
+      "file": "good-2.png",
+      "expected": "good",
+      "rubric": "layout"
+    },
+    {
+      "file": "good-3.png",
+      "expected": "good",
+      "rubric": "readability"
+    },
+    {
+      "file": "bad-blue.png",
+      "expected": "bad",
+      "rubric": "style"
+    },
+    {
+      "file": "bad-overlap.png",
+      "expected": "bad",
+      "rubric": "layout"
+    },
+    {
+      "file": "bad-logo.png",
+      "expected": "bad",
+      "rubric": "style"
+    }
+  ],
+  "changed_number": {
+    "file": "changed-number.pptx",
+    "source": "Демонстрационный отклик API: 850 мс",
+    "actual": "Демонстрационный отклик API: 580 мс"
+  }
+}
