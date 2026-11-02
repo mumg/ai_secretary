@@ -87,7 +87,7 @@ class BundledComponentsTests(unittest.TestCase):
             packages = []
             names = {'jira': 'jira_resources', 'confluence': 'confluence_resources',
                      'mts_link': 'mts_link_meetings', 'gitlab': 'gitlab_resources',
-                     'mr_workflow': 'mr_review_workflow', 'microsoft_office': 'microsoft_office'}
+                     'mr_workflow': 'mr_review_workflow', 'microsoft_office': 'microsoft_office', 'plantuml': 'plantuml', 'mermaid': 'mermaid'}
             for name, plugin_id in names.items():
                 file = root / (name + '.secretary-plugin')
                 file.write_bytes(b'synthetic plugin')
@@ -99,7 +99,7 @@ class BundledComponentsTests(unittest.TestCase):
             (root / 'skills.json').write_text(json.dumps(skills))
             build.verify_bundled_plugins(root)
             (root / 'plugins.json').write_text(json.dumps(packages[:-1]))
-            with self.assertRaisesRegex(ValueError, 'Microsoft Office'):
+            with self.assertRaisesRegex(ValueError, 'Mermaid'):
                 build.verify_bundled_plugins(root)
             (root / 'plugins.json').write_text(json.dumps(packages))
             (root / 'skills.json').write_text('[]')

@@ -13,19 +13,19 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGINS = ("jira", "confluence", "mts_link", "mr_workflow", "gitlab", "microsoft_office")
+PLUGINS = ("jira", "confluence", "mts_link", "mr_workflow", "gitlab", "microsoft_office", "plantuml", "mermaid")
 
 
 def build(destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     metadata = []
     for name in PLUGINS:
-        if name == "microsoft_office":
+        if name in {"microsoft_office", "plantuml", "mermaid"}:
             # Always bundle the current source and locked dependencies, never a
-            # stale locally built Office runtime.
+            # stale locally built Node.js runtime.
             npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
             if npm is None:
-                raise RuntimeError("npm is required to build the bundled Office plugin")
+                raise RuntimeError("npm is required to build the bundled Node.js plugins")
             subprocess.run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
                            cwd=ROOT / "plugins" / name, check=True)
             subprocess.run([npm, "run", "build"], cwd=ROOT / "plugins" / name, check=True)
@@ -37,7 +37,7 @@ def build(destination: Path) -> None:
             raise ValueError(f"Invalid bundled plugin size: {name}")
         with zipfile.ZipFile(package) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            expected_id = {"mts_link": "mts_link_meetings", "mr_workflow": "mr_review_workflow", "microsoft_office": "microsoft_office"}.get(name, f"{name}_resources")
+            expected_id = {"mts_link": "mts_link_meetings", "mr_workflow": "mr_review_workflow", "microsoft_office": "microsoft_office", "plantuml": "plantuml", "mermaid": "mermaid"}.get(name, f"{name}_resources")
             if manifest["id"] != expected_id:
                 raise ValueError(f"Unexpected bundled plugin ID: {name}")
             for file, expected in manifest["sha256"].items():

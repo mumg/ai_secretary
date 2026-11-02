@@ -2,6 +2,12 @@
 
 Product requirements and privacy boundaries: [requirements/support.md](../../requirements/support.md).
 
+Prepared LLM instructions: [self-diagnosis prompt](prompts/self-diagnosis.ru.md).
+They describe discovery, evidence-based diagnosis and the existing Support fallback.
+The proposed in-chat tool is specified in
+[LLM self-diagnostics requirements](../../requirements/llm-self-diagnostics.md);
+this documentation does not register that tool or inject the prompt at runtime.
+
 The client has no remote shell, arbitrary SQL, arbitrary URLs, file download,
 raw log, screenshot or memory-dump interface. The Windows process performs all
 checks locally and projects outputs through the fixed numeric catalog or the

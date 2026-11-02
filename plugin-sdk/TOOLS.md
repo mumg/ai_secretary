@@ -66,13 +66,20 @@ contract digest; disabled sources are filtered before retrieval.
 ## Binary processors (Office)
 
 Declare `file_transport: "binary"`, `kind: "tools"` and only `workflow.execute`.
-These processors have no configuration or file API. Bundle dependencies into
-one entrypoint: the runtime permits loading that file, not reading other host
-files or writing to disk. Sources, not processors, scan folders/download data.
+These processors have no source configuration. New processors declare
+`workspace_files: true`. The host provides a persistent private directory per
+installation, copies selected inputs into a call directory, and supplies their
+paths through `execution.workspace`. The plugin may read and write its own
+workspace and cache, including with streams. It cannot access other plugin
+directories or core storage. Sources, not processors, scan external folders.
 
-The host resolves explicit `file_id` arguments (including image blocks) and
-supplies `execution.binaryInputs[id] = {file, data_base64}`. Total input is
-bounded to 16 MiB. No workflow envelope, project routing or source path is sent.
+The host resolves explicit `file_id` arguments (including image blocks).
+`execution.workspace.input(id)` supplies metadata and a path to a private copy;
+`readStream(id)` reads incrementally. `writeOutput(stream)` returns `file_output`
+with a relative path. The core copies and hashes the output before issuing
+its own file ID. Files support up to 2 GiB without JSON/base64 inflation.
+Legacy processors continue receiving `execution.binaryInputs[id] = {file, data_base64}`
+for small inputs. No workflow envelope, project routing or source path is sent.
 A read handler returns `{text, truncated}` or its declared structured result.
 For generation declare `binary_output: true`, `side_effects: true`,
 `idempotent: true` and return:
@@ -168,31 +175,48 @@ Behavioral requirements: [RAG file tools](../requirements/rag-file-tools.md) and
 
 ## Preview transport
 
-Product behavior is specified in [AI-chat previews](../requirements/chat-previews.md).
-A binary tool may declare `preview_format: "slides"` and
-`preview_export_tool: "create_pptx"`. The latter identifies the companion assembly
-tool in its own package. Both are ordinary tools selected by the chat LLM.
-Readiness is interpreted from the user conversation; the host never starts
-assembly in response to a preview or a UI approval control.
+Input validation can throw `ToolInputError` exported by `tools.mjs` with a
+bounded message safe for the caller, including an offending field path and
+the correction needed. The worker sends that diagnostic as a failed operation
+with `outcome_unknown: false`. Do not include secrets or source contents.
+Unexpected exceptions keep the generic execution error; their messages are
+not automatically exposed to the model or logs.
 
-The handler returns raster bytes through a separate transport:
+Product behavior is specified in [AI-chat previews](../requirements/chat-previews.md).
+A binary tool declares `preview_format: "pages"`. Its source input is opaque to
+core: it may be diagram text, image references, a document model or other JSON.
+The optional `preview_export_tool` names a companion binary export tool in the
+same package. A standalone image renderer does not need a separate export tool.
+Both preview and export remain ordinary LLM-selected tools.
 
 ```js
-return {preview_output: {format: 'slides', pages: [
-  {key: 'intro', title: 'Example', notes: 'Speaker notes',
+return {preview_output: {format: 'pages', pages: [
+  {key: 'example', position: 0, title: 'Example', notes: '',
    media_type: 'image/png', data_base64: pngBytes.toString('base64')}
 ]}};
 ```
 
-Keys match the corresponding `arguments.slides[].id`; omitted slide IDs are
-assigned by the host. An optional `page` selects a single 1-based slide. The SDK
-keeps `preview_output` separate from ordinary `result`; core validates and stores
-the PNG and returns only metadata to the model. No SVG or HTML preview transport
-is accepted. Images are delivered only within the originating chat session.
+Keys and zero-based positions must be unique in the result. The renderer owns
+source validation and any page-selection parameters. Core checks raster bytes
+and transport metadata, stores the images in the originating chat and exposes
+only metadata to the model. SVG and HTML are not executable preview payloads.
+The tool's `output_schema` validates its ordinary result metadata before any
+image is persisted. Core then supplies its own artifact descriptor (`id`,
+`session_id`, `pages`, authenticated image and download URLs); that descriptor
+does not have to match the plugin's raw metadata schema. Each page exposes a
+core-owned `file_id` that another tool can receive through ordinary file transport.
+The old source-coupled `preview_format: "slides"` protocol remains compatible
+for older packages; new renderers use `pages`.
 
-Office tools accept either full arguments or `context_id` + `context_revision`.
-The host resolves the current session's [working memory](../requirements/chat-context-memory.md)
-into arguments at the execution boundary, with optimistic version validation.
-The processor receives the data, never an API for browsing chat memory. Declare
-both alternatives in the input schema (`anyOf`). Ordinary final assembly remains
-an explicit LLM tool call; only that call can produce the final file.
+Tools may opt into `context_id` + `context_revision` in their input schema. The
+host resolves the current session's [working data](../requirements/chat-context-memory.md)
+at the execution boundary; its JSON structure remains the provider's contract.
+The processor receives data rather than access to chat memory. Additional declared
+input fields may supply options absent from the working value; to override an
+existing field, its schema property must declare `x-context-override: true`. Core
+does not maintain a format-specific list of option names. A compound
+`context_patch` is schema-checked and committed before dispatch. Provider-side
+content validation can still fail; that failure must not be reported as a
+created file or image. A real export remains an explicit tool call when needed.
+
+Workspace ownership and reference-aware cleanup: [requirements](../requirements/plugins/file-workspaces.md).

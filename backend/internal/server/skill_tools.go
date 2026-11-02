@@ -47,6 +47,28 @@ func chatRememberSkill(agent, result M) {
 	agent["skills"] = skills
 	agent["loaded"] = chatMergeTools(workflowRecords(result["tools"]), workflowRecords(agent["loaded"]), 24)
 }
+
+// A method is bound to the saved artifact, never to unrelated conversations or
+// a previous assistant's claims. Only identity/digest are persisted. Enabled
+// state and current instructions are checked again on every inference.
+func (q *request) chatWorkingSkills(original M) []M {
+	if !validUUID(str(original, "id")) {
+		return nil
+	}
+	refs, seen := []M{}, map[string]bool{}
+	for _, item := range q.rows(`SELECT c.id,c.skill_refs FROM chat_context_items c JOIN chat_requests r ON r.session_id=c.session_id WHERE r.id=$1 ORDER BY c.updated_at DESC LIMIT 50`, original["id"]) {
+		for _, pin := range workflowRecords(item["skill_refs"]) {
+			id := str(pin, "id")
+			if id != "" && !seen[id] && len(refs) < 3 {
+				ref := pick(pin, "id", "digest")
+				ref["working_context_id"] = item["id"]
+				refs = append(refs, ref)
+				seen[id] = true
+			}
+		}
+	}
+	return refs
+}
 func (q *request) chatActiveSkills(agent M) []M {
 	result := []M{}
 	for _, pin := range workflowRecords(agent["skills"]) {
@@ -62,6 +84,9 @@ func (q *request) chatActiveSkills(agent M) []M {
 		}
 		delete(skill, "enabled")
 		skill["status"] = "active"
+		if pin["working_context_id"] != nil {
+			skill["working_context_id"] = pin["working_context_id"]
+		}
 		result = append(result, skill)
 	}
 	return result
@@ -75,6 +100,13 @@ func (q *request) chatSkillObservations(rows []M) []M {
 			delete(result, "instructions")
 			delete(result, "tools")
 			delete(obj(result, "dependencies"), "tools")
+			// Preserve the complete path-to-ID inventory without repeating the
+			// package ID and checksum for every asset on every model decision.
+			files := []M{}
+			for _, file := range workflowRecords(result["files"]) {
+				files = append(files, pick(file, "id", "path", "media_type", "size_bytes"))
+			}
+			result["files"] = files
 			result["instructions_location"] = "active_skills: инструкции доступны только при совпадении версии и включённом навыке"
 		}
 		compact = append(compact, row)

@@ -145,8 +145,9 @@ func TestDynamicChatParallelReviewPauseAndClarification(t *testing.T) {
 		if n == 1 {
 			return M{"action": "parallel", "plan": []string{"Collect two decisions", "Combine answers"}, "calls": []M{{"tool_id": "core.review", "arguments": M{"title": "Synthetic first", "answer_mode": "text"}}, {"tool_id": "core.review", "arguments": M{"title": "Synthetic second", "answer_mode": "text"}}}}
 		}
-		if len(workflowRecords(input["user_updates"])) != 1 {
-			t.Error("clarification absent")
+		updates := workflowRecords(input["user_updates"])
+		if len(updates) != 3 || str(updates[0], "text") != "Synthetic answer" || str(updates[1], "text") != "Synthetic answer" || str(updates[2], "text") != "Use both answers" {
+			t.Error("clarifications were lost, duplicated or reordered", updates)
 		}
 		return M{"action": "answer", "answer": "Оба ответа учтены."}
 	})
@@ -161,6 +162,7 @@ func TestDynamicChatParallelReviewPauseAndClarification(t *testing.T) {
 	}
 	call(t, s, "POST", "/api/v1/chat/requests/"+id+"/control", M{"action": "pause"}, 200)
 	for _, r := range reviews {
+		call(t, s, "POST", "/api/v1/review/"+str(r, "id")+"/decision", M{"status": "APPROVED", "revision": r["revision"], "text": "Synthetic answer"}, 200)
 		call(t, s, "POST", "/api/v1/review/"+str(r, "id")+"/decision", M{"status": "APPROVED", "revision": r["revision"], "text": "Synthetic answer"}, 200)
 	}
 	before := calls.Load()

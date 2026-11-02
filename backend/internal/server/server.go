@@ -399,6 +399,10 @@ func (s *Server) route(pattern string, transaction bool, fn func(*request) any) 
 			file.write(w)
 			return
 		}
+		if file, ok := result.(streamedPluginFile); ok {
+			file.write(w)
+			return
+		}
 		writeJSON(w, q.status, result)
 	})
 }

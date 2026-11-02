@@ -45,7 +45,7 @@ test('wizard displays only its shared admin widget', () => {
     assert.equal(el('identitySettings').dataset.configurationWidget, 'identity');
     w.document.body.classList.add('setup-mode');
     el('setupWizard').hidden = false;
-    const dismissButtons=['closeDialog','cancelDialog','pluginSourceWizardClose','folderSourceCancel','closeDataSourceDialog','cancelDataSourceDialog'];
+    const dismissButtons=['closeDialog','cancelDialog','pluginSourceWizardClose','folderSourceCancel'];
     for(const id of dismissButtons)assert.equal(w.getComputedStyle(el(id)).display,'none',id);
     assert.equal(w.getComputedStyle(el('sources')).display, 'none');
     assert.equal(w.getComputedStyle(w.document.querySelector('.topbar')).display, 'none');

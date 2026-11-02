@@ -38,9 +38,19 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 	tx := must(s.Pool.Begin(ctx))
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	q := &request{Context: ctx, db: tx, server: s}
+	committed := false
+	finalizeFiles := func(saved bool) {
+		actions := q.fileFinalizers
+		q.fileFinalizers = nil
+		for _, finalize := range actions {
+			finalize(saved)
+		}
+	}
+	defer func() { finalizeFiles(committed) }()
 	q.checkpointSource = func(sourceID string) {
 		q.enqueueNotifications()
 		check(tx.Commit(ctx))
+		finalizeFiles(true)
 		q.notifications = nil
 		workerProgress(ctx)
 		tx = must(s.Pool.Begin(ctx))
@@ -50,6 +60,7 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 	worked = fn(q)
 	q.enqueueNotifications()
 	check(tx.Commit(ctx))
+	committed = true
 	if worked {
 		workerProgress(ctx)
 	}
@@ -59,6 +70,7 @@ func (s *Server) Worker(ctx context.Context) {
 	stopWatchdog := s.startWorkerWatchdog(ctx)
 	defer stopWatchdog()
 	go s.maintainLLMRecent(ctx)
+	go s.maintainPluginFiles(ctx)
 	workflowDone := make(chan struct{})
 	go func() { defer close(workflowDone); s.workflowExecutor(ctx) }()
 	defer func() { <-workflowDone }()
@@ -128,6 +140,7 @@ func (s *Server) Worker(ctx context.Context) {
 	loop("rag-folders", 15*time.Second, s.processRAGFolder)
 	loop("sources", 10*time.Second, s.syncSources)
 	loop("mcp-catalog", 5*time.Second, s.syncMCPCatalog)
+	loop("skill-catalogs", 2*time.Second, s.processSkillCatalog)
 	loop("maintenance", 30*time.Second, s.maintenance)
 	loop("notifications", 10*time.Second, s.dispatchNotifications)
 	loop("meeting-mail", 5*time.Second, s.dispatchMeetingMail)
@@ -691,7 +704,10 @@ func (s *Server) processChat(ctx context.Context) bool {
 		return true
 	})
 	if e == nil && !worked {
-		return s.processChatCompaction(ctx)
+		if s.processChatCompaction(ctx) {
+			return true
+		}
+		return s.processChatContextIndex(ctx)
 	}
 	if e == nil && workflowID != "" {
 		s.drainWorkflow(ctx, workflowID)

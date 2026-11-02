@@ -314,8 +314,8 @@ class Services {
     const installed = (await response.json()).items;
     if (!Array.isArray(installed)) throw Error(tr("Некорректный список установленных плагинов"));
     for (const item of packages) {
-      if (!['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow', 'microsoft_office'].includes(item.id) ||
-          !/^(jira|confluence|mts_link|gitlab|mr_workflow|microsoft_office)\.secretary-plugin$/.test(item.file) ||
+      if (!['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow', 'microsoft_office', 'plantuml', 'mermaid'].includes(item.id) ||
+          !/^(jira|confluence|mts_link|gitlab|mr_workflow|microsoft_office|plantuml|mermaid)\.secretary-plugin$/.test(item.file) ||
           !/^\d+\.\d+\.\d+$/.test(item.version) || !/^[a-f0-9]{64}$/.test(item.sha256))
         throw Error(tr("Повреждён список встроенных плагинов"));
       const current = installed.find(plugin => plugin.id === item.id);
@@ -343,12 +343,17 @@ class Services {
     for (const item of packages) {
       if (item.id !== 'mts-presentation' || item.file !== 'mts-presentation.zip' || !/^[a-f0-9]{64}$/.test(item.sha256))
         throw Error('Invalid bundled skill manifest');
-      // A skill may have local edits or be disabled explicitly. Never replace it.
-      if (installed.some(skill => skill.id === item.id)) continue;
+      const current = installed.find(skill => skill.id === item.id);
+      const replacements = item.replaces || [];
+      if (!Array.isArray(replacements) || replacements.some(value => !/^[a-f0-9]{64}$/.test(value)))
+        throw Error('Invalid bundled skill replacement manifest');
+      // Replace only an exact curated predecessor. Local edits and unknown
+      // revisions are preserved; the API also preserves the enabled state.
+      if (current && !replacements.includes(current.digest)) continue;
       const data = await fs.readFile(path.join(directory, item.file));
       if (!data.length || data.length > 32 * 1024 * 1024 || crypto.createHash('sha256').update(data).digest('hex') !== item.sha256)
         throw Error('Invalid bundled skill checksum');
-      const uploaded = await fetch(`${origin}/api/v1/admin/skills/packages`, {
+      const uploaded = await fetch(`${origin}/api/v1/admin/skills/packages${current ? '?replace_digest=' + current.digest : ''}`, {
         method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: data, signal: AbortSignal.timeout(60000)
       });
       if (uploaded.status !== 200 && uploaded.status !== 201) throw Error(`Cannot install bundled skill: HTTP ${uploaded.status}`);

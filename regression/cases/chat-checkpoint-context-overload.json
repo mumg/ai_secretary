@@ -1,0 +1,15 @@
+{
+  "id": "chat-checkpoint-context-overload",
+  "kind": "chat_checkpoint_context_overload",
+  "status": "pending",
+  "condition": "A ten-topic presentation request uses a skill with many assets, a long reference guide and structured document tools.",
+  "reported_behavior": "The draft and selected preview were saved, but repeated resource inventories, method text and tool grammars inflated consecutive model checks. The request remained pending past the fifteen-minute plan limit.",
+  "expected_behavior": "Use concise method provenance and action metadata for policy checks while retaining the exact proposed action, owner rules and primary user evidence. Keep the complete skill asset map available to planning and preserve the durable journal. Complete the full real-model plan within its existing deadline.",
+  "checks": [
+    "TestPolicyKeepsUserEvidenceWithoutSkillResourceBodies",
+    "TestChatPolicyDirectVerdictHonorsExplicitReasoning",
+    "TestDocumentReviewsRetainPrimarySourceDespiteLossySummary",
+    "TestLiveChatPolicyPreservesSourceMeaning",
+    "TestLiveMWSPresentationSimulatedUser"
+  ]
+}

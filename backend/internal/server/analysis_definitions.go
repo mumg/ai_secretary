@@ -26,6 +26,7 @@ var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
 	"chat_tools":                        {Label: "Выбор и выполнение инструментов"},
 	"chat_address_book":                 {Label: "Поиск адресатов в адресной книге"},
 	"archive_reference_selection":       {Label: "Выбор источников архива"},
+	"context_reference_selection":       {Label: "Отбор контекста чата"},
 	"archive_answer":                    {Label: "Ответ по архиву"},
 	"task_formalization":                {Label: "Задача из заметки"},
 	"due_date_resolution":               {Label: "Определение срока"},

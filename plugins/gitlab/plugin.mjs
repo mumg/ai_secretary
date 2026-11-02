@@ -3,6 +3,8 @@ import tls from 'node:tls';
 import {requestReview} from './workflow.mjs';
 import {PluginClient, createLLMTransport, createSignedTransport} from './sdk/index.mjs';
 import {GitLabAPI, assignmentDate, digest, externalID, groupIDs, resolveProjectScopes, issueActive, mrActive, projectIDs} from './gitlab.mjs';
+import {runToolWorker} from './sdk/tools.mjs';
+import {repositoryHandlers} from './repository.mjs';
 
 if (['darwin', 'win32'].includes(process.platform) &&
     typeof tls.getCACertificates === 'function' && typeof tls.setDefaultCACertificates === 'function') {
@@ -603,6 +605,8 @@ async function main() {
   if (!pluginId || !secret || !gateway || !configFile) return;
   const common = {baseUrl: gateway, pluginId, secret};
   const client = createGitLabClient(common);
+  void runToolWorker({transport: common, handlers: repositoryHandlers(() => loadConfig(configFile)),
+    onError: error => log('GitLab repository tool failed', 'WARN', {error_type: error.name})});
   for (;;) {
     let interval = 300;
     try {

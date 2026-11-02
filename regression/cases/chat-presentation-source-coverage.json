@@ -1,0 +1,10 @@
+{
+  "id": "chat-presentation-source-coverage",
+  "kind": "chat_presentation_source_coverage",
+  "status": "pending",
+  "condition": "A user supplies detailed material for ten slides, including a roadmap, security controls and expected results.",
+  "reported_behavior": "The assistant saves all ten slides but omits some supplied points while shortening the visible text.",
+  "expected_behavior": "Each slide keeps its original factual points in text or speaker notes; edits preserve their meaning. All numeric facts and at least 90 percent of the required points survive in the corresponding final slides.",
+  "checks": ["TestPresentationSourceNotesRoundTrip", "TestLiveMWSPresentationSimulatedUser"],
+  "remaining_validation": "Run the complete live plan with the updated skill; file-layer round trip alone does not prove model fidelity."
+}

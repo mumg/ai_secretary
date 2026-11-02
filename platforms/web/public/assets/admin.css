@@ -31,7 +31,7 @@ body.setup-mode { height: auto; min-height: 100dvh; overflow: visible; }
 body.setup-mode .shell { flex: none; display: block; width: min(900px, calc(100% - 28px)); margin: min(9vh, 80px) auto 72px; }
 body.setup-mode .setup-wizard { margin-top: 0; }
 body.setup-mode:has(dialog[open]) .shell { visibility: hidden; }
-body.setup-mode :is(#closeDialog, #cancelDialog, #pluginSourceWizardClose, #folderSourceCancel, #closeDataSourceDialog, #cancelDataSourceDialog) { display: none !important; }
+body.setup-mode :is(#closeDialog, #cancelDialog, #pluginSourceWizardClose, #folderSourceCancel) { display: none !important; }
 body.setup-mode.setup-model #setupWizard #analysisConfig { display: block !important; margin: 20px 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 body.setup-mode.setup-identity #setupWizard #analysis { display: block !important; margin: 20px 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 body.setup-mode.setup-model #analysisConfig .section-heading,
@@ -241,7 +241,7 @@ dialog::backdrop { background: var(--backdrop); }
 #mtsSsoChoices button:hover { border-color: var(--accent); background: var(--hover); }
 #mtsSsoForm button:disabled { cursor: wait; opacity: .5; }
 #mtsSsoStatus { margin: 16px 0; }
-#sourceForm, #adapterForm, #dataSourceForm { padding: 28px; }
+#sourceForm, #adapterForm { padding: 28px; }
 .dialog-heading { display: flex; justify-content: space-between; }
 .icon-button { padding: 0; flex-shrink: 0; line-height: 1; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: var(--radius-m); background: transparent; font-size: 24px; }
 .form-stack { margin-top: 20px; }
@@ -427,6 +427,42 @@ body.setup-mode:not(.setup-model) #llmRouting { display: none; }
 .skill-instructions {max-width:75ch;overflow-wrap:anywhere;margin:1rem 0;}
 .skill-instructions pre {white-space:pre-wrap;}
 [data-skill-preview], [data-skill-details] {padding:1rem;border:1px solid var(--line);border-radius:12px;margin:1rem 0;}
+.skill-tabs {flex-wrap:nowrap;}
+.skill-upload-form {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;margin-bottom:24px;}
+.skill-upload-form input {width:100%;min-width:0;margin:0;}
+.skill-upload-form button {white-space:nowrap;}
+[data-skill-message]:empty, [data-skill-upload-message]:empty, [data-catalog-message]:empty {display:none;}
+[data-skill-page] .error {color:var(--danger-text);}
+[data-skill-list] .source-card {overflow-wrap:anywhere;}
+.skill-catalog-heading {display:flex;align-items:center;justify-content:space-between;gap:16px;margin:20px 0 16px;}
+.skill-catalog-heading h3, .skill-catalog-heading h4 {margin:0;}
+.skill-catalog-heading button {flex-shrink:0;}
+.skill-catalog-list {display:grid;gap:12px;}
+.skill-catalog-open {display:grid;gap:6px;width:100%;border:0;padding:0 0 16px;text-align:left;font-weight:400;}
+.skill-catalog-open strong {font-size:16px;}
+.skill-catalog-url {overflow-wrap:anywhere;color:var(--muted);}
+.skill-catalog-dialog {width:min(640px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:24px;overflow-y:auto;}
+.skill-catalog-dialog h2 {margin:0;}
+.skill-catalog-dialog form {margin:0;}
+.skill-catalog-dialog label {display:grid;gap:6px;}
+.skill-catalog-dialog fieldset {min-width:0;}
+.skill-catalog-dialog .proxy-clear-password {display:flex;}
+.skill-catalog-dialog .form-error {overflow-wrap:anywhere;}
+.skill-table-wrap {overflow-x:auto;margin-top:20px;}
+.skill-catalog-table {width:100%;border-collapse:collapse;table-layout:fixed;}
+.skill-catalog-table th, .skill-catalog-table td {padding:14px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere;}
+.skill-catalog-table th {color:var(--muted);font-size:12px;}
+.skill-catalog-table th:nth-child(2) {width:36%;}
+.skill-catalog-table th:last-child {width:154px;}
+.skill-catalog-table p {margin:6px 0 0;font-size:12px;}
+.skill-catalog-table .is-installed {background:var(--tint-positive);}
+.skill-installed {display:block;width:fit-content;margin-top:8px;}
+@media(max-width:600px) {
+ .skill-catalog-heading {align-items:flex-start;flex-wrap:wrap;}
+ .skill-catalog-table {min-width:620px;}
+ .skill-upload-form {gap:8px;}
+ .skill-upload-form button {padding:10px;}
+}
 
 .llm-routing-table-wrap { margin-block: 16px; overflow-x: auto; }
 .llm-routing-table { width: 100%; border-collapse: collapse; table-layout: fixed; }

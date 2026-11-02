@@ -960,11 +960,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (!rows?.length) return `<section class="llm-metrics"><h3>${title}</h3>${historyButton}<p class="muted">${tr("Обращений к LLM пока нет.")}</p></section>`;
     const outcomes = {provider_error: tr("Ошибка движка модели"), context_limit: tr("Лимит контекста"), pending: tr("Выполняется"), success: tr("Успешно"), cancelled: tr("Отменено"), timeout: tr("Таймаут"), token_limit: tr("Лимит ответа"), http_error: tr("Ошибка HTTP"), connection_error: tr("Ошибка соединения"), invalid_response: tr("Ошибка формата"), interrupted: tr("Прервано")};
     const progressPhase = row => {
-      if(row.outcome!=="pending" || row.phase==="waiting" || row.request_type?.startsWith("embedding_")) return "";
+      if(row.outcome!=="pending" || row.phase==="waiting" || (row.request_type?.startsWith("embedding_") || ["chat_context_embedding", "chat_context_search"].includes(row.request_type))) return "";
       if(row.input_tokens==null) return tr("Подготовка запроса");
       return Number(row.output_tokens)>0 ? tr("Получение ответа") : tr("Ожидание ответа модели");
     };
-    const requestTypes = {embedding_index: tr("Индексация базы знаний"), embedding_search: tr("Поиск по базе знаний"), embedding_check: tr("Проверка модели эмбеддингов"), tool_catalog_index: tr("Индексация каталога инструментов"), tool_catalog_search: tr("Поиск по каталогу инструментов")};
+    const requestTypes = {chat_context_embedding: tr("Индексация контекста чата"), chat_context_search: tr("Поиск в контексте чата"), embedding_index: tr("Индексация базы знаний"), embedding_search: tr("Поиск по базе знаний"), embedding_check: tr("Проверка модели эмбеддингов"), tool_catalog_index: tr("Индексация каталога инструментов"), tool_catalog_search: tr("Поиск по каталогу инструментов")};
     const outcomeHTML = row => {
       const label = e(row.outcome === "pending" && row.phase === "waiting" ? tr("Ожидает слота LLM") : outcomes[row.outcome] || row.outcome);
       const color = row.outcome === "success" ? "green" : row.outcome === "pending" ? "" : "error";
@@ -1379,7 +1379,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
               const progress = live ? window.SecretaryObjectChat?.progressHTML(r) || "" : "";
               const shownStatus = live && live.stage !== "queued" && live.stage !== "retrying" ? "PROCESSING" : r.status;
               const receipt=["COMPLETED","FAILED"].includes(r.status)?` data-result-revision="${Number(r.result_revision)||0}" data-read-revision="${Number(r.read_revision)||0}"`:"";
-              return `<article class="chat-turn" data-request-id="${e(r.id)}"${receipt}><div class="question markdown">${C.markdown(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${chatFileLinks(r.attachments)}${window.SecretaryObjectChat?.dialogueHTML(r.messages)||""}${progress}<div class="answer markdown">${r.answer ? C.chatMarkdown(r.answer) : partial ? C.chatMarkdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}${references(r.references)}</div></article>`;
+              return `<article class="chat-turn" data-request-id="${e(r.id)}"${receipt}><div class="question markdown">${C.markdown(r.query)}</div><div class="chat-meta">${e(date(r.created_at))} · ${e(label(shownStatus))}</div>${chatFileLinks(r.attachments)}${window.SecretaryObjectChat?.dialogueHTML(r.messages)||""}${progress}<div class="answer markdown">${r.answer ? C.chatMarkdown(r.answer) : partial ? C.chatMarkdown(partial) : r.status === "FAILED" ? `<p class="inline-error">${e(r.error || tr("Не удалось получить ответ."))}</p>` : !live ? `<p class="muted">${tr("Ответ готовится на сервере…")}</p>` : ""}</div></article>`;
             },
           )
           .join("")

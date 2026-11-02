@@ -86,23 +86,29 @@ func (q *request) chatPriorTasks(current M) []M {
 }
 func (q *request) chatRememberTaskSelection(current, intent M) {
 	parent := str(intent, "continuation_request_id")
+	selection := "accepted"
 	goal := ""
 	if parent != "" {
-		if !validUUID(parent) {
-			fail(422, "Некорректная ссылка на предыдущее поручение")
+		rows := []M{}
+		if validUUID(parent) {
+			rows = q.rows(`SELECT id,session_id,query,status,agent_plan,user_updates FROM chat_requests WHERE id=$1 AND session_id=$2 AND context_valid AND status IN ('COMPLETED','FAILED') AND (created_at,id)<($3::timestamptz,$4::uuid)`, parent, current["session_id"], current["created_at"], current["id"])
 		}
-		rows := q.rows(`SELECT id,session_id,query,status,agent_plan,user_updates FROM chat_requests WHERE id=$1 AND session_id=$2 AND context_valid AND status IN ('COMPLETED','FAILED') AND (created_at,id)<($3::timestamptz,$4::uuid)`, parent, current["session_id"], current["created_at"], current["id"])
 		if len(rows) != 1 {
-			fail(422, "Предыдущее поручение не найдено в этом разговоре")
+			// A model reference is optional context, not a user instruction. Do
+			// not abort a valid follow-up or guess a different parent when a
+			// provider ignores the scoped enum. The normal agent retains the
+			// current message, scoped history and working data for clarification.
+			parent, selection = "", "invalid_reference_ignored"
+		} else {
+			goal = str(q.chatTaskSnapshot(rows[0]), "goal")
 		}
-		goal = str(q.chatTaskSnapshot(rows[0]), "goal")
 	}
 	var parentID any
 	if parent != "" {
 		parentID = parent
 	}
 	q.chatStateExec(`INSERT INTO chat_task_states(request_id,session_id,parent_request_id,inherited_goal) VALUES($1,$2,$3,$4) ON CONFLICT(request_id) DO NOTHING`, current["id"], current["session_id"], parentID, goal)
-	q.chatActivity(current["id"], "task-context", "task_context", "Контекст поручения сохранён", M{"continuation_request_id": parent})
+	q.chatActivity(current["id"], "task-context", "task_context", "Контекст поручения сохранён", M{"continuation_request_id": parent, "selection_status": selection})
 }
 func (q *request) chatSaveTaskUnderstanding(original, understanding M) {
 	current := q.get("chat_requests", original["id"])

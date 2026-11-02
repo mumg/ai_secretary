@@ -1,0 +1,13 @@
+{
+  "id": "presentation-minimum-font-and-image-fit",
+  "kind": "office_layout_policy",
+  "status": "pending",
+  "condition": "An MWS draft includes metric bullets at 16 pt and a square logo assigned to a non-square box.",
+  "reported_behavior": "The model ignored the minimum font guidance and distorted a newly added logo while repairing the preview.",
+  "expected_behavior": "The skill supplies an explicit minimum and proportional image fit; Office rejects undersized content and insufficient text boxes, fits images proportionally, and uses the same layout for PNG and editable PPTX. Core has no brand or layout rules.",
+  "checks": [
+    "TestOfficePresentationLayoutPolicy",
+    "TestLiveChatRasterIsFinalArtifact",
+    "TestLiveMWSPresentationSimulatedUser"
+  ]
+}

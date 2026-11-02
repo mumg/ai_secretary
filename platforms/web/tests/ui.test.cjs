@@ -520,6 +520,8 @@ test("chat Markdown, references and queue survive switching sections", async (t)
   await settle();
   assert.ok(d.querySelector("#chat-messages strong"));
   assert.ok(d.querySelector("#chat-messages table"));
+  assert.equal(d.querySelector("#chat-messages .references, #chat-messages .source"), null);
+  assert.ok(d.querySelector('#chat-messages .reference-link[data-open-id="event1"]'));
   d.querySelector("#message").value = "Какие сроки?";
   d.querySelector("#chat-form").dispatchEvent(
     new w.Event("submit", { cancelable: true }),
@@ -1795,8 +1797,11 @@ test('knowledge renders Markdown and returns through original to the same chat',
  const api=createAPI(),base=api.handle;
  const content='# Synthetic platform plan\n\n**Pilot confirmed**.\n\n## Решения\n\n- Use the existing service.\n\n## Следующие шаги\n\n- Prepare a report.\n\n<script>globalThis.syntheticInjected=true</script>';
  const ref={key:'E1',kind:'knowledge',id:'synthetic-knowledge',title:'Synthetic knowledge',snippet:'Pilot confirmed'};api.data.chat[0].references=[ref];
+ api.data.chat[0].answer='Pilot confirmed [E1]';
  const queries=[];api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');if(u.pathname==='/api/v1/rag/documents/synthetic-knowledge'){queries.push(u);return {ok:true,status:200,json:async()=>({id:ref.id,title:ref.title,kind:'thread',content:u.searchParams.get('offset')?'\n\n## Extra\n\n- Tail fact.':content,metadata:{kind:'analysis',source_kind:'thread',source_record_id:'thread1'},has_more:!u.searchParams.get('offset'),next_offset:u.searchParams.get('offset')?content.length+30:content.length,updated_at:'2026-01-01T10:00:00Z'})};}return base(url,options);};
  const {w,d}=setup(t,api);await settle();click(d,'[data-tab="chat"]');await settle();d.querySelector('#message').value='Synthetic unsent draft';
+ assert.equal(d.querySelector('#chat-messages .references, #chat-messages .source'),null);
+ assert.doesNotMatch(d.querySelector('#chat-messages').textContent,/Synthetic knowledge/);
  const chatHash=w.location.hash;click(d,'#chat-messages [data-open-id="synthetic-knowledge"]');await settle();
  assert.equal(queries[0].searchParams.get('format'),'markdown');const detail=d.querySelector('#detail');
  assert.match(detail.textContent,/Результаты анализа/);assert.ok(detail.querySelector('.markdown strong'));assert.equal(detail.querySelectorAll('.markdown li').length,2);

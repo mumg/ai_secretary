@@ -1,0 +1,9 @@
+{
+  "id": "presentation-explicit-title-duplication",
+  "kind": "office_explicit_title",
+  "status": "pending",
+  "condition": "A slide has a navigation title and an explicit matching text heading, either at 26pt in the upper area or positioned lower on the canvas with a separate caption above it. The explicit text may contain line breaks.",
+  "reported_behavior": "The Office renderer recognized only large headings in a narrow top strip. It inserted an automatic heading on top of explicit text or an unrelated caption, while also duplicating the matching heading elsewhere on the page.",
+  "expected_behavior": "A standalone text block matching the navigation title suppresses the automatic title regardless of font size or placement. Whitespace differences are normalized. Preview and editable PPTX preserve one heading and the original source. A title mentioned inside a longer body and unrelated small captions still allow an automatic title.",
+  "checks": ["TestOfficeExplicitTitleDoesNotDuplicate", "TestLiveChatPreviewConversationAndFinalAssembly", "TestLiveMWSPresentationSimulatedUser"]
+}

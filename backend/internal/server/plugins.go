@@ -850,6 +850,9 @@ func (s *Server) pluginRoutes() {
 				package_sha256=$4,package_manifest=$5,package_bytes=$6,runtime_state='STOPPED',
 				runtime_error='',updated_at=now() WHERE id=$1`, manifest.ID,
 				must(json.Marshal(manifest.Permissions)), manifest.Version, digest, must(json.Marshal(manifest)), raw, enabled, completed)
+			if manifest.FileTransport == "binary" {
+				q.retirePluginFileCalls(manifest.ID, digest)
+			}
 			q.exec("UPDATE communication_sources SET label=$2,updated_at=now() WHERE id=$1",
 				current["source_id"], manifest.Label)
 			if !compatible {

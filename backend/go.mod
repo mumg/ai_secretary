@@ -9,6 +9,7 @@ require (
 	github.com/dop251/goja v0.0.0-20261009133625-a4bedf5f6000
 	github.com/emersion/go-imap v1.2.1
 	github.com/emersion/go-message v0.18.2
+	github.com/evanphx/json-patch/v5 v5.9.11
 	github.com/hashicorp/yamux v0.1.2
 	github.com/icholy/digest v1.1.0
 	github.com/jackc/pgx/v5 v5.7.6

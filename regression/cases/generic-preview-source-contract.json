@@ -1,0 +1,18 @@
+{
+  "id": "generic-preview-source-contract",
+  "kind": "generic_artifact_preview",
+  "status": "implemented",
+  "condition": "A chat asks for a raster result from an opaque diagram source or image provider; the provider has no Office layout and no companion export tool.",
+  "reported_behavior": "Core assumed a slides array and final PowerPoint assembly, and presentation style checks were being added to core instead of the provider.",
+  "expected_behavior": "Core stores generic JSON context and raster pages, validates only ownership, revision and transport, and leaves source validation, style and export selection to the plugin and skill.",
+  "checks": [
+    "TestGenericPreviewAcceptsOpaqueSources",
+    "TestGenericContextPatchFeedsOpaqueRenderer",
+    "TestChatContextOverviewIndexesAnyJSONCollection",
+    "TestSkillOptionalProviderDoesNotBlockOtherFormats",
+    "TestLiveChatRasterIsFinalArtifact",
+    "TestPlantUMLPreviewComposesWithAnotherPlugin",
+    "TestMermaidPreviewComposesWithAnotherPlugin",
+    "TestLiveChatDiagramSourceSurvivesContinuation"
+  ]
+}

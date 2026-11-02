@@ -1,0 +1,13 @@
+{
+  "id": "chat-tool-argument-crosswire",
+  "kind": "chat_tool_argument_crosswire",
+  "condition": "The chat asks a free-text clarification through core.review while the offered catalog also contains memory.save and other tools with overlapping property names.",
+  "reported_behavior": "The model selected core.review but constrained generation supplied memory.save arguments and omitted answer_mode=text. The clarification was discarded and the wrong memory scope remained active.",
+  "expected_behavior": "Constrain tool selection to the offered catalog, preserve the selected tool parameters without an independent union of unrelated contracts, validate the actual selected contract before execution, and deliver the exact free-text clarification to the revised task. Record independent answers at the actual user decision, preserve later corrections across pauses and avoid duplicate updates on repeated submissions.",
+  "checks": [
+    "TestChatToolSchemaSeparatesSelectionFromArgumentValidation",
+    "TestWorkflowSchemaProblemNamesArgumentPath",
+    "TestChatFreeTextClarificationRevisesGoalAndMemory",
+    "TestDynamicChatParallelReviewPauseAndClarification"
+  ]
+}

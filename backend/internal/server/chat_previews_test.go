@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -16,11 +17,14 @@ import (
 	"time"
 )
 
-func previewFixture(t *testing.T) (*Server, M, string, M) {
+func previewFixture(t *testing.T, maxSlides ...int) (*Server, M, string, M) {
 	t.Helper()
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	props := M{"filename": M{"type": "string"}, "theme": M{"type": "object"}, "slides": M{"type": "array", "items": M{"type": "object"}}, "page": M{"type": "integer"}, "context_id": M{"type": "string", "format": "uuid"}, "context_revision": M{"type": "integer"}}
+	if len(maxSlides) > 0 {
+		obj(props, "slides")["maxItems"] = maxSlides[0]
+	}
 	schema := toolObject(props)
 	schema["anyOf"] = []M{{"required": []string{"filename", "slides"}}, {"required": []string{"context_id", "context_revision"}}}
 	raw := rewritePluginManifest(t, syntheticToolsPackage(t, "1.0.0", false), func(m M) {
@@ -35,6 +39,31 @@ func previewFixture(t *testing.T) (*Server, M, string, M) {
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Покажи второй слайд тестовой презентации", "session_id": session["id"]}, 202).(map[string]any))
 	return s, p, str(session, "id"), turn
+}
+func TestPluginContextSchemaErrorsExplainActualLimit(t *testing.T) {
+	s, plugin, session, turn := previewFixture(t, 100)
+	value := previewSpec()
+	pages := []M{}
+	for index := 0; index < 120; index++ {
+		pages = append(pages, M{"id": fmt.Sprintf("neutral-%d", index), "blocks": []M{}})
+	}
+	value["slides"] = pages
+	saved := contextSave(t, s, turn, M{"title": "Нейтральный большой макет", "value": value})
+	run := previewRun(t, s, turn, str(plugin, "id")+":create", M{"context_id": saved["id"], "context_revision": 1})
+	policyJob(t, s, func(q *request) {
+		state := q.wfOne("SELECT state FROM wf_runs WHERE id=$1", run)
+		errors := string(workflowJSON(q.wfRows("SELECT error FROM wf_steps WHERE run_id=$1", run)))
+		if state["state"] != "FAILED" || !strings.Contains(errors, "/slides") || !strings.Contains(errors, "100") || !strings.Contains(errors, "120") {
+			t.Fatal("The planner did not receive the real resolved-input limit", state, errors)
+		}
+		if num(q.wfOne("SELECT count(*) n FROM wf_steps WHERE run_id=$1 AND operation->>'component'=$2", run, str(plugin, "id")+":create"), "n") != 0 {
+			t.Fatal("Invalid resolved data reached the plugin")
+		}
+		actual := q.chatContextRecord(str(saved, "id"), session, false)
+		if hash(actual["value"]) != hash(value) || num(actual, "revision") != 1 {
+			t.Fatal("Validation altered the saved source")
+		}
+	})
 }
 func previewRun(t *testing.T, s *Server, turn M, tool string, args M) string {
 	t.Helper()
@@ -234,6 +263,11 @@ func TestChatContextPartialUpdatesScopeAndStaleVersion(t *testing.T) {
 }
 func TestChatContextObservationsKeepReferencesNotRepeatedBodies(t *testing.T) {
 	rows := []M{{"tool_id": "core.chat_context.save", "arguments": M{"value": M{"text": "large private working data"}}, "result": M{"id": "synthetic", "revision": 2}}, {"tool_id": "core.chat_context.read", "result": M{"id": "synthetic", "value": M{"text": "old selected page"}}}, {"tool_id": "unrelated", "result": M{}}, {"tool_id": "unrelated", "result": M{}}}
+	// Recent parallel reads remain available for the next decision; sufficiently
+	// old bodies retain their references after a long tool conversation.
+	for i := 0; i < 50; i++ {
+		rows = append(rows, M{"tool_id": "unrelated", "result": M{}})
+	}
 	out := chatModelObservations(rows)
 	text := string(workflowJSON(out))
 	if strings.Contains(text, "large private") || strings.Contains(text, "old selected") {
@@ -352,4 +386,70 @@ func TestChatContextIndexRemainsBoundedAndKeepsLargeDraftReference(t *testing.T)
 			t.Fatal("Bounded page excerpt missing")
 		}
 	})
+}
+
+func TestChatContextIndexIncludesGraphicsAndKeepsParallelReads(t *testing.T) {
+	id := newID()
+	index := chatContextOverview(M{"slides": []M{{"id": "first", "title": "Нейтральный этап", "blocks": []M{{"type": "image", "file_id": id, "alt": "Контурная иконка проверки"}}}}})
+	images := workflowRecords(workflowRecords(index["pages"])[0]["images"])
+	if len(images) != 1 || images[0]["file_id"] != id || images[0]["alt"] != "Контурная иконка проверки" {
+		t.Fatal("Graphics missing from the index", index)
+	}
+	rows := []M{}
+	for n := 0; n < 8; n++ {
+		rows = append(rows, M{"tool_id": "core.chat_context.read", "status": "COMPLETED", "arguments": M{"id": id, "path": fmt.Sprintf("/slides/%d", n)}, "result": M{"id": id, "revision": 1, "path": fmt.Sprintf("/slides/%d", n), "value": M{"title": fmt.Sprintf("Page %d", n)}}})
+	}
+	for n, row := range chatModelObservations(rows, 65536) {
+		if obj(row, "result")["value"] == nil {
+			t.Fatalf("Parallel page %d was hidden before the model could use it", n)
+		}
+	}
+}
+
+func TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing(t *testing.T) {
+	s, _, session, turn := previewFixture(t)
+	spec := previewSpec()
+	pages := workflowRecords(spec["slides"])
+	for _, slide := range pages {
+		slide["blocks"] = []M{{"type": "text", "text": strings.Repeat("Нейтральное содержание. ", 220)}}
+	}
+	spec["slides"] = pages
+	saved := contextSave(t, s, turn, M{"title": "Synthetic indexed draft", "value": spec})
+	policySQL(t, s, "UPDATE chat_requests SET status='COMPLETED' WHERE id=$1", turn["id"])
+	n := 0
+	chatWorkflowModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		n++
+		call := M{"action": "call", "tool_id": "core.chat_context.read", "arguments": M{"id": saved["id"], "revision": 1}}
+		switch n {
+		case 1:
+			call["understanding"] = M{"goal": "Объяснить сохранённый макет", "completion_criteria": []string{"Прочитан второй слайд"}, "scope": []string{"Чтение без изменений"}}
+			call["plan"] = []string{"Прочитать индекс и второй слайд"}
+			call["current_step"] = "Читаю макет"
+		case 2:
+		case 3:
+			obs := workflowRecords(input["observations"])
+			last := obs[len(obs)-1]
+			if last["status"] != "invalid_call" || !strings.Contains(str(last, "error"), "path") {
+				t.Fatal("Repeated overview lacked actionable guidance", last)
+			}
+			obj(call, "arguments")["path"] = "/slides/1"
+		default:
+			obs := workflowRecords(input["observations"])
+			if obj(obs[len(obs)-1], "result")["value"] == nil {
+				t.Fatal("Target page was not actually delivered")
+			}
+			return M{"action": "answer", "answer": "Второй слайд прочитан, макет не менялся.", "completion": M{"status": "achieved", "basis": "Получена запрошенная часть рабочего контекста."}}
+		}
+		return call
+	})
+	next := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session, "query": "Объясни второй слайд сохранённого макета без изменений."}, 202).(map[string]any))
+	s.processChat(t.Context())
+	pumpToolWorkflow(t, s, 40)
+	response := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(next, "id"), nil, 200).(map[string]any))
+	if response["status"] != "COMPLETED" || response["control_state"] == "PAUSED" || n != 4 {
+		t.Fatal("Agent did not advance from index to page", response["status"], response["control_state"], n)
+	}
 }

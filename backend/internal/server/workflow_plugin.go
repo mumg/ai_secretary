@@ -18,7 +18,18 @@ func (s *Server) workflowPluginRoutes() {
 			return M{"step": nil}
 		}
 		var binaryInputs M
-		if pluginBinary(p) {
+		var workspace M
+		if boolean(obj(p, "package_manifest"), "workspace_files") {
+			var problem string
+			workspace, problem = q.preparePluginWorkspace(p, step)
+			if problem != "" {
+				q.wfExec("UPDATE wf_steps SET state='FAILED',error=$2,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1", step["id"], bounded(problem, 1000))
+				q.wfHistory(run["id"], step["id"], str(step, "node_id"), "file_input_unavailable", M{"message": problem})
+				q.workflowRunState(run)
+				return M{"step": nil}
+			}
+		}
+		if pluginBinary(p) && !boolean(obj(p, "package_manifest"), "workspace_files") {
 			var problem string
 			binaryInputs, problem = q.pluginBinaryInputs(p, step)
 			if problem != "" {
@@ -31,7 +42,13 @@ func (s *Server) workflowPluginRoutes() {
 		token := newID()
 		q.wfExec(`UPDATE wf_steps SET lease_token=$2,lease_until=now()+interval '10 minutes' WHERE id=$1`, step["id"], token)
 		if pluginBinary(p) {
-			return M{"step": M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": pluginBinaryParameters(obj(obj(step, "operation"), "parameters")), "mode": run["mode"], "operation_id": step["id"], "file_transport": "binary", "binary_inputs": binaryInputs}}
+			claimed := M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": pluginBinaryParameters(obj(obj(step, "operation"), "parameters")), "mode": run["mode"], "operation_id": step["id"], "file_transport": "binary"}
+			if boolean(obj(p, "package_manifest"), "workspace_files") {
+				claimed["workspace"] = workspace
+			} else {
+				claimed["binary_inputs"] = binaryInputs
+			}
+			return M{"step": claimed}
 		}
 		return M{"step": M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": obj(step, "operation")["parameters"], "input": step["input"], "mode": run["mode"], "operation_id": step["id"]}}
 	})

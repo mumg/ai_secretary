@@ -83,6 +83,11 @@ Package contents live in the application's PostgreSQL database, not an
 extracted executable directory. The installer caps packages and stored data,
 rejects ambiguous paths and symlinks, and never invokes package scripts.
 
+Script files, executable resources and nested archives are rejected, rather
+than installed as text. Catalog downloads use the same validation and installer.
+See [catalog administration](../docs/skill-catalogs.md) and the
+[repository tool interface](REPOSITORIES.md).
+
 ## MWS presentation package
 
 The ready-to-install skill source is in
