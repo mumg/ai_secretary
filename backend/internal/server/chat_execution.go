@@ -119,6 +119,7 @@ func (s *Server) chatExecutionRoutes() {
 		row := q.one(`SELECT * FROM chat_requests WHERE id=$1 FOR UPDATE`, id)
 		b := q.body()
 		action := str(b, "action")
+		q.grantSystemDiagnostics("chat:" + id)
 		if row["status"] == "COMPLETED" || row["status"] == "FAILED" {
 			fail(409, "Execution has finished")
 		}
@@ -130,6 +131,7 @@ func (s *Server) chatExecutionRoutes() {
 			}
 			q.exec(`UPDATE chat_requests SET control_state=$2,updated_at=now() WHERE id=$1`, id, value)
 		case "cancel":
+			q.server.revokeSystemDiagnostics("chat:" + id)
 			for _, r := range q.wfRows(`SELECT * FROM wf_runs WHERE object_type='chat' AND object_id=$1 AND parent_id IS NULL`, id) {
 				q.workflowCancel(r, true)
 			}

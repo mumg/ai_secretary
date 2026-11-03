@@ -58,7 +58,7 @@
 | Сохранение запросов и ответов при ошибках LLM | [llm-error-exchanges.md](llm-error-exchanges.md) |
 | Статистика токенов и скорость генерации провайдеров | [llm-token-usage.md](llm-token-usage.md) |
 | Батчи чатов, резюме и ссылки на исходные сообщения | [chat-conversation-summary.md](chat-conversation-summary.md) |
-| Очереди провайдеров LLM, приоритет чата и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
+| Отдельная очередь чата, 30-секундное пенальти фона, очереди провайдеров LLM и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
 | Контекст LLM, ошибки провайдеров и обработка длинных документов | [llm-token-budget.md](llm-token-budget.md) |
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
 | Watchdog обработчиков и очереди | [worker-watchdog.md](worker-watchdog.md) |

@@ -1,0 +1,9 @@
+{
+  "id": "presentation-native-line-spacing",
+  "kind": "office_native_line_spacing",
+  "status": "pending",
+  "condition": "A neutral five-line paragraph uses the minimum height returned by the Office fit diagnostic, with an 18pt minimum font and optional background/padding.",
+  "reported_behavior": "The PNG fits, but PPTX applies a relative line-spacing multiplier to the font's native line box. The accumulated extra leading pushes the final line beyond the computed text area and background.",
+  "expected_behavior": "Native text and bullets use the same absolute point-based line advance as the shared layout. The suggested outer height fits all text inside its insets in the actual editable PPTX, without reducing the font or losing content.",
+  "checks": ["TestOfficeMeasuredTextFitRecovery", "TestOfficeFilledTextBlocks", "TestLiveMWSPresentationSimulatedUser"]
+}

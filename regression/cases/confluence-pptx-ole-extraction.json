@@ -1,0 +1,8 @@
+{
+  "id": "confluence-pptx-ole-extraction",
+  "kind": "confluence_pptx_ole_extraction",
+  "condition": "A connected Confluence page has a neutral PPTX attachment with slide text, speaker notes and an opaque embedded OLE binary, without macros or ActiveX.",
+  "reported_behavior": "The Office converter rejects the entire package. The application returns HTTP 502 Document conversion failed and Confluence indexing cannot complete.",
+  "expected_behavior": "Text extraction skips the opaque OLE payload without decompressing or executing it and preserves slide text and notes. Archive path and size checks remain active; macros and ActiveX remain rejected.",
+  "checks": ["Confluence PPTX extraction", "TestReportedProcessingRegressions/confluence-pptx-ole-extraction"]
+}

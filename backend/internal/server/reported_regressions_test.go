@@ -79,6 +79,59 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
 			}
+			if tc.Kind == "chat_discovery_latency" {
+				TestReadyChatDiscoveryResumesAfterClaimRollbackWithoutNotify(t)
+				TestChatDiscoveryContinuesWithoutWaitingForChildLease(t)
+				TestPausedBackgroundReadyWorkKeepsIdleWake(t)
+				TestChatConversationBypassesArchive(t)
+				TestChatCapabilitiesQuestionUsesLiveCatalogWithoutArchive(t)
+				return
+			}
+			if tc.Kind == "chat_processing_isolation" {
+				TestChatIntakeQueuesMessagesWithoutExecutingTheirModels(t)
+				TestChatWorkflowQueueSurvivesExhaustedBackgroundPool(t)
+				TestChatPriorityPenaltyBlocksBackgroundWithFreeProviderSlot(t)
+				TestProviderQueuesDoNotBlockOtherProviders(t)
+				return
+			}
+			if tc.Kind == "chat_tool_grammar" {
+				TestOllamaChatGrammarKeepsServerStringLimits(t)
+				TestOllamaGrammarSchemaPreservesOrderAndOtherConstraints(t)
+				TestLLMProviderErrorClassification(t)
+				return
+			}
+			if tc.Kind == "chat_first_response_sections" {
+				TestChatConversationBypassesArchive(t)
+				TestChatSectionsStreamOnlyPublicBodyAtEveryByteBoundary(t)
+				TestChatSectionsPublishBeforeEndAndKeepIntentPrivate(t)
+				TestChatSectionsEscapeLiteralCurrentMarkersAndIgnoreOtherIDs(t)
+				TestChatSectionsRejectInvalidFramingBeforeAnyAction(t)
+				TestChatSectionsUseFreshNonceAndKeepLegacyJSONPrivate(t)
+				TestChatSectionsDoNotFinishFromAShortenedSource(t)
+				TestChatSectionedFirstResponseStreamsBeforeModelEnds(t)
+				TestChatPublicMessagesSurviveRoutingRetriesAndLaterFailure(t)
+				return
+			}
+			if tc.Kind == "macos_chat_worker_priority" {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=launchd runs independent jobs", "../../../platforms/macos/tests/services.test.cjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("macOS interactive worker scheduling: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_review_missing_candidates" {
+				TestChatReviewCandidateDescriptionsReachDialogueAndSuggestions(t)
+				TestSingleChatComposerControlsPauseReviewAndCancel(t)
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=review from AI chat|review offers choices", "../../../platforms/web/tests/ui.test.cjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("chat review choices UI: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "chat_saved_working_discussion" {
 				TestAllChatCallsReceiveSavedWorkingIndex(t)
 				return
@@ -106,6 +159,20 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "office_filled_text_blocks" {
 				TestOfficeFilledTextBlocks(t)
+				return
+			}
+			if tc.Kind == "office_native_line_spacing" {
+				TestOfficeMeasuredTextFitRecovery(t)
+				TestOfficeFilledTextBlocks(t)
+				return
+			}
+			if tc.Kind == "confluence_pptx_ole_extraction" {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Confluence PPTX extraction", filepath.Join("..", "..", "..", "plugins", "microsoft_office", "engine.test.mjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("Confluence Office extraction regression: %v\n%s", err, output)
+				}
 				return
 			}
 			if tc.Kind == "plugin_input_diagnostics" {
@@ -256,6 +323,36 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatHistoryNeverRetainsAnOrphanedAssistantReply(t)
 				TestChatRetryRoutesWithLongSavedSourceInsteadOfArchiveSearch(t)
 				TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t)
+				return
+			}
+			if tc.Kind == "chat_notify_delivery" {
+				TestChatLiveWaitsForCommittedChangesWithoutPolling(t)
+				TestWorkflowNotificationDeliversSavedChatWithoutIdlePolling(t)
+				TestChatReadyAgentContinuationDoesNotWaitTwoSeconds(t)
+				TestQueuedChatStreamsProgressAndModelAnswer(t)
+				return
+			}
+			if tc.Kind == "chat_archive_chronology" {
+				TestNaturalMeetingQuestionDoesNotFillArchiveLimitWithQuestionWords(t)
+				TestLiteralArchiveTopicKeepsWordsUsedAsQuestionQualifiers(t)
+				TestChatLatestMeetingSelectionKeepsPrimarySourceChronology(t)
+				TestChatRecoveredFollowupDoesNotClaimAllSearchWasLexical(t)
+				TestStaleSemanticSearchWarningDoesNotEnterChatHistory(t)
+				return
+			}
+			if tc.Kind == "chat_search_evidence" {
+				TestChatEmptySelectionPassesSearchEvidenceToConversation(t)
+				TestChatAbbreviationFollowupSearchesArchiveAndKeepsProjectScope(t)
+				TestChatAsksRAGForMissingEvidence(t)
+				return
+			}
+			if tc.Kind == "chat_delete_draft" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=deleting the last chat|failed sending retains the new conversation draft|chat conversations can be|failed chat deletion|conversation drafts stay separate", filepath.Join("..", "..", "..", "platforms", "web", "tests", "ui.test.cjs"))
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("chat deletion draft regression: %v\n%s", err, output)
+				}
 				return
 			}
 			if tc.Kind == "thread_chat_navigation" {

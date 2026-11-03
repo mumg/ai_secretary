@@ -1,0 +1,9 @@
+{
+  "id": "macos-chat-worker-priority",
+  "kind": "macos_chat_worker_priority",
+  "status": "implemented",
+  "condition": "A fictional user asks the local macOS application to find a meeting slot. The configured model is available, but the chat worker is launched with ProcessType=Background.",
+  "reported_behavior": "The chat stays at its starting stage for more than a minute before reaching the model. Preparation and continuations are throttled by macOS even while the model is idle.",
+  "expected_behavior": "Launch the worker with ProcessType=Standard because it serves interactive chat. Preserve independent service lifetime, private secret files and database settings.",
+  "checks": ["platforms/macos/tests/services.test.cjs: launchd runs independent jobs with private secret files, loopback ports and escaped paths"]
+}

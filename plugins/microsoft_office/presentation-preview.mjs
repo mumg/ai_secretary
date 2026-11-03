@@ -45,7 +45,7 @@ export function fitPreviewText(text,{w,h,font_size=20,bold=false,min_font_size=8
   break;
  }
  if(lines.length*size*1.22>h*72+1)throw new ToolInputError('Text does not fit the slide; split the content');
- return {text:lines.join('\n'),lines,font_size:size};
+ return {text:lines.join('\n'),lines,font_size:size,line_spacing:size*1.22};
 }
 // Both SVG and PPTX receive these resolved coordinates and explicit line breaks.
 export function presentationLayout(spec,measure){
@@ -176,9 +176,9 @@ export async function renderPresentationPreview(spec,loadAsset){
   for(const b of slide.blocks){
    const x=b.x*S,y=b.y*S,w=b.w*S,h=b.h*S;
    if(b.type==='text'||b.type==='bullets'){
-    const size=b.font_size*4/3,px=x+b.padding*S,py=y+b.padding*S;
+    const size=b.font_size*4/3,advance=b.line_spacing*4/3,px=x+b.padding*S,py=y+b.padding*S;
     if(b.fill)body+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#${b.fill}"/>`;
-    body+=`<text x="${px}" y="${py+size}" font-family="${escape(t.font)}" font-size="${size}" font-weight="${b.bold?'700':'400'}" fill="#${b._title?t.accent:t.foreground}">`+b.lines.map((line,i)=>`<tspan x="${px}" y="${py+size+i*size*1.22}">${escape(line)}</tspan>`).join('')+'</text>';
+    body+=`<text x="${px}" y="${py+size}" font-family="${escape(t.font)}" font-size="${size}" font-weight="${b.bold?'700':'400'}" fill="#${b._title?t.accent:t.foreground}">`+b.lines.map((line,i)=>`<tspan x="${px}" y="${py+size+i*advance}">${escape(line)}</tspan>`).join('')+'</text>';
    }else if(b.type==='image'){
     const input=await load(b.file_id);const data=input.bytes||Buffer.from(input.data_base64,'base64');let media;
     if(data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))media='image/png';else if(data[0]===255&&data[1]===216&&data[2]===255)media='image/jpeg';else throw new ToolInputError('Only PNG/JPEG preview assets are supported');

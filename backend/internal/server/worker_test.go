@@ -192,6 +192,14 @@ func TestWorkerAnalysisAndChat(t *testing.T) {
 		if payload["format"] == nil {
 			content = "Нужно подготовить отчёт [E1]."
 		}
+		messages := workflowRecords(payload["messages"])
+		var input M
+		if len(messages) > 0 {
+			_ = json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input)
+		}
+		if boolean(input, "classification_only") {
+			content = `{"category":"search","continuation_request_id":null}`
+		}
 		writeJSON(w, 200, M{"message": M{"content": content}})
 	}))
 	defer llm.Close()

@@ -150,7 +150,7 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowArchiveSearch(n, env)
 	case "core.skills.search", "core.skills.read", "core.skills.read_file":
 		return q.workflowSkillTool(n, env)
-	case "core.application.capabilities", "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result":
+	case "core.application.capabilities", "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result", "core.system.diagnose":
 		return q.workflowExecutionTool(n, env, step, run)
 	case "core.send_mail":
 		return q.workflowSendMail(n, env, step, run)

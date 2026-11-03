@@ -210,7 +210,9 @@ class Services {
       AssociatedBundleIdentifiers: ['net.muratov.secretary.desktop'],
       WorkingDirectory: this.data, RunAtLoad: true, KeepAlive: true, ThrottleInterval: 10,
       ExitTimeOut: name === 'database' ? 120 : 60, Umask: 63,
-      ProcessType: ['database', 'api', 'parser', 'proxy'].includes(name) ? 'Standard' : 'Background',
+      // The worker also serves interactive chat; launchd Background throttles
+      // its preparation and delivery even when the model itself is idle.
+      ProcessType: name === 'embedding' ? 'Background' : 'Standard',
       StandardOutPath: path.join(this.data, 'logs', `${name}.log`),
       StandardErrorPath: path.join(this.data, 'logs', `${name}.log`) };
   }

@@ -3994,5 +3994,13 @@
   "Один вход для чтения ссылок, индексации страниц и разделов и публикации в Confluence. Области данных и проекты выбираются в мастере.": {
     "en": "One sign-in for reading links, indexing pages and spaces, and publishing to Confluence. Choose data scopes and projects in the wizard.",
     "zh": "一次登录即可读取链接、索引页面和空间并发布到 Confluence。在向导中选择数据范围和项目。"
+  },
+  "Работаю": {
+    "en": "Working",
+    "zh": "正在处理"
+  },
+  "Ожидание ответа": {
+    "en": "Waiting for your reply",
+    "zh": "等待您的回复"
   }
 }

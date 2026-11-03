@@ -1,0 +1,9 @@
+{
+  "id": "chat-processing-isolation",
+  "kind": "chat_processing_isolation",
+  "status": "implemented",
+  "condition": "A fictional user sends a neutral chat question while background database connections are exhausted. Another fixture keeps a chat model call running while a second provider slot is free.",
+  "reported_behavior": "The chat shares workflow executors and database connections with background processing. Background model calls can start between active chat turns and delay the next message.",
+  "expected_behavior": "Dedicated chat workflow executors and database connections continue processing independently of the saturated background pool. Background work cannot steal chat steps. A shared provider-scoped 30-second penalty prevents new background model calls during active chat generation and after completion. Further chat calls move the deadline forward. Expiry resumes background work without interrupting prior calls or exceeding the provider capacity.",
+  "checks": ["TestChatWorkflowQueueSurvivesExhaustedBackgroundPool", "TestChatPriorityPenaltyBlocksBackgroundWithFreeProviderSlot", "TestProviderQueuesDoNotBlockOtherProviders"]
+}

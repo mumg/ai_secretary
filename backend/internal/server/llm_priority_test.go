@@ -137,6 +137,9 @@ func TestChatLLMPriorityAcrossProcessesAndDocumentStages(t *testing.T) {
 				t.Fatal(ctx.Err())
 			}
 			queuedResult(t, ctx, chat, "synthetic-active")
+			// The quiet interval is tested separately without sleeping 30 seconds.
+			_, err := s.Pool.Exec(ctx, `UPDATE llm_chat_priority SET blocked_until=clock_timestamp()-interval '1 second'`)
+			check(err)
 			select {
 			case result := <-background:
 				if result.err != nil {
