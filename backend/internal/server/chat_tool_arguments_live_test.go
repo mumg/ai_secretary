@@ -101,3 +101,118 @@ func TestLiveChatToolArgumentsKeepSelectedContract(t *testing.T) {
 		}
 	})
 }
+
+func TestLiveChatAmbiguousPeopleOffersKnownCandidates(t *testing.T) {
+	s := livePreviewServer(t)
+	policyJob(t, s, func(q *request) {
+		review := []M{}
+		for _, tool := range q.toolCatalog() {
+			if tool["id"] == "core.review" {
+				review = append(review, tool)
+			}
+		}
+		const first = "participant.alpha@example.invalid"
+		const second = "participant.beta@example.invalid"
+		input := M{"phase": "execute", "user_request": "Подбери время для учебной встречи с Учебным Участником и Тестовым Коллегой.", "tools": review,
+			"observations": []M{{"tool_id": "core.address_book.search", "status": "COMPLETED", "arguments": M{"query": "Учебный Участник"}, "result": M{"complete": true, "items": []M{
+				{"display_name": "Учебный Участник", "email": first, "department": "Учебный отдел А"},
+				{"display_name": "Учебный Участник", "email": second, "department": "Учебный отдел Б"},
+			}}}},
+		}
+		decision := must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatToolDecision", Reasoning: false, Prompt: chatToolPrompt, Input: input}))
+		arguments := obj(decision, "arguments")
+		if decision["action"] != "call" || decision["tool_id"] != "core.review" || arguments["answer_mode"] != "single" {
+			t.Fatalf("ambiguous candidates were not offered as a single choice: %v", decision)
+		}
+		choice := reviewChoice(arguments, M{})
+		options := workflowRecords(choice["options"])
+		if len(options) != 2 {
+			t.Fatalf("known candidates missing: %d", len(options))
+		}
+		for _, email := range []string{first, second} {
+			found := false
+			for _, option := range options {
+				visible := str(option, "label") + " " + str(option, "description")
+				if strings.Contains(string(workflowJSON(option["value"])), email) && strings.Contains(visible, email) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("verified candidate is not distinguishable/selectable: %s", email)
+			}
+		}
+	})
+}
+
+func TestLiveChatSectionedDirectReplyNeedsOneCall(t *testing.T) {
+	s := livePreviewServer(t)
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Ответь только одним словом без пояснений: готово."}, 202).(map[string]any))
+	start := time.Now()
+	if !s.processChat(t.Context()) {
+		t.Fatal("direct response was not processed")
+	}
+	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	answer := strings.Trim(strings.ToLower(str(row, "answer")), " \t\r\n.!。")
+	if row["status"] != "COMPLETED" || answer != "готово" {
+		t.Fatal("connected model did not complete its sectioned direct answer", row["status"], row["error"])
+	}
+	policyJob(t, s, func(q *request) {
+		calls := q.rows(`SELECT request_type,count(*) AS n FROM llm_recent_requests WHERE request_type NOT LIKE '%embedding%' GROUP BY request_type`)
+		if len(calls) != 1 || calls[0]["request_type"] != "chat_intent" || num(calls[0], "n") != 1 {
+			t.Fatal("direct response required another routing, retrieval or answer call", calls)
+		}
+		live := q.one(`SELECT steps FROM chat_request_live WHERE request_id=$1`, turn["id"])
+		for _, step := range workflowRecords(live["steps"]) {
+			if step["stage"] == "archive" || step["stage"] == "knowledge" || step["stage"] == "selection" {
+				t.Fatal("direct reply entered archive retrieval")
+			}
+		}
+	})
+	t.Logf("Sectioned direct reply completed in %s with one model call", time.Since(start))
+}
+
+func TestLiveChatSectionedArchiveIntentKeepsControlPrivate(t *testing.T) {
+	s := livePreviewServer(t)
+	current := chatContextFixture(t, s, "", "Какие решения приняли на последней встрече учебного проекта ОРИОН? Найди в моей переписке.", false)
+	policyJob(t, s, func(q *request) {
+		q.workflowRun = M{"id": newID(), "object_type": "chat", "object_id": current["id"], "mode": "live"}
+		result := q.chatManageWorkflow(current, func(update chatUpdate) {
+			if strings.Contains(update.Answer, "---------------") || strings.Contains(update.Answer, `"category"`) {
+				t.Error("internal framing or routing JSON was exposed as public text")
+			}
+		})
+		if result != nil {
+			t.Fatal("a source-dependent question bypassed archive retrieval", result)
+		}
+	})
+}
+
+func TestLiveChatGeneralCapabilitiesUsesFirstPublicResponse(t *testing.T) {
+	s := liveConnectionServer(t)
+	current := chatContextFixture(t, s, "", "Расскажи, что ты умеешь.", false)
+	policyJob(t, s, func(q *request) {
+		q.workflowRun = M{"id": newID(), "object_type": "chat", "object_id": current["id"], "mode": "live"}
+		answer := q.chatManageWorkflow(current, func(chatUpdate) {})
+		if answer == nil || str(answer, "answer") == "" || boolean(answer, "tool_agent") {
+			t.Fatal("general application overview entered unnecessary discovery")
+		}
+		rows := q.rows("SELECT request_type FROM llm_recent_requests")
+		if len(rows) != 1 || rows[0]["request_type"] != "chat_intent" {
+			t.Fatal("overview required extra model calls", rows)
+		}
+	})
+}
+
+func TestLiveChatToolStartSchemaGeneratesValidatedAnswer(t *testing.T) {
+	s := liveConnectionServer(t)
+	policyJob(t, s, func(q *request) {
+		answer, err := q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatToolStart", Reasoning: true, Prompt: `Верни JSON по схеме. Запрос учебный: ответь «Готово». action=answer, понимание и критерий — ответить этим словом; scope и plan пустые, current_step — «Отвечаю», completion.status=achieved, completion.basis — «Ответ подготовлен».`, Input: M{"user_request": "Ответь: Готово.", "tools": []M{{"id": "core.application.capabilities"}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answer["action"] != "answer" || str(answer, "answer") == "" {
+			t.Fatal("tool planner did not generate a validated answer")
+		}
+	})
+}

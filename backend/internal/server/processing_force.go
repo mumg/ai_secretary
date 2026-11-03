@@ -35,19 +35,30 @@ func (w *processingWake) signal() {
 
 func (s *Server) listenProcessingWake(ctx context.Context) {
 	for ctx.Err() == nil {
-		conn, err := pgx.Connect(ctx, s.Config.DatabaseURL)
+		conn, err := pgx.ConnectConfig(ctx, s.Pool.Config().ConnConfig.Copy())
+		var schema string
 		if err == nil {
-			_, err = conn.Exec(ctx, "LISTEN improver_processing_wake")
+			err = conn.QueryRow(ctx, "SELECT current_schema()").Scan(&schema)
+		}
+		if err == nil {
+			channel := "improver_processing_wake"
+			if s.chatProcessor {
+				channel = "improver_chat_processing_wake"
+			}
+			_, err = conn.Exec(ctx, "LISTEN "+channel)
 		}
 		if err == nil {
 			// Also recheck the queue after reconnecting: a notification could
 			// have arrived before LISTEN. Regular polling remains the fallback.
 			s.processingWake.signal()
 			for ctx.Err() == nil {
-				if _, err = conn.WaitForNotification(ctx); err != nil {
+				notification, waitErr := conn.WaitForNotification(ctx)
+				if err = waitErr; err != nil {
 					break
 				}
-				s.processingWake.signal()
+				if notification.Payload == "" || notification.Payload == schema {
+					s.processingWake.signal()
+				}
 			}
 		}
 		if conn != nil {

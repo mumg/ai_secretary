@@ -86,6 +86,29 @@ test('RAG extraction covers all document blocks, workbook sheets, slides and not
  const bounded=await extractText(long);assert.equal(bounded.truncated,true);assert.ok(bounded.text.length<=200000);
 });
 
+test('Confluence PPTX extraction skips opaque OLE objects and preserves archive protections',async()=>{
+ const original=await createPptx({slides:[{title:'Нейтральная схема',notes:'Заметки для индекса',blocks:[{type:'text',text:'Текст слайда',x:1,y:2,w:8,h:1}]}]});
+ const parts=unpack(original);
+ const file=zipSync({...parts,'ppt/embeddings/oleObject1.bin':strToU8('Opaque object: do not extract or execute')});
+ const result=await extractText(file);
+ assert.equal(result.format,'pptx');assert.equal(result.truncated,false);
+ for(const text of ['Нейтральная схема','Текст слайда','Заметки для индекса'])assert.ok(result.text.includes(text));
+ assert.ok(!result.text.includes('Opaque object'));
+ // Invalid DEFLATE in the skipped payload proves it is never inflated.
+ const corrupt=Buffer.from(file),name='ppt/embeddings/oleObject1.bin',start=corrupt.indexOf(Buffer.from(name)),header=start-30;
+ assert.equal(corrupt.readUInt16LE(header+8),8);
+ corrupt[start+Buffer.byteLength(name)+corrupt.readUInt16LE(header+28)]=7;
+ assert.deepEqual(await extractText(corrupt),result);
+ assert.throws(()=>unpack(file),/executable/);
+ for(const part of ['ppt/vbaProject.bin','ppt/activeX/activeX1.bin'])
+  await assert.rejects(extractText(zipSync({...parts,[part]:new Uint8Array([1])})),/executable/);
+ await assert.rejects(extractText(zipSync({...parts,'../escape.bin':new Uint8Array([1])})),/Unsafe ZIP path/);
+ await assert.rejects(extractText(zipSync({...parts,'ppt/embeddings/unsafe.xml':strToU8('<!DOCTYPE t><t/>')})),/executable/);
+ const oversized=Buffer.from(file),directory=oversized.indexOf(Buffer.from([0x50,0x4b,0x01,0x02]));
+ oversized.writeUInt32LE(1024*1024*1024,directory+24);
+ await assert.rejects(extractText(oversized),/Unsafe ZIP expansion/);
+});
+
 test('PPTX explicit layout headings replace automatic titles and text stays in its box',async()=>{
  const file=await createPptx({theme:{font:'Arial',accent:'FF0032'},slides:[
   {title:'Титульный слайд',blocks:[{type:'text',text:'Вымышленная архитектура',x:.55,y:.8,w:10.5,h:1.5,font_size:48,bold:true}]},

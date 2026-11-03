@@ -28,13 +28,16 @@ function theme(spec={}) {
 // Inspect the central directory before allocating any decompressed buffers.
 // ZIP64, encryption, macros, XML entities and expansion beyond limits are refused.
 export function unpack(bytes) {
+  return unpackOffice(bytes);
+}
+function unpackOffice(bytes,skipPresentationObjects=false) {
   const raw=Buffer.from(bytes);limit(raw.length<=16<<20&&raw.length>=22,'Invalid or oversized Office file');
   let end=-1;
   for(let i=raw.length-22;i>=Math.max(0,raw.length-65557);i--) if(raw.readUInt32LE(i)===0x06054b50&&i+22+raw.readUInt16LE(i+20)===raw.length){end=i;break;}
   limit(end>=0,'ZIP directory missing');
   const count=raw.readUInt16LE(end+10),offset=raw.readUInt32LE(end+16),size=raw.readUInt32LE(end+12);
   limit(raw.readUInt16LE(end+4)===0&&raw.readUInt16LE(end+6)===0&&count===raw.readUInt16LE(end+8)&&count<10000&&offset+size===end,'Unsupported ZIP layout');
-  let cursor=offset,total=0;const names=new Set();
+  let cursor=offset,total=0;const names=new Set(),ignored=new Set();
   for(let i=0;i<count;i++) {
     limit(cursor+46<=end&&raw.readUInt32LE(cursor)===0x02014b50,'Invalid ZIP entry');
     const flags=raw.readUInt16LE(cursor+8),method=raw.readUInt16LE(cursor+10),length=raw.readUInt32LE(cursor+24);
@@ -44,11 +47,15 @@ export function unpack(bytes) {
     total+=length;
     limit(!(flags&1)&&[0,8].includes(method)&&length<=16<<20&&total<=64<<20,'Unsafe ZIP expansion or encryption');
     limit(!name.startsWith('/')&&!name.includes('\\')&&!name.split('/').includes('..')&&!name.includes('\0')&&!names.has(name),'Unsafe ZIP path');
-    limit(!/vbaProject|activeX/i.test(name)&&(!/embeddings\//i.test(name)||/\.xlsx$/i.test(name)||name.endsWith('/')),'Embedded executable objects are unsupported');
+    // Text extraction does not need PowerPoint's opaque OLE payloads. Check
+    // their directory metadata, but never inflate or pass them to a parser.
+    const ignore=skipPresentationObjects&&/^ppt\/embeddings\/[^/]+\.bin$/i.test(name);
+    limit(!/vbaProject|activeX/i.test(name)&&(ignore||!/embeddings\//i.test(name)||/\.xlsx$/i.test(name)||name.endsWith('/')),'Embedded executable objects are unsupported');
+    if(ignore)ignored.add(name);
     names.add(name);cursor+=46+nameLength+extra+comment;
   }
   limit(cursor===end,'Invalid ZIP directory size');
-  const files=unzipSync(raw);
+  const files=unzipSync(raw,{filter:entry=>!ignored.has(entry.name)});
   for(const [name,data] of Object.entries(files)) {
     limit(data.length<=16<<20,'Oversized ZIP part');
     if(/\.(xml|rels)$/i.test(name)) {
@@ -219,8 +226,8 @@ export async function createPptx(spec,loadAsset) {
     for(const b of blocks) {
       const geom={x:number(b.x,.6,0,13),y:number(b.y,1.35,0,7.4),w:number(b.w,12.1,.1,13.333),h:number(b.h,4.8,.1,7.5)};
       limit(geom.x+geom.w<=13.334&&geom.y+geom.h<=7.501,'Slide block exceeds canvas');
-      if(b.type==='text')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:b._title?t.accent:t.foreground,bold:!!b.bold,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,breakLine:false,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacingMultiple:1.22});
-      else if(b.type==='bullets')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:t.foreground,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacingMultiple:1.22});
+      if(b.type==='text')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:b._title?t.accent:t.foreground,bold:!!b.bold,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,breakLine:false,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
+      else if(b.type==='bullets')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:t.foreground,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
       else if(b.type==='image'){const image=await imageData(b.file_id,loadAsset);slide.addImage({...geom,data:image.data,altText:b.alt||''});}
       else if(b.type==='table')slide.addTable(items(b.rows,50).map(r=>items(r,20).map(v=>string(String(v),4000))),{...geom,fontFace:t.font,fontSize:number(b.font_size,14,8,40),color:t.foreground,fill:t.background,border:{color:t.accent,pt:1},margin:.08,autoPage:false});
       else if(b.type==='chart'){
@@ -245,7 +252,7 @@ export function extractImage(bytes,part) {
 // The RAG contract is format-independent and bounded; it never silently returns
 // just the first page/sheet from the interactive reader tools.
 export async function extractText(bytes) {
- const files=unpack(bytes),parts=[];let length=0,truncated=false,format;
+ const files=unpackOffice(bytes,true),parts=[];let length=0,truncated=false,format;
  const append=value=>{const text=String(value??'').trim();if(!text)return true;const left=200000-length;if(left<=0){truncated=true;return false;}const piece=(text+'\n').slice(0,left);parts.push(piece);length+=piece.length;if(piece.length<text.length+1){truncated=true;return false;}return true;};
  const blocks=items=>{for(const b of items){if(b.type==='table'){for(const row of b.rows)if(!append(row.join(' | ')))return false;}else if(b.type==='chart'){for(const series of b.series)if(!append(series.name+': '+series.labels.map((label,i)=>label+' = '+series.values[i]).join('; ')))return false;}else if(!append(b.text))return false;}return true;};
  if(files['word/document.xml']){format='docx';blocks(docxBlocks(files));}

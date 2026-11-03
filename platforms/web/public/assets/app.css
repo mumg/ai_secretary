@@ -1265,3 +1265,19 @@ dialog select {
   white-space: normal;
   min-width: 0;
 }
+
+.chat-composer-status { grid-column:1 / -1; min-width:0; }
+.chat-composer-status[hidden] { display:none; }
+.chat-status-line { display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;min-height:28px; }
+.chat-status-line .chat-work-state { margin:0;flex-wrap:wrap; }
+.chat-status-icon { flex:none; }
+.chat-status-line .chat-elapsed { color:var(--muted); }
+.chat-status-line [data-chat-work-state="complete"] { color:var(--positive-text); }
+.chat-status-line [data-chat-work-state="failed"] { color:var(--danger-text); }
+.chat-status-line .chat-progress-details { margin:0 0 0 auto;font-size:12px; }
+.chat-status-line .chat-progress-details[open] { flex-basis:100%;margin-left:27px; }
+.chat-status-line .chat-progress-detail-body { padding-top:6px; }
+.chat-status-line .chat-progress-title { font-weight:400; }
+.chat-hourglass { animation:chat-hourglass-turn 2.8s ease-in-out infinite; }
+@keyframes chat-hourglass-turn { 0%,48%{transform:rotate(0deg)}70%,100%{transform:rotate(180deg)} }
+@media(prefers-reduced-motion:reduce){.chat-hourglass{animation:none}}

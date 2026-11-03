@@ -95,6 +95,14 @@ func TestProcessingPauseReleasesWaitingSlotForChat(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	call(t, s, "PUT", "/api/v1/system/processing/pause", M{"paused": false}, 200)
+	// Resuming processing does not override the chat's independent grace window.
+	select {
+	case <-done:
+		t.Fatal("resume bypassed the chat penalty")
+	case <-time.After(100 * time.Millisecond):
+	}
+	_, err = s.Pool.Exec(ctx, `UPDATE llm_chat_priority SET blocked_until=clock_timestamp()-interval '1 second'`)
+	check(err)
 	select {
 	case err := <-done:
 		if err != nil {

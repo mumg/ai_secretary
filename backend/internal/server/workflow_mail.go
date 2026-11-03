@@ -219,14 +219,14 @@ func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 	var step, run M
 	token := newID()
 	worked, err := s.job(ctx, func(q *request) bool {
-		expired := q.wfRows(`SELECT s.id,s.run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.operation->>'kind'='send_mail' AND s.state='WAITING_MAIL' AND s.operation->>'status'='SENDING' AND s.lease_until<now() FOR UPDATE OF r,s SKIP LOCKED`)
+		expired := q.wfRows(`SELECT s.id,s.run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ` + workflowQueuePredicate(ctx, "r") + ` AND s.operation->>'kind'='send_mail' AND s.state='WAITING_MAIL' AND s.operation->>'status'='SENDING' AND s.lease_until<now() FOR UPDATE OF r,s SKIP LOCKED`)
 		for _, e := range expired {
 			q.wfExec(`UPDATE wf_steps SET state='WAITING_EFFECT',operation=jsonb_set(operation,'{status}','"UNKNOWN"'),error='Исход отправки письма неизвестен; проверьте папку Отправленные',updated_at=now() WHERE id=$1`, e["id"])
 			q.workflowMeetingMailStatus(q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, e["run_id"]), "UNKNOWN", "Исход отправки неизвестен; требуется сверка")
 			q.wfHistory(e["run_id"], e["id"], "", "mail_unknown", M{})
 			q.workflowRunState(q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, e["run_id"]))
 		}
-		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_MAIL' AND s.operation->>'kind'='send_mail' AND s.operation->>'status'='PENDING' AND r.mode='live' AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
+		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ` + workflowQueuePredicate(ctx, "r") + ` AND s.state='WAITING_MAIL' AND s.operation->>'kind'='send_mail' AND s.operation->>'status'='PENDING' AND r.mode='live' AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
 		if len(rows) == 0 {
 			return false
 		}
@@ -255,7 +255,7 @@ func (s *Server) dispatchWorkflowMail(ctx context.Context) bool {
 	var active bool
 	attempted := false
 	_, err = s.job(ctx, func(q *request) bool {
-		current := q.wfRows(`SELECT s.*,r.state AS run_state FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.id=$1 AND s.lease_token=$2 AND s.operation->>'status'='SENDING'`, step["id"], token)
+		current := q.wfRows(`SELECT s.*,r.state AS run_state FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE `+workflowQueuePredicate(ctx, "r")+` AND s.id=$1 AND s.lease_token=$2 AND s.operation->>'status'='SENDING'`, step["id"], token)
 		if len(current) == 0 || current[0]["run_state"] == "CANCELLED" || current[0]["run_state"] == "REJECTED" {
 			return false
 		}

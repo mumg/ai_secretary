@@ -19,6 +19,7 @@ test('filled text and bullets keep editable backgrounds and matching inset geome
   const pptx=await createPptx(input),xml=Buffer.from(unpack(pptx)['ppt/slides/slide1.xml']).toString();
   assert.match(xml,/<a:solidFill><a:srgbClr val="DADDE2"/);
   for(const side of ['lIns','rIns','tIns','bIns'])assert.match(xml,new RegExp(`${side}="182880"`),'PPTX insets must use the same 0.2 inch padding');
+  assert.match(xml,/<a:lnSpc><a:spcPts val="2440"/,'Native line advance must match the shared 20pt × 1.22 layout');
   assert.equal(readPptx(pptx).items[0].blocks[0].text.replace(/^•\s*/u,''),text);
   assert.equal((xml.match(/<p:sp>/g)||[]).length,1,'The callout must remain one editable text object');
   assert.equal(JSON.stringify(input),before);
@@ -161,7 +162,8 @@ test('measured fit diagnostic gives a height that repairs PNG and PPTX without g
   const fixed=structuredClone(input);fixed.slides[0].blocks[0].h=Number(suggestion[1]);assert.ok(fixed.slides[0].blocks[0].h>.5);
   const {layout}=await preparePresentationLayout(fixed,load);assert.equal(layout.slides[0].blocks[0].font_size,18);
   assert.equal((await renderPresentationPreview(fixed,load)).pages.length,1);
-  const extracted=readPptx(await createPptx(fixed,load));assert.equal(extracted.items[0].blocks[0].text.replace(/\s+/gu,' ').trim(),text);
+  const file=await createPptx(fixed,load),extracted=readPptx(file);assert.equal(extracted.items[0].blocks[0].text.replace(/\s+/gu,' ').trim(),text);
+  assert.match(Buffer.from(unpack(file)['ppt/slides/slide1.xml']).toString(),/<a:lnSpc><a:spcPts val="2196"/,'Unpadded native text must use the measured 18pt × 1.22 line advance too');
   assert.equal(JSON.stringify(input),before);assert.ok(!failure.message.includes(text),'Diagnostics must not echo source content');
  }
 });

@@ -25,7 +25,7 @@ import (
 // Explicitly opt in. Read only the selected connection configuration from the
 // installed app; all chat data, plugin executions and outputs use testServer's
 // disposable UTF8 schema and temporary directory. Credentials never enter logs.
-func livePreviewServer(t *testing.T) *Server {
+func liveConnectionServer(t *testing.T) *Server {
 	t.Helper()
 	root := os.Getenv("LIVE_SECRETARY_DATA_DIR")
 	if root == "" {
@@ -48,7 +48,10 @@ func livePreviewServer(t *testing.T) *Server {
 	check(json.Unmarshal(profile, &connection))
 	check(json.Unmarshal(settings, &payload))
 	secretConfig := config.Config{MasterKeyFile: filepath.Join(root, "secrets/master-key")}
-	key := must(secretConfig.Decrypt(str(connection, "api_key_encrypted")))
+	key := ""
+	if encrypted := str(connection, "api_key_encrypted"); encrypted != "" {
+		key = must(secretConfig.Decrypt(encrypted))
+	}
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	node := must(exec.LookPath("node"))
@@ -61,6 +64,13 @@ func livePreviewServer(t *testing.T) *Server {
 	})
 	row := M(call(t, s, "POST", "/api/v1/admin/llm/connections", M{"label": "Synthetic live test", "provider": connection["provider"], "base_url": connection["base_url"], "model": connection["model"], "api_key": key, "settings": connection["settings"], "enabled": true}, 201).(map[string]any))
 	policyJob(t, s, func(q *request) { q.selectDefaultLLMConnection(str(row, "id"), false) })
+	t.Logf("Connected model: %s; installed app data stays read-only", str(connection, "model"))
+	return s
+}
+
+func livePreviewServer(t *testing.T) *Server {
+	t.Helper()
+	s := liveConnectionServer(t)
 	archive := filepath.Join(t.TempDir(), "office.secretary-plugin")
 	if out, err := exec.CommandContext(t.Context(), "npm", "run", "build", "--prefix", "../../../plugins/microsoft_office").CombinedOutput(); err != nil {
 		t.Fatal("Cannot build current Office processor", err, string(out))
@@ -93,7 +103,6 @@ func livePreviewServer(t *testing.T) *Server {
 		}
 	}()
 	t.Cleanup(func() { cancel(); <-done; <-indexDone })
-	t.Logf("Connected model: %s; installed app data stays read-only", str(connection, "model"))
 	return s
 }
 func livePreviewTurn(t *testing.T, s *Server, session, query string) M {

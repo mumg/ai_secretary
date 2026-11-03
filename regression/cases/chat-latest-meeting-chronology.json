@@ -1,0 +1,16 @@
+{
+  "id": "chat-latest-meeting-chronology",
+  "kind": "chat_archive_chronology",
+  "status": "implemented",
+  "condition": "The archive contains transcripts of two fictional technical council meetings and a newer email forwarding the older meeting's decision. One transcript is long. The user asks for the last meeting's decisions. Semantic search fails for the first query and recovers for follow-up queries.",
+  "reported_behavior": "The chat calls the older meeting the last one, treats a selected excerpt as the complete set of decisions and reports semantic search as unavailable for the entire run despite successful later semantic queries.",
+  "expected_behavior": "Compare primary meeting dates independently of shortened excerpts and forwarding dates. Use the latest relevant meeting and cite its source; do not claim that unselected or unread material contains no other decisions. Describe the actual search coverage across the complete run, including partial recovery.",
+  "checks": [
+    "TestChatLatestMeetingSelectionKeepsPrimarySourceChronology",
+    "TestChatRecoveredFollowupDoesNotClaimAllSearchWasLexical",
+    "TestStaleSemanticSearchWarningDoesNotEnterChatHistory",
+    "TestNaturalMeetingQuestionDoesNotFillArchiveLimitWithQuestionWords",
+    "TestLiteralArchiveTopicKeepsWordsUsedAsQuestionQualifiers"
+  ],
+  "live_check": "TestLiveChatLatestMeetingUsesPrimaryChronology"
+}

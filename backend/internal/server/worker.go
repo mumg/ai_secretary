@@ -67,12 +67,19 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 	return worked, nil
 }
 func (s *Server) Worker(ctx context.Context) {
+	chat, err := s.newChatProcessor(ctx)
+	if err != nil {
+		slog.Error("cannot initialize dedicated chat processor")
+		return
+	}
+	defer chat.Pool.Close()
 	stopWatchdog := s.startWorkerWatchdog(ctx)
 	defer stopWatchdog()
 	go s.maintainLLMRecent(ctx)
+	go chat.maintainLLMRecent(ctx)
 	go s.maintainPluginFiles(ctx)
 	workflowDone := make(chan struct{})
-	go func() { defer close(workflowDone); s.workflowExecutor(ctx) }()
+	go func() { defer close(workflowDone); s.workflowExecutorWithChat(ctx, chat) }()
 	defer func() { <-workflowDone }()
 	waiting := false
 	for ctx.Err() == nil {
@@ -103,17 +110,27 @@ func (s *Server) Worker(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() { defer wg.Done(); s.listenProcessingWake(ctx) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); chat.listenProcessingWake(ctx) }()
 	loop := func(name string, idle time.Duration, fn func(context.Context) bool) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for ctx.Err() == nil {
 				var wake <-chan struct{}
-				if name == "thread-topics" || name == "chat" || name == "task-extraction" || name == "contexts" || name == "analysis-filters" {
+				if name == "chat" || name == "chat-controls" {
+					wake = chat.processingWake.snapshot()
+				} else if name == "thread-topics" || name == "task-extraction" || name == "contexts" || name == "analysis-filters" {
 					wake = s.processingWake.snapshot()
 				}
 				worked := s.runWorkerCall(ctx, name, fn)
 				delay := idle
+				if name == "chat" {
+					if worked {
+						continue
+					}
+					delay = chat.chatNextWake(ctx)
+				}
 				if worked {
 					delay = 100 * time.Millisecond
 				}
@@ -129,7 +146,9 @@ func (s *Server) Worker(ctx context.Context) {
 	wg.Add(1)
 	go func() { defer wg.Done(); s.eventWorkers(ctx) }()
 	loop("thread-topics", 10*time.Second, s.processThreadTopics)
-	loop("chat", 2*time.Second, s.processChat)
+	loop("chat", 2*time.Second, chat.processChatQueued)
+	loop("chat-controls", time.Second, chat.processChatControls)
+	loop("chat-maintenance", 15*time.Second, s.processChatMaintenance)
 	loop("task-extraction", 2*time.Second, s.processTaskExtraction)
 	loop("analysis-filters", 2*time.Second, s.processFilterReconciliation)
 	loop("contexts", 15*time.Second, s.processContext)
@@ -667,7 +686,8 @@ func (q *request) upsertMeeting(event M) {
 	}
 }
 func (s *Server) processChat(ctx context.Context) bool {
-	if s.processChatControls(ctx) {
+	queued := ctx.Value(workflowQueueKey{}) == chatWorkflowQueue
+	if !queued && s.processChatControls(ctx) {
 		return true
 	}
 	var id any
@@ -704,12 +724,15 @@ func (s *Server) processChat(ctx context.Context) bool {
 		return true
 	})
 	if e == nil && !worked {
+		if queued {
+			return false
+		}
 		if s.processChatCompaction(ctx) {
 			return true
 		}
 		return s.processChatContextIndex(ctx)
 	}
-	if e == nil && workflowID != "" {
+	if e == nil && workflowID != "" && !queued {
 		s.drainWorkflow(ctx, workflowID)
 	}
 	if e == nil && worked && live != nil && finalAnswer != "" {

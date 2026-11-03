@@ -552,14 +552,14 @@ test("chat shows live search sources and streamed draft, then replaces it on ret
   stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "selected",
     message: "Отобрано материалов: 1", steps: [{stage:"archive",message:"Проверяю архив"},{stage:"selected",message:"Отобрано материалов: 1"}],
     sources: [{ key: "E1", source_label: "База знаний", title: "Пример документа" }], partial_answer: "" });
-  assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Пример документа/);
-  assert.match(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`).textContent, /Проверяю архив/);
-  const compactProgress = d.querySelector(`[data-request-id="${row.id}"] .chat-progress`);
+  assert.match(d.querySelector("#chat-status").textContent, /Пример документа/);
+  assert.match(d.querySelector("#chat-status").textContent, /Проверяю архив/);
+  const compactProgress = d.querySelector("#chat-status");
   assert.equal(compactProgress.querySelector('details').open, false);
   assert.doesNotMatch(compactProgress.querySelector('[role="status"]').textContent, /Проверяю архив|Пример документа/);
   compactProgress.querySelector('details').open = true; await settle();
   stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "selected", message: "Отобрано материалов: 2", steps: [{message: "Проверяю архив"}] });
-  assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress details`).open, true);
+  assert.equal(d.querySelector("#chat-status details").open, true);
   stream.message({ type: "chat_update", id: row.id, status: "PROCESSING", stage: "answer",
     message: "Модель формирует ответ", sources: [], partial_answer: "**Часть ответа**" });
   assert.match(d.querySelector(`[data-request-id="${row.id}"] .answer strong`).textContent, /Часть ответа/);
@@ -578,13 +578,13 @@ test("chat work indicator keeps elapsed time across live state changes", async t
   d.querySelector('#message').value='Synthetic elapsed request';d.querySelector('#chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
   const row=api.data.chat.at(-1),stream=chatStreams.at(-1),start=Date.parse('2026-11-05T09:00:00Z');let now=start+125000;w.Date.now=()=>now;
   const update={type:'chat_update',id:row.id,status:'PROCESSING',control_state:'RUNNING',work_state:'working',created_at:'2026-11-05T09:00:00Z',stage:'tool_execution',message:'Synthetic current action',sources:[]};
-  stream.message(update);const progress=()=>d.querySelector(`[data-request-id="${row.id}"] .chat-progress`);
-  assert.match(progress().querySelector('.chat-work-state').textContent,/Работаю…/);assert.equal(progress().querySelector('time').textContent,'02:05');assert.equal(progress().querySelector('.chat-progress-title').textContent,'Synthetic current action');
+  stream.message(update);const progress=()=>d.querySelector("#chat-status");
+  assert.match(progress().querySelector('.chat-work-state').textContent,/Работаю/);assert.equal(progress().querySelector('time').textContent,'02:05');assert.equal(progress().querySelector('.chat-progress-title').textContent,'Synthetic current action');
   now+=1000;w.SecretaryObjectChat.tickElapsed();assert.equal(progress().querySelector('time').textContent,'02:06');
   stream.message({...update,control_state:'PAUSED',work_state:'paused',updated_at:'2026-11-05T09:02:06Z'});assert.match(progress().querySelector('.chat-work-state').textContent,/Приостановлено/);assert.equal(progress().querySelector('time').textContent,'02:06');
   now+=60000;w.SecretaryObjectChat.tickElapsed();assert.equal(progress().querySelector('time').textContent,'02:06');
-  stream.message({...update,work_state:'waiting_user',stage:'tool_wait'});assert.match(progress().querySelector('.chat-work-state').textContent,/Ожидаю вашего ответа/);assert.doesNotMatch(progress().querySelector('.chat-work-state').textContent,/Работаю/);
-  row.status='COMPLETED';row.answer='Synthetic result';stream.message({...update,status:'COMPLETED',work_state:'complete',answer:row.answer,references:[]});assert.equal(progress(),null);await settle();assert.equal(progress(),null);
+  stream.message({...update,work_state:'waiting_user',stage:'tool_wait'});assert.match(progress().querySelector('.chat-work-state').textContent,/Ожидание ответа/);assert.doesNotMatch(progress().querySelector('.chat-work-state').textContent,/Работаю/);
+  row.status='COMPLETED';row.answer='Synthetic result';stream.message({...update,status:'COMPLETED',work_state:'complete',answer:row.answer,references:[]});assert.match(progress().textContent,/Завершено/);await settle();assert.match(progress().textContent,/Завершено/);
 });
 test("chat and status debug buttons immediately open and reuse one live debugger window", async (t) => {
   const testAPI=createAPI();testAPI.data.system.llm_recent=[];
@@ -1264,6 +1264,7 @@ test('chat conversations can be created, switched and deleted without mixing mes
  const api=createAPI();api.data.chat=[{id:"initial-turn",query:"Initial synthetic question",answer:"Initial synthetic answer",status:"COMPLETED",created_at:"2026-01-01T00:00:00Z",references:[],tag_ids:[],context_valid:true}];const {d,w}=setup(t,api);w.confirm=()=>true;
  await settle();click(d,'[data-tab="chat"]');await settle();
  assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);
+ d.getElementById('message').value='Draft for the remaining conversation';d.getElementById('message').dispatchEvent(new w.Event('input'));
  click(d,'#chat-new');await settle();const created=d.getElementById('chat-session').value;
  assert.notEqual(created,'session1');assert.equal(d.querySelectorAll('.chat-turn').length,0);
  d.getElementById('message').value='New conversation question';d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
@@ -1274,14 +1275,53 @@ test('chat conversations can be created, switched and deleted without mixing mes
  d.getElementById('chat-session').value=created;d.getElementById('chat-session').dispatchEvent(new w.Event('change'));await settle();
  click(d,'#chat-delete');await settle();assert.ok(!api.data.chatSessions.some(s=>s.id===created));assert.ok(!api.data.chat.some(row=>row.session_id===created));
  assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);
+ assert.equal(d.getElementById('message').value,'Draft for the remaining conversation');
 });
 
 test('failed chat deletion preserves conversation and history',async t=>{
  const api=createAPI();api.data.chat=[{id:"initial-turn",query:"Initial synthetic question",answer:"Initial synthetic answer",status:"COMPLETED",created_at:"2026-01-01T00:00:00Z",references:[],tag_ids:[],context_valid:true}];const original=api.handle;
  api.handle=async(url,options={})=>options.method==='DELETE'&&String(url).includes('/chat/sessions/')?{ok:false,status:503,json:async()=>({detail:'Temporary failure'})}:original(url,options);
  const {d,w}=setup(t,api);w.confirm=()=>true;await settle();click(d,'[data-tab="chat"]');await settle();
+ const input=d.getElementById('message');input.value='Synthetic draft preserved after failure';input.dispatchEvent(new w.Event('input'));
  const id=d.getElementById('chat-session').value;click(d,'#chat-delete');await settle();
  assert.equal(d.getElementById('chat-session').value,id);assert.match(d.getElementById('chat-messages').textContent,/Initial synthetic question/);assert.match(d.getElementById('chat-error').textContent,/Temporary failure/);
+ assert.equal(input.value,'Synthetic draft preserved after failure');
+});
+
+test('deleting the last chat leaves an empty composer instead of restoring its submitted prompt',async t=>{
+ const api=createAPI();api.data.chatSessions=[];api.data.chat=[];
+ const {d,w}=setup(t,api);w.confirm=()=>true;
+ await settle();click(d,'[data-tab="chat"]');await settle();
+ const input=d.getElementById('message');
+ input.value='Подготовь документ по вымышленному плану';input.dispatchEvent(new w.Event('input'));
+ d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+ assert.ok(d.getElementById('chat-session').value,'sending creates a conversation');
+ assert.equal(input.value,'','submitted prompt is cleared');
+ click(d,'#chat-delete');await settle();await settle();
+ assert.equal(api.data.chatSessions.length,0);
+ assert.equal(input.value,'','deleted conversation must not restore its prompt in a new chat');
+ click(d,'[data-tab="tasks"]');await settle();click(d,'[data-tab="chat"]');await settle();
+ assert.equal(input.value,'','empty composer remains empty after returning to chat');
+});
+
+test('deleting the last chat clears the previous untitled draft after explicit conversation creation',async t=>{
+ const api=createAPI();api.data.chatSessions=[];api.data.chat=[];
+ const {d,w}=setup(t,api);w.confirm=()=>true;
+ await settle();click(d,'[data-tab="chat"]');await settle();
+ const input=d.getElementById('message');input.value='Неотправленный вымышленный план';input.dispatchEvent(new w.Event('input'));
+ click(d,'#chat-new');await settle();assert.equal(input.value,'');
+ click(d,'#chat-delete');await settle();await settle();assert.equal(input.value,'');
+});
+
+test('failed sending retains the new conversation draft without resurrecting it after deletion',async t=>{
+ const api=createAPI();api.data.chatSessions=[];api.data.chat=[];const original=api.handle;
+ api.handle=async(url,options={})=>options.method==='POST'&&String(url).endsWith('/chat/requests')?{ok:false,status:503,json:async()=>({detail:'Synthetic send failure'})}:original(url,options);
+ const {d,w}=setup(t,api);w.confirm=()=>true;
+ await settle();click(d,'[data-tab="chat"]');await settle();
+ const input=d.getElementById('message');input.value='Вымышленный вопрос для повторной отправки';input.dispatchEvent(new w.Event('input'));
+ d.getElementById('chat-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
+ assert.equal(input.value,'Вымышленный вопрос для повторной отправки');assert.ok(d.getElementById('chat-session').value);
+ click(d,'#chat-delete');await settle();await settle();assert.equal(input.value,'');
 });
 
 test('status renders each configured model as its own selectable component',async t=>{
@@ -1724,9 +1764,9 @@ test('chat distinguishes waiting for a provider slot from intent classification 
    d.querySelector('#chat-form').dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();
    const row=api.data.chat.at(-1),stream=chatStreams.at(-1);
    stream.message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'waiting_llm',message:'Ожидаю свободный слот LLM',sources:[],partial_answer:''});
-   assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress-title`).textContent,message);
+   assert.equal(d.querySelector("#chat-status .chat-progress-title").textContent,message);
    stream.message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'intent',message:'Synthetic intent classification',sources:[],partial_answer:''});
-   assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress-title`).textContent,'Synthetic intent classification');
+   assert.equal(d.querySelector("#chat-status .chat-progress-title").textContent,'Synthetic intent classification');
    stream.message({type:'chat_update',id:row.id,status:'COMPLETED',stage:'complete',answer:'Synthetic answer',sources:[],references:[]});
    assert.equal(d.querySelector(`[data-request-id="${row.id}"] .chat-progress`),null);
    await settle();
@@ -1747,6 +1787,24 @@ test('review offers choices, escapes labels and sends only selected IDs',async t
  assert.equal(d.querySelectorAll('[name="review-choice"]').length,2);assert.equal(d.querySelector('.review-choice img'),null);
  click(d,'[name="review-choice"][value="b"]');click(d,'[data-review-decision="APPROVED"]');await settle();
  assert.deepEqual(decisions,[{status:'APPROVED',selected_ids:['b'],text:'',revision:1}]);assert.match(d.querySelector('.review-answer').textContent,/Synthetic B/);
+});
+
+test('review from AI chat opens the conversation without duplicating answer choices',async t=>{
+ const api=createAPI(),base=api.handle;
+ const item={id:'chat-choice-review',kind:'review',category:'other',title:'Synthetic participant choice',status:'PENDING',revision:1,fields:[],source:{kind:'chat',id:'session1',title:'Чат с AI'},choice:{mode:'single',options:[{id:'a',label:'Synthetic participant A'},{id:'b',label:'Synthetic participant B'}],allow_text:true}};
+ api.data.chat=[{id:'request1',session_id:'session1',query:'Synthetic participant request',status:'PROCESSING',created_at:new Date().toISOString(),messages:[{role:'assistant',content:'Synthetic participant choice'}],suggestions:[{label:'Synthetic participant A',text:'Choose synthetic A'},{label:'Synthetic participant B',text:'Choose synthetic B'}]}];
+ api.handle=async(url,options={})=>{const u=new URL(url,'http://localhost');
+  if(u.pathname==='/api/v1/review')return {ok:true,status:200,json:async()=>({items:[item],has_more:false})};
+  if(u.pathname==='/api/v1/review/chat-choice-review')return {ok:true,status:200,json:async()=>structuredClone(item)};
+  return base(url,options);
+ };
+ const {d,w}=setup(t,api,'#tab=review');await settle();click(d,'[data-open-id="chat-choice-review"]');await settle();
+ assert.equal(d.querySelector('.review-choice,[name="review-choice"],[data-review-answer-text],[data-review-decision]'),null);
+ const link=d.querySelector('.review-source a');assert.equal(link.getAttribute('href'),'#tab=chat&chat_id=session1');
+ link.click();await settle();await settle();
+ assert.match(w.location.hash,/tab=chat/);assert.match(w.location.hash,/chat_id=session1/);
+ assert.equal(d.querySelectorAll('#chat-pane [data-quick-reply]').length,2);
+ assert.equal(api.calls.some(call=>call.path.includes('/decision')&&call.method==='POST'),false);
 });
 
 test('navigation badges show all unread objects and hide zero without moving selection',async t=>{
@@ -1961,6 +2019,25 @@ test('chat message Markdown also formats streamed dialogue and partial answers',
   assert.equal(turn.querySelector('.chat-dialogue-message.question strong').textContent,'Первый');
 });
 
+test('public MESSAGE sections survive the transition to tools, failure and reload',async t=>{
+  const api=createAPI(),row=api.data.chat[0];row.status='PROCESSING';row.answer=null;
+  const {d,chatStreams}=setup(t,api,'#tab=chat','ru',{chatStreams:true});await settle();
+  const first='Проверяю актуальный каталог.', second='Повторно проверяю подключения.';
+  const stream=chatStreams[0];
+  stream.message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'answer',partial_answer:first,messages:[]});
+  assert.match(d.querySelector('.chat-turn > .answer:not(.chat-dialogue-message)').textContent,/Проверяю актуальный каталог/);
+  const messages=[{role:'assistant',content:first},{role:'assistant',content:second}];
+  stream.message({type:'chat_update',id:row.id,status:'PROCESSING',stage:'tools',partial_answer:'',messages});
+  assert.deepEqual([...d.querySelectorAll('.chat-dialogue-message.answer')].map(el=>el.textContent.trim()),[first,second]);
+  row.status='FAILED';row.error='Ошибка учебной модели';row.messages=messages;
+  stream.message({type:'chat_update',id:row.id,status:'FAILED',stage:'failed',partial_answer:'',messages,error:row.error});
+  await settle();
+  assert.deepEqual([...d.querySelectorAll('.chat-dialogue-message.answer')].map(el=>el.textContent.trim()),[first,second]);
+  click(d,'[data-tab="tasks"]');await settle();click(d,'[data-tab="chat"]');await settle();
+  assert.deepEqual([...d.querySelectorAll('.chat-dialogue-message.answer')].map(el=>el.textContent.trim()),[first,second]);
+  assert.match(d.querySelector('.chat-turn > .answer:not(.chat-dialogue-message)').textContent,/Ошибка учебной модели/);
+});
+
 test('chat composer preserves leading code indentation and trailing newlines',async t=>{
  const api=createAPI(),{w,d}=setup(t,api,'#tab=chat');await settle();
  const text='    synthetic code\n\n# План\n\n- Пункт\n';
@@ -1968,4 +2045,28 @@ test('chat composer preserves leading code indentation and trailing newlines',as
  const sent=api.data.chat.at(-1);
  assert.equal(sent.query,text);
  assert.equal(d.querySelector(`[data-request-id="${sent.id}"] .question pre code`).textContent,'synthetic code\n');
+});
+
+test('composer status stays above the project and preserves terminal duration across reloads',async t=>{
+ const api=createAPI(),row=api.data.chat[0];row.status='PROCESSING';row.answer=null;
+ const start=Date.parse('2026-11-05T09:00:00Z');row.created_at=new Date(start).toISOString();
+ const {w,d,chatStreams}=setup(t,api,'#tab=chat','ru',{chatStreams:true});await settle();let now=start+23000;w.Date.now=()=>now;
+ const stream=chatStreams[0],update={type:'chat_update',id:row.id,status:'PROCESSING',work_state:'working',created_at:row.created_at,stage:'intent',message:'Проверяю учебные материалы',steps:[],sources:[]};
+ stream.message(update);
+ const status=()=>d.querySelector('#chat-status');
+ assert.ok(status());assert.equal(status().hidden,false);
+ assert.ok(status().compareDocumentPosition(d.querySelector('#chat-project'))&w.Node.DOCUMENT_POSITION_FOLLOWING);
+ assert.match(status().textContent,/Работаю/);assert.equal(status().querySelector('time').textContent,'00:23');
+ assert.ok(status().querySelector('.chat-hourglass'));assert.equal(d.querySelector('#chat-messages .chat-progress'),null);
+ const input=d.querySelector('#message');input.value='Учебный черновик';input.focus();input.setSelectionRange(4,4);
+ now+=1000;const calls=api.calls.length;w.SecretaryObjectChat.tickElapsed();assert.equal(status().querySelector('time').textContent,'00:24');assert.equal(api.calls.length,calls);assert.equal(d.activeElement,input);assert.equal(input.selectionStart,4);
+ stream.message({...update,work_state:'waiting_user'});assert.match(status().textContent,/Ожидание ответа/);assert.equal(status().querySelector('.chat-hourglass'),null);
+ row.status='COMPLETED';row.answer='Учебный результат';row.completed_at=new Date(start+42000).toISOString();row.updated_at=new Date(start+60000).toISOString();
+ stream.message({...update,status:row.status,answer:row.answer,completed_at:row.completed_at,updated_at:row.updated_at,work_state:'complete',stage:'complete'});await settle();
+ assert.match(status().textContent,/Завершено/);assert.equal(status().querySelector('time').textContent,'00:42');assert.equal(status().querySelector('[data-chat-elapsed-start]'),null);
+ now+=600000;w.SecretaryObjectChat.tickElapsed();assert.equal(status().querySelector('time').textContent,'00:42');
+ click(d,'[data-tab="tasks"]');await settle();click(d,'[data-tab="chat"]');await settle();assert.equal(status().querySelector('time').textContent,'00:42');
+ row.status='FAILED';row.error='Ошибка учебной модели';row.answer=null;row.updated_at=new Date(start+999000).toISOString();
+ click(d,'[data-tab="tasks"]');await settle();click(d,'[data-tab="chat"]');await settle();assert.match(status().textContent,/Ошибка/);assert.equal(status().querySelector('time').textContent,'00:42');
+ d.querySelector('#chat-new').click();await settle();assert.equal(status().hidden,true);
 });

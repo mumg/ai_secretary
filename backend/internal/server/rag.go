@@ -426,6 +426,10 @@ func (q *request) ragSearch(query string, projects []string, all bool, limit int
 			break
 		}
 	}
+	if q.workflowRun != nil && q.workflowRun["object_type"] == "chat" && validUUID(str(q.workflowRun, "object_id")) {
+		id := str(q.workflowRun, "object_id")
+		q.chatActivity(id, "rag-search:"+hash(M{"query": query, "mode": mode, "reason": reason}), "retrieval", "Поиск в базе знаний", M{"mode": mode, "degraded_reason": reason, "candidate_count": len(out)})
+	}
 	return M{"items": out, "mode": mode, "degraded_reason": reason, "project_ids": projects, "all_projects": all}
 }
 

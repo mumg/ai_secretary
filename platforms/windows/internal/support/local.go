@@ -205,34 +205,16 @@ func (h *LocalHost) Probe(ctx context.Context, name string, target int) Result {
 			_, e = v.Validate()
 			m["config_valid"] = boolean(e == nil)
 		}
-		if p, e := safePath(h.Data, "."); e == nil {
-			if f, e := os.CreateTemp(p, "support-write-probe-"); e == nil {
-				name := f.Name()
-				f.Close()
-				os.Remove(name)
-				m["writable"] = 1
-			}
-		} else {
+		write := h.StorageWriteProbe(ctx)
+		if value, ok := write.Metrics["writable"]; ok {
+			m["writable"] = value
+		}
+		if write.Status == "unavailable" && ctx.Err() == nil {
 			m["unsafe_links"] = 1
 		}
 		return report(m)
 	case "api":
-		start := time.Now()
-		m := map[string]int64{}
-		v, status, e := h.http(ctx, "GET", h.api()+"/health/live", nil, "")
-		m["live"] = boolean(e == nil && status == 200 && v["status"] == "ok")
-		if s, ok := v["version"].(string); ok {
-			version(m, s)
-		}
-		v, status, e = h.http(ctx, "GET", h.api()+"/health/ready", nil, "")
-		m["ready"] = boolean(e == nil && status == 200 && v["status"] == "ready")
-		m["schema_revision"] = number(v, "database_schema_version")
-		m["elapsed_ms"] = time.Since(start).Milliseconds()
-		r := report(m)
-		if m["live"] == 0 || m["ready"] == 0 {
-			r.Status = "failed"
-		}
-		return r
+		return h.APIProbeAt(ctx, h.api())
 	case "database", "queues", "processing", "rag", "invariants", "llm", "sources", "plugins":
 		return h.databaseProbe(ctx, name)
 	case "mts_link":
@@ -240,34 +222,8 @@ func (h *LocalHost) Probe(ctx context.Context, name string, target int) Result {
 	case "llm_probe":
 		return h.llmProbe(ctx, target)
 	case "embedding":
-		start := time.Now()
-		base := fmt.Sprintf("http://127.0.0.1:%d", h.Options.EmbeddingPort)
-		v, s, e := h.http(ctx, "GET", base+"/health", nil, "")
-		m := map[string]int64{"reachable": boolean(e == nil && s == 200), "ready": boolean(e == nil && s == 200 && (v["status"] == "ok" || v["status"] == "ready"))}
-		body := []byte(`{"model":"google/embeddinggemma-2","input":"Synthetic support test"}`)
-		req, _ := http.NewRequestWithContext(ctx, "POST", base+"/v1/embeddings", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		if key, e := readLocal(h.Data, "secrets/embedding-key", 4096); e == nil {
-			req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(key)))
-		}
-		if response, e := h.Client.Do(req); e == nil {
-			defer response.Body.Close()
-			var result struct {
-				Data []struct {
-					Embedding []float64 `json:"embedding"`
-				} `json:"data"`
-			}
-			if json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&result) == nil && response.StatusCode == 200 && len(result.Data) == 1 && len(result.Data[0].Embedding) > 0 && len(result.Data[0].Embedding) < 65536 {
-				m["synthetic_valid"] = 1
-				m["dimensions"] = int64(len(result.Data[0].Embedding))
-			}
-		}
-		m["elapsed_ms"] = time.Since(start).Milliseconds()
-		r := report(m)
-		if m["synthetic_valid"] == 0 {
-			r.Status = "failed"
-		}
-		return r
+		key, _ := readLocal(h.Data, "secrets/embedding-key", 4096)
+		return h.SyntheticEmbedding(ctx, fmt.Sprintf("http://127.0.0.1:%d", h.Options.EmbeddingPort), "google/embeddinggemma-2", strings.TrimSpace(string(key)))
 	case "parser":
 		return h.parserProbe(ctx)
 	case "network":
@@ -421,8 +377,11 @@ func (h *LocalHost) networkProbe(ctx context.Context) Result {
 	return r
 }
 func (h *LocalHost) parserProbe(ctx context.Context) Result {
-	start := time.Now()
 	base := fmt.Sprintf("http://127.0.0.1:%d", h.Options.ParserPort)
+	return h.ParserProbeAt(ctx, base)
+}
+func (h *LocalHost) ParserProbeAt(ctx context.Context, base string) Result {
+	start := time.Now()
 	v, s, e := h.http(ctx, "GET", base+"/health", nil, "")
 	m := map[string]int64{"reachable": boolean(e == nil), "ready": boolean(e == nil && s == 200 && v["status"] == "ok")}
 	var doc bytes.Buffer
@@ -518,4 +477,53 @@ func (h *LocalHost) clientTLS() (tls.Certificate, error) {
 		result.Certificate = append(result.Certificate, cert.Raw)
 	}
 	return result, nil
+}
+
+func (h *LocalHost) SyntheticEmbedding(ctx context.Context, base, model, key string) Result {
+	start := time.Now()
+	v, s, e := h.http(ctx, "GET", base+"/health", nil, "")
+	m := map[string]int64{"reachable": boolean(e == nil && s == 200), "ready": boolean(e == nil && s == 200 && (v["status"] == "ok" || v["status"] == "ready"))}
+	body, _ := json.Marshal(map[string]string{"model": model, "input": "Synthetic support test"})
+	req, _ := http.NewRequestWithContext(ctx, "POST", base+"/v1/embeddings", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	if response, e := h.Client.Do(req); e == nil {
+		defer response.Body.Close()
+		var result struct {
+			Data []struct {
+				Embedding []float64 `json:"embedding"`
+			} `json:"data"`
+		}
+		if json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&result) == nil && response.StatusCode == 200 && len(result.Data) == 1 && len(result.Data[0].Embedding) > 0 && len(result.Data[0].Embedding) < 65536 {
+			m["synthetic_valid"] = 1
+			m["dimensions"] = int64(len(result.Data[0].Embedding))
+		}
+	}
+	m["elapsed_ms"] = time.Since(start).Milliseconds()
+	r := report(m)
+	if m["synthetic_valid"] == 0 {
+		r.Status = "failed"
+	}
+	return r
+}
+
+func (h *LocalHost) APIProbeAt(ctx context.Context, base string) Result {
+	start := time.Now()
+	m := map[string]int64{}
+	v, status, e := h.http(ctx, "GET", base+"/health/live", nil, "")
+	m["live"] = boolean(e == nil && status == 200 && v["status"] == "ok")
+	if s, ok := v["version"].(string); ok {
+		version(m, s)
+	}
+	v, status, e = h.http(ctx, "GET", base+"/health/ready", nil, "")
+	m["ready"] = boolean(e == nil && status == 200 && v["status"] == "ready")
+	m["schema_revision"] = number(v, "database_schema_version")
+	m["elapsed_ms"] = time.Since(start).Milliseconds()
+	r := report(m)
+	if m["live"] == 0 || m["ready"] == 0 {
+		r.Status = "failed"
+	}
+	return r
 }

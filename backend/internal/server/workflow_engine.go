@@ -77,6 +77,9 @@ func (q *request) workflowStart(def M, g workflowGraph, entry string, input M, k
 		q.wfExec(`INSERT INTO wf_steps(id,run_id,node_id,state,input) VALUES($1,$2,$3,$4,$5)`, newID(), id, node.ID, state, workflowJSON(input))
 	}
 	q.wfHistory(id, nil, entry, "started", M{"mode": mode, "version": def["published_version"], "object_type": kind, "object_id": objectID})
+	if parent == nil && mode == "live" && q.r != nil && (strings.HasPrefix(q.r.Pattern, "POST /api/v1/workflow-actions/") || strings.HasPrefix(q.r.Pattern, "POST /api/v1/admin/workflow-runs/")) {
+		q.grantSystemDiagnostics("run:" + id)
+	}
 	return run
 }
 func (q *request) workflowDefinition(id string) M {
@@ -317,15 +320,16 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 		q.workflowSeed()
 		// Upgrade abandoned legacy claims without stealing an execution whose
 		// transaction still owns the row. Do not extend already bounded leases.
+		lane := workflowQueuePredicate(ctx, "r")
 		q.wfExec(`UPDATE wf_steps SET lease_until=now()+$3::int*interval '1 second'
  WHERE id IN (SELECT s.id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id
- WHERE ($1='' OR r.id::text=$1) AND (NOT $2::boolean OR r.object_type='chat')
+ WHERE `+lane+` AND ($1='' OR r.id::text=$1) AND (NOT $2::boolean OR r.object_type='chat')
  AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('COMPLETED','REJECTED','CANCELLED','FAILED') AND s.state='RUNNING'
  AND (s.lease_until IS NULL OR s.lease_until>now()+$3::int*interval '1 second')
  FOR UPDATE OF r,s SKIP LOCKED)`, runID, paused, int(workflowStepClaimLease/time.Second))
-		q.wfExec(`UPDATE wf_steps SET state='WAITING_EFFECT',error='Исход внешнего действия неизвестен; требуется сверка',updated_at=now() WHERE state='WAITING_PLUGIN' AND lease_until<now() AND operation->>'side_effects'='true' AND coalesce(operation->>'idempotent','false')<>'true' AND (NOT $1::boolean OR run_id IN(SELECT id FROM wf_runs WHERE object_type='chat'))`, paused)
-		q.wfExec(`UPDATE wf_steps SET state='PENDING',updated_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN') AND next_at<=now() AND (NOT $1::boolean OR run_id IN(SELECT id FROM wf_runs WHERE object_type='chat'))`, paused)
-		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ($1='' OR r.id::text=$1) AND (NOT $2::boolean OR r.object_type='chat') AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('COMPLETED','REJECTED','CANCELLED','FAILED') AND ((s.state IN ('PENDING','RETRY') AND s.next_at<=now()) OR (s.state='RUNNING' AND s.lease_until<now())) ORDER BY (r.object_type='chat') DESC,s.next_at,s.created_at FOR UPDATE OF s SKIP LOCKED LIMIT 1`, runID, paused)
+		q.wfExec(`UPDATE wf_steps SET state='WAITING_EFFECT',error='Исход внешнего действия неизвестен; требуется сверка',updated_at=now() WHERE state='WAITING_PLUGIN' AND lease_until<now() AND operation->>'side_effects'='true' AND coalesce(operation->>'idempotent','false')<>'true' AND run_id IN(SELECT r.id FROM wf_runs r WHERE `+lane+` AND (NOT $1::boolean OR r.object_type='chat'))`, paused)
+		q.wfExec(`UPDATE wf_steps SET state='PENDING',updated_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN') AND next_at<=now() AND run_id IN(SELECT r.id FROM wf_runs r WHERE `+lane+` AND (NOT $1::boolean OR r.object_type='chat'))`, paused)
+		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE `+lane+` AND ($1='' OR r.id::text=$1) AND (NOT $2::boolean OR r.object_type='chat') AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND r.state NOT IN ('COMPLETED','REJECTED','CANCELLED','FAILED') AND ((s.state IN ('PENDING','RETRY') AND s.next_at<=now()) OR (s.state='RUNNING' AND s.lease_until<now())) ORDER BY (r.object_type='chat') DESC,s.next_at,s.created_at FOR UPDATE OF s SKIP LOCKED LIMIT 1`, runID, paused)
 		if len(rows) == 0 {
 			return false
 		}
@@ -337,6 +341,9 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 		return true
 	})
 	if err != nil || !worked {
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("workflow claim could not be completed", "error_type", fmt.Sprintf("%T", err))
+		}
 		return false
 	}
 	_, err = s.job(ctx, func(q *request) bool {
@@ -465,24 +472,53 @@ func (q *request) workflowExecutionScope(run M) func() {
 }
 
 func (s *Server) workflowExecutor(ctx context.Context) {
+	chat, err := s.newChatProcessor(ctx)
+	if err != nil {
+		slog.Error("cannot initialize dedicated chat workflow queue")
+		return
+	}
+	defer chat.Pool.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	listening := chat.processingWake.snapshot()
+	go chat.listenProcessingWake(ctx)
+	select {
+	case <-listening:
+	case <-ctx.Done():
+		return
+	}
+	go chat.maintainLLMRecent(ctx)
+	s.workflowExecutorWithChat(ctx, chat)
+}
+
+func (s *Server) workflowExecutorWithChat(ctx context.Context, chat *Server) {
 	var wg sync.WaitGroup
-	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.dispatchWorkflowCalendar, s.dispatchMCPTools, s.refreshWorkflowEventStates, s.indexToolCatalog} {
+	start := func(owner *Server, lane workflowQueue, index int, process func(context.Context) bool) {
 		wg.Add(1)
-		go func(process func(context.Context) bool) {
+		go func() {
 			defer wg.Done()
+			ctx := withWorkflowQueue(ctx, lane)
 			for ctx.Err() == nil {
-				worked := s.runWorkerCall(ctx, fmt.Sprintf("workflow-%d", index), process)
-				delay := time.Second
+				wake := owner.processingWake.snapshot()
+				worked := s.runWorkerCall(ctx, fmt.Sprintf("workflow-%s-%d", lane, index), process)
 				if worked {
-					delay = 25 * time.Millisecond
+					continue
 				}
+				delay := owner.workflowNextWake(ctx)
 				select {
 				case <-ctx.Done():
 					return
+				case <-wake:
 				case <-time.After(delay):
 				}
 			}
-		}(process)
+		}()
+	}
+	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return s.processWorkflowStep(c, "") }, func(c context.Context) bool { return s.processWorkflowStep(c, "") }, s.dispatchWorkflowMail, s.dispatchWorkflowCalendar, s.dispatchMCPTools, s.refreshWorkflowEventStates, s.indexToolCatalog} {
+		start(s, backgroundWorkflowQueue, index, process)
+	}
+	for index, process := range []func(context.Context) bool{func(c context.Context) bool { return chat.processWorkflowStep(c, "") }, func(c context.Context) bool { return chat.processWorkflowStep(c, "") }, chat.dispatchWorkflowMail, chat.dispatchWorkflowCalendar, chat.dispatchMCPTools} {
+		start(chat, chatWorkflowQueue, index, process)
 	}
 	wg.Wait()
 }

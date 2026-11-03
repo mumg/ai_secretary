@@ -254,6 +254,18 @@ func TestChatCannotFinishFromAnUnreadContinuedSource(t *testing.T) {
 			return M{"category": "tools", "continuation_request_id": source["id"]}
 		}
 		return M{"understanding": M{"goal": "Повторить создание документа по полному материалу", "completion_criteria": []string{"Сохранён готовый документ"}, "scope": []string{"Только исходный синтетический материал"}}, "plan": []string{}, "current_step": "Ответить", "action": "answer", "answer": "Готово", "completion": M{"status": "achieved", "basis": "Synthetic unsupported claim"}}
+	}, nil, nil, func(input M) any {
+		readToEnd := false
+		for _, observation := range workflowRecords(input["observations"]) {
+			result := obj(observation, "result")
+			if observation["tool_id"] == "core.chat_context.read_message" && boolean(observation, "server_read") && !boolean(result, "has_more") {
+				readToEnd = true
+			}
+		}
+		if !readToEnd {
+			t.Error("completion review ran before the missing source was read to its end")
+		}
+		return M{"valid": false, "issues": []string{"Чтение материала не подтверждает создание документа."}}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Повтори"}, 202).(map[string]any))
 	s.processChat(context.Background())

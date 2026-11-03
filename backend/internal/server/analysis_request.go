@@ -39,6 +39,7 @@ type AnalysisRequest struct {
 	routingSelected func(string) error
 	routing         *llmRoutingAdmission
 	reservation     *llmReservedSlot
+	chatSections    bool // Private first-response framing; public APIs remain unchanged.
 	Stream          AnalysisStream
 	// Reasoning asks the model for its reasoning channel by default for this
 	// call; an explicit "thinking" setting of the request type overrides it.

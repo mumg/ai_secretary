@@ -201,6 +201,9 @@ func (q *request) chatReviewSuggestions(review M) M {
 	choices := []M{}
 	for _, option := range workflowRecords(obj(review, "choice")["options"]) {
 		label := str(option, "label")
+		if description := clean(str(option, "description")); description != "" {
+			label += " — " + description
+		}
 		choices = append(choices, M{"label": label, "text": str(review, "title") + " — " + label})
 	}
 	if len(obj(review, "choice")) == 0 || obj(review, "choice")["mode"] == "confirmation" {

@@ -33,8 +33,8 @@ test('launchd runs independent jobs with private secret files, loopback ports an
   }
   assert.equal(s.environment({ ...connection, publicHost: 'secretary.example.org' }).PUBLIC_URL, 'https://secretary.example.org');
   assert.ok(s.definition('database', connection).ProgramArguments.includes('127.0.0.1'));
-  for (const name of ['database', 'api', 'parser', 'proxy']) assert.equal(s.definition(name, connection).ProcessType, 'Standard');
-  for (const name of ['worker', 'embedding']) assert.equal(s.definition(name, connection).ProcessType, 'Background');
+  for (const name of ['database', 'api', 'parser', 'proxy', 'worker']) assert.equal(s.definition(name, connection).ProcessType, 'Standard');
+  assert.equal(s.definition('embedding', connection).ProcessType, 'Background');
 });
 
 test('login launch agent opens the installed application once and registration is idempotent', { skip: process.platform === 'win32' },async t=>{

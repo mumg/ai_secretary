@@ -21,7 +21,12 @@ def build(output: Path) -> None:
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation"], "max_file_bytes": 16 << 20}],
         "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
-    files["manifest.json"] = json.dumps(manifest, ensure_ascii=False, indent=2).encode()
+    # Nested tool schemas belong to the bounded manifest, not its whitespace.
+    # Keep this contract compact and fail here rather than at package install.
+    manifest_raw = json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(manifest_raw) > 65536:
+        raise ValueError("Office manifest exceeds the 64 KiB plugin contract")
+    files["manifest.json"] = manifest_raw
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, data in sorted(files.items()):

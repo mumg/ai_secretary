@@ -25,26 +25,59 @@
     return (hours ? String(hours).padStart(2, '0') + ':' : '') + String(minutes).padStart(2, '0') + ':' + String(rest).padStart(2, '0');
   }
   const pausedClocks = new Map();
-  function workStateHTML(row) {
-    if (['COMPLETED', 'FAILED'].includes(row.status)) return '';
+  function workStateHTML(row, persistent = false) {
+    const terminal = ['COMPLETED', 'FAILED'].includes(row.status);
+    if (terminal && !persistent) return '';
     const live = row.live || {};
     let state = row.work_state || live.work_state;
-    if (row.control_state === 'PAUSED') state = 'paused';
+    if (terminal) state = row.status === 'COMPLETED' ? 'complete' : row.control_state === 'CANCELLED' ? 'cancelled' : 'failed';
+    else if (row.control_state === 'PAUSED') state = 'paused';
     else if (row.control_state === 'INPUT_PENDING') state = 'working';
     if (!state) state = live.stage === 'waiting_llm' ? 'waiting_model' : row.status === 'PENDING' ? 'queued' : 'working';
     const labels = {working:tr('Работаю…'), queued:tr('В очереди…'), paused:tr('Приостановлено'), waiting_user:tr('Ожидаю вашего ответа'), waiting_model:tr('Ожидаю модель…'), waiting:tr('Ожидаю…')};
+    if (persistent) Object.assign(labels, {working:tr('Работаю'), waiting_user:tr('Ожидание ответа'), complete:tr('Завершено'), failed:tr('Ошибка'), cancelled:tr('Отменено')});
     if (!labels[state]) state = 'working';
     const start = Date.parse(row.created_at || live.created_at || '');
     const key = row.id || String(start);
     let end = Date.now();
-    if (state === 'paused') {
+    if (terminal) {
+      const stopped = Date.parse(row.completed_at || live.completed_at || row.updated_at || live.updated_at || '');
+      end = Number.isFinite(stopped) ? stopped : start;
+    } else if (state === 'paused') {
       const stopped = Date.parse(row.updated_at || live.updated_at || '');
       end = Number.isFinite(stopped) ? stopped : pausedClocks.get(key) ?? end;
       pausedClocks.set(key, end);
     } else pausedClocks.delete(key);
-    const ticking = state === 'paused' ? '' : ` data-chat-elapsed-start="${start}"`;
+    const ticking = terminal || state === 'paused' ? '' : ` data-chat-elapsed-start="${start}"`;
     const clock = Number.isFinite(start) ? `<span aria-hidden="true">·</span><time class="chat-elapsed"${ticking} aria-live="off" title="${esc(tr('Время с начала запроса'))}">${elapsedText(start, end)}</time>` : '';
-    return `<div class="chat-work-state" data-chat-work-state="${state}"><span class="chat-work-dot" aria-hidden="true"></span><span>${esc(labels[state])}</span>${clock}</div>`;
+    return `<div class="chat-work-state" data-chat-work-state="${state}">${persistent ? statusIcon(state) : '<span class="chat-work-dot" aria-hidden="true"></span>'}<span>${esc(labels[state])}</span>${clock}</div>`;
+  }
+  function statusIcon(state) {
+    const shape = {
+      working:'<path d="M5 3h14M5 21h14M7 3v4l10 10v4M17 3v4L7 17v4"/>',
+      complete:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+      failed:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17h.01"/>',
+      cancelled:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>',
+      paused:'<path d="M9 5v14M15 5v14"/>',
+      waiting_user:'<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9H13a8.5 8.5 0 0 1 8 8v.5Z"/>'
+    }[state] || '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
+    return `<svg class="chat-status-icon${state === 'working' ? ' chat-hourglass' : ''}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
+  }
+  function durationHTML(row) {
+    if (!['COMPLETED','FAILED'].includes(row.status)) return '';
+    const start=Date.parse(row.created_at || ''), end=Date.parse(row.completed_at || row.updated_at || '');
+    return Number.isFinite(start) && Number.isFinite(end) ? `<span aria-hidden="true"> · </span><time class="chat-elapsed" title="${esc(tr('Время с начала запроса'))}">${elapsedText(start,end)}</time>` : '';
+  }
+  function composerStatusHTML(row) {
+    if (!row) return '';
+    const live=row.live || {};
+    const message = live.stage === 'waiting_llm' ? tr('Ожидаю свободный слот LLM') : live.message || row.error || '';
+    const history=(Array.isArray(live.steps)?live.steps:[]).map(step=>step.stage==='waiting_llm'?tr('Ожидаю свободный слот LLM'):step.message).filter(Boolean);
+    if (message && history.at(-1)!==message) history.push(message);
+    const sources=Array.isArray(live.sources)?live.sources:[];
+    const id=String(row.id || '');
+    const details=history.length || sources.length ? `<details class="chat-progress-details" data-chat-progress-id="${esc(id)}"${expandedProgress.has(id)?' open':''}><summary>${esc(tr('Подробности'))}</summary><div class="chat-progress-detail-body"><div class="chat-progress-title">${esc(history.at(-1)||'')}</div>${history.slice(0,-1).map(text=>`<div>${esc(text)}</div>`).join('')}${sources.map(source=>`<div>${esc(source.key||'')} · ${esc(source.source_label||tr('База знаний'))} · ${esc(source.title||tr('Без названия'))}</div>`).join('')}</div></details>` : '';
+    return `<div class="chat-status-line" data-request-id="${esc(id)}"><div role="status">${workStateHTML(row,true)}</div>${details}</div>`;
   }
   function tickElapsed() {
     if (document.hidden) return;
@@ -171,5 +204,5 @@
   }
   setInterval(() => { if (!document.hidden && current) void refresh(current); }, 3000);
   setInterval(tickElapsed, 1000);
-  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed, progressHTML};
+  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed, progressHTML, composerStatusHTML, durationHTML};
 })();

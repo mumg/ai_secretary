@@ -1191,6 +1191,7 @@
         "category": {
           "type": "string",
           "enum": [
+            "conversation",
             "search",
             "workflow_change",
             "application_change",
