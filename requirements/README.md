@@ -72,7 +72,7 @@
 | Рабочие папки плагинов, транспорт 2 ГиБ, владение и очистка файлов | [plugins/file-workspaces.md](plugins/file-workspaces.md) |
 | Плагин Microsoft Office, файлы и папки проектов | [plugins/microsoft-office.md](plugins/microsoft-office.md) |
 | Локальная отрисовка PlantUML в AI-чате | [plugins/plantuml.md](plugins/plantuml.md) |
-| Локальная отрисовка Mermaid в AI-чате | [plugins/mermaid.md](plugins/mermaid.md) |
+| Полный Mermaid и C4 в AI-чате | [plugins/mermaid.md](plugins/mermaid.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |
