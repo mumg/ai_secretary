@@ -31,6 +31,7 @@ class PublishReleaseTests(unittest.TestCase):
             PATH=f"{directory}:{env['PATH']}",
             CALLS=str(directory / "calls.jsonl"),
             MOCK_BODY="__missing__" if body is None else body,
+            GITHUB_ACTIONS="true",
             GH_TOKEN="test-token",
             GITHUB_SHA="a" * 40,
         )
