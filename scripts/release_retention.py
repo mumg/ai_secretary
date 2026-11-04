@@ -100,6 +100,8 @@ def older(candidate,target):
         # that a build contains newer code.
         result=subprocess.run(['git','merge-base','--is-ancestor',a[2],b[2]],capture_output=True)
         if result.returncode==0:return True
+        reverse=subprocess.run(['git','merge-base','--is-ancestor',b[2],a[2]],capture_output=True)
+        if reverse.returncode==0:return False
         raise ValueError('Utility build ancestry is newer or ambiguous; preserving releases')
     return False
 
@@ -117,11 +119,14 @@ def retain(tag,expected_sha=None,allow_missing=False):
         if not binds:
             print('Run does not own the published release; leaving it unchanged');return
     group=[x for x in items if published(x) and identity(x['tag_name']) and identity(x['tag_name'])[0]==target_type[0]]
-    obsolete=[]
+    # A late old publication must retain the numerically/ancestrally newest
+    # verified release, rather than leave the old release beside it forever.
     for item in group:
-        if item['tag_name']!=tag:
-            if not older(item,target):raise ValueError('A newer or ambiguous release exists; preserving all releases')
-            obsolete.append(item)
+        if item['tag_name']!=target['tag_name'] and not older(item,target):
+            if not older(target,item):raise ValueError('Ambiguous release order; preserving all releases')
+            target=item
+    tag=target['tag_name']
+    obsolete=[item for item in group if item['tag_name']!=tag]
     # No deletion can occur before every artifact of the replacement is verified.
     verify(target)
     for item in obsolete:
