@@ -12,12 +12,13 @@ test('chat shows raster pages and notes without deciding approval or starting as
  const f=fixture(t);await f.controller.refresh('session-a');
  assert.equal(f.host.querySelector('figcaption span').textContent,'Первый <слайд>');assert.equal(f.host.querySelector('слайд'),null);assert.match(f.host.textContent,/Версия 2/);
  assert.equal(f.host.querySelector('.preview-save-image').getAttribute('href'),f.host.querySelector('img').getAttribute('src'));assert.equal(f.host.querySelector('.preview-save-image').getAttribute('download'),'Первый _слайд_.png');
+ assert.equal(f.host.querySelector('.preview-render-note'),null);assert.doesNotMatch(f.host.textContent,/Отображение шрифтов и диаграмм в PowerPoint/);
  assert.equal(f.host.querySelector('details p').textContent,'Заметки');assert.equal(f.host.querySelector('[data-preview-action]'),null);
- f.host.querySelector('[data-preview-page="1"]').click();assert.equal(f.host.querySelector('figcaption span').textContent,'Второй слайд');
+ f.host.querySelector('[data-preview-step="1"]').click();assert.equal(f.host.querySelector('figcaption span').textContent,'Второй слайд');
  assert.equal(f.calls.length,1);assert.ok(f.calls.every(c=>!c.options.method));assert.doesNotMatch(f.host.textContent,/Утвердить|Создать PPTX/);
 });
 test('refresh preserves selected page and switching session clears previous previews',async t=>{
- const f=fixture(t);await f.controller.refresh('session-a');f.host.querySelector('[data-preview-page="1"]').click();await f.controller.refresh();assert.equal(f.host.querySelector('figcaption span').textContent,'Второй слайд');
+ const f=fixture(t);await f.controller.refresh('session-a');f.host.querySelector('[data-preview-step="1"]').click();await f.controller.refresh();assert.equal(f.host.querySelector('figcaption span').textContent,'Второй слайд');
  f.controller.selectSession('session-b');assert.equal(f.host.hidden,true);f.data={...f.data,preview_id:'draft-2',title:'Other session'};await f.controller.refresh();assert.match(f.host.textContent,/Other session/);assert.equal(f.host.querySelector('[data-preview-id="draft-1"]'),null);
 });
 test('late response cannot replace previews from another session',async t=>{
@@ -32,8 +33,22 @@ test('previews stay between the earlier and later messages after rerender and re
  await c.refresh('session');
  const order=()=>[...timeline.querySelector('[data-request-id="one"]').children].map(e=>e.dataset.previewId||e.textContent);
  assert.deepEqual(order(),['before','p1','p2','after','final']);
- timeline.querySelector('[data-preview-id="p1"] [data-preview-page="1"]').click();assert.equal(timeline.querySelector('img').getAttribute('src'),'/image2');
+ timeline.querySelector('[data-preview-id="p1"] [data-preview-step="1"]').click();assert.equal(timeline.querySelector('img').getAttribute('src'),'/image2');
  c.render();assert.deepEqual(order(),['before','p1','p2','after','final']);
  timeline.querySelectorAll('[data-preview-id]').forEach(el=>el.remove());await c.refresh();c.render();assert.deepEqual(order(),['before','p1','p2','after','final']);
  c.selectSession('other');assert.equal(timeline.querySelector('[data-preview-id]'),null);
+});
+
+test('one-page preview has no page picker and fifty pages use only two navigation buttons',async t=>{
+ const f=fixture(t);f.data={...f.data,pages:[f.data.pages[0]]};await f.controller.refresh('session-a');
+ assert.equal(f.host.querySelector('.preview-pages'),null);
+ f.data={...f.data,pages:Array.from({length:50},(_,i)=>({page_key:`p${i}`,position:i,title:`Учебная страница ${i+1}`,image_url:`/page/${i+1}`}))};await f.controller.refresh();
+ assert.equal(f.host.querySelectorAll('.preview-pages button').length,2);assert.equal(f.host.querySelectorAll('option').length,50);
+ assert.equal(f.host.querySelector('[data-preview-step="-1"]').disabled,true);
+ const select=f.host.querySelector('[data-preview-select]');select.value='49';select.dispatchEvent(new f.w.Event('change',{bubbles:true}));
+ assert.equal(f.host.querySelector('img').getAttribute('src'),'/page/50');assert.equal(f.host.querySelector('.preview-page-count').textContent,'50 / 50');
+ assert.equal(f.host.querySelector('[data-preview-step="1"]').disabled,true);assert.equal(f.w.document.activeElement,f.host.querySelector('[data-preview-select]'));
+ f.host.querySelector('[data-preview-step="-1"]').click();await f.controller.refresh();
+ assert.equal(f.host.querySelector('img').getAttribute('src'),'/page/49');assert.equal(f.host.querySelector('.preview-page-count').textContent,'49 / 50');
+ f.data={...f.data,pages:[f.data.pages[0]]};await f.controller.refresh();assert.equal(f.host.querySelector('.preview-pages'),null);assert.equal(f.host.querySelector('img').getAttribute('src'),'/page/1');
 });

@@ -3,8 +3,9 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, she
 const { spawn } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const notificationsModule=app.isPackaged?require('./desktop-notifications.cjs'):require('../macos/desktop-notifications.cjs');
 
-let window, bridge, origin;
+let window, bridge, origin,desktopNotifications,quitting=false;
 const connectionPath = () => path.join(app.getPath('userData'), 'connection.enc');
 const appearancePath = () => path.join(app.getPath('userData'), 'appearance.json');
 const themeChoices = new Set(['system', 'light', 'dark']);
@@ -35,6 +36,7 @@ const binary = () => app.isPackaged
   : path.join(__dirname, 'bin', process.platform === 'win32' ? 'secretary-light-bridge.exe' : 'secretary-light-bridge');
 
 async function stopBridge() {
+  desktopNotifications?.stop();
   if (bridge) { bridge.kill(); bridge = null; }
   origin = null;
 }
@@ -64,8 +66,9 @@ async function startBridge(data) {
   });
   if (!/^http:\/\/127\.0\.0\.1:\d+\/app\/\?connect=[a-f0-9]{64}$/.test(address)) { child.kill(); throw Error('Некорректный адрес локального интерфейса'); }
   origin = new URL(address).origin;
-  child.once('exit', () => { if (bridge === child) { bridge = null; origin = null; if (window && !window.isDestroyed()) void window.loadFile(path.join(__dirname, 'connect.html')); } });
+  child.once('exit', () => { if (bridge === child) { desktopNotifications?.stop(); bridge = null; origin = null; if (window && !window.isDestroyed()) void window.loadFile(path.join(__dirname, 'connect.html')); } });
   await window.loadURL(address);
+  if(!process.argv.includes('--secretary-smoke-test'))void desktopNotifications.start(origin).catch(()=>{});
 }
 async function importConnection() {
   const selected = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: [{ name: 'AI Secretary connection', extensions: ['secretary-connection'] }] });
@@ -93,6 +96,7 @@ function createWindow() {
     title: 'AI Secretary Remote', backgroundColor: dark ? '#101824' : '#f4f7f7',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true } });
   window.once('ready-to-show', () => window.show());
+  window.on('close',event=>{if(!quitting&&origin&&!process.argv.includes('--secretary-smoke-test')){event.preventDefault();window.hide();}});
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (origin && url.startsWith(origin + '/app/')) void window.loadURL(url);
     else if (/^(https:|mailto:)/.test(url)) void shell.openExternal(url);
@@ -111,6 +115,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.whenReady().then(async () => {
     await loadAppearance();
+    desktopNotifications=new notificationsModule.DesktopNotifications({electron:require('electron'),stateFile:path.join(app.getPath('userData'),'notifications.json'),iconPath:app.isPackaged?path.join(__dirname,'notification-icon.png'):path.join(__dirname,'../macos/assets/notification-icon.png'),appId:'net.muratov.secretary.remote',
+      open:async item=>{if(!window)await createWindow();if(item&&origin){const target=notificationsModule.notificationURL(origin,item);if(target)await window.loadURL(target);}window.show();if(window.isMinimized())window.restore();window.focus();}});
     ipcMain.handle('import-connection', importConnection);
     ipcMain.on('theme:get', event => { event.returnValue = themePreference; });
     ipcMain.handle('theme:set', (_event, value) => saveTheme(value));
@@ -142,6 +148,6 @@ else {
       }
     } catch { await stopBridge(); await window.loadFile(path.join(__dirname, 'connect.html')); }
   });
-  app.on('before-quit', () => { void stopBridge(); });
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) void createWindow(); });
+  app.on('before-quit', () => {quitting=true;desktopNotifications?.destroy();void stopBridge();});
+  app.on('activate', () => {if(window){window.show();window.focus();}else void createWindow();});
 }

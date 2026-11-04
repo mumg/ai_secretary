@@ -15,6 +15,51 @@ func skillToolComponents() []M {
 	}
 	return result
 }
+
+// Activation is a workflow operation: later LLM nodes reload current instructions
+// from these references, so disabled or replaced methods cannot silently run.
+func workflowSkillActivationComponent() M {
+	return M{"id": "core.skills.activate", "name": "Активировать навык", "version": 1, "builtin": true,
+		"parameters_schema": toolObject(M{"skill_id": M{"type": "string", "minLength": 1, "maxLength": 64, "title": "ID навыка"}}, "skill_id"),
+		"outputs":           []string{"Далее"}, "writes": []string{"context.skills"},
+		"icon":             "/admin/assets/workflow-icons/core.review.svg",
+		"llm_instructions": "Активирует установленный включённый навык для следующих узлов LLM. skill_id — фактический ID навыка. Сам анализ не запускает. Сохраняет ID и digest в context.skills; отсутствие навыка, обязательных инструментов или изменение версии останавливает выполнение. Далее используй core.llm. Навык не расширяет права."}
+}
+func (q *request) workflowActivateSkill(n workflowNode, env M) (string, []int) {
+	id, _ := workflowParameter(n.Parameters["skill_id"], env).(string)
+	skill := q.skillRead(id)
+	if !boolean(obj(skill, "dependencies"), "available") {
+		fail(422, "Недоступны обязательные инструменты навыка")
+	}
+	context := obj(env, "context")
+	refs := []M{pick(skill, "id", "digest")}
+	for _, pin := range workflowRecords(context["skills"]) {
+		if pin["id"] != id && len(refs) < 3 {
+			refs = append(refs, pin)
+		}
+	}
+	context["skills"] = refs
+	if agent := obj(context, "tool_agent"); len(agent) > 0 {
+		chatRememberSkill(agent, skill)
+	}
+	return "COMPLETED", []int{0}
+}
+func (q *request) workflowActiveSkills(env M) []M {
+	active := q.chatActiveSkills(M{"skills": obj(env, "context")["skills"]})
+	for _, skill := range active {
+		if skill["status"] != "active" {
+			fail(409, "Навык отключён, удалён или обновлён; активируйте его заново")
+		}
+	}
+	return active
+}
+
+func (q *request) workflowSkillInput(env M) M {
+	input := workflowClone(env)
+	input["active_skills"] = q.workflowActiveSkills(env)
+	return input
+}
+
 func (q *request) workflowSkillTool(n workflowNode, env M) (string, []int) {
 	parameters := workflowNodeParameters(n)
 	for key, value := range parameters {

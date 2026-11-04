@@ -25,8 +25,8 @@ export async function workflowData(api, project, revision, request) {
  }
 }
 
-export async function requestReview(client,api,{externalId,project,mr,material,previous},pause=ms=>new Promise(r=>setTimeout(r,ms))) {
- const run=await client.workflowSubmit({workflow_id:'mr_review_workflow',optional:true,external_id:externalId,revision:mr.sha,
+export async function requestReview(client,api,{externalId,project,mr,material,previous,manual},pause=ms=>new Promise(r=>setTimeout(r,ms))) {
+ const run=await client.workflowSubmit({workflow_id:'mr_review_workflow',optional:true,external_id:externalId,revision:mr.sha,manual_requested_at:manual,
   input:{title:mr.title,content:material.content,complete:material.unchecked.length===0,previous_review:previous||'',repository:String(project),revision:mr.sha}});
  if(run.state==='SKIPPED') return null;
  for(let attempt=0;attempt<900;attempt++) {

@@ -148,6 +148,8 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowMemoryTool(n, env, step, run)
 	case "core.archive.search":
 		return q.workflowArchiveSearch(n, env)
+	case "core.skills.activate":
+		return q.workflowActivateSkill(n, env)
 	case "core.skills.search", "core.skills.read", "core.skills.read_file":
 		return q.workflowSkillTool(n, env)
 	case "core.application.capabilities", "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result", "core.system.diagnose":
@@ -340,6 +342,9 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 			c["address_book"] = q.searchAddressBook(query, 100)
 		}
 	case "core.llm":
+		if str(p, "purpose") == "code_review" {
+			return q.workflowSkillMRReview(n, env, step, run)
+		}
 		purpose := str(p, "purpose")
 		if purpose == "" {
 			purpose = "message_analysis"
@@ -348,7 +353,7 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		if schema == "" {
 			schema = "AnalysisResult"
 		}
-		response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: run["id"], Key: n.ID}, Purpose: AnalysisPurpose(purpose), Prompt: str(p, "prompt"), Input: env, Schema: schema}))
+		response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: run["id"], Key: n.ID}, Purpose: AnalysisPurpose(purpose), Prompt: str(p, "prompt"), Input: q.workflowSkillInput(env), Schema: schema}))
 		c["analysis"] = response.Value
 	case "core.publish":
 		return q.workflowPluginNode(n, env, step, run, str(p, "component"))

@@ -493,7 +493,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         preview: tr(x.message || ""),
         tags: badge(label(x.status), C.healthClass(x.status)),
       };
-    const unread = (row.kind === "task" || row.kind === "delegation") &&
+    const unread = (["task","delegation","result"].includes(row.kind)) &&
       Object.prototype.hasOwnProperty.call(x, "viewed_at") && !x.viewed_at;
     return `<button class="item${unread ? " is-new" : ""}${row.kind === "result" && x.needs_summary_send ? " needs-summary-send" : ""}${selectionKey(state.selected) === selectionKey({ kind: row.kind, id: x.id }) ? " selected" : ""}" data-open-kind="${row.kind}" data-open-id="${e(x.id)}" aria-pressed="${selectionKey(state.selected) === `${row.kind}:${x.id}`}"><span class="item-heading"><span class="item-title">${e(c.title)}</span>${unread ? `<span class="new-marker" aria-label="${tr("Новое")}">${tr("Новое")}</span>` : ""}</span><span class="item-meta"><span class="item-sub">${e(c.sub)}</span>${c.tags ? `<span class="tags">${c.tags}</span>` : ""}</span>${c.preview ? `<span class="item-preview">${e(C.plainText(c.preview))}</span>` : ""}</button>`;
   }
@@ -707,7 +707,9 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       b.type = "button";
       b.className = "copy-code";
       b.dataset.copy = "code";
-      b.textContent = tr("Копировать");
+      b.innerHTML = C.actionIcon("copy");
+      b.title = tr("Копировать");
+      b.setAttribute("aria-label",b.title);
       pre.prepend(b);
     });
     if (!refs.length) return;
@@ -1176,6 +1178,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           data.references,
           quiet,
         );
+      if(["task","delegation","result"].includes(selected.kind))await acknowledge(selected.kind,selected.id);
     } catch (err) {
       if (err.name !== "AbortError" && serial === detailSerial)
         errorBox("detail-error", failText(err), "detail");
@@ -1190,18 +1193,23 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     chrome();
     renderList();
     await loadDetail();
-    if (kind === "task" || kind === "delegation") await acknowledge(kind, id);
+    if (["task","delegation","result"].includes(kind)) await acknowledge(kind, id);
  if(kind==="review"&&state.detail?.id===id){paintNewCounts(await api(`/review/${id}/viewed`,{method:"PUT"}));}
   }
-  async function acknowledge(kind, id) {
-    const row = view().rows.find((item) => item.kind === kind && item.value.id === id);
-    if (!row || !Object.prototype.hasOwnProperty.call(row.value, "viewed_at") || row.value.viewed_at) return;
-    const response = await api(`/${kind === "task" ? "tasks" : "delegations"}/${id}/viewed`, { method: "PUT" });
-    row.value.viewed_at = response.viewed_at;
+  async function acknowledge(kind,id){
+    if(document.hidden||(window.SecretaryDesktopNotifications&&!document.hasFocus()))return;
+    const row=view().rows.find(item=>item.kind===kind&&item.value.id===id);
+    const detail=state.selected?.kind===kind&&state.selected.id===id?state.detail:null;
+    const shown=(kind==='task'?detail?.task:detail)||row?.value;
+    if(!shown||shown.id!==id||!Object.prototype.hasOwnProperty.call(shown,'viewed_at')||shown.viewed_at)return;
+    const revision=shown.notification_revision;
+    const response=await api(`/${{task:'tasks',delegation:'delegations',result:'meeting-results'}[kind]}/${id}/viewed`,{method:'PUT',body:JSON.stringify({notification_revision:revision})});
     void loadNewCounts();
-    if (state.selected?.kind === kind && state.selected.id === id && state.detail) {
-      if (kind === "task") state.detail.task.viewed_at = response.viewed_at;
-      else state.detail.viewed_at = response.viewed_at;
+    if(response.notification_revision!==revision)return;
+    if(row&&row.value.notification_revision===revision)row.value.viewed_at=response.viewed_at;
+    if(state.selected?.kind===kind&&state.selected.id===id&&state.detail){
+      const current=kind==='task'?state.detail.task:state.detail;
+      if(current?.notification_revision===revision)current.viewed_at=response.viewed_at;
     }
     renderList();
   }
@@ -1266,7 +1274,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
   }
   function paintNewCounts(counts) {
-    for (const tab of ["chat","review","tasks","delegations"]) {const badge=document.querySelector(`[data-new-count="${tab}"]`);if(!badge)continue;const count=Math.max(0,Number(counts?.[tab])||0);badge.hidden=count===0;badge.textContent=count>999?"999+":String(count);badge.title=tab==="chat"?tr("Обработка завершена. Непрочитанных результатов: {0}",count):tr("Новых объектов: {0}",count);badge.setAttribute("aria-label",badge.title);if(tab==="chat")badge.closest("button").title=count?badge.title:tr("Чат с AI");}
+    for (const tab of ["chat","review","tasks","delegations","results"]) {const badge=document.querySelector(`[data-new-count="${tab}"]`);if(!badge)continue;const count=Math.max(0,Number(counts?.[tab])||0);badge.hidden=count===0;badge.textContent=count>999?"999+":String(count);badge.title=tab==="chat"?tr("Обработка завершена. Непрочитанных результатов: {0}",count):tr("Новых объектов: {0}",count);badge.setAttribute("aria-label",badge.title);if(tab==="chat")badge.closest("button").title=count?badge.title:tr("Чат с AI");}
   }
   async function loadNewCounts(){try{paintNewCounts(await api("/ui/new-counts"));}catch{/* Retain last known counts during a disconnect. */}}
   void loadNewCounts();
@@ -1353,7 +1361,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   const chatPreviews=window.SecretaryChatPreviews?.create({host:$("chat-previews"),timeline:$("chat-messages"),api,tr,isVisible:()=>state.chat&&!document.hidden,onError:message=>errorBox("chat-error",message)});
   const chatUnread=window.SecretaryChatUnread?.create({host:$("chat-messages"),scroller:$("chat-scroll"),api,
-    isVisible:()=>state.chat&&!document.querySelector("dialog[open]"),
+    isVisible:()=>state.chat&&(!window.SecretaryDesktopNotifications||document.hasFocus())&&!document.querySelector("dialog[open]"),
     onViewed:(result,session)=>{
       const saved=result.request,row=state.chatRows.find(r=>r.id===saved?.id);
       if(session===state.chatSession&&row){
@@ -1400,6 +1408,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     chatUnread?.refresh(state.chatSession);
   }
+  window.addEventListener('focus',()=>{
+    chatUnread?.refresh(state.chatSession);
+    if(!state.chat&&['task','delegation','result'].includes(state.selected?.kind))void acknowledge(state.selected.kind,state.selected.id);
+  });
   function chatFileLinks(files) {
     return (files||[]).length ? `<div class="chat-turn-files">${files.map(file=>`<a href="${e(C.safeURL(file.download_url))}" data-generated-file="${e(file.id)}" download>${e(file.filename)}</a>`).join("")}</div>` : "";
   }

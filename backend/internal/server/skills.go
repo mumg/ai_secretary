@@ -228,6 +228,9 @@ func (q *request) installSkillPackage(p skillPackage, replaceDigest string, orig
 		}
 		q.exec("INSERT INTO skill_files(id,skill_id,path,media_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7)", newID(), p.Name, name, skillMediaType(name), len(data), ragDigest(string(data)), data)
 	}
+	if p.Name == "merge-request-review" {
+		q.workflowInstallMRSkill()
+	}
 	if len(existing) == 0 {
 		q.status = 201
 	}

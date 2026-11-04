@@ -48,6 +48,53 @@ func LoadPluginList(path string) ([]string, error) {
 	return lines, nil
 }
 
+// The bundle manifest is shared by every desktop build. Keep bundled packages
+// separate from optional user packages so installer command-line limits cannot
+// silently exclude a built-in tool.
+func installBundledPluginPackages(baseURL, directory string, client *http.Client) error {
+	raw, err := os.ReadFile(filepath.Join(directory, "plugins.json"))
+	if err != nil {
+		return fmt.Errorf("cannot read bundled plugin manifest: %w", err)
+	}
+	var packages []struct {
+		ID      string `json:"id"`
+		File    string `json:"file"`
+		Version string `json:"version"`
+		SHA256  string `json:"sha256"`
+	}
+	if len(raw) > 64<<10 || json.Unmarshal(raw, &packages) != nil || len(packages) == 0 || len(packages) > 32 {
+		return errors.New("invalid bundled plugin manifest")
+	}
+	names, ids := map[string]bool{}, map[string]bool{}
+	files := make([]string, 0, len(packages))
+	for _, item := range packages {
+		if !bundledPluginFilePattern.MatchString(item.File) || !pluginVersionPattern.MatchString(item.Version) || !skillChecksumPattern.MatchString(item.SHA256) || names[item.File] || ids[item.ID] || item.ID == "" {
+			return errors.New("invalid bundled plugin identity")
+		}
+		names[item.File], ids[item.ID] = true, true
+		name := filepath.Join(directory, item.File)
+		info, err := os.Stat(name)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > maxInstallerPluginPackage {
+			return fmt.Errorf("invalid bundled plugin file: %s", item.File)
+		}
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		checksum := sha256.Sum256(data)
+		if hex.EncodeToString(checksum[:]) != item.SHA256 {
+			return fmt.Errorf("invalid bundled plugin checksum: %s", item.File)
+		}
+		if id, version := packageIdentity(data); id != item.ID || version != item.Version {
+			return fmt.Errorf("bundled plugin identity mismatch: %s", item.File)
+		}
+		files = append(files, name)
+	}
+	return installPluginPackages(baseURL, files, client)
+}
+
+var bundledPluginFilePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*\.secretary-plugin$`)
+
 func installPluginPackages(baseURL string, files []string, client *http.Client) error {
 	if len(files) == 0 {
 		return nil

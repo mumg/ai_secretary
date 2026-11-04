@@ -21,6 +21,7 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
   w.AbortController = AbortController;
   w.structuredClone = structuredClone;
   if (options.desktopFiles) w.SecretaryDesktopFiles = options.desktopFiles;
+  if(options.desktopNotifications){w.SecretaryDesktopNotifications={native:true};w.document.hasFocus=()=>false;}
   w.setInterval = () => 0;
   const statusTimers = new Map();
   const setTimeout = w.setTimeout.bind(w), clearTimeout = w.clearTimeout.bind(w);
@@ -1809,7 +1810,8 @@ test('review from AI chat opens the conversation without duplicating answer choi
 
 test('navigation badges show all unread objects and hide zero without moving selection',async t=>{
  const {d,sockets,api}=setup(t);await settle();
- sockets[0].message({type:'status',data:{...api.data.system,new_counts:{review:3,tasks:1200,delegations:0}}});await settle();
+ sockets[0].message({type:'status',data:{...api.data.system,new_counts:{review:3,tasks:1200,delegations:0,results:8}}});await settle();
+ assert.equal(d.querySelector('[data-new-count="results"]').textContent,'8');
  assert.equal(d.querySelector('[data-new-count="review"]').textContent,'3');
  assert.equal(d.querySelector('[data-new-count="tasks"]').textContent,'999+');
  assert.match(d.querySelector('[data-new-count="tasks"]').title,/1200/);
@@ -2081,7 +2083,16 @@ test('chat copies fenced code exactly and offers local image downloads',async t=
  api.data.chat[0].answer='```js\n  const value = "<example>";\n```\n\n![Учебная схема]('+url+')';
  const {w,d}=setup(t,api,'#tab=chat');await settle();let copied;
  Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async value=>{copied=value}},configurable:true});
- const button=d.querySelector('[data-chat-copy]');assert.ok(button);button.click();await settle();
+ const button=d.querySelector('[data-chat-copy]');assert.ok(button);assert.ok(button.querySelector('svg'));assert.equal(button.textContent,'');assert.equal(button.getAttribute('aria-label'),'Копировать');button.click();await settle();
  assert.equal(copied,'  const value = "<example>";\n');assert.equal(d.querySelectorAll('.chat-turn pre button').length,1);
- const image=d.querySelector('.chat-inline-image img');assert.equal(image.getAttribute('src'),url);assert.equal(image.nextElementSibling.getAttribute('href'),url);assert.ok(image.nextElementSibling.hasAttribute('download'));
+ const image=d.querySelector('.chat-inline-image img');assert.equal(image.getAttribute('src'),url);const save=image.parentElement.querySelector('.image-save-icon');assert.equal(save.getAttribute('href'),url);assert.ok(save.hasAttribute('download'));assert.ok(save.querySelector('svg'));assert.equal(save.textContent,'');assert.equal(save.getAttribute('aria-label'),'Сохранить изображение');
+});
+
+test('desktop task read waits until an app window actually has focus',async t=>{
+ const api=createAPI();api.data.tasks[0].viewed_at=null;
+ const {d,w}=setup(t,api,'','ru',{desktopNotifications:true});await settle();
+ click(d,'#list [data-open-id="task1"]');await settle();
+ assert.equal(api.calls.some(c=>c.path==='/tasks/task1/viewed'),false);
+ d.hasFocus=()=>true;w.dispatchEvent(new w.Event('focus'));await settle();
+ assert.ok(api.calls.some(c=>c.path==='/tasks/task1/viewed'&&c.method==='PUT'));
 });

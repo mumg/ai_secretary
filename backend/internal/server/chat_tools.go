@@ -28,10 +28,11 @@ const chatToolPrompt = `Выбери следующий исполняемый �
 
 func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, []int) {
 	original, c := obj(env, "original"), obj(env, "context")
+	q.workflowActiveSkills(env) // Workflow-activated methods must remain enabled and unchanged.
 	live := &chatLiveWriter{server: q.server, ctx: q.Context, id: original["id"]}
 	agent := obj(c, "tool_agent")
 	if len(agent) == 0 {
-		if len(obj(original, "object_context")) == 0 && len(workflowRecords(original["attachments"])) == 0 {
+		if len(workflowRecords(c["skills"])) == 0 && len(obj(original, "object_context")) == 0 && len(workflowRecords(original["attachments"])) == 0 {
 			answer := q.archiveAnswer(original, nil, live.publish)
 			if !boolean(answer, "tool_agent") {
 				c["chat_answer"] = answer
@@ -39,6 +40,9 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			}
 		}
 		agent = M{"turn": 0, "observations": []M{}, "loaded": []M{}, "skills": q.chatWorkingSkills(original)}
+		for _, pin := range workflowRecords(c["skills"]) {
+			chatRememberSkill(agent, q.skillRead(str(pin, "id")))
+		}
 		c["tool_agent"] = agent
 	}
 	decided, progressed := false, false

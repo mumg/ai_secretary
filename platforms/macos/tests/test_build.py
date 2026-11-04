@@ -87,7 +87,7 @@ class BundledComponentsTests(unittest.TestCase):
             packages = []
             names = {'jira': 'jira_resources', 'confluence': 'confluence_resources',
                      'mts_link': 'mts_link_meetings', 'gitlab': 'gitlab_resources',
-                     'mr_workflow': 'mr_review_workflow', 'microsoft_office': 'microsoft_office', 'plantuml': 'plantuml', 'mermaid': 'mermaid'}
+                     'microsoft_office': 'microsoft_office', 'plantuml': 'plantuml', 'mermaid': 'mermaid'}
             for name, plugin_id in names.items():
                 file = root / (name + '.secretary-plugin')
                 file.write_bytes(b'synthetic plugin')
@@ -96,6 +96,9 @@ class BundledComponentsTests(unittest.TestCase):
             skill = root / 'mts-presentation.zip'
             skill.write_bytes(b'synthetic skill')
             skills = [{'id': 'mts-presentation', 'file': skill.name, 'sha256': build.digest(skill)}]
+            mr_skill = root / 'merge-request-review.zip'
+            mr_skill.write_bytes(b'synthetic MR skill')
+            skills.append({'id': 'merge-request-review', 'file': mr_skill.name, 'sha256': build.digest(mr_skill)})
             (root / 'skills.json').write_text(json.dumps(skills))
             build.verify_bundled_plugins(root)
             (root / 'plugins.json').write_text(json.dumps(packages[:-1]))
@@ -103,7 +106,7 @@ class BundledComponentsTests(unittest.TestCase):
                 build.verify_bundled_plugins(root)
             (root / 'plugins.json').write_text(json.dumps(packages))
             (root / 'skills.json').write_text('[]')
-            with self.assertRaisesRegex(ValueError, 'presentation skill'):
+            with self.assertRaisesRegex(ValueError, 'MR review skills'):
                 build.verify_bundled_plugins(root)
             (root / 'skills.json').write_text(json.dumps(skills))
             skill.write_bytes(b'corrupt')

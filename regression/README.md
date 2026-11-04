@@ -579,11 +579,6 @@ LLM остаётся отдельной проверкой качества мо
   `TestDiagnosticQueriesAgainstSyntheticDatabase` проверяет отдельные безопасные
   счётчики диагностики, но проверка результата обработки на клиенте ещё требуется.
 
-- После исчерпания попыток workflow ревью GitLab карточка продолжает показывать
-  «Анализ ожидается», а ручной повтор той же ревизии возвращает прежний `FAILED`
-  без нового вызова модели. Обезличенный живой сценарий:
-  `cases/pending/gitlab-workflow-failed-manual-retry.json`. Итоговое ревью
-  и восстановление ручным повтором не прошли проверку.
 - Периодические HTTP 504 внешнего LLM-шлюза до получения первого фрагмента:
   `cases/pending/external-llm-first-token-gateway-timeout.json`. Потоковый
   анализ уже использует сохранение черновика; устранение 504 требует проверки
@@ -605,10 +600,6 @@ LLM остаётся отдельной проверкой качества мо
   кириллицы в полнотекстовом поиске. Сценарий:
   `cases/pending/macos-c-locale-cyrillic-search.json`. Общий набор проходит
   на отдельной БД с локалью UTF-8; проблема установленной БД пока не исправлена.
-- Завершённый ответ LLM для GitLab длиннее 8000 символов обрезается вместе
-  с итоговыми замечаниями. Обезличенный сценарий проверки плагина:
-  `cases/pending/gitlab-analysis-truncation.json`. Он обнаружен при проверке
-  интеграции и пока не считается пройденной регрессией.
 - Ошибка чтения потока LLM скрывается за общей причиной и отображается как
   ошибка формата. Автоматический повтор завершился успешно; точная причина
   исходного сбоя не сохранилась. Сценарий:
@@ -835,3 +826,19 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 `TestChatPublicPlannerProgressSurvivesFailedDecision` покрывают обрыв потока,
 публичные поля неверного решения, порядок истории, перезапуск и отсутствие
 служебного содержимого в сообщениях.
+
+`cases/gitlab-analysis-truncation.json`: полный длинный ответ LLM сохраняется
+в контрольной точке и после продолжения без повторного анализа подтверждённого
+фрагмента. Если ответ не помещается в карточку, она явно показывает неполноту.
+Исполняемые проверки `complete long analysis survives checkpoint recovery` и
+`oversized analysis is visibly incomplete` входят в локальный набор регрессий.
+
+`cases/gitlab-incremental-assignment-metrics.json`: счётчики GitLab учитывают все активные назначения при инкрементальном опросе, снятии и восстановлении назначения без повторного LLM (`incremental metrics` в `plugins/gitlab/plugin.test.mjs`).
+
+`cases/gitlab-workflow-failed-manual-retry.json`: ошибка MR видна с сохранённым прошлым анализом; ручной повтор возобновляет тот же запуск один раз на запрос, сохраняет контрольную точку и ограничивает попытки (`TestWorkflowMRSkillExplicitFailedRetryPreservesCheckpoint`, `failed MR review`, `incremental review failure`). Проверено живым MR и LLM после управляемого отказа.
+
+`cases/gitlab-edited-comment-without-parent-update.json`: изменения комментариев обнаруживаются без изменения времени родительской задачи; фоновая перепроверка ограничена 20 объектами за опрос, последовательно обходит активные задачи и не повторяет LLM для прежнего содержания (`edited issue comment`, `comment probes rotate`).
+
+`cases/gitlab-review-ci-wrong-sha.json`: review получает только CI с SHA проверяемого коммита; результат старого pipeline и старого `head_pipeline` не выдаётся за успешную проверку новой ревизии (`previous commit pipeline` в `plugins/gitlab/plugin.test.mjs`).
+
+`cases/gitlab-source-review-history-cleanup.json`: удаление объекта или источника удаляет принадлежащие ему живые MR-запуски и контрольные точки, включая дочерние процессы, сохраняя историю независимого источника (`TestWorkflowMRSkillSourceDeletionErasesOwnedReviewHistory`).

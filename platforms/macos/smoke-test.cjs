@@ -61,8 +61,11 @@ async function main() {
     const origin = await services.ensure();
     assert.equal(await services.sql(c, "SELECT lower('Таблица');"), 'таблица');
     const plugins = await fetch(`${origin}/api/v1/admin/plugins`).then(r => r.json());
-    assert.ok(plugins.items.some(plugin => plugin.id === 'microsoft_office'));
+    for (const id of ['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid'])
+      assert.ok(plugins.items.some(plugin => plugin.id === id && plugin.package_sha256), `Bundled plugin missing: ${id}`);
     const skills = await fetch(`${origin}/api/v1/admin/skills`).then(r => r.json());
+    for (const id of ['mts-presentation', 'merge-request-review'])
+      assert.ok(skills.items.some(skill => skill.id === id), `Bundled skill missing: ${id}`);
     const presentation = skills.items.find(skill => skill.id === 'mts-presentation');
     assert.ok(presentation?.enabled);
     assert.equal(presentation.dependencies.available, true);

@@ -1,0 +1,12 @@
+{
+  "id": "gitlab-source-review-history-cleanup",
+  "kind": "gitlab_review_history_cleanup",
+  "status": "fixed",
+  "initial_condition": "A synthetic GitLab source owns completed or failed MR workflows with raw input, findings and child-run checkpoints; a second source has independent review history.",
+  "reported_behavior": "Removing a selected MR or deleting the GitLab source deletes imported cards and per-task state, but leaves the owned live workflow review envelopes, step checkpoints and findings behind. Reproduced after deleting a live QA source.",
+  "expected_behavior": "Deleting the imported object or source also removes its live MR review history and derived children, while preserving other sources and unrelated simulation journals.",
+  "resolution": "Delete source-owned live MR run trees transactionally with object/source removal; normal foreign-key cascades remove steps, review requests and history.",
+  "automated_check": "TestWorkflowMRSkillSourceDeletionErasesOwnedReviewHistory",
+  "automated_regression_passed": true,
+  "live_validation": "Two real read-only account sources: deselecting a project removes its MR run and imported data, reselection recreates review, deleting the source removes the new run and checkpoints; the other account source card and analysis remain unchanged."
+}

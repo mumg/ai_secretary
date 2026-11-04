@@ -1,0 +1,12 @@
+{
+  "id": "gitlab-edited-comment-without-parent-update",
+  "kind": "gitlab_edited_comment",
+  "status": "fixed",
+  "initial_condition": "An assigned synthetic Issue has a previously analyzed comment. Editing its body changes the note updated_at but leaves the Issue updated_at unchanged, so the incremental issue feed may omit it.",
+  "reported_behavior": "The source skips reading notes when the parent timestamp is unchanged and never incorporates the edited acceptance condition. Reproduced on GitLab 19.5.3.",
+  "expected_behavior": "Edited comments are discovered automatically by bounded background probes, analyzed once with prior findings, and do not require a parent edit or manual refresh.",
+  "resolution": "Rotate through at most 20 active Issue and Issues-API Task objects per poll, and compare note hashes even when the parent timestamp is unchanged. Unchanged note fingerprints skip LLM.",
+  "automated_check": "plugins/gitlab/plugin.test.mjs: edited issue comment; comment probes rotate",
+  "automated_regression_passed": true,
+  "live_validation": "Editing a real synthetic GitLab comment leaves parent updated_at unchanged; after reload of the fixed source, the rotating probe automatically incorporated the new smoke-test condition into the same card."
+}
