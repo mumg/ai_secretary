@@ -787,7 +787,8 @@ td button {
   overflow: auto;
   position: relative;
   padding: 38px 14px 14px;
-  background: var(--field);
+  background: var(--tint-neutral);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
 }
 .markdown code {
@@ -1283,3 +1284,6 @@ dialog select {
 .chat-hourglass { animation:chat-hourglass-turn 2.8s ease-in-out infinite; }
 @keyframes chat-hourglass-turn { 0%,48%{transform:rotate(0deg)}70%,100%{transform:rotate(180deg)} }
 @media(prefers-reduced-motion:reduce){.chat-hourglass{animation:none}}
+.chat-inline-image {display:flex;flex-direction:column;align-items:flex-start;gap:8px;}
+.chat-inline-image img {max-width:100%;height:auto;}
+.preview-save-image {display:inline-block;margin-left:12px;}

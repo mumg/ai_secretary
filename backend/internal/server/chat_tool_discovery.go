@@ -13,7 +13,7 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 	essential := []M{}
 	for _, tool := range catalog {
 		switch tool["id"] {
-		case "core.application.capabilities", "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.read", "core.chat_context.list", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_source", "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget", "core.memory.clear", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.tools.search", "core.review", "core.execution.result", "core.context.refresh", "core.archive.search":
+		case "core.application.capabilities", "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.read", "core.chat_context.list", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_preview", "core.chat_context.read_source", "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget", "core.memory.clear", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.tools.search", "core.review", "core.execution.result", "core.context.refresh", "core.archive.search":
 			essential = append(essential, tool)
 		}
 	}

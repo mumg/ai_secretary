@@ -14,7 +14,7 @@
     return render ? render(value) : esc(value);
   }
   function dialogueHTML(messages) {
-    return (Array.isArray(messages) ? messages : []).filter(message => !message.is_operation).map(message => `<div class="chat-dialogue-message markdown ${message.role === 'user' ? 'question' : 'answer'}">${messageMarkdown(message.content, message.role)}</div>`).join('');
+    return (Array.isArray(messages) ? messages : []).filter(message => !message.is_operation).map(message => `<div data-chat-message-at="${esc(message.created_at || '')}" class="chat-dialogue-message markdown ${message.role === 'user' ? 'question' : 'answer'}">${messageMarkdown(message.content, message.role)}</div>`).join('');
   }
   function suggestionsHTML(suggestions) {
     return (Array.isArray(suggestions) ? suggestions : []).map(choice => `<button type="button" data-quick-reply="${esc(choice.text)}">${esc(choice.label)}</button>`).join('');

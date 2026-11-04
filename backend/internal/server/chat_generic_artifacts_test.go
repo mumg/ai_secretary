@@ -33,6 +33,13 @@ func TestGenericPreviewAcceptsOpaqueSources(t *testing.T) {
 		body["result"] = M{"width": 16, "height": 9}
 		ragReaderInvoke(t, s, plugin, "workflow:component-complete", body, 200)
 		preview := previewGet(t, s, str(turn, "session_id"))
+		next := chatContextFixture(t, s, str(turn, "session_id"), "Покажи исходник схемы", false)
+		policyJob(t, s, func(q *request) {
+			page := q.chatReadPreviewSource(next, M{"preview_id": preview["id"]})
+			if str(page, "text") != string(workflowJSON(M{"source": source})) {
+				t.Fatal("Opaque diagram source was lost or reconstructed", page)
+			}
+		})
 		pages := workflowRecords(preview["pages"])
 		if len(pages) != 1 || pages[0]["page_key"] != "diagram" || num(pages[0], "position") != 0 {
 			t.Fatal("Generic raster result was not published", preview, run)

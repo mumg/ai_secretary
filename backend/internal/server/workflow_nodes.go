@@ -142,7 +142,7 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 			obj(env, "context")["tool_result"] = q.hostFileList(parameters)
 		}
 		return "COMPLETED", []int{0}
-	case "core.chat_context.save", "core.chat_context.patch", "core.chat_context.read", "core.chat_context.list", "core.chat_context.read_message", "core.chat_context.list_messages", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_source":
+	case "core.chat_context.save", "core.chat_context.patch", "core.chat_context.read", "core.chat_context.list", "core.chat_context.read_message", "core.chat_context.list_messages", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_preview", "core.chat_context.read_source":
 		return q.workflowChatContextTool(n, env, step, run)
 	case "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget", "core.memory.clear":
 		return q.workflowMemoryTool(n, env, step, run)

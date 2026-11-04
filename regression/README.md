@@ -12,6 +12,8 @@
 (`TestChatWorkflowSummaryPublicationRoutesBeforeArchive`, отдельный браузерный
 прогон `TestWorkflowBrowserJourney`).
 
+`cases/chat-preview-source.json`: после показа схемы исходник доступен на следующем ходе через ссылку предпросмотра. Проверяются точное чтение, пагинация и изоляция разговоров.
+
 ## Случаи живой проверки AI-чата
 
 `cases/chat-memory-forget.json`: живой прогон выявил отсутствие инструмента

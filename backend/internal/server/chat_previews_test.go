@@ -453,3 +453,64 @@ func TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing(t *testing
 		t.Fatal("Agent did not advance from index to page", response["status"], response["control_state"], n)
 	}
 }
+
+func TestChatPreviewSourceRemainsReadableOnNextTurn(t *testing.T) {
+	s, plugin, session, turn := previewFixture(t)
+	original := previewSpec()
+	previewRun(t, s, turn, str(plugin, "id")+":preview", original)
+	step := obj(ragReaderInvoke(t, s, plugin, "workflow:component-claim", M{}, 200), "step")
+	ragReaderInvoke(t, s, plugin, "workflow:component-complete", previewBody(step), 200)
+	view := previewGet(t, s, session)
+	next := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Покажи исходный код схемы", "session_id": session}, 202).(map[string]any))
+	policyJob(t, s, func(q *request) {
+		q.workflowRun = M{"object_type": "chat", "object_id": next["id"], "mode": "live"}
+		packed, _, err := q.chatLLMInput(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Input: M{"classification_only": true, "user_request": next["query"]}}, M{"provider": "ollama", "context_tokens": 32768}, 1024)
+		if err != nil {
+			t.Fatal(err)
+			return
+		}
+		previews := workflowRecords(obj(M{"input": packed}, "input")["current_previews"])
+		if len(previews) != 1 || str(obj(previews[0], "source"), "reader") != "core.chat_context.read_preview" {
+			t.Fatal("Rendered source has no reader on the next turn", previews)
+			return
+		}
+	})
+	run := previewRun(t, s, next, "core.chat_context.read_preview", M{"preview_id": view["id"], "limit": 16000})
+	policyJob(t, s, func(q *request) {
+		rows := q.wfRows("SELECT output FROM wf_steps WHERE run_id=$1", run)
+		var result M
+		for _, row := range rows {
+			candidate := obj(obj(obj(row, "output"), "context"), "tool_result")
+			if candidate["reader"] == "core.chat_context.read_preview" {
+				result = candidate
+			}
+		}
+		if result == nil {
+			t.Fatal("Source read did not execute")
+			return
+		}
+		if str(result, "text") != string(workflowJSON(original)) || result["next_offset"] != nil {
+			t.Fatal("Original renderer input changed", result)
+		}
+		text, offset := "", 0
+		for {
+			page := q.chatReadPreviewSource(next, M{"preview_id": view["id"], "offset": offset, "limit": 100})
+			text += str(page, "text")
+			if page["next_offset"] == nil {
+				break
+			}
+			offset = int(num(page, "next_offset"))
+		}
+		if text != string(workflowJSON(original)) {
+			t.Fatal("Source pagination changed the original")
+		}
+	})
+	other := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	foreign := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Прочитай схему", "session_id": other["id"]}, 202).(map[string]any))
+	foreignRun := previewRun(t, s, foreign, "core.chat_context.read_preview", M{"preview_id": view["id"]})
+	policyJob(t, s, func(q *request) {
+		if q.wfOne("SELECT state FROM wf_runs WHERE id=$1", foreignRun)["state"] != "FAILED" {
+			t.Fatal("Another session could read the source")
+		}
+	})
+}

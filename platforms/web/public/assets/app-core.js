@@ -30,8 +30,11 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const md = window.markdownit({ html: false, breaks: true, linkify: false });
   md.linkify.set({ fuzzyLink: true });
   md.validateLink = (value) => !!safeURL(value);
-  md.renderer.rules.image = (tokens, idx) =>
-    escape(tokens[idx].content || tr("Изображение"));
+  md.renderer.rules.image = (tokens, idx, options, env) => {
+    const src=tokens[idx].attrGet('src'), title=tokens[idx].content || tr('Изображение');
+    if (env.chat && fileDownloadURL(src)) return `<span class="chat-inline-image"><img src="${escape(src)}" alt="${escape(title)}" loading="lazy"><a href="${escape(src)}" download>${escape(tr('Сохранить изображение'))}</a></span>`;
+    return escape(title);
+  };
   const linkOpen =
     md.renderer.rules.link_open ||
     ((tokens, idx, options, env, self) =>
@@ -49,8 +52,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   function markdown(value) {
     return md.render(String(value || ""));
   }
+  document.addEventListener('click', async event => {
+    const button=event.target.closest?.('[data-chat-copy]');
+    if (!button) return;
+    try {await navigator.clipboard.writeText(button.closest('pre').querySelector('code').textContent);button.textContent=tr('Код скопирован');}
+    catch {button.textContent=tr('Не удалось скопировать. Выделите текст вручную.');}
+  });
   function chatMarkdown(value) {
-    const env = {}, tokens = md.parse(String(value || ""), env);
+    const env = {chat:true}, tokens = md.parse(String(value || ""), env);
     for (const token of tokens) {
       if (token.type !== "inline" || !token.children) continue;
       const index = token.children.findIndex(child => child.type === "link_open" && fileDownloadURL(child.attrGet("href")));
@@ -59,7 +68,12 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       if (!prefix.every(child => ["text", "strong_open", "strong_close", "em_open", "em_close"].includes(child.type))) continue;
       if (/^(?:Ссылка\s+для\s+скачивания|Download\s+link)\s*:\s*$/iu.test(prefix.map(child => child.content).join(""))) token.children.splice(0, index);
     }
-    return md.renderer.render(tokens, md.options, env);
+    const host=document.createElement('div');
+    host.innerHTML=md.renderer.render(tokens, md.options, env);
+    for (const pre of host.querySelectorAll('pre')) {
+      const button=document.createElement('button');button.type='button';button.className='copy-code';button.dataset.chatCopy='';button.textContent=tr('Копировать');pre.prepend(button);
+    }
+    return host.innerHTML;
   }
   // Link existing read-only text without interpreting it as HTML or nesting
   // anchors. The Markdown parser already provides URL/punctuation matching.

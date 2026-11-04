@@ -702,6 +702,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function enhance(container, refs = []) {
     container.querySelectorAll(".markdown pre").forEach((pre) => {
+      if (pre.querySelector("[data-chat-copy], [data-copy]")) return;
       const b = document.createElement("button");
       b.type = "button";
       b.className = "copy-code";
@@ -1350,7 +1351,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       };
     }
   }
-  const chatPreviews=window.SecretaryChatPreviews?.create({host:$("chat-previews"),api,tr,isVisible:()=>state.chat&&!document.hidden,onError:message=>errorBox("chat-error",message)});
+  const chatPreviews=window.SecretaryChatPreviews?.create({host:$("chat-previews"),timeline:$("chat-messages"),api,tr,isVisible:()=>state.chat&&!document.hidden,onError:message=>errorBox("chat-error",message)});
   const chatUnread=window.SecretaryChatUnread?.create({host:$("chat-messages"),scroller:$("chat-scroll"),api,
     isVisible:()=>state.chat&&!document.querySelector("dialog[open]"),
     onViewed:(result,session)=>{
@@ -1386,6 +1387,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     $("chat-messages")
       .querySelectorAll(".chat-turn")
       .forEach((el, i) => enhance(el, state.chatRows[i].references));
+    chatPreviews?.render();
     const activeReply = [...state.chatRows].reverse().find(row => !["COMPLETED","FAILED"].includes(row.status));
     const statusRow = activeReply || state.chatRows.at(-1);
     $("chat-status").innerHTML = window.SecretaryObjectChat?.composerStatusHTML(statusRow) || "";

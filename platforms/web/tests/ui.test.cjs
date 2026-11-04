@@ -2075,3 +2075,13 @@ test('composer status stays above the project and preserves terminal duration ac
  click(d,'[data-tab="tasks"]');await settle();click(d,'[data-tab="chat"]');await settle();assert.match(status().textContent,/Ошибка/);assert.equal(status().querySelector('time').textContent,'00:42');
  d.querySelector('#chat-new').click();await settle();assert.equal(status().hidden,true);
 });
+
+test('chat copies fenced code exactly and offers local image downloads',async t=>{
+ const api=createAPI(),url='/api/v1/files/12345678-1234-1234-1234-123456789abc/download';
+ api.data.chat[0].answer='```js\n  const value = "<example>";\n```\n\n![Учебная схема]('+url+')';
+ const {w,d}=setup(t,api,'#tab=chat');await settle();let copied;
+ Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async value=>{copied=value}},configurable:true});
+ const button=d.querySelector('[data-chat-copy]');assert.ok(button);button.click();await settle();
+ assert.equal(copied,'  const value = "<example>";\n');assert.equal(d.querySelectorAll('.chat-turn pre button').length,1);
+ const image=d.querySelector('.chat-inline-image img');assert.equal(image.getAttribute('src'),url);assert.equal(image.nextElementSibling.getAttribute('href'),url);assert.ok(image.nextElementSibling.hasAttribute('download'));
+});
