@@ -1,16 +1,13 @@
 # Mermaid plugin
 
-An offline PNG preview tool for AI Secretary chat, using
-[beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) and resvg WASM.
-It uses the existing binary protocol and `preview_format: "pages"`; the host
-must already support that format. No host or shared-contract changes are needed.
+The official Mermaid 12.3.0 parser and layout engine run in a fresh local
+jsdom/VM context. An adapter measures text with the embedded Arimo font and SVG
+geometry with resvg WASM. The same rasterizer creates the chat preview.
 
-Supported Mermaid families are flowchart/graph, sequenceDiagram,
-stateDiagram/stateDiagram-v2, classDiagram, erDiagram and xychart-beta.
-This is a subset renderer with its own layout, not the full browser mermaid.js
-engine. Pie, Gantt, mindmap, gitGraph and other families are rejected. Advanced
-syntax and rendering can differ from mermaid.js. Configuration directives,
-frontmatter, click handlers, HTML labels and external resources are unavailable.
+Supported behavior and limits are defined in
+[the Mermaid requirements](../../requirements/plugins/mermaid.md).
+The plugin uses the existing `preview_format: "pages"` transport;
+no host or shared-contract change is needed.
 
 ## Build and test
 
@@ -23,58 +20,44 @@ npm test --prefix plugins/mermaid
 python3 plugins/mermaid/build_plugin.py
 ```
 
-The result is `dist/mermaid-1.0.1.secretary-plugin`, containing the bundled
-entrypoint, icon, executable tool schema and dependency notices. The build
-embeds all runtime resources and generates the manifest with file hashes.
-There are no native executables, browsers or runtime downloads.
+The result is `dist/mermaid-1.0.3.secretary-plugin`. The build embeds the complete
+engine (including its lazy diagram modules), jsdom's stylesheet, CSS parser data,
+font and WASM into the entrypoint. `offline-dom-build.mjs` rewrites jsdom's fixed
+stylesheet loader and CSS parser JSON imports at build time, and removes the
+unused synchronous XMLHttpRequest worker path. These transformations fail if
+the pinned dependency's loader changes.
 
-Install the archive through Settings → Plugins. There is no source connection,
-configuration wizard or credential setup. The catalog exposes `preview_mermaid`
-qualified by the installation's actual instance ID.
+The package includes an icon, executable tool schema and dependency notices.
+Install or update it through Settings → Plugins. The catalog exposes
+`preview_mermaid` qualified by the installation's actual instance ID.
 
-## Invocation
+## Execution
 
-Example arguments:
+`source`, `title`, `dark`, `width`, `context_id` and `context_revision` retain
+their existing meanings. For example:
 
 ```json
 {
-  "source": "flowchart TD\nA[Запрос] --> B{Проверка}\nB -->|Готово| C[Результат]",
-  "title": "Учебная схема",
-  "dark": false,
-  "width": 1600
+  "source": "C4Context\nPerson(user, \"Пользователь\")\nSystem(app, \"Система\")\nRel(user, app, \"Использует\")",
+  "title": "Учебный контекст"
 }
 ```
 
-Pass one diagram, optionally inside a Mermaid Markdown fence. Newline-separated
-statements and ordinary semicolon-separated flowcharts work. `width` limits the
-PNG width to 320–2048 pixels; small diagrams are enlarged at most twice.
-The renderer uses an opaque background and an embedded Arimo font.
+The host resolves working-context references before invoking the plugin.
+The result contains dimensions and one `preview_output.pages` PNG with key
+`diagram`; the SDK separates image bytes from the model-visible result.
 
-Instead of `source`, callers may supply `context_id` and `context_revision` for
-a saved working object containing `source`. The host resolves the reference
-before invoking the plugin; the plugin cannot browse chat memory. `title`,
-`dark` and `width` use the existing context-override annotation in the tool schema.
+The browser bundle targets ES2016 so async functions use the render-specific
+Promise scheduler. Each continuation re-enters the VM under its remaining time
+budget, including Promise callbacks and timers. This preserves the deadline
+across asynchronous layouts without a worker or a child process. Runtime DOM
+resources are disabled; strict Mermaid sanitization and the SVG raster adapter
+apply before producing an image.
 
-The handler returns one `preview_output.pages` PNG with key `diagram` and
-position 0. Its ordinary result contains only `width` and `height`; the SDK
-separates image bytes from the model-visible result. The host saves the PNG and
-provides the authenticated chat image URL. The plugin has no export companion
-and does not claim to create a downloadable document.
-
-## Execution and verification
-
-Each diagram renders in a fresh VM context with a bounded synchronous layout
-deadline. Calls accept at most 50,000 characters and 2,000 lines. Output stays
-within the existing host dimension, pixel-count and 4 MiB PNG limits. The SVG
-adapter resolves CSS variables and color mixtures to fixed paint values and
-removes web-font imports. SVG scripts, external images and links are rejected.
-Logs contain error types, not diagram source or image bytes. Execution failures
-use the existing SDK's generic error message.
-
-Tests render real examples of all supported families, inspect decoded PNG
-pixels, exercise cancellation and layout limits, verify SDK completion and run
-the bundled plugin with reads allowed only for its entrypoint. Package tests
-verify manifest versions, icon and file hashes.
+Tests inspect PNG pixels, render native C4 and other built-in families, check
+font metrics, cancellation and runaway continuations, and execute the built
+bundle with reads allowed only for the entrypoint. Package checks verify
+versions, icons and hashes.
 
 Transport references: [SDK tools](../../plugin-sdk/TOOLS.md),
 [chat previews](../../requirements/chat-previews.md),
