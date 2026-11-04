@@ -6,7 +6,7 @@ func (q *request) newObjectCounts() M {
  (SELECT count(*) FROM tasks WHERE viewed_at IS NULL AND status NOT IN ('COMPLETED','CANCELLED')) AS tasks,
  (SELECT count(*) FROM delegations WHERE viewed_at IS NULL AND status NOT IN ('COMPLETED','CANCELLED')) AS delegations,
  (SELECT count(*) FROM review_items i WHERE i.status='PENDING' AND NOT EXISTS(SELECT 1 FROM review_seen v WHERE v.review_id=i.id) AND (i.run_id IS NULL OR EXISTS(SELECT 1 FROM workflow_runs r WHERE r.id=i.run_id AND r.state='WAITING_REVIEW')))
- +(SELECT count(*) FROM wf_reviews w JOIN wf_runs r ON r.id=w.run_id WHERE w.state='PENDING' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED') AND NOT EXISTS(SELECT 1 FROM review_seen v WHERE v.review_id=w.id)) AS review`)
+ +(SELECT count(*) FROM wf_reviews w JOIN wf_runs r ON r.id=w.run_id WHERE w.state='PENDING' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED') AND (r.object_type IS DISTINCT FROM 'chat' OR r.mode='simulation') AND NOT EXISTS(SELECT 1 FROM review_seen v WHERE v.review_id=w.id)) AS review`)
 }
 func (s *Server) newObjectCountRoutes() {
 	s.route("GET /api/v1/ui/new-counts", false, func(q *request) any { return q.newObjectCounts() })

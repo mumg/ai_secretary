@@ -1269,7 +1269,9 @@ dialog select {
 .chat-composer-status { grid-column:1 / -1; min-width:0; }
 .chat-composer-status[hidden] { display:none; }
 .chat-status-line { display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;min-height:28px; }
-.chat-status-line .chat-work-state { margin:0;flex-wrap:wrap; }
+.chat-status-line > [role="status"] { display:flex;align-items:center;gap:12px;flex:1;min-width:0; }
+.chat-status-line .chat-work-state { margin:0;flex-wrap:nowrap;flex:none; }
+.chat-current-operation { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400; }
 .chat-status-icon { flex:none; }
 .chat-status-line .chat-elapsed { color:var(--muted); }
 .chat-status-line [data-chat-work-state="complete"] { color:var(--positive-text); }

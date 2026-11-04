@@ -26,7 +26,7 @@ func (q *request) reconcileFilters(events []M, filters M) M {
 				continue
 			}
 			threads[str(event, "source_id")+"\x00"+str(event, "thread_external_id")] = event
-			q.update("communication_events", event["id"], M{"analysis_state": filter["state"], "analysis_error": nil, "analysis_model": nil, "analysis_result": M{"skipped": true, "filter": pick(filter, "kind", "value")}, "semantic_summary": event["subject"], "semantic_categories": []string{"Исключено из автоматического анализа"}, "semantic_version": currentSemanticVersion, "analyzed_at": time.Now(), "next_analysis_at": nil})
+			q.update("communication_events", event["id"], M{"analysis_state": filter["state"], "analysis_error": nil, "analysis_model": nil, "analysis_result": filteredEventAnalysis(event, filter), "semantic_summary": event["subject"], "semantic_categories": []string{"Исключено из автоматического анализа"}, "semantic_version": currentSemanticVersion, "analyzed_at": time.Now(), "next_analysis_at": nil})
 		} else if event["analysis_state"] == "SKIPPED" || event["analysis_state"] == "IGNORED" {
 			threads[str(event, "source_id")+"\x00"+str(event, "thread_external_id")] = event
 			q.update("communication_events", event["id"], M{"analysis_state": "PENDING", "analysis_error": nil, "analysis_model": nil, "analysis_result": M{}, "analysis_attempts": 0, "next_analysis_at": nil, "semantic_version": 0, "is_mailing": false, "mailing_version": 0})

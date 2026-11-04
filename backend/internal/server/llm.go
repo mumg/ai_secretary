@@ -248,6 +248,7 @@ type llmFailure struct {
 	unavailable       bool
 	// The model server refused the requested reasoning mode for this model.
 	thinkingUnsupported bool
+	unexpectedToolCall  bool
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -330,7 +331,7 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 	cfg = q.llmThinkingConfig(call, cfg)
 	attemptCall := call
 	attemptCall.Prompt = system
-	attemptCall.Stream = AnalysisStream{Emit: collect}
+	attemptCall.Stream = AnalysisStream{Emit: collect, Interrupted: call.Stream.Interrupted}
 	chatManaged := chatPurpose(call.Purpose) && q.workflowRun != nil && q.workflowRun["object_type"] == "chat"
 	answer, err := q.attemptLLM(attemptCall, cfg, tokens)
 	var failure *llmFailure
@@ -350,6 +351,17 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		chunks = nil
 		draft.Reset()
 		failure = nil
+		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+	}
+	if errors.As(err, &failure) && failure.unexpectedToolCall && boolean(cfg, "thinking_effective") && str(cfg, "provider") == "ollama" && chatPlannerSchema(call.Schema) {
+		// Some thinking models emit a native function call instead of the JSON
+		// planner envelope. Never execute that unvalidated call. Retry once with
+		// reasoning disabled for this attempt, retaining the full response schema.
+		cfg = copyMap(cfg)
+		cfg["thinking_effective"] = false
+		attemptCall.Prompt += "\nПредыдущая попытка вернула нативный вызов функции вместо запрошенного JSON. Верни полный JSON по схеме, включая обязательные поля; не используй tool_calls, XML-вызовы функций или текст рассуждений."
+		chunks = nil
+		draft.Reset()
 		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
 	}
 	// Remote windows remain server-owned. Learn a smaller packing target only
@@ -393,6 +405,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if call.chatSections {
 		sections = newChatSections(call.Stream.Emit)
 		call.Prompt += sections.instruction() + sections.schemaInstruction()
+		defer func() {
+			if err != nil && call.Stream.Interrupted != nil {
+				call.Stream.Interrupted(sections.publicMessages())
+			}
+		}()
 	}
 	schemaUser := user
 	if call.schemaInput != nil {
@@ -435,6 +452,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	providerStreamError := func(item M) error {
 		var classified string
 		providerDetail, classified = llmProviderError(bytes.NewReader(workflowJSON(item)))
+		if providerDetail == "unexpected_tool_call" && chatPlannerSchema(schema) {
+			return unexpectedPlannerToolCall()
+		}
 		if classified != "" {
 			return &llmFailure{message: "Модель отклонила запрос: " + classified, providerError: providerDetail == "generation_backend_failure", contextLimit: providerDetail == "context_limit", terminal: true}
 		}
@@ -706,6 +726,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	// Streaming envelopes can be much larger than their token content.
 	responseByteLimit := int64(16 << 20)
 	var content string
+	nativeToolCall := false
 	streamResponse := !strings.Contains(response.Header.Get("Content-Type"), "application/json")
 	if streamResponse {
 		scanner := bufio.NewScanner(response.Body)
@@ -739,10 +760,12 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			finished := !openai && boolean(item, "done")
 			delta := str(obj(item, "message"), "content")
 			thinking := str(obj(item, "message"), "thinking")
+			nativeToolCall = nativeToolCall || hasNativeToolCalls(obj(item, "message"))
 			if openai {
 				if choices, ok := item["choices"].([]any); ok && len(choices) > 0 {
 					if choice, ok := choices[0].(map[string]any); ok {
 						delta = str(obj(choice, "delta"), "content")
+						nativeToolCall = nativeToolCall || hasNativeToolCalls(obj(choice, "delta"))
 						thinking = str(obj(choice, "delta"), "reasoning_content")
 						if thinking == "" {
 							thinking = str(obj(choice, "delta"), "reasoning")
@@ -830,6 +853,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 		}
 		thinking := str(message, "thinking")
+		nativeToolCall = hasNativeToolCalls(message)
 		if openai {
 			thinking = str(message, "reasoning_content")
 			if thinking == "" {
@@ -860,6 +884,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		measurement.outputBytes = len(content)
 	}
 	capture.generationComplete = true
+	if nativeToolCall && chatPlannerSchema(schema) {
+		return nil, unexpectedPlannerToolCall()
+	}
 	if repeatingLLMOutput(content) {
 		return nil, &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}
 	}

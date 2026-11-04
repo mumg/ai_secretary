@@ -14,7 +14,7 @@
     return render ? render(value) : esc(value);
   }
   function dialogueHTML(messages) {
-    return (Array.isArray(messages) ? messages : []).map(message => `<div class="chat-dialogue-message markdown ${message.role === 'user' ? 'question' : 'answer'}">${messageMarkdown(message.content, message.role)}</div>`).join('');
+    return (Array.isArray(messages) ? messages : []).filter(message => !message.is_operation).map(message => `<div class="chat-dialogue-message markdown ${message.role === 'user' ? 'question' : 'answer'}">${messageMarkdown(message.content, message.role)}</div>`).join('');
   }
   function suggestionsHTML(suggestions) {
     return (Array.isArray(suggestions) ? suggestions : []).map(choice => `<button type="button" data-quick-reply="${esc(choice.text)}">${esc(choice.label)}</button>`).join('');
@@ -68,16 +68,37 @@
     const start=Date.parse(row.created_at || ''), end=Date.parse(row.completed_at || row.updated_at || '');
     return Number.isFinite(start) && Number.isFinite(end) ? `<span aria-hidden="true"> · </span><time class="chat-elapsed" title="${esc(tr('Время с начала запроса'))}">${elapsedText(start,end)}</time>` : '';
   }
+  const operationVerbs = {
+    создать:'Создаю', сформировать:'Формирую', подготовить:'Готовлю', построить:'Строю',
+    найти:'Ищу', искать:'Ищу', подобрать:'Подбираю', выбрать:'Выбираю', прочитать:'Читаю', читать:'Читаю',
+    получить:'Получаю', извлечь:'Извлекаю', проверить:'Проверяю', обновить:'Обновляю',
+    сохранить:'Сохраняю', добавить:'Добавляю', удалить:'Удаляю', изменить:'Изменяю',
+    открыть:'Открываю', закрыть:'Закрываю', запустить:'Запускаю', остановить:'Останавливаю',
+    выполнить:'Выполняю', отправить:'Отправляю', запросить:'Запрашиваю', дождаться:'Ожидаю',
+    ожидать:'Ожидаю', продолжить:'Продолжаю', отменить:'Отменяю', согласовать:'Согласовываю',
+    подключить:'Подключаю', загрузить:'Загружаю', скачать:'Скачиваю', установить:'Устанавливаю',
+    преобразовать:'Преобразую', конвертировать:'Конвертирую', отрисовать:'Отрисовываю',
+    нарисовать:'Рисую', рассчитать:'Рассчитываю', обработать:'Обрабатываю',
+    просмотреть:'Просматриваю', зарегистрировать:'Регистрирую', сканировать:'Сканирую',
+    индексировать:'Индексирую', синхронизировать:'Синхронизирую', очистить:'Очищаю'
+  };
+  function operationText(value) {
+    return String(value || '').split(/\r?\n/).map(line => line.trim()
+      .replace(/^(?:(?:Выполняю|Получен результат|Шаг остановлен|Готовлю вызов|Готовлю действие|Executing|Result received|Step stopped|Preparing call|Preparing action|正在执行|已收到结果|步骤已停止|正在准备调用|正在准备操作)\s*[:：]\s*)+/iu, '')
+      .replace(/^[\p{L}]+/u, verb => operationVerbs[verb.toLocaleLowerCase('ru')] || verb)
+    ).filter(Boolean).join('\n');
+  }
   function composerStatusHTML(row) {
     if (!row) return '';
     const live=row.live || {};
-    const message = live.stage === 'waiting_llm' ? tr('Ожидаю свободный слот LLM') : live.message || row.error || '';
-    const history=(Array.isArray(live.steps)?live.steps:[]).map(step=>step.stage==='waiting_llm'?tr('Ожидаю свободный слот LLM'):step.message).filter(Boolean);
+    const message = operationText(live.stage === 'waiting_llm' ? tr('Ожидаю свободный слот LLM') : live.message || row.error || '');
+    const history=(Array.isArray(live.steps)?live.steps:[]).map(step=>operationText(step.stage==='waiting_llm'?tr('Ожидаю свободный слот LLM'):step.message)).filter(Boolean);
     if (message && history.at(-1)!==message) history.push(message);
     const sources=Array.isArray(live.sources)?live.sources:[];
     const id=String(row.id || '');
     const details=history.length || sources.length ? `<details class="chat-progress-details" data-chat-progress-id="${esc(id)}"${expandedProgress.has(id)?' open':''}><summary>${esc(tr('Подробности'))}</summary><div class="chat-progress-detail-body"><div class="chat-progress-title">${esc(history.at(-1)||'')}</div>${history.slice(0,-1).map(text=>`<div>${esc(text)}</div>`).join('')}${sources.map(source=>`<div>${esc(source.key||'')} · ${esc(source.source_label||tr('База знаний'))} · ${esc(source.title||tr('Без названия'))}</div>`).join('')}</div></details>` : '';
-    return `<div class="chat-status-line" data-request-id="${esc(id)}"><div role="status">${workStateHTML(row,true)}</div>${details}</div>`;
+    const operation = message ? `<span class="chat-current-operation" title="${esc(message)}">${esc(message.split('\n')[0])}</span>` : '';
+    return `<div class="chat-status-line" data-request-id="${esc(id)}"><div role="status">${workStateHTML(row,true)}${operation}</div>${details}</div>`;
   }
   function tickElapsed() {
     if (document.hidden) return;
@@ -96,7 +117,7 @@
   function progressHTML(row) {
     if (['COMPLETED','FAILED'].includes(row.status)) return '';
     const live = row.live || {}, steps = Array.isArray(live.steps) ? live.steps : [];
-    const message = item => item.stage === 'waiting_llm' ? tr('Ожидаю свободный слот LLM') : item.message || tr('Ответ готовится на сервере…');
+    const message = item => operationText(item.stage === 'waiting_llm' ? tr('Ожидаю свободный слот LLM') : item.message || tr('Ответ готовится на сервере…'));
     const full = message(live).trim(), firstLine = full.split(/\r?\n/)[0];
     const title = firstLine.length > 160 ? firstLine.slice(0, 157).trimEnd() + '…' : firstLine;
     const history = steps.map(message).filter((text, i, all) => text && text !== all[i - 1]);

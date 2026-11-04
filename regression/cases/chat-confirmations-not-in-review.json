@@ -1,0 +1,9 @@
+{
+  "id": "chat-confirmations-not-in-review",
+  "kind": "chat_confirmations_not_in_review",
+  "status": "implemented",
+  "condition": "A fictional AI conversation waits for confirmation, selection of an option or approval of a synthetic action.",
+  "reported_behavior": "The chat question also creates a card in the Review inbox and increases its unread count.",
+  "expected_behavior": "Show and answer these questions only in the originating chat. Exclude existing and new chat confirmations from Review and its unread count without losing stored decisions or continuation after restart. Preserve ordinary workflow reviews and simulations.",
+  "checks": ["TestChatReviewsStayInChat", "TestReviewContainsOnlyExplicitWorkflowConfirmations", "TestWorkflowSimulationReviewIsolationAndResume"]
+}

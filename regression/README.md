@@ -1,5 +1,12 @@
 # Регрессионная проверка анализа писем
 
+`cases/generated-outgoing-mail-reanalysis.json`: копии отправленных Секретарём
+писем повторно проходили анализ. Проверки исключения, возобновлённых этапов,
+загрузки метки Exchange и входящих копий покрывают удалённые квитанции,
+пересмотр фильтров, миграцию старых записей и сохранение обработки независимых
+ответов. Полные имена проверок перечислены в сценарии; они включены в локальный
+набор `TestReportedProcessingRegressions`.
+
 Подтверждение уже сохранённых изменений процесса в прошедшем времени:
 `cases/workflow-saved-confirmation.json`
 (`TestChatWorkflowSummaryPublicationRoutesBeforeArchive`, отдельный браузерный
@@ -802,3 +809,27 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 хронологию, стабильные ссылки, отсутствие навязанного старого поиска и
 неизменность исходников. `TestLiveChatGoalReviewRespectsRecentDialogue`
 проверяет последний объект и самостоятельное новое поручение реальной моделью.
+
+`cases/chat-confirmation-missing-proposal.json`: найденное время не было показано
+перед кнопками подтверждения. Проверки `TestChatConfirmationProposalIsRequiredAndVisible`
+и `TestChatOldEmptyConfirmationReturnsToPlanner` проверяют видимые параметры,
+ревизию решения и возврат старого пустого вопроса модели без согласия пользователя.
+
+`cases/chat-confirmations-not-in-review.json`: вопросы AI-чата дублировались
+в «Рецензии». `TestChatReviewsStayInChat` проверяет подтверждение, выбор варианта
+и согласование действия только в чате, счётчик и пагинацию очереди, ответ
+после перезапуска. Проверки обычных процессов и симуляций сохраняют их рецензии.
+
+`cases/chat-planner-native-call-empty-answer.json`: Ollama возвращала нативный
+вызов функции вместо JSON решения. `TestOllamaPlannerRecoversUnexpectedNativeCalls`
+проверяет потоковый и обычный ответ, ошибку XML, единственный повтор, полную
+валидацию результата и неизменность настроек. Живой тест
+`TestLiveOllamaPlannerRecoversNativeCall` проверяет восстановление через
+подключённую модель с синтетическим отказом первой попытки.
+
+`cases/chat-intermediate-messages-disappear.json`: публичные сообщения исчезали
+при смене шага или ошибке. Проверки `TestChatInterruptedPublicMessagesStayInHistory`,
+`TestChatIntermediateActionsAppendWithoutInternalDetails` и
+`TestChatPublicPlannerProgressSurvivesFailedDecision` покрывают обрыв потока,
+публичные поля неверного решения, порядок истории, перезапуск и отсутствие
+служебного содержимого в сообщениях.

@@ -416,6 +416,9 @@ func (q *request) filtered(event M) M {
 }
 
 func (q *request) filteredWithSettings(event, filters M) M {
+	if filter := q.secretaryMailFilter(event); filter != nil {
+		return filter
+	}
 	headers := obj(event, "raw_headers")
 	subject := strings.ToLower(str(event, "subject"))
 	if auto := strings.ToLower(str(headers, "Auto-Submitted")); (auto != "" && auto != "no") || str(headers, "X-Autoreply") != "" || str(headers, "X-Autorespond") != "" {

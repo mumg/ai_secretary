@@ -26,7 +26,7 @@ func toolResultSchema(id string) M {
 		slot := M{"type": "object", "properties": M{"start": stamp, "end": stamp, "free_count": count, "busy_count": count, "tentative_count": count, "unknown_count": count, "total_participants": count, "fully_free": flag, "free_percent": M{"type": "number"}, "busy_participants": list(M{"type": "object", "properties": M{"email": text, "status": M{"enum": []string{"busy", "tentative", "oof", "unknown"}}}})}}
 		props = M{"status": text, "slots": list(slot), "complete": flag, "fully_free_found": flag, "stopped_early": flag, "total_participants": count, "checked_days": count, "skipped_days": count, "total_candidates": count, "working_hours_unknown": list(text), "checked_through": text, "checked_at": stamp, "timezone": text, "truncated": flag}
 	case "core.review":
-		props = M{"status": M{"type": "string", "enum": []string{"APPROVED", "REJECTED"}}, "selected_ids": list(text), "labels": list(text), "values": M{"type": "array"}, "text": text}
+		props = M{"status": M{"type": "string", "enum": []string{"APPROVED", "REJECTED"}}, "selected_ids": list(text), "labels": list(text), "values": M{"type": "array"}, "text": text, "proposal": list(M{"type": "object", "properties": M{"label": text, "value": text}})}
 	case "core.address_book.search":
 		props = M{"items": list(M{"type": "object", "properties": M{"name": text, "email": text, "person_id": text, "provider_id": text, "provider_label": text, "close_circle": flag, "close_circle_score": M{"type": "number"}, "phones": list(object)}}), "complete": flag, "truncated": flag, "errors": list(object), "preferred_person_id": text}
 	case "core.calendar.list":

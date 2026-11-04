@@ -5,9 +5,10 @@ package server
 type AnalysisPurpose string
 
 type AnalysisStream struct {
-	Emit     func(string)
-	Progress func(string)
-	Live     bool // Only interactive consumers opt into provisional drafts.
+	Emit        func(string)
+	Progress    func(string)
+	Live        bool      // Only interactive consumers opt into provisional drafts.
+	Interrupted func([]M) // Public MESSAGE sections already shown before a failed attempt.
 }
 
 type AnalysisRetryKind string

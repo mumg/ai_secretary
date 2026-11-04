@@ -27,7 +27,7 @@ func TestObjectChatResetIsScopedAndCancelsPendingWork(t *testing.T) {
 			return M{"category": "tools"}
 		}
 		modelCalls.Add(1)
-		return M{"action": "call", "tool_id": "core.review", "arguments": M{"title": "Synthetic pending confirmation"}}
+		return M{"action": "call", "tool_id": "core.review", "arguments": M{"title": "Synthetic pending confirmation", "proposal": []M{{"label": "Действие", "value": "Подтвердить учебный вариант"}}}}
 	})
 	s.processChat(context.Background())
 	pumpToolWorkflow(t, s, 10)

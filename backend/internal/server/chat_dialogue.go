@@ -25,7 +25,37 @@ func (q *request) chatMessage(id, text string) {
 	q.exec("SELECT pg_notify('improver_processing_wake','')")
 }
 func (q *request) chatDialogue(id any) []M {
-	return q.rows(`SELECT id,kind AS role,title AS content,created_at FROM chat_activity WHERE request_id=$1 AND kind IN ('user','assistant') ORDER BY id`, id)
+	return q.chatDialogueView(id, false)
+}
+
+func (q *request) chatPublicDialogue(id any) []M {
+	return q.chatDialogueView(id, true)
+}
+
+func (q *request) chatDialogueView(id any, public bool) []M {
+	rows := q.rows(`SELECT id,kind,title,details,created_at FROM chat_activity WHERE request_id=$1 AND kind IN ('user','assistant','decision','tool','result') ORDER BY id`, id)
+	messages := []M{}
+	for _, row := range rows {
+		role, text := "assistant", str(row, "title")
+		switch row["kind"] {
+		case "user":
+			role = "user"
+		case "tool":
+			text = q.contactText("Выполняю: ", "Executing: ", "正在执行：") + text
+		case "result":
+			prefix := q.contactText("Получен результат: ", "Result received: ", "已收到结果：")
+			if obj(row, "details")["state"] != "COMPLETED" {
+				prefix = q.contactText("Шаг остановлен: ", "Step stopped: ", "步骤已停止：")
+			}
+			text = prefix + text
+		}
+		message := M{"id": row["id"], "role": role, "content": text, "created_at": row["created_at"]}
+		if public && (row["kind"] == "decision" || row["kind"] == "tool" || row["kind"] == "result") {
+			message["is_operation"] = true
+		}
+		messages = append(messages, message)
+	}
+	return messages
 }
 
 func (s *Server) processChatControls(ctx context.Context) bool {
@@ -101,7 +131,14 @@ func (s *Server) processChatControls(ctx context.Context) bool {
 			if !allowed {
 				fail(409, "Вопрос согласования изменился")
 			}
-			q.workflowReviewDecision(str(decision, "review_id"), pick(decision, "status", "revision", "selected_ids", "text"))
+			item := q.wfOne(`SELECT * FROM wf_reviews WHERE id=$1`, decision["review_id"])
+			run := q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, item["run_id"])
+			if decision["status"] == "APPROVED" && q.chatEmptyConfirmationReview(item, run) {
+				q.chatRetireEmptyConfirmation(run)
+				decision["reply"] = q.contactText("В прежнем вопросе не было конкретных параметров. Сначала подготовлю и покажу предложение.", "The previous question had no concrete details. I will first prepare and show the proposal.", "之前的问题没有具体参数。我会先准备并展示方案。")
+			} else {
+				q.workflowReviewDecision(str(decision, "review_id"), pick(decision, "status", "revision", "selected_ids", "text"))
+			}
 		case "reply":
 		default:
 			fail(422, "Неизвестная команда чата")

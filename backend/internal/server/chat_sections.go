@@ -261,3 +261,16 @@ func (p *chatSections) schemaInstruction() string {
 	// The body of INTENT retains the existing validated internal contract.
 	return "\nJSON Schema служебной секции INTENT: " + string(generationSchema("ChatIntent", nil))
 }
+
+func (p *chatSections) publicMessages() []M {
+	if p.sourceIncomplete || p.legacy {
+		return nil
+	}
+	messages := append([]M{}, p.messages...)
+	if p.kind == "MESSAGE" {
+		if text := strings.TrimSpace(p.message.String()); text != "" {
+			messages = append(messages, M{"key": fmt.Sprintf("%sMESSAGE-%d", p.prefix, p.messageCount), "content": text})
+		}
+	}
+	return messages
+}
