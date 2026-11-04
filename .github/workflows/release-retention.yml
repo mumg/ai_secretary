@@ -1,0 +1,47 @@
+name: Verify and retain published releases
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published release tag to verify and retain'
+        type: string
+        required: true
+  workflow_run:
+    workflows:
+      - AI Secretary MacOS
+      - AI Secretary Windows
+      - AI Secretary Linux
+      - AI Secretary Remote macOS
+      - AI Secretary Remote Windows
+      - AI Secretary Remote Linux
+      - AI Secretary Remote Android
+      - AI Secretary Windows Support
+      - AI Secretary Windows Cleaner
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: verify-release-retention
+  cancel-in-progress: false
+jobs:
+  verify-retain:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13.7'
+      - name: Test verification and deletion safeguards
+        run: python3 -m unittest discover -s tests -p test_release_retention.py -v
+      - name: Verify public artifacts and retain the current release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_WORKFLOW: ${{ github.event.workflow_run.name }}
+        run: python3 scripts/release_retention.py
