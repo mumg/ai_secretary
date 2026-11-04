@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"time"
 )
 
@@ -17,7 +18,11 @@ func (q *request) pluginAuthorization(plugin M) (state string) {
 	if handler == "" {
 		return "unsupported"
 	}
-	settings, err := readPluginConfig(q.server.pluginSettingsPath(str(plugin, "id")))
+	raw, err := q.server.runtimePluginConfig(q.Context, q.db, str(plugin, "id"))
+	settings := map[string]string{}
+	if err == nil {
+		err = json.Unmarshal(raw, &settings)
+	}
 	if err != nil {
 		return state
 	}

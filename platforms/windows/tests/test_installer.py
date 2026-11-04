@@ -127,6 +127,13 @@ class InstallerBuildTests(unittest.TestCase):
             self.assertTrue((payload / 'backend/web/downloads/ai-secretary-extension.zip').is_file())
             self.assertTrue((payload / 'third_party/windows-setup/go-modules.txt').is_file())
             self.assertEqual(len(compiles), 3)
+            plugins = json.loads((payload / 'plugins/plugins.json').read_text(encoding='utf-8'))
+            self.assertEqual({item['id'] for item in plugins}, {'jira_resources', 'confluence_resources',
+                'mts_link_meetings', 'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid'})
+            skills = json.loads((payload / 'plugins/skills.json').read_text(encoding='utf-8'))
+            self.assertEqual({item['id'] for item in skills}, {'mts-presentation', 'merge-request-review'})
+            for item in plugins + skills:
+                self.assertTrue((payload / 'plugins' / item['file']).is_file())
             self.assertFalse(list(payload.rglob('*.py')))
             self.assertFalse((payload / 'python').exists())
         self.assertNotIn('python', json.loads((ROOT / 'platforms/windows/vendor.json').read_text()))

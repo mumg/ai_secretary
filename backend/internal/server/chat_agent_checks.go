@@ -81,6 +81,9 @@ func chatCallsHaveSideEffects(calls, catalog []M) bool {
 	}
 	for _, call := range calls {
 		id := str(call, "tool_id")
+		if args := obj(call, "arguments"); args["context_patch"] != nil && str(args, "context_id") != "" {
+			return true
+		}
 		if known, ok := effects[id]; !ok || known {
 			// Unknown tools fail preflight anyway; treat them conservatively.
 			return true

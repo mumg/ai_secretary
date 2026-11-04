@@ -19,7 +19,7 @@ class PluginSDKTests(unittest.TestCase):
         canonical = (ROOT / "plugin-sdk/index.mjs").read_bytes()
         license_text = (ROOT / "plugin-sdk/LICENSE").read_bytes()
         with tempfile.TemporaryDirectory() as directory:
-            for directory_path in ("plugins/confluence", "plugins/jira", "plugins/gitlab", "plugins/mts_link", "plugins/mr_workflow", "extensions/tasks_tabs_new_services"):
+            for directory_path in ("plugins/confluence", "plugins/jira", "plugins/gitlab", "plugins/mts_link", "extensions/tasks_tabs_new_services"):
                 directory_source = ROOT / directory_path
                 plugin = directory_source.name
                 with self.subTest(plugin=plugin):

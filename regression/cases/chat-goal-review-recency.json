@@ -1,0 +1,15 @@
+{
+  "id": "chat-goal-review-recency",
+  "kind": "chat_goal_review_recency",
+  "status": "pending",
+  "condition": "Earlier in a conversation the user viewed cards 2, 4 and 6. After discussing other material, they viewed card 3 and then only card 2, and reacted with uncertainty.",
+  "reported_behavior": "The goal review received an older semantic match but no recent dialogue. It repeatedly rejected a clarification about the latest card, demanded the obsolete group 2/4/6, and made the reply return to card 4.",
+  "expected_behavior": "Give the goal review the recent chronological exchanges and explicit source references. Automatic retrieval of a similar old task must not replace that chronology. A clarification about the latest object is valid; a clearly independent new request still takes priority over old conditions.",
+  "checks": [
+    "TestChatGoalReviewKeepsRecentDialogueInsteadOfUnrelatedRecall",
+    "TestDynamicChatNewRequestDoesNotInheritPriorParticipants",
+    "TestLiveChatGoalReviewRespectsRecentDialogue",
+    "TestLiveChatRecentFeedbackKeepsState",
+    "TestLiveMWSPresentationSimulatedUser"
+  ]
+}

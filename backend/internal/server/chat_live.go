@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,7 +102,7 @@ func (w *chatLiveWriter) flush() {
 
 func (s *Server) chatLiveRoute() {
 	s.mux.HandleFunc("GET /api/v1/chat/requests/{id}/live", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
+		id := strings.ToLower(r.PathValue("id"))
 		if len(id) != 36 {
 			writeJSON(w, 422, M{"detail": "Invalid UUID"})
 			return
@@ -115,14 +116,22 @@ func (s *Server) chatLiveRoute() {
 		}
 		ctx := r.Context()
 		var started bool
-		var revision int64 = -1
-		lastStatus := ""
-		lastControl := ""
-		lastWrite := time.Now()
-		ticker := time.NewTicker(250 * time.Millisecond)
-		defer ticker.Stop()
+		var previous []byte
+		wake, listener, unsubscribe := s.chatNotifications.subscribe(s, id)
+		defer unsubscribe()
+		select {
+		case <-ctx.Done():
+			return
+		case <-listener.ready:
+		}
+		if listener.startupErr != nil {
+			writeJSON(w, 503, M{"detail": "Chat update subscription unavailable"})
+			return
+		}
+		heartbeat := time.NewTimer(15 * time.Second)
+		defer heartbeat.Stop()
 		for {
-			row, err := store.One(ctx, s.Pool, `SELECT r.id,r.status,r.control_state,r.created_at,r.updated_at,r.answer,r.references,r.error,r.debug,
+			row, err := store.One(ctx, s.Pool, `SELECT r.id,r.status,r.control_state,r.created_at,r.updated_at,r.completed_at,r.answer,r.references,r.error,r.debug,
              '[]'::jsonb AS debug_responses,
 			 coalesce(l.revision,0) AS revision,coalesce(l.stage,'queued') AS stage,
 			 coalesce(l.message,'') AS message,coalesce(l.sources,'[]'::jsonb) AS sources,
@@ -140,47 +149,53 @@ func (s *Server) chatLiveRoute() {
 				return
 			}
 			status := str(row, "status")
-			current := int64(num(row, "revision"))
-			if current != revision || status != lastStatus || str(row, "control_state") != lastControl {
-				if !started {
-					w.Header().Set("Content-Type", "text/event-stream")
-					w.Header().Set("Cache-Control", "no-cache")
-					w.Header().Set("X-Accel-Buffering", "no")
-					started = true
-				}
-				q := &request{Context: ctx, db: s.Pool, server: s}
-				data, e := json.Marshal(M{"messages": q.chatDialogue(id), "suggestions": q.chatSuggestions(id), "type": "chat_update", "id": id, "status": status, "control_state": row["control_state"], "work_state": q.chatWorkState(row), "created_at": row["created_at"], "updated_at": row["updated_at"],
-					"stage": row["stage"], "message": row["message"], "sources": row["sources"], "steps": row["steps"],
-					"partial_answer": row["partial_answer"], "answer": row["answer"],
-					"references": row["references"], "error": row["error"], "debug": row["debug"], "debug_responses": row["debug_responses"]})
-				if e != nil {
-					return
-				}
+			if !started {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.Header().Set("Cache-Control", "no-cache")
+				w.Header().Set("X-Accel-Buffering", "no")
+				started = true
+			}
+			q := &request{Context: ctx, db: s.Pool, server: s}
+			data, e := json.Marshal(M{"messages": q.chatPublicDialogue(id), "suggestions": q.chatSuggestions(id), "type": "chat_update", "id": id, "status": status, "control_state": row["control_state"], "work_state": q.chatWorkState(row), "created_at": row["created_at"], "updated_at": row["updated_at"], "completed_at": row["completed_at"],
+				"stage": row["stage"], "message": row["message"], "sources": row["sources"], "steps": row["steps"],
+				"partial_answer": row["partial_answer"], "answer": row["answer"],
+				"references": row["references"], "error": row["error"], "debug": row["debug"], "debug_responses": row["debug_responses"]})
+			if e != nil {
+				return
+			}
+			if !bytes.Equal(previous, data) {
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Second))
 				if _, e = fmt.Fprintf(w, "data: %s\n\n", data); e != nil {
 					return
 				}
 				if e = http.NewResponseController(w).Flush(); e != nil {
 					return
 				}
-				revision, lastStatus = current, status
-				lastControl = str(row, "control_state")
-				lastWrite = time.Now()
-			} else if started && time.Since(lastWrite) >= 15*time.Second {
-				if _, e := fmt.Fprint(w, ": ping\n\n"); e != nil {
-					return
-				}
-				if e := http.NewResponseController(w).Flush(); e != nil {
-					return
-				}
-				lastWrite = time.Now()
+				previous = data
+				heartbeat.Reset(15 * time.Second)
 			}
 			if status == "COMPLETED" || status == "FAILED" {
 				return
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
+		wait:
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-listener.done:
+					return
+				case <-wake:
+					break wait
+				case <-heartbeat.C:
+					_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Second))
+					if _, e := fmt.Fprint(w, ": ping\n\n"); e != nil {
+						return
+					}
+					if e := http.NewResponseController(w).Flush(); e != nil {
+						return
+					}
+					heartbeat.Reset(15 * time.Second)
+				}
 			}
 		}
 	})

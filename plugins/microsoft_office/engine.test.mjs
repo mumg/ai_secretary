@@ -6,6 +6,23 @@ import {createDocx,createXlsx,createPptx,readDocx,readXlsx,readPptx,inspectFile,
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQ1sAAAAASUVORK5CYII=','base64');
 const asset=async()=>({data_base64:png.toString('base64')});
 
+test('PPTX notes preserve the full source facts while visible text is brief',async()=>{
+ const source='План модернизации на 2032 год.\n\n'+Array.from({length:50},(_,i)=>`Исходный пункт ${i+1}: проверка границ, маршрутов и конфигураций.`).join('\n')+'\n\n| Показатель | До | После |\n| Отклик | 850 мс | 180 мс |\nПримечание: демонстрационные данные.';
+ const file=await createPptx({slides:[{title:'Нейтральный план',blocks:[{type:'text',text:'Один краткий вывод',font_size:24}],notes:source}]},asset);
+ const result=readPptx(file);
+ assert.equal(result.items[0].notes,source);
+ assert.ok(!result.items[0].blocks.some(block=>String(block.text||'').includes('Исходный пункт 50')));
+});
+
+test('PPTX chart uses the supplied theme palette',async()=>{
+ const file=await createPptx({theme:{accent:'FF0032',foreground:'000000',muted:'333333'},slides:[{blocks:[{type:'chart',chart_type:'bar',series:[{name:'Before',labels:['API'],values:[850]},{name:'After',labels:['API'],values:[180]}],x:1,y:1,w:10,h:5}]}]},asset);
+ const charts=Object.entries(unpack(file)).filter(([name])=>/^ppt\/charts\/chart\d+\.xml$/.test(name));
+ assert.equal(charts.length,1);
+ const colors=[...Buffer.from(charts[0][1]).toString().matchAll(/<a:srgbClr val="([A-Fa-f0-9]+)"/g)].map(m=>m[1].toUpperCase());
+ assert.ok(colors.includes('FF0032'));
+ assert.ok(colors.every(c=>['FF0032','000000','333333','FFFFFF'].includes(c)),colors.join(','));
+});
+
 test('DOCX preserves headings, paragraphs, Unicode, lists, tables and images',async()=>{
  const doc=await createDocx({title:'Synthetic document',blocks:[{type:'heading',text:'Нейтральный документ'},{type:'paragraph',text:'A & B < C'},{type:'list',text:'First item'},{type:'table',rows:[['Column A','Column B'],['Alpha','42']]},{type:'image',file_id:'synthetic-image',width:120,height:120}]},asset);
  assert.equal(inspectFile(doc).format,'docx');
@@ -67,6 +84,29 @@ test('RAG extraction covers all document blocks, workbook sheets, slides and not
  const deckText=await extractText(deck);assert.ok(deckText.text.includes('Last slide'));assert.ok(deckText.text.includes('Final speaker note'));assert.equal(deckText.truncated,false);
  const long=await createDocx({blocks:Array.from({length:30},()=>({type:'paragraph',text:'x'.repeat(9000)}))});
  const bounded=await extractText(long);assert.equal(bounded.truncated,true);assert.ok(bounded.text.length<=200000);
+});
+
+test('Confluence PPTX extraction skips opaque OLE objects and preserves archive protections',async()=>{
+ const original=await createPptx({slides:[{title:'Нейтральная схема',notes:'Заметки для индекса',blocks:[{type:'text',text:'Текст слайда',x:1,y:2,w:8,h:1}]}]});
+ const parts=unpack(original);
+ const file=zipSync({...parts,'ppt/embeddings/oleObject1.bin':strToU8('Opaque object: do not extract or execute')});
+ const result=await extractText(file);
+ assert.equal(result.format,'pptx');assert.equal(result.truncated,false);
+ for(const text of ['Нейтральная схема','Текст слайда','Заметки для индекса'])assert.ok(result.text.includes(text));
+ assert.ok(!result.text.includes('Opaque object'));
+ // Invalid DEFLATE in the skipped payload proves it is never inflated.
+ const corrupt=Buffer.from(file),name='ppt/embeddings/oleObject1.bin',start=corrupt.indexOf(Buffer.from(name)),header=start-30;
+ assert.equal(corrupt.readUInt16LE(header+8),8);
+ corrupt[start+Buffer.byteLength(name)+corrupt.readUInt16LE(header+28)]=7;
+ assert.deepEqual(await extractText(corrupt),result);
+ assert.throws(()=>unpack(file),/executable/);
+ for(const part of ['ppt/vbaProject.bin','ppt/activeX/activeX1.bin'])
+  await assert.rejects(extractText(zipSync({...parts,[part]:new Uint8Array([1])})),/executable/);
+ await assert.rejects(extractText(zipSync({...parts,'../escape.bin':new Uint8Array([1])})),/Unsafe ZIP path/);
+ await assert.rejects(extractText(zipSync({...parts,'ppt/embeddings/unsafe.xml':strToU8('<!DOCTYPE t><t/>')})),/executable/);
+ const oversized=Buffer.from(file),directory=oversized.indexOf(Buffer.from([0x50,0x4b,0x01,0x02]));
+ oversized.writeUInt32LE(1024*1024*1024,directory+24);
+ await assert.rejects(extractText(oversized),/Unsafe ZIP expansion/);
 });
 
 test('PPTX explicit layout headings replace automatic titles and text stays in its box',async()=>{

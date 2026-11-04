@@ -1,0 +1,9 @@
+{
+  "id": "presentation-text-fit-retry",
+  "kind": "office_text_fit_guidance",
+  "status": "pending",
+  "condition": "A presentation text block at an 18pt minimum needs multiple lines but has a height of 0.5in. The first preview fails its text-fit check.",
+  "reported_behavior": "The retry moved other blocks and enlarged unrelated areas while leaving the failing block's height unchanged. The same field failed twice and the real chat turn exceeded 15 minutes without a preview.",
+  "expected_behavior": "Office reports the failing block, actual height, width, line count and a usable height computed from font metrics. The method targets that parameter using a small patch rather than rewriting unchanged blocks. The text and font floor are preserved, and the next preview succeeds.",
+  "checks": ["TestOfficeMeasuredTextFitRecovery", "TestLiveChatRecoversFromProviderInputDiagnostic", "TestLiveMWSPresentationSimulatedUser/C-reject"]
+}

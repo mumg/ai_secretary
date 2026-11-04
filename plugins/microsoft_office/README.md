@@ -18,7 +18,7 @@ npm run build --prefix plugins/microsoft_office
 python3 plugins/microsoft_office/build_plugin.py
 ```
 
-Output: `dist/microsoft-office-1.0.5.secretary-plugin`. The archive includes the
+Output: `dist/microsoft-office-<version>.secretary-plugin`. The archive includes the
 bundled JavaScript runtime, dependency notices, SDK license, tool schemas and
 the plugin icon, an embedded WASM rasterizer and the Arimo fallback font.
 The renderer runs offline from the same read-only entrypoint. Its editable icon source is `assets/icon.svg`; see

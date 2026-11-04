@@ -33,10 +33,10 @@
   function refresh(value=session){session=value;if(frame===null&&!destroyed)frame=root.requestAnimationFrame(check);}
   const changed=()=>refresh();
   scroller.addEventListener('scroll',changed,{passive:true});
-  root.addEventListener('resize',changed);
+  root.addEventListener('resize',changed);root.addEventListener('focus',changed);
   document.addEventListener('visibilitychange',changed);
   document.addEventListener('close',changed,true);
-  return {refresh,destroy(){destroyed=true;if(frame!==null)root.cancelAnimationFrame(frame);scroller.removeEventListener('scroll',changed);root.removeEventListener('resize',changed);document.removeEventListener('visibilitychange',changed);document.removeEventListener('close',changed,true);}};
+  return {refresh,destroy(){destroyed=true;if(frame!==null)root.cancelAnimationFrame(frame);scroller.removeEventListener('scroll',changed);root.removeEventListener('resize',changed);root.removeEventListener('focus',changed);document.removeEventListener('visibilitychange',changed);document.removeEventListener('close',changed,true);}};
  }
  root.SecretaryChatUnread={create};
 })(typeof window!=='undefined'?window:globalThis);

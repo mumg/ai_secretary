@@ -8,6 +8,9 @@ func (q *request) workflowPublicReview(item, run M) M {
 	env, calendar := q.calendarReviewEnvelope(item, run)
 	payload := obj(env, "context")
 	fields := reviewContentFields(payload, item["state"] == "PENDING")
+	if item["kind"] != "gate" {
+		fields = append(reviewProposalFields(payload), fields...)
+	}
 	description := item["description"]
 	if calendar {
 		fields = q.calendarReviewFields(obj(payload, "proposed_calendar_event"))
@@ -47,10 +50,23 @@ func (q *request) workflowReviewDecision(id string, b M) M {
 		port = 1
 	}
 	env, _ := q.calendarReviewEnvelope(item, run)
+	if b["status"] == "APPROVED" && q.chatEmptyConfirmationReview(item, run) {
+		fail(409, "В вопросе нет конкретного предложения. Дождитесь исправленного вопроса AI.")
+	}
 	if item["kind"] != "gate" {
-		obj(env, "context")["review_answer"] = reviewDecisionResult(answer, str(b, "status"))
+		result := reviewDecisionResult(answer, str(b, "status"))
+		if proposal := obj(env, "context")["review_proposal"]; proposal != nil {
+			result["proposal"] = proposal
+		}
+		obj(env, "context")["review_answer"] = result
 	}
 	q.wfExec(`UPDATE wf_reviews SET state=$2,answer=$3,envelope=$4,decision_revision=revision,updated_at=now() WHERE id=$1`, id, b["status"], workflowJSON(answer), workflowJSON(env))
+	if item["kind"] != "gate" && run["object_type"] == "chat" && b["status"] == "APPROVED" && obj(item, "choice")["mode"] == "text" && str(answer, "text") != "" {
+		// Record the clarification at the user's decision, before later
+		// corrections. Child consumption can occur much later (e.g. paused
+		// parallel branches); it must not reorder or duplicate user intent.
+		q.chatUpdate(str(run, "object_id"), str(answer, "text"))
+	}
 	if item["kind"] == "gate" && port == 0 {
 		q.wfExec(`UPDATE wf_steps SET state='PENDING',input=$2,output=$2,next_at=now(),updated_at=now() WHERE id=$1`, step["id"], workflowJSON(env))
 	} else {

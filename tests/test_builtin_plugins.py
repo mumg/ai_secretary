@@ -51,6 +51,8 @@ class BundledOfficeLauncherTests(unittest.TestCase):
             ('posix', 'npm', '/opt/synthetic/bin/npm'),
         ):
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as directory:
+                obsolete = Path(directory) / "mr_workflow.secretary-plugin"
+                obsolete.write_bytes(b"retired workflow package")
                 calls = []
                 def run(command, **kwargs):
                     calls.append(command)
@@ -68,6 +70,7 @@ class BundledOfficeLauncherTests(unittest.TestCase):
                      patch.object(BUILDER.shutil, 'which', return_value=resolved) as which, \
                      patch.object(BUILDER.subprocess, 'run', side_effect=run):
                     BUILDER.build(Path(directory))
+                self.assertFalse(obsolete.exists())
                 which.assert_called_once_with(launcher)
                 self.assertEqual(calls[:2], [
                     [resolved, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
@@ -84,6 +87,35 @@ class BundledOfficeLauncherTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'npm is required'):
                 BUILDER.build(Path(directory))
             run.assert_not_called()
+
+
+class CompleteDesktopBundleTests(unittest.TestCase):
+    def test_every_current_plugin_is_in_the_desktop_catalog(self):
+        available = {path.parent.name for path in (ROOT / 'plugins').glob('*/build_plugin.py')}
+        self.assertEqual(set(BUILDER.PLUGINS), available)
+        self.assertEqual(len(BUILDER.PLUGINS), len(available))
+
+    def test_every_local_skill_is_packaged_with_valid_resources(self):
+        spec = importlib.util.spec_from_file_location('builtin_skills', ROOT / 'scripts/build_builtin_skills.py')
+        skills = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(skills)
+        available = {path.parent.name for path in (ROOT / 'skills').glob('*/SKILL.md')}
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory)
+            skills.build(destination)
+            manifest = json.loads((destination / 'skills.json').read_text(encoding='utf-8'))
+            self.assertEqual({item['id'] for item in manifest}, available)
+            self.assertEqual(len(manifest), len(available))
+            for item in manifest:
+                package = destination / item['file']
+                self.assertEqual(hashlib.sha256(package.read_bytes()).hexdigest(), item['sha256'])
+                with zipfile.ZipFile(package) as archive:
+                    source = ROOT / 'skills' / item['id']
+                    expected = {p.relative_to(source).as_posix() for p in source.rglob('*')
+                                if p.is_file() and not any(part.startswith('.') for part in p.relative_to(source).parts)}
+                    self.assertEqual(set(archive.namelist()), expected)
+                    for name in expected:
+                        self.assertEqual(archive.read(name), (source / name).read_bytes())
 
 
 if __name__ == '__main__':

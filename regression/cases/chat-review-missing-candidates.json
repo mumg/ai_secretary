@@ -1,0 +1,10 @@
+{
+  "id": "chat-review-missing-candidates",
+  "kind": "chat_review_missing_candidates",
+  "status": "implemented",
+  "condition": "A fictional meeting request resolves two directory entries with the same display name and different verified addresses. The requested period and duration are unspecified.",
+  "reported_behavior": "The assistant says it found two matching people and asks which one, but creates a free-text review with no options. The chat shows no candidates or quick replies.",
+  "expected_behavior": "Ask with the actual directory candidates as review options. Display verified distinguishing details in the dialogue and quick reply labels. Preserve free-text clarification, current review revision checks and values from stored options. Reviews originating in AI chat link to that conversation without duplicating option controls. Other reviews retain choices. Do not pick or contact a person automatically.",
+  "checks": ["TestChatReviewCandidateDescriptionsReachDialogueAndSuggestions", "TestSingleChatComposerControlsPauseReviewAndCancel"],
+  "live_check": "TestLiveChatAmbiguousPeopleOffersKnownCandidates"
+}

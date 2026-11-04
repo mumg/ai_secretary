@@ -55,7 +55,7 @@ func TestPluginDiagnosticProjectionRejectsStringsUnknownMetricsAndNonFiniteValue
 }
 
 func TestPluginDiagnosticDeclarationsInAllBundledPackages(t *testing.T) {
-	for _, directory := range []string{"plugins/mts_link", "plugins/jira", "plugins/gitlab", "plugins/confluence", "plugins/mr_workflow", "extensions/tasks_tabs_new_services"} {
+	for _, directory := range []string{"plugins/mts_link", "plugins/jira", "plugins/gitlab", "plugins/confluence", "extensions/tasks_tabs_new_services"} {
 		t.Run(directory, func(t *testing.T) {
 			output := filepath.Join(t.TempDir(), "synthetic.secretary-plugin")
 			command := exec.Command("python3", filepath.Join("../../..", directory, "build_plugin.py"), "--output", output)

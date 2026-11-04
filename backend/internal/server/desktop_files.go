@@ -59,7 +59,9 @@ func (s *Server) desktopFileRoutes() {
 			fail(422, "Invalid filename")
 		}
 		output := must(root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600))
-		_, err := output.Write(q.pluginFileReadBytes(file))
+		input := q.pluginFileOpen(file)
+		defer input.Close()
+		_, err := io.Copy(output, input)
 		closeErr := output.Close()
 		check(err)
 		check(closeErr)

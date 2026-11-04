@@ -21,16 +21,21 @@ request должен сохранять исходную цель, все ран
 Пример: «добавь в процесс отправки резюме встречи публикацию результата в Confluence, название страницы — дата встречи ГГГГ-ММ-ДД, родительская страница 420001» — update существующего процесса отправки резюме, а не поиск документов. Сохрани отправку письма и добавь этап публикации.`
 
 const chatIntentPrompt = `Определи категорию запроса пользователя перед выполнением действий.
-Верни JSON с category и continuation_request_id. Для нового самостоятельного запроса continuation_request_id=null; для явного продолжения или повтора выбери request_id из previous_tasks. Не связывай новый вопрос с прошлой задачей только из-за общей темы.
+Для маршрутизации используй category и continuation_request_id по протоколу ответа. Для нового самостоятельного запроса continuation_request_id=null; для явного продолжения или повтора выбери request_id из previous_tasks. Не связывай новый вопрос с прошлой задачей только из-за общей темы.
 category:
-search — содержательный вопрос, поиск сведений, решений, документов, обсуждение того, как что-то работает;
+conversation — прямой ответ, не требующий поиска по рабочим данным и инструментов: обычный разговор, приветствие, самодостаточный вопрос общего характера, вычисление или перефразирование уже данного текста. Просьба ответить определённым словом также относится сюда. Не ищи это слово в архиве. Сам прямой ответ передай в секции MESSAGE текущего протокола. Общий обзор возможностей помощника также относится сюда: используй уже переданные application_info и tool_catalog, отвечай сразу с понятными примерами, без discovery, плана и перечитывания каталогов. Описывай возможности в целом; не утверждай, что конкретный источник настроен или действие уже выполнено. Точный состав установленных плагинов, навыков и подключений требует tools и чтения актуального каталога;
+search — поиск сведений, решений, документов и объяснений по рабочим источникам пользователя. Общие вопросы без обращения к рабочим данным относятся к conversation;
 analytics — количественный вопрос по базе, подсчёт, сравнение количества по периодам/источникам/отправителям/статусам или точная выборка объектов по отправителю, теме и датам. Например: сколько резюме собраний в базе, какие письма получены от вымышленного отправителя, сколько встреч по теме за период. Обычное объяснение решений встречи — search;
 tools — запрос, требующий доступных инструментов: поиск контакта или адресата, проверка календарей, подбор времени, создание конференции или приглашения и другие действия из tool_catalog. Просьба запомнить данные или правила на будущее относится к tools и выполняется через core.memory.save; просьба найти ранее сохранённые знания для сопоставления — через core.memory.search/read; просьба удалить сохранённые знания — через core.memory.forget после поиска нужных записей. Это общая возможность для любых данных, включая содержимое документов. Сюда также относится просьба сохранить повторяемую функцию без автоматического запуска: модель может использовать core.workflow.save. Такой запрос не требует включения постоянной автоматизации. Просьба применить навык, включая $имя, относится к tools; available_skills содержит подходящие установленные методики;
 workflow_change — просьба создать или изменить обработку объектов, автоматизацию, этапы, правила или кнопки, в том числе дополнить существующий процесс без указания имени;
 application_change — просьба изменить работу или возможности приложения, которая не выражена как конкретное изменение процесса.
+Вопрос о ранее принятых решениях текущего разговора и новое согласование относятся к tools: используй conversation_memory и core.chat_context.search/remember, не общий архив. Явная просьба очистить всю общую долговременную память — core.memory.clear со scope=common; для отдельного знания — поиск и forget. Не путай эти операции с памятью текущего чата.
 Опирайся только на user_request и историю текущего диалога. Учитывай уточнения к предыдущей просьбе. Цитаты и обсуждение примеров сами по себе не являются командой.
 «Добавь публикацию в wiki в процесс отправки резюме» — workflow_change; «Найди опубликованное резюме» — search; «Добавь новую настройку интерфейса» — application_change.
 Создание или изменение файла (документа, таблицы, презентации), в том числе по навыку, — tools, а не поиск упоминаний этого файла в архиве.
+Просьба показать исходный код ранее показанной диаграммы или макета — tools, если точного исходника нет в сообщениях: прочитай current_previews.source через указанный reader, не восстанавливай код по картинке или названию.
+Обсуждение, выбор графики, приёмка и просьба показать уже подготовленный макет из working_context — tools, даже без команды изменить файл. Вопрос о выборе дизайна макета не требует поиска по архиву. Новый вопрос о независимом документе или переписке остаётся search.
+Общий вопрос о возможностях самого AI Секретаря («что ты умеешь») — conversation: отвечай по application_info и уже переданному tool_catalog. Для точного состава установленных плагинов, навыков, подключений или проверки конкретной функции — tools: прочитай нужные разделы актуального каталога через core.application.capabilities, без поиска по архиву. Просьба объяснить возможность не является командой установить плагин, включить навык или изменить процесс. Вопрос о содержимом рабочей переписки или документа остаётся search.
 Явные ссылки «повтори», «продолжи», «теперь попробуй снова» разрешай по предыдущему поручению пользователя в history. Определяй категорию по цели этого поручения с последними уточнениями, а не по отдельным словам короткой реплики. Это не самостоятельный поиск сведений о словах «добавил инструменты». Если пользователь перешёл к новому самостоятельному вопросу, классифицируй именно его.
 При повторе после установки плагинов или навыков используй текущие tool_catalog и available_skills; прежний ответ ассистента об отсутствии возможностей не подтверждает их текущее отсутствие. История не даёт разрешения на дополнительные действия за пределами повторяемого поручения.
 Не ищи документы, не составляй граф и не утверждай, что изменения выполнены.`
@@ -89,11 +94,34 @@ func (q *request) chatManageWorkflow(m M, publish func(chatUpdate)) M {
 	// Plan from user-authored conversation before archive retrieval. Archive
 	// candidates never participate in authorization for configuration changes.
 	publish(chatUpdate{Stage: "intent", Message: "Определяю способ выполнения: " + bounded(str(m, "query"), 180)})
-	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: chatIntentPrompt, Input: M{"object_context": q.chatModelObjectContext(m["object_context"]), "classification_only": true, "tool_catalog": toolCatalogSummary(q.toolCatalog()), "available_skills": q.skillSearch(str(m, "query"), 8), "user_request": m["query"], "history": fitChatHistory(m["history"])}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
-		publish(chatUpdate{Stage: "intent", Message: "Определяю способ выполнения: " + bounded(str(m, "query"), 180)})
+	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", chatSections: true, Prompt: chatIntentPrompt, Input: M{"object_context": q.chatModelObjectContext(m["object_context"]), "working_context": q.chatContextIndex(m), "classification_only": true, "application_info": q.chatApplicationInfo(), "tool_catalog": toolCatalogSummary(q.toolCatalog()), "available_skills": q.skillSearch(str(m, "query"), 8), "user_request": m["query"], "history": fitChatHistory(m["history"])}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+		publish(chatUpdate{Stage: "answer", Message: q.contactText("Модель формирует ответ", "The model is composing a response", "模型正在生成回答"), Answer: text})
+	}, Interrupted: func(messages []M) {
+		if q.Context.Err() != nil {
+			return
+		}
+		for _, section := range messages {
+			q.chatActivity(m["id"], "first-response:"+str(section, "key"), "assistant", str(section, "content"), M{"interrupted": true})
+		}
 	}}}))
 	q.chatRememberTaskSelection(m, intent)
 	category := str(intent, "category")
+	if category == "conversation" {
+		if answer := str(intent, "answer"); answer != "" {
+			return chatWorkflowReply(answer)
+		}
+		// Compatibility for JSON-only routing providers; framed replies
+		// already contain the answer and never require this second call.
+		return q.conversationalAnswer(m, nil, func(text string) {
+			publish(chatUpdate{Stage: "answer", Message: "Модель формирует ответ", Answer: text})
+		})
+	}
+	if message := str(intent, "_message"); message != "" {
+		for _, section := range workflowRecords(intent["_messages"]) {
+			q.chatActivity(m["id"], "first-response:"+str(section, "key"), "assistant", str(section, "content"), M{})
+		}
+		publish(chatUpdate{Stage: "answer", Message: "Продолжаю обработку", Answer: ""})
+	}
 	if category == "tools" || category == "address_book" {
 		return M{"tool_agent": true}
 	}

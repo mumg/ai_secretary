@@ -18,6 +18,7 @@ func TestLLMProviderErrorClassification(t *testing.T) {
 		{"OpenAI-совместимый контекст", `{"error":{"message":"This model's maximum context length is 8192 tokens. However, you requested 51000 tokens.","type":"invalid_request_error"}}`, "запрос превышает ограничения модели", "context_limit"},
 		{"Ollama num_ctx", `{"error":"input length exceeds context length"}`, "запрос превышает ограничения модели", "context_limit"},
 		{"неподдерживаемая схема ответа", `{"error":{"message":"response_format json_schema is not supported"}}`, "модель не поддерживает схему структурированного ответа", "unsupported_response_schema"},
+		{"ошибка компиляции грамматики", `{"error":"{\"error\":{\"code\":400,\"message\":\"Failed to initialize samplers: failed to parse grammar\",\"type\":\"invalid_request_error\"}}"}`, "модель не смогла обработать грамматику структурированного ответа", "unsupported_response_schema"},
 		{"неизвестная причина", `{"error":{"message":"bad request"}}`, "", "request_rejected"},
 		{"пустое тело", ``, "", ""},
 		{"мусор", `not json at all`, "", "request_rejected"},

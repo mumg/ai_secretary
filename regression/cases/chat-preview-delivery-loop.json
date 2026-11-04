@@ -1,0 +1,9 @@
+{
+  "id": "chat-preview-delivery-loop",
+  "kind": "chat_preview_delivery_loop",
+  "status": "pending",
+  "condition": "The user rejects one page, asks to revise and show only that page, preserving the rest of a ten-topic draft and without building a final file.",
+  "reported_behavior": "After saving and successfully showing the page, the open planner repeatedly redesigned it without a new user command. The page was shown twice and the chat remained pending past fifteen minutes. The later layout was worse than the first.",
+  "expected_behavior": "Check completion from the actual published result before further planning. Finish the requested preview with a grounded answer, retain independent source and outcome checks, and continue planning only for an actually unfinished user goal. A new correction invalidates the old delivery candidate; a preview does not satisfy a requested final file.",
+  "checks": ["TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview", "TestChatDeliveryCheckpointIsScopedAndNewUpdatesInvalidateIt", "TestChatDeliveryCheckpointRecordsDeliveredSourcePages", "TestLiveChatPreviewCompletionBoundary", "TestLiveMWSPresentationSimulatedUser"]
+}

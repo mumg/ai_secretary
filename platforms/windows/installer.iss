@@ -58,9 +58,9 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Source: "{param:CONFIGFILE|}"; DestDir: "{app}"; DestName: "secretary-config.json"; Flags: external ignoreversion uninsneveruninstall; Check: HasPreconfiguration
 
 [Icons]
-Name: "{commondesktop}\AI {cm:Texte97f94f593}"; Filename: "{app}\desktop\AI Secretary.exe"; IconFilename: "{app}\secretary.ico"
-Name: "{group}\AI {cm:Texte97f94f593}"; Filename: "{app}\desktop\AI Secretary.exe"; IconFilename: "{app}\secretary.ico"
-Name: "{group}\{cm:Text0f43fab963}"; Filename: "{app}\desktop\AI Secretary.exe"; Parameters: "--settings"; IconFilename: "{app}\secretary.ico"
+Name: "{commondesktop}\AI {cm:Texte97f94f593}"; Filename: "{app}\desktop\AI Secretary.exe"; IconFilename: "{app}\secretary.ico"; AppUserModelID: "net.muratov.secretary.desktop"
+Name: "{group}\AI {cm:Texte97f94f593}"; Filename: "{app}\desktop\AI Secretary.exe"; IconFilename: "{app}\secretary.ico"; AppUserModelID: "net.muratov.secretary.desktop"
+Name: "{group}\{cm:Text0f43fab963}"; Filename: "{app}\desktop\AI Secretary.exe"; Parameters: "--settings"; IconFilename: "{app}\secretary.ico"; AppUserModelID: "net.muratov.secretary.desktop"
 Name: "{group}\{cm:Text445ed9ac5d}"; Filename: "https://github.com/mumg/ai_secretary_releases/releases"
 Name: "{group}\{cm:Text860db1a699}"; Filename: "{uninstallexe}"
 
@@ -420,18 +420,15 @@ var
 begin
   if CurStep = ssPostInstall then begin
     Root := ExpandConstant('{app}');
-    if not FileExists(Root + '\plugins\jira.secretary-plugin') or
-       not FileExists(Root + '\plugins\confluence.secretary-plugin') or
-       not FileExists(Root + '\plugins\mts_link.secretary-plugin') or
-       not FileExists(Root + '\plugins\gitlab.secretary-plugin') then
-      RaiseException('A bundled source plugin package is missing.');
-    PluginList := PluginList + Root + '\plugins\jira.secretary-plugin' + #10
-      + Root + '\plugins\confluence.secretary-plugin' + #10
-      + Root + '\plugins\mts_link.secretary-plugin' + #10
-      + Root + '\plugins\gitlab.secretary-plugin' + #10;
-    PluginListFile := ExpandConstant('{tmp}\ai-secretary-plugin-list.txt');
-    if not SaveStringToFile(PluginListFile, Utf8Encode(PluginList), False) then
-      RaiseException('Cannot write the plugin package list.');
+    if not FileExists(Root + '\plugins\plugins.json') or
+       not FileExists(Root + '\plugins\skills.json') then
+      RaiseException('A bundled plugin or skill manifest is missing.');
+    { The setup helper installs every bundled package from its manifest. }
+    if PluginList <> '' then begin
+      PluginListFile := ExpandConstant('{tmp}\ai-secretary-plugin-list.txt');
+      if not SaveStringToFile(PluginListFile, Utf8Encode(PluginList), False) then
+        RaiseException('Cannot write the plugin package list.');
+    end;
     if not Exec(Root + '\vendor\vc_redist.x64.exe', '/install /quiet /norestart', Root, SW_HIDE, ewWaitUntilTerminated, Code) then
       RaiseException(CustomMessage('Text19ed971018'));
     if (Code <> 0) and (Code <> 3010) and (Code <> 1638) then

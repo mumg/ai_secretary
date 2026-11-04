@@ -25,7 +25,7 @@ import (
 // Explicitly opt in. Read only the selected connection configuration from the
 // installed app; all chat data, plugin executions and outputs use testServer's
 // disposable UTF8 schema and temporary directory. Credentials never enter logs.
-func livePreviewServer(t *testing.T) *Server {
+func liveConnectionServer(t *testing.T) *Server {
 	t.Helper()
 	root := os.Getenv("LIVE_SECRETARY_DATA_DIR")
 	if root == "" {
@@ -48,7 +48,10 @@ func livePreviewServer(t *testing.T) *Server {
 	check(json.Unmarshal(profile, &connection))
 	check(json.Unmarshal(settings, &payload))
 	secretConfig := config.Config{MasterKeyFile: filepath.Join(root, "secrets/master-key")}
-	key := must(secretConfig.Decrypt(str(connection, "api_key_encrypted")))
+	key := ""
+	if encrypted := str(connection, "api_key_encrypted"); encrypted != "" {
+		key = must(secretConfig.Decrypt(encrypted))
+	}
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	node := must(exec.LookPath("node"))
@@ -61,7 +64,17 @@ func livePreviewServer(t *testing.T) *Server {
 	})
 	row := M(call(t, s, "POST", "/api/v1/admin/llm/connections", M{"label": "Synthetic live test", "provider": connection["provider"], "base_url": connection["base_url"], "model": connection["model"], "api_key": key, "settings": connection["settings"], "enabled": true}, 201).(map[string]any))
 	policyJob(t, s, func(q *request) { q.selectDefaultLLMConnection(str(row, "id"), false) })
+	t.Logf("Connected model: %s; installed app data stays read-only", str(connection, "model"))
+	return s
+}
+
+func livePreviewServer(t *testing.T) *Server {
+	t.Helper()
+	s := liveConnectionServer(t)
 	archive := filepath.Join(t.TempDir(), "office.secretary-plugin")
+	if out, err := exec.CommandContext(t.Context(), "npm", "run", "build", "--prefix", "../../../plugins/microsoft_office").CombinedOutput(); err != nil {
+		t.Fatal("Cannot build current Office processor", err, string(out))
+	}
 	if out, err := exec.Command("python3", "../../../plugins/microsoft_office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
 		t.Fatal("Cannot package test plugin", err, string(out))
 	}
@@ -73,8 +86,23 @@ func livePreviewServer(t *testing.T) *Server {
 	done := make(chan struct{})
 	go func() { s.supervisePlugins(ctx); close(done) }()
 	go s.maintainLLMRecent(ctx)
-	t.Cleanup(func() { cancel(); <-done })
-	t.Logf("Connected model: %s; installed app data stays read-only", str(connection, "model"))
+	indexDone := make(chan struct{})
+	go func() {
+		defer close(indexDone)
+		ticker := time.NewTicker(250 * time.Millisecond)
+		defer ticker.Stop()
+		for ctx.Err() == nil {
+			if s.processChatContextIndex(ctx) {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	t.Cleanup(func() { cancel(); <-done; <-indexDone })
 	return s
 }
 func livePreviewTurn(t *testing.T, s *Server, session, query string) M {
@@ -84,10 +112,15 @@ func livePreviewTurn(t *testing.T, s *Server, session, query string) M {
 	t.Logf("LIVE TURN: %s", query)
 	s.processChat(t.Context())
 	for time.Since(start) < 15*time.Minute {
+		s.processChat(t.Context())
 		policySQL(t, s, "UPDATE wf_steps SET next_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN')")
 		worked := s.processWorkflowStep(t.Context(), "")
 		var row M
-		policyJob(t, s, func(q *request) { row = q.one("SELECT * FROM chat_requests WHERE id=$1", turn["id"]) })
+		policyJob(t, s, func(q *request) { row = liveChatPublicState(q, str(turn, "id")) })
+		if row["work_state"] == "waiting_user" && str(row, "answer") != "" {
+			t.Logf("LIVE QUESTION after %.1fs: %s", time.Since(start).Seconds(), str(row, "answer"))
+			return row
+		}
 		if row["status"] == "COMPLETED" || row["status"] == "FAILED" || row["status"] == "CANCELLED" || row["control_state"] == "PAUSED" {
 			t.Logf("LIVE RESULT after %.1fs: status=%s control=%s answer=%s", time.Since(start).Seconds(), str(row, "status"), str(row, "control_state"), bounded(str(row, "answer"), 2000))
 			policyJob(t, s, func(q *request) {
@@ -123,6 +156,42 @@ func livePreviewTurn(t *testing.T, s *Server, session, query string) M {
 	}
 	t.Fatal("Live turn exceeded 15 minutes")
 	return nil
+}
+
+// A durable clarification is a visible conversational turn, not a stalled model
+// request. The next POST uses the same composer and processChatControls, just as
+// the real worker does. Never mark the underlying execution completed here.
+func liveChatPublicState(q *request, id string) M {
+	row := q.one("SELECT * FROM chat_requests WHERE id=$1", id)
+	row["work_state"] = q.chatWorkState(row)
+	if row["work_state"] == "waiting_user" {
+		for _, activity := range q.rows("SELECT title FROM chat_activity WHERE request_id=$1 AND kind='assistant' ORDER BY id DESC LIMIT 1", id) {
+			row["answer"] = activity["title"]
+		}
+	}
+	return row
+}
+
+func TestLiveChatPublicStateShowsQuestionWithoutCompletingExecution(t *testing.T) {
+	s := testServer(t)
+	row := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Уточни объём удаления учебных данных"}, 202).(map[string]any))
+	policySQL(t, s, "UPDATE chat_requests SET status='PROCESSING' WHERE id=$1", row["id"])
+	g := workflowLinear([]string{"core.trigger", "core.review", "core.finish"})
+	g.Nodes[1].Parameters = M{"title": "Что именно удалить?", "answer_mode": "text"}
+	runID := startStandaloneToolRun(t, s, g)
+	policyJob(t, s, func(q *request) { q.wfExec("UPDATE wf_runs SET object_id=$2 WHERE id=$1", runID, row["id"]) })
+	s.drainWorkflow(t.Context(), runID)
+	policyJob(t, s, func(q *request) {
+		q.chatActivity(row["id"], "synthetic-question", "assistant", "Что именно удалить?", M{})
+		public := liveChatPublicState(q, str(row, "id"))
+		if public["work_state"] != "waiting_user" || public["status"] != "PROCESSING" || public["answer"] != "Что именно удалить?" {
+			t.Fatal("Clarification was hidden or confused with completion", public)
+		}
+		stored := q.one("SELECT status,answer FROM chat_requests WHERE id=$1", row["id"])
+		if stored["status"] != "PROCESSING" || str(stored, "answer") != "" {
+			t.Fatal("Public projection changed the actual execution", stored)
+		}
+	})
 }
 func livePreviewArtifacts(t *testing.T, s *Server, label string) {
 	t.Helper()
@@ -161,7 +230,7 @@ func TestLiveChatPreviewConversationAndFinalAssembly(t *testing.T) {
 	}
 	var before M
 	policyJob(t, s, func(q *request) {
-		before = q.one("SELECT * FROM chat_context_items WHERE session_id=$1 ORDER BY updated_at DESC LIMIT 1", id)
+		before = q.one("SELECT * FROM chat_context_items WHERE session_id=$1 AND jsonb_typeof(value->'slides')='array' ORDER BY updated_at DESC LIMIT 1", id)
 	})
 	if !validUUID(str(before, "id")) {
 		t.Fatal("Model did not keep layouts in working memory")
@@ -258,7 +327,7 @@ func TestLiveImmediatePPTXAndContextIsolation(t *testing.T) {
 }
 func TestLiveMWSPreviewUsesSkillAndBinaryAssets(t *testing.T) {
 	s := livePreviewServer(t)
-	installSkill(t, s, must(os.ReadFile("../../../dist/skills/mts-presentation-1.0.3.zip")), "", 201)
+	installSkill(t, s, must(os.ReadFile("../../../dist/skills/mts-presentation-1.0.13.zip")), "", 201)
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 	livePreviewTurn(t, s, str(session, "id"), "Подготовь черновик презентации в фирменном стиле MWS по навыку mts-presentation: два слайда о пилоте цифрового склада. Первый — цель сократить ручной ввод, второй — проверка на 45 ячейках в течение 12 дней. Покажи только первый слайд. Готовый PPTX пока не создавай.")
 	previews, files := livePreviewCounts(t, s)
@@ -266,7 +335,7 @@ func TestLiveMWSPreviewUsesSkillAndBinaryAssets(t *testing.T) {
 		t.Fatal("Branded preview did not remain a draft", previews, files)
 	}
 	policyJob(t, s, func(q *request) {
-		row := q.one("SELECT value FROM chat_context_items WHERE session_id=$1 ORDER BY updated_at DESC LIMIT 1", session["id"])
+		row := q.one("SELECT value FROM chat_context_items WHERE session_id=$1 AND jsonb_typeof(value->'slides')='array' ORDER BY updated_at DESC LIMIT 1", session["id"])
 		spec := obj(row, "value")
 		t.Logf("LIVE MWS THEME: %v", obj(spec, "theme"))
 		if str(obj(spec, "theme"), "font") != "MTS Sans" {

@@ -15,6 +15,51 @@ func skillToolComponents() []M {
 	}
 	return result
 }
+
+// Activation is a workflow operation: later LLM nodes reload current instructions
+// from these references, so disabled or replaced methods cannot silently run.
+func workflowSkillActivationComponent() M {
+	return M{"id": "core.skills.activate", "name": "Активировать навык", "version": 1, "builtin": true,
+		"parameters_schema": toolObject(M{"skill_id": M{"type": "string", "minLength": 1, "maxLength": 64, "title": "ID навыка"}}, "skill_id"),
+		"outputs":           []string{"Далее"}, "writes": []string{"context.skills"},
+		"icon":             "/admin/assets/workflow-icons/core.review.svg",
+		"llm_instructions": "Активирует установленный включённый навык для следующих узлов LLM. skill_id — фактический ID навыка. Сам анализ не запускает. Сохраняет ID и digest в context.skills; отсутствие навыка, обязательных инструментов или изменение версии останавливает выполнение. Далее используй core.llm. Навык не расширяет права."}
+}
+func (q *request) workflowActivateSkill(n workflowNode, env M) (string, []int) {
+	id, _ := workflowParameter(n.Parameters["skill_id"], env).(string)
+	skill := q.skillRead(id)
+	if !boolean(obj(skill, "dependencies"), "available") {
+		fail(422, "Недоступны обязательные инструменты навыка")
+	}
+	context := obj(env, "context")
+	refs := []M{pick(skill, "id", "digest")}
+	for _, pin := range workflowRecords(context["skills"]) {
+		if pin["id"] != id && len(refs) < 3 {
+			refs = append(refs, pin)
+		}
+	}
+	context["skills"] = refs
+	if agent := obj(context, "tool_agent"); len(agent) > 0 {
+		chatRememberSkill(agent, skill)
+	}
+	return "COMPLETED", []int{0}
+}
+func (q *request) workflowActiveSkills(env M) []M {
+	active := q.chatActiveSkills(M{"skills": obj(env, "context")["skills"]})
+	for _, skill := range active {
+		if skill["status"] != "active" {
+			fail(409, "Навык отключён, удалён или обновлён; активируйте его заново")
+		}
+	}
+	return active
+}
+
+func (q *request) workflowSkillInput(env M) M {
+	input := workflowClone(env)
+	input["active_skills"] = q.workflowActiveSkills(env)
+	return input
+}
+
 func (q *request) workflowSkillTool(n workflowNode, env M) (string, []int) {
 	parameters := workflowNodeParameters(n)
 	for key, value := range parameters {
@@ -47,6 +92,28 @@ func chatRememberSkill(agent, result M) {
 	agent["skills"] = skills
 	agent["loaded"] = chatMergeTools(workflowRecords(result["tools"]), workflowRecords(agent["loaded"]), 24)
 }
+
+// A method is bound to the saved artifact, never to unrelated conversations or
+// a previous assistant's claims. Only identity/digest are persisted. Enabled
+// state and current instructions are checked again on every inference.
+func (q *request) chatWorkingSkills(original M) []M {
+	if !validUUID(str(original, "id")) {
+		return nil
+	}
+	refs, seen := []M{}, map[string]bool{}
+	for _, item := range q.rows(`SELECT c.id,c.skill_refs FROM chat_context_items c JOIN chat_requests r ON r.session_id=c.session_id WHERE r.id=$1 ORDER BY c.updated_at DESC LIMIT 50`, original["id"]) {
+		for _, pin := range workflowRecords(item["skill_refs"]) {
+			id := str(pin, "id")
+			if id != "" && !seen[id] && len(refs) < 3 {
+				ref := pick(pin, "id", "digest")
+				ref["working_context_id"] = item["id"]
+				refs = append(refs, ref)
+				seen[id] = true
+			}
+		}
+	}
+	return refs
+}
 func (q *request) chatActiveSkills(agent M) []M {
 	result := []M{}
 	for _, pin := range workflowRecords(agent["skills"]) {
@@ -62,6 +129,9 @@ func (q *request) chatActiveSkills(agent M) []M {
 		}
 		delete(skill, "enabled")
 		skill["status"] = "active"
+		if pin["working_context_id"] != nil {
+			skill["working_context_id"] = pin["working_context_id"]
+		}
 		result = append(result, skill)
 	}
 	return result
@@ -75,6 +145,13 @@ func (q *request) chatSkillObservations(rows []M) []M {
 			delete(result, "instructions")
 			delete(result, "tools")
 			delete(obj(result, "dependencies"), "tools")
+			// Preserve the complete path-to-ID inventory without repeating the
+			// package ID and checksum for every asset on every model decision.
+			files := []M{}
+			for _, file := range workflowRecords(result["files"]) {
+				files = append(files, pick(file, "id", "path", "media_type", "size_bytes"))
+			}
+			result["files"] = files
 			result["instructions_location"] = "active_skills: инструкции доступны только при совпадении версии и включённом навыке"
 		}
 		compact = append(compact, row)

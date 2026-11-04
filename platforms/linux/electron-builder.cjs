@@ -7,7 +7,7 @@ module.exports = {
     desktopName: 'ai-secretary' },
   artifactName: 'AI-Secretary-${version}-linux-${arch}.${ext}',
   directories: { output: '../../dist/linux', buildResources: 'assets' },
-  files: ['i18n.cjs', 'translations.json', 'main.cjs', 'services.cjs', 'linux-services.cjs',
+  files: ['i18n.cjs', 'translations.json', 'main.cjs', 'desktop-notifications.cjs', 'assets/notification-icon.png', 'services.cjs', 'linux-services.cjs',
     'windows-services.cjs', 'plugin-auth.cjs', 'debug-window.cjs', 'generated-files.cjs', 'ollama.cjs', 'ollama-system.cjs',
     'ollama-release.json', 'preload.cjs', 'splash.html', 'package.json'],
   extraResources: [

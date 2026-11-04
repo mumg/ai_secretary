@@ -334,7 +334,7 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 				}
 				// A message can be deleted or moved after FindItem. EWS reports that
 				// item as missing while returning the other messages in this batch.
-				response := q.ewsAllow(source, `<m:GetItem><m:ItemShape><t:BaseShape>AllProperties</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent><t:BodyType>Text</t:BodyType></m:ItemShape><m:ItemIds>`+items.String()+`</m:ItemIds></m:GetItem>`, map[string]bool{"ErrorItemNotFound": true})
+				response := q.ewsAllow(source, `<m:GetItem><m:ItemShape><t:BaseShape>AllProperties</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent><t:BodyType>Text</t:BodyType><t:AdditionalProperties><t:ExtendedFieldURI DistinguishedPropertySetId="InternetHeaders" PropertyName="X-AI-Secretary-Mail-ID" PropertyType="String"/></t:AdditionalProperties></m:ItemShape><m:ItemIds>`+items.String()+`</m:ItemIds></m:GetItem>`, map[string]bool{"ErrorItemNotFound": true})
 				for _, container := range response.All("Items") {
 					for _, item := range container.Children {
 						mime := item.First("MimeContent").Text
@@ -343,6 +343,7 @@ func (q *request) exchangeSync(source M, testOnly bool) int {
 						}
 						raw := must(base64.StdEncoding.DecodeString(mime))
 						parsed := must(parseMail(raw, item.First("ItemId").Attr["Id"]))
+						copyExchangeMailMarker(parsed.Event, item)
 						if id := item.First("ConversationId").Attr["Id"]; id != "" {
 							parsed.Event["thread_external_id"] = id
 						}

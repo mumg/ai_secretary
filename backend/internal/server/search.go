@@ -162,7 +162,16 @@ func parseSearch(query string, now time.Time, literal bool) searchIntent {
 			}
 		}
 	}
+	questionWords := stringSet{}
+	if !literal {
+		for _, word := range stringsArray(searchWords["QUESTION_WORDS"]) {
+			questionWords[word] = true
+		}
+	}
 	for _, token := range searchTokens(text) {
+		if questionWords[token] {
+			continue
+		}
 		intent.terms = append(intent.terms, searchAliases(token)...)
 	}
 	return intent

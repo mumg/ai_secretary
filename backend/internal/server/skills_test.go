@@ -16,6 +16,50 @@ import (
 	"testing"
 )
 
+func TestChatCompletionReviewKeepsOneSkillMethodAndActualEvidence(t *testing.T) {
+	s := testServer(t)
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-review-method")}), "", 201)
+	row := chatContextFixture(t, s, "", "Подготовь нейтральный документ по исходным данным.", false)
+	checked := false
+	chatWorkflowModel(t, s, func(M) any {
+		t.Fatal("Unexpected planning call during a completion review")
+		return nil
+	}, nil, nil, func(input M) any {
+		checked = true
+		active := workflowRecords(input["active_skills"])
+		if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") {
+			t.Error("Current method missing from completion review", active)
+		}
+		observations := workflowRecords(input["observations"])
+		first := obj(observations[0], "result")
+		if first["instructions"] != nil || first["tools"] != nil || obj(first, "dependencies")["tools"] != nil || str(first, "instructions_location") == "" {
+			t.Error("Method or dependency schemas repeated in review evidence", first)
+		}
+		if obj(observations[1], "arguments")["body"] != "Учебный показатель: 45 узлов." || !boolean(obj(observations[1], "result"), "created") {
+			t.Error("Actual source evidence was shortened away", observations[1])
+		}
+		if strings.Contains(string(workflowJSON(input)), "DUPLICATE-CONTRACT-ONLY") {
+			t.Error("Unneeded dependency contract reached the completion model")
+		}
+		return M{"valid": true, "issues": []string{}}
+	})
+	policyJob(t, s, func(q *request) {
+		loaded := q.skillRead("synthetic-review-method")
+		loaded["tools"] = []M{{"id": "synthetic.unused", "input_schema": M{"description": strings.Repeat("DUPLICATE-CONTRACT-ONLY", 100)}}}
+		loaded["dependencies"] = M{"tools": loaded["tools"]}
+		observations := []M{{"tool_id": "core.skills.read", "status": "COMPLETED", "result": loaded}, {"tool_id": "synthetic.write", "status": "COMPLETED", "arguments": M{"body": "Учебный показатель: 45 узлов."}, "result": M{"created": true}}}
+		before := hash(observations)
+		agent := M{"skills": []M{pick(loaded, "id", "digest")}, "understanding": M{"goal": row["query"]}}
+		q.chatCompletionReview(row, M{}, agent, M{"answer": "Документ подготовлен.", "completion": M{"status": "achieved"}}, observations, nil)
+		if before != hash(observations) {
+			t.Fatal("Review compaction changed the durable observations")
+		}
+	})
+	if !checked {
+		t.Fatal("Completion model did not receive the evidence")
+	}
+}
+
 func skillMarkdown(name string) []byte {
 	return []byte("---\nname: " + name + "\ndescription: Synthetic presentation style\nmetadata:\n  author: Example team\n---\n# Synthetic style\nUse the theme from assets/theme.json and the supplied icon.\n")
 }
@@ -197,6 +241,71 @@ func TestSkillInstructionsAreLoadedOnceAndInvalidated(t *testing.T) {
 		}
 		if str(loaded, "instructions") == "" {
 			t.Fatal("observation projection mutated stored result")
+		}
+	})
+}
+
+func TestSavedArtifactRestoresSkillAcrossTurnsAndServerRestart(t *testing.T) {
+	s, _, session, turn := previewFixture(t)
+	installSkill(t, s, skillMarkdown("synthetic-method"), "", 201)
+	var saved M
+	policyJob(t, s, func(q *request) {
+		loaded := q.skillRead("synthetic-method")
+		env := M{"original": M{"id": turn["id"]}, "context": M{"_active_skills": []M{pick(loaded, "id", "digest")}}}
+		state, _ := q.workflowChatContextTool(workflowNode{Type: "core.chat_context.save", Parameters: M{"title": "Synthetic artifact", "value": previewSpec()}}, env, M{}, M{"object_type": "chat", "mode": "live"})
+		if state != "COMPLETED" {
+			t.Fatal(state)
+		}
+		saved = obj(obj(env, "context"), "tool_result")
+	})
+	next := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session, "query": "Собери сохранённый макет"}, 202).(map[string]any))
+	s = New(s.Pool, s.Config, s.Version)
+	policyJob(t, s, func(q *request) {
+		pins := q.chatWorkingSkills(next)
+		if len(pins) != 1 || pins[0]["working_context_id"] != saved["id"] {
+			t.Fatal("Artifact method was lost", pins)
+		}
+		active := q.chatActiveSkills(M{"skills": pins})
+		if len(active) != 1 || active[0]["status"] != "active" || !strings.Contains(str(active[0], "instructions"), "Synthetic style") {
+			t.Fatal("Instructions were not restored", active)
+		}
+		q.exec("UPDATE installed_skills SET enabled=false WHERE id='synthetic-method'")
+		if q.chatActiveSkills(M{"skills": pins})[0]["status"] != "unavailable" {
+			t.Fatal("Disabled method stayed active")
+		}
+	})
+	other := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	foreign := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": other["id"], "query": "Независимый запрос"}, 202).(map[string]any))
+	policyJob(t, s, func(q *request) {
+		if len(q.chatWorkingSkills(foreign)) != 0 {
+			t.Fatal("Another session inherited the method")
+		}
+	})
+}
+
+func TestSkillMethodUpdateKeepsUnchangedAssetReferences(t *testing.T) {
+	s := testServer(t)
+	files := map[string][]byte{"SKILL.md": skillMarkdown("synthetic-revision"), "assets/icon.png": {137, 80, 78, 71, 0, 1}, "assets/theme.json": []byte(`{"accent":"FF0032"}`)}
+	installed := installSkill(t, s, skillArchive(t, files), "", 201)
+	before := map[string]string{}
+	policyJob(t, s, func(q *request) {
+		for _, file := range q.rows("SELECT id,path FROM skill_files WHERE skill_id='synthetic-revision'") {
+			before[str(file, "path")] = str(file, "id")
+		}
+	})
+	call(t, s, "PATCH", "/api/v1/admin/skills/synthetic-revision", M{"enabled": false}, 200)
+	files["SKILL.md"] = append(skillMarkdown("synthetic-revision"), []byte("\nUpdated method.\n")...)
+	files["assets/theme.json"] = []byte(`{"accent":"000000"}`)
+	updated := installSkill(t, s, skillArchive(t, files), "?replace_digest="+str(installed, "digest"), 200)
+	if boolean(updated, "enabled") {
+		t.Fatal("Method update enabled a disabled skill")
+	}
+	policyJob(t, s, func(q *request) {
+		for _, file := range q.rows("SELECT id,path FROM skill_files WHERE skill_id='synthetic-revision'") {
+			same := str(file, "id") == before[str(file, "path")]
+			if (file["path"] == "assets/icon.png") != same {
+				t.Fatal("Unchanged asset ID lost or modified asset silently reused", file)
+			}
 		}
 	})
 }

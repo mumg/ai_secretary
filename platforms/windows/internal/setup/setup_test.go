@@ -3,11 +3,15 @@ package setup
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -142,6 +146,10 @@ type harness struct {
 	waits    []string
 }
 
+type setupTestTransport func(*http.Request) (*http.Response, error)
+
+func (f setupTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	root := t.TempDir()
@@ -152,6 +160,26 @@ func newHarness(t *testing.T) *harness {
 	check(os.WriteFile(filepath.Join(root, "postgres", "bin", "pg_dump.exe"), []byte("mock dump tool"), 0600))
 	check(os.WriteFile(filepath.Join(root, "version"), []byte("0.1.18"), 0600))
 	h := &harness{e: New(root, data), states: map[string]string{}}
+	// Exercise the installer bundle path without reaching a running local app.
+	check(os.MkdirAll(filepath.Join(root, "plugins"), 0700))
+	var packageData bytes.Buffer
+	packageZip := zip.NewWriter(&packageData)
+	packageManifest := must(packageZip.Create("manifest.json"))
+	_, err := packageManifest.Write([]byte(`{"id":"synthetic_bundle","version":"1.0.0"}`))
+	check(err)
+	check(packageZip.Close())
+	check(os.WriteFile(filepath.Join(root, "plugins", "synthetic.secretary-plugin"), packageData.Bytes(), 0600))
+	checksum := sha256.Sum256(packageData.Bytes())
+	manifest := must(json.Marshal([]map[string]string{{"id": "synthetic_bundle", "version": "1.0.0", "file": "synthetic.secretary-plugin", "sha256": hex.EncodeToString(checksum[:])}}))
+	check(os.WriteFile(filepath.Join(root, "plugins", "plugins.json"), manifest, 0600))
+	h.e.HTTPClient = &http.Client{Transport: setupTestTransport(func(r *http.Request) (*http.Response, error) {
+		code, body := http.StatusCreated, `{}`
+		if r.Method == http.MethodGet {
+			code, body = http.StatusOK, `{"items":[]}`
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+
 	h.e.State = func(name string) (string, error) {
 		if state, ok := h.states[name]; ok {
 			return state, nil

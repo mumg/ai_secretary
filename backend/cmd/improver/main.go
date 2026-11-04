@@ -55,6 +55,7 @@ func run() error {
 	healthURL := flags.String("url", "http://127.0.0.1:8000/health/live", "Health endpoint")
 	expectedVersion := flags.String("expected-version", "", "Require the running release version")
 	ready := flags.Bool("ready", false, "Also require database readiness")
+	diagnosticStdio := flags.Bool("diagnostic-stdio", false, "Read bounded diagnostic JSON commands on stdin; no operator listener")
 	workerChild := flags.Bool("worker-child", false, "Internal supervised worker process")
 	if len(os.Args) > 2 {
 		if e := flags.Parse(os.Args[2:]); e != nil {
@@ -96,8 +97,11 @@ func run() error {
 		}
 		return nil
 	}
+	if command == "diagnose" {
+		return runLocalDiagnostics(version, *diagnosticStdio)
+	}
 	if command != "serve" && command != "migrate" && command != "worker" {
-		return fmt.Errorf("unknown command %q (serve, worker, migrate, healthcheck, version)", command)
+		return fmt.Errorf("unknown command %q (serve, worker, migrate, healthcheck, diagnose, version)", command)
 	}
 	if command == "worker" && !*workerChild {
 		supervisorContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -160,6 +164,7 @@ func run() error {
 		}
 	}
 	app := server.New(pool, cfg, version)
+	defer app.CloseSystemDiagnostics()
 	if e := app.PreparePreconfiguration(ctx); e != nil {
 		return e
 	}

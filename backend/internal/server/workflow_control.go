@@ -6,6 +6,11 @@ import (
 )
 
 func (q *request) workflowCancel(run M, children bool) {
+	if str(run, "object_type") == "chat" {
+		q.server.revokeSystemDiagnostics("chat:" + str(run, "object_id"))
+	} else if run["parent_id"] == nil {
+		q.server.revokeSystemDiagnostics("run:" + str(run, "id"))
+	}
 	for _, table := range []string{"wf_runs", "wf_steps", "wf_reviews"} {
 		condition, set := "", ""
 		switch table {

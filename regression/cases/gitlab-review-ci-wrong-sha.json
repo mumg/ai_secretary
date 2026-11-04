@@ -1,0 +1,12 @@
+{
+  "id": "gitlab-review-ci-wrong-sha",
+  "kind": "gitlab_review_ci_revision",
+  "status": "fixed",
+  "initial_condition": "A synthetic MR has a successful pipeline on its old head. A correcting commit advances the MR SHA without starting a new pipeline; GitLab still returns the historical pipeline in the MR pipelines list.",
+  "reported_behavior": "The source labels the old success as CI for the current review, and the real model repeats that success for the unchecked new SHA.",
+  "expected_behavior": "The review uses only pipeline records explicitly matching its immutable SHA. Missing or mismatched CI is reported as unknown, including when head_pipeline refers to an older commit.",
+  "resolution": "Filter the pipelines list and head_pipeline by the reviewed SHA and include that SHA in the current-CI material.",
+  "automated_check": "plugins/gitlab/plugin.test.mjs: MR review never presents a previous commit pipeline as current CI",
+  "automated_regression_passed": true,
+  "live_validation": "A new real commit with no pipeline coexists with a successful historical pipeline. The source marks current CI unknown and the real model explicitly reports no CI result for the reviewed SHA."
+}

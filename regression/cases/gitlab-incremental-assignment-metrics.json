@@ -1,0 +1,10 @@
+{
+  "id": "gitlab-incremental-assignment-metrics",
+  "kind": "gitlab_assignment_metrics",
+  "status": "fixed",
+  "initial_condition": "Two synthetic Issues/Tasks and one MR remain assigned while only one object changes during incremental polling.",
+  "reported_behavior": "The source reports only changed objects, dropping unchanged active assignments from its counters.",
+  "expected_behavior": "Counters report all active assignments, update on unassignment and reassignment, and do not require new LLM calls.",
+  "automated_check": "plugins/gitlab/plugin.test.mjs: incremental metrics count all active assignments rather than only changed objects",
+  "automated_regression_passed": true
+}

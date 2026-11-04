@@ -12,10 +12,11 @@ const { WindowsServices } = require('./windows-services.cjs');
 const { LinuxServices } = require('./linux-services.cjs');
 const { PluginAuth } = require('./plugin-auth.cjs');
 const { debugWindowOptions } = require('./debug-window.cjs');
+const {DesktopNotifications,notificationURL}=require('./desktop-notifications.cjs');
 const isWindows = process.platform === 'win32';
 const isLinux = process.platform === 'linux';
 
-let window, services, origin, busy = false;
+let window, services, origin, desktopNotifications, quitting=false, busy = false;
 const startedAt = Date.now();
 let startupJournal = Promise.resolve();
 function recordStartup(event, details = {}) {
@@ -67,6 +68,7 @@ function createWindow() {
       contextIsolation: true, sandbox: true, webviewTag: false, webSecurity: true }
   });
   window.once('ready-to-show', () => window.show());
+  window.on('close',event=>{if(!quitting&&!smoke&&origin){event.preventDefault();window.hide();}});
   window.on('closed', () => { window = null; });
   window.webContents.setWindowOpenHandler(({ url }) => {
     const debug = debugWindowOptions(url, origin);
@@ -100,6 +102,7 @@ async function start() {
     if (window && !window.isDestroyed()) {
       await window.loadURL(`${origin}${process.argv.includes('--settings') && !smoke ? '/admin' : '/app/'}`);
       await recordStartup('window-ready', { version: app.getVersion() });
+      if(!smoke)void desktopNotifications.start(origin).catch(error=>recordStartup('notifications-failed',{error_type:error.name}));
       if (smoke) {
         // Wait for a real API-backed render, not just the initial HTML skeleton.
         await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
@@ -165,7 +168,7 @@ else {
     if (!isWindows && (argv.includes('--stop-services') || argv.includes('--remove-services'))) {
       void stopAndQuit(argv.includes('--remove-services')); return;
     }
-    if (window) { window.restore(); window.focus(); if (origin && argv.includes('--settings')) void window.loadURL(`${origin}/admin`); }
+    if (window) { window.show(); window.restore(); window.focus(); if (origin && argv.includes('--settings')) void window.loadURL(`${origin}/admin`); }
     else void start();
     if (!origin && !busy) void start();
   });
@@ -174,9 +177,13 @@ else {
     if (window) { window.show(); window.focus(); }
     if (!origin && !busy) void start();
   });
-  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit',()=>{quitting=true;desktopNotifications?.destroy();});
+  app.on('window-all-closed', () => {if(smoke||quitting||!origin)app.quit();});
   app.whenReady().then(async () => {
     language.configure(app);
+    desktopNotifications=new DesktopNotifications({electron,stateFile:path.join(app.getPath('userData'),'notifications.json'),iconPath:path.join(__dirname,'assets/notification-icon.png'),tr,
+      open:async item=>{if(!window)await start();if(!window||!origin)return;if(item){const target=notificationURL(origin,item);if(target)await window.loadURL(target);}window.show();if(window.isMinimized())window.restore();window.focus();},
+      log:error_type=>{void recordStartup('notification-error',{error_type});}});
     language.registerIPC(electron.ipcMain, () => window?.webContents, internal);
     require('./generated-files.cjs').registerIPC(electron.ipcMain, () => window?.webContents, () => origin, shell, os.tmpdir(), {dialog});
     if (!isWindows && app.isPackaged && process.execPath.startsWith('/Volumes/')) {

@@ -23,6 +23,7 @@ var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
 	FileTransport              string                     `json:"file_transport,omitempty"`
+	WorkspaceFiles             bool                       `json:"workspace_files,omitempty"`
 	Tools                      []pluginTool               `json:"tools,omitempty"`
 	FileReaders                []pluginFileReader         `json:"file_readers,omitempty"`
 	AddressBook                *pluginAddressBook         `json:"address_book,omitempty"`
@@ -415,6 +416,9 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	if manifest.FileTransport != "" && (manifest.FileTransport != "binary" || manifest.Kind != "tools") {
 		return manifest, "", invalid
 	}
+	if manifest.WorkspaceFiles && manifest.FileTransport != "binary" {
+		return manifest, "", invalid
+	}
 	if manifest.FileTransport == "binary" {
 		for _, permission := range manifest.Permissions {
 			if permission != pluginWorkflowExecute {
@@ -430,7 +434,7 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		}
 	}
 	for _, tool := range manifest.Tools {
-		if tool.PreviewFormat != "" {
+		if tool.PreviewExportTool != "" {
 			found := false
 			for _, target := range manifest.Tools {
 				if target.ID == tool.PreviewExportTool && target.BinaryOutput {

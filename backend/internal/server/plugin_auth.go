@@ -73,7 +73,7 @@ func validPreparedPluginAuthURL(raw string, flow M) bool {
 
 func (q *request) runPluginAuth(id string, row, flow M, settings map[string]string, input M) M {
 	timeout, maxOutput := 50*time.Second, 1<<20
-	if str(input, "action") == "channels" || str(input, "action") == "catalog" {
+	if str(input, "action") == "channels" || str(input, "action") == "catalog" || str(input, "action") == "repository_tool" {
 		timeout, maxOutput = 90*time.Second, 4<<20
 	}
 	ctx, cancel := context.WithTimeout(q.Context, timeout)
@@ -95,6 +95,11 @@ func (q *request) runPluginAuth(id string, row, flow M, settings map[string]stri
 	command := exec.CommandContext(ctx, node, pluginNodeArgs(node, directory, str(flow, "handler"), directory)...)
 	command.Dir = directory
 	command.Env = []string{"HOME=" + directory, "TMPDIR=" + directory}
+	if str(input, "action") == "repository_tool" {
+		proxy := str(input, "http_proxy")
+		command.Env = append(command.Env, "HTTP_PROXY="+proxy, "HTTPS_PROXY="+proxy, "NO_PROXY=", "NODE_USE_ENV_PROXY=1")
+		delete(input, "http_proxy")
+	}
 	if runtime.GOOS == "windows" {
 		for _, name := range []string{"SystemRoot", "WINDIR"} {
 			if value := os.Getenv(name); value != "" {

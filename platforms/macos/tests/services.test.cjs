@@ -33,8 +33,8 @@ test('launchd runs independent jobs with private secret files, loopback ports an
   }
   assert.equal(s.environment({ ...connection, publicHost: 'secretary.example.org' }).PUBLIC_URL, 'https://secretary.example.org');
   assert.ok(s.definition('database', connection).ProgramArguments.includes('127.0.0.1'));
-  for (const name of ['database', 'api', 'parser', 'proxy']) assert.equal(s.definition(name, connection).ProcessType, 'Standard');
-  for (const name of ['worker', 'embedding']) assert.equal(s.definition(name, connection).ProcessType, 'Background');
+  for (const name of ['database', 'api', 'parser', 'proxy', 'worker']) assert.equal(s.definition(name, connection).ProcessType, 'Standard');
+  assert.equal(s.definition('embedding', connection).ProcessType, 'Background');
 });
 
 test('login launch agent opens the installed application once and registration is idempotent', { skip: process.platform === 'win32' },async t=>{
@@ -109,11 +109,11 @@ test('bundled plugins install once and leave same or newer installed packages in
   const pluginDir = path.join(directory, 'plugins');
   await fs.mkdir(pluginDir);
   const packages = [];
-  for (const name of ['jira', 'confluence', 'mts_link', 'gitlab', 'mr_workflow', 'microsoft_office']) {
+  for (const name of ['jira', 'confluence', 'mts_link', 'gitlab', 'microsoft_office', 'plantuml', 'mermaid']) {
     const file = `${name}.secretary-plugin`;
     const data = Buffer.from(`fictional ${name} package`);
     await fs.writeFile(path.join(pluginDir, file), data);
-    packages.push({ id: ({mts_link:'mts_link_meetings',mr_workflow:'mr_review_workflow',microsoft_office:'microsoft_office'})[name] || `${name}_resources`, version: '1.2.0', file,
+    packages.push({ id: ({mts_link:'mts_link_meetings',microsoft_office:'microsoft_office',plantuml:'plantuml',mermaid:'mermaid'})[name] || `${name}_resources`, version: '1.2.0', file,
       sha256: crypto.createHash('sha256').update(data).digest('hex') });
   }
   await fs.writeFile(path.join(pluginDir, 'plugins.json'), JSON.stringify(packages));
@@ -128,22 +128,24 @@ test('bundled plugins install once and leave same or newer installed packages in
     return { status: 201 };
   };
   await s.installBundledPlugins('http://127.0.0.1:18000');
-  assert.equal(uploads.length, 5);
+  assert.equal(uploads.length, 6);
   assert.equal(uploads[0].options.headers['X-Plugin-Filename'], 'jira.secretary-plugin');
   assert.equal(uploads[1].options.headers['X-Plugin-Filename'], 'mts_link.secretary-plugin');
   assert.equal(uploads[2].options.headers['X-Plugin-Filename'], 'gitlab.secretary-plugin');
-  assert.equal(uploads[3].options.headers['X-Plugin-Filename'], 'mr_workflow.secretary-plugin');
-  assert.equal(uploads[4].options.headers['X-Plugin-Filename'], 'microsoft_office.secretary-plugin');
+  assert.equal(uploads[3].options.headers['X-Plugin-Filename'], 'microsoft_office.secretary-plugin');
+  assert.equal(uploads[4].options.headers['X-Plugin-Filename'], 'plantuml.secretary-plugin');
+  assert.equal(uploads[5].options.headers['X-Plugin-Filename'], 'mermaid.secretary-plugin');
   global.fetch = async (url) => ({ ok: true, json: async () => ({ items: [
     { id: 'jira_resources', package_sha256: packages[0].sha256 },
     { id: 'confluence_resources', package_version: '1.3.0' },
     { id: 'mts_link_meetings', package_sha256: packages[2].sha256 },
     { id: 'gitlab_resources', package_sha256: packages[3].sha256 },
-    { id: 'mr_review_workflow', package_sha256: packages[4].sha256 },
-    { id: 'microsoft_office', package_sha256: packages[5].sha256 }
+    { id: 'microsoft_office', package_sha256: packages[4].sha256 },
+    { id: 'plantuml', package_sha256: packages[5].sha256 },
+    { id: 'mermaid', package_sha256: packages[6].sha256 }
   ] }) });
   await s.installBundledPlugins('http://127.0.0.1:18000');
-  assert.equal(uploads.length, 5);
+  assert.equal(uploads.length, 6);
   global.fetch = async (url, options) => {
     assert.notEqual(options?.method, 'POST', 'same-version packages must not be uploaded again');
     return { ok: true, json: async () => ({ items: packages.map(item => ({
@@ -151,28 +153,40 @@ test('bundled plugins install once and leave same or newer installed packages in
     })) }) };
   };
   await s.installBundledPlugins('http://127.0.0.1:18000');
-  assert.equal(uploads.length, 5);
+  assert.equal(uploads.length, 6);
+  // A clean installation must upload every bundled package, including tools.
+  global.fetch = async (url, options) => {
+    if (url.endsWith('/admin/plugins')) return {ok:true,json:async()=>({items:[]})};
+    uploads.push({url,options});return {status:201};
+  };
+  await s.installBundledPlugins('http://127.0.0.1:18000');
+  assert.equal(uploads.length, 13);
+  assert.deepEqual(new Set(uploads.slice(6).map(item=>item.options.headers['X-Plugin-Filename'])),
+    new Set(packages.map(item=>item.file)));
 });
 
 
-test('bundled presentation skill installs offline once, preserves local edits and rejects corruption', { skip: process.platform === 'win32' },async t=>{
+for (const skillName of ['mts-presentation', 'merge-request-review']) test(`bundled ${skillName} skill installs offline once, preserves local edits and rejects corruption`, { skip: process.platform === 'win32' },async t=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'secretary-skills-'));
  t.after(()=>fs.rm(directory,{recursive:true,force:true}));
  const s=new Services({payload:path.join(directory,'server'),data:directory});
  const dir=path.join(directory,'plugins');await fs.mkdir(dir);
  const data=Buffer.from('synthetic skill archive');
- const item={id:'mts-presentation',file:'mts-presentation.zip',sha256:crypto.createHash('sha256').update(data).digest('hex')};
+ const predecessor='b'.repeat(64);
+ const item={id:skillName,file:`${skillName}.zip`,sha256:crypto.createHash('sha256').update(data).digest('hex'),replaces:[predecessor]};
  await fs.writeFile(path.join(dir,item.file),data);await fs.writeFile(path.join(dir,'skills.json'),JSON.stringify([item]));
  const original=global.fetch;t.after(()=>{global.fetch=original;});
  let installed=[],uploads=0;
  global.fetch=async(url,options)=>{
   if(url.endsWith('/admin/skills'))return {ok:true,json:async()=>({items:installed})};
-  assert.ok(url.endsWith('/skills/packages'));assert.deepEqual(options.body,data);uploads++;
+  assert.ok(url.endsWith('/skills/packages')||url.endsWith('/skills/packages?replace_digest='+predecessor));assert.deepEqual(options.body,data);uploads++;
   return {status:201};
  };
  await s.installBundledSkills('http://127.0.0.1:18000');assert.equal(uploads,1);
+ installed=[{id:item.id,digest:predecessor,enabled:false}];
+ await s.installBundledSkills('http://127.0.0.1:18000');assert.equal(uploads,2);
  installed=[{id:item.id,digest:'local-modification',enabled:false}];
- await s.installBundledSkills('http://127.0.0.1:18000');assert.equal(uploads,1);
+ await s.installBundledSkills('http://127.0.0.1:18000');assert.equal(uploads,2);
  installed=[];await fs.writeFile(path.join(dir,item.file),'corrupt');
- await assert.rejects(()=>s.installBundledSkills('http://127.0.0.1:18000'),/checksum/);assert.equal(uploads,1);
+ await assert.rejects(()=>s.installBundledSkills('http://127.0.0.1:18000'),/checksum/);assert.equal(uploads,2);
 });

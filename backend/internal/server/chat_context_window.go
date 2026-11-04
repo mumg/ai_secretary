@@ -48,7 +48,7 @@ func chatHistoryTokenIndex(history any, budget int) []M {
 
 func chatEssentialContextTool(id string) bool {
 	switch id {
-	case "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.list", "core.chat_context.read", "core.chat_context.save", "core.tools.search", "core.execution.result", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh":
+	case "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.list", "core.chat_context.read", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_preview", "core.chat_context.read_source", "core.tools.search", "core.execution.result", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh":
 		return true
 	}
 	return false
@@ -88,6 +88,22 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 	// optional material until the complete prompt, schema and reply reserve fit.
 	for share := max(64, contextTokens/4); measure() > limit && share >= 1; share /= 2 {
 		changed := false
+		for _, key := range []string{"conversation_memory", "recalled_context"} {
+			state := obj(user, key)
+			field := "entries"
+			if key == "recalled_context" {
+				field = "items"
+			}
+			entries := workflowRecords(state[field])
+			for len(entries) > 0 && llmTokenSize(entries) > share {
+				entries = entries[:len(entries)-1]
+				state["omitted_entries"] = num(state, "omitted_entries") + 1
+				changed = true
+			}
+			if len(state) > 0 {
+				state[field] = entries
+			}
+		}
 		for _, key := range []string{"history", "referenced_context", "dialogue"} {
 			rows := workflowRecords(user[key])
 			if len(rows) == 0 {
@@ -222,7 +238,31 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 		return call.Input, call.Prompt, nil
 	}
 	input["request_source"] = chatMessageSource(row, "query")
+	chatModelExecutionTimeline(input, row)
+	updates := workflowRecords(workflowClone(M{"updates": row["user_updates"]})["updates"])
+	for index, update := range updates {
+		update["source"] = M{"request_id": row["id"], "field": "user_update", "update_index": index}
+	}
+	if len(updates) > 0 {
+		input["user_updates"] = updates
+	}
 	input["task_context"] = q.chatTaskSnapshot(row)
+	input["conversation_memory"] = q.chatDecisionContext(row)
+	if _, present := input["current_previews"]; !present {
+		input["current_previews"] = q.chatPreviewContext(row)
+	}
+	if _, present := input["working_context"]; !present {
+		input["working_context"] = q.chatContextIndex(row)
+	}
+	if !boolean(input, "policy_check") && !boolean(input, "completion_review") && !boolean(input, "delivery_checkpoint") && !boolean(input, "goal_review") {
+		query := str(row, "query")
+		if query != "" && len([]rune(query)) <= 2000 && validUUID(str(row, "session_id")) {
+			recalled := q.chatSearchContext(row, M{"query": query, "limit": 3})
+			if len(workflowRecords(recalled["items"])) > 0 {
+				input["recalled_context"] = recalled
+			}
+		}
+	}
 	if _, present := input["available_skills"]; present {
 		input["available_skills"] = q.skillSearch(str(obj(input, "task_context"), "goal")+" "+str(input, "user_request"), 8)
 	}
@@ -230,10 +270,10 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 	if boolean(input, "classification_only") {
 		input["previous_tasks"] = q.chatPriorTasks(row)
 	}
-	system := call.Prompt + "\n" + chatContextWindowInstruction
+	system := call.Prompt + "\n" + chatContextWindowInstruction + "\n" + chatConversationMemoryInstruction
 	var schema json.RawMessage
 	if call.Schema != "" {
-		schema = generationSchema(call.Schema, call.Input)
+		schema = generationSchema(call.Schema, input)
 	}
 	target := sharedLLMContext(cfg)
 	source := "runner_configuration"
@@ -275,7 +315,7 @@ func (q *request) chatRecordContext(call AnalysisRequest, user any) {
 		return
 	}
 	ranges := []M{}
-	if call.Schema == "ChatToolStart" || call.Schema == "ChatToolDecision" {
+	if call.Schema == "ChatToolStart" || call.Schema == "ChatToolDecision" || call.Schema == "ChatDeliveryCheck" {
 		ranges = chatDeliveredRanges(input)
 	}
 	details := copyMap(obj(input, "context_window"))

@@ -25,6 +25,12 @@ func reviewSourceURL(value any) string {
 }
 
 func (q *request) reviewSource(item, run M) M {
+	if run != nil && run["object_type"] == "chat" && run["mode"] != "simulation" {
+		rows := q.rows(`SELECT session_id FROM chat_requests WHERE id::text=$1`, str(run, "object_id"))
+		if len(rows) > 0 {
+			return M{"kind": "chat", "id": rows[0]["session_id"], "title": q.contactText("Чат с AI", "AI Chat", "AI 聊天")}
+		}
+	}
 	if raw := str(item, "source_url"); raw != "" {
 		return M{"url": raw}
 	}

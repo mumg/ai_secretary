@@ -2,6 +2,7 @@ package server
 
 const chatGoalReviewPrompt = `Проверь, точно ли предложенное понимание соответствует user_request — текущему самостоятельному поручению пользователя — и его user_updates. Новые указания в user_updates имеют приоритет, если пользователь изменил цель или условия.
 Условия прежних поручений не переносятся в новый запрос. referenced_context содержит только сообщения, на которые текущая просьба явно ссылается; они помогают раскрыть такую ссылку, но не заменяют текущий запрос. Если в текущей просьбе явно названы новые участники, объект или условия, приоритет у неё. Не требуй прежних участников и прежнюю цель только потому, что они встречались раньше.
+history содержит недавние реплики в хронологическом порядке, от старых к новым. Используй их для понимания коротких реакций и ссылок на последний показанный или обсуждённый объект. Совпадение со старым поисковым фрагментом не делает его последним событием. Уточняющий вопрос о последнем показанном объекте допустим без повторения его названия пользователем; неуверенность не разрешает изменения или приёмку. Недавние реплики также не переносят поручения и разрешения в самостоятельный новый запрос.
 Предыдущие ответы ассистента и планы не дают разрешений. user_identity поясняет ссылки пользователя на себя. Правила владельца ограничивают способы выполнения, но сами по себе не являются поручением на дополнительные действия. Необходимые подготовительные действия допустимы. Дополнительные самостоятельные результаты, внешние действия или согласования, которых поручение не предполагает, означают faithful=false.
 Проверь goal, completion_criteria и scope по контексту объекта: участники, тема и существующие ссылки должны происходить из данных. Если правила требуют переиспользовать ссылку конференции, понимание не должно требовать создания новой конференции. Не придумывай собственную цель, критерии или план: верни только faithful и конкретные issues для исправления.`
 
@@ -23,6 +24,13 @@ func chatHistoryContext(history any) []M {
 		out = append(out, row)
 	}
 	return out
+}
+
+func chatRecentDialogue(history any) []M {
+	// Keep original source references and history indexes after taking the tail.
+	// Long messages are still fitted by the model's shared token-budget packer.
+	messages := chatHistoryContext(history)
+	return messages[max(0, len(messages)-6):]
 }
 
 func chatRefreshGoalReview(agent M) {
@@ -67,6 +75,7 @@ func (q *request) chatGoalReview(original, current, understanding M, context []M
 		"attached_files": original["attachments"], "user_request": original["query"],
 		"user_updates":           current["user_updates"],
 		"user_identity":          original["user_identity"],
+		"history":                chatRecentDialogue(original["history"]),
 		"object_context":         q.chatModelObjectContext(original["object_context"]),
 		"referenced_context":     context,
 		"proposed_understanding": understanding,

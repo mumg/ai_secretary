@@ -343,7 +343,7 @@ func (q *request) persistMail(source M, direction string, parsed parsedMail) boo
 	if event["event_type"] == "email" && event["analysis_state"] == nil {
 		if filter := q.filtered(event); filter != nil {
 			event["analysis_state"] = filter["state"]
-			event["analysis_result"] = M{"skipped": true, "filter": pick(filter, "kind", "value")}
+			event["analysis_result"] = filteredEventAnalysis(event, filter)
 			event["analyzed_at"] = q.now()
 			event["semantic_summary"] = bounded(str(event, "subject"), 8000)
 			event["semantic_categories"] = []string{"Исключено из автоматического анализа"}
@@ -353,6 +353,10 @@ func (q *request) persistMail(source M, direction string, parsed parsedMail) boo
 	rows := q.rows("SELECT * FROM communication_events WHERE source_id=$1 AND external_id=$2", source["id"], event["external_id"])
 	if len(rows) > 0 {
 		old := rows[0]
+		if filter := q.secretaryMailFilter(old); filter != nil {
+			event["analysis_state"] = "SKIPPED"
+			event["analysis_result"] = filteredEventAnalysis(old, filter)
+		}
 		changed := false
 		for _, k := range []string{"Calendar-Event", "Importance", "Priority", "X-Priority", "X-MSMail-Priority"} {
 			if hash(obj(old, "raw_headers")[k]) != hash(obj(event, "raw_headers")[k]) {

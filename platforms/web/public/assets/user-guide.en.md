@@ -4,7 +4,7 @@ AI Secretary collects work messages and meeting events, identifies your tasks an
 
 ## Getting started
 
-1. Open **Settings → Sources** and connect work mail or another source. Exchange uses EWS, ordinary mail uses IMAP, MTS Link supplies meetings and transcripts, and the external task API is a separate source.
+1. Open **Settings → Connections** and connect work mail or another source. Exchange uses EWS, ordinary mail uses IMAP, MTS Link supplies meetings and transcripts, and the external task API is a separate source.
 2. Under **User and calendar**, enter the names by which you are addressed, your managers and direct reports, and your time zone. These details help distinguish your tasks from assignments to others.
 3. Under **Analysis configuration**, select Ollama, an OpenAI-compatible API, or bundled llama.cpp. Save and verify the connection. Automatic analysis cannot finish without a working model.
 4. Watch the initial import on **Status**. Source history supplies context; the time range in which imported events may create tasks and assignments is set separately for each source.
@@ -61,9 +61,11 @@ Long conversations automatically retain a compact checkpoint of older facts, con
 
 Under **Settings → Notifications**, choose immediate delivery, 15-minute digests, or important events only. Quiet hours delay notifications; daily digests and overdue reminders have separate controls. History imported when a source is first connected does not produce a flood of notifications. Mobile notifications also require Android or iOS permission.
 
-## Sources and projects
+## Connections and projects
 
-Under **Settings → Sources**, add, verify, pause, edit, or remove a source. Mail sources need a server address, credentials, and secure-connection settings. MTS Link supports SSO; manually entered access tokens have a limited lifetime. **Task and assignment creation depth**, measured in days, prevents older imported events from generating new assignments while keeping them available as context.
+**Connect** opens one type picker for mail, meetings, local folders, and plugin sources. For Confluence, one wizard configures the address, sign-in, pages/spaces, and projects. The same connection supports indexing, linked resources, and publishing; no separate data provider is needed.
+
+Under **Settings → Connections**, add, verify, pause, edit, or remove a source. Mail sources need a server address, credentials, and secure-connection settings. MTS Link supports SSO; manually entered access tokens have a limited lifetime. **Task and assignment creation depth**, measured in days, prevents older imported events from generating new assignments while keeping them available as context.
 
 You can configure meeting-link extraction rules and test a URL in the source form. **Tags** group sources. Removing a source removes its active component status; previously imported archive records may remain according to installation settings.
 
@@ -130,7 +132,7 @@ Select the common space, a project with its descendants or All projects in chat.
 
 You can ask the chat to save a rule for later, retrieve saved information or delete a specific memory entry. For example: “Find the pilot rule and delete only that entry.” Include the relevant code or phrase when asking about a specific fact in a large entry.
 
-In Settings → Sources, choose Connect folders and select one or more directories on the server. Each selected folder becomes a separate source, including its nested files. Choose a project and exclusion patterns or leave the common space. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. macOS, Windows and Docker/Linux provide semantic search automatically using the bundled model. Chat reports when only keyword search is available during a model outage.
+In Settings → Connections, choose Connect and select Local folders and select one or more directories on the server. Each selected folder becomes a separate source, including its nested files. Choose a project and exclusion patterns or leave the common space. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. macOS, Windows and Docker/Linux provide semantic search automatically using the bundled model. Chat reports when only keyword search is available during a model outage.
 
 EmbeddingGemma 2 and its engine are bundled with the macOS and Windows apps and the Linux Docker stack. They work without internet access or a separate installation. Android and iOS use the connected server’s model. PostgreSQL includes pgvector and activates it automatically; standard PostgreSQL vector search remains available without the extension. Settings → Knowledge base → Built-in embeddings shows model status and revision and offers update checks and downloads. A failed update retains the working model; a successful update rebuilds the search index automatically. Internet requests only check and download the model; documents remain local. The engine updates with the application.
 

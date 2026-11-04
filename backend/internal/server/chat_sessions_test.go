@@ -78,8 +78,10 @@ func TestChatSessionsKeepContextAndIsolateConversations(t *testing.T) {
 	call(t, s, "GET", "/api/v1/chat/requests/"+str(b, "id"), nil, 404)
 	call(t, s, "GET", "/api/v1/chat/requests/"+str(other, "id"), nil, 200)
 	call(t, s, "GET", "/api/v1/chat/requests?session_id="+str(first, "id"), nil, 404)
-	if s.processChat(context.Background()) {
-		t.Fatal("deleted conversation still has queued work")
+	before := len(envelopes)
+	s.processChat(context.Background()) // Other chats may have background indexing.
+	if len(envelopes) != before {
+		t.Fatal("deleted conversation still invoked the model")
 	}
 }
 

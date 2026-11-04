@@ -66,3 +66,48 @@ func TestChatWorkStateWaitsForUserInsteadOfClaimingWork(t *testing.T) {
 		t.Fatal("pending review is presented as active computation", result["work_state"])
 	}
 }
+
+func TestChatTerminalDurationHasDurableEndTimestamp(t *testing.T) {
+	s := testServer(t)
+	for _, status := range []string{"COMPLETED", "FAILED"} {
+		t.Run(status, func(t *testing.T) {
+			row := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Учебная проверка длительности"}, 202).(map[string]any))
+			policySQL(t, s, `UPDATE chat_requests SET status=$2,created_at=clock_timestamp()-interval '43 seconds',completed_at=NULL WHERE id=$1`, row["id"], status)
+			result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(row, "id"), nil, 200).(map[string]any))
+			if result["completed_at"] == nil {
+				t.Fatal("terminal request lost its stable end timestamp")
+			}
+			ended := str(result, "completed_at")
+			policySQL(t, s, `UPDATE chat_requests SET updated_at=clock_timestamp()+interval '1 hour',debug=false WHERE id=$1`, row["id"])
+			reloaded := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(row, "id"), nil, 200).(map[string]any))
+			if reloaded["completed_at"] != ended {
+				t.Fatal("status refresh changed duration")
+			}
+			frontend := httptest.NewServer(s)
+			defer frontend.Close()
+			response := must((&http.Client{Timeout: 5 * time.Second}).Get(frontend.URL + "/api/v1/chat/requests/" + str(row, "id") + "/live"))
+			defer response.Body.Close()
+			scanner := bufio.NewScanner(response.Body)
+			found := false
+			for scanner.Scan() {
+				if !strings.HasPrefix(scanner.Text(), "data: ") {
+					continue
+				}
+				var event M
+				check(json.Unmarshal([]byte(strings.TrimPrefix(scanner.Text(), "data: ")), &event))
+				if event["completed_at"] != ended {
+					t.Fatal("live delivery omitted the completion timestamp")
+				}
+				found = true
+			}
+			if !found || scanner.Err() != nil {
+				t.Fatal("completion event unavailable", scanner.Err())
+			}
+			policySQL(t, s, `UPDATE chat_requests SET status='PENDING' WHERE id=$1`, row["id"])
+			reopened := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(row, "id"), nil, 200).(map[string]any))
+			if reopened["completed_at"] != nil {
+				t.Fatal("resumed request reused a prior completion timestamp")
+			}
+		})
+	}
+}

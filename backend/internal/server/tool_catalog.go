@@ -56,7 +56,7 @@ func validPluginTools(items []pluginTool, components []workflowPluginComponent, 
 		seen[c.ID] = true
 	}
 	for _, t := range items {
-		if (t.PreviewFormat != "" && (t.PreviewFormat != "slides" || t.BinaryOutput || !t.SideEffects || !t.Idempotent || !pluginMetricName.MatchString(t.PreviewExportTool))) || (t.PreviewFormat == "" && t.PreviewExportTool != "") {
+		if (t.PreviewFormat != "" && (t.PreviewFormat != "slides" && t.PreviewFormat != "pages" || t.BinaryOutput || !t.SideEffects || !t.Idempotent || t.PreviewExportTool != "" && !pluginMetricName.MatchString(t.PreviewExportTool) || t.PreviewFormat == "slides" && t.PreviewExportTool == "")) || (t.PreviewFormat == "" && t.PreviewExportTool != "") {
 			return false
 		}
 		if t.BinaryOutput && (!t.SideEffects || !t.Idempotent) {
@@ -90,6 +90,16 @@ func pluginToolComponents(manifest M) []M {
 	}
 	for _, raw := range workflowRecords(manifest["tools"]) {
 		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"], "binary_output": raw["binary_output"], "preview_format": raw["preview_format"], "preview_export_tool": raw["preview_export_tool"], "file_transport": manifest["file_transport"]})
+		item := items[len(items)-1]
+		if str(raw, "preview_format") != "" {
+			// The plugin declares its own metadata schema. The persisted result
+			// is the host-owned artifact descriptor, not that raw metadata.
+			obj(obj(item, "context_schema"), "properties")["tool_result"] = M{"type": "object", "required": []string{"id", "session_id", "pages"}, "properties": M{"id": M{"type": "string", "format": "uuid"}, "session_id": M{"type": "string", "format": "uuid"}, "pages": M{"type": "array", "minItems": 1, "maxItems": 100}}}
+		}
+		item["parameters_schema"] = chatContextComponentSchema(item)
+		if item["file_transport"] == "binary" && obj(obj(item, "parameters_schema"), "properties")["context_id"] != nil && obj(obj(item, "parameters_schema"), "properties")["context_patch"] != nil {
+			item["llm_instructions"] = str(item, "llm_instructions") + " Для точечной правки с немедленным выполнением передай context_id, context_revision и context_patch — массив операций JSON Patch (op/path/value, from для move/copy). Ядро проверит и сохранит новую версию и выполнит этот инструмент без промежуточного обращения к модели. Не делай отдельный save перед таким вызовом. context_patch изменяет рабочую запись; нужны указания пользователя на правку. Ошибка в изменениях или схеме не изменяет запись."
+		}
 		if reader := readers[str(raw, "id")]; reader != nil {
 			items[len(items)-1]["file_reader"] = reader
 		}

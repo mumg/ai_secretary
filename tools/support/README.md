@@ -2,6 +2,11 @@
 
 Product requirements and privacy boundaries: [requirements/support.md](../../requirements/support.md).
 
+The version 1 in-chat tool `core.system.diagnose` and native `improver diagnose`
+implement [LLM self-diagnostics](../../requirements/llm-self-diagnostics.md).
+The [LLM instructions](prompts/self-diagnosis.ru.md) are embedded in the discovered
+tool only; an automated check keeps the embedded copy synchronized.
+
 The client has no remote shell, arbitrary SQL, arbitrary URLs, file download,
 raw log, screenshot or memory-dump interface. The Windows process performs all
 checks locally and projects outputs through the fixed numeric catalog or the
@@ -287,3 +292,64 @@ against the local file owner rewriting the complete log. Windows DACLs restrict
 the audit directory to the user, SYSTEM and administrators. Failed file or console
 writes stop the session. Access codes and encryption keys are never audit fields, and
 there is no remote operation to retrieve this file.
+
+## Application self-diagnostics
+
+`core.system.diagnose` is a normal read-only workflow tool. Discover its schema,
+then call `capabilities`, a passive `snapshot`, and `poll` for the returned job.
+Targeted `plugin_check` and `llm_probe` calls use the advertised `target` and
+`catalog_revision`. Probes run only through explicit `check` calls. Results and
+log cursors are private to the authorized chat request or workflow execution.
+The protected owner API also exposes
+`POST /api/v1/admin/system/diagnostics` with the same action object; an optional
+UUID `Idempotency-Key` deduplicates a costly request. This route is not added to
+the operator gateway or its public API.
+
+The existing protected application listener represents the installation owner.
+An integration with narrower roles supplies the trusted `SystemDiagnosticAccess`
+and `SystemDiagnosticAllowed` hooks in the API and worker. Project selection,
+chat `user_identity` and identity headers cannot grant this permission. The API
+writes expiring grants under `diagnostics-access`; the worker reads those grants
+and notices revocation without changing working queues. A protected OS file lock
+under `diagnostics-state` serializes API, worker and autonomous sessions. Locks
+release on timeout or process exit. Diagnostic snapshots and jobs stay in memory
+for 15 minutes, are removed on revocation, and are unavailable after a restart.
+
+Support's public `platforms/windows/diagnostics` facade shares the closed query
+registry, schema range, result validators, synthetic probes, protected audit,
+log projection and log pagination. It does not export the repair engine or
+operator protocol. Backend builds need the main repository's Windows Go sources
+at their existing relative path; the Docker build copies that dependency.
+Windows-native checks are advertised as unsupported on other platforms when no
+adapter exists. The catalog states these gaps instead of assuming success.
+
+For a local passive report with the service account's normal configuration:
+
+```sh
+improver diagnose
+```
+
+This command does not start the API or call an LLM. It can report independent
+system observations when the API, UI or model is down. A failed database check
+blocks dependent aggregates explicitly. For repeated JSON actions within the
+same local session:
+
+```sh
+improver diagnose --diagnostic-stdio
+```
+
+Write one action object per stdin line, read one bounded JSON reply per stdout
+line, and use `poll` for jobs. No operator listener, shell, arbitrary query, URL,
+path or repair command is exposed. Windows Support remains the independent
+channel for its native service and installation checks.
+
+`SYSTEM_DIAGNOSTICS_DISABLED=1` disables execution. Administrators can lower the
+built-in ceilings using `SYSTEM_DIAGNOSTICS_MAX_CHECKS`,
+`SYSTEM_DIAGNOSTICS_MAX_LOG_PAGES`, `SYSTEM_DIAGNOSTICS_SESSION_SECONDS`, and
+`SYSTEM_DIAGNOSTICS_PARALLEL`. The executor clamps increases to 20 checks,
+5 log pages, 180 seconds and 2 concurrent checks. Invalid or nonpositive values
+reduce the corresponding budget to one. Audit write failure denies execution.
+For split API/worker deployments, `SYSTEM_DIAGNOSTICS_API_URL` names the configured
+internal API origin; Compose sets `http://api:8000`. This local health probe does
+not replace the separate external HTTPS/mTLS check.
+No report is sent to support automatically.

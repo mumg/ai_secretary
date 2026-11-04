@@ -113,9 +113,13 @@ func (s *Server) finishLLMRecent(id int64, m llmMeasurement, outcome string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	generation, generationEstimated := m.generationTiming()
-	_, err := s.Pool.Exec(ctx, `UPDATE llm_recent_requests SET finished_at=now(),outcome=$2,
- duration_ms=$3,wait_ms=$4,input_bytes=$5,output_bytes=$6,input_tokens=$7,output_tokens=$8,input_tokens_estimated=$9,output_tokens_estimated=$10,generation_ms=$11,generation_ms_estimated=$12 WHERE id=$1`, id, outcome,
-		float64(m.duration().Microseconds())/1000, float64(m.wait.Microseconds())/1000, m.inputBytes, m.outputBytes, m.inputTokens, m.outputTokens, m.inputTokensEstimated, m.outputTokensEstimated, generation, generationEstimated)
+	_, err := s.Pool.Exec(ctx, `WITH finished AS (UPDATE llm_recent_requests SET finished_at=now(),outcome=$2,
+ duration_ms=$3,wait_ms=$4,input_bytes=$5,output_bytes=$6,input_tokens=$7,output_tokens=$8,input_tokens_estimated=$9,output_tokens_estimated=$10,generation_ms=$11,generation_ms_estimated=$12 WHERE id=$1
+ RETURNING priority,queue_key,running_at)
+ INSERT INTO llm_chat_priority(connection_id,blocked_until)
+ SELECT queue_key,clock_timestamp()+$13::int*interval '1 second' FROM finished WHERE priority>=100 AND running_at IS NOT NULL AND queue_key<>''
+ ON CONFLICT(connection_id) DO UPDATE SET blocked_until=greatest(llm_chat_priority.blocked_until,excluded.blocked_until)`, id, outcome,
+		float64(m.duration().Microseconds())/1000, float64(m.wait.Microseconds())/1000, m.inputBytes, m.outputBytes, m.inputTokens, m.outputTokens, m.inputTokensEstimated, m.outputTokensEstimated, generation, generationEstimated, chatPriorityPenaltySeconds)
 	if err != nil {
 		slog.Warn("LLM recent request could not be finished")
 	}

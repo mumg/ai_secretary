@@ -20,7 +20,7 @@
 | Уведомления о завершении и непрочитанных результатах AI-чата | [chat-unread-results.md](chat-unread-results.md) |
 | Запись и повторное использование знаний в AI-чате | [chat-memory-tools.md](chat-memory-tools.md) |
 | Состояние задачи, автокомпактификация, токенный бюджет и чтение исходников AI-чата | [chat-context-management.md](chat-context-management.md) |
-| Рабочая контекстная память AI-чата | [chat-context-memory.md](chat-context-memory.md) |
+| Рабочие данные, решения и смысловой поиск внутри AI-чата | [chat-context-memory.md](chat-context-memory.md) |
 | Предпросмотр по запросу и сборка из диалога | [chat-previews.md](chat-previews.md) |
 | Вложения AI-чата: скрепка, drag-and-drop и локальная передача | [chat-files.md](chat-files.md) |
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
@@ -33,7 +33,9 @@
 | Очерёдность цепочек после первичного backfill | [message-processing-order.md](message-processing-order.md) |
 | Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
-| Внешние навыки, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
+| Внешние навыки, активация в процессах, ревью MR, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
+| Подключение каталогов навыков, прокси и проверка совместимости | [skill-catalogs.md](skill-catalogs.md) |
+| Универсальное чтение репозиториев и автоматический выбор источника | [repository-tools.md](repository-tools.md) |
 | Навык презентаций MWS и фирменные ресурсы | [mts-presentation-skill.md](mts-presentation-skill.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
 | Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
@@ -43,6 +45,7 @@
 | Ручной терминологический словарь и коррекция ASR-транскриптов, включая МТС Линк | [terminology-dictionary-service.md](terminology-dictionary-service.md) |
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
 | Удалённая диагностика Windows без передачи пользовательских данных | [support.md](support.md) |
+| Самодиагностика LLM, инструмент проверки системы и инструкции модели | [llm-self-diagnostics.md](llm-self-diagnostics.md) |
 | Каталог диагностических функций плагинов и инструкции для LLM | [plugins/diagnostics.md](plugins/diagnostics.md) |
 | Удаление Windows-установки с сохранением данных | [windows-cleaner.md](windows-cleaner.md) |
 | AMD Ryzen AI NPU в Windows | [windows-ryzen-ai.md](windows-ryzen-ai.md) |
@@ -55,21 +58,26 @@
 | Сохранение запросов и ответов при ошибках LLM | [llm-error-exchanges.md](llm-error-exchanges.md) |
 | Статистика токенов и скорость генерации провайдеров | [llm-token-usage.md](llm-token-usage.md) |
 | Батчи чатов, резюме и ссылки на исходные сообщения | [chat-conversation-summary.md](chat-conversation-summary.md) |
-| Очереди провайдеров LLM, приоритет чата и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
+| Отдельная очередь чата, 30-секундное пенальти фона, очереди провайдеров LLM и выбор модели при запуске | [llm-queue.md](llm-queue.md) |
 | Контекст LLM, ошибки провайдеров и обработка длинных документов | [llm-token-budget.md](llm-token-budget.md) |
 | Коррекции запросов к LLM | [llm-prompt-corrections.md](llm-prompt-corrections.md) |
 | Watchdog обработчиков и очереди | [worker-watchdog.md](worker-watchdog.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
 | Инструментальные плагины без источника и подключения | [plugins/tool-packages.md](plugins/tool-packages.md) |
-| Плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
+| Раздел «Подключения», плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
 | Асинхронные подтверждения и редактирование контекста в Review | [review.md](review.md) |
 | Событийный конвейер, workflow, редактор n8n, симуляция, пакетные процессы, базовая обработка объектов, опциональные вызовы, JS, отправка писем и изменение графа по промпту | [workflow.md](workflow.md) |
 | Формат переноса workflow, проверка плагинов и сопоставление источников | [workflow-transfer.md](workflow-transfer.md) |
+| Рабочие папки плагинов, транспорт 2 ГиБ, владение и очистка файлов | [plugins/file-workspaces.md](plugins/file-workspaces.md) |
 | Плагин Microsoft Office, файлы и папки проектов | [plugins/microsoft-office.md](plugins/microsoft-office.md) |
+| Локальная отрисовка PlantUML в AI-чате | [plugins/plantuml.md](plugins/plantuml.md) |
+| Полный Mermaid и C4 в AI-чате | [plugins/mermaid.md](plugins/mermaid.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |
 | Каталог инструментов, индивидуальное выполнение LLM, повторяемые функции и выбор в ревью | [tool-catalog.md](tool-catalog.md) |
 | Инструменты календарей Exchange, конференций МТС Линк и приглашений | [meeting-planning.md](meeting-planning.md) |
 | План оставшихся работ | [TODO.md](TODO.md) |
+| Системные уведомления, фокус приложения и непрочитанные итоги | [desktop-notifications.md](desktop-notifications.md) |
+| Встроенные плагины и навыки Windows, macOS и Linux | [desktop-bundles.md](desktop-bundles.md) |

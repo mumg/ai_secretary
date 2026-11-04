@@ -46,19 +46,21 @@ function pluginPATURL(plugin, baseAddress) {
   } catch { return ""; }
 }
 
-async function openPluginSourceWizard(id) {
+async function openPluginSourceWizard(id, {defaultProject} = {}) {
   try {
     await request(`/plugins/${encodeURIComponent(id)}/configure:start`, { method: "POST" });
     await loadSources();
     const plugin = pluginsState.find(item => item.id === id && !item.is_template);
     if (!plugin) throw new Error(tr("Источник не найден"));
+    const source = sourcesState.find(item => item.id === plugin.source_id);
+    defaultProject ??= source?.tags?.length === 1 ? source.tags[0].id : "root";
     let channelCatalog = [];
     if (plugin.package_id === "mts_link_meetings" || plugin.settings_fields?.some(field => field.project_mapping || field.id === "tracking_scopes")) await loadTags();
     if (plugin.package_id === "mts_link_meetings") {
       try { channelCatalog = (await request(`/mts-link/plugins/${encodeURIComponent(id)}/channel-catalog`)).items || []; }
       catch { /* The first connection has not discovered channels yet. */ }
     }
-    pluginSourceWizard = { id, index: 0, authChoices: [], authIdentity: "", authChoice: "", values: {
+    pluginSourceWizard = { id, defaultProject: tagsState.some(project => project.id === defaultProject) ? defaultProject : "root", index: 0, authChoices: [], authIdentity: "", authChoice: "", values: {
       ...(plugin.package_id === "mts_link_meetings" ? { base_url: "https://gw.mts-link.ru" } : {}),
       ...plugin.settings_values }, channelCatalog, catalogs: {}, channelCatalogRequested: false,
       channelCatalogLoading: false, channelCatalogReady: false, channelCatalogError: "", busy: false };
@@ -204,7 +206,7 @@ function renderPluginSourceWizard() {
   const steps = pluginWizardSteps(plugin, state.values);
   state.index = Math.min(state.index, Math.max(0, steps.length - 1));
   const step = steps[state.index];
-  $("pluginSourceWizardTitle").textContent = `${tr("Настройка источника")} · ${plugin.label}`;
+  $("pluginSourceWizardTitle").textContent = `${tr("Настройка подключения")} · ${plugin.label}`;
   $("pluginSourceWizardProgress").textContent = `${state.index + 1} / ${steps.length} · ${tr(step.label)}`;
   const fields = (plugin.settings_fields || []).filter(field => step.fields?.includes(field.id) && !field.hidden && pluginWizardApplies(field, state.values));
   const flow = plugin.auth_flows?.find(item => item.id === step.auth_flow);
@@ -328,7 +330,7 @@ $("pluginSourceWizardFields").addEventListener("click", event => {
   const scopeButton=event.target.closest("[data-scope-add],[data-scope-remove],[data-scope-find],[data-scope-choose]");
   if(scopeButton && pluginSourceWizard){
    capturePluginWizardFields();const rows=pluginTrackingRows(pluginSourceWizard);
-   if(scopeButton.hasAttribute("data-scope-add"))rows.push({type:"page",id:"",name:"",query:"",project_id:"root"});
+   if(scopeButton.hasAttribute("data-scope-add"))rows.push({type:"page",id:"",name:"",query:"",project_id:pluginSourceWizard.defaultProject});
    else if(scopeButton.hasAttribute("data-scope-remove"))rows.splice(Number(scopeButton.dataset.scopeRemove),1);
    else if(scopeButton.hasAttribute("data-scope-find")){void findPluginTrackingScope(Number(scopeButton.dataset.scopeFind));return;}
    else {const row=rows[Number(scopeButton.dataset.scopeChoose)],item=row.matches.find(item=>item.id===scopeButton.dataset.value);if(item){row.id=item.id;row.name=item.name;row.query=item.name;row.matches=[];}}

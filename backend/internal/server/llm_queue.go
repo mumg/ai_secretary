@@ -166,6 +166,10 @@ func (q *request) reserveCurrentLLM(call AnalysisRequest) (M, pgx.Tx, error) {
 					break
 				}
 
+				if e = q.renewChatPriority(call, current); e != nil {
+					_ = tx.Rollback(context.Background())
+					return nil, nil, e
+				}
 				return current, tx, nil
 			}
 			_ = tx.Rollback(context.Background())
@@ -275,7 +279,7 @@ func (q *request) llmQueuePriority(call AnalysisRequest) int {
 		return 100
 	}
 	switch call.Purpose {
-	case "chat_conversation", "chat_intent", "chat_analytics", "chat_address_book", "chat_tools":
+	case "chat_conversation", "chat_intent", "chat_analytics", "chat_address_book", "chat_tools", "context_reference_selection":
 		return 100
 	}
 	return 0
@@ -311,7 +315,8 @@ func (q *request) llmAdmissionAllowed(db store.DB, call AnalysisRequest, cfg M) 
 	}
 	var higher bool
 	err := db.QueryRow(q.Context, `SELECT EXISTS(SELECT 1 FROM llm_recent_requests
-        WHERE outcome='pending' AND phase='waiting' AND lease_until>clock_timestamp() AND priority>$1 AND queue_key=$2)`,
+        WHERE outcome='pending' AND (phase='waiting' OR ($1<100 AND priority>=100)) AND lease_until>clock_timestamp() AND priority>$1 AND queue_key=$2)
+ OR ($1<100 AND EXISTS(SELECT 1 FROM llm_chat_priority WHERE connection_id=$2 AND blocked_until>clock_timestamp()))`,
 		q.llmQueuePriority(call), telemetryConnectionID(cfg)).Scan(&higher)
 	return !higher, err
 }
@@ -361,6 +366,10 @@ func (q *request) reserveFixedLLM(call AnalysisRequest, cfg M) (pgx.Tx, error) {
 					return nil, err
 				}
 				if allowed {
+					if err = q.renewChatPriority(call, cfg); err != nil {
+						_ = tx.Rollback(context.Background())
+						return nil, err
+					}
 					return tx, nil
 				}
 				break

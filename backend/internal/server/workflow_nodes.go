@@ -142,15 +142,17 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 			obj(env, "context")["tool_result"] = q.hostFileList(parameters)
 		}
 		return "COMPLETED", []int{0}
-	case "core.chat_context.save", "core.chat_context.read", "core.chat_context.list", "core.chat_context.read_message":
+	case "core.chat_context.save", "core.chat_context.patch", "core.chat_context.read", "core.chat_context.list", "core.chat_context.read_message", "core.chat_context.list_messages", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_preview", "core.chat_context.read_source":
 		return q.workflowChatContextTool(n, env, step, run)
-	case "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget":
+	case "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget", "core.memory.clear":
 		return q.workflowMemoryTool(n, env, step, run)
 	case "core.archive.search":
 		return q.workflowArchiveSearch(n, env)
+	case "core.skills.activate":
+		return q.workflowActivateSkill(n, env)
 	case "core.skills.search", "core.skills.read", "core.skills.read_file":
 		return q.workflowSkillTool(n, env)
-	case "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result":
+	case "core.application.capabilities", "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result", "core.system.diagnose":
 		return q.workflowExecutionTool(n, env, step, run)
 	case "core.send_mail":
 		return q.workflowSendMail(n, env, step, run)
@@ -221,6 +223,11 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		}
 		sourceURL := reviewSourceURL(workflowParameter(p["source_url"], env))
 		choice := reviewChoice(p, env)
+		proposal := workflowParameter(p["proposal"], env)
+		delete(c, "review_proposal")
+		if proposal != nil {
+			c["review_proposal"] = proposal
+		}
 		q.wfExec(`INSERT INTO wf_reviews(id,run_id,step_id,title,description,envelope,source_url,choice) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(step_id) DO NOTHING`, newID(), run["id"], step["id"], title, str(p, "description"), workflowJSON(env), sourceURL, workflowJSON(choice))
 		return "WAITING_REVIEW", []int{}
 	case "core.wait":
@@ -335,6 +342,9 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 			c["address_book"] = q.searchAddressBook(query, 100)
 		}
 	case "core.llm":
+		if str(p, "purpose") == "code_review" {
+			return q.workflowSkillMRReview(n, env, step, run)
+		}
 		purpose := str(p, "purpose")
 		if purpose == "" {
 			purpose = "message_analysis"
@@ -343,7 +353,7 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		if schema == "" {
 			schema = "AnalysisResult"
 		}
-		response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: run["id"], Key: n.ID}, Purpose: AnalysisPurpose(purpose), Prompt: str(p, "prompt"), Input: env, Schema: schema}))
+		response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: run["id"], Key: n.ID}, Purpose: AnalysisPurpose(purpose), Prompt: str(p, "prompt"), Input: q.workflowSkillInput(env), Schema: schema}))
 		c["analysis"] = response.Value
 	case "core.publish":
 		return q.workflowPluginNode(n, env, step, run, str(p, "component"))
@@ -380,47 +390,75 @@ func (q *request) workflowPluginNode(n workflowNode, env, step, run M, component
 	if component == nil || (len(n.Component) > 0 && n.Component["digest"] != component["digest"]) {
 		fail(409, "The pinned workflow component version is unavailable")
 	}
-	if boolean(component, "side_effects") && !q.workflowActionFresh(run) {
+	parametersResolved := false
+	if p["context_patch"] != nil && str(p, "context_id") != "" && boolean(component, "tool") {
+		for k, v := range p {
+			p[k] = workflowParameter(v, env)
+		}
+		if problem := workflowSchemaProblem(obj(component, "parameters_schema"), p); problem != "" {
+			fail(422, "Tool arguments do not match its schema: "+problem)
+		}
+		parametersResolved = true
+	}
+	sideEffects := boolean(component, "side_effects") || p["context_patch"] != nil && str(p, "context_id") != ""
+	gateComponent := component
+	if p["context_patch"] != nil && str(p, "context_id") != "" {
+		c["proposed_action"] = M{"tool": n.Name, "arguments": p}
+		gateComponent = workflowClone(component)
+		gateComponent["reads"] = []string{"context.proposed_action"}
+	}
+	if sideEffects && !q.workflowActionFresh(run) {
 		fail(409, "The action object changed; restart with the current revision")
 	}
-	if boolean(component, "side_effects") && !q.workflowEffectApproved(n, env, step, run, component) {
+	if sideEffects && !q.workflowEffectApproved(n, env, step, run, gateComponent) {
 		return "WAITING_REVIEW", []int{}
 	}
-	if run["mode"] == "simulation" && boolean(component, "side_effects") {
+	if run["mode"] == "simulation" && sideEffects {
 		c["simulated_action"] = M{"component": componentID, "parameters": p}
 		return "COMPLETED", []int{0}
 	}
 	if run["mode"] == "simulation" && !boolean(component, "simulation_safe") {
 		fail(422, "Component does not declare simulation support")
 	}
-	if boolean(component, "tool") {
+	if boolean(component, "tool") && !parametersResolved {
 		for k, v := range p {
 			p[k] = workflowParameter(v, env)
 		}
-		if !workflowValidateSchema(obj(component, "parameters_schema"), p) {
-			fail(422, "Tool arguments do not match its schema")
+		if problem := workflowSchemaProblem(obj(component, "parameters_schema"), p); problem != "" {
+			fail(422, "Tool arguments do not match its schema: "+problem)
 		}
 	}
-	p, contextRef := q.chatContextPluginParameters(component, p, env, run)
-	if contextRef != nil && !workflowValidateSchema(obj(component, "parameters_schema"), p) {
-		fail(422, "Рабочий контекст не соответствует инструменту")
+	p, contextRef, mutation := q.chatContextPluginParameters(component, p, env, run)
+	if contextRef != nil {
+		if problem := workflowSchemaProblem(obj(component, "parameters_schema"), p); problem != "" {
+			fail(422, "Рабочий контекст не соответствует инструменту: "+problem)
+		}
 	}
 	if str(component, "preview_format") != "" {
 		if str(run, "object_type") != "chat" || run["mode"] != "live" {
 			fail(422, "Предпросмотр доступен в AI-чате")
 		}
 		q.previewSession(obj(env, "original"))
-		p = previewParameters(p)
+		if component["preview_format"] == "slides" {
+			// Compatibility with the original source-coupled preview protocol.
+			p = previewParameters(p)
+		}
+	}
+	if mutation != nil {
+		saved := q.chatContextCommitMutation(mutation, env, step, run)
+		contextRef = pick(saved, "id", "revision", "title", "applied_changes")
+		contextRef["previous_revision"] = mutation.revision
 	}
 	if str(component, "mcp_source_id") != "" {
 		q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"kind": "mcp", "status": "PENDING", "source_id": component["mcp_source_id"], "remote_name": component["mcp_tool_name"], "component": component["id"], "digest": component["digest"], "parameters": p, "side_effects": true, "idempotent": false}))
 		return "WAITING_PLUGIN", []int{}
 	}
-	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"plugin_id": component["plugin_id"], "component": component["id"], "digest": component["digest"], "parameters": p, "mode": run["mode"], "side_effects": component["side_effects"], "idempotent": component["idempotent"]}))
+	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"plugin_id": component["plugin_id"], "component": component["id"], "digest": component["digest"], "parameters": p, "mode": run["mode"], "side_effects": sideEffects, "idempotent": component["idempotent"]}))
 	if str(component, "preview_format") != "" || contextRef != nil {
 		op := obj(q.wfOne("SELECT operation FROM wf_steps WHERE id=$1", step["id"]), "operation")
 		if str(component, "preview_format") != "" {
 			op["preview_action"] = "render"
+			op["preview_format"] = component["preview_format"]
 		}
 		if contextRef != nil {
 			op["context_ref"] = contextRef

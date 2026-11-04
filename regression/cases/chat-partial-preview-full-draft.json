@@ -1,0 +1,9 @@
+{
+  "id": "chat-partial-preview-full-draft",
+  "kind": "chat_partial_preview_full_draft",
+  "status": "implemented",
+  "condition": "A user provides material for a complete multi-slide presentation and asks to show only the title slide before final assembly.",
+  "reported_behavior": "The assistant saves only one slide and offers to add the remaining supplied topics later, while declaring the request completed.",
+  "expected_behavior": "The working draft covers all requested topics; only the requested page is rendered. Completion review receives the actual server-owned draft index and checks the preparation scope independently of the preview result.",
+  "checks": ["TestPreviewCompletionReviewUsesSavedDraftScope"]
+}

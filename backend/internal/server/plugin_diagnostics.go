@@ -189,7 +189,11 @@ func (q *request) runSupportDiagnostic(binding supportDiagnosticBinding) support
  FROM plugin_installations p JOIN communication_sources s ON s.id=p.source_id WHERE p.id=$1`, id)
 		m = row
 	case "source_configuration":
-		settings, err := readPluginConfig(q.server.pluginSettingsPath(str(binding.Plugin, "id")))
+		raw, err := q.server.runtimePluginConfig(q.Context, q.db, str(binding.Plugin, "id"))
+		settings := map[string]string{}
+		if err == nil {
+			err = json.Unmarshal(raw, &settings)
+		}
 		if err != nil {
 			return supportDiagnosticResult{Status: "unavailable"}
 		}

@@ -559,7 +559,7 @@ Electron `webRequest`, системному обработчику URL или co
 массив `workflow_definitions`: `id`, `name`, `description`, `graph`. Формат
 графа соответствует `WorkflowGraph`; схема записи — `PluginWorkflowDefinition`
 в [OpenAPI плагинов](../backend/internal/contracts/plugin-openapi.json).
-Пример поставки: [review-process.json](../plugins/mr_workflow/review-process.json).
+Методика ревью MR поставляется как [merge-request-review](../skills/merge-request-review/SKILL.md); правила активации и совместимости описаны в [требованиях навыков](../requirements/skills.md#активация-в-процессе-и-ревью-mr).
 Правила установки, владения и базовой обработки описаны в
 [требованиях процессов](../requirements/workflow.md).
 

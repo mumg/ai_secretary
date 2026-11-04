@@ -557,7 +557,7 @@ function renderSources() {
   const list = $("sourceList");
   const sources = sourcesState.filter(source => !pluginsState.some(plugin => plugin.kind === "tools" && plugin.source_id === source.id));
   if (!sources.length) {
-    list.innerHTML = `<div class="empty">${tr("Источников пока нет. Подключите почту или коммуникационную платформу.")}</div>`;
+    list.innerHTML = `<div class="empty">${tr("Подключений пока нет. Подключите почту, локальные папки или данные плагинов.")}</div>`;
     return;
   }
   const rendered = document.createElement("div");
@@ -733,69 +733,6 @@ function showPluginError(message = "") {
   node.hidden = !message;
 }
 
-function dataSourceCapabilities() {
-  return pluginsState.filter(plugin => plugin.is_template).flatMap(plugin =>
-    (plugin.source_capabilities || []).filter(capability => capability.permissions?.includes("documents.write"))
-      .map(capability => ({plugin, capability})));
-}
-
-function selectedDataSource() {
-  return dataSourceCapabilities().find(({plugin, capability}) => $("dataSourceType").value === `${plugin.id}:${capability.id}`);
-}
-
-function setDataSourceMode() {
-  const selected = selectedDataSource();
-  $("dataPluginFields").hidden = !selected;
-  $("dataPluginFields").querySelectorAll("input,select,button").forEach(input => { input.disabled = !selected; });
-  $("dataFolderHint").hidden = Boolean(selected);
-  $("dataSourceSubmit").disabled = false;
-}
-
-function openDataSourceDialog() {
-  $("dataSourceForm").reset();
-  $("dataSourceError").hidden = true;
-  $("dataSourceType").replaceChildren(new Option(tr("Локальные папки"), "folder"));
-  for (const {plugin, capability} of dataSourceCapabilities()) {
-    $("dataSourceType").add(new Option(`${plugin.label} — ${tr(capability.label)}`, `${plugin.id}:${capability.id}`));
-  }
-  $("dataSourceProject").replaceChildren(new Option(tr("Общее пространство"), ""));
-  for (const project of tagsState) $("dataSourceProject").add(new Option(project.path || project.name, project.id));
-  setDataSourceMode();
-  $("dataSourceDialog").showModal();
-}
-
-async function connectDataSource(event) {
-  event.preventDefault();
-  const button = $("dataSourceSubmit");
-  $("dataSourceLabel").value = $("dataSourceLabel").value.trim();
-  if (button.disabled || !$("dataSourceForm").reportValidity()) return;
-  const selected = selectedDataSource();
-  if (!selected) {
-    $("dataSourceDialog").close();
-    await window.FolderSources.open();
-    return;
-  }
-  const project = $("dataSourceProject").value;
-  const payload = {capability_id:selected.capability.id,
-    label:$("dataSourceLabel").value, tag_ids:project ? [project] : []};
-  const controls = [...$("dataSourceForm").querySelectorAll("input,select,button")];
-  controls.forEach(control => { control.disabled = true; });
-  $("dataSourceForm").dataset.saving = "true";
-  $("dataSourceError").hidden = true;
-  try {
-    const created = await request(`/plugins/${encodeURIComponent(selected.plugin.id)}/sources`, {method:"POST", body:JSON.stringify(payload)});
-    $("dataSourceDialog").close();
-    await loadSources();
-    await openPluginSourceWizard(created.id);
-  } catch (error) {
-    $("dataSourceError").textContent = error.message;
-    $("dataSourceError").hidden = false;
-  } finally {
-    delete $("dataSourceForm").dataset.saving;
-    controls.forEach(control => { control.disabled = false; });
-  }
-}
-
 function renderPlugins() {
   const list = $("pluginList");
   const packages = pluginsState.filter(plugin => plugin.kind === "tools" ? !plugin.is_template : (plugin.is_template || !plugin.package_id || plugin.id === plugin.package_id));
@@ -920,15 +857,19 @@ function refreshSourceTypeOptions() {
 
 function setSourceDialogMode() {
   const selected = selectedPluginCapability();
-  const isPlugin = Boolean(selected);
-  $("nativeSourceFields").hidden = isPlugin;
+  const isPlugin = Boolean(selected), isFolder = $("sourceType").value === "folder";
+  $("nativeSourceFields").hidden = isPlugin || isFolder;
   $("pluginSourceFields").hidden = !isPlugin;
-  $("nativeSourceFields").querySelectorAll("input, select, textarea, button").forEach(input => { input.disabled = isPlugin; });
-  $("pluginSourceLabel").disabled = !isPlugin;
+  $("nativeSourceFields").querySelectorAll("input, select, textarea, button").forEach(input => { input.disabled = isPlugin || isFolder; });
+  $("pluginSourceFields").querySelectorAll("input,select").forEach(input => { input.disabled = !isPlugin; });
   $("pluginSourceLabel").required = isPlugin;
+  $("folderSourceHint").hidden = !isFolder;
+  $("pluginSourceHint").textContent = tr(selected?.plugin.id === "confluence_resources"
+    ? "Один вход для чтения ссылок, индексации страниц и разделов и публикации в Confluence. Области данных и проекты выбираются в мастере."
+    : "Адрес, авторизация и данные настраиваются в следующем мастере.");
   $("credentialLabel").textContent = $("sourceType").value === "mts_link" ? "Access token" : tr("Пароль или токен");
-  $("sourceSubmit").textContent = isPlugin ? tr("Добавить источник") : tr("Сохранить источник");
-  setMCPSourceMode(isPlugin);
+  $("sourceSubmit").textContent = tr(isFolder ? "Выбрать папки" : isPlugin ? "Продолжить" : "Сохранить подключение");
+  setMCPSourceMode(isPlugin || isFolder);
 }
 
 function setMCPSourceMode(isPlugin = false) {
@@ -1078,7 +1019,7 @@ function openSourceDialog(source = null) {
   refreshSourceTypeOptions();
   editingSourceId = source?.id || null;
   setSourceFormError();
-  $("sourceDialogTitle").textContent = source ? tr("Изменить источник") : tr("Подключить источник");
+  $("sourceDialogTitle").textContent = source ? tr("Изменить подключение") : tr("Подключить");
   $("sourceType").value = source?.source_type || "imap";
   $("sourceType").disabled = Boolean(source);
   setValue("sourceId", source?.id || ""); $("sourceId").readOnly = Boolean(source);
@@ -1101,6 +1042,7 @@ function openSourceDialog(source = null) {
   const authType = document.querySelector('#sourceFields [data-setting="auth_type"]');
   if (authType) authType.value = source?.settings?.auth_type || "ntlm";
   $("pluginSourceLabel").value = "";
+  $("pluginSourceProject").innerHTML = projectParentOptions();
   setSourceDialogMode();
   $("sourceDialog").showModal();
 }
@@ -1149,6 +1091,11 @@ async function saveSource(event) {
   const checking = document.body.classList.contains("setup-mode");
   if (checking) window.ConfigurationWidgets.setChecking(true);
   try {
+  if ($("sourceType").value === "folder") {
+    $("sourceDialog").close();
+    await window.FolderSources.open();
+    return;
+  }
   const selected = selectedPluginCapability();
   if (selected) {
     setSourceFormError();
@@ -1156,16 +1103,18 @@ async function saveSource(event) {
     submit.disabled = true;
     submit.textContent = tr("Сохраняем…");
     try {
-      const body = {capability_id: selected.capability.id,  label: $("pluginSourceLabel").value.trim()};
+      if (!$("sourceForm").reportValidity()) return;
+      const project = $("pluginSourceProject").value;
+      const body = {capability_id: selected.capability.id, label: $("pluginSourceLabel").value.trim(), tag_ids: project ? [project] : []};
       const created = await request(`/plugins/${encodeURIComponent(selected.plugin.id)}/sources`, {
         method: "POST", body: JSON.stringify(body),
       });
       $("sourceDialog").close();
       await loadSources();
       renderPlugins();
-      if (created.id) await openPluginSourceWizard(created.id);
+      if (created.id) await openPluginSourceWizard(created.id, {defaultProject: project || "root"});
     } catch (error) { setSourceFormError(error.message); }
-    finally { submit.disabled = false; submit.textContent = tr("Добавить источник"); }
+    finally { submit.disabled = false; setSourceDialogMode(); }
     return;
   }
   if ($("sourceType").value !== "mcp" && !$("sourceAssignmentDays").reportValidity()) return;
@@ -1199,7 +1148,7 @@ async function saveSource(event) {
     setSourceFormError(error.message);
   } finally {
     submit.disabled = false;
-    submit.textContent = tr("Сохранить источник");
+    submit.textContent = tr("Сохранить подключение");
   }
   } finally { if (checking) window.ConfigurationWidgets.setChecking(false); }
 }
@@ -1487,21 +1436,17 @@ window.addEventListener("message", event => {
 });
 window.postMessage({ channel: "improver-plugin-auth-v1", from: "admin", action: "ping" }, location.origin);
 document.querySelectorAll(".save-settings").forEach((button) => button.addEventListener("click", saveSettings));
-$("dataSourceType").addEventListener("change", setDataSourceMode);
-$("dataSourceForm").addEventListener("submit", connectDataSource);
-$("dataSourceDialog").addEventListener("cancel", event => { if ($("dataSourceForm").dataset.saving) event.preventDefault(); });
-for (const id of ["closeDataSourceDialog", "cancelDataSourceDialog"]) $(id).addEventListener("click", () => $("dataSourceDialog").close());
 $("addSource").addEventListener("click", () => openSourceDialog());
 $("closeDialog").addEventListener("click", () => $("sourceDialog").close());
 $("cancelDialog").addEventListener("click", () => $("sourceDialog").close());
-for (const id of ["sourceDialog", "pluginSourceWizardDialog", "folderSourceDialog", "dataSourceDialog"]) {
+for (const id of ["sourceDialog", "pluginSourceWizardDialog", "folderSourceDialog"]) {
   $(id)?.addEventListener("cancel", event => {
     if (document.body.classList.contains("setup-mode")) event.preventDefault();
   });
 }
 $("sourceType").addEventListener("change", (event) => {
   sourceLinkCheckSerial++;
-  if (selectedPluginCapability()) {
+  if (selectedPluginCapability() || event.target.value === "folder") {
     setSourceDialogMode();
     setSourceFormError();
     return;

@@ -21,8 +21,11 @@ func TestChatIntentReportsProviderQueueAndResumes(t *testing.T) {
 		requests.Add(1)
 		var body M
 		check(json.NewDecoder(r.Body).Decode(&body))
+		messages := workflowRecords(body["messages"])
+		var input M
+		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
 		content := "Synthetic complete answer"
-		if obj(obj(body, "format"), "properties")["category"] != nil {
+		if boolean(input, "classification_only") {
 			intentStarted <- struct{}{}
 			select {
 			case <-intentRelease:

@@ -25,12 +25,12 @@ STATUS_METRICS = [{'key': 'assigned_issues', 'label': 'Назначенных з
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.1.9"
+VERSION = "1.1.11"
 
 
 def build(output: Path) -> None:
     files = {name: ((ROOT / "plugin-sdk" / Path(name).name) if name.startswith("sdk/") else (HERE / name)).read_bytes() for name in (
-        "plugin.mjs", "workflow.mjs", "gitlab.mjs", "catalog.mjs", "sdk/index.mjs", "sdk/LICENSE",
+        "plugin.mjs", "workflow.mjs", "gitlab.mjs", "catalog.mjs", "repository.mjs", "repository-tools.json", "sdk/index.mjs", "sdk/tools.mjs", "sdk/workspace.mjs", "sdk/LICENSE",
         "assets/icon.png", "assets/NOTICE.md",
     )}
     capability = {
@@ -38,7 +38,8 @@ def build(output: Path) -> None:
         "connection_check": "catalog.mjs",
         "source_mode": "poll",
         "id": "assignments", "label": "Назначения GitLab",
-        "permissions": ["tasks.write", "llm.analyze", "documents.extract", "workflow.submit"],
+        "permissions": ["tasks.write", "llm.analyze", "documents.extract", "workflow.submit", "workflow.execute"],
+        "tools": json.loads(files["repository-tools.json"]),
         "delete_imported_data_on_delete": True,
         "settings_fields": [
             {"id": "base_url", "label": "GitLab URL", "required": True},
@@ -61,7 +62,7 @@ def build(output: Path) -> None:
     manifest = {
         "id": "gitlab_resources", "diagnostics": json.loads((ROOT / "plugin-sdk/diagnostics.json").read_text(encoding="utf-8"))["gitlab_resources"], "label": "GitLab", "version": VERSION,
         "icon": "assets/icon.png", "api_version": "0.1.0", "runtime": "nodejs",
-        "entrypoint": "plugin.mjs", "permissions": ["tasks.write", "llm.analyze", "documents.extract", "workflow.submit"],
+        "entrypoint": "plugin.mjs", "permissions": ["tasks.write", "llm.analyze", "documents.extract", "workflow.submit", "workflow.execute"],
         "source_capabilities": [capability],
         "analysis_types": [
             {"id": "gitlab_issue_review", "label": "GitLab: анализ задачи",
