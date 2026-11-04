@@ -9,7 +9,7 @@ async function fixture(t){
  let focused=null,items=[];const shown=[],badges=[],receipts=[],opened=[];
  class Notification extends EventEmitter{static isSupported(){return true;}constructor(data){super();this.data=data;}show(){shown.push(this);}close(){this.emit('close');}}
  const electron={Notification,app:{dock:{setBadge(v){badges.push(v);}}},BrowserWindow:{getFocusedWindow:()=>focused},session:{defaultSession:{cookies:{get:async()=>[]}}}};
- const client=new DesktopNotifications({electron,stateFile:path.join(root,'state.json'),iconPath:'',open:i=>opened.push(i),fetchImpl:async(url,options)=>{
+ const client=new DesktopNotifications({electron,platform:'darwin',stateFile:path.join(root,'state.json'),iconPath:'',open:i=>opened.push(i),fetchImpl:async(url,options)=>{
   if(url.endsWith('/delivered'))receipts.push(JSON.parse(options.body));
   return new Response(JSON.stringify({items,new_counts:{chat:1,results:2,tasks:3,delegations:4},has_more:false}));
  }});
