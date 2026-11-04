@@ -7,7 +7,7 @@ module.exports = {
     desktopName: 'ai-secretary-remote' },
   artifactName: 'AI-Secretary-Remote-${version}-${os}-${arch}.${ext}',
   directories: { output: '../../dist/light-desktop', buildResources: '../linux/assets' },
-  files: ['main.cjs', 'preload.cjs', 'connect.html', 'connect.cjs', 'package.json', {from:'../macos/desktop-notifications.cjs',to:'desktop-notifications.cjs'}, {from:'../macos/assets/notification-icon.png',to:'notification-icon.png'}],
+  files: ['main.cjs', 'preload.cjs', 'connect.html', 'connect.cjs', 'package.json', 'desktop-notifications.cjs', 'notification-icon.png'],
   extraResources: [
     { from: '../web/public', to: 'web', filter: ['app.html', 'reports.html', 'report-new.html', 'help.html', 'assets/**'] },
     { from: 'bin', to: 'bin' }

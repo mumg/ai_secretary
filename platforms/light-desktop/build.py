@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -36,6 +37,39 @@ def bridge(goos: str, goarch: str, output: Path) -> None:
         "./cmd/secretary-light-bridge", cwd=ROOT / "backend", env=env)
 
 
+def stage_shared_resources() -> None:
+    for source, target in (
+        (ROOT / 'platforms/macos/desktop-notifications.cjs', HERE / 'desktop-notifications.cjs'),
+        (ROOT / 'platforms/macos/assets/notification-icon.png', HERE / 'notification-icon.png'),
+    ):
+        shutil.copyfile(source, target)
+
+
+def verify_packaged_resources(directory: Path) -> None:
+    archives = sorted(directory.rglob('app.asar'))
+    if not archives:
+        raise ValueError('Packaged Remote app.asar is missing')
+    required = ['main.cjs', 'preload.cjs', 'desktop-notifications.cjs', 'notification-icon.png',
+                'node_modules/ws/index.js', 'node_modules/pngjs/lib/png.js']
+    expected = {
+        'desktop-notifications.cjs': ROOT / 'platforms/macos/desktop-notifications.cjs',
+        'notification-icon.png': ROOT / 'platforms/macos/assets/notification-icon.png',
+    }
+    inspector = """const asar=require('@electron/asar'),crypto=require('node:crypto');
+const names=new Set(asar.listPackage(process.argv[1]));
+process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map(file=>({file,
+present:names.has('/'+file),sha256:names.has('/'+file)?crypto.createHash('sha256').update(asar.extractFile(process.argv[1],file)).digest('hex'):null}))));"""
+    for archive in archives:
+        records = json.loads(subprocess.check_output(
+            ['node', '-e', inspector, str(archive.resolve()), json.dumps(required)],
+            cwd=HERE, text=True))
+        for item in records:
+            if not item['present']:
+                raise ValueError(f"Packaged Remote resource is missing: {item['file']}")
+            if item['file'] in expected and item['sha256'] != hashlib.sha256(expected[item['file']].read_bytes()).hexdigest():
+                raise ValueError(f"Packaged Remote resource is stale: {item['file']}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     host = platform.system()
@@ -44,6 +78,7 @@ def main() -> None:
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
     check_version()
+    stage_shared_resources()
     if args.platform == "linux" and (platform.system() != "Linux" or platform.machine() != "x86_64"):
         raise SystemExit("Build Linux Remote packages on a Linux x86_64 host")
     BIN.mkdir(exist_ok=True)
@@ -75,6 +110,7 @@ def main() -> None:
                  "win": ["--win", "--x64"],
                  "linux": ["--linux", "AppImage", "deb", "rpm", "--x64"]}[args.platform])
     run(*command, "--publish", "never")
+    verify_packaged_resources(ROOT / "dist/light-desktop")
 
 
 if __name__ == "__main__":
