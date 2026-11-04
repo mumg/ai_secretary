@@ -69,9 +69,11 @@ class ReleaseRetentionTests(unittest.TestCase):
 
     def test_newer_release_is_not_deleted_by_late_old_publication(self):
         old,new=map(release,('macos-v1.0.0','macos-v1.0.1'))
-        with patch.object(r,'releases',return_value=[old,new]),patch.object(r,'gh') as gh:
-            with self.assertRaisesRegex(ValueError,'newer'):r.retain(old['tag_name'])
-            gh.assert_not_called()
+        with patch.object(r,'releases',side_effect=[[old,new],[new]]),patch.object(r,'verify') as verify,patch.object(r,'gh') as gh:
+            r.retain(old['tag_name'])
+            verify.assert_called_once_with(new)
+            deleted=[call.args[2] for call in gh.call_args_list if call.args[:2]==('release','delete')]
+            self.assertEqual(deleted,[old['tag_name']])
 
     def test_validation_build_and_wrong_source_do_not_modify_public_releases(self):
         with patch.object(r,'releases',return_value=[]),patch.object(r,'gh') as gh:

@@ -84,3 +84,7 @@ platforms/ios/**/xcuserdata/
 
 # Installation preconfiguration may contain private endpoints and credentials.
 /secretary-config.json
+
+# Shared Remote desktop resources staged before Electron packaging
+/platforms/light-desktop/desktop-notifications.cjs
+/platforms/light-desktop/notification-icon.png
