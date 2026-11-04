@@ -100,6 +100,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMProviderErrorClassification(t)
 				return
 			}
+			if tc.Kind == "chat_preview_source" {
+				TestChatPreviewSourceRemainsReadableOnNextTurn(t)
+				TestGenericPreviewAcceptsOpaqueSources(t)
+				return
+			}
 			if tc.Kind == "chat_first_response_sections" {
 				TestChatConversationBypassesArchive(t)
 				TestChatSectionsStreamOnlyPublicBodyAtEveryByteBoundary(t)
@@ -109,6 +114,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatSectionsUseFreshNonceAndKeepLegacyJSONPrivate(t)
 				TestChatSectionsDoNotFinishFromAShortenedSource(t)
 				TestChatSectionedFirstResponseStreamsBeforeModelEnds(t)
+				TestChatSectionsRetryMalformedOpeningOnce(t)
 				TestChatPublicMessagesSurviveRoutingRetriesAndLaterFailure(t)
 				return
 			}

@@ -3,6 +3,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,5 +132,24 @@ func TestLiveChatRecoversFromProviderInputDiagnostic(t *testing.T) {
 		if operation["state"] == "FAILED" && strings.HasSuffix(str(operation, "tool_id"), ":preview_pptx") && !strings.Contains(str(operation, "error"), "Invalid tool input: /slides/") {
 			t.Fatal("Actual renderer validation remained generic", operation["error"])
 		}
+	}
+}
+
+func TestLiveChatReadsPreviousPreviewSource(t *testing.T) {
+	s := liveConnectionServer(t)
+	raw := rewritePluginManifest(t, syntheticToolsPackage(t, "1.0.0", false), func(m M) {
+		m["file_transport"], m["permissions"] = "binary", []string{pluginWorkflowExecute}
+		m["tools"] = []pluginTool{{ID: "render", Name: "Учебная схема", Instructions: "Render source", Version: 1, InputSchema: toolObject(M{"source": M{"type": "string"}}, "source"), OutputSchema: M{"type": "object"}, SideEffects: true, Idempotent: true, PreviewFormat: "pages"}}
+	})
+	plugin := uploadSourcePluginPackage(t, s, raw, 201)
+	first := chatContextFixture(t, s, "", "Покажи произвольную учебную архитектуру", false)
+	source := "flowchart LR\n    A[Учебный шлюз " + newID() + "] --> B[Сервис проверки]\n    B --> C[(Хранилище)]"
+	previewRun(t, s, first, str(plugin, "id")+":render", M{"source": source})
+	step := obj(ragReaderInvoke(t, s, plugin, "workflow:component-claim", M{}, 200), "step")
+	ragReaderInvoke(t, s, plugin, "workflow:component-complete", M{"step_id": step["id"], "lease_token": step["lease_token"], "result": M{}, "preview_output": M{"format": "pages", "pages": []M{{"key": "diagram", "position": 0, "title": "Учебная архитектура", "media_type": "image/png", "data_base64": base64.StdEncoding.EncodeToString(previewPNG("Synthetic"))}}}}, 200)
+	policySQL(t, s, "UPDATE chat_requests SET status='COMPLETED',answer=$2 WHERE id=$1", first["id"], "Учебная диаграмма показана.\n```mermaid\nflowchart LR\nWRONG[Пример] --> OTHER[Новый сервис]\n```")
+	result := livePreviewTurn(t, s, str(first, "session_id"), "Покажи код диаграммы")
+	if !strings.Contains(str(result, "answer"), source) {
+		t.Fatal("Model reconstructed the diagram instead of reading its exact source", result["answer"])
 	}
 }

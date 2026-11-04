@@ -10,16 +10,30 @@ function fixture(t){
 }
 test('chat shows raster pages and notes without deciding approval or starting assembly',async t=>{
  const f=fixture(t);await f.controller.refresh('session-a');
- assert.equal(f.host.querySelector('figcaption').textContent,'Первый <слайд>');assert.equal(f.host.querySelector('слайд'),null);assert.match(f.host.textContent,/Версия 2/);
+ assert.equal(f.host.querySelector('figcaption span').textContent,'Первый <слайд>');assert.equal(f.host.querySelector('слайд'),null);assert.match(f.host.textContent,/Версия 2/);
+ assert.equal(f.host.querySelector('.preview-save-image').getAttribute('href'),f.host.querySelector('img').getAttribute('src'));assert.equal(f.host.querySelector('.preview-save-image').getAttribute('download'),'Первый _слайд_.png');
  assert.equal(f.host.querySelector('details p').textContent,'Заметки');assert.equal(f.host.querySelector('[data-preview-action]'),null);
- f.host.querySelector('[data-preview-page="1"]').click();assert.equal(f.host.querySelector('figcaption').textContent,'Второй слайд');
+ f.host.querySelector('[data-preview-page="1"]').click();assert.equal(f.host.querySelector('figcaption span').textContent,'Второй слайд');
  assert.equal(f.calls.length,1);assert.ok(f.calls.every(c=>!c.options.method));assert.doesNotMatch(f.host.textContent,/Утвердить|Создать PPTX/);
 });
 test('refresh preserves selected page and switching session clears previous previews',async t=>{
- const f=fixture(t);await f.controller.refresh('session-a');f.host.querySelector('[data-preview-page="1"]').click();await f.controller.refresh();assert.equal(f.host.querySelector('figcaption').textContent,'Второй слайд');
+ const f=fixture(t);await f.controller.refresh('session-a');f.host.querySelector('[data-preview-page="1"]').click();await f.controller.refresh();assert.equal(f.host.querySelector('figcaption span').textContent,'Второй слайд');
  f.controller.selectSession('session-b');assert.equal(f.host.hidden,true);f.data={...f.data,preview_id:'draft-2',title:'Other session'};await f.controller.refresh();assert.match(f.host.textContent,/Other session/);assert.equal(f.host.querySelector('[data-preview-id="draft-1"]'),null);
 });
 test('late response cannot replace previews from another session',async t=>{
  const dom=new JSDOM('<div id="host"></div>',{url:'http://localhost',runScripts:'outside-only'});t.after(()=>dom.window.close());const host=dom.window.document.querySelector('div');dom.window.eval(fs.readFileSync(path.join(__dirname,'../public/assets/chat-previews.js'),'utf8'));let resolve;
  const c=dom.window.SecretaryChatPreviews.create({host,api:()=>new Promise(r=>resolve=r)});t.after(()=>c.destroy());const pending=c.refresh('a');c.selectSession('b');resolve({items:[{preview_id:'old',title:'Old session',pages:[]}]});await pending;assert.equal(host.hidden,true);assert.doesNotMatch(host.textContent,/Old session/);
+});
+test('previews stay between the earlier and later messages after rerender and reload',async t=>{
+ const dom=new JSDOM('<div id="timeline"><article data-request-id="one"><div data-chat-message-at="2026-01-01T10:00:00Z">before</div><div data-chat-message-at="2026-01-01T10:00:02Z">after</div><div class="answer">final</div></article><article data-request-id="two">next question</article></div><div id="host"></div>',{runScripts:'outside-only'});t.after(()=>dom.window.close());
+ const w=dom.window,host=w.document.getElementById('host'),timeline=w.document.getElementById('timeline');
+ w.eval(fs.readFileSync(path.join(__dirname,'../public/assets/chat-previews.js'),'utf8'));
+ const c=w.SecretaryChatPreviews.create({host,timeline,api:async()=>({items:[{preview_id:'p2',request_id:'one',created_at:'2026-01-01T10:00:01.5Z',pages:[]},{preview_id:'p1',request_id:'one',created_at:'2026-01-01T10:00:01Z',pages:[{position:0,title:'first',image_url:'/image'},{position:1,title:'second',image_url:'/image2'}]}]})});t.after(()=>c.destroy());
+ await c.refresh('session');
+ const order=()=>[...timeline.querySelector('[data-request-id="one"]').children].map(e=>e.dataset.previewId||e.textContent);
+ assert.deepEqual(order(),['before','p1','p2','after','final']);
+ timeline.querySelector('[data-preview-id="p1"] [data-preview-page="1"]').click();assert.equal(timeline.querySelector('img').getAttribute('src'),'/image2');
+ c.render();assert.deepEqual(order(),['before','p1','p2','after','final']);
+ timeline.querySelectorAll('[data-preview-id]').forEach(el=>el.remove());await c.refresh();c.render();assert.deepEqual(order(),['before','p1','p2','after','final']);
+ c.selectSession('other');assert.equal(timeline.querySelector('[data-preview-id]'),null);
 });

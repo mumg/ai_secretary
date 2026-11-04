@@ -1,0 +1,13 @@
+{
+  "id": "chat-preview-source",
+  "kind": "chat_preview_source",
+  "status": "implemented",
+  "condition": "A fictional user renders a diagram directly from source and asks for its code in a later chat turn, without saving a separate working object.",
+  "reported_behavior": "Only the image and a completion message are visible to the next model call; the renderer input has no accessible source reference. On continuation the model invents a different diagram and presents it as the original source.",
+  "expected_behavior": "The preview carries a reader reference to the exact persisted renderer input, including previews created before the reader was added. Paginated reading preserves the source and cannot access another chat's preview. No new rendering or invented reconstruction is needed.",
+  "checks": [
+    "TestChatPreviewSourceRemainsReadableOnNextTurn",
+    "TestGenericPreviewAcceptsOpaqueSources"
+  ],
+  "live_check": "TestLiveChatReadsPreviousPreviewSource"
+}

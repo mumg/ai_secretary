@@ -48,7 +48,7 @@ func chatHistoryTokenIndex(history any, budget int) []M {
 
 func chatEssentialContextTool(id string) bool {
 	switch id {
-	case "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.list", "core.chat_context.read", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_source", "core.tools.search", "core.execution.result", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh":
+	case "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.list", "core.chat_context.read", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_preview", "core.chat_context.read_source", "core.tools.search", "core.execution.result", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh":
 		return true
 	}
 	return false
@@ -248,6 +248,9 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 	}
 	input["task_context"] = q.chatTaskSnapshot(row)
 	input["conversation_memory"] = q.chatDecisionContext(row)
+	if _, present := input["current_previews"]; !present {
+		input["current_previews"] = q.chatPreviewContext(row)
+	}
 	if _, present := input["working_context"]; !present {
 		input["working_context"] = q.chatContextIndex(row)
 	}

@@ -249,6 +249,7 @@ type llmFailure struct {
 	// The model server refused the requested reasoning mode for this model.
 	thinkingUnsupported bool
 	unexpectedToolCall  bool
+	invalidChatSections bool
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -362,6 +363,17 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		attemptCall.Prompt += "\nПредыдущая попытка вернула нативный вызов функции вместо запрошенного JSON. Верни полный JSON по схеме, включая обязательные поля; не используй tool_calls, XML-вызовы функций или текст рассуждений."
 		chunks = nil
 		draft.Reset()
+		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+	}
+	if call.chatSections && errors.As(err, &failure) && failure.invalidChatSections {
+		// A format refusal must not execute a partial intent or restart the
+		// entire workflow. Correct the protocol once, with a fresh nonce.
+		chunks = nil
+		draft.Reset()
+		if progress != nil {
+			progress("")
+		}
+		attemptCall.Prompt += "\nПредыдущая попытка нарушила протокол секций. Начни ответ сразу с точного разделителя MESSAGE или INTENT, выданного ниже для этой новой попытки. Не добавляй вступление, Markdown-ограждение или текст до разделителя. Заверши точным END. Для действий сначала верни служебную секцию INTENT; публичное обещание не заменяет её."
 		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
 	}
 	// Remote windows remain server-owned. Learn a smaller packing target only
@@ -794,7 +806,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			answer.WriteString(delta)
 			if sections != nil {
 				if e = sections.feed(delta); e != nil {
-					return nil, &llmFailure{message: "Модель нарушила формат секций ответа", terminal: true}
+					return nil, &llmFailure{message: "Модель нарушила формат секций ответа", terminal: true, invalidChatSections: sections.kind == ""}
 				}
 				// END is an explicit, request-specific terminator. Do not wait
 				// for a provider to close its socket after the answer is ready.
@@ -893,7 +905,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if sections != nil {
 		if !streamResponse {
 			if err = sections.feed(content); err != nil {
-				return nil, &llmFailure{message: "Модель нарушила формат секций ответа", terminal: true}
+				return nil, &llmFailure{message: "Модель нарушила формат секций ответа", terminal: true, invalidChatSections: sections.kind == ""}
 			}
 		}
 		result, parseErr := sections.finish()
