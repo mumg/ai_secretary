@@ -26,7 +26,7 @@ func TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot(t *
 			return M{"action": "answer", "answer": "Создана одна синтетическая задача."}
 		}
 		if len(obs) > 0 && !approved {
-			return M{"action": "call", "tool_id": "core.review", "arguments": M{"title": "Разрешить создание синтетической задачи?", "answer_mode": "confirmation"}}
+			return M{"action": "call", "tool_id": "core.review", "arguments": M{"title": "Разрешить создание синтетической задачи?", "answer_mode": "confirmation", "proposal": []M{{"label": "Действие", "value": "Создать синтетическую задачу"}}}}
 		}
 		return M{"action": "call", "tool_id": "core.create_task", "arguments": args}
 	}, func(input M) any {

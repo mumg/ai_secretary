@@ -72,6 +72,8 @@ func llmProviderError(body io.Reader) (diagnostic string, message string) {
 	}
 	lower := strings.ToLower(clean(strings.Join(messages, " ")))
 	switch {
+	case strings.Contains(lower, "xml syntax error") && (strings.Contains(lower, "</function>") || strings.Contains(lower, "</tool_call>")):
+		return "unexpected_tool_call", "модель вернула некорректный нативный вызов инструмента"
 	case strings.Contains(lower, "fatal exception") || strings.Contains(lower, "backend generation thread"):
 		return "generation_backend_failure", "ошибка движка генерации на стороне модели"
 	case strings.Contains(lower, "out of memory") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "tokens per minute") || strings.Contains(lower, "tokens per day") || strings.Contains(lower, "quota"):

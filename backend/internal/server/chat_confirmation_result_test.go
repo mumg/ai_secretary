@@ -19,7 +19,7 @@ func TestChatConfirmationReturnsExplicitDecisionAcrossRestart(t *testing.T) {
 				calls.Add(1)
 				observations := workflowRecords(input["observations"])
 				if len(observations) == 0 {
-					args := M{"title": "Synthetic confirmation"}
+					args := M{"title": "Synthetic confirmation", "proposal": []M{{"label": "Действие", "value": "Подтвердить учебный вариант"}}}
 					if tc.mode != "" {
 						args["answer_mode"] = tc.mode
 					}

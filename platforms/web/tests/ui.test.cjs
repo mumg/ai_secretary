@@ -2058,6 +2058,11 @@ test('composer status stays above the project and preserves terminal duration ac
  assert.ok(status().compareDocumentPosition(d.querySelector('#chat-project'))&w.Node.DOCUMENT_POSITION_FOLLOWING);
  assert.match(status().textContent,/Работаю/);assert.equal(status().querySelector('time').textContent,'00:23');
  assert.ok(status().querySelector('.chat-hourglass'));assert.equal(d.querySelector('#chat-messages .chat-progress'),null);
+ assert.equal(status().querySelector('.chat-current-operation').textContent,'Проверяю учебные материалы');
+ assert.ok(status().querySelector('time').compareDocumentPosition(status().querySelector('.chat-current-operation'))&w.Node.DOCUMENT_POSITION_FOLLOWING);
+ stream.message({...update,message:'Выполняю: Создать презентацию PowerPoint',messages:[{role:'assistant',content:'Создать презентацию PowerPoint',is_operation:true},{role:'assistant',content:'Учебный ответ модели'}]});
+ assert.equal(status().querySelector('.chat-current-operation').textContent,'Создаю презентацию PowerPoint');
+ assert.doesNotMatch(d.querySelector('#chat-messages').textContent,/Создать презентацию PowerPoint/);assert.match(d.querySelector('#chat-messages').textContent,/Учебный ответ модели/);
  const input=d.querySelector('#message');input.value='Учебный черновик';input.focus();input.setSelectionRange(4,4);
  now+=1000;const calls=api.calls.length;w.SecretaryObjectChat.tickElapsed();assert.equal(status().querySelector('time').textContent,'00:24');assert.equal(api.calls.length,calls);assert.equal(d.activeElement,input);assert.equal(input.selectionStart,4);
  stream.message({...update,work_state:'waiting_user'});assert.match(status().textContent,/Ожидание ответа/);assert.equal(status().querySelector('.chat-hourglass'),null);

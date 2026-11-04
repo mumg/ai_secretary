@@ -221,6 +221,11 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		}
 		sourceURL := reviewSourceURL(workflowParameter(p["source_url"], env))
 		choice := reviewChoice(p, env)
+		proposal := workflowParameter(p["proposal"], env)
+		delete(c, "review_proposal")
+		if proposal != nil {
+			c["review_proposal"] = proposal
+		}
 		q.wfExec(`INSERT INTO wf_reviews(id,run_id,step_id,title,description,envelope,source_url,choice) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(step_id) DO NOTHING`, newID(), run["id"], step["id"], title, str(p, "description"), workflowJSON(env), sourceURL, workflowJSON(choice))
 		return "WAITING_REVIEW", []int{}
 	case "core.wait":

@@ -121,6 +121,35 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				}
 				return
 			}
+			if tc.Kind == "generated_outgoing_mail_reanalysis" {
+				TestSecretaryMailExclusionSurvivesMissingReceiptsAndReconciliation(t)
+				TestSecretaryMailStopsResumedAnalysisBeforeEveryStage(t)
+				TestIncomingSecretaryCopyRequiresKnownDeliveryAndSender(t)
+				TestExchangeReadsSecretaryMarkerOutsideMime(t)
+				TestExchangeMailOriginPropertySets(t)
+				return
+			}
+			if tc.Kind == "chat_planner_native_call_empty_answer" {
+				TestOllamaPlannerRecoversUnexpectedNativeCalls(t)
+				return
+			}
+			if tc.Kind == "chat_intermediate_messages_disappear" {
+				TestChatInterruptedPublicMessagesStayInHistory(t)
+				TestChatIntermediateActionsAppendWithoutInternalDetails(t)
+				TestChatPublicPlannerProgressSurvivesFailedDecision(t)
+				return
+			}
+			if tc.Kind == "chat_confirmations_not_in_review" {
+				TestChatReviewsStayInChat(t)
+				TestReviewContainsOnlyExplicitWorkflowConfirmations(t)
+				TestWorkflowSimulationReviewIsolationAndResume(t)
+				return
+			}
+			if tc.Kind == "chat_confirmation_missing_proposal" {
+				TestChatConfirmationProposalIsRequiredAndVisible(t)
+				TestChatOldEmptyConfirmationReturnsToPlanner(t)
+				return
+			}
 			if tc.Kind == "chat_review_missing_candidates" {
 				TestChatReviewCandidateDescriptionsReachDialogueAndSuggestions(t)
 				TestSingleChatComposerControlsPauseReviewAndCancel(t)

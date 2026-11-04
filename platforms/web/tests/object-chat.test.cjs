@@ -51,6 +51,29 @@ test('work state distinguishes pause, queue and human waiting and handles missin
  assert.equal(w.SecretaryObjectChat.workStateHTML({status:'FAILED'}),'');
 });
 
+test('current operation follows the clock, replaces its predecessor and uses first person',t=>{
+ const w=setup(t,()=>[]),host=w.document.getElementById('detail');
+ const row={id:'operation-turn',status:'PROCESSING',work_state:'working',created_at:new Date().toISOString(),live:{message:'Выполняю: Создать презентацию PowerPoint',steps:[]}};
+ const render=()=>{host.innerHTML=w.SecretaryObjectChat.composerStatusHTML(row);return host.querySelector('.chat-current-operation');};
+ let operation=render();
+ assert.equal(operation.textContent,'Создаю презентацию PowerPoint');
+ assert.ok(host.querySelector('time').compareDocumentPosition(operation)&w.Node.DOCUMENT_POSITION_FOLLOWING);
+ for(const [message,expected] of [
+  ['Получен результат: Прочитать ресурс навыка','Читаю ресурс навыка'],
+  ['Шаг остановлен: Подобрать время встречи','Подбираю время встречи'],
+  ['Готовлю вызов: Проверить календарь','Проверяю календарь'],
+  ['Готовлю действие: Сохраняю файл','Сохраняю файл'],
+  ['Создать файл <img src=x onerror=bad()>','Создаю файл <img src=x onerror=bad()>']
+ ]){
+  row.live.message=message;operation=render();
+  assert.equal(operation.textContent,expected);assert.equal(host.querySelectorAll('.chat-current-operation').length,1);
+  assert.doesNotMatch(host.querySelector('[role="status"]').textContent,/Создаю презентацию PowerPoint|Выполняю:|Получен результат:|Шаг остановлен:/);
+  assert.equal(host.querySelector('img'),null);
+ }
+ const text=w.SecretaryObjectChat.dialogueHTML([{role:'assistant',content:'Вспомогательный статус',is_operation:true},{role:'assistant',content:'Обычный ответ модели'},{role:'user',content:'Учебное уточнение'}]);
+ host.innerHTML=text;assert.doesNotMatch(host.textContent,/Вспомогательный статус/);assert.match(host.textContent,/Обычный ответ модели/);assert.match(host.textContent,/Учебное уточнение/);
+});
+
 test('progress stays compact with long history and preserves expanded details on updates',async t=>{
  const w=setup(t,()=>[]),host=w.document.getElementById('detail');
  const full='Received calendar results\nChecking the full synthetic meeting goal with all conditions';
