@@ -395,6 +395,7 @@ func (s *Server) pluginRoutes() {
 				fail(422, "Invalid external_id")
 			}
 			seen[external] = true
+			q.workflowDeleteSourceMRRuns(str(plugin, "id"), []string{external})
 			command, err := q.db.Exec(q.Context, `DELETE FROM communication_events WHERE source_id=$1 AND event_type='external_task' AND external_id=$2`, plugin["source_id"], external)
 			check(err)
 			deleted += command.RowsAffected()
@@ -967,6 +968,7 @@ func (s *Server) pluginRoutes() {
 			q.disableResourceRules(instanceID)
 			data := q.one("SELECT source_id,package_manifest FROM plugin_installations WHERE id=$1", instanceID)
 			if boolean(obj(data, "package_manifest"), "delete_imported_data_on_delete") {
+				q.workflowDeleteSourceMRRuns(instanceID, nil)
 				q.exec("DELETE FROM communication_events WHERE source_id=$1", data["source_id"])
 			}
 			q.exec(`UPDATE communication_sources SET enabled=false,configuration_deleted=true,updated_at=now()

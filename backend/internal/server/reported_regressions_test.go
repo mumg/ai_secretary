@@ -87,6 +87,29 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatCapabilitiesQuestionUsesLiveCatalogWithoutArchive(t)
 				return
 			}
+			if tc.Kind == "gitlab_review_history_cleanup" {
+				TestWorkflowMRSkillSourceDeletionErasesOwnedReviewHistory(t)
+				return
+			}
+			if tc.Kind == "gitlab_workflow_failed_manual_retry" {
+				TestWorkflowMRSkillExplicitFailedRetryPreservesCheckpoint(t)
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=failed MR review|incremental review failure", "../../../plugins/gitlab/plugin.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("GitLab failed review recovery: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "gitlab_plugin_analysis" || tc.Kind == "gitlab_assignment_metrics" || tc.Kind == "gitlab_edited_comment" || tc.Kind == "gitlab_review_ci_revision" {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=complete long analysis|oversized analysis|large Unicode checkpoints|task-state codec|incremental metrics|edited issue comment|comment probes rotate|previous commit pipeline", "../../../plugins/gitlab/plugin.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("GitLab complete analysis regression: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "chat_processing_isolation" {
 				TestChatIntakeQueuesMessagesWithoutExecutingTheirModels(t)
 				TestChatWorkflowQueueSurvivesExhaustedBackgroundPool(t)

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -144,5 +145,91 @@ func TestPluginListRejectsMissingAndDuplicatePackages(t *testing.T) {
 		if _, err := LoadPluginList(list); err == nil {
 			t.Fatalf("accepted invalid plugin list %q", content)
 		}
+	}
+}
+
+func TestEveryBundledPluginInstallsFromManifest(t *testing.T) {
+	dir := t.TempDir()
+	names := []string{"jira_resources", "confluence_resources", "mts_link_meetings", "gitlab_resources", "microsoft_office", "plantuml", "mermaid"}
+	manifest := []map[string]string{}
+	for _, id := range names {
+		var data bytes.Buffer
+		writer := zip.NewWriter(&data)
+		file, err := writer.Create("manifest.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(file, `{"id":%q,"version":"1.0.0"}`, id)
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		fileName := id + ".secretary-plugin"
+		if err := os.WriteFile(filepath.Join(dir, fileName), data.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data.Bytes())
+		manifest = append(manifest, map[string]string{"id": id, "file": fileName, "version": "1.0.0", "sha256": hex.EncodeToString(sum[:])})
+	}
+	save := func(items []map[string]string) {
+		t.Helper()
+		data, _ := json.Marshal(items)
+		if err := os.WriteFile(filepath.Join(dir, "plugins.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(manifest)
+	uploaded := map[string]bool{}
+	uploadCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			io.WriteString(w, `{"items":[]}`)
+			return
+		}
+		uploadCount++
+		uploaded[r.Header.Get("X-Plugin-Filename")] = true
+		w.WriteHeader(201)
+	}))
+	defer server.Close()
+	if err := installBundledPluginPackages(server.URL, dir, server.Client()); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range names {
+		if !uploaded[id+".secretary-plugin"] {
+			t.Errorf("Bundled plugin omitted: %s", id)
+		}
+	}
+	if len(uploaded) != 7 {
+		t.Fatal("Unexpected plugin upload count", len(uploaded))
+	}
+	for _, kind := range []string{"checksum", "traversal", "duplicate", "identity", "missing"} {
+		t.Run(kind, func(t *testing.T) {
+			altered := make([]map[string]string, len(manifest))
+			for i, row := range manifest {
+				altered[i] = map[string]string{}
+				for k, v := range row {
+					altered[i][k] = v
+				}
+			}
+			switch kind {
+			case "checksum":
+				altered[len(altered)-1]["sha256"] = strings.Repeat("a", 64)
+			case "traversal":
+				altered[0]["file"] = "../outside.secretary-plugin"
+			case "duplicate":
+				altered = append(altered, altered[0])
+			case "identity":
+				altered[0]["id"] = "different_id"
+			case "missing":
+				altered[0]["file"] = "missing.secretary-plugin"
+			}
+			save(altered)
+			before := uploadCount
+			if err := installBundledPluginPackages(server.URL, dir, server.Client()); err == nil {
+				t.Fatal("Invalid bundle accepted")
+			}
+			if uploadCount != before {
+				t.Fatal("Invalid bundle partially installed")
+			}
+		})
 	}
 }

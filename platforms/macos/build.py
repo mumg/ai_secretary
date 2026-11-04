@@ -375,18 +375,20 @@ def verify_dmg(dmg, version):
 
 def verify_bundled_plugins(directory):
     packages = json.loads((directory / 'plugins.json').read_text())
-    if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'mr_review_workflow', 'microsoft_office', 'plantuml', 'mermaid'}:
-        raise ValueError('DMG must contain Jira, Confluence, MTS Link, GitLab, MR workflow, Microsoft Office and PlantUML/Mermaid plugins')
-    expected_files = {'jira.secretary-plugin', 'confluence.secretary-plugin', 'mts_link.secretary-plugin', 'gitlab.secretary-plugin', 'mr_workflow.secretary-plugin', 'microsoft_office.secretary-plugin', 'plantuml.secretary-plugin', 'mermaid.secretary-plugin'}
+    if {item['id'] for item in packages} != {'jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid'}:
+        raise ValueError('DMG must contain Jira, Confluence, MTS Link, GitLab, Microsoft Office and PlantUML/Mermaid plugins')
+    expected_files = {'jira.secretary-plugin', 'confluence.secretary-plugin', 'mts_link.secretary-plugin', 'gitlab.secretary-plugin', 'microsoft_office.secretary-plugin', 'plantuml.secretary-plugin', 'mermaid.secretary-plugin'}
     for item in packages:
         file = directory / item['file']
         if file.name not in expected_files or digest(file) != item['sha256']:
             raise ValueError(f'Invalid bundled plugin: {item["id"]}')
     skills = json.loads((directory / 'skills.json').read_text())
-    if len(skills) != 1 or skills[0]['id'] != 'mts-presentation' or skills[0]['file'] != 'mts-presentation.zip':
-        raise ValueError('DMG must contain the MWS presentation skill')
-    if digest(directory / skills[0]['file']) != skills[0]['sha256']:
-        raise ValueError('Invalid bundled presentation skill checksum')
+    if {item['id'] for item in skills} != {'mts-presentation', 'merge-request-review'} or len(skills) != 2:
+        raise ValueError('DMG must contain presentation and MR review skills')
+    for item in skills:
+        if item['file'] != f"{item['id']}.zip" or digest(directory / item['file']) != item['sha256']:
+            raise ValueError('Invalid bundled skill checksum')
+
 
 
 if __name__ == '__main__':

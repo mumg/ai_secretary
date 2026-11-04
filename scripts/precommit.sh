@@ -63,7 +63,6 @@ node --test plugins/mts_link/*.test.mjs
 node --test plugins/gitlab/*.test.mjs
 node --test plugins/confluence/*.test.mjs
 node --test plugins/jira/*.test.mjs
-node --test plugins/mr_workflow/*.test.mjs
 if [[ ! -d plugins/microsoft_office/node_modules ]]; then npm ci --ignore-scripts --prefix plugins/microsoft_office --no-audit --no-fund; fi
 npm test --prefix plugins/microsoft_office
 npm run build --prefix plugins/microsoft_office

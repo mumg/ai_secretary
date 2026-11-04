@@ -103,7 +103,7 @@ func (s *Server) pluginWorkflowRoutes() {
 		}
 		if runs := q.wfRows(`SELECT * FROM wf_runs WHERE id=$1 AND object_type='merge_request' AND input->'source'->>'id'=$2`, b["run_id"], p["id"]); len(runs) > 0 {
 			run := runs[0]
-			result := M{"id": run["id"], "state": run["state"], "result": obj(obj(run, "output"), "context")["review"], "requests": []M{}}
+			result := M{"id": run["id"], "state": run["state"], "result": obj(obj(run, "output"), "context")["review"], "requests": q.workflowMRSkillRequests(run)}
 			if run["state"] == "COMPLETED" && len(obj(obj(obj(run, "output"), "context"), "review")) == 0 {
 				result["state"] = "SKIPPED"
 			}
@@ -127,23 +127,12 @@ func (s *Server) pluginWorkflowRoutes() {
 		if !validUUID(str(b, "id")) || len(obj(b, "result")) == 0 || len(must(json.Marshal(b["result"]))) > 256<<10 {
 			fail(422, "Invalid data result")
 		}
+		if q.workflowMRSkillDataComplete(p, b) {
+			return M{"accepted": true}
+		}
 		r := q.one(`SELECT d.id,r.revision FROM workflow_data_requests d JOIN workflow_runs r ON r.id=d.run_id WHERE d.id=$1 AND r.source_plugin_id=$2 AND r.state='RUNNING' FOR UPDATE OF r,d`, b["id"], p["id"])
 		result := obj(b, "result")
-		if str(result, "revision") != str(r, "revision") {
-			fail(409, "Context revision does not match the workflow")
-		}
-		if _, ok := result["complete"].(bool); !ok {
-			fail(422, "Context completeness is required")
-		}
-		switch str(result, "status") {
-		case "available":
-		case "forbidden", "not_found", "unavailable", "too_large":
-			if boolean(result, "complete") {
-				fail(422, "Unavailable context cannot be complete")
-			}
-		default:
-			fail(422, "Invalid context status")
-		}
+		validateMRContextResult(result, str(r, "revision"))
 		result["source_id"], result["adapter_id"] = p["source_id"], p["adapter_id"]
 		q.exec(`UPDATE workflow_data_requests SET result=$2 WHERE id=$1 AND result IS NULL`, r["id"], must(json.Marshal(result)))
 		return M{"accepted": true}

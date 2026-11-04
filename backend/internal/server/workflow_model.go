@@ -116,6 +116,9 @@ func workflowComponent(id, label string, outputs ...string) M {
 		properties["proposal"] = M{"type": "array", "minItems": 1, "maxItems": 32, "title": "Конкретные параметры для подтверждения", "items": toolObject(M{"label": M{"type": "string", "minLength": 1, "maxLength": 100}, "value": M{"type": "string", "minLength": 1, "maxLength": 8000}}, "label", "value")}
 	}
 	component := M{"id": id, "name": label, "version": 1, "icon": "/admin/assets/workflow-icons/" + id + ".svg", "outputs": outputs, "parameters_schema": M{"type": "object", "properties": properties}, "builtin": true}
+	if id == "core.llm" {
+		component["llm_instructions"] = "Вызывает LLM с конвертом и инструкциями навыков, активированных core.skills.activate. Обычно пишет context.analysis по выбранной schema. Для ревью MR используй purpose=code_review после активации merge-request-review: полный original.content, original.complete=true и source.revision обязательны. Сервер дозагружает контекст той же ревизии через источник, перепроверяет замечания отдельным вызовом и пишет context.review (summary, revision, coverage, limitations, sources). Не создаёт задачу и не публикует ревью: это отдельные следующие шаги. Ошибка LLM останавливает шаг."
+	}
 	if id == "core.create_task" || id == "core.create_assignment" {
 		component["tool"], component["side_effects"], component["idempotent"] = true, true, false
 		component["output_schema"] = M{"type": "object"}
@@ -166,6 +169,7 @@ func workflowBuiltinComponents() []M {
 	c = append(c, processingToolComponents()...)
 	c = append(c, peopleToolComponents()...)
 	c = append(c, systemDiagnosticComponent())
+	c = append(c, workflowSkillActivationComponent())
 	c = append(c, skillToolComponents()...)
 	c = append(c, memoryToolComponents()...)
 	c = append(c, archiveToolComponents()...)
@@ -234,6 +238,7 @@ func (q *request) workflowSeed() {
 		q.workflowMigrateObjectTriggers()
 		q.workflowMigrateFallbackProcess()
 		q.workflowSyncBuiltinTemplates()
+		q.workflowMigrateMRSkill()
 		q.workflowRetireImplicitReviews()
 		q.workflowRetireEmptyMeetingTasks()
 		q.workflowRefreshUnmodifiedUpdates()

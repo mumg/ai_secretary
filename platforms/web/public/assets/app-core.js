@@ -14,6 +14,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           "'": "&#39;",
         })[c],
     );
+  function actionIcon(name) {
+    const paths = {copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',check:'<path d="m5 12 4 4L19 6"/>'};
+    return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[name]||paths.copy}</svg>`;
+  }
   function fileDownloadURL(value) {
     return typeof value === "string" && /^\/api\/v1\/files\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/download$/i.test(value);
   }
@@ -32,7 +36,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   md.validateLink = (value) => !!safeURL(value);
   md.renderer.rules.image = (tokens, idx, options, env) => {
     const src=tokens[idx].attrGet('src'), title=tokens[idx].content || tr('Изображение');
-    if (env.chat && fileDownloadURL(src)) return `<span class="chat-inline-image"><img src="${escape(src)}" alt="${escape(title)}" loading="lazy"><a href="${escape(src)}" download>${escape(tr('Сохранить изображение'))}</a></span>`;
+    if (env.chat && fileDownloadURL(src)) return `<span class="chat-inline-image"><a class="image-save-icon" href="${escape(src)}" download title="${escape(tr('Сохранить изображение'))}" aria-label="${escape(tr('Сохранить изображение'))}">${actionIcon("download")}</a><img src="${escape(src)}" alt="${escape(title)}" loading="lazy"></span>`;
     return escape(title);
   };
   const linkOpen =
@@ -55,8 +59,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   document.addEventListener('click', async event => {
     const button=event.target.closest?.('[data-chat-copy]');
     if (!button) return;
-    try {await navigator.clipboard.writeText(button.closest('pre').querySelector('code').textContent);button.textContent=tr('Код скопирован');}
-    catch {button.textContent=tr('Не удалось скопировать. Выделите текст вручную.');}
+    try {await navigator.clipboard.writeText(button.closest('pre').querySelector('code').textContent);button.innerHTML=actionIcon('check');button.title=tr('Код скопирован');button.setAttribute('aria-label',button.title);}
+    catch {button.title=tr('Не удалось скопировать. Выделите текст вручную.');button.setAttribute('aria-label',button.title);}
   });
   function chatMarkdown(value) {
     const env = {chat:true}, tokens = md.parse(String(value || ""), env);
@@ -71,7 +75,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const host=document.createElement('div');
     host.innerHTML=md.renderer.render(tokens, md.options, env);
     for (const pre of host.querySelectorAll('pre')) {
-      const button=document.createElement('button');button.type='button';button.className='copy-code';button.dataset.chatCopy='';button.textContent=tr('Копировать');pre.prepend(button);
+      const button=document.createElement('button');button.type='button';button.className='copy-code';button.dataset.chatCopy='';button.innerHTML=actionIcon('copy');button.title=tr('Копировать');button.setAttribute('aria-label',button.title);pre.prepend(button);
     }
     return host.innerHTML;
   }
@@ -159,6 +163,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   window.SecretaryCore = {
     escape,
+    actionIcon,
     safeURL,
     markdown,
     chatMarkdown,

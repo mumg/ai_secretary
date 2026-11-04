@@ -2,9 +2,6 @@ package server
 
 import (
 	"context"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"testing"
 )
 
@@ -83,14 +80,15 @@ func TestWorkflowFallbackOnlyForUnsubscribedObjectsAndNoTaskRecursion(t *testing
 
 func installMRProcessPackage(t *testing.T, s *Server) M {
 	t.Helper()
-	archive := filepath.Join(t.TempDir(), "synthetic.secretary-plugin")
-	if output, err := exec.Command("python3", "../../../plugins/mr_workflow/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
-		t.Fatal(err, string(output))
-	}
-	raw, err := os.ReadFile(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Preserve the old wire contract as a fixture, independently of the retired
+	// executable package. New distributions ship merge-request-review instead.
+	raw := testSourcePluginPackage(t, "1.0.3", func(manifest M) {
+		manifest["id"], manifest["label"], manifest["kind"] = "mr_review_workflow", "Synthetic legacy MR review", "workflow"
+		manifest["permissions"] = []string{pluginWorkflowExecute, pluginLLMAnalyze}
+		delete(manifest, "source_capabilities")
+		manifest["analysis_types"] = []M{{"id": "code_review", "label": "Synthetic review"}}
+		manifest["workflow_definitions"] = []M{{"id": "review_mr", "name": "Обработка MR с ревью кода", "description": "Обрабатывает объект MR и создаёт итоговую задачу", "graph": workflowMRDefault()}}
+	})
 	return uploadSourcePluginPackage(t, s, raw, 201)
 }
 

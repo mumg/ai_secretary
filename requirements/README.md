@@ -33,7 +33,7 @@
 | Очерёдность цепочек после первичного backfill | [message-processing-order.md](message-processing-order.md) |
 | Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
-| Внешние навыки, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
+| Внешние навыки, активация в процессах, ревью MR, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
 | Подключение каталогов навыков, прокси и проверка совместимости | [skill-catalogs.md](skill-catalogs.md) |
 | Универсальное чтение репозиториев и автоматический выбор источника | [repository-tools.md](repository-tools.md) |
 | Навык презентаций MWS и фирменные ресурсы | [mts-presentation-skill.md](mts-presentation-skill.md) |
@@ -79,3 +79,5 @@
 | Каталог инструментов, индивидуальное выполнение LLM, повторяемые функции и выбор в ревью | [tool-catalog.md](tool-catalog.md) |
 | Инструменты календарей Exchange, конференций МТС Линк и приглашений | [meeting-planning.md](meeting-planning.md) |
 | План оставшихся работ | [TODO.md](TODO.md) |
+| Системные уведомления, фокус приложения и непрочитанные итоги | [desktop-notifications.md](desktop-notifications.md) |
+| Встроенные плагины и навыки Windows, macOS и Linux | [desktop-bundles.md](desktop-bundles.md) |
