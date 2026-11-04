@@ -1,0 +1,14 @@
+{
+  "id": "chat-tool-grammar",
+  "kind": "chat_tool_grammar",
+  "status": "implemented",
+  "condition": "A synthetic user asks for available capabilities. A tool-planning response schema contains nested string maxLength values of 2000 and 4000. The Ollama-compatible backend rejects these bounded repetitions after emitting reasoning.",
+  "reported_behavior": "Tool planning fails with a generic model generation error, then repeats classification and fails again.",
+  "expected_behavior": "General capabilities can answer directly. Tool planning retains the complete object/action grammar while avoiding unsupported large bounded string repetitions in the Ollama wire schema. Original server validation rejects overlong outputs and invalid tool arguments. Explicit grammar rejection is terminal and classified without exposing provider content.",
+  "checks": [
+    "TestOllamaChatGrammarKeepsServerStringLimits",
+    "TestOllamaGrammarSchemaPreservesOrderAndOtherConstraints",
+    "TestLLMProviderErrorClassification"
+  ],
+  "live_check": "TestLiveChatToolStartSchemaGeneratesValidatedAnswer"
+}

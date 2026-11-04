@@ -29,7 +29,10 @@ func TestQueuedChatStreamsProgressAndModelAnswer(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		if obj(obj(obj(obj(body, "response_format"), "json_schema"), "schema"), "properties")["category"] != nil {
+		messages := workflowRecords(body["messages"])
+		var input M
+		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
+		if boolean(input, "classification_only") {
 			writeJSON(w, 200, M{"choices": []M{{"message": M{"content": `{"category":"search"}`}, "finish_reason": "stop"}}})
 			return
 		}

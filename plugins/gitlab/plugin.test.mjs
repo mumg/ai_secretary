@@ -53,14 +53,14 @@ function apiFixture() {
     state: 'opened', assignees: [{id: 11}], reviewers: [{id: 11}], sha: 'a'.repeat(40),
     description: 'Обновлён алгоритм', created_at: now, updated_at: now};
   const api = {
-    get: async () => ({data:mr}),
+    get: async path => ({data:path.includes('/issues/') ? issue : mr}),
     user: async () => ({id: 11, username: 'fictional'}),
     assignedIssues: async () => [issue],
     assignedMRs: async (_project, _user, role) => role === 'assignee' ? [mr] : [mr],
     notes: async () => [], issueLinks: async () => [], relatedMRs: async () => [],
     mrDiffs: async () => [{old_path: 'module.txt', new_path: 'module.txt', diff: '+changed'}],
     rawFile: async () => 'example content',
-    approvals: async () => ({approved_by: []}), pipelines: async () => [{status: 'success'}],
+    approvals: async () => ({approved_by: []}), pipelines: async () => [{sha:mr.sha,status: 'success'}],
     compare: async () => ({diffs: [{old_path: 'module.txt', new_path: 'module.txt', diff: '+next'}]}),
   };
   return {api, issue, mr};
@@ -575,4 +575,155 @@ test('missing optional MR workflow preserves assignments and can retry after ins
   assert.equal(f.workflows.length, 2);
   assert.equal(f.states.get(mrID).sha, g.mr.sha);
   assert.equal(f.states.get(mrID).analysis, 'Synthetic resumed review');
+});
+
+test('complete long analysis survives checkpoint recovery without losing final findings', async () => {
+  const f = fixture();
+  const answer = 'A'.repeat(8500) + '\n\nSYNTHETIC_FINAL_FINDING';
+  let calls = 0;
+  f.client.analyze = async () => { calls++; return answer; };
+  const state = {};
+  const result = await analyzeWithCheckpoint(f.client, 'gitlab:42:issue:7', 'issue',
+    'Synthetic long analysis', 'Short synthetic input', '', state);
+  assert.ok(result.endsWith('SYNTHETIC_FINAL_FINDING'), 'Final findings were silently removed');
+  const recovered = structuredClone(f.states.get('gitlab:42:issue:7'));
+  const resumed = await analyzeWithCheckpoint(f.client, 'gitlab:42:issue:7', 'issue',
+    'Synthetic long analysis', 'Short synthetic input', '', recovered);
+  assert.equal(resumed, answer);
+  assert.equal(calls, 1, 'A confirmed chunk was analyzed twice');
+});
+
+test('oversized analysis is visibly incomplete in the card and complete in its checkpoint', async () => {
+  const f = fixture(), {api, issue} = apiFixture();
+  api.assignedMRs = async () => [];
+  f.client.analyze = async () => 'B'.repeat(22000) + '\nSYNTHETIC_FINAL_FINDING';
+  await syncGitLab(config, f.client, api);
+  const card = f.batches.flatMap(batch => batch.tasks).filter(task =>
+    task.external_id === 'gitlab:42:issue:7').at(-1);
+  assert.ok(card.description.includes('Анализ неполный'), 'The card hid its output limit');
+  assert.ok(card.description.length <= 19500, 'The card exceeded the ingestion budget');
+  assert.ok(f.states.get('gitlab:42:issue:7').analysis.endsWith('SYNTHETIC_FINAL_FINDING'));
+});
+
+test('incremental metrics count all active assignments rather than only changed objects', async () => {
+  const f = fixture(), g = apiFixture();
+  let changedIssues = [];
+  g.api.issuePage = async (_project, _user, _page, options) =>
+    ({items: options.full ? [g.issue] : changedIssues, next: null});
+  g.api.mrPage = async (_project, _user, role, _page, options) =>
+    ({items: options.full && role === 'assignee' ? [g.mr] : [], next: null});
+  const initial = await syncGitLab(config, f.client, g.api);
+  assert.deepEqual([initial.issues, initial.mergeRequests], [1, 1]);
+  const unchanged = await syncGitLab(config, f.client, g.api);
+  assert.deepEqual([unchanged.issues, unchanged.mergeRequests], [1, 1],
+    'Unchanged active assignments disappeared from the source counters');
+  g.issue.assignees = []; changedIssues = [g.issue];
+  const removed = await syncGitLab(config, f.client, g.api);
+  assert.deepEqual([removed.issues, removed.mergeRequests], [0, 1]);
+  g.issue.assignees = [{id: 11}];
+  const restored = await syncGitLab(config, f.client, g.api);
+  assert.deepEqual([restored.issues, restored.mergeRequests], [1, 1]);
+  assert.equal(f.llm.length, 2, 'Lifecycle-only changes unexpectedly repeated analysis');
+});
+
+test('large Unicode checkpoints fit the task-state transport and recover all findings', async () => {
+  let saved;
+  const client = createGitLabClient({}, ({resource}) => async payload => {
+    if (resource !== 'taskState') return {};
+    if (payload.value !== undefined) {
+      assert.ok(Buffer.byteLength(JSON.stringify(payload.value)) <= 64 << 10,
+        'The checkpoint exceeds the signed task-state limit');
+      saved = structuredClone(payload.value);
+    }
+    return {found: true, value: structuredClone(saved)};
+  }, () => async () => ({answer: 'Unused'}));
+  const value = {analysis: 'Ж'.repeat(38000) + '\nSYNTHETIC_FINAL_FINDING',
+    progress: {index: 1, summary: 'Я'.repeat(16000)}, note_hashes: {'21': 'a'.repeat(64)}};
+  await client.taskState({external_id: 'gitlab:42:issue:7', value});
+  const recovered = await client.taskState({external_id: 'gitlab:42:issue:7'});
+  assert.deepEqual(recovered.value, value);
+});
+
+test('failed MR review is visible and only an explicit manual request authorizes retry', async () => {
+ const f=fixture(),g=apiFixture();
+ await syncGitLab(config,f.client,g.api);
+ g.mr.sha='b'.repeat(40);
+ f.client.workflowPoll=async()=>({state:'FAILED',error:'Synthetic outage'});
+ await syncGitLab(config,f.client,g.api);
+ const card=f.batches.flatMap(b=>b.tasks).filter(t=>t.external_id==='gitlab:42:mr:3').at(-1);
+ assert.match(card.description,/Ревью не завершено/);
+ assert.match(card.description,/Проверено workflow/,'Prior confirmed review disappeared');
+ assert.equal(f.workflows.at(-1).manual_requested_at,undefined);
+ f.events.set('gitlab:42:mr:3',{assignment_active:true,manual_requested_at:'synthetic-request-1'});
+ await syncGitLab(config,f.client,g.api);
+ assert.equal(f.workflows.at(-1).manual_requested_at,'synthetic-request-1');
+ assert.equal(f.results.at(-1).result,'failed');
+});
+
+test('task-state codec accepts legacy objects and rejects corrupt or oversized recovery data', async () => {
+ let calls=0, reply={found:true,value:{analysis:'Synthetic legacy result'}};
+ const client=createGitLabClient({},({resource})=>async()=>{if(resource==='taskState')calls++;return reply;},()=>async()=>({}));
+ assert.deepEqual((await client.taskState({external_id:'synthetic'})).value,reply.value);
+ reply={found:true,value:{_state_encoding:'gzip-base64-v1',data:'invalid'}};
+ await assert.rejects(client.taskState({external_id:'synthetic'}));
+ const before=calls;
+ await assert.rejects(client.taskState({external_id:'synthetic',value:{analysis:'A'.repeat(4<<20)}}),/recovery budget/);
+ assert.equal(calls,before,'Oversized input reached the server');
+});
+
+test('incremental review failure preserves active assignments without failing source connectivity', async () => {
+ const f=fixture(),g=apiFixture();
+ g.api.issuePage=async()=>({items:[g.issue],next:null});
+ g.api.mrPage=async(_project,_user,role)=>({items:role==='assignee'?[g.mr]:[],next:null});
+ await syncGitLab(config,f.client,g.api);
+ g.mr.sha='c'.repeat(40);
+ f.client.workflowPoll=async()=>({state:'FAILED',error:'Synthetic outage'});
+ const result=await syncGitLab(config,f.client,g.api);
+ assert.equal(result.analysisFailures,1);
+ assert.deepEqual([result.issues,result.mergeRequests],[1,1]);
+ assert.ok(f.context.get('gitlab_sync').last_sync);
+ assert.equal(f.events.get('gitlab:42:mr:3').assignment_active,true);
+});
+
+test('edited issue comment is discovered even without issue timestamp or incremental feed changes', async () => {
+ const f=fixture(),g=apiFixture();
+ let body='Synthetic original condition';
+ g.api.get=async path=>({data:path.includes('/issues/')?g.issue:g.mr});
+ g.api.notes=async(_project,kind)=>kind==='issues'?[{id:88,body,system:false,created_at:now}]:[];
+ g.api.issuePage=async(_project,_user,_page,options)=>({items:options.full?[g.issue]:[],next:null});
+ g.api.mrPage=async(_project,_user,role,_page,options)=>({items:options.full&&role==='assignee'?[g.mr]:[],next:null});
+ await syncGitLab(config,f.client,g.api);
+ const count=f.llm.length;
+ body='Synthetic revised condition with smoke test';
+ await syncGitLab(config,f.client,g.api);
+ assert.equal(f.llm.length,count+1,'An unchanged issue timestamp hid its edited comment');
+ assert.match(f.llm.at(-1).input,/revised condition with smoke test/);
+ await syncGitLab(config,f.client,g.api);
+ assert.equal(f.llm.length,count+1,'Unchanged probed notes repeated analysis');
+});
+
+test('comment probes rotate through active issues within a fixed request budget', async () => {
+ const f=fixture(),g=apiFixture();
+ const issues=Array.from({length:25},(_,n)=>({...g.issue,iid:n+1}));let reads=[];
+ g.api.get=async path=>({data:path.includes('/issues/')?issues.find(i=>path.endsWith('/'+i.iid)):g.mr});
+ g.api.notes=async(_project,kind,iid)=>{if(kind==='issues')reads.push(iid);return [];};
+ g.api.issuePage=async(_project,_user,_page,options)=>({items:options.full?issues:[],next:null});
+ g.api.mrPage=async(_project,_user,role,_page,options)=>({items:options.full&&role==='assignee'?[g.mr]:[],next:null});
+ await syncGitLab(config,f.client,g.api);const count=f.llm.length;reads=[];
+ await syncGitLab(config,f.client,g.api);assert.equal(reads.length,20);const first=[...reads];reads=[];
+ await syncGitLab(config,f.client,g.api);assert.equal(reads.length,5);
+ assert.equal(new Set([...first,...reads]).size,25,'Some active issues were starved');
+ assert.equal(f.llm.length,count,'Unchanged probes reanalyzed issue content');
+});
+
+test('MR review never presents a previous commit pipeline as current CI', async () => {
+ const f=fixture(),g=apiFixture();
+ g.api.pipelines=async()=>[{sha:'b'.repeat(40),status:'success'}];
+ g.mr.head_pipeline={sha:'b'.repeat(40),status:'success'};
+ await syncGitLab(config,f.client,g.api);
+ assert.match(f.workflows[0].input.content,/CI текущей ревизии.*неизвестно/);
+ assert.doesNotMatch(f.workflows[0].input.content,/CI[^\n]*success/);
+ g.mr.sha='c'.repeat(40);g.mr.head_pipeline={sha:g.mr.sha,status:'failed'};
+ await syncGitLab(config,f.client,g.api);
+ assert.match(f.workflows.at(-1).input.content,/CI текущей ревизии.*failed/);
 });

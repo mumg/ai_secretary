@@ -1,0 +1,15 @@
+{
+  "id": "chat-delete-restores-prompt",
+  "kind": "chat_delete_draft",
+  "status": "implemented",
+  "condition": "A user enters a fictional prompt in an empty AI chat, sends it and then deletes the last conversation. The same case is checked after explicit conversation creation and after a failed send.",
+  "reported_behavior": "Deleting the last conversation restores the old prompt from the untitled conversation draft into the composer.",
+  "expected_behavior": "Deleting the last conversation leaves an empty composer, including after leaving and returning to chat. Other conversations retain their drafts. Failed sending or deletion preserves the current draft until a successful deletion.",
+  "checks": [
+    "deleting the last chat leaves an empty composer instead of restoring its submitted prompt",
+    "deleting the last chat clears the previous untitled draft after explicit conversation creation",
+    "failed sending retains the new conversation draft without resurrecting it after deletion",
+    "chat conversations can be created, switched and deleted without mixing messages",
+    "failed chat deletion preserves conversation and history"
+  ]
+}

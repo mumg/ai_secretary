@@ -2,6 +2,68 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {handlers} from './plugin.mjs';
 import {createSignedTransport} from '../../plugin-sdk/index.mjs';
+import {runToolWorker,ToolInputError} from '../../plugin-sdk/tools.mjs';
+import {mkdtemp,mkdir,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {Readable} from 'node:stream';
+
+test('worker exposes opted-in input diagnostics and conceals unexpected exceptions',async()=>{
+ for(const error of [new ToolInputError('/items/2: text does not fit; enlarge the box'),new Error('sensitive-library-details')]){
+  const stop=new AbortController();let completion;
+  await runToolWorker({signal:stop.signal,pollMs:1,transport:{baseUrl:'http://localhost',pluginId:'synthetic',secret:'a'.repeat(64),fetchImpl:async(url,options)=>{
+   if(url.endsWith('component-claim'))return {status:200,json:async()=>({step:{id:'step',lease_token:'lease',component:'synthetic:validate',mode:'live',parameters:{},file_transport:'binary'}})};
+   completion=JSON.parse(options.body);stop.abort();return {status:200,json:async()=>({accepted:true})};
+  }},handlers:{validate:async()=>{throw error;}}});
+  if(error instanceof ToolInputError){assert.match(completion.error,/\/items\/2: text does not fit; enlarge the box/);assert.equal(completion.outcome_unknown,false);}
+  else {assert.doesNotMatch(completion.error,/sensitive-library-details/);assert.equal(completion.outcome_unknown,true);}
+ }
+ assert.equal(new ToolInputError('x'.repeat(900)+'\n').message.length,800);
+ assert.doesNotMatch(new ToolInputError('bad\ninput\u0000').message,/[\x00-\x1f]/);
+});
+
+test('actual Office fit error reaches the caller with its field and correction',async()=>{
+ const stop=new AbortController();let completion;
+ const parameters={theme:{min_font_size:18},slides:[{blocks:[{type:'text',text:'Учебная строка, которая не помещается',x:.5,y:.5,w:.3,h:.1,font_size:18}]}]};
+ await runToolWorker({signal:stop.signal,pollMs:1,transport:{baseUrl:'http://localhost',pluginId:'synthetic',secret:'a'.repeat(64),fetchImpl:async(url,options)=>{
+  if(url.endsWith('component-claim'))return {status:200,json:async()=>({step:{id:'step',lease_token:'lease',component:'synthetic:preview_pptx',mode:'live',parameters,file_transport:'binary'}})};
+  completion=JSON.parse(options.body);stop.abort();return {status:200,json:async()=>({accepted:true})};
+ }},handlers:handlers()});
+ assert.match(completion.error,/\/slides\/0\/blocks\/0/);
+ assert.match(completion.error,/minimum 18pt/);assert.match(completion.error,/h=0\.10 in/);assert.match(completion.error,/h >= [0-9.]+ in/);
+ assert.equal(completion.outcome_unknown,false);assert.equal(completion.preview_output,undefined);
+});
+
+test('workspace result streams to a file and sends only a path to the core',async t=>{
+ const root=await mkdtemp(path.join(tmpdir(),'synthetic-office-workspace-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ await mkdir(path.join(root,'cache'));let completion;const stop=new AbortController();
+ const workspace={root,inputs:{},output_directory:'calls/synthetic/outputs',cache_directory:'cache',max_file_bytes:2**31};
+ await runToolWorker({signal:stop.signal,pollMs:1,transport:{baseUrl:'http://localhost',pluginId:'synthetic',secret:'a'.repeat(64),fetchImpl:async(url,options)=>{
+  if(url.endsWith('component-claim'))return {status:200,json:async()=>({step:{id:'synthetic',lease_token:'lease',component:'synthetic:create',mode:'live',parameters:{},file_transport:'binary',workspace}})};
+  completion=JSON.parse(options.body);assert.ok(Buffer.byteLength(options.body)<1000);stop.abort();return {status:200,json:async()=>({accepted:true})};
+ }},handlers:{create:async(args,{workspace})=>({format:'pptx',file_output:await workspace.writeOutput(Readable.from((function*(){for(let i=0;i<24;i++)yield Buffer.alloc(1024*1024,31);})()))})}});
+ assert.equal(completion.binary_output,undefined);assert.equal(completion.result.format,'pptx');
+ const output=await readFile(path.join(root,completion.file_output.path));assert.equal(output.length,24*1024*1024);assert.equal(output.at(-1),31);
+});
+
+test('permanent result rejection is reported to the chat without rerunning generation',async()=>{
+ const stop=new AbortController(),bodies=[];let executions=0;
+ await runToolWorker({signal:stop.signal,pollMs:1,transport:{baseUrl:'http://localhost',pluginId:'synthetic',secret:'a'.repeat(64),fetchImpl:async(url,options)=>{
+  if(url.endsWith('component-claim'))return {status:200,json:async()=>({step:{id:'step',lease_token:'lease',component:'synthetic:create',mode:'live',parameters:{},file_transport:'binary'}})};
+  bodies.push(JSON.parse(options.body));if(bodies.length===1)return {status:422,json:async()=>({detail:'Synthetic incompatible result'})};
+  stop.abort();return {status:200,json:async()=>({accepted:true})};
+ }},handlers:{create:async()=>{executions++;return {binary_output:{data_base64:'eA=='}};}}});
+ assert.equal(executions,1);assert.equal(bodies.length,2);assert.match(bodies[1].error,/HTTP 422/);assert.equal(bodies[1].outcome_unknown,false);
+});
+
+test('transport failure across polling iterations retries the same completion',async()=>{
+ const stop=new AbortController();let executions=0,claims=0,completions=0;
+ await runToolWorker({signal:stop.signal,pollMs:1,transport:{baseUrl:'http://localhost',pluginId:'synthetic',secret:'a'.repeat(64),sleep:async()=>{},fetchImpl:async(url)=>{
+  if(url.endsWith('component-claim')){claims++;return {status:200,json:async()=>({step:{id:'step',lease_token:'lease',component:'synthetic:create',mode:'live',parameters:{},file_transport:'binary'}})};}
+  completions++;if(completions<=4)return {status:503,json:async()=>({detail:'Temporary transport failure'})};stop.abort();return {status:200,json:async()=>({accepted:true})};
+ }},handlers:{create:async()=>{executions++;return {format:'pptx',binary_output:{data_base64:'eA=='}};}}});
+ assert.equal(executions,1);assert.equal(claims,1);assert.equal(completions,5);
+});
 
 for (const [format,args] of Object.entries({docx:{blocks:[{type:'paragraph',text:'Synthetic document'}]},xlsx:{sheets:[{name:'Sheet',rows:[['Synthetic document']]}]},pptx:{slides:[{title:'Synthetic document',blocks:[]}]}})) {
  test(`${format} handler returns bytes and reads only host supplied bytes`,async()=>{

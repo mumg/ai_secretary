@@ -1,0 +1,10 @@
+{
+  "id": "chat-saved-working-discussion",
+  "kind": "chat_saved_working_discussion",
+  "condition": "A chat has a saved four-page working document. Page3 and page4 have different titles; page4 has no selected graphic. An earlier assistant answer mistakenly labels page4 with page3 and invents a planned graphic. The user asks about the current saved page without editing it.",
+  "reported_behavior": "Conversational answers lacked the actual saved working index, reused a semantically similar historical fragment and mixed up the page title/order and selected graphics.",
+  "expected_behavior": "Every chat path, including classification and ordinary discussion, receives the current chat-scoped working index. Actual saved titles/order and selected elements take precedence over old assistant claims or plans. No foreign-chat data is included.",
+  "checks": [
+    "TestAllChatCallsReceiveSavedWorkingIndex"
+  ]
+}

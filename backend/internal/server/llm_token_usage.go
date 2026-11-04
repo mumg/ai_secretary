@@ -155,7 +155,7 @@ func (q *request) llmTokenUsage() M {
 			}
 		}
 	}
-	labels := M{"embedding_index": "Индексация базы знаний", "embedding_search": "Поиск по базе знаний", "embedding_check": "Проверка модели эмбеддингов",
+	labels := M{"chat_context_embedding": "Индексация контекста чата", "chat_context_search": "Поиск в контексте чата", "embedding_index": "Индексация базы знаний", "embedding_search": "Поиск по базе знаний", "embedding_check": "Проверка модели эмбеддингов",
 		"tool_catalog_index": "Индексация каталога инструментов", "tool_catalog_search": "Поиск по каталогу инструментов"}
 	for _, kind := range q.llmAnalysisTypes() {
 		labels[str(kind, "id")] = kind["label"]

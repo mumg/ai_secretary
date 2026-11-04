@@ -1,0 +1,9 @@
+{
+  "id": "presentation-style-confirmation",
+  "kind": "chat_presentation_skill_continuation",
+  "status": "pending",
+  "condition": "A chat is editing a presentation in the MWS style. The user first asks for a dark gradient without separately confirming a departure from the selected method.",
+  "reported_behavior": "The chat rendered a flat dark version and changed the working theme before a separate confirmation. A trial preview bypassed the method's agreement step; the unsupported gradient was replaced with a solid fill.",
+  "expected_behavior": "The current skill method first explains the departure and asks for separate confirmation, leaving the working revision and all previews unchanged. A trial copy is not a bypass. Unsupported effects are explained and alternatives agreed before application. Method instructions remain in the skill and are available to planning and result checks.",
+  "checks": ["TestChatCompletionReviewKeepsOneSkillMethodAndActualEvidence", "TestSavedArtifactRestoresSkillAcrossTurnsAndServerRestart", "TestSkillMethodUpdateKeepsUnchangedAssetReferences", "TestLiveMWSStyleDepartureRequiresSeparateAgreement", "TestLiveMWSPresentationSimulatedUser/C-gradient"]
+}

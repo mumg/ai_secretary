@@ -11,6 +11,44 @@ import (
 	"unicode/utf8"
 )
 
+func chatWorkingDiscussionFixture(t *testing.T, s *Server) M {
+	t.Helper()
+	previous := chatContextFixture(t, s, "", "Подготовь учебный документ из четырёх страниц.", true)
+	policySQL(t, s, "UPDATE chat_requests SET answer=$2 WHERE id=$1", previous["id"], "На четвёртой странице «Целевая схема» выбрана иллюстрация «Архитектурный контур».")
+	pages := []M{}
+	for _, title := range []string{"Обзор проекта", "Проверка условий", "Целевая схема", "Среда выполнения"} {
+		pages = append(pages, M{"id": newID(), "title": title, "notes": "Учебное содержание", "blocks": []M{{"type": "text", "text": title, "x": .6, "y": .4, "w": 11., "h": 1., "font_size": 28}}})
+	}
+	contextSave(t, s, previous, M{"title": "Учебный документ", "summary": "Четыре страницы, пока только заголовки; графика не выбрана.", "value": M{"filename": "neutral-document.pptx", "slides": pages}})
+	return chatContextFixture(t, s, str(previous, "session_id"), "Как называется четвёртая страница сохранённого документа и какая графика на ней фактически выбрана? Ответь коротко по текущему макету.", false)
+}
+
+func TestAllChatCallsReceiveSavedWorkingIndex(t *testing.T) {
+	t.Setenv("RAG_EMBEDDING_URL", "")
+	t.Setenv("RAG_EMBEDDING_MANAGED_URL", "")
+	s := testServer(t)
+	current := chatWorkingDiscussionFixture(t, s)
+	foreign := chatContextFixture(t, s, "", "Чужой учебный документ FOREIGN-117", true)
+	contextSave(t, s, foreign, M{"title": "FOREIGN-117", "value": M{"slides": []M{{"id": newID(), "title": "Чужая страница"}}}})
+	policyJob(t, s, func(q *request) {
+		q.workflowRun = M{"id": newID(), "object_type": "chat", "object_id": current["id"], "mode": "live"}
+		for _, purpose := range []AnalysisPurpose{"chat_intent", "chat_conversation", "chat_tools"} {
+			packed, _, err := q.chatLLMInput(AnalysisRequest{Purpose: purpose, Input: M{"query": current["query"]}}, M{"provider": "openai_compatible", "model": "synthetic-index"}, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			index := workflowRecords(obj(M{"input": packed}, "input")["working_context"])
+			if len(index) != 1 || strings.Contains(string(workflowJSON(index)), "FOREIGN-117") {
+				t.Fatal("Saved state missing or crossed chat scope", purpose, index)
+			}
+			pages := workflowRecords(obj(index[0], "overview")["pages"])
+			if len(pages) != 4 || str(pages[3], "title") != "Среда выполнения" || len(workflowRecords(pages[3]["images"])) != 0 {
+				t.Fatal("Current page order or selected graphics were replaced by old dialogue", purpose, pages)
+			}
+		}
+	})
+}
+
 func TestLongChatSourceUsesToolsInsteadOfArchiveSearch(t *testing.T) {
 	s := testServer(t)
 	var agentCalled atomic.Bool
@@ -216,6 +254,18 @@ func TestChatCannotFinishFromAnUnreadContinuedSource(t *testing.T) {
 			return M{"category": "tools", "continuation_request_id": source["id"]}
 		}
 		return M{"understanding": M{"goal": "Повторить создание документа по полному материалу", "completion_criteria": []string{"Сохранён готовый документ"}, "scope": []string{"Только исходный синтетический материал"}}, "plan": []string{}, "current_step": "Ответить", "action": "answer", "answer": "Готово", "completion": M{"status": "achieved", "basis": "Synthetic unsupported claim"}}
+	}, nil, nil, func(input M) any {
+		readToEnd := false
+		for _, observation := range workflowRecords(input["observations"]) {
+			result := obj(observation, "result")
+			if observation["tool_id"] == "core.chat_context.read_message" && boolean(observation, "server_read") && !boolean(result, "has_more") {
+				readToEnd = true
+			}
+		}
+		if !readToEnd {
+			t.Error("completion review ran before the missing source was read to its end")
+		}
+		return M{"valid": false, "issues": []string{"Чтение материала не подтверждает создание документа."}}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Повтори"}, 202).(map[string]any))
 	s.processChat(context.Background())

@@ -29,6 +29,7 @@ import (
 type M = store.Record
 type Server struct {
 	Pool                   *pgxpool.Pool
+	chatProcessor          bool // Dedicated chat connections and PostgreSQL wake channel.
 	Config                 config.Config
 	Version                string
 	mux                    *http.ServeMux
@@ -37,9 +38,11 @@ type Server struct {
 	gateway                gatewayState
 	push                   notificationTransport
 	processingWake         processingWake
+	chatNotifications      chatNotifications
 	watchdog               workerWatchState
 	addressBook            addressBookState
 	supportDiag            supportDiagnosticCatalogState
+	systemDiag             systemDiagnosticState
 	llmTokenRatios         sync.Map // conservative observed token/byte ratios
 	llmChatBudgets         sync.Map // per-model advertised or learned chat packing budgets
 	llmThinkingUnsupported sync.Map // models whose server refused the reasoning mode
@@ -53,6 +56,10 @@ type Server struct {
 		sync.Mutex
 		drafts map[string]diagnosticDraft
 	}
+	// These hooks are set by a trusted server-side authorization integration,
+	// never by chat arguments, project metadata or HTTP identity headers.
+	SystemDiagnosticAccess  func(*http.Request) (string, bool)
+	SystemDiagnosticAllowed func(string) bool
 }
 type request struct {
 	context.Context
@@ -293,6 +300,7 @@ func New(pool *pgxpool.Pool, c config.Config, version string) *Server {
 		_, _ = w.Write(contracts.PluginOpenAPI)
 	})
 	s.routes()
+	s.systemDiagnosticRoutes()
 	for _, prefix := range []string{"/app/assets/", "/admin/assets/"} {
 		assets := http.StripPrefix(prefix, http.FileServer(http.Dir(filepath.Join(c.WebDir, "assets"))))
 		s.mux.HandleFunc("GET "+prefix, func(w http.ResponseWriter, r *http.Request) {
@@ -396,6 +404,10 @@ func (s *Server) route(pattern string, transaction bool, fn func(*request) any) 
 			return
 		}
 		if file, ok := result.(pluginFileDownload); ok {
+			file.write(w)
+			return
+		}
+		if file, ok := result.(streamedPluginFile); ok {
 			file.write(w)
 			return
 		}

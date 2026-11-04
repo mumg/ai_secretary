@@ -1,0 +1,13 @@
+{
+  "id": "chat-presentation-skill-continuation",
+  "kind": "chat_presentation_skill_continuation",
+  "status": "implemented",
+  "condition": "A user creates a branded presentation draft with a skill and requests the final file in the following message.",
+  "reported_behavior": "The next turn loses the skill method, so the assistant omits reading the generated PPTX and disclosing the unembedded fonts.",
+  "expected_behavior": "The saved artifact retains skill references across turns and server restarts. Current enabled state and digest are checked again, and another conversation cannot inherit the method.",
+  "checks": [
+    "TestSavedArtifactRestoresSkillAcrossTurnsAndServerRestart",
+    "TestSkillMethodUpdateKeepsUnchangedAssetReferences",
+    "TestChatCompletionReviewKeepsOneSkillMethodAndActualEvidence"
+  ]
+}

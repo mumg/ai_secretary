@@ -43,7 +43,8 @@
     "updated_at",
     "edited_at",
     "viewed_at",
-    "source_messages"
+    "source_messages",
+    "notification_revision"
   ],
   "TaskSourceRead": [
     "id",
@@ -120,7 +121,9 @@
     "brief_summary",
     "time_known",
     "time_basis",
-    "received_at"
+    "received_at",
+    "viewed_at",
+    "notification_revision"
   ],
   "ParticipantMeetingSummary": [
     "source_event_id",
@@ -162,7 +165,9 @@
     "time_basis",
     "received_at",
     "participants",
-    "participant_summaries"
+    "participant_summaries",
+    "viewed_at",
+    "notification_revision"
   ],
   "MeetingResultPage": [
     "items",

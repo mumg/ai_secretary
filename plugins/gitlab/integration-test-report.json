@@ -1,182 +1,337 @@
 {
-  "date": "2026-10-14",
-  "overall_result": "completed_with_open_findings",
-  "privacy": "Synthetic fixtures only; account names, server addresses, credentials and private object identifiers are omitted.",
+  "date": "2026-11-04",
+  "overall_result": "completed_with_fixes",
+  "privacy": "Only synthetic fixtures are described; credentials, account names, private paths, source IDs and private object IDs are omitted.",
   "environment": {
-    "platform": "local macOS",
-    "application_version": "0.8.2",
-    "gitlab_server_version": "19.4.2",
-    "plugin_version": "1.0.6",
-    "plugin_sha256": "2a3ecde4fdceb55e63a9d9c63198200d2e92abb5b14a2350e9448e9170ed0ae8",
-    "llm_provider": "ollama",
-    "llm_model": "qwen3:4b",
-    "llm_context_length": 16384
-  },
-  "installed_configuration": {
-    "enabled": true,
-    "runtime_state": "RUNNING",
-    "runtime_error": "",
-    "poll_interval_seconds": 300,
-    "initial_sync_days": 30,
-    "scope": "selected test parent group including subgroups, plus one explicit project",
-    "token_scopes": [
+    "platform": "local macOS, primary devel worktree",
+    "application_version": "0.8.58+dev.gitlab-qa.final",
+    "release_base_version": "0.8.58",
+    "gitlab_server_version": "19.5.3",
+    "plugin_version": "1.1.11",
+    "plugin_sha256": "736ef312b575aec8d1f9b6556dcc653e3accb6f24672fd2acd37725761433823",
+    "llm_provider": "openai_compatible",
+    "llm_model": "qwen3.8:27b",
+    "llm_context_length": 16384,
+    "source_token_scopes": [
       "read_api"
     ],
-    "token_expires_at": "2027-01-12",
-    "credential_file_mode": "0600",
-    "active_fixture_cards": 2,
-    "completed_fixture_cards": 1
+    "isolation": "Dedicated UTF8/en_US.UTF-8 PostgreSQL, local API and worker; existing Secretary installation was not replaced."
   },
+  "live_checks": [
+    {
+      "name": "exactly_three_cards_without_role_or_scope_duplicates",
+      "passed": true
+    },
+    {
+      "name": "explicit_project_scope_overrides_group_inheritance",
+      "passed": true
+    },
+    {
+      "name": "real_llm_incorporates_pdf_requirement",
+      "passed": true
+    },
+    {
+      "name": "real_llm_review_identifies_argument_defect_using_same_sha_helper",
+      "passed": true,
+      "expected_cents": 27000,
+      "actual_cents": 97000
+    },
+    {
+      "name": "unchanged_poll_does_not_duplicate_cards_or_call_llm",
+      "passed": true
+    },
+    {
+      "name": "manual_unchanged_issue_and_mr_skip_llm",
+      "passed": true
+    },
+    {
+      "name": "issue_lifecycle_preserves_identity_analysis_and_llm_budget",
+      "passed": true
+    },
+    {
+      "name": "work_item_lifecycle_preserves_identity_analysis_and_llm_budget",
+      "passed": true
+    },
+    {
+      "name": "reviewer_approval_keeps_dual_role_mr_active",
+      "passed": true
+    },
+    {
+      "name": "approved_reviewer_only_mr_completes",
+      "passed": true
+    },
+    {
+      "name": "unapproval_reopens_same_card",
+      "passed": true
+    },
+    {
+      "name": "mr_unassign_and_reassign_preserve_identity",
+      "passed": true
+    },
+    {
+      "name": "mr_close_reopen_preserves_identity",
+      "passed": true
+    },
+    {
+      "name": "role_and_state_changes_do_not_repeat_code_review",
+      "passed": true
+    },
+    {
+      "name": "title_discussion_and_ci_updates_without_commits_skip_llm",
+      "passed": true
+    },
+    {
+      "name": "real_mr_diff_pagination",
+      "passed": true,
+      "files": 103
+    },
+    {
+      "name": "real_repository_tree_pagination_and_immutable_revision",
+      "passed": true
+    },
+    {
+      "name": "oversized_repository_file_is_explicitly_incomplete",
+      "passed": true
+    },
+    {
+      "name": "binary_context_is_not_presented_as_text",
+      "passed": true
+    },
+    {
+      "name": "missing_file_is_explicitly_unavailable",
+      "passed": true
+    },
+    {
+      "name": "repository_path_escape_rejected",
+      "passed": true
+    },
+    {
+      "name": "real_repository_text_search_is_bound_to_review_revision",
+      "passed": true
+    },
+    {
+      "name": "terminal_failure_is_visible_with_previous_confirmed_review",
+      "passed": true
+    },
+    {
+      "name": "terminal_failure_does_not_retry_on_normal_polls",
+      "passed": true
+    },
+    {
+      "name": "processing_failure_keeps_source_healthy_and_counts_all_active_assignments",
+      "passed": true
+    },
+    {
+      "name": "explicit_manual_retry_recovers_same_run_and_card_with_real_llm",
+      "passed": true,
+      "coverage": "snapshot"
+    },
+    {
+      "name": "recovered_unchanged_manual_review_skips_llm",
+      "passed": true
+    },
+    {
+      "name": "current_sha_does_not_inherit_previous_successful_pipeline",
+      "passed": true
+    },
+    {
+      "name": "real_llm_review_does_not_claim_old_ci_success_for_new_commit",
+      "passed": true
+    },
+    {
+      "name": "edited_comment_without_parent_timestamp_change_is_automatically_reanalyzed",
+      "passed": true
+    },
+    {
+      "name": "invalid_pat_is_visible_and_preserves_all_cards_and_analysis",
+      "passed": true
+    },
+    {
+      "name": "restoring_pat_recovers_without_duplicate_cards_or_llm",
+      "passed": true
+    },
+    {
+      "name": "two_accounts_authenticated_and_authorized_scope_catalog_loaded",
+      "passed": true
+    },
+    {
+      "name": "source_pat_read_api_rejects_write_attempt_with_403",
+      "passed": true
+    },
+    {
+      "name": "new_issue_comment_reanalyzes_once_and_keeps_previous_pdf_requirement",
+      "passed": true
+    },
+    {
+      "name": "source_restart_preserves_confirmed_checkpoints_without_llm_replay",
+      "passed": true
+    },
+    {
+      "name": "merging_reviewed_mr_completes_same_card_without_llm",
+      "passed": true
+    },
+    {
+      "name": "deselecting_project_removes_only_its_cards_without_reanalyzing_retained_scope",
+      "passed": true
+    },
+    {
+      "name": "independent_account_source_imports_only_its_direct_assignment",
+      "passed": true
+    },
+    {
+      "name": "deleting_source_removes_its_cards_and_analysis_preserving_other_source",
+      "passed": true
+    },
+    {
+      "name": "deleting_final_source_removes_remaining_imported_cards_and_analysis",
+      "passed": true
+    },
+    {
+      "name": "two_read_only_accounts_have_isolated_assignments_and_real_mr_review",
+      "passed": true
+    },
+    {
+      "name": "project_deselection_erases_owned_review_runs_and_preserves_other_source",
+      "passed": true
+    },
+    {
+      "name": "reselected_project_can_recreate_clean_review_after_history_removal",
+      "passed": true
+    },
+    {
+      "name": "source_deletion_erases_owned_review_runs_checkpoints_and_events_preserving_other_source",
+      "passed": true
+    },
+    {
+      "name": "final_temporary_source_deletion_removes_remaining_cards",
+      "passed": true
+    },
+    {
+      "name": "final_package_digest_matches_loaded_source_package",
+      "passed": true
+    }
+  ],
+  "fixes": [
+    {
+      "case": "gitlab-analysis-truncation",
+      "result": "Complete model answers survive checkpoints. Cards explicitly disclose the display limit. Bounded source-side compression preserves large Unicode state within the core wire limit."
+    },
+    {
+      "case": "gitlab-incremental-assignment-metrics",
+      "result": "Counters include unchanged active assignments and update for unassignment/reassignment without model calls."
+    },
+    {
+      "case": "gitlab-workflow-failed-manual-retry",
+      "result": "A current explicit request resumes the same failed run once with its checkpoint and bounded retry budget. Terminal failure is visible with prior confirmed review. Incremental review errors do not interrupt other assignments or mark source connectivity failed."
+    },
+    {
+      "case": "gitlab-edited-comment-without-parent-update",
+      "result": "At most twenty active Issues and Issues-API Tasks are probed per poll in rotation. Note-body changes trigger analysis even when the parent updated_at is unchanged; unchanged content skips LLM."
+    },
+    {
+      "case": "gitlab-review-ci-wrong-sha",
+      "result": "Only CI records matching the reviewed SHA are presented as current. A historical success cannot validate a new head."
+    },
+    {
+      "case": "gitlab-source-review-history-cleanup",
+      "result": "Imported MR deletion or source deletion also erases its live workflow run tree, raw inputs, results and checkpoints; independent source history and unrelated simulation journals remain."
+    }
+  ],
   "automated_checks": {
     "plugin_tests": {
-      "passed": 33,
+      "passed": 53,
       "failed": 0,
       "command": "node --test plugins/gitlab/*.test.mjs"
     },
-    "web_tests": {
-      "passed": 107,
-      "failed": 0,
-      "command": "npm test --prefix web"
+    "mr_skill_server_tests": {
+      "result": "passed",
+      "command": "go test ./internal/server -run ^TestWorkflowMRSkill -count=1"
+    },
+    "reported_regressions": {
+      "result": "passed",
+      "command": "scripts/precommit.sh"
+    },
+    "version_and_changelog": {
+      "result": "passed",
+      "version": "0.8.58",
+      "release_version_bumped": false
+    },
+    "reported_gitlab_regressions": {
+      "result": "passed",
+      "scenarios": 6,
+      "race_detector": true,
+      "command": "go test -tags regression -race ./internal/server -run ^TestReportedProcessingRegressions/gitlab -count=1"
     },
     "full_precommit": {
       "result": "passed",
       "command": "scripts/precommit.sh",
-      "environment": "An isolated devel checkout and dedicated PostgreSQL with en_US.UTF-8 locale; original worktree and Git index preserved.",
-      "includes": [
-        "Python checks",
-        "web and desktop JavaScript tests",
-        "plugin tests",
-        "Go vet and race tests for all modules",
-        "TestReportedProcessingRegressions",
-        "Android unit tests"
+      "environment": "Original devel worktree; temporary Git index excludes credentials and leaves the user index untouched; UTF8 PostgreSQL with en_US.UTF-8 locale and verified Cyrillic lowercasing.",
+      "exit_code": 0,
+      "log": "dist/gitlab-live-qa/precommit.log"
+    },
+    "full_backend_and_windows_go": {
+      "result": "passed",
+      "checks": [
+        "go vet ./...",
+        "go test -race -timeout=30m ./..."
+      ],
+      "modules": [
+        "backend",
+        "document-parser",
+        "platforms/windows"
       ]
     },
-    "root_release_versions": {
-      "result": "consistent",
-      "version": "0.8.2"
-    }
-  },
-  "live_checks_passed": [
-    "issue, Task and dual-role MR have real LLM analysis",
-    "complete initial sync",
-    "one card per assignment across project + parent group + subgroup",
-    "mention and 90-day-old assignment excluded",
-    "card exposes analysis and repeat action issue",
-    "card exposes analysis and repeat action work_item",
-    "card exposes analysis and repeat action mr",
-    "unchanged repeated poll",
-    "no duplicate cards or LLM requests",
-    "manual analysis without changes returns no_changes",
-    "manual no-change skips LLM",
-    "issue close preserves identity",
-    "issue reopen preserves identity",
-    "issue unassign preserves identity",
-    "issue reassign preserves identity",
-    "issue lifecycle preserves analysis without LLM",
-    "reviewer approval observed",
-    "dual-role MR remains active after reviewer approval",
-    "approved reviewer-only MR completes same card",
-    "unapproval reopens same reviewer card",
-    "removing last MR role completes card",
-    "MR reassign resumes original card",
-    "MR close",
-    "MR reopen",
-    "MR lifecycle makes no extra LLM calls",
-    "renamed issue and MR refresh cards",
-    "discussion-only poll complete",
-    "titles and MR discussions do not trigger LLM",
-    "new issue comment advances analysis checkpoint",
-    "new MR commit advances SHA checkpoint",
-    "one successful analysis per changed item, with permitted token-limit recovery",
-    "GitLab 401 is visible in source status",
-    "temporary auth failure preserves cards and analysis",
-    "source recovers after valid token restored",
-    "recovery reuses confirmed analyses",
-    "persistent PAT cannot write to GitLab",
-    "GitLab icon package",
-    "GitLab icon source",
-    "two temporary source cards analyzed",
-    "deselected project cards and analysis removed",
-    "retained project preserves identity and analysis",
-    "previous live scenarios complete",
-    "reviewer-only MR active before stale approval",
-    "Task close preserves identity",
-    "Task reopen preserves identity",
-    "manual unchanged MR skips analysis",
-    "MR timestamp older than overlap",
-    "poll checkpoint advanced beyond stale MR",
-    "real GitLab approval did not update MR timestamp",
-    "stale timestamp approval completes original reviewer card",
-    "unapproval reopens original reviewer card",
-    "approval lifecycle still skips unchanged-code analysis",
-    "MR is mergeable",
-    "merged MR completes original card",
-    "configured source completed healthy poll at final settings",
-    "runtime credential configuration is private",
-    "temporary operator token rejected",
-    "temporary reporter token rejected"
-  ],
-  "simulated_fault_and_boundary_checks_passed": [
-    "Assignment-date depth and creation-date fallback",
-    "Group discovery failure preserves cards and analysis",
-    "Full and incremental pagination checkpoint recovery",
-    "LLM chunk checkpoint recovery",
-    "Rewritten MR history and incomplete comparisons fall back to full diff",
-    "Incomplete MR diff remains pending and is retried",
-    "Edited issue comments trigger analysis",
-    "Unchanged attachments are not downloaded again",
-    "Unavailable optional Work Items endpoint uses legacy Issues API",
-    "Work Item access errors remain errors",
-    "Cross-origin redirects do not receive the PAT",
-    "Approval and unapproval without MR timestamp changes"
-  ],
-  "live_approval_evidence": "Approval did not change updated_at after the MR timestamp aged beyond the incremental overlap; the next poll completed the original reviewer card. Unapproval changed updated_at on this server and reopened the same card. The unchanged-timestamp unapproval branch also passes the deterministic plugin test.",
-  "llm_observations": {
-    "pdf_requirement_reflected_in_analysis": true,
-    "new_issue_comment_advances_analysis_checkpoint": true,
-    "new_mr_commit_advances_sha_checkpoint": true,
-    "old_context_length": 8192,
-    "final_context_length": 16384,
-    "final_mr_analysis_request_succeeded": true,
-    "final_mr_analysis_duration_ms": 273776.69,
-    "confirmed_analysis_survived_runtime_interruptions": true,
-    "concise_complete_long_answer": "failed: final findings can be truncated by the plugin summary limit"
-  },
-  "open_findings": [
-    {
-      "id": "gitlab-analysis-truncation",
-      "status": "pending",
-      "scope": "GitLab plugin / LLM result",
-      "case": "../../regression/cases/pending/gitlab-analysis-truncation.json",
-      "observed": "A complete long model answer is cut to its first 8000 characters, including possible truncation in the middle of final findings. Concision prompts do not reliably prevent this with the tested local model.",
-      "acceptance": "Not counted as a passed regression."
+    "javascript_suites": {
+      "passed": 711,
+      "failed": 0
     },
-    {
-      "id": "macos-c-locale-cyrillic-search",
-      "status": "pending",
-      "scope": "Existing local macOS PostgreSQL / shared search",
-      "case": "../../regression/cases/pending/macos-c-locale-cyrillic-search.json",
-      "observed": "Russian word-form search fails under LC_CTYPE=C; two shared server tests pass on the isolated UTF-8 cluster but fail on a C-locale cluster. The installed database remains unchanged.",
-      "acceptance": "Not counted as fixed or passed on the installed database."
+    "python_suites": {
+      "result": "passed"
+    },
+    "android_unit_tests": {
+      "result": "passed",
+      "command": "./gradlew :app:testDebugUnitTest --no-daemon",
+      "java": "Installed Android Studio JBR 21; no system Java or project settings changed."
     }
-  ],
-  "coverage_limits": [
-    "Native application visual interaction was unavailable through Computer Use; web interface behavior was checked by the automated DOM suite and runtime API checks.",
-    "Large-context chunk and page interruption cases use deterministic fault injection; the live runtime restart separately verifies preservation of confirmed analysis."
+  },
+  "deployment": {
+    "source_changes": true,
+    "qa_binary_built_and_run": true,
+    "qa_plugin_built_and_imported": true,
+    "published": false,
+    "existing_secretary_updated": false
+  },
+  "limitations": [
+    "This run verifies GitLab 19.5.3; older GitLab versions and native Work Items REST were not exercised on a live server. Task work items were exercised through the actual Issues API fallback.",
+    "CI statuses were seeded through the GitLab commit-status API. A CI runner, production deployment and repository-specific CI jobs were not tested.",
+    "LLM outages were deterministic HTTP 503 faults injected by a local proxy. Successful analysis and review used the real configured model. Large-output and corrupt-state boundary cases used deterministic transports.",
+    "Account policy disallowed new group creation; testing reused existing authorized parent/subgroup containers and created only private synthetic projects."
   ],
   "cleanup": {
-    "temporary_source_removed": true,
-    "temporary_project_deletion_requested": true,
-    "temporary_write_tokens_revoked_and_rejected": true,
-    "permanent_read_only_token_retained_in_application": true,
-    "main_synthetic_project_retained_for_review": true
+    "projects": [
+      {
+        "label": "alpha",
+        "state": "marked_for_deletion"
+      },
+      {
+        "label": "beta",
+        "state": "marked_for_deletion"
+      }
+    ],
+    "tokens_revoked": 2,
+    "preexisting_projects_modified": false,
+    "qa_api_worker_and_model_proxy_stopped": true,
+    "temporary_secret_files_removed": true,
+    "postgres_retained_until_full_test_completion": false,
+    "credential_file": "Kept outside Git tracking with local exclusion and file mode 0600; contents were not changed.",
+    "temporary_postgres_stopped_and_deleted": true,
+    "temporary_private_directory_deleted": true,
+    "existing_secretary_health_after_cleanup": "ok"
   },
-  "delivery": {
-    "source_changes_in_branch": "devel",
-    "plugin_package_built": "dist/gitlab-1.0.6.secretary-plugin",
-    "plugin_installed_locally": true,
-    "application_dmg_rebuilt": false,
-    "public_release_published": false,
-    "production_updated": false
-  }
+  "live_model_requests": {
+    "successful_real_upstream_calls": 23,
+    "injected_http_503_calls": 9,
+    "all_requests_finished": true
+  },
+  "completed_at": "2026-11-04T17:59:19.780456+00:00"
 }

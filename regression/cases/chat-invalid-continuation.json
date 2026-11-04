@@ -1,0 +1,14 @@
+{
+  "id": "chat-invalid-continuation",
+  "kind": "chat_invalid_continuation",
+  "status": "pending",
+  "condition": "A neutral document discussion follows an earlier preview and automatic conversation compaction. The user asks why a page is empty, without authorizing edits.",
+  "reported_behavior": "The model selected a nonexistent previous request and the server failed the valid clarification with a previous-task-not-found error.",
+  "expected_behavior": "Wire selection is constrained to scoped prior tasks or null; invalid model references are rejected without failing the current message, inheriting another goal or leaking another chat.",
+  "checks": [
+    "TestChatIntentWireUsesServerScopedTaskCandidates",
+    "TestChatInvalidTaskSelectionKeepsCurrentMessageAndIsolation",
+    "TestChatClarificationSurvivesInventedContinuation",
+    "TestLiveMWSPresentationSimulatedUser"
+  ]
+}

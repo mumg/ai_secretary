@@ -1,0 +1,9 @@
+{
+  "id": "generated-outgoing-mail-reanalysis",
+  "kind": "generated_outgoing_mail_reanalysis",
+  "status": "implemented",
+  "condition": "A fictional workflow sends an email through the Secretary. Its sent copy is synchronized back, optionally after its delivery receipt was removed or its marker was omitted from MIME. An independent participant then replies.",
+  "reported_behavior": "The generated sent copy is analyzed again, can recreate tasks or assignments, and may be requeued when filters are reconciled.",
+  "expected_behavior": "Permanently exclude generated sent copies before model calls and before every resumed processing stage. Preserve the exclusion across filter reconciliation, reset receipts, restart and upgrade. Read Exchange's named header property outside MIME. Exclude only verified incoming mirrors; continue processing independent replies and unmarked manual outgoing mail. Upgrade only the generated copies, without requeueing unrelated mail or sending anything.",
+  "checks": ["TestSecretaryMailExclusionSurvivesMissingReceiptsAndReconciliation", "TestSecretaryMailStopsResumedAnalysisBeforeEveryStage", "TestIncomingSecretaryCopyRequiresKnownDeliveryAndSender", "TestExchangeReadsSecretaryMarkerOutsideMime", "TestExchangeMailOriginPropertySets"]
+}

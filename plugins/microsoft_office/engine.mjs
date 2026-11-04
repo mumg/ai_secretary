@@ -1,7 +1,7 @@
 import {Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, HeadingLevel, ImageRun, WidthType} from 'docx';
 import ExcelJS from 'exceljs';
 import PptxGenJS from 'pptxgenjs';
-import {presentationLayout} from './presentation-preview.mjs';
+import {preparePresentationLayout} from './presentation-preview.mjs';
 import {unzipSync} from 'fflate';
 import {XMLParser, XMLValidator} from 'fast-xml-parser';
 import path from 'node:path';
@@ -28,13 +28,16 @@ function theme(spec={}) {
 // Inspect the central directory before allocating any decompressed buffers.
 // ZIP64, encryption, macros, XML entities and expansion beyond limits are refused.
 export function unpack(bytes) {
+  return unpackOffice(bytes);
+}
+function unpackOffice(bytes,skipPresentationObjects=false) {
   const raw=Buffer.from(bytes);limit(raw.length<=16<<20&&raw.length>=22,'Invalid or oversized Office file');
   let end=-1;
   for(let i=raw.length-22;i>=Math.max(0,raw.length-65557);i--) if(raw.readUInt32LE(i)===0x06054b50&&i+22+raw.readUInt16LE(i+20)===raw.length){end=i;break;}
   limit(end>=0,'ZIP directory missing');
   const count=raw.readUInt16LE(end+10),offset=raw.readUInt32LE(end+16),size=raw.readUInt32LE(end+12);
   limit(raw.readUInt16LE(end+4)===0&&raw.readUInt16LE(end+6)===0&&count===raw.readUInt16LE(end+8)&&count<10000&&offset+size===end,'Unsupported ZIP layout');
-  let cursor=offset,total=0;const names=new Set();
+  let cursor=offset,total=0;const names=new Set(),ignored=new Set();
   for(let i=0;i<count;i++) {
     limit(cursor+46<=end&&raw.readUInt32LE(cursor)===0x02014b50,'Invalid ZIP entry');
     const flags=raw.readUInt16LE(cursor+8),method=raw.readUInt16LE(cursor+10),length=raw.readUInt32LE(cursor+24);
@@ -44,11 +47,15 @@ export function unpack(bytes) {
     total+=length;
     limit(!(flags&1)&&[0,8].includes(method)&&length<=16<<20&&total<=64<<20,'Unsafe ZIP expansion or encryption');
     limit(!name.startsWith('/')&&!name.includes('\\')&&!name.split('/').includes('..')&&!name.includes('\0')&&!names.has(name),'Unsafe ZIP path');
-    limit(!/vbaProject|activeX/i.test(name)&&(!/embeddings\//i.test(name)||/\.xlsx$/i.test(name)||name.endsWith('/')),'Embedded executable objects are unsupported');
+    // Text extraction does not need PowerPoint's opaque OLE payloads. Check
+    // their directory metadata, but never inflate or pass them to a parser.
+    const ignore=skipPresentationObjects&&/^ppt\/embeddings\/[^/]+\.bin$/i.test(name);
+    limit(!/vbaProject|activeX/i.test(name)&&(ignore||!/embeddings\//i.test(name)||/\.xlsx$/i.test(name)||name.endsWith('/')),'Embedded executable objects are unsupported');
+    if(ignore)ignored.add(name);
     names.add(name);cursor+=46+nameLength+extra+comment;
   }
   limit(cursor===end,'Invalid ZIP directory size');
-  const files=unzipSync(raw);
+  const files=unzipSync(raw,{filter:entry=>!ignored.has(entry.name)});
   for(const [name,data] of Object.entries(files)) {
     limit(data.length<=16<<20,'Oversized ZIP part');
     if(/\.(xml|rels)$/i.test(name)) {
@@ -162,7 +169,7 @@ export function readPptx(bytes,args={}) {
 
 async function imageData(id,loadAsset) {
   limit(typeof id==='string'&&loadAsset,'An image file_id is required');
-  const result=await loadAsset(id);const bytes=Buffer.from(result.data_base64,'base64');
+  const result=await loadAsset(id);const bytes=result.bytes||Buffer.from(result.data_base64,'base64');
   const png=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));const jpg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
   limit((png||jpg)&&bytes.length<=4<<20,'Only PNG/JPEG images up to 4 MiB are supported');
   return {bytes,type:png?'png':'jpg',data:`image/${png?'png':'jpeg'};base64,${bytes.toString('base64')}`};
@@ -209,26 +216,29 @@ export async function createXlsx(spec) {
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 export async function createPptx(spec,loadAsset) {
-  spec=presentationLayout(spec);
+  const prepared=await preparePresentationLayout(spec,loadAsset);spec=prepared.layout;loadAsset=prepared.loadAsset;
   const t=theme(spec),pptx=new PptxGenJS();pptx.layout='LAYOUT_WIDE';pptx.author='AI Secretary';pptx.subject=spec.title||'';pptx.title=spec.title||'';
   pptx.theme={headFontFace:t.font,bodyFontFace:t.font,lang:'ru-RU'};
   for(const input of items(spec.slides,100)) {
     const slide=pptx.addSlide();slide.background={color:t.background};
     const blocks=items(input.blocks||[],100);
-    const explicitTitle=blocks.some(b=>b.type==='text'&&String(b.text||'').trim()&&number(b.font_size,20,8,80)>=28&&number(b.x,.6,0,13)<=1.5&&number(b.y,1.35,0,7.4)<=1.1&&number(b.w,12.1,.1,13.333)>=4);
-    if(input.title&&!explicitTitle)slide.addText(string(input.title,500),{x:.6,y:.35,w:12.1,h:.7,fontSize:30,bold:true,color:t.accent,breakLine:false,margin:0});
+    // The shared layout has already resolved automatic and explicit headings.
     for(const b of blocks) {
       const geom={x:number(b.x,.6,0,13),y:number(b.y,1.35,0,7.4),w:number(b.w,12.1,.1,13.333),h:number(b.h,4.8,.1,7.5)};
       limit(geom.x+geom.w<=13.334&&geom.y+geom.h<=7.501,'Slide block exceeds canvas');
-      if(b.type==='text')slide.addText(string(b.text),{...geom,fontSize:number(b.font_size,20,8,80),color:b._title?t.accent:t.foreground,bold:!!b.bold,margin:0,breakLine:false,valign:'top',fit:'shrink',lineSpacingMultiple:1.22});
-      else if(b.type==='bullets')slide.addText(string(b.text),{...geom,fontSize:number(b.font_size,20,8,80),color:t.foreground,margin:0,valign:'top',fit:'shrink',lineSpacingMultiple:1.22});
+      if(b.type==='text')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:b._title?t.accent:t.foreground,bold:!!b.bold,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,breakLine:false,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
+      else if(b.type==='bullets')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:t.foreground,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
       else if(b.type==='image'){const image=await imageData(b.file_id,loadAsset);slide.addImage({...geom,data:image.data,altText:b.alt||''});}
-      else if(b.type==='table')slide.addTable(items(b.rows,50).map(r=>items(r,20).map(v=>string(String(v),4000))),{...geom,fontSize:number(b.font_size,14,8,40),color:t.foreground,fill:t.background,border:{color:t.accent,pt:1},margin:.08,autoPage:false});
+      else if(b.type==='table')slide.addTable(items(b.rows,50).map(r=>items(r,20).map(v=>string(String(v),4000))),{...geom,fontFace:t.font,fontSize:number(b.font_size,14,8,40),color:t.foreground,fill:t.background,border:{color:t.accent,pt:1},margin:.08,autoPage:false});
       else if(b.type==='chart'){
         limit(['bar','line','pie'].includes(b.chart_type),'Unsupported chart type');
         const data=items(b.series,10).map(s=>({name:string(s.name,100),labels:items(s.labels,100).map(v=>string(v,100)),values:items(s.values,100).map(v=>number(v,0,-1e12,1e12))}));
         limit(data.every(s=>s.values.length===s.labels.length),'Chart labels/values differ');
-        slide.addChart(b.chart_type,data,{...geom,showLegend:true,showTitle:false,chartColors:[t.accent,'47A88E','E0A145'],showValue:true});
+        slide.addChart(b.chart_type,data,{...geom,showLegend:true,showTitle:false,chartColors:[t.accent,t.foreground,t.muted],showValue:true,
+          catAxisLineColor:t.foreground,valAxisLineColor:t.foreground,serAxisLineColor:t.foreground,
+          catGridLine:{color:t.muted},valGridLine:{color:t.muted},serGridLine:{color:t.muted},
+          catAxisLabelFontFace:t.font,valAxisLabelFontFace:t.font,legendFontFace:t.font,dataLabelFormatCode:'0',
+          catAxisLabelFontSize:Math.max(18,spec.theme?.min_font_size||0),valAxisLabelFontSize:Math.max(18,spec.theme?.min_font_size||0),legendFontSize:Math.max(18,spec.theme?.min_font_size||0),dataLabelFontSize:Math.max(18,spec.theme?.min_font_size||0)});
       } else throw new Error('Unsupported slide block');
     }
     if(input.notes)slide.addNotes(string(input.notes,10000));
@@ -242,7 +252,7 @@ export function extractImage(bytes,part) {
 // The RAG contract is format-independent and bounded; it never silently returns
 // just the first page/sheet from the interactive reader tools.
 export async function extractText(bytes) {
- const files=unpack(bytes),parts=[];let length=0,truncated=false,format;
+ const files=unpackOffice(bytes,true),parts=[];let length=0,truncated=false,format;
  const append=value=>{const text=String(value??'').trim();if(!text)return true;const left=200000-length;if(left<=0){truncated=true;return false;}const piece=(text+'\n').slice(0,left);parts.push(piece);length+=piece.length;if(piece.length<text.length+1){truncated=true;return false;}return true;};
  const blocks=items=>{for(const b of items){if(b.type==='table'){for(const row of b.rows)if(!append(row.join(' | ')))return false;}else if(b.type==='chart'){for(const series of b.series)if(!append(series.name+': '+series.labels.map((label,i)=>label+' = '+series.values[i]).join('; ')))return false;}else if(!append(b.text))return false;}return true;};
  if(files['word/document.xml']){format='docx';blocks(docxBlocks(files));}

@@ -151,7 +151,7 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 		}
 	}
 	preview := available[id+":preview_pptx"]
-	if preview["preview_format"] != "slides" || preview["preview_export_tool"] != "create_pptx" {
+	if preview["preview_format"] != "pages" || preview["preview_export_tool"] != "create_pptx" {
 		t.Fatal("Rendering capability missing from LLM catalog", preview)
 	}
 	httpServer := httptest.NewServer(s)

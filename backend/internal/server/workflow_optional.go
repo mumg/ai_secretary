@@ -138,6 +138,18 @@ func (q *request) workflowSubmitOptionalMR(plugin, b M) M {
 	var run M
 	for _, binding := range q.workflowBindings("merge_request", str(plugin, "id"), str(plugin, "source_id")) {
 		started := q.workflowStart(binding.definition, binding.graph, binding.node.ID, env, key, "live", "merge_request", str(b, "external_id"), "", nil)
+		// A single current manual request grants one new bounded failure budget.
+		// Polls and duplicate deliveries keep terminal failures terminal.
+		requested := str(b, "manual_requested_at")
+		analysis := obj(event, "analysis_result")
+		if requested != "" && str(analysis, "manual_analysis_result") == "pending" && str(analysis, "manual_analysis_requested_at") == requested {
+			started = q.wfOne(`SELECT * FROM wf_runs WHERE id=$1 FOR UPDATE`, started["id"])
+			if started["state"] == "FAILED" && len(q.wfRows(`SELECT id FROM wf_history WHERE run_id=$1 AND kind='manual_retry' AND data->>'requested_at'=$2`, started["id"], requested)) == 0 {
+				q.workflowResume(started)
+				q.wfHistory(started["id"], nil, "", "manual_retry", M{"requested_at": requested})
+				started["state"] = "PENDING"
+			}
+		}
 		if run == nil {
 			run = started
 		}

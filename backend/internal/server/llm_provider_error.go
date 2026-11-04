@@ -72,10 +72,14 @@ func llmProviderError(body io.Reader) (diagnostic string, message string) {
 	}
 	lower := strings.ToLower(clean(strings.Join(messages, " ")))
 	switch {
+	case strings.Contains(lower, "xml syntax error") && (strings.Contains(lower, "</function>") || strings.Contains(lower, "</tool_call>")):
+		return "unexpected_tool_call", "модель вернула некорректный нативный вызов инструмента"
 	case strings.Contains(lower, "fatal exception") || strings.Contains(lower, "backend generation thread"):
 		return "generation_backend_failure", "ошибка движка генерации на стороне модели"
 	case strings.Contains(lower, "out of memory") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "tokens per minute") || strings.Contains(lower, "tokens per day") || strings.Contains(lower, "quota"):
 		return "request_rejected", ""
+	case strings.Contains(lower, "failed to parse grammar"):
+		return "unsupported_response_schema", "модель не смогла обработать грамматику структурированного ответа"
 	case strings.Contains(lower, "response_format") || strings.Contains(lower, "json_schema") || strings.Contains(lower, "json schema"):
 		return "unsupported_response_schema", "модель не поддерживает схему структурированного ответа"
 	case contextRefusalText.MatchString(lower):

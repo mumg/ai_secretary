@@ -1,6 +1,6 @@
 {
   "name": "secretary-microsoft-office-plugin",
-  "version": "1.0.5",
+  "version": "1.0.15",
   "description": "Offline Microsoft Office tools for AI Secretary",
   "main": "index.js",
   "scripts": {
@@ -17,7 +17,8 @@
     "exceljs": "4.4.0",
     "fast-xml-parser": "5.11.2",
     "fflate": "0.8.3",
-    "pptxgenjs": "4.0.1"
+    "pptxgenjs": "4.0.1",
+    "image-size": "2.0.4"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

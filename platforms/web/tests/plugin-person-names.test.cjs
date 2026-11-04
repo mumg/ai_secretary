@@ -62,7 +62,7 @@ test('packaged MTS plugin includes the shared formatter and pinned rules without
  execFileSync('python3',['-c',`import zipfile,json,hashlib,sys
 with zipfile.ZipFile(sys.argv[1]) as archive:
  manifest=json.loads(archive.read('manifest.json'))
- assert manifest['version']=='1.2.18'
+ assert manifest['version']=='1.2.19'
  for name,digest in manifest['sha256'].items():
   assert hashlib.sha256(archive.read(name)).hexdigest()==digest
  archive.extractall(sys.argv[2])`,archive,unpacked]);

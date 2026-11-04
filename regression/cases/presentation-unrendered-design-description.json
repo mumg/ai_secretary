@@ -1,0 +1,12 @@
+{
+  "id": "presentation-unrendered-design-description",
+  "kind": "chat_saved_working_discussion",
+  "status": "pending",
+  "condition": "Only the title has visible blocks; all original source content is safely retained in speaker notes. The user asks why that layout was chosen, without authorizing changes.",
+  "reported_behavior": "The answer described a list and table as already placed and claimed the preview rendered notes automatically, although the shown page had only a title.",
+  "expected_behavior": "Describe actual visible blocks, explicitly identify unfinished formatting and distinguish any future layout proposal; preserve the current draft and preview count.",
+  "checks": [
+    "TestAllChatCallsReceiveSavedWorkingIndex",
+    "TestLiveMWSPresentationSimulatedUser"
+  ]
+}

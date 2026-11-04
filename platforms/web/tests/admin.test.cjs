@@ -44,7 +44,7 @@ test('wizard source Save persists and tests again while keeping the form open af
   w.openSourceDialog(source);
   const dialog = w.document.getElementById('sourceDialog');
   assert.equal(dialog.open, true);
-  for(const id of ['sourceDialog','pluginSourceWizardDialog','folderSourceDialog','dataSourceDialog']){
+  for(const id of ['sourceDialog','pluginSourceWizardDialog','folderSourceDialog']){
     const cancel=new w.Event('cancel',{cancelable:true});
     w.document.getElementById(id).dispatchEvent(cancel);
     assert.equal(cancel.defaultPrevented,true,id);

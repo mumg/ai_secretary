@@ -21,7 +21,7 @@ func (s *Server) dispatchMCPTools(ctx context.Context) bool {
 	var step, run M
 	token := newID()
 	worked, err := s.job(ctx, func(q *request) bool {
-		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_PLUGIN' AND s.operation->>'kind'='mcp' AND s.operation->>'status'='PENDING' AND r.mode='live' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
+		rows := q.wfRows(`SELECT s.* FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE ` + workflowQueuePredicate(ctx, "r") + ` AND s.state='WAITING_PLUGIN' AND s.operation->>'kind'='mcp' AND s.operation->>'status'='PENDING' AND r.mode='live' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`)
 		if len(rows) == 0 {
 			return false
 		}
@@ -45,7 +45,7 @@ func (s *Server) dispatchMCPTools(ctx context.Context) bool {
 	active, attempted := false, false
 	var result map[string]any
 	_, err = s.job(ctx, func(q *request) bool {
-		rows := q.wfRows(`SELECT s.*,r.state AS run_state FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.id=$1 AND s.lease_token=$2 AND s.state='WAITING_PLUGIN' AND s.operation->>'status'='SENDING' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING')`, step["id"], token)
+		rows := q.wfRows(`SELECT s.*,r.state AS run_state FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE `+workflowQueuePredicate(ctx, "r")+` AND s.id=$1 AND s.lease_token=$2 AND s.state='WAITING_PLUGIN' AND s.operation->>'status'='SENDING' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED','FAILED') AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING')`, step["id"], token)
 		if len(rows) == 0 {
 			return false
 		}

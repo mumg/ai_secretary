@@ -5,7 +5,6 @@ import (
 	"net/mail"
 	"regexp"
 	"strings"
-	"time"
 )
 
 func validateRelationships(m M) {
@@ -114,12 +113,7 @@ func (s *Server) delegationRoutes() {
 	})
 	s.route("PUT /api/v1/delegations/{id}/viewed", true, func(q *request) any {
 		id := q.id("id")
-		delegation := q.get("delegations", id)
-		if delegation["viewed_at"] == nil {
-			q.exec("UPDATE delegations SET viewed_at=$2 WHERE id=$1 AND viewed_at IS NULL", id, time.Now().UTC())
-			delegation = q.get("delegations", id)
-		}
-		delete(delegation, "search_vector")
+		delegation := q.markNotificationViewed("delegations", id)
 		return delegation
 	})
 	s.route("PATCH /api/v1/delegations/{id}", true, func(q *request) any {

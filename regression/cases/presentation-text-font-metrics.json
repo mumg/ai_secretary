@@ -1,0 +1,9 @@
+{
+  "id": "presentation-text-font-metrics",
+  "kind": "presentation_text_font_metrics",
+  "status": "pending",
+  "condition": "A long bold Cyrillic heading is placed in a bounded text box beside a logo, using font files supplied with the presentation.",
+  "reported_behavior": "A character-width heuristic underestimated the actual glyph width. The preview heading extended beyond its box and overlapped the logo. Native text also relied on implicit script-font inheritance.",
+  "expected_behavior": "Measure candidate lines with the actual supplied font, wrap or resize within the declared bounds, share the resolved layout between PNG and editable PPTX, and explicitly retain the intended native font family.",
+  "checks": ["TestPresentationTextFitsActualFonts", "TestLiveMWSPresentationSimulatedUser"]
+}

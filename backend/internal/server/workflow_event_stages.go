@@ -16,6 +16,7 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 		c["event"] = event
 	}
 	q.historicalNotifications = boolean(event, "notification_history") || event["analyzed_at"] != nil
+	originEvent := event
 	if q.workflowRun != nil {
 		initial := obj(q.workflowRun, "input")
 		expected := obj(obj(initial, "context"), "event")
@@ -25,7 +26,7 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 		if expected["id"] != event["id"] || expected["source_id"] != event["source_id"] {
 			fail(422, "The event identity cannot be changed through context")
 		}
-		sql := "SELECT id,content_hash FROM communication_events WHERE id=$1"
+		sql := "SELECT id,content_hash,raw_headers,direction,analysis_state,analysis_result FROM communication_events WHERE id=$1"
 		if stage != "analyze" && stage != "meeting_summary" {
 			sql += " FOR NO KEY UPDATE"
 		}
@@ -33,6 +34,17 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 		if current["content_hash"] != expected["content_hash"] {
 			fail(409, "The source event changed; start a new execution with the current revision")
 		}
+		originEvent = copyMap(event)
+		for _, key := range []string{"raw_headers", "direction", "analysis_state", "analysis_result"} {
+			originEvent[key] = current[key]
+		}
+	}
+	if filter := q.secretaryMailFilter(originEvent); filter != nil {
+		event = q.update("communication_events", event["id"], M{"analysis_state": "SKIPPED", "analysis_error": nil, "next_analysis_at": nil, "analysis_result": filteredEventAnalysis(originEvent, filter), "analyzed_at": q.now()})
+		c["event"] = event
+		env["context"] = c
+		q.rebuildThread(event, M{})
+		return true
 	}
 	now := q.now()
 	analysis := obj(c, "analysis")
@@ -55,7 +67,7 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 			return true
 		}
 		if filter := q.filtered(event); filter != nil {
-			q.update("communication_events", event["id"], M{"analysis_state": filter["state"], "analysis_error": nil, "next_analysis_at": nil, "analysis_result": M{"skipped": true, "filter": pick(filter, "kind", "value")}, "analyzed_at": now, "semantic_summary": bounded(str(event, "subject"), 8000), "semantic_categories": []string{"Исключено из автоматического анализа"}, "semantic_version": currentSemanticVersion})
+			q.update("communication_events", event["id"], M{"analysis_state": filter["state"], "analysis_error": nil, "next_analysis_at": nil, "analysis_result": filteredEventAnalysis(event, filter), "analyzed_at": now, "semantic_summary": bounded(str(event, "subject"), 8000), "semantic_categories": []string{"Исключено из автоматического анализа"}, "semantic_version": currentSemanticVersion})
 			q.rebuildThread(event, M{})
 			return true
 		}

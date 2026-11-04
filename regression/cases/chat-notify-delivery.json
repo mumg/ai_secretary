@@ -1,0 +1,14 @@
+{
+  "id": "chat-notify-delivery",
+  "kind": "chat_notify_delivery",
+  "status": "implemented",
+  "condition": "A fictional AI chat finishes generation while the API, workflow executors and two browser streams use separate PostgreSQL connections. The workflow also has a scheduled continuation and an interrupted subscription.",
+  "reported_behavior": "The finished answer appears around ten seconds later. Idle streams repeatedly read state, executors wait for polling intervals, and a ready agent continuation always waits another two seconds.",
+  "expected_behavior": "Use committed PostgreSQL notifications for chat changes and ready workflow work. Idle chat streams do not poll snapshots. Broadcast updates only to subscribers of the matching request and schema. Preserve transaction visibility, scheduled deadlines, reconnect snapshots and completion validation. Ready agent continuations run immediately, without an artificial delay.",
+  "checks": [
+    "TestChatLiveWaitsForCommittedChangesWithoutPolling",
+    "TestWorkflowNotificationDeliversSavedChatWithoutIdlePolling",
+    "TestChatReadyAgentContinuationDoesNotWaitTwoSeconds",
+    "TestQueuedChatStreamsProgressAndModelAnswer"
+  ]
+}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"io"
 	"path/filepath"
 	"slices"
@@ -66,10 +67,10 @@ func (q *request) chatRequestFiles(body M, session string) []M {
 			fail(422, "Invalid attachment identifier")
 		}
 		seen[id] = true
-		file := q.one("SELECT f.* FROM plugin_files f JOIN chat_session_files c ON c.file_id=f.id WHERE c.session_id=$1 AND f.id=$2 AND f.deleted_at IS NULL", session, id)
+		file := q.one("SELECT f.* FROM plugin_files f JOIN chat_session_files c ON c.file_id=f.id WHERE c.session_id=$1 AND f.id=$2 AND f.deleted_at IS NULL FOR UPDATE OF f", session, id)
 		total += int(num(file, "size_bytes"))
-		if total > 32<<20 {
-			fail(413, "Attachments exceed 32 MiB")
+		if int64(num(file, "size_bytes")) > maxPluginFileBytes {
+			fail(413, "File exceeds 2 GiB")
 		}
 		files = append(files, q.chatFileMetadata(file))
 	}
@@ -82,25 +83,33 @@ func (s *Server) chatFileRoutes() {
 	s.route("POST /api/v1/chat/sessions/{session}/files", true, func(q *request) any {
 		session := q.id("session")
 		q.chatSession(session)
-		var data []byte
+		var input io.Reader
+		size := q.r.ContentLength
 		name := ""
 		if q.r.Header.Get("Content-Type") == "application/json" {
 			body := q.body()
 			root := q.desktopTransfer(body)
 			defer root.Close()
 			name = str(body, "filename")
-			data = desktopInputBytes(root)
+			file := must(root.Open("payload"))
+			defer file.Close()
+			info := must(file.Stat())
+			if !info.Mode().IsRegular() {
+				fail(422, "Expected a regular file")
+			}
+			input, size = file, info.Size()
 		} else {
 			if q.r.Header.Get("Content-Type") != "application/octet-stream" {
 				fail(415, "Expected a file")
 			}
 			name = q.r.URL.Query().Get("filename")
-			data = must(io.ReadAll(io.LimitReader(q.r.Body, maxPluginFileBytes+1)))
+			input = q.r.Body
 		}
-		if len(data) > maxPluginFileBytes {
-			fail(413, "File exceeds 16 MiB")
+		media := pluginFileTypes[strings.ToLower(filepath.Ext(name))]
+		if media == "" {
+			media = chatInputTypes[strings.ToLower(filepath.Ext(name))]
 		}
-		file := q.saveToolFile(M{}, M{"filename": name, "destination": "temporary"}, data, nil, true)
+		file := q.saveToolFileStream(M{}, M{"filename": name, "destination": "temporary"}, input, size, nil, true, media)
 		q.exec("INSERT INTO chat_session_files(session_id,file_id) VALUES($1,$2)", session, file["id"])
 		q.status = 201
 		return q.chatFileMetadata(file)
@@ -112,6 +121,9 @@ func (q *request) hostFileReadText(parameters M) M {
 	ext := strings.ToLower(filepath.Ext(str(file, "filename")))
 	if !slices.Contains([]string{".pdf", ".txt", ".md", ".csv"}, ext) {
 		fail(422, "Use the file reader declared by the installed plugin")
+	}
+	if ext != ".pdf" {
+		return q.hostFileReadTextPage(file, parameters)
 	}
 	data := q.pluginFileReadBytes(file)
 	text := ""
@@ -159,4 +171,49 @@ func chatAttachmentHistory(row M) string {
 		return ""
 	}
 	return "\nПрикреплённые файлы: " + string(workflowJSON(row["attachments"]))
+}
+
+func (q *request) hostFileReadTextPage(file, parameters M) M {
+	q.referenceChatFile(str(file, "id"), nil)
+	offset, limit := int(num(parameters, "offset")), int(num(parameters, "limit"))
+	if limit == 0 {
+		limit = 12000
+	}
+	if offset < 0 || limit < 1 || limit > 20000 {
+		fail(422, "Invalid text page")
+	}
+	root := q.pluginFileRoot()
+	defer root.Close()
+	input := must(root.Open(str(file, "storage_key")))
+	defer input.Close()
+	reader := bufio.NewReader(input)
+	position := 0
+	out := []rune{}
+	eof := false
+	for position < offset+limit+1 {
+		r, width, err := reader.ReadRune()
+		if err == io.EOF {
+			eof = true
+			break
+		}
+		check(err)
+		if r == 0 || r == utf8.RuneError && width == 1 {
+			fail(422, "Text attachments must use UTF-8")
+		}
+		if position >= offset {
+			out = append(out, r)
+		}
+		position++
+	}
+	if position < offset {
+		fail(422, "Invalid text page")
+	}
+	var next, total any
+	if !eof && len(out) > limit {
+		out = out[:limit]
+		next = offset + limit
+	} else {
+		total = position
+	}
+	return M{"file_id": file["id"], "filename": file["filename"], "text": string(out), "offset": offset, "total": total, "next_offset": next, "has_more": next != nil, "truncated": false}
 }

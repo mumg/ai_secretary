@@ -113,8 +113,12 @@ func workflowComponent(id, label string, outputs ...string) M {
 		properties["answer_mode"] = M{"type": "string", "enum": []string{"confirmation", "single", "multiple", "text"}, "title": "Способ ответа"}
 		properties["options"] = M{"type": []string{"array", "string"}, "title": "Варианты ответа или =context.options", "items": M{"type": "object", "required": []string{"id", "label", "value"}, "properties": M{"id": M{"type": "string"}, "label": M{"type": "string"}, "description": M{"type": "string"}, "value": M{}}}}
 		properties["allow_text"] = M{"type": "boolean", "title": "Разрешить свободный ответ"}
+		properties["proposal"] = M{"type": "array", "minItems": 1, "maxItems": 32, "title": "Конкретные параметры для подтверждения", "items": toolObject(M{"label": M{"type": "string", "minLength": 1, "maxLength": 100}, "value": M{"type": "string", "minLength": 1, "maxLength": 8000}}, "label", "value")}
 	}
 	component := M{"id": id, "name": label, "version": 1, "icon": "/admin/assets/workflow-icons/" + id + ".svg", "outputs": outputs, "parameters_schema": M{"type": "object", "properties": properties}, "builtin": true}
+	if id == "core.llm" {
+		component["llm_instructions"] = "Вызывает LLM с конвертом и инструкциями навыков, активированных core.skills.activate. Обычно пишет context.analysis по выбранной schema. Для ревью MR используй purpose=code_review после активации merge-request-review: полный original.content, original.complete=true и source.revision обязательны. Сервер дозагружает контекст той же ревизии через источник, перепроверяет замечания отдельным вызовом и пишет context.review (summary, revision, coverage, limitations, sources). Не создаёт задачу и не публикует ревью: это отдельные следующие шаги. Ошибка LLM останавливает шаг."
+	}
 	if id == "core.create_task" || id == "core.create_assignment" {
 		component["tool"], component["side_effects"], component["idempotent"] = true, true, false
 		component["output_schema"] = M{"type": "object"}
@@ -123,7 +127,8 @@ func workflowComponent(id, label string, outputs ...string) M {
 	if id == "core.review" {
 		component["tool"] = true
 		component["output_schema"] = toolResultSchema(id)
-		component["llm_instructions"] = "Запрашивает решение пользователя без занятого воркера. answer_mode: confirmation, single, multiple или text. options: массив {id,label,description,value} либо =context.options. Результат context.review_answer всегда содержит status=APPROVED или REJECTED, включая простое подтверждение без вариантов, а также selected_ids, values, labels, text. Выход 0 — ответ, выход 1 — отмена; ветвление по значению делай core.condition. При единственном подходящем календаре не спрашивай выбор. Не считай решение подтверждением любых последующих действий."
+		component["llm_instructions"] = "Для confirmation обязательно передай proposal: массив {label,value} с конкретными проверенными параметрами. Он показывается в чате перед кнопками; title и description не заменяют предложение. Для времени встречи укажи дату, начало, конец, часовой пояс и участников. Не проси подтверждать невидимые или ещё не определённые условия. Если пользователь просил только подобрать время, покажи найденное время в итоговом ответе; согласование создания встречи не заменяет этот результат. "
+		component["llm_instructions"] = str(component, "llm_instructions") + "Запрашивает решение пользователя без занятого воркера. answer_mode: confirmation только для подтверждения уже известных параметров; text для свободного уточнения без известных вариантов, single/multiple для выбора найденных вариантов. Если результаты инструментов содержат несколько подходящих людей, адресов, календарей или времён, передай их в options: пользователь должен видеть, из чего выбрать. Для одноимённых людей добавь проверенный адрес, подразделение или должность в label/description; value возьми из фактического результата. При необходимости дополнительного свободного ответа вместе с выбором укажи allow_text=true. По умолчанию confirmation: текст ответа в нём не сохраняется. options: массив {id,label,description,value} либо =context.options. Результат context.review_answer всегда содержит status=APPROVED или REJECTED, включая простое подтверждение без вариантов, а также selected_ids, values, labels, text. Выход 0 — ответ, выход 1 — отмена; ветвление по значению делай core.condition. При единственном подходящем календаре не спрашивай выбор. Не считай решение подтверждением любых последующих действий."
 	}
 	if id == "core.trigger" {
 		obj(component, "parameters_schema")["required"] = []string{"object_type"}
@@ -163,6 +168,8 @@ func workflowBuiltinComponents() []M {
 	c = append(c, calendarToolComponents()...)
 	c = append(c, processingToolComponents()...)
 	c = append(c, peopleToolComponents()...)
+	c = append(c, systemDiagnosticComponent())
+	c = append(c, workflowSkillActivationComponent())
 	c = append(c, skillToolComponents()...)
 	c = append(c, memoryToolComponents()...)
 	c = append(c, archiveToolComponents()...)
@@ -231,6 +238,7 @@ func (q *request) workflowSeed() {
 		q.workflowMigrateObjectTriggers()
 		q.workflowMigrateFallbackProcess()
 		q.workflowSyncBuiltinTemplates()
+		q.workflowMigrateMRSkill()
 		q.workflowRetireImplicitReviews()
 		q.workflowRetireEmptyMeetingTasks()
 		q.workflowRefreshUnmodifiedUpdates()
@@ -331,7 +339,11 @@ func (q *request) validateWorkflowDepth(g workflowGraph, depth int) {
 		if str(workflowNodeOptions(n), "on_error") == "continue" && !boolean(workflowNodeOptions(n), "optional") {
 			fail(422, "A required step cannot be skipped on error")
 		}
-		if len(workflowJSON(n.Parameters)) > 256<<10 {
+		parameterLimit := 256 << 10
+		if n.Type == "core.chat_context.save" || n.Type == "core.chat_context.patch" || n.Parameters["context_patch"] != nil && str(n.Parameters, "context_id") != "" {
+			parameterLimit = (32 << 20) + 4096
+		}
+		if len(workflowJSON(n.Parameters)) > parameterLimit {
 			fail(422, "Node parameters too large")
 		}
 	}

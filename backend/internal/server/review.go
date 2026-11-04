@@ -54,7 +54,7 @@ func (s *Server) reviewRoutes() {
 		}
 		rows := q.rows(`SELECT * FROM (
    SELECT id,'review' AS kind,category,title,description,created_at,false AS is_simulation,NULL::uuid AS workflow_run_id FROM review_items WHERE status='PENDING' AND (run_id IS NULL OR EXISTS (SELECT 1 FROM workflow_runs r WHERE r.id=run_id AND r.state='WAITING_REVIEW'))
-   UNION ALL SELECT w.id,'review',CASE WHEN r.object_type IN ('task','assignment') THEN 'task' ELSE 'other' END,CASE WHEN w.title='Подтвердите объект' THEN coalesce(nullif(w.envelope->'context'->'task'->>'title',''),nullif(w.envelope->'context'->'assignment'->>'title',''),w.title) ELSE w.title END,w.description,w.created_at,r.mode='simulation',w.run_id FROM wf_reviews w JOIN wf_runs r ON r.id=w.run_id WHERE w.state='PENDING' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED')
+   UNION ALL SELECT w.id,'review',CASE WHEN r.object_type IN ('task','assignment') THEN 'task' ELSE 'other' END,CASE WHEN w.title='Подтвердите объект' THEN coalesce(nullif(w.envelope->'context'->'task'->>'title',''),nullif(w.envelope->'context'->'assignment'->>'title',''),w.title) ELSE w.title END,w.description,w.created_at,r.mode='simulation',w.run_id FROM wf_reviews w JOIN wf_runs r ON r.id=w.run_id WHERE w.state='PENDING' AND r.state NOT IN ('CANCELLED','REJECTED','COMPLETED') AND (r.object_type IS DISTINCT FROM 'chat' OR r.mode='simulation')
   ) items WHERE ($1='' OR strpos(lower(title||' '||coalesce(description,'')),lower($1))>0)
   ORDER BY CASE category WHEN 'mail' THEN 0 WHEN 'task' THEN 1 ELSE 2 END,created_at,id LIMIT $2 OFFSET $3`, query, limit+1, offset)
 		more := len(rows) > limit

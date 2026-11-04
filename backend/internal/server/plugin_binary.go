@@ -57,6 +57,9 @@ func (q *request) pluginBinaryInputs(plugin, step M) (inputs M, problem string) 
 	inputs = M{}
 	total := 0
 	for _, id := range keys {
+		if rows := q.rows("SELECT size_bytes FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", id); len(rows) > 0 && num(rows[0], "size_bytes") > maxInlinePluginFileBytes {
+			fail(413, "Large files require workspace file transport")
+		}
 		input := q.pluginSourceFileInput(plugin, step, id)
 		if input == nil {
 			input = q.pluginRAGFileInput(plugin, step, id)
@@ -70,7 +73,7 @@ func (q *request) pluginBinaryInputs(plugin, step M) (inputs M, problem string) 
 		}
 		data, err := base64.StdEncoding.DecodeString(str(input, "data_base64"))
 		total += len(data)
-		if err != nil || len(data) == 0 || len(data) > maxPluginFileBytes || total > maxPluginFileBytes {
+		if err != nil || len(data) == 0 || len(data) > maxInlinePluginFileBytes || total > maxInlinePluginFileBytes {
 			fail(413, "Binary inputs exceed 16 MiB")
 		}
 		inputs[id] = input
@@ -84,14 +87,18 @@ func (q *request) pluginBinaryOutput(plugin, step, run, body M) M {
 	node, _ := workflowDecode(run["graph"]).node(str(step, "node_id"))
 	component := workflowEffectiveComponent(node)
 	if str(obj(step, "operation"), "preview_action") == "render" {
+		if !workflowValidateSchema(obj(component, "output_schema"), obj(body, "result")) {
+			fail(422, "Tool result does not match its schema")
+		}
 		return q.pluginPreviewOutput(plugin, step, run, body)
 	}
 	if body["preview_output"] != nil {
 		fail(422, "Preview transport was not requested by the host")
 	}
 	binary := obj(body, "binary_output")
+	workspaceFile := obj(body, "file_output")
 	wantsFile := boolean(component, "binary_output")
-	if wantsFile != (len(binary) > 0) {
+	if wantsFile != (len(binary) > 0 || len(workspaceFile) > 0) || len(binary) > 0 && len(workspaceFile) > 0 {
 		fail(422, "Binary result does not match the declared tool")
 	}
 	result := workflowClone(obj(body, "result"))
@@ -106,11 +113,20 @@ func (q *request) pluginBinaryOutput(plugin, step, run, body M) M {
 	if !boolean(obj(step, "operation"), "side_effects") {
 		fail(403, "Tool cannot create a file")
 	}
+	parameters := obj(obj(step, "operation"), "parameters")
+	if len(workspaceFile) > 0 {
+		workflowValidateComponentOutput(component, obj(step, "input"), output, []int{0})
+		for key, value := range q.pluginWorkspaceOutput(plugin, step, workspaceFile, parameters) {
+			result[key] = value
+		}
+		result["status"] = "saved"
+		return output
+	}
 	if len(binary) != 1 {
 		fail(422, "Only output bytes may be returned; the host chooses the file destination")
 	}
 	encoded := str(binary, "data_base64")
-	if len(encoded) > base64.StdEncoding.EncodedLen(maxPluginFileBytes) {
+	if len(encoded) > base64.StdEncoding.EncodedLen(maxInlinePluginFileBytes) {
 		fail(413, "Binary output exceeds 16 MiB")
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
@@ -120,7 +136,6 @@ func (q *request) pluginBinaryOutput(plugin, step, run, body M) M {
 	if step["state"] == "COMPLETED" && len(q.rows("SELECT id FROM plugin_files WHERE operation_id=$1", step["id"])) == 0 {
 		fail(409, "The saved file is no longer available")
 	}
-	parameters := obj(obj(step, "operation"), "parameters")
 	// Check the ordinary result before creating any persistent side effect.
 	workflowValidateComponentOutput(component, obj(step, "input"), output, []int{0})
 	saved := q.saveToolFile(plugin, pick(parameters, "filename", "destination", "project_id"), data, step["id"], true)

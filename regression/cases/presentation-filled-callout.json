@@ -1,0 +1,9 @@
+{
+  "id": "presentation-filled-callout",
+  "kind": "office_filled_text_blocks",
+  "status": "pending",
+  "condition": "In a neutral presentation the user asks to highlight an agreed principle in a separate light-gray callout while preserving the existing text and illustration.",
+  "reported_behavior": "The assistant claimed that a bold text block was a separate callout. A corrective request for a background and padding led to repeated action-policy rejections prescribing an unsupported box type because the Office contract had neither fill nor padding.",
+  "expected_behavior": "Office declares generic fill and padding fields for text and bullets. Preview and editable PPTX render the same background and insets; wrapping uses the remaining text area and reports a repairable outer height. The presentation skill uses the actual schema and does not claim that bold text alone has a background.",
+  "checks": ["TestOfficeFilledTextBlocks", "TestLiveMWSPresentationSimulatedUser"]
+}

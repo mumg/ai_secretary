@@ -68,6 +68,8 @@ func TestProviderQueuesDoNotBlockOtherProviders(t *testing.T) {
 				}
 				check(held.Rollback(context.Background()))
 				queuedResult(t, ctx, chat, "synthetic-a")
+				// Provider A now has a live chat penalty; provider B stays usable.
+				queuedResult(t, ctx, startQueuedAnalysis(s, ctx, "message_analysis"), "synthetic-b")
 			})
 		}
 	}

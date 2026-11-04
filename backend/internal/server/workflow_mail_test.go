@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -134,9 +135,9 @@ func TestWorkflowSendMailReviewEditsEffectiveMessage(t *testing.T) {
 	}
 }
 func TestWorkflowSendMailUnknownOutcomeRequiresReconciliation(t *testing.T) {
-	requests := 0
+	var requests atomic.Int64
 	s, task, g := workflowMailTestSetup(t, "Synthetic signature", []any{}, func(w http.ResponseWriter, r *http.Request) {
-		requests++
+		requests.Add(1)
 		connection, _, _ := w.(http.Hijacker).Hijack()
 		connection.Close()
 	})
@@ -152,13 +153,13 @@ func TestWorkflowSendMailUnknownOutcomeRequiresReconciliation(t *testing.T) {
 			step = m
 		}
 	}
-	if step["state"] != "WAITING_EFFECT" || requests != 1 {
-		t.Fatal("uncertain message retried", step["state"], requests)
+	if step["state"] != "WAITING_EFFECT" || requests.Load() != 1 {
+		t.Fatal("uncertain message retried", step["state"], requests.Load())
 	}
 	call(t, s, "POST", "/api/v1/admin/workflow-steps/"+str(step, "id")+"/resolve", M{"resolution": "performed"}, 200)
 	s.drainWorkflow(context.Background(), id)
 	completed := call(t, s, "GET", "/api/v1/admin/workflow-runs/"+id, nil, 200).(map[string]any)
-	if completed["state"] != "COMPLETED" || requests != 1 {
+	if completed["state"] != "COMPLETED" || requests.Load() != 1 {
 		t.Fatal("receipt reconciliation repeated mail")
 	}
 }

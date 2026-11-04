@@ -99,3 +99,15 @@ func TestSyntheticModelProbeNeverEchoesProviderContentAndDetectsBrokenStreams(t 
 		})
 	}
 }
+
+func TestLegacyStorageContractOmitsNewApplicationProbeMetrics(t *testing.T) {
+	h := NewLocalHost(fixtureDir(t), fixtureDir(t))
+	result := h.Probe(context.Background(), "storage", 0)
+	tool, ok := definition("storage")
+	if !ok || !validResult(tool, result) {
+		t.Fatal("legacy storage result changed", result)
+	}
+	if _, present := result.Metrics["cleanup_failed"]; present {
+		t.Fatal("new application metric leaked into the Support protocol")
+	}
+}

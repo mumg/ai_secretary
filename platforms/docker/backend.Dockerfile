@@ -1,5 +1,8 @@
 FROM --platform=$BUILDPLATFORM golang:1.26.0-alpine AS server-build
-WORKDIR /src
+WORKDIR /src/backend
+COPY platforms/windows/go.mod platforms/windows/go.sum /src/platforms/windows/
+COPY platforms/windows/internal /src/platforms/windows/internal
+COPY platforms/windows/diagnostics /src/platforms/windows/diagnostics
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/cmd ./cmd

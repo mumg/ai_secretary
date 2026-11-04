@@ -25,6 +25,12 @@ cd "$work"
 "$appimage" --appimage-extract >/dev/null
 test -f squashfs-root/resources/server/release.json
 test -f squashfs-root/resources/plugins/plugins.json
+test -f squashfs-root/resources/plugins/merge-request-review.zip
+test -f squashfs-root/resources/plugins/skills.json
+test -f squashfs-root/resources/plugins/mts-presentation.zip
+for plugin in jira confluence mts_link gitlab microsoft_office plantuml mermaid; do
+  test -f "squashfs-root/resources/plugins/$plugin.secretary-plugin"
+done
 AI_SECRETARY_SMOKE_ROOT="$data" AI_SECRETARY_SMOKE_LABEL="$label" \
   timeout 240 xvfb-run -a ./squashfs-root/AppRun --no-sandbox --secretary-smoke-test
 
@@ -46,5 +52,13 @@ for endpoint, expected in [('/health/live', {'status': 'ok', 'version': version}
     with urlopen(f'http://127.0.0.1:{port}{endpoint}', timeout=10) as response:
         actual = json.load(response)
     assert all(actual.get(key) == value for key, value in expected.items()), actual
+for endpoint, expected in [
+    ('admin/plugins', {'jira_resources', 'confluence_resources', 'mts_link_meetings',
+                       'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid'}),
+    ('admin/skills', {'mts-presentation', 'merge-request-review'}),
+]:
+    with urlopen(f'http://127.0.0.1:{port}/api/v1/{endpoint}', timeout=10) as response:
+        actual = {item['id'] for item in json.load(response)['items']}
+    assert expected <= actual, (endpoint, expected - actual)
 print(f'Linux desktop smoke passed for {version}')
 PY

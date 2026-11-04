@@ -35,6 +35,7 @@ type Engine struct {
 	Now        func() time.Time
 	CheckPorts func(Options) error
 	WaitURL    func(string) error
+	HTTPClient *http.Client
 	Log        io.Writer
 }
 
@@ -244,7 +245,9 @@ func (e *Engine) configure(proposed Options) {
 	check(e.WaitURL(fmt.Sprintf("http://127.0.0.1:%d/live", o.EmbeddingPort)))
 	e.wrapper("AISecretaryApi", "start")
 	check(e.WaitURL(fmt.Sprintf("http://127.0.0.1:%d/health/ready", o.APIPort)))
-	check(installPluginPackages(fmt.Sprintf("http://127.0.0.1:%d", o.APIPort), o.PluginFiles, nil))
+	check(installBundledPluginPackages(fmt.Sprintf("http://127.0.0.1:%d", o.APIPort), filepath.Join(e.Root, "plugins"), e.HTTPClient))
+	check(installPluginPackages(fmt.Sprintf("http://127.0.0.1:%d", o.APIPort), o.PluginFiles, e.HTTPClient))
+	check(installBundledSkillPackages(fmt.Sprintf("http://127.0.0.1:%d", o.APIPort), filepath.Join(e.Root, "plugins"), e.HTTPClient))
 	if o.PublicHost != "" {
 		check(CreateCertificates(e.Data))
 		check(writeAtomic(filepath.Join(e.Data, "Caddyfile"), []byte(CaddyConfig(e.Data, o))))

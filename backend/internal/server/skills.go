@@ -56,12 +56,16 @@ func (q *request) skillDependencies(requirements M) M {
 			}
 		}
 	}
-	missing, public := []M{}, []M{}
+	missing, optional, public := []M{}, []M{}, []M{}
 	seen := map[string]bool{}
 	for _, needed := range workflowRecords(requirements["tools"]) {
 		matches := q.skillDependencyCatalog[str(needed, "package_id")+":"+str(needed, "tool_id")]
 		if len(matches) == 0 {
-			missing = append(missing, needed)
+			if boolean(needed, "optional") {
+				optional = append(optional, needed)
+			} else {
+				missing = append(missing, needed)
+			}
 		}
 		for _, tool := range matches {
 			if !seen[str(tool, "id")] {
@@ -70,10 +74,10 @@ func (q *request) skillDependencies(requirements M) M {
 			}
 		}
 	}
-	return M{"available": len(missing) == 0, "missing_tools": missing, "tools": public}
+	return M{"available": len(missing) == 0, "missing_tools": missing, "missing_optional_tools": optional, "tools": public}
 }
 func (q *request) skillPublic(skill M) M {
-	result := pick(skill, "id", "description", "metadata", "requirements", "digest", "enabled", "created_at", "updated_at")
+	result := pick(skill, "id", "description", "metadata", "requirements", "digest", "enabled", "origin_catalog_id", "origin_url", "created_at", "updated_at")
 	result["dependencies"] = q.skillDependencies(obj(skill, "requirements"))
 	return result
 }
@@ -184,7 +188,71 @@ func (q *request) pluginSkillFileInput(step M, id string) M {
 	data := must(base64.StdEncoding.DecodeString(str(file, "bytes")))
 	return M{"file": M{"id": id, "filename": path.Base(str(file, "path")), "media_type": file["media_type"], "size_bytes": file["size_bytes"], "sha256": file["sha256"]}, "data_base64": base64.StdEncoding.EncodeToString(data)}
 }
+func (q *request) installSkillPackage(p skillPackage, replaceDigest string, origin M) M {
+	compatibility := q.skillCompatibility(p)
+	if !boolean(compatibility, "installable") {
+		fail(422, "Навык несовместим: "+strings.Join(compatibility["issues"].([]string), "; "))
+	}
+	requirements := workflowMap(p.Requirements)
+	q.exec("SELECT pg_advisory_xact_lock(hashtext('skills-install'))")
+	existing := q.rows("SELECT * FROM installed_skills WHERE id=$1 FOR UPDATE", p.Name)
+	if len(existing) > 0 && existing[0]["digest"] == p.Digest {
+		return q.skillPublic(existing[0])
+	}
+	if len(existing) > 0 && replaceDigest != str(existing[0], "digest") {
+		fail(409, "Навык уже установлен; проверьте новую версию и подтвердите замену")
+	}
+	budget := q.one("SELECT (SELECT count(*) FROM installed_skills WHERE id<>$1) AS count,coalesce(sum(size_bytes),0) AS bytes FROM skill_files WHERE skill_id<>$1", p.Name)
+	size := 0
+	for _, data := range p.Files {
+		size += len(data)
+	}
+	if num(budget, "count") >= 128 || num(budget, "bytes")+float64(size) > 256<<20 {
+		fail(422, "Превышен лимит установленных навыков или ресурсов")
+	}
+	q.exec(`INSERT INTO installed_skills(id,description,instructions,metadata,requirements,digest,origin_catalog_id,origin_url) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+    ON CONFLICT(id) DO UPDATE SET description=excluded.description,instructions=excluded.instructions,metadata=excluded.metadata,requirements=excluded.requirements,digest=excluded.digest,origin_catalog_id=excluded.origin_catalog_id,origin_url=excluded.origin_url,updated_at=now()`, p.Name, p.Description, p.Instructions, workflowJSON(p.Metadata), workflowJSON(requirements), p.Digest, origin["catalog_id"], str(origin, "url"))
+	unchanged := map[string]bool{}
+	for _, file := range q.rows("SELECT id,path,sha256 FROM skill_files WHERE skill_id=$1", p.Name) {
+		name := str(file, "path")
+		data, exists := p.Files[name]
+		if exists && str(file, "sha256") == ragDigest(string(data)) {
+			unchanged[name] = true
+			continue
+		}
+		q.exec("DELETE FROM skill_files WHERE id=$1", file["id"])
+	}
+	for name, data := range p.Files {
+		if unchanged[name] {
+			continue
+		}
+		q.exec("INSERT INTO skill_files(id,skill_id,path,media_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7)", newID(), p.Name, name, skillMediaType(name), len(data), ragDigest(string(data)), data)
+	}
+	if p.Name == "merge-request-review" {
+		q.workflowInstallMRSkill()
+	}
+	if len(existing) == 0 {
+		q.status = 201
+	}
+	return q.skillPublic(q.skillRecord(p.Name, false))
+}
+func (q *request) previewSkillPackage(p skillPackage) M {
+	files := []M{}
+	for name, data := range p.Files {
+		files = append(files, M{"path": name, "size_bytes": len(data), "media_type": skillMediaType(name)})
+	}
+	sort.Slice(files, func(i, j int) bool { return str(files[i], "path") < str(files[j], "path") })
+	var existing any
+	if rows := q.rows("SELECT id,digest,enabled FROM installed_skills WHERE id=$1", p.Name); len(rows) > 0 {
+		existing = rows[0]
+	}
+	return M{"id": p.Name, "description": p.Description, "instructions": p.Instructions, "metadata": p.Metadata,
+		"requirements": workflowMap(p.Requirements), "digest": p.Digest, "files": files, "existing": existing,
+		"dependencies": q.skillDependencies(workflowMap(p.Requirements)), "compatibility": q.skillCompatibility(p)}
+}
+
 func (s *Server) skillRoutes() {
+	s.skillCatalogRoutes()
 	s.route("GET /api/v1/admin/skills", true, func(q *request) any {
 		items := []M{}
 		for _, skill := range q.rows("SELECT * FROM installed_skills ORDER BY id") {
@@ -198,46 +266,10 @@ func (s *Server) skillRoutes() {
 		if err != nil {
 			fail(422, err.Error())
 		}
-		requirements := workflowMap(p.Requirements)
-		existing := q.rows("SELECT id,digest,enabled FROM installed_skills WHERE id=$1", p.Name)
 		if q.r.URL.Query().Get("preview") == "true" {
-			files := []M{}
-			for name, data := range p.Files {
-				files = append(files, M{"path": name, "size_bytes": len(data), "media_type": skillMediaType(name)})
-			}
-			sort.Slice(files, func(i, j int) bool { return str(files[i], "path") < str(files[j], "path") })
-			var old any
-			if len(existing) > 0 {
-				old = existing[0]
-			}
-			return M{"id": p.Name, "description": p.Description, "instructions": p.Instructions, "metadata": p.Metadata, "requirements": requirements, "digest": p.Digest, "files": files, "existing": old, "dependencies": q.skillDependencies(requirements)}
+			return q.previewSkillPackage(p)
 		}
-		q.exec("SELECT pg_advisory_xact_lock(hashtext('skills-install'))")
-		existing = q.rows("SELECT * FROM installed_skills WHERE id=$1 FOR UPDATE", p.Name)
-		if len(existing) > 0 && existing[0]["digest"] == p.Digest {
-			return q.skillPublic(existing[0])
-		}
-		if len(existing) > 0 && q.r.URL.Query().Get("replace_digest") != str(existing[0], "digest") {
-			fail(409, "Навык уже установлен; проверьте новую версию и подтвердите замену")
-		}
-		budget := q.one("SELECT (SELECT count(*) FROM installed_skills WHERE id<>$1) AS count,coalesce(sum(size_bytes),0) AS bytes FROM skill_files WHERE skill_id<>$1", p.Name)
-		size := 0
-		for _, data := range p.Files {
-			size += len(data)
-		}
-		if num(budget, "count") >= 128 || num(budget, "bytes")+float64(size) > 256<<20 {
-			fail(422, "Превышен лимит установленных навыков или ресурсов")
-		}
-		q.exec(`INSERT INTO installed_skills(id,description,instructions,metadata,requirements,digest) VALUES($1,$2,$3,$4,$5,$6)
-    ON CONFLICT(id) DO UPDATE SET description=excluded.description,instructions=excluded.instructions,metadata=excluded.metadata,requirements=excluded.requirements,digest=excluded.digest,updated_at=now()`, p.Name, p.Description, p.Instructions, workflowJSON(p.Metadata), workflowJSON(requirements), p.Digest)
-		q.exec("DELETE FROM skill_files WHERE skill_id=$1", p.Name)
-		for name, data := range p.Files {
-			q.exec("INSERT INTO skill_files(id,skill_id,path,media_type,size_bytes,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7)", newID(), p.Name, name, skillMediaType(name), len(data), ragDigest(string(data)), data)
-		}
-		if len(existing) == 0 {
-			q.status = 201
-		}
-		return q.skillPublic(q.skillRecord(p.Name, false))
+		return q.installSkillPackage(p, q.r.URL.Query().Get("replace_digest"), nil)
 	})
 	s.route("GET /api/v1/admin/skills/{skill}", true, func(q *request) any {
 		skill := q.skillRecord(q.r.PathValue("skill"), false)

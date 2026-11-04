@@ -11,6 +11,7 @@ x-app-common: &app-common
     DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://improver@db:5432/improver}
     DATABASE_PASSWORD_FILE: ${DATABASE_PASSWORD_FILE:-/run/secrets/postgres_password}
     DATA_DIR: ${DATA_DIR:-/data}
+    SYSTEM_DIAGNOSTICS_API_URL: ${SYSTEM_DIAGNOSTICS_API_URL:-http://api:8000}
     APP_MASTER_KEY_FILE: ${APP_MASTER_KEY_FILE:-/run/secrets/app_master_key}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
     RAG_EMBEDDING_URL: http://embedding:8090/v1/embeddings

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -19,7 +20,8 @@ import (
 	"unicode"
 )
 
-const maxPluginFileBytes = 16 << 20
+const maxPluginFileBytes = 2 << 30
+const maxInlinePluginFileBytes = 16 << 20
 
 var pluginFileTypes = map[string]string{
 	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -114,6 +116,7 @@ func (q *request) pluginFileRoot() *os.Root {
 	return must(os.OpenRoot(directory))
 }
 func (q *request) pluginFileReadBytes(file M) []byte {
+	q.referenceChatFile(str(file, "id"), nil)
 	root := q.pluginFileRoot()
 	defer root.Close()
 	f := must(root.Open(str(file, "storage_key")))
@@ -140,9 +143,13 @@ func (q *request) saveToolFile(plugin M, body M, data []byte, operation any, hos
 
 // Explicit media types are reserved for core-owned file transformations.
 func (q *request) saveToolFileMedia(plugin M, body M, data []byte, operation any, host bool, mediaType string) M {
+	return q.saveToolFileStream(plugin, body, bytes.NewReader(data), int64(len(data)), operation, host, mediaType)
+}
+
+func (q *request) saveToolFileStream(plugin M, body M, input io.Reader, size int64, operation any, host bool, mediaType string) M {
 	filename := str(body, "filename")
-	if len(filename) == 0 || len([]byte(filename)) > 200 || strings.ContainsAny(filename, "/\\:\x00\r\n<>\"|?*") || strings.Trim(filename, " .") != filename || strings.IndexFunc(filename, unicode.IsControl) >= 0 || mediaType == "" || len(data) == 0 || len(data) > maxPluginFileBytes {
-		fail(422, "Укажите простое имя файла поддерживаемого формата, без пути, размером до 16 МБ")
+	if len(filename) == 0 || len([]byte(filename)) > 200 || strings.ContainsAny(filename, "/\\:\x00\r\n<>\"|?*") || strings.Trim(filename, " .") != filename || strings.IndexFunc(filename, unicode.IsControl) >= 0 || mediaType == "" || size == 0 || size > maxPluginFileBytes {
+		fail(422, "Укажите простое имя файла поддерживаемого формата, без пути, размером до 2 ГБ")
 	}
 	stem := strings.ToUpper(strings.TrimRight(strings.SplitN(filename, ".", 2)[0], " ."))
 	if slices.Contains([]string{"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}, stem) {
@@ -186,8 +193,9 @@ func (q *request) saveToolFileMedia(plugin M, body M, data []byte, operation any
 				fail(409, "File operation already has a different result")
 			}
 			if host {
-				sum := sha256.Sum256(data)
-				if previous["sha256"] != hex.EncodeToString(sum[:]) {
+				sum := sha256.New()
+				copied := must(io.Copy(sum, io.LimitReader(input, maxPluginFileBytes+1)))
+				if copied > maxPluginFileBytes || previous["sha256"] != hex.EncodeToString(sum.Sum(nil)) {
 					fail(409, "File operation already has different bytes")
 				}
 			}
@@ -196,7 +204,7 @@ func (q *request) saveToolFileMedia(plugin M, body M, data []byte, operation any
 	}
 	q.exec("SELECT pg_advisory_xact_lock(hashtext($1))", "file-quota:"+str(plugin, "id"))
 	usage := q.one("SELECT count(*) AS n,coalesce(sum(size_bytes),0) AS bytes FROM plugin_files WHERE plugin_id IS NOT DISTINCT FROM $1::text AND deleted_at IS NULL", plugin["id"])
-	if num(usage, "n") >= 2000 || num(usage, "bytes")+float64(len(data)) > 512<<20 {
+	if num(usage, "n") >= 2000 {
 		fail(413, "Plugin file storage quota exceeded; remove unused files")
 	}
 	id := newID()
@@ -209,12 +217,14 @@ func (q *request) saveToolFileMedia(plugin M, body M, data []byte, operation any
 	defer root.Close()
 	check(root.MkdirAll(folder, 0700))
 	file := must(root.OpenFile(key, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600))
-	_, writeErr := file.Write(data)
+	sum := sha256.New()
+	copied, writeErr := io.Copy(io.MultiWriter(file, sum), io.LimitReader(input, maxPluginFileBytes+1))
 	closeErr := file.Close()
-	if writeErr != nil || closeErr != nil {
+	if writeErr != nil || closeErr != nil || copied < 1 || copied > maxPluginFileBytes || size >= 0 && size != copied {
 		_ = root.Remove(key)
 		check(writeErr)
 		check(closeErr)
+		fail(413, "File exceeds 2 GiB or does not match its declared size")
 	}
 	q.fileFinalizers = append(q.fileFinalizers, func(committed bool) {
 		if !committed {
@@ -226,17 +236,17 @@ func (q *request) saveToolFileMedia(plugin M, body M, data []byte, operation any
 			}
 		}
 	})
-	sum := sha256.Sum256(data)
 	var projectValue any
 	if project != "" {
 		projectValue = project
 	}
 	_, err := q.db.Exec(q.Context, `INSERT INTO plugin_files(id,plugin_id,operation_id,project_id,storage_kind,filename,media_type,size_bytes,sha256,storage_key)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, plugin["id"], operation, projectValue, destination, filename, mediaType, len(data), hex.EncodeToString(sum[:]), key)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, plugin["id"], operation, projectValue, destination, filename, mediaType, copied, hex.EncodeToString(sum.Sum(nil)), key)
 	if err != nil {
 		_ = root.Remove(key)
 		check(err)
 	}
+	q.referenceChatFile(id, operation)
 	return q.pluginFileMetadata(q.one("SELECT * FROM plugin_files WHERE id=$1", id))
 }
 func (s *Server) pluginFileRoutes() {
@@ -283,15 +293,15 @@ func (s *Server) pluginFileRoutes() {
 		p := q.pluginFileOwner(q.r.PathValue("plugin"))
 		// Share the installation lock with signed writes and destination changes.
 		q.one("SELECT id FROM plugin_installations WHERE id=$1 FOR UPDATE", p["id"])
-		data := must(io.ReadAll(io.LimitReader(q.r.Body, maxPluginFileBytes+1)))
-		return q.pluginFileSave(p, M{"filename": q.r.URL.Query().Get("filename")}, data, nil)
+		name := q.r.URL.Query().Get("filename")
+		return q.saveToolFileStream(p, M{"filename": name}, q.r.Body, q.r.ContentLength, nil, false, pluginFileTypes[strings.ToLower(path.Ext(name))])
 	})
 	s.route("GET /api/v1/files/{id}", false, func(q *request) any {
 		return q.pluginFileMetadata(q.one("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", q.id("id")))
 	})
 	s.route("GET /api/v1/files/{id}/download", false, func(q *request) any {
 		file := q.one("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", q.id("id"))
-		return pluginFileDownload{q.pluginFileReadBytes(file), str(file, "filename"), str(file, "media_type")}
+		return streamedPluginFile{q.pluginFileOpen(file), file}
 	})
 	s.route("DELETE /api/v1/admin/plugin-files/{plugin}/{id}", true, func(q *request) any {
 		p := q.pluginFileOwner(q.r.PathValue("plugin"))

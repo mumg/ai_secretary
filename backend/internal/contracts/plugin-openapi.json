@@ -3582,7 +3582,7 @@
             "description": "Invalid component output"
           }
         },
-        "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol. For file_transport=binary the host supplies bounded binary_inputs keyed by explicit file_id arguments. It omits the workflow envelope and destination/project routing. No file browsing or plugin settings are required."
+        "description": "Claims a published workflow component or tool. Tool results are written only to context.tool_result and checked against output_schema. Direct LLM execution uses the same durable protocol. For file_transport=binary the host supplies bounded binary_inputs keyed by explicit file_id arguments. It omits the workflow envelope and destination/project routing. No file browsing or plugin settings are required. Hosted workspace_files processors receive workspace root, per-call input copies, output and cache directories instead of inline binary_inputs. Only this installation workspace is writable."
       }
     },
     "/api/v1/plugins/{plugin}/workflow:component-complete": {
@@ -3645,6 +3645,19 @@
                         "maxLength": 22369624
                       }
                     }
+                  },
+                  "file_output": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "path"
+                    ],
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "maxLength": 1024
+                      }
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -3670,7 +3683,7 @@
             "description": "Invalid component output"
           }
         },
-        "description": "Binary tool workers return result and optional binary_output.data_base64. The host saves output bytes using the original invocation destination and stores only metadata in workflow output. Identical completion retries return the same file; cancelled or expired calls cannot save bytes."
+        "description": "Tool workers return result and either a workspace-relative file_output.path or legacy binary_output.data_base64. Workspace output is copied into core-owned storage through 2 GiB without embedding bytes in JSON. Existing leases, cancellation, digest and idempotency checks apply."
       }
     },
     "/api/v1/admin/mts-link/authorization:reset": {

@@ -29,6 +29,7 @@ type pluginProcess struct {
 	done        chan error
 	directory   string
 	fingerprint string
+	digest      string
 	kind        string
 	restarting  bool
 	stopping    bool
@@ -63,12 +64,19 @@ func pluginAPIOrigin(listen string) (string, error) {
 	return "http://" + net.JoinHostPort("127.0.0.1", port), nil
 }
 
-func pluginNodeArgs(node, directory, entrypoint, configFile string) []string {
+func pluginNodeArgs(node, directory, entrypoint, configFile string, workspaces ...string) []string {
 	args := []string{"--permission"}
 	if configFile == "" {
 		args = append(args, "--allow-fs-read="+filepath.Join(directory, filepath.FromSlash(entrypoint)))
 	} else {
 		args = append(args, "--allow-fs-read="+directory, "--allow-fs-read="+configFile)
+	}
+	for _, workspace := range workspaces {
+		args = append(args, "--allow-fs-read="+workspace, "--allow-fs-write="+workspace)
+	}
+	if len(workspaces) > 0 {
+		guard := filepath.Join(directory, ".secretary-workspace-guard.cjs")
+		args = append(args, "--allow-fs-read="+guard, "--require="+guard)
 	}
 	// Node 25+ also restricts network access under --permission. Source plugins
 	// need outbound HTTP; the signed API still enforces their granted actions.
@@ -190,12 +198,22 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		}
 	}
 	childCtx, cancel := context.WithCancel(ctx)
-	command := exec.CommandContext(childCtx, node, pluginNodeArgs(node, directory, manifest.Entrypoint, configFile)...)
+	workspace, err := pluginWorkspaceDirectory(s.Config.DataDir, id)
+	if err == nil {
+		err = preparePluginWorkspaceRuntime(directory, workspace)
+	}
+	if err != nil {
+		cancel()
+		_ = os.RemoveAll(directory)
+		return nil, err
+	}
+	command := exec.CommandContext(childCtx, node, pluginNodeArgs(node, directory, manifest.Entrypoint, configFile, workspace)...)
 	command.Dir = directory
 	command.Env = []string{"SECRETARY_PLUGIN_ID=" + id, "SECRETARY_PLUGIN_SECRET=" + secret,
 		"SECRETARY_PLUGIN_BASE_URL=" + origin,
+		"SECRETARY_PLUGIN_WORKSPACE=" + workspace,
 		"SECRETARY_PLUGIN_PACKAGE_ID=" + packageID, "SECRETARY_PLUGIN_CAPABILITY_ID=" + capabilityID,
-		"HOME=" + directory, "TMPDIR=" + directory}
+		"HOME=" + workspace, "TMPDIR=" + filepath.Join(workspace, "tmp")}
 	if configFile != "" {
 		command.Env = append(command.Env, "SECRETARY_PLUGIN_CONFIG_FILE="+configFile)
 	}
@@ -222,7 +240,7 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		"node_version", nodeVersion, "host_os", runtime.GOOS, "host_arch", runtime.GOARCH,
 		"host_memory", pluginHostMemory())
 	process := &pluginProcess{cancel: cancel, done: make(chan error, 1), directory: directory,
-		fingerprint: digest + ":" + encrypted + ":" + hash(settings), kind: safelog.PluginKind(packageID), startedAt: startedAt}
+		fingerprint: digest + ":" + encrypted + ":" + hash(settings), digest: digest, kind: safelog.PluginKind(packageID), startedAt: startedAt}
 	go func() {
 		waitErr := command.Wait()
 		stdout.Flush()
@@ -299,6 +317,9 @@ func (s *Server) supervisePlugins(ctx context.Context) {
 						process.cancel()
 						_ = os.RemoveAll(process.directory)
 						delete(running, id)
+						if !process.restarting {
+							_, _ = s.job(ctx, func(q *request) bool { q.failStoppedPluginFileCalls(id, process.digest); return false })
+						}
 						if process.stopping {
 							delete(cooldown, id)
 							s.pluginRuntimeState(ctx, id, "STOPPED", "")

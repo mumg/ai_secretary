@@ -43,7 +43,7 @@ func TestPluginFileReadersPackageValidation(t *testing.T) {
 			"MIME parameters":     func(r *pluginFileReader) { r.MIMETypes = []string{"text/plain; charset=utf-8"} },
 			"duplicate MIME":      func(r *pluginFileReader) { r.MIMETypes = []string{"text/plain", "text/plain"} },
 			"zero size":           func(r *pluginFileReader) { r.MaxFileBytes = 0 },
-			"oversized":           func(r *pluginFileReader) { r.MaxFileBytes = 32 << 20 },
+			"oversized":           func(r *pluginFileReader) { r.MaxFileBytes = maxPluginFileBytes + 1 },
 		} {
 			t.Run(name, func(t *testing.T) {
 				raw := readerTestPackage(t, "1.0.0", root, func(m M) { r := syntheticReader(); change(&r); m["file_readers"] = []pluginFileReader{r} })

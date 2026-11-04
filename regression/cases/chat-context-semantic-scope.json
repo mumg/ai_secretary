@@ -1,0 +1,24 @@
+{
+  "id": "chat-context-semantic-scope",
+  "kind": "chat_context_semantic_scope",
+  "status": "implemented",
+  "condition": "A long conversation contains approved conditions, a large fifty-page working object and explicit commands to save and forget global knowledge. Another conversation contains semantically similar private material.",
+  "reported_behavior": "Repeated full-context processing loses decisions, scales poorly with large artifacts and cannot provide a safe chat-scoped semantic recall lifecycle. After a clarification, the controller incorrectly claimed that memory deletion was unavailable. A free-text review answer failed to revise the original goal and could target private chat state instead of the explicitly requested common memory.",
+  "expected_behavior": "Persist grounded decisions and versioned working data in PostgreSQL, retrieve only current-chat fragments by meaning and text, preserve state across restart and compaction, delete private indexes with the chat without late-worker resurrection, and keep explicitly saved global memory independent until an explicit forget command.",
+  "checks": [
+    "TestChatContextSemanticIsolationAndVersions",
+    "TestChatContextDeletionWinsAgainstInFlightEmbedding",
+    "TestChatDecisionsSurviveRestartAndCompactionWithProvenance",
+    "TestLargeWorkingContextFiftyPagesAndPartialRead",
+    "TestChatMemoryToolsSaveDecisionsAndClearOnlyCommonKnowledge",
+    "TestExplicitGlobalMemorySurvivesConversationDeletion",
+    "TestChatContextDeletionWinsAgainstQueryVectorCache",
+    "TestChatContextFileFragmentsFallbackAndRelease",
+    "TestChatDecisionConstraintsOutrankLongApprovalLedger",
+    "TestChatDecisionAssistantProposalCannotConfirmItself",
+    "TestChatDecisionSourceEditInvalidatesStoredSummaryAndSearch",
+    "TestChatContextRelevanceSelectionCachesAndRejectsForeignIDs",
+    "TestChatClarificationReceivesCapabilitiesAndResumesReview",
+    "TestChatFreeTextClarificationRevisesGoalAndMemory"
+  ]
+}

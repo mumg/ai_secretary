@@ -1,0 +1,20 @@
+{
+  "id": "gitlab-analysis-truncation",
+  "kind": "gitlab_plugin_analysis",
+  "status": "fixed",
+  "discovered_during": "GitLab integration acceptance testing",
+  "condition": "A completed LLM answer for a synthetic merge request exceeds 8000 characters and contains its final findings near the end. Large Unicode results also exceed the core 64 KiB task-state wire budget.",
+  "reported_behavior": "analyzeWithCheckpoint keeps only the first 8000 characters. The card can end in the middle of a finding even though the LLM request succeeded and the analyzed commit checkpoint advanced.",
+  "expected_behavior": "The card preserves the complete final findings or explicitly reports that analysis is incomplete. Checkpoint recovery must preserve the final findings without repeating confirmed chunks.",
+  "synthetic_response": {
+    "prefix": "A",
+    "repeat": 8500,
+    "suffix": "\n\n## Final findings\nSYNTHETIC_FINAL_FINDING"
+  },
+  "reproduction": "Pass synthetic_response to a stub client.analyze, call analyzeWithCheckpoint for one short chunk, and check that SYNTHETIC_FINAL_FINDING survives in the returned result and after checkpoint recovery.",
+  "observed_returned_characters": 8000,
+  "final_finding_preserved": false,
+  "automated_regression_passed": true,
+  "automated_check": "plugins/gitlab/plugin.test.mjs: complete long analysis survives checkpoint recovery without losing final findings; oversized analysis is visibly incomplete in the card and complete in its checkpoint; large Unicode checkpoints; task-state codec",
+  "resolution": "Preserve complete LLM answers in source state and checkpoints. If the formatted card exceeds its ingestion budget, show an explicit incomplete-analysis notice. Oversized states use bounded gzip encoding at the source transport and are decoded without losing findings; legacy objects remain readable."
+}

@@ -1,0 +1,9 @@
+{
+  "id": "presentation-chart-theme-palette",
+  "kind": "presentation_chart_theme_palette",
+  "status": "implemented",
+  "condition": "A branded presentation contains a chart with several data series.",
+  "reported_behavior": "Hardcoded green and orange series colors violate the supplied theme in PNG previews and PPTX files.",
+  "expected_behavior": "Both renderers use only the supplied accent, foreground and muted palette for series and chart lines.",
+  "checks": ["TestPresentationChartsRespectThemePalette"]
+}

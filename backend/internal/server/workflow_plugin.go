@@ -5,7 +5,7 @@ import "strings"
 func (s *Server) workflowPluginRoutes() {
 	s.route("POST /api/v1/plugins/{plugin}/workflow:component-claim", true, func(q *request) any {
 		p, _ := q.workflowBody(pluginWorkflowExecute)
-		rows := q.wfRows(`SELECT s.id,s.run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_PLUGIN' AND s.operation->>'plugin_id'=$1 AND s.operation->>'digest'=$2 AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND (NOT $3::boolean OR r.object_type NOT IN ('rag_file','rag_source_file')) AND r.state NOT IN ('COMPLETED','FAILED','REJECTED','CANCELLED') AND (s.lease_until IS NULL OR (s.lease_until<now() AND (s.operation->>'side_effects' IS DISTINCT FROM 'true' OR s.operation->>'idempotent'='true'))) ORDER BY s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`, p["id"], p["package_sha256"], q.processingPaused())
+		rows := q.wfRows(`SELECT s.id,s.run_id FROM wf_steps s JOIN wf_runs r ON r.id=s.run_id WHERE s.state='WAITING_PLUGIN' AND s.operation->>'plugin_id'=$1 AND s.operation->>'digest'=$2 AND NOT EXISTS(SELECT 1 FROM chat_requests cq WHERE r.object_type='chat' AND cq.id::text=r.object_id AND cq.control_state<>'RUNNING') AND (NOT $3::boolean OR r.object_type NOT IN ('rag_file','rag_source_file')) AND r.state NOT IN ('COMPLETED','FAILED','REJECTED','CANCELLED') AND (s.lease_until IS NULL OR (s.lease_until<now() AND (s.operation->>'side_effects' IS DISTINCT FROM 'true' OR s.operation->>'idempotent'='true'))) ORDER BY (r.object_type='chat') DESC,s.created_at FOR UPDATE OF r,s SKIP LOCKED LIMIT 1`, p["id"], p["package_sha256"], q.processingPaused())
 		if len(rows) == 0 {
 			return M{"step": nil}
 		}
@@ -18,7 +18,18 @@ func (s *Server) workflowPluginRoutes() {
 			return M{"step": nil}
 		}
 		var binaryInputs M
-		if pluginBinary(p) {
+		var workspace M
+		if boolean(obj(p, "package_manifest"), "workspace_files") {
+			var problem string
+			workspace, problem = q.preparePluginWorkspace(p, step)
+			if problem != "" {
+				q.wfExec("UPDATE wf_steps SET state='FAILED',error=$2,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE id=$1", step["id"], bounded(problem, 1000))
+				q.wfHistory(run["id"], step["id"], str(step, "node_id"), "file_input_unavailable", M{"message": problem})
+				q.workflowRunState(run)
+				return M{"step": nil}
+			}
+		}
+		if pluginBinary(p) && !boolean(obj(p, "package_manifest"), "workspace_files") {
 			var problem string
 			binaryInputs, problem = q.pluginBinaryInputs(p, step)
 			if problem != "" {
@@ -31,7 +42,13 @@ func (s *Server) workflowPluginRoutes() {
 		token := newID()
 		q.wfExec(`UPDATE wf_steps SET lease_token=$2,lease_until=now()+interval '10 minutes' WHERE id=$1`, step["id"], token)
 		if pluginBinary(p) {
-			return M{"step": M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": pluginBinaryParameters(obj(obj(step, "operation"), "parameters")), "mode": run["mode"], "operation_id": step["id"], "file_transport": "binary", "binary_inputs": binaryInputs}}
+			claimed := M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": pluginBinaryParameters(obj(obj(step, "operation"), "parameters")), "mode": run["mode"], "operation_id": step["id"], "file_transport": "binary"}
+			if boolean(obj(p, "package_manifest"), "workspace_files") {
+				claimed["workspace"] = workspace
+			} else {
+				claimed["binary_inputs"] = binaryInputs
+			}
+			return M{"step": claimed}
 		}
 		return M{"step": M{"id": step["id"], "run_id": run["id"], "lease_token": token, "component": obj(step, "operation")["component"], "parameters": obj(step, "operation")["parameters"], "input": step["input"], "mode": run["mode"], "operation_id": step["id"]}}
 	})

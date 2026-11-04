@@ -165,11 +165,7 @@ func (s *Server) taskRoutes() {
 	})
 	s.route("PUT /api/v1/tasks/{id}/viewed", true, func(q *request) any {
 		id := q.id("id")
-		task := q.get("tasks", id)
-		if task["viewed_at"] == nil {
-			q.exec("UPDATE tasks SET viewed_at=$2 WHERE id=$1 AND viewed_at IS NULL", id, time.Now().UTC())
-			task = q.get("tasks", id)
-		}
+		task := q.markNotificationViewed("tasks", id)
 		return q.taskRead(task)
 	})
 	s.route("PATCH /api/v1/tasks/{id}", true, func(q *request) any {

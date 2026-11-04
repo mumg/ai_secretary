@@ -44,19 +44,30 @@ func TestWorkflowSchemaProblemNamesArgumentPath(t *testing.T) {
 	}
 }
 
-func TestChatArgumentsSchemaConstrainsOfferedTools(t *testing.T) {
+func TestChatToolSchemaSeparatesSelectionFromArgumentValidation(t *testing.T) {
 	tools := []M{{"id": "synthetic.read", "input_schema": toolObject(M{"query": M{"type": "string"}}, "query")}, {"id": "synthetic.write", "input_schema": toolObject(M{"title": M{"type": "string"}}, "title")}}
-	schema := string(generationSchema("ChatToolDecision", M{"tools": tools}))
-	if strings.Contains(schema, `"arguments": {`+"\n") || !strings.Contains(schema, `"arguments":{"anyOf"`) || !strings.Contains(schema, `"query"`) || !strings.Contains(schema, `"title"`) {
-		t.Fatal("tool argument contracts are missing from the generation schema")
-	}
-	var decoded M
-	if err := json.Unmarshal([]byte(schema), &decoded); err != nil {
-		t.Fatal("generation schema is not valid JSON", err)
-	}
-	referenced := append(tools, M{"id": "synthetic.ref", "input_schema": M{"type": "object", "properties": M{"x": M{"$ref": "#/$defs/x"}}}})
-	if chatArgumentsSchema(referenced) != nil {
-		t.Fatal("referenced schemas must keep the generic arguments object")
+	for _, name := range []string{"ChatToolStart", "ChatToolDecision"} {
+		var wire M
+		check(json.Unmarshal(generationSchema(name, M{"tools": tools}), &wire))
+		base := M{"action": "call", "tool_id": "synthetic.read", "arguments": M{"query": "Нейтральный запрос"}, "understanding": M{"goal": "Найти запись", "scope": []string{"Учебные данные"}, "completion_criteria": []string{"Запись прочитана"}}, "plan": []string{"Прочитать запись"}, "current_step": "Читаю"}
+		if p := workflowSchemaProblem(wire, base); p != "" {
+			t.Fatal("Valid call failed wire schema", p)
+		}
+		base["tool_id"] = "unknown.tool"
+		if workflowSchemaProblem(wire, base) == "" {
+			t.Fatal("Unlisted tool accepted")
+		}
+		base["tool_id"] = "synthetic.read"
+		base["arguments"] = M{"title": "Параметр другого инструмента"}
+		// Wire formatting must not select an unrelated argument shape. Execution
+		// separately rejects a call that violates the selected tool's own schema.
+		if workflowSchemaProblem(wire, base) != "" || workflowSchemaProblem(obj(tools[0], "input_schema"), obj(base, "arguments")) == "" {
+			t.Fatal("Tool validation layers were mixed")
+		}
+		data := string(generationSchema(name, M{"tools": tools}))
+		if strings.Contains(data, `"arguments":{"anyOf"`) {
+			t.Fatal("Independent argument union returned")
+		}
 	}
 }
 
@@ -197,6 +208,30 @@ func TestArchiveSearchToolReturnsGroundedExcerpts(t *testing.T) {
 			t.Fatal("archive search is not a read-only agent tool")
 		}
 	})
+}
+
+func TestChatPolicyDirectVerdictHonorsExplicitReasoning(t *testing.T) {
+	s := testServer(t)
+	thinking := make(chan bool, 3)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body M
+		check(json.NewDecoder(r.Body).Decode(&body))
+		thinking <- body["think"] == true
+		json.NewEncoder(w).Encode(M{"message": M{"content": `{"allowed":true,"require_review":false,"reason":"Authorized"}`}, "done": true, "done_reason": "stop"})
+	}))
+	defer model.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "synthetic-policy"}}}, 200)
+	for _, mode := range []int{-1, 1, 0} {
+		if mode >= 0 {
+			call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/chat_tools", M{"connection_id": "default", "settings": M{"thinking": mode}}, 200)
+		}
+		policyJob(t, s, func(q *request) {
+			q.chatToolPolicy(M{"query": "Сохрани учебный документ"}, M{}, M{"id": "synthetic.write"}, M{"body": "Учебный текст"}, nil)
+		})
+		if got := <-thinking; got != (mode == 1) {
+			t.Fatalf("Policy reasoning=%v for explicit setting %d", got, mode)
+		}
+	}
 }
 
 func TestChatDecisionCallsRequestReasoningAndFallBackWhenUnsupported(t *testing.T) {

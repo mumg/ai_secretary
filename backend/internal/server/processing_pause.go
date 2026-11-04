@@ -28,7 +28,7 @@ func (s *Server) processingPausedOn(ctx context.Context, db store.DB) (bool, err
 func (q *request) interactiveAnalysis(call AnalysisRequest) bool {
 	// Queued chat requests also run in the worker process.
 	switch call.Purpose {
-	case "chat_conversation", "chat_intent", "chat_analytics", "chat_address_book", "chat_tools", "archive_reference_selection", "archive_answer", "workflow_edit":
+	case "chat_conversation", "chat_intent", "chat_analytics", "chat_address_book", "chat_tools", "context_reference_selection", "archive_reference_selection", "archive_answer", "workflow_edit":
 		return true
 	}
 	return q.r != nil && !strings.HasPrefix(q.r.URL.Path, "/api/v1/plugins/")

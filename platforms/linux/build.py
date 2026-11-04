@@ -99,6 +99,7 @@ def payload(version: str) -> Path:
     shutil.copytree(ROOT / 'platforms/web/public', target / 'web',
                     ignore=shutil.ignore_patterns('downloads', '.DS_Store'))
     run(sys.executable, ROOT / 'scripts/build_builtin_plugins.py', OUT / 'plugins')
+    run(sys.executable, ROOT / 'scripts/build_builtin_skills.py', OUT / 'plugins')
     run(sys.executable, ROOT / 'platforms/browser-extension/build.py', '--output', OUT / 'extension.zip',
         '--backend-web', target / 'web')
     shutil.copy2(ROOT / 'platforms/macos/ca.cnf', target / 'ca.cnf')

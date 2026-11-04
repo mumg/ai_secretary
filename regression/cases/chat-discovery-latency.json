@@ -1,0 +1,10 @@
+{
+  "id": "chat-discovery-latency",
+  "kind": "chat_discovery_latency",
+  "status": "implemented",
+  "condition": "A fictional user requests an overview of assistant capabilities. A competing executor temporarily locks a ready discovery step, then rolls back without a notification.",
+  "reported_behavior": "The model is idle for about 30 seconds between discovery steps. A general capabilities overview also performs multiple model and catalog calls before answering.",
+  "expected_behavior": "A ready discovery step is retried within 100 ms after a transient claim race, even when rollback creates no NOTIFY. Idle or manually paused queues do not enter a fast polling loop. General product capabilities can be answered from the first model response; explicitly requested installed inventories still use current catalogs.",
+  "checks": ["TestReadyChatDiscoveryResumesAfterClaimRollbackWithoutNotify", "TestChatDiscoveryContinuesWithoutWaitingForChildLease", "TestPausedBackgroundReadyWorkKeepsIdleWake", "TestChatConversationBypassesArchive", "TestChatCapabilitiesQuestionUsesLiveCatalogWithoutArchive"],
+  "optional_live_check": "TestLiveChatGeneralCapabilitiesUsesFirstPublicResponse"
+}

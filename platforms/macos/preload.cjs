@@ -21,6 +21,7 @@ if (window === window.top && ['/admin', '/admin/'].includes(location.pathname) &
 // checks the exact renderer and main frame before reading/writing preferences.
 if (window === window.top && ['/app/', '/app', '/admin', '/admin/'].includes(location.pathname) &&
     location.protocol === 'http:' && location.hostname === '127.0.0.1') {
+  contextBridge.exposeInMainWorld('SecretaryDesktopNotifications',Object.freeze({native:true}));
   contextBridge.exposeInMainWorld('SecretaryDesktopFiles', Object.freeze({
     open: id => ipcRenderer.invoke('secretary:open-generated-file', id),
     choose: () => ipcRenderer.invoke('secretary:choose-chat-files'),

@@ -31,10 +31,37 @@ func (q *request) chatToolPolicy(original, current, tool, args M, observations [
 		// Ground document authoring in the actual source at this one checkpoint.
 		context = obj(M{"context": q.toolTimeOutput(original["object_context"])}, "context")
 	}
-	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatToolPolicy", Prompt: chatToolPolicyPrompt, Reasoning: true, Input: q.chatTimeInput(M{
+	// Argument validation already ran against the selected schema. The policy
+	// needs the action's meaning and actual parameters, not its input/output
+	// grammar repeated alongside the evidence.
+	policyTool := workflowClone(tool)
+	delete(policyTool, "input_schema")
+	delete(policyTool, "output_schema")
+	// This bounded preflight returns a verdict and its concrete reason. Long
+	// private planning belongs to the planner, not every individual checkpoint.
+	// An explicit connection/request-type thinking setting still takes priority.
+	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatToolPolicy", Prompt: chatToolPolicyPrompt, Reasoning: false, Input: q.chatTimeInput(M{
 		"policy_check": true, "owner_rules": str(q.settings(), "ai_instructions"),
 		"attached_files": original["attachments"], "user_request": original["query"], "user_updates": current["user_updates"],
 		"object_context": context,
-		"observations":   q.toolModelObservations(observations), "tool": tool, "arguments": args,
+		"observations":   q.chatPolicyObservations(observations), "tool": policyTool, "arguments": args,
 	})}))
+}
+
+// Tool dependency schemas are already in the selected contract. Method
+// instructions do not grant permission; keep provenance and actual source data.
+func (q *request) chatPolicyObservations(rows []M) []M {
+	out := q.chatSkillObservations(rows)
+	for _, row := range out {
+		switch row["tool_id"] {
+		case "core.skills.read":
+			row["result"] = pick(obj(row, "result"), "id", "digest", "enabled", "requirements")
+		case "core.skills.read_file":
+			// Skill resources describe methods and assets; they are not user
+			// source evidence and cannot authorize an external action. Their
+			// full contents remain available to the planner and durable journal.
+			row["result"] = pick(obj(row, "result"), "id", "path", "sha256", "offset", "next_offset", "total")
+		}
+	}
+	return out
 }

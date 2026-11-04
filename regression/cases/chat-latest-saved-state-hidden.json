@@ -1,0 +1,9 @@
+{
+  "id": "chat-latest-saved-state-hidden",
+  "kind": "chat_latest_saved_state_hidden",
+  "status": "pending",
+  "condition": "The chat reads an unfinished page, saves a targeted revision and is asked to show it once while preserving the other pages.",
+  "reported_behavior": "The model context retained the old full read but replaced every successful save with only a reference. The latest actual layout was hidden, and the model repeatedly rewrote the page. After three saves the request exceeded fifteen minutes without showing any preview.",
+  "expected_behavior": "Retain the latest small confirmed write and its path/version within a shared token allowance. Mark older reads stale, never promote failed proposals, and keep large objects addressable without repeating their full bodies. Complete the requested real-model edit with one preview and no unrelated page changes.",
+  "checks": ["TestChatModelRetainsLatestConfirmedPatchAndMarksOldReads", "TestChatSavedPatchesShareTokenBudgetAndLargeWritesStayReferenced", "TestLiveChatEditKeepsNewestSavedPageContext", "TestLiveMWSPresentationSimulatedUser"]
+}
