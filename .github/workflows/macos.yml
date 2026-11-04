@@ -101,6 +101,8 @@ jobs:
           echo "$RUNNER_TEMP/embedding-build-tools/bin" >> "$GITHUB_PATH"
       - name: Test signing and notarization pipeline
         run: python3 -m unittest discover -s platforms/macos/tests -p 'test_*.py' -v
+      - name: Install Office contract test dependencies
+        run: npm ci --ignore-scripts --prefix plugins/microsoft_office --no-audit --no-fund
       - name: Test native components
         run: |
           go -C backend test ./...
