@@ -55,7 +55,7 @@ def verify_packaged_resources(directory: Path) -> None:
         'desktop-notifications.cjs': ROOT / 'platforms/macos/desktop-notifications.cjs',
         'notification-icon.png': ROOT / 'platforms/macos/assets/notification-icon.png',
     }
-    inspector = """const asar=require('@electron/asar'),crypto=require('node:crypto'),path=require('node:path');
+    inspector = r"""const asar=require('@electron/asar'),crypto=require('node:crypto'),path=require('node:path');
 const names=new Set(asar.listPackage(process.argv[1]).map(name=>'/'+name.split(String.fromCharCode(92)).join('/').replace(/^\/+/,'')));
 process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map(file=>({file,
 present:names.has('/'+file),sha256:names.has('/'+file)?crypto.createHash('sha256').update(asar.extractFile(process.argv[1],path.normalize(file))).digest('hex'):null}))));"""
