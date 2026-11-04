@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
+  echo 'Release publication is allowed only in GitHub Actions' >&2
+  exit 1
+fi
+
 : "${GH_TOKEN:?Set RELEASES_TOKEN in the source repository Actions secrets}"
 : "${GITHUB_SHA:?GITHUB_SHA is required}"
 
