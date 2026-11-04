@@ -53,3 +53,13 @@ platforms/light-desktop/
 **/*.pyc
 **/build/
 platforms/web/public/downloads/
+
+# Backend diagnostics depend on the shared Windows Go module, not its installer payload.
+!platforms/windows/
+platforms/windows/**
+!platforms/windows/go.mod
+!platforms/windows/go.sum
+!platforms/windows/internal/
+!platforms/windows/internal/**
+!platforms/windows/diagnostics/
+!platforms/windows/diagnostics/**
