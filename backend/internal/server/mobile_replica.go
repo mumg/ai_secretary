@@ -54,10 +54,13 @@ func (s *Server) mobileReplicaRoutes() {
 			total = q.one("SELECT count(*) AS n FROM delegations WHERE "+condition, snapshot, cutoff)
 			rows = q.rows("SELECT * FROM delegations WHERE "+condition+" AND id>$3::uuid ORDER BY id LIMIT $4", snapshot, cutoff, after, limit+1)
 		case "meetings":
-			condition := "m.created_at<=$1 AND m.starts_at>=$2 AND m.status<>'CANCELLED'"
-			total = q.one("SELECT count(*) AS n FROM meetings m WHERE "+condition, snapshot, cutoff)
-			rows = q.rows("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE "+condition+" AND m.id>$3::uuid ORDER BY m.id LIMIT $4", snapshot, cutoff, after, limit+1)
+			q.calendarMeetingSnapshot(snapshot)
+			condition := "m.created_at<=$1 AND m.starts_at>=$2 AND m.status<>'CANCELLED' AND NOT(m.id=ANY($3::uuid[]))"
+			hidden := q.hiddenCalendarMeetingIDs()
+			total = q.one("SELECT count(*) AS n FROM meetings m WHERE "+condition, snapshot, cutoff, hidden)
+			rows = q.rows("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE "+condition+" AND m.id>$4::uuid ORDER BY m.id LIMIT $5", snapshot, cutoff, hidden, after, limit+1)
 		case "results":
+			q.calendarMeetingSnapshot(snapshot)
 			condition := "r.created_at<=$1 AND coalesce(cm.starts_at,r.starts_at)>=$2 AND r.parent_result_id IS NULL"
 			total = q.one("SELECT count(*) AS n FROM meeting_results r LEFT JOIN meetings cm ON cm.id=r.calendar_meeting_id WHERE "+condition, snapshot, cutoff)
 			rows = q.rows("SELECT r.*,e.analysis_state,e.raw_headers,e.occurred_at AS received_at,e.author,e.participants,coalesce(s.label,r.source_id) AS source_label FROM meeting_results r JOIN communication_events e ON e.id=r.source_event_id LEFT JOIN communication_sources s ON s.id=r.source_id LEFT JOIN meetings cm ON cm.id=r.calendar_meeting_id WHERE "+condition+" AND r.id>$3::uuid ORDER BY r.id LIMIT $4", snapshot, cutoff, after, limit+1)
@@ -155,6 +158,9 @@ func (q *request) mobileReplicaChanged(kind string, row M, since time.Time) bool
 			OR EXISTS(SELECT 1 FROM communication_sources WHERE id=$3 AND updated_at >= $2)) AS changed`
 		return boolean(q.one(query, id, since, row["source_id"]), "changed")
 	case "results":
+		if id := str(row, "calendar_meeting_id"); id != "" && q.canonicalCalendarMeetingID(id) != id {
+			return true
+		}
 		query = `SELECT (EXISTS(SELECT 1 FROM communication_events WHERE id=$3::uuid AND updated_at >= $2)
 			OR EXISTS(SELECT 1 FROM communication_sources WHERE id=$4 AND updated_at >= $2)
 			OR EXISTS(SELECT 1 FROM meetings WHERE id=$5::uuid AND updated_at >= $2)

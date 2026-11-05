@@ -652,6 +652,7 @@ func (q *request) rebuildThread(event, analysis M) {
 	q.exec("INSERT INTO conversation_threads (id,source_id,source_type,thread_external_id,title,participants,summary,event_count,first_event_at,last_event_at,latest_event_id,summary_model,summarized_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(source_id,thread_external_id) DO UPDATE SET title=EXCLUDED.title,participants=EXCLUDED.participants,summary=EXCLUDED.summary,event_count=EXCLUDED.event_count,first_event_at=EXCLUDED.first_event_at,last_event_at=EXCLUDED.last_event_at,latest_event_id=EXCLUDED.latest_event_id,summary_model=EXCLUDED.summary_model,summarized_at=EXCLUDED.summarized_at,updated_at=now()", newID(), event["source_id"], event["source_type"], event["thread_external_id"], last["subject"], must(json.Marshal(last["participants"])), summary, len(rows), first["occurred_at"], last["occurred_at"], last["id"], summaryModel, summarizedAt)
 }
 func (q *request) upsertMeeting(event M) {
+	q.meetingAliases = nil
 	calendar := obj(obj(event, "raw_headers"), "Calendar-Event")
 	if str(calendar, "uid") == "" {
 		return
@@ -774,7 +775,7 @@ func (s *Server) processContext(ctx context.Context) bool {
 		if q.processingPaused() {
 			return false
 		}
-		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND (c.status='PENDING' OR (c.status<>'PROCESSING' AND c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY " + processingPrioritySQL("contexts", "c.meeting_id") + " m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1")
+		rows := q.rows("SELECT c.*,m.title,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE m.ends_at>now() AND m.status<>'CANCELLED' AND NOT(m.id=ANY($1::uuid[])) AND (c.status='PENDING' OR (c.status<>'PROCESSING' AND c.requested_at IS NOT NULL AND c.next_refresh_at<=now())) ORDER BY "+processingPrioritySQL("contexts", "c.meeting_id")+" m.starts_at FOR UPDATE OF c SKIP LOCKED LIMIT 1", q.hiddenCalendarMeetingIDs())
 		if len(rows) == 0 {
 			return false
 		}
@@ -843,7 +844,7 @@ func (s *Server) maintenance(ctx context.Context) bool {
 			}
 		}
 		ownMeetings := q.ownMeetingAddresses()
-		for _, m := range q.rows("SELECT id,organizer,attendees FROM meetings WHERE starts_at<$1 AND ends_at>$2 AND status<>'CANCELLED'", time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()), now) {
+		for _, m := range q.rows("SELECT id,organizer,attendees FROM meetings WHERE starts_at<$1 AND ends_at>$2 AND status<>'CANCELLED' AND NOT(id=ANY($3::uuid[]))", time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()), now, q.hiddenCalendarMeetingIDs()) {
 			if _, visible := meetingForDisplay(m, ownMeetings); !visible {
 				continue
 			}
@@ -872,7 +873,8 @@ func (s *Server) maintenance(ctx context.Context) bool {
 		for _, context := range q.rows("SELECT c.meeting_id,m.status,m.ends_at,m.organizer,m.attendees FROM meeting_contexts c JOIN meetings m ON m.id=c.meeting_id WHERE c.notify_after<=now() AND c.status IN ('READY','EMPTY') FOR UPDATE OF c SKIP LOCKED") {
 			var next any = time.Now().Add(5 * time.Minute)
 			_, visible := meetingForDisplay(context, ownMeetings)
-			if !visible || context["status"] == "CANCELLED" || !timestamp(context["ends_at"]).After(time.Now()) || q.notify("MEETING_CONTEXT_READY", str(context, "meeting_id")) > 0 {
+			duplicate := q.canonicalCalendarMeetingID(str(context, "meeting_id")) != str(context, "meeting_id")
+			if duplicate || !visible || context["status"] == "CANCELLED" || !timestamp(context["ends_at"]).After(time.Now()) || q.notify("MEETING_CONTEXT_READY", str(context, "meeting_id")) > 0 {
 				next = nil
 			}
 			q.exec("UPDATE meeting_contexts SET notify_after=$2 WHERE meeting_id=$1", context["meeting_id"], next)

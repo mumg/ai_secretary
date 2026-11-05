@@ -1,6 +1,7 @@
 import { markdownToStorage } from "./markdown.mjs";
 import { ConfluenceProvider, loadConfig } from "./plugin.mjs";
 import { createSignedTransport } from "./sdk/index.mjs";
+import { readingOperation } from "./reading.mjs";
 
 export class PublicationError extends Error {
   constructor(message, { outcomeUnknown = false } = {}) {
@@ -241,7 +242,8 @@ export async function runPublicationWorker(
         await pause(1000);
         continue;
       }
-      const output = await publicationOperation(
+      const operation = step.component?.endsWith(':read_page') ? readingOperation : publicationOperation;
+      const output = await operation(
         step,
         new ConfluenceProvider(config),
       );
