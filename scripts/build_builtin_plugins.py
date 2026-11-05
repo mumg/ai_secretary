@@ -13,7 +13,7 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGINS = ("jira", "confluence", "mts_link", "gitlab", "microsoft_office", "plantuml", "mermaid")
+PLUGINS = ("jira", "confluence", "mts_link", "gitlab", "microsoft_office", "plantuml", "mermaid", "drawio")
 
 
 def build(destination: Path) -> None:
@@ -22,7 +22,7 @@ def build(destination: Path) -> None:
     (destination / "mr_workflow.secretary-plugin").unlink(missing_ok=True)
     metadata = []
     for name in PLUGINS:
-        if name in {"microsoft_office", "plantuml", "mermaid"}:
+        if name in {"microsoft_office", "plantuml", "mermaid", "drawio"}:
             # Always bundle the current source and locked dependencies, never a
             # stale locally built Node.js runtime.
             npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
@@ -39,7 +39,7 @@ def build(destination: Path) -> None:
             raise ValueError(f"Invalid bundled plugin size: {name}")
         with zipfile.ZipFile(package) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            expected_id = {"mts_link": "mts_link_meetings", "microsoft_office": "microsoft_office", "plantuml": "plantuml", "mermaid": "mermaid"}.get(name, f"{name}_resources")
+            expected_id = {"mts_link": "mts_link_meetings", "microsoft_office": "microsoft_office", "plantuml": "plantuml", "mermaid": "mermaid", "drawio": "drawio"}.get(name, f"{name}_resources")
             if manifest["id"] != expected_id:
                 raise ValueError(f"Unexpected bundled plugin ID: {name}")
             for file, expected in manifest["sha256"].items():

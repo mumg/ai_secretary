@@ -73,6 +73,8 @@
 | Плагин Microsoft Office, файлы и папки проектов | [plugins/microsoft-office.md](plugins/microsoft-office.md) |
 | Локальная отрисовка PlantUML в AI-чате | [plugins/plantuml.md](plugins/plantuml.md) |
 | Полный Mermaid и C4 в AI-чате | [plugins/mermaid.md](plugins/mermaid.md) |
+| draw.io: создание и редактирование в AI-чате, PNG, презентации и автолейаут C4 | [plugins/drawio.md](plugins/drawio.md) |
+| Общие редакторы файлов и фоновый браузерный рендеринг плагинов | [plugins/editors-and-rendering.md](plugins/editors-and-rendering.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |

@@ -10,12 +10,12 @@ const { tr } = require('./i18n.cjs');
 const channel = 'secretary:open-generated-file';
 const maxBytes = 2 * 1024 * 1024 * 1024;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function filenameAllowed(value) {
+function filenameAllowed(value, extensions) {
   return typeof value === 'string' && Buffer.byteLength(value) <= 200 &&
     value === value.trim().replace(/[. ]+$/, '') &&
     !/[\\/:\x00-\x1f\x7f<>"|?*]/.test(value) &&
     !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[ .]|$)/i.test(value) &&
-    /\.(?:docx|xlsx|pptx|png|jpe?g|pdf|txt|md|csv)$/i.test(value);
+    (extensions ? extensions.includes(path.extname(value).toLowerCase()) : /\.(?:docx|xlsx|pptx|png|jpe?g|pdf|txt|md|csv)$/i.test(value));
 }
 // Only the host fetches and materializes an immutable generated artifact. The
 // renderer supplies a UUID, never a URL, command or local destination.
@@ -46,12 +46,18 @@ function registerIPC(ipcMain, getContents, getOrigin, shell, tempRoot = os.tmpdi
       signal:AbortSignal.timeout(300000),headers:{'Content-Type':'application/json','X-Secretary-Desktop':'files-v1'},body:JSON.stringify(body)});
     if(!response.ok)throw Error('Local file transfer failed');return response.json();
   }
+  async function supportedFormats() {
+    const response=await (options.fetch||globalThis.fetch)(getOrigin()+"/api/v1/files/formats",{redirect:"error",signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw Error("File formats unavailable");
+    return Object.keys((await response.json()).extensions||{}).filter(ext=>/^\.[a-z][a-z0-9]{0,15}$/.test(ext));
+  }
   async function remember(paths) {
+    const extensions=await supportedFormats();
     if(!Array.isArray(paths)||paths.length>10)throw Error('Too many files');
     const files=[],pendingSelections=[];
     if(selected.size+paths.length>100)throw Error('Too many pending selections');
     for(const source of paths) {
-      if(typeof source!=='string'||!path.isAbsolute(source)||!filenameAllowed(path.basename(source)))throw Error('Unsupported file');
+      if(typeof source!=='string'||!path.isAbsolute(source)||!filenameAllowed(path.basename(source),extensions))throw Error('Unsupported file');
       const info=await fs.stat(source);
       if(!info.isFile()||info.size<1||info.size>maxBytes)throw Error('Invalid file size');
       const token=randomUUID();pendingSelections.push([token,{source,size:info.size}]);
@@ -61,7 +67,8 @@ function registerIPC(ipcMain, getContents, getOrigin, shell, tempRoot = os.tmpdi
   }
   ipcMain.handle('secretary:choose-chat-files',async event=>{
     if(!trusted(event)||!local(getOrigin())||!options.dialog)return {files:[],error:true};
-    const result=await options.dialog.showOpenDialog({properties:['openFile','multiSelections'],filters:[{name:tr('Документы'),extensions:['docx','xlsx','pptx','pdf','txt','md','csv','png','jpg','jpeg']}]});
+    let extensions;try{extensions=(await supportedFormats()).map(ext=>ext.slice(1));}catch{return {files:[],error:true};}
+    const result=await options.dialog.showOpenDialog({properties:['openFile','multiSelections'],filters:[{name:tr('Документы'),extensions}]});
     if(result.canceled)return {files:[]};
     try{return await remember(result.filePaths);}catch{return {files:[],error:true};}
   });

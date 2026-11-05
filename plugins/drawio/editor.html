@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>draw.io</title>
+    <link rel="stylesheet" href="editor.css" />
+  </head>
+  <body>
+    <nav>
+      <button id="layout">Автораскладка</button
+      ><select id="pages">
+        <option value="current">Текущая страница</option>
+        <option value="all">Все страницы</option></select
+      ><button id="png">Скачать PNG</button
+      ><button id="cancel" hidden>Отменить раскладку</button
+      ><span id="status" role="status"></span>
+    </nav>
+    <iframe id="diagram" title="draw.io"></iframe>
+    <script src="editor.js"></script>
+  </body>
+</html>

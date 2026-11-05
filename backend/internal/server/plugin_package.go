@@ -22,6 +22,7 @@ var pluginVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var pluginCallbackScheme = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
 
 type pluginManifest struct {
+	Editors                    []pluginEditor             `json:"editors,omitempty"`
 	FileTransport              string                     `json:"file_transport,omitempty"`
 	WorkspaceFiles             bool                       `json:"workspace_files,omitempty"`
 	Tools                      []pluginTool               `json:"tools,omitempty"`
@@ -417,6 +418,9 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		return manifest, "", invalid
 	}
 	if manifest.WorkspaceFiles && manifest.FileTransport != "binary" {
+		return manifest, "", invalid
+	}
+	if !validPluginEditors(manifest, files) {
 		return manifest, "", invalid
 	}
 	if manifest.FileTransport == "binary" {

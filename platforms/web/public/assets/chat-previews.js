@@ -14,6 +14,7 @@
     const version=p.context_ref?.revision;
     return `<section class="chat-preview" data-preview-id="${esc(p.preview_id)}" aria-label="${esc(tr('Предпросмотр'))}">
      <header><div><h3>${esc(p.title||tr('Предпросмотр'))}</h3><p>${esc(tr('Макет'))}${version?` · ${esc(tr('Версия'))} ${esc(version)}`:''}</p></div></header>
+     ${p.source_file?`<a href="${esc(p.source_file.download_url)}" download="${esc(p.source_file.filename)}">${esc(p.source_file.filename)}</a>`:''}
      ${page?`${pages.length>1?`<div class="preview-pages" role="group" aria-label="${esc(tr('Страницы'))}">
        <button type="button" data-preview-step="-1" aria-label="${esc(tr('Предыдущая страница'))}" ${index===0?'disabled':''}>←</button>
        <select data-preview-select aria-label="${esc(tr('Страницы'))}">${pages.map((s,i)=>`<option value="${i}" ${i===index?'selected':''}>${Number(s.position)+1}. ${esc(s.title)}</option>`).join('')}</select>

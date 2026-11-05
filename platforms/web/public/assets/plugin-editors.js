@@ -1,0 +1,378 @@
+(function (root) {
+  "use strict";
+  const tr = (s) => root.SecretaryI18n?.t(s) || s;
+  const api = async (path, body) => {
+    const r = await fetch("/api/v1" + path, {
+      ...(body
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }
+        : {}),
+      credentials: "same-origin",
+    });
+    const value = await r.json();
+    if (!r.ok) {
+      const e = Error(value.detail || "Editor request failed");
+      e.status = r.status;
+      throw e;
+    }
+    return value;
+  };
+  const idPattern = /^[a-f0-9-]{36}$/i;
+  const formats = fetch("/api/v1/files/formats")
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((data) => Object.keys(data.extensions || {}))
+    .catch(() => []);
+  root.SecretaryPluginEditors = { formats, open };
+  let active = null;
+  async function open(id) {
+    if (!idPattern.test(id) || active) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "plugin-editor-dialog";
+    active = dialog;
+    dialog.innerHTML =
+      '<header><strong></strong><button data-save></button><button data-copy hidden></button><button data-reload hidden></button><button data-close>×</button></header><p role="status" data-status></p><iframe sandbox="allow-scripts" title="Editor"></iframe>';
+    const title = dialog.querySelector("strong"),
+      status = dialog.querySelector("[data-status]"),
+      frame = dialog.querySelector("iframe");
+    const save = dialog.querySelector("[data-save]"),
+      copy = dialog.querySelector("[data-copy]"),
+      reload = dialog.querySelector("[data-reload]");
+    save.textContent = tr("Сохранить");
+    copy.textContent = tr("Сохранить копию");
+    reload.textContent = tr("Загрузить актуальную версию");
+    dialog
+      .querySelector("[data-close]")
+      .setAttribute("aria-label", tr("Закрыть"));
+    let context,
+      token,
+      dirty = false,
+      changeSerial = 0,
+      saving = false,
+      closeAfterSave = false,
+      draft = null,
+      loaded = false;
+    const send = (type, body = {}) =>
+      frame.contentWindow?.postMessage(
+        {
+          channel: "secretary-editor",
+          version: 1,
+          session: token,
+          type,
+          ...body,
+        },
+        "*",
+      );
+    const beforeUnload = (e) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    async function load() {
+      loaded = false;
+      save.disabled = true;
+      context = await api("/files/" + id + "/editor");
+      id = context.file.id;
+      token = crypto.randomUUID();
+      dirty = false;
+      draft = null;
+      title.textContent = context.file.filename;
+      frame.src = context.entry_url;
+      copy.hidden = reload.hidden = true;
+      status.textContent = tr("Загрузка редактора…");
+    }
+    frame.onload = () => {
+      if (context)
+        send("load", {
+          data_base64: context.data_base64,
+          revision: context.revision,
+          filename: context.file.filename,
+        });
+    };
+    async function persist(data, saveCopy = false) {
+      if (saving) return;
+      saving = true;
+      const savedSerial = changeSerial;
+      save.disabled = true;
+      draft = data;
+      status.textContent = tr("Сохранение…");
+      try {
+        const file = await api("/files/" + id + "/editor", {
+          revision: context.revision,
+          package_digest: context.package_digest,
+          data_base64: data,
+          save_copy: saveCopy,
+        });
+        id = file.id;
+        context.file = file;
+        context.revision = file.editor.revision;
+        context.data_base64 = data;
+        dirty = changeSerial !== savedSerial;
+        copy.hidden = reload.hidden = true;
+        send("saved", { revision: context.revision, dirty });
+        status.textContent = tr("Сохранено. Обновление предпросмотра…");
+        root.dispatchEvent(
+          new CustomEvent("secretary-editor-saved", { detail: { file } }),
+        );
+        try {
+          await api("/files/" + id + "/editor-preview", {});
+          status.textContent = dirty
+            ? tr("Есть несохранённые изменения.")
+            : tr("Сохранено");
+          root.dispatchEvent(
+            new CustomEvent("secretary-editor-preview", { detail: { file } }),
+          );
+        } catch (error) {
+          status.textContent =
+            tr("Исходник сохранён, предпросмотр не обновлён: ") + error.message;
+        }
+        if (closeAfterSave && !dirty) dialog.close();
+        else if (closeAfterSave) {
+          closeAfterSave = false;
+          requestClose();
+        }
+      } catch (error) {
+        status.textContent = error.message;
+        send("error", { message: error.message });
+        if (error.status === 409) {
+          copy.hidden = false;
+          reload.hidden = false;
+        }
+        closeAfterSave = false;
+      } finally {
+        saving = false;
+        save.disabled = false;
+      }
+    }
+    const listener = (event) => {
+      const m = event.data;
+      if (
+        event.source !== frame.contentWindow ||
+        event.origin !== "null" ||
+        m?.channel !== "secretary-editor" ||
+        m.version !== 1 ||
+        m.session !== token
+      )
+        return;
+      if (m.type === "ready") {
+        loaded = true;
+        save.disabled = false;
+        status.textContent = "";
+      }
+      if (m.type === "changed" && typeof m.dirty === "boolean") {
+        dirty = m.dirty;
+        if (dirty) changeSerial++;
+      }
+      if (m.type === "error")
+        status.textContent = String(m.message || "Editor error").slice(0, 1000);
+      if (
+        m.type === "save" &&
+        m.revision === context.revision &&
+        typeof m.data_base64 === "string" &&
+        m.data_base64.length <= 3 * 1024 * 1024
+      )
+        void persist(m.data_base64);
+      if (
+        m.type === "download" &&
+        typeof m.filename === "string" &&
+        /^[^\\/:\x00-\x1f<>"|?*]{1,200}$/.test(m.filename) &&
+        typeof m.data_base64 === "string" &&
+        m.data_base64.length <= 6 * 1024 * 1024
+      ) {
+        try {
+          const bytes = Uint8Array.from(atob(m.data_base64), (c) =>
+            c.charCodeAt(0),
+          );
+          const url = URL.createObjectURL(
+            new Blob([bytes], { type: "application/octet-stream" }),
+          );
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = m.filename;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch {
+          status.textContent = tr("Некорректный файл экспорта");
+        }
+      }
+    };
+    function requestClose() {
+      if (saving) return;
+      if (!dirty) {
+        dialog.close();
+        return;
+      }
+      if (dialog.querySelector("[data-unsaved]")) return;
+      const box = document.createElement("div");
+      box.dataset.unsaved = "";
+      box.className = "plugin-editor-unsaved";
+      box.setAttribute("role", "alertdialog");
+      const text = document.createElement("p");
+      text.textContent = tr("Есть несохранённые изменения.");
+      box.append(text);
+      for (const [label, action] of [
+        [
+          tr("Сохранить"),
+          () => {
+            closeAfterSave = true;
+            send("save-request");
+          },
+        ],
+        [tr("Не сохранять"), () => dialog.close()],
+        [tr("Продолжить редактирование"), () => {}],
+      ]) {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.onclick = () => {
+          box.remove();
+          action();
+        };
+        box.append(b);
+      }
+      dialog.append(box);
+      box.querySelector("button").focus();
+    }
+    save.onclick = () => {
+      if (loaded && !saving) send("save-request");
+    };
+    copy.onclick = () => draft && persist(draft, true);
+    reload.onclick = () => {
+      if (
+        confirm(
+          tr("Отбросить несохранённые правки и загрузить актуальную версию?"),
+        )
+      )
+        load().catch((e) => (status.textContent = e.message));
+    };
+    dialog.querySelector("[data-close]").onclick = requestClose;
+    dialog.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      requestClose();
+    });
+    dialog.addEventListener("close", () => {
+      root.removeEventListener("message", listener);
+      root.removeEventListener("beforeunload", beforeUnload);
+      frame.onload = null;
+      frame.src = "about:blank";
+      dialog.remove();
+      active = null;
+    });
+    root.addEventListener("message", listener);
+    root.addEventListener("beforeunload", beforeUnload);
+    document.body.append(dialog);
+    dialog.showModal();
+    try {
+      await load();
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+  const cache = new Map(),
+    artifacts = new Set();
+  async function preview(box, id, generate = false) {
+    try {
+      const value = await api(
+        "/files/" + id + "/editor-preview",
+        generate ? {} : undefined,
+      );
+      if (!box.isConnected) return;
+      box.replaceChildren();
+      if (!value.pages?.length) {
+        const b = document.createElement("button");
+        b.textContent = tr("Показать предпросмотр");
+        b.onclick = () => {
+          b.disabled = true;
+          preview(box, value.file_id, true);
+        };
+        box.append(b);
+        return;
+      }
+      const select = document.createElement("select"),
+        img = document.createElement("img"),
+        download = document.createElement("a");
+      for (const [i, page] of value.pages.entries()) {
+        const o = document.createElement("option");
+        o.value = i;
+        o.textContent = page.title || String(i + 1);
+        select.append(o);
+      }
+      const show = () => {
+        const p = value.pages[Number(select.value)];
+        img.src = p.download_url;
+        img.alt = p.title;
+        download.href = p.download_url;
+        download.download = p.filename;
+      };
+      select.onchange = show;
+      download.textContent = tr("Скачать PNG");
+      if (value.pages.length > 1) box.append(select);
+      box.append(img, download);
+      show();
+    } catch (error) {
+      box.textContent = tr("Предпросмотр не обновлён: ") + error.message;
+    }
+  }
+  function decorate() {
+    for (const link of document.querySelectorAll('a[href*="/api/v1/files/"]')) {
+      const match = link
+        .getAttribute("href")
+        ?.match(/^\/api\/v1\/files\/([a-f0-9-]{36})\/download$/i);
+      if (!match || link.dataset.editorChecked) continue;
+      link.dataset.editorChecked = "1";
+      const id = match[1];
+      if (!cache.has(id))
+        cache.set(
+          id,
+          api("/files/" + id).catch(() => null),
+        );
+      cache.get(id).then((file) => {
+        if (!file?.editor || !link.isConnected) return;
+        link.removeAttribute("data-generated-file");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = tr("Редактировать");
+        button.onclick = () => open(id);
+        link.after(button);
+        const box = document.createElement("span");
+        box.className = "plugin-editor-preview";
+        button.after(box);
+        artifacts.add({ box, id, link, documentId: file.editor.document_id });
+        preview(box, id);
+      });
+    }
+  }
+  let scheduled = false;
+  const observer = new MutationObserver(() => {
+    if (!scheduled) {
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        decorate();
+      });
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  decorate();
+  root.addEventListener("secretary-editor-saved", (event) => {
+    for (const item of artifacts) {
+      if (!item.box.isConnected) artifacts.delete(item);
+      else if (item.documentId === event.detail.file.editor.document_id) {
+        item.link.href = event.detail.file.download_url;
+        item.box.textContent = tr(
+          "Исходник изменён, предпросмотр обновляется…",
+        );
+      }
+    }
+  });
+  root.addEventListener("secretary-editor-preview", (event) => {
+    for (const item of artifacts)
+      if (
+        item.box.isConnected &&
+        item.documentId === event.detail.file.editor.document_id
+      )
+        preview(item.box, item.id);
+  });
+})(globalThis);

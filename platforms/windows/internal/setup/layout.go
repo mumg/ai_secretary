@@ -225,7 +225,8 @@ func CaddyConfig(data string, o Options) string {
         }
     }
     encode gzip
-    header {
+    @application not path /api/v1/editor-assets/*
+    header @application {
         X-Content-Type-Options nosniff
         X-Frame-Options DENY
         Referrer-Policy no-referrer

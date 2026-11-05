@@ -1,0 +1,628 @@
+[
+  {
+    "id": "create_drawio",
+    "name": "Создать draw.io",
+    "version": 1,
+    "description": "Создание редактируемой диаграммы или импорт XML.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Передай nodes и edges с устойчивыми ID или xml mxfile. Для любой диаграммы можешь явно включить auto_layout; C4-атрибуты необязательны. Для показа вызови preview_drawio с сохранённым file_id. Для презентации отдельно экспортируй PNG и передай его file_id инструменту Office.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[^/\\\\]+\\.drawio$",
+          "maxLength": 200
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "nodes": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_:.-]{1,120}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "boundary",
+                  "system",
+                  "service",
+                  "ui",
+                  "db",
+                  "external"
+                ]
+              },
+              "parent": {
+                "type": "string"
+              },
+              "style": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "x": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "y": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "width": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "height": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ]
+          }
+        },
+        "edges": {
+          "type": "array",
+          "maxItems": 800,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_:.-]{1,120}$"
+              },
+              "source": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "parent": {
+                "type": "string"
+              },
+              "style": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "target"
+            ]
+          }
+        },
+        "xml": {
+          "type": "string",
+          "maxLength": 2097152
+        },
+        "auto_layout": {
+          "type": "boolean"
+        },
+        "layout_options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "nodeGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 500
+            },
+            "bandGap": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 1000
+            },
+            "edgeSpacing": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 100
+            },
+            "boundaryPadding": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 300
+            },
+            "titleStrip": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 150
+            },
+            "multiStart": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "maxRowWidth": {
+              "type": "integer",
+              "minimum": 400,
+              "maximum": 12000
+            },
+            "rowGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 500
+            },
+            "busThreshold": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 30
+            },
+            "clearance": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 50
+            }
+          },
+          "required": []
+        }
+      },
+      "required": [
+        "filename"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "binary_output": true
+  },
+  {
+    "id": "inspect_drawio",
+    "name": "Прочитать draw.io",
+    "version": 1,
+    "description": "Страницы, узлы, связи и геометрия по устойчивым ID.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Прочитай нужную страницу и продолжай по next_offset. Не перегенерируй весь файл для одной правки.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 19
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "file_id"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "next_offset": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pages": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "text",
+        "truncated"
+      ]
+    },
+    "side_effects": false,
+    "idempotent": true
+  },
+  {
+    "id": "edit_drawio",
+    "name": "Изменить draw.io",
+    "version": 1,
+    "description": "Точечные изменения с сохранением остальных координат.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Используй add_node/add_edge/update/remove по ID. В update передавай только изменяемые поля. При удалении узла явно удали связанные рёбра и детей в том же вызове. Не вызывай автолейаут без просьбы пользователя.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[^/\\\\]+\\.drawio$",
+          "maxLength": 200
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 19
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_:.-]{1,120}$"
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "person",
+                  "boundary",
+                  "system",
+                  "service",
+                  "ui",
+                  "db",
+                  "external"
+                ]
+              },
+              "parent": {
+                "type": "string"
+              },
+              "style": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "x": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "y": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "width": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "height": {
+                "type": "number",
+                "minimum": -100000,
+                "maximum": 100000
+              },
+              "source": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "add_node",
+                  "add_edge",
+                  "update",
+                  "remove"
+                ]
+              }
+            },
+            "required": [
+              "op",
+              "id"
+            ]
+          }
+        }
+      },
+      "required": [
+        "file_id",
+        "filename",
+        "operations"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "binary_output": true
+  },
+  {
+    "id": "layout_drawio",
+    "name": "Автораскладка draw.io",
+    "version": 1,
+    "description": "Семантические полосы, ортогональные маршруты, жгуты и метрики.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Применяй к любой диаграмме draw.io по просьбе пользователя о раскладке. C4-разметка необязательна: для обычных графов полосы определяются по связям, циклы сохраняются. page=all обрабатывает все страницы, целое число — одну. Сохраняет ID и подписи; меняет геометрию и служебные стили маршрутов. Покажи результат через preview_drawio, сообщи предупреждения из reports. Не обещай минимум площади или отсутствие пересечений на любом графе.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[^/\\\\]+\\.drawio$",
+          "maxLength": 200
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "page": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 19
+            },
+            {
+              "const": "all"
+            }
+          ]
+        },
+        "layout_options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "nodeGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 500
+            },
+            "bandGap": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 1000
+            },
+            "edgeSpacing": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 100
+            },
+            "boundaryPadding": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 300
+            },
+            "titleStrip": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 150
+            },
+            "multiStart": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "maxRowWidth": {
+              "type": "integer",
+              "minimum": 400,
+              "maximum": 12000
+            },
+            "rowGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 500
+            },
+            "busThreshold": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 30
+            },
+            "clearance": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 50
+            }
+          },
+          "required": []
+        }
+      },
+      "required": [
+        "file_id",
+        "filename"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "binary_output": true
+  },
+  {
+    "id": "preview_drawio",
+    "name": "Показать draw.io",
+    "version": 1,
+    "description": "Локальный PNG-предпросмотр текущей сохранённой диаграммы.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. По умолчанию показывает страницу 0. Для многостраничного файла выбери нужную страницу или all. После показа заверши просьбу о предпросмотре; это не подтверждение создания презентации.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "page": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 19
+            },
+            {
+              "const": "all"
+            }
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 320,
+          "maximum": 2048
+        },
+        "border": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "transparent": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file_id"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "preview_format": "pages"
+  },
+  {
+    "id": "export_png",
+    "name": "Экспортировать draw.io в PNG",
+    "version": 1,
+    "description": "PNG для скачивания и вставки в Office по file_id.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Экспортирует одну выбранную страницу. Для всех страниц сделай отдельный вызов на каждую. Полученный file_id PNG используй в create_pptx плагина Microsoft Office; не передавай XML вместо картинки.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "type": "string",
+          "pattern": "^[^/\\\\]+\\.png$",
+          "maxLength": 200
+        },
+        "destination": {
+          "type": "string",
+          "enum": [
+            "temporary",
+            "project"
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "file_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 19
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 320,
+          "maximum": 2048
+        },
+        "border": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "transparent": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file_id",
+        "filename"
+      ]
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "side_effects": true,
+    "idempotent": true,
+    "binary_output": true
+  }
+]

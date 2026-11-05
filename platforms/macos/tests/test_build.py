@@ -87,7 +87,7 @@ class BundledComponentsTests(unittest.TestCase):
             packages = []
             names = {'jira': 'jira_resources', 'confluence': 'confluence_resources',
                      'mts_link': 'mts_link_meetings', 'gitlab': 'gitlab_resources',
-                     'microsoft_office': 'microsoft_office', 'plantuml': 'plantuml', 'mermaid': 'mermaid'}
+                     'microsoft_office': 'microsoft_office', 'plantuml': 'plantuml', 'mermaid': 'mermaid', 'drawio': 'drawio'}
             for name, plugin_id in names.items():
                 file = root / (name + '.secretary-plugin')
                 file.write_bytes(b'synthetic plugin')
