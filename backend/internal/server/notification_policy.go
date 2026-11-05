@@ -113,6 +113,9 @@ func (q *request) notificationRelevant(n M) bool {
 		}
 	}
 	if kind == "MEETING_CONTEXT_READY" {
+		if meetingID := str(n, "object_id"); q.canonicalCalendarMeetingID(meetingID) != meetingID {
+			return false
+		}
 		rows := q.rows("SELECT organizer,attendees FROM meetings WHERE id=$1 AND status<>'CANCELLED' AND ends_at>now()", id)
 		if len(rows) == 0 {
 			return false

@@ -46,13 +46,14 @@ func hash(value any) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 func (q *request) meetingContext(id string, refresh bool) M {
+	id = q.canonicalCalendarMeetingID(id)
 	m := q.one("SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE m.id=$1 FOR UPDATE OF m", id)
 	visible := false
 	m, visible = meetingForDisplay(m, q.ownMeetingAddresses())
 	if !visible {
 		fail(404, "Meeting not found")
 	}
-	linked := q.rows("SELECT id FROM meeting_results WHERE calendar_meeting_id=$1 AND parent_result_id IS NULL ORDER BY CASE origin_type WHEN 'mts_transcript' THEN 0 ELSE 1 END, starts_at DESC LIMIT 1", id)
+	linked := q.rows("SELECT id FROM meeting_results WHERE calendar_meeting_id=ANY($1::uuid[]) AND parent_result_id IS NULL ORDER BY CASE origin_type WHEN 'mts_transcript' THEN 0 ELSE 1 END, starts_at DESC LIMIT 1", q.calendarMeetingGroup(id))
 	var resultID any
 	needsSummarySend := false
 	resultHasSummary := false
@@ -83,6 +84,9 @@ func (q *request) meetingContext(id string, refresh bool) M {
 	return M{"meeting": project("MeetingRead", m), "meeting_result_id": resultID, "meeting_result_has_summary": resultHasSummary, "meeting_result_send_status": resultSendStatus, "needs_summary_send": needsSummarySend, "status": status, "summary": row["summary"], "references": row["references"], "generated_at": row["generated_at"], "error": row["error"], "stale": row["summary"] != nil && row["input_fingerprint"] == nil}
 }
 func (q *request) resultRead(m M, detail bool) M {
+	if id := str(m, "calendar_meeting_id"); id != "" {
+		m["calendar_meeting_id"] = q.canonicalCalendarMeetingID(id)
+	}
 	if m["calendar_meeting_id"] != nil {
 		meeting := q.get("meetings", str(m, "calendar_meeting_id"))
 		m["title"] = meeting["title"]
@@ -239,11 +243,12 @@ func (s *Server) archiveRoutes() {
 		if linkSearch {
 			search = "NOT EXISTS (SELECT 1 FROM regexp_split_to_table(lower($1), '[^[:alnum:]]+') AS fragment WHERE fragment<>'' AND position(fragment in lower(m.title))=0) OR " + search
 		}
-		sql := "SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE " + condition + "m.status<>'CANCELLED' AND ($1='' OR " + search + ") ORDER BY " + order + " OFFSET $2 LIMIT $3"
+		sql := "SELECT m.*,s.label AS source_label FROM meetings m LEFT JOIN communication_sources s ON s.id=m.source_id WHERE " + condition + "m.status<>'CANCELLED' AND NOT(m.id=ANY($4::uuid[])) AND ($1='' OR " + search + ") ORDER BY " + order + " OFFSET $2 LIMIT $3"
 		out := []M{}
+		hidden := q.hiddenCalendarMeetingIDs()
 		own, visibleOffset := q.ownMeetingAddresses(), 0
 		for rawOffset := 0; len(out) <= limit; {
-			rows := q.rows(sql, query, rawOffset, 200)
+			rows := q.rows(sql, query, rawOffset, 200, hidden)
 			if len(rows) == 0 {
 				break
 			}

@@ -58,7 +58,7 @@ func (q *request) chatAnalyticsExecute(m, plan M) M {
 		label, kind = "Резюме собраний", "event"
 	case "meetings":
 		// Apply the same legacy participant visibility check as the calendar UI.
-		hidden := []string{}
+		hidden := q.hiddenCalendarMeetingIDs()
 		own := q.ownMeetingAddresses()
 		for _, row := range q.rows(`SELECT id,organizer,attendees FROM meetings WHERE status<>'CANCELLED'`) {
 			if _, visible := meetingForDisplay(row, own); !visible {
