@@ -20,8 +20,14 @@ COPY platforms/web/public /web
 COPY platforms/browser-extension /extension
 RUN python /extension/build.py --output /tmp/extension.zip --backend-web /web
 
+FROM node:24-alpine AS editor-build
+WORKDIR /editor-runtime
+COPY platforms/editor-runtime/package.json platforms/editor-runtime/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY platforms/editor-runtime/worker.cjs ./
+
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates nodejs \
+RUN apk add --no-cache ca-certificates nodejs chromium \
     && addgroup -S -g 10001 improver \
     && adduser -S -D -u 10001 -G improver improver \
     && mkdir -p /data/attachments /app \
@@ -29,9 +35,11 @@ RUN apk add --no-cache ca-certificates nodejs \
 WORKDIR /app
 COPY --from=server-build /out/improver /usr/local/bin/improver
 COPY --from=web-build /web /app/web
+COPY --from=editor-build /editor-runtime /app/editor-runtime
 COPY backend/third_party /app/third_party
 USER improver
 ENV WEB_DIR=/app/web LISTEN_ADDR=0.0.0.0:8000
+ENV SECRETARY_EDITOR_RUNTIME=/usr/bin/node SECRETARY_EDITOR_RUNTIME_ENTRY=/app/editor-runtime/worker.cjs SECRETARY_EDITOR_BROWSER=/usr/bin/chromium
 ARG APP_VERSION
 ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.title="AI Секретарь" \

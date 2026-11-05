@@ -196,8 +196,8 @@ func (q *request) pluginWorkspaceOutput(plugin, step, descriptor M, parameters M
 	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > maxPluginFileBytes {
 		fail(413, "Output file must be between 1 byte and 2 GiB")
 	}
-	media := pluginFileTypes[strings.ToLower(path.Ext(str(parameters, "filename")))]
-	return q.saveToolFileStream(plugin, pick(parameters, "filename", "destination", "project_id"), file, info.Size(), step["id"], true, media)
+	media := q.editorFileMedia(plugin, str(parameters, "filename"))
+	return q.saveToolFileStream(plugin, pick(parameters, "filename", "destination", "project_id", "file_id"), file, info.Size(), step["id"], true, media)
 }
 
 func (q *request) retirePluginFileCalls(pluginID, digest string) {

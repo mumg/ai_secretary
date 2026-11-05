@@ -9,7 +9,8 @@
 	}
 
 	encode zstd gzip
-	header {
+	@application not path /api/v1/editor-assets/*
+	header @application {
 		Content-Security-Policy "default-src 'self'; base-uri 'self'; connect-src 'self' wss://{$PUBLIC_HOST:localhost}; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; script-src 'self'; style-src 'self'"
 		Referrer-Policy "no-referrer"
 		X-Content-Type-Options "nosniff"

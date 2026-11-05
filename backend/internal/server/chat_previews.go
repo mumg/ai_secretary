@@ -53,6 +53,11 @@ func validPreviewPNG(data []byte) bool {
 func (q *request) previewPublic(row M) M {
 	out := pick(row, "id", "session_id", "request_id", "title", "context_ref", "created_at")
 	out["status"] = "rendered"
+	if fileID := str(obj(row, "context_ref"), "file_id"); validUUID(fileID) {
+		if files := q.rows("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", fileID); len(files) > 0 {
+			out["source_file"] = q.pluginFileMetadata(files[0])
+		}
+	}
 	out["instruction"] = "Запрошенные страницы отрендерены и показаны в AI-чате. Если пользователь просил показать их, запрос выполнен: заверши ответ. Не читай и не сохраняй макет снова без новых правок пользователя."
 	out["preview_id"] = row["id"]
 	out["pages"] = []M{}
@@ -136,7 +141,18 @@ func (q *request) pluginPreviewOutput(plugin, step, run, body M) M {
 	if num(q.one("SELECT count(*) AS n FROM chat_previews WHERE session_id=$1", session), "n") >= 100 {
 		fail(422, "В разговоре уже 100 предпросмотров")
 	}
-	contextRef := obj(op, "context_ref")
+	contextRef := workflowClone(obj(op, "context_ref"))
+	if fileID := str(parameters, "file_id"); validUUID(fileID) {
+		if files := q.rows("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", fileID); len(files) > 0 {
+			if editor := q.editorDescriptor(files[0]); editor != nil {
+				if contextRef == nil {
+					contextRef = M{}
+				}
+				contextRef["file_id"] = fileID
+				contextRef["revision"] = editor["file_revision"]
+			}
+		}
+	}
 	id := newID()
 	title := str(parameters, "filename")
 	if title == "" {

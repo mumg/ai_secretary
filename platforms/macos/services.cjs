@@ -149,6 +149,8 @@ class Services {
       CLIENT_ISSUER_CERT_FILE: path.join(this.data, 'certificates/client-ca.pem'),
       CLIENT_ISSUER_KEY_FILE: path.join(this.data, 'certificates/client-ca.key'),
       DATA_DIR: path.join(this.data, 'data'),
+      SECRETARY_EDITOR_RUNTIME: process.env.APPIMAGE || process.execPath,
+      SECRETARY_EDITOR_RUNTIME_ENTRY: path.join(__dirname, 'editor-worker.cjs'),
       LISTEN_ADDR: `127.0.0.1:${c.apiPort}`,
       DOCUMENT_PARSER_URL: `http://127.0.0.1:${c.parserPort}`,
       OLLAMA_BASE_URL: 'http://127.0.0.1:11434',

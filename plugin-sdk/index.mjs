@@ -345,6 +345,7 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
     filesList: 'files:list', filesRead: 'files:read', filesWrite: 'files:write',
     resourceClaim: 'resource-jobs:claim', resourceComplete: 'resource-jobs:complete',
     workflowSubmit: 'workflow:submit', workflowPoll: 'workflow:poll', workflowDataComplete: 'workflow:data-complete',
+    editorExecute: 'editor:execute',
     workflowComponentClaim: 'workflow:component-claim', workflowComponentComplete: 'workflow:component-complete',
     workflowClaim: 'workflow:claim', workflowSave: 'workflow:save', workflowComplete: 'workflow:complete', workflowData: 'workflow:data',
     resourceAvailability: 'resource-availability', contextGet: 'context:get',

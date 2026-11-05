@@ -150,7 +150,7 @@ func TestPluginListRejectsMissingAndDuplicatePackages(t *testing.T) {
 
 func TestEveryBundledPluginInstallsFromManifest(t *testing.T) {
 	dir := t.TempDir()
-	names := []string{"jira_resources", "confluence_resources", "mts_link_meetings", "gitlab_resources", "microsoft_office", "plantuml", "mermaid"}
+	names := []string{"jira_resources", "confluence_resources", "mts_link_meetings", "gitlab_resources", "microsoft_office", "plantuml", "mermaid", "drawio"}
 	manifest := []map[string]string{}
 	for _, id := range names {
 		var data bytes.Buffer
@@ -198,7 +198,7 @@ func TestEveryBundledPluginInstallsFromManifest(t *testing.T) {
 			t.Errorf("Bundled plugin omitted: %s", id)
 		}
 	}
-	if len(uploaded) != 7 {
+	if len(uploaded) != len(names) {
 		t.Fatal("Unexpected plugin upload count", len(uploaded))
 	}
 	for _, kind := range []string{"checksum", "traversal", "duplicate", "identity", "missing"} {

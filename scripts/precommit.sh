@@ -79,6 +79,12 @@ npm run build --prefix plugins/mermaid
 npm test --prefix plugins/mermaid
 python3 plugins/mermaid/build_plugin.py
 
+step 'Editor plugin'
+if [[ ! -d plugins/drawio/node_modules ]]; then npm ci --ignore-scripts --prefix plugins/drawio --no-audit --no-fund; fi
+npm run build --prefix plugins/drawio
+npm test --prefix plugins/drawio
+python3 plugins/drawio/build_plugin.py
+
 step 'PostgreSQL for Go integration tests'
 DB_CONTAINER=''
 cleanup() {
@@ -89,7 +95,7 @@ if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
   require docker
   DB_CONTAINER="improver-precommit-$$"
   docker run --rm -d --name "$DB_CONTAINER" -e POSTGRES_PASSWORD=test \
-    -e POSTGRES_DB=precommit -p 127.0.0.1::5432 pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d >/dev/null
+    -e POSTGRES_INITDB_ARGS='--encoding=UTF8 --locale=C.UTF-8' -e POSTGRES_DB=precommit -p 127.0.0.1::5432 pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d >/dev/null
   for attempt in {1..30}; do
     if docker exec "$DB_CONTAINER" psql -U postgres -d precommit -Atqc 'SELECT 1' >/dev/null 2>&1; then break; fi
     if [[ "$attempt" == 30 ]]; then echo 'PostgreSQL did not become ready' >&2; exit 1; fi
@@ -97,6 +103,7 @@ if [[ -z "${TEST_DATABASE_URL:-}" ]]; then
   done
   docker exec "$DB_CONTAINER" psql -U postgres -d precommit \
     -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public' >/dev/null
+  [[ "$(docker exec "$DB_CONTAINER" psql -U postgres -d precommit -Atqc "SELECT lower('Таблица')")" == 'таблица' ]] || { echo 'PostgreSQL locale check failed' >&2; exit 1; }
   port="$(docker port "$DB_CONTAINER" 5432/tcp | tail -1)"
   port="${port##*:}"
   export TEST_DATABASE_URL="postgres://postgres:test@127.0.0.1:$port/precommit?sslmode=disable"
