@@ -1,0 +1,20 @@
+{
+  "id": "calendar-invitation-occurrence-list-duplicate",
+  "kind": "calendar_invitation_occurrence_list_duplicate",
+  "condition": "A single Exchange source imports both an email invitation for a recurring series and its concrete CalendarView occurrence. The invitation UID equals the occurrence series_uid; source, start, end, normalized title, organizer and conference link match. CalendarView has its own occurrence UID and may include the organizer in its attendee list. This affects multiple independent fictional meetings.",
+  "reported_behavior": "The meetings list displays both the invitation and the calendar occurrence as separate meetings. Import upserts by exact source_id and external_uid, and the listing does not reconcile series invitations with concrete occurrences. Existing transcript-link reconciliation does not apply to the meetings list.",
+  "expected_behavior": "Display one meeting for a verified matching occurrence, preferring the concrete calendar record and retaining linked results and source history. Preserve distinct occurrences, different series, genuinely separate meetings and valid cancellation state; do not merge by title alone.",
+  "synthetic_example": {
+    "source_id": "synthetic-exchange",
+    "title": "Учебная встреча по модулю",
+    "invitation_uid": "synthetic-series-alpha",
+    "calendar_uid": "synthetic-series-alpha::20260108T070000Z::synthetic-item",
+    "calendar_series_uid": "synthetic-series-alpha",
+    "starts_at": "2026-01-08T07:00:00Z",
+    "ends_at": "2026-01-08T08:00:00Z",
+    "organizer": "organizer@example.test",
+    "conference_url": "https://meet.example.test/synthetic-room"
+  },
+  "automated_check": "TestCalendarInvitationAliasesRequireVerifiedOccurrence; TestCalendarInvitationDuplicatesAcrossListsAndResultLinks",
+  "validation": "Executable checks added for lists, pagination, snapshot boundaries, analytics, result links, cancellations and independent meetings. Local development build 0.8.60+dev.20261105081241 was installed; the live API displays one occurrence for each of the two reported pairs and old invitation links resolve to the calendar records. Test suites have not been run at the user's request; no regression-suite pass is claimed."
+}
