@@ -549,6 +549,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDynamicChatDiscoversAddressBookOutsideToolSubset(t)
 				return
 			}
+			if tc.Kind == "chat_confluence_url_read" {
+				TestChatConfluenceURLReadsPluginBeforeArchive(t)
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "../../../plugins/confluence/reading.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("Confluence direct page reading: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "chat_tool_call_contract" {
 				TestDynamicChatPlanRequiresExecutableAction(t)
 				TestDynamicChatRequiresModelCompletionAssessment(t)
@@ -1429,6 +1439,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				if current := call(t, s, "GET", "/api/v1/delegations/"+id, nil, 200).(map[string]any); current["status"] != "COMPLETED" {
 					t.Fatal("user confirmation did not complete the delegation", current)
 				}
+				return
+			}
+			if tc.Kind == "calendar_invitation_occurrence_list_duplicate" {
+				TestCalendarInvitationAliasesRequireVerifiedOccurrence(t)
+				TestCalendarInvitationDuplicatesAcrossListsAndResultLinks(t)
 				return
 			}
 			if tc.Kind == "recurring_calendar_duplicate" {

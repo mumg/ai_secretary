@@ -1,5 +1,24 @@
 package server
 
+import "strings"
+
+// Match only plugin-owned URL rules and executable read-only contracts. This
+// selects capabilities, not an action or permission from the linked content.
+func (q *request) chatLinkedResourceTools(query string, catalog []M) []M {
+	owners := map[string]bool{}
+	for _, ref := range extractResourceReferences(query, q.activeResourceRules()) {
+		owners[ref.Rule.PluginID] = true
+	}
+	items := []M{}
+	for _, tool := range catalog {
+		owner, _, ok := strings.Cut(str(tool, "id"), ":")
+		if ok && owners[owner] && !boolean(tool, "side_effects") {
+			items = append(items, tool)
+		}
+	}
+	return items
+}
+
 // The whole catalog is offered while it takes a small share of the model
 // window; larger catalogs keep reader tools plus searched contracts.
 func chatAvailableTools(catalog, loaded []M, window ...int) []M {

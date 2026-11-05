@@ -1,0 +1,8 @@
+{
+  "id": "chat-confluence-url-read",
+  "kind": "chat_confluence_url_read",
+  "condition": "A configured Confluence connection can read https://wiki.example.test/pages/viewpage.action?pageId=420042. The user asks to analyze that page and explain the architecture of a fictional system; the local archive has no indexed copy.",
+  "reported_behavior": "The chat searches only local materials, reports that nothing was found and asks the user to paste the page, without attempting the available plugin connection.",
+  "expected_behavior": "The chat uses the configured plugin to read the URL before analysis. It reads all text pages with a consistent version, including content beyond 64 KiB, and distinguishes authentication, access denial, missing pages and temporary failures. Disabled or unrelated connections are not selected.",
+  "automated_check": "TestChatConfluenceURLReadsPluginBeforeArchive; plugins/confluence/reading.test.mjs"
+}

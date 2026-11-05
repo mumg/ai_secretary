@@ -79,6 +79,7 @@ type request struct {
 	workflowSeeding         bool
 	fileFinalizers          []func(bool)
 	skillDependencyCatalog  map[string][]M
+	meetingAliases          map[string]string
 }
 type apiError struct {
 	Status int
@@ -156,10 +157,16 @@ func (q *request) get(table string, id any) M {
 	return must(r, e)
 }
 func (q *request) insert(table string, m M) M {
+	if table == "meetings" || table == "communication_events" {
+		q.meetingAliases = nil
+	}
 	return must(store.Insert(q.Context, q.db, table, m))
 }
 
 func (q *request) update(table string, id any, m M) M {
+	if table == "meetings" || table == "communication_events" {
+		q.meetingAliases = nil
+	}
 	if table == "communication_sources" {
 		must(store.Update(q.Context, q.db, table, id, q.sourceOverrides(id, m)))
 		return q.get(table, id)

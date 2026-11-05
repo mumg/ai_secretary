@@ -149,12 +149,12 @@ func (s *Server) workflowRoutes() {
 		return M{"items": q.rows(`SELECT * FROM (
    SELECT id,CASE WHEN raw_headers->'External-Task'->>'object_type'='merge_request' THEN 'merge_request' ELSE 'event' END AS object_type,subject AS title,occurred_at AS date,CASE WHEN raw_headers->'External-Task'->>'object_type'='merge_request' THEN 'merge_request' ELSE event_type END AS subtype FROM communication_events
    UNION ALL SELECT id,'result',title,created_at,'meeting_result' FROM meeting_results
-   UNION ALL SELECT id,'meeting',title,starts_at,'meeting' FROM meetings
+   UNION ALL SELECT id,'meeting',title,starts_at,'meeting' FROM meetings WHERE NOT(id=ANY($3::uuid[]))
    UNION ALL SELECT id,'task',title,created_at,'task' FROM tasks
    UNION ALL SELECT id,'assignment',title,created_at,'assignment' FROM delegations
    UNION ALL SELECT id,'document',title,updated_at,'document' FROM rag_documents
    UNION ALL SELECT id,'thread',title,updated_at,'thread' FROM conversation_threads
-  ) objects WHERE ($1='' OR strpos(lower(coalesce(title,'')),lower($1))>0) AND ($2='' OR object_type=$2 OR subtype=$2) ORDER BY date DESC,id LIMIT 50`, query, kind)}
+  ) objects WHERE ($1='' OR strpos(lower(coalesce(title,'')),lower($1))>0) AND ($2='' OR object_type=$2 OR subtype=$2) ORDER BY date DESC,id LIMIT 50`, query, kind, q.hiddenCalendarMeetingIDs())}
 	})
 	s.route("POST /api/v1/admin/workflows/{workflow}/simulate", true, func(q *request) any {
 		b := q.body()
