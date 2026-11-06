@@ -326,7 +326,7 @@ html[data-theme="light"] .toolbar select {
   display: none;
 }
 .search button {
-  border: 0;
+  border: 1px solid var(--accent);
   font-size: 18px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
@@ -1134,8 +1134,8 @@ dialog select {
 .topic-references button { margin-left: 8px; }
 
 .llm-metrics, .llm-token-usage { margin: 24px 0; }
-.llm-retry { border: 1px solid currentColor; cursor: pointer; font: inherit; white-space: nowrap; }
-.llm-error-exchange { border: 1px solid currentColor; cursor: pointer; font-family: inherit; overflow-wrap: normal; word-break: normal; }
+.llm-retry { border: 1px solid var(--accent); cursor: pointer; font: inherit; white-space: nowrap; }
+.llm-error-exchange { border: 1px solid var(--accent); cursor: pointer; font-family: inherit; overflow-wrap: normal; word-break: normal; }
 .llm-outcome-actions { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .llm-retry-icon { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; }
 .llm-retry:hover, .llm-retry:focus-visible, .llm-error-exchange:hover, .llm-error-exchange:focus-visible { text-decoration: underline; }
