@@ -430,7 +430,7 @@ test('MTS chats are tracked by project selection and can be disabled', async t =
  await add('Synthetic chats');
  const plugin=items.find(p=>p.id==='src_1');
  plugin.package_id='mts_link_meetings';
- plugin.settings_fields=[{id:'monitor_personal_chats',label:'Отслеживать личные чаты',options:[{value:'yes',label:'Да'},{value:'no',label:'Нет'}]},{id:'chat_projects',label:'Чаты и проекты',multiline:true}];
+ plugin.settings_fields=[{id:'monitor_personal_chats',label:'Отслеживать личные чаты',options:[{value:'yes',label:'Да'},{value:'no',label:'Нет'}]},{id:'chat_projects',label:'Чаты и пространства',multiline:true}];
  plugin.configuration_steps=[{id:'chats',label:'Чаты и каналы',fields:['monitor_personal_chats','chat_projects']}];
  const original=w.fetch;
  const chat='11111111-1111-4111-8111-111111111111', project='22222222-2222-4222-8222-222222222222';
@@ -500,7 +500,7 @@ test('MTS source summary resolves chat and project names without exposing mappin
  const {w,items,add}=await harness(t);
  await add('Synthetic chats');
  const chat='11111111-1111-4111-8111-111111111111',other='33333333-3333-4333-8333-333333333333',project='22222222-2222-4222-8222-222222222222';
- Object.assign(items[1],{package_id:'mts_link_meetings',settings_fields:[{id:'chat_projects',label:'Чаты и проекты',multiline:true}],settings_values:{chat_projects:JSON.stringify({[chat]:'root',[other]:project})}});
+ Object.assign(items[1],{package_id:'mts_link_meetings',settings_fields:[{id:'chat_projects',label:'Чаты и пространства',multiline:true}],settings_values:{chat_projects:JSON.stringify({[chat]:'root',[other]:project})}});
  const original=w.fetch;
  w.fetch=async(url,options)=>{
   if(url.endsWith('/channel-catalog'))return {ok:true,json:async()=>({items:[{id:chat,name:'Sample <chat>'},{id:other,name:'Sample group'}]})};
@@ -510,7 +510,7 @@ test('MTS source summary resolves chat and project names without exposing mappin
  await w.eval('loadSources()');await settle();
  await w.eval('loadTags()');
  const table=w.document.querySelector('#sourceList .plugin-status-summary table');
- assert.deepEqual([...table.querySelectorAll('th')].map(e=>e.textContent),['Чат','Проект']);
+ assert.deepEqual([...table.querySelectorAll('th')].map(e=>e.textContent),['Чат','Пространство']);
  assert.deepEqual([...table.querySelectorAll('tbody tr')].map(row=>[...row.cells].map(e=>e.textContent)),[['Sample <chat>','Общее пространство'],['Sample group','Parent / Sample project']]);
  assert.equal(table.querySelector('chat'),null);
  const text=w.document.getElementById('sourceList').textContent;
@@ -526,7 +526,7 @@ test('MTS source summary resolves chat and project names without exposing mappin
  await w.eval('loadSources()');await settle();
  const fallback=w.document.querySelector('#sourceList .plugin-status-summary').textContent;
  assert.match(fallback,/Название чата недоступно/);
- assert.match(fallback,/Проект недоступен/);
+ assert.match(fallback,/Пространство недоступно/);
  for(const raw of [chat,other,project,'"root"'])assert.equal(fallback.includes(raw),false);
 });
 
@@ -547,8 +547,8 @@ test('GitLab source cards show repository and group project mappings without set
  await w.eval('loadTags()');await w.eval('loadSources()');await settle();
  const tables=()=>[...w.document.querySelectorAll('#sourceList .plugin-status-summary table')];
  const cells=table=>[...table.querySelectorAll('tbody tr')].map(row=>[...row.cells].map(cell=>cell.textContent));
- assert.deepEqual([...tables()[0].querySelectorAll('th')].map(cell=>cell.textContent),['Репозиторий','Проект приложения']);
- assert.deepEqual([...tables()[1].querySelectorAll('th')].map(cell=>cell.textContent),['Группа','Проект приложения']);
+ assert.deepEqual([...tables()[0].querySelectorAll('th')].map(cell=>cell.textContent),['Репозиторий','Пространство приложения']);
+ assert.deepEqual([...tables()[1].querySelectorAll('th')].map(cell=>cell.textContent),['Группа','Пространство приложения']);
  assert.deepEqual(cells(tables()[0]),[['Example <repository>','Portfolio / Example project'],['Other repository','Общее пространство']]);
  assert.deepEqual(cells(tables()[1]),[['Example group','Portfolio / Example project']]);
  assert.equal(tables()[0].querySelector('repository'),null);

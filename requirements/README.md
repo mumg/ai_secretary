@@ -39,7 +39,7 @@
 | Навык презентаций MWS и фирменные ресурсы | [mts-presentation-skill.md](mts-presentation-skill.md) |
 | Заполнение ADR по шаблону и классификации МТС | [mts-arch-adr-skill.md](mts-arch-adr-skill.md) |
 | Архитектурные схемы C4 МТС в Mermaid и draw.io | [mts-arch-c4-skill.md](mts-arch-c4-skill.md) |
-| RAG, проекты и память | [RAG.md](RAG.md) |
+| RAG, пространства и память | [RAG.md](RAG.md) |
 | Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
 | Подключение внешних MCP-серверов и инструменты LLM-чата | [external-mcp.md](external-mcp.md) |
@@ -74,7 +74,7 @@
 | Событийный конвейер, workflow, редактор n8n, симуляция, пакетные процессы, базовая обработка объектов, опциональные вызовы, JS, отправка писем и изменение графа по промпту | [workflow.md](workflow.md) |
 | Формат переноса workflow, проверка плагинов и сопоставление источников | [workflow-transfer.md](workflow-transfer.md) |
 | Рабочие папки плагинов, транспорт 2 ГиБ, владение и очистка файлов | [plugins/file-workspaces.md](plugins/file-workspaces.md) |
-| Плагин Office, файлы и папки проектов | [plugins/office.md](plugins/office.md) |
+| Плагин Office, файлы и папки пространств | [plugins/office.md](plugins/office.md) |
 | Локальная отрисовка PlantUML в AI-чате | [plugins/plantuml.md](plugins/plantuml.md) |
 | Полный Mermaid и C4 в AI-чате | [plugins/mermaid.md](plugins/mermaid.md) |
 | draw.io: создание и редактирование в AI-чате, PNG, презентации и автолейаут C4 | [plugins/drawio.md](plugins/drawio.md) |

@@ -40,7 +40,7 @@
       <button class="tab" data-panel="workflows">Процессы</button>
       <button class="tab" data-panel="plugins">Плагины</button>
       <button class="tab" data-panel="skills">Навыки</button>
-      <button class="tab" data-panel="tags">Проекты</button>
+      <button class="tab" data-panel="tags">Пространства</button>
       <button class="tab" data-panel="dictionary">Словарь</button>
       <button class="tab" data-panel="aiInstructions">Инструкции AI</button>
       <button class="tab" data-panel="persons">Персоны</button>
@@ -189,13 +189,15 @@
 
     <section id="tags" class="panel" data-configuration-widget="tags">
       <div class="section-heading">
-        <div><p class="eyebrow">СПРАВОЧНИК</p><h2>Проекты</h2><p>Создавайте проекты и подпроекты любой глубины. Поиск и память выбранного проекта включают все его подпроекты. Источники без проекта относятся к общему пространству.</p></div>
+        <div><p class="eyebrow">СПРАВОЧНИК</p><h2>Пространства</h2><p>Создавайте пространства и вложенные пространства любой глубины. Поиск и память выбранного пространства включают все его вложенные пространства. Источники без пространства относятся к общему пространству.</p></div>
       </div>
       <form id="tagCreateForm" class="tag-create-form">
-        <label>Новый проект<input id="newTagName" maxlength="100" required placeholder="Например, Работа"></label>
-        <label>Родительский проект<select id="newTagParent"><option value="">Общее пространство</option></select></label><button class="primary" type="submit">Добавить проект</button>
+        <label>Новое пространство<input id="newTagName" maxlength="100" required placeholder="Например, Работа"></label>
+        <label>Родительское пространство<select id="newTagParent"><option value="">Общее пространство</option></select></label><button class="primary" type="submit">Добавить пространство</button>
       </form>
-      <div id="tagList" class="tag-list"><div class="empty">Загрузка проектов…</div></div>
+      <p class="hint">Переносите пространства за ручку или кнопкой «Переместить». Вложенные пространства перемещаются вместе с родителем.</p>
+      <div id="spaceRootDrop" class="space-root-drop" data-space-drop="">Верхний уровень — перетащите пространство сюда</div>
+      <div id="tagList" class="tag-list"><div class="empty">Загрузка пространств…</div></div>
     </section>
 
     <section id="analysis" class="panel" data-configuration-widget="analysis">
@@ -399,7 +401,7 @@
         <div id="nativeSourceFields">
         <div class="inline"><label>Идентификатор<input id="sourceId" pattern="[a-zA-Z0-9_-]+" required placeholder="work_mail"></label><label>Название<input id="sourceLabel" required placeholder="Рабочая почта"></label></div>
         <label class="toggle"><input id="sourceEnabled" type="checkbox" checked><span>Подключение включено</span></label>
-        <fieldset class="source-tag-fieldset"><legend>Проекты</legend><div id="sourceTagPicker" class="tag-picker"></div></fieldset>
+        <fieldset class="source-tag-fieldset"><legend>Пространства</legend><div id="sourceTagPicker" class="tag-picker"></div></fieldset>
         <div id="sourceFields"></div>
         <div id="sourceHistoryFields"><label>Глубина создания задач и поручений, дней<input id="sourceAssignmentDays" type="number" min="0" max="365" step="1" required></label>
         <p class="hint">Период до добавления источника, из которого можно создавать задачи и поручения. 0 — только новые события. Более старая переписка остаётся в архиве. Глубина загрузки истории задаётся отдельно.</p>
@@ -419,7 +421,7 @@
         </div>
         <div id="pluginSourceFields" hidden>
           <label>Название подключения<input id="pluginSourceLabel" maxlength="255"></label>
-          <label>Проект<select id="pluginSourceProject"><option value="">Общее пространство</option></select></label>
+          <label>Пространство<select id="pluginSourceProject"><option value="">Общее пространство</option></select></label>
           <p id="pluginSourceHint" class="hint">Адрес, авторизация и данные настраиваются в следующем мастере.</p>
         </div>
       </div>
@@ -453,7 +455,7 @@
         <h3>Выбранные папки</h3><div id="folderSelectedList"></div>
       </section>
       <section id="folderEditFields" hidden><label>Название<input id="folderSourceLabel" maxlength="200"></label><p id="folderSourceRoot"></p><label class="toggle"><input id="folderSourceEnabled" type="checkbox"><span>Источник включён</span></label></section>
-      <label>Проект<select id="folderSourceProject"><option value="">Общее пространство</option></select></label>
+      <label>Пространство<select id="folderSourceProject"><option value="">Общее пространство</option></select></label>
       <label>Исключения (по одному шаблону на строку)<textarea id="folderSourceExcludes" rows="3"></textarea></label>
       <label class="toggle"><input id="folderSourceIncludeCode" type="checkbox"><span>Индексировать исходный код</span></label>
       <p id="folderSourceError" class="form-error" role="alert"></p>
@@ -461,6 +463,16 @@
     </form>
   </dialog>
 
+  <dialog id="spaceMoveDialog" aria-labelledby="spaceMoveTitle">
+    <form id="spaceMoveForm">
+      <h2 id="spaceMoveTitle">Переместить пространство</h2>
+      <p id="spaceMoveName"></p>
+      <label>Новое родительское пространство<select id="spaceMoveParent"></select></label>
+      <p class="hint">Вложенные пространства, источники и память сохранятся.</p>
+      <p id="spaceMoveError" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" id="spaceMoveCancel">Отмена</button><button type="submit" id="spaceMoveSave" class="primary">Переместить</button></div>
+    </form>
+  </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="/admin/assets/markdown-it.min.js" defer></script>
   <script src="/admin/assets/skills.js" defer></script>

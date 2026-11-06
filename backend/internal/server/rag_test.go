@@ -267,6 +267,10 @@ func TestRAGMemoryCommandsAndChatScopes(t *testing.T) {
 		if len(q.ragActiveMemory([]string{str(other, "id")}, false)) != 1 {
 			t.Fatal("common preference missing")
 		}
+		result, ok = q.rememberChatCommand(M{"query": "Запомни для всех пространств: Use synthetic identifiers", "tag_ids": []any{p["id"]}})
+		if !ok || len(result["references"].([]M)) != 1 || len(q.ragActiveMemory([]string{str(other, "id")}, false)) != 2 {
+			t.Fatal("renamed command must save common memory, including when a space is selected")
+		}
 		history := M{"history": []any{map[string]any{"role": "user", "content": "Common question"}}}
 		q.discardInvalidChatHistory(history)
 		if len(history["history"].([]any)) != 0 {

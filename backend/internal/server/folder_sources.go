@@ -100,7 +100,7 @@ func (q *request) saveFolderSource(m, existing M) M {
 		}
 	}
 	if len(ids) > 1 {
-		fail(422, "Выберите один проект для папки")
+		fail(422, "Выберите одно пространство для папки")
 	}
 	var parent any
 	if len(ids) == 1 {
