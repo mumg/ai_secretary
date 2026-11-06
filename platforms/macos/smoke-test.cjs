@@ -64,7 +64,7 @@ async function main() {
     for (const id of ['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid'])
       assert.ok(plugins.items.some(plugin => plugin.id === id && plugin.package_sha256), `Bundled plugin missing: ${id}`);
     const skills = await fetch(`${origin}/api/v1/admin/skills`).then(r => r.json());
-    for (const id of ['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-yaml'])
+    for (const id of ['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops'])
       assert.ok(skills.items.some(skill => skill.id === id), `Bundled skill missing: ${id}`);
     const presentation = skills.items.find(skill => skill.id === 'mts-presentation');
     assert.ok(presentation?.enabled);
