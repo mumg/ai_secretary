@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const http = require('node:http');
 const { Engine, vectors, AccelerationMonitor } = require('./llama-runtime.cjs');
+const { LocalMaintenance } = require('./local-maintenance.cjs');
 const REPO = 'ggml-org/embeddinggemma-2-GGUF';
 const FILE = 'embeddinggemma-2-BF16.gguf';
 const Q8_FILE = 'embeddinggemma-2-Q8_0.gguf';
@@ -97,8 +98,8 @@ class InferenceQueue {
   }
 }
 class Manager {
-  constructor({ bundle, data, keyFile, engineFactory, discover = latest, fetchModel = download, catalog = variantCatalog.models }) {
-    Object.assign(this, { bundle, data, keyFile, engineFactory, discover, fetchModel });
+  constructor({ bundle, data, keyFile, engineFactory, journal, discover = latest, fetchModel = download, catalog = variantCatalog.models }) {
+    Object.assign(this, { bundle, data, keyFile, engineFactory, journal, discover, fetchModel });
     this.state = { state: 'starting', ready: false, candidate: null, error: '', downloaded: 0, total: 0 };
     this.requests = 0; this.busy = false;
     this.inference = new InferenceQueue(); this.shutdown = new AbortController();
@@ -113,7 +114,7 @@ class Manager {
   async init({ lazy = false } = {}) {
     this.manifest = JSON.parse(await fs.readFile(path.join(this.bundle, 'model.json'))); validate(this.manifest);
     this.token = (await fs.readFile(this.keyFile, 'utf8')).trim(); if (this.token.length < 32) throw Error('Missing local service key');
-    this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), this.keyFile, this.token);
+    this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), this.keyFile, this.token, { journal: this.journal });
     await fs.mkdir(this.data, { recursive: true, mode: 0o700 });
     await this.seedBundledModel();
     for (const model of this.variants) {
@@ -197,6 +198,7 @@ class Manager {
     if (!this.enabled || this.closed) throw Error('Built-in embeddings disabled');
   }
   setEnabled(enabled) {
+    if (this.maintenance) throw Error('Model maintenance in progress');
     const operation = (this.toggling || Promise.resolve()).then(() => this.toggleEnabled(enabled));
     this.toggling = operation.catch(() => {}); return operation;
   }
@@ -229,7 +231,7 @@ class Manager {
       this.describe(meta); Object.assign(this.state, { ready: true, state: 'ready', error: '' });
       await old?.stop();
       this.engines.delete(old);
-    } catch (error) { await next.stop(); this.engines.delete(next); throw error; }
+    } catch (error) { this.lastEngineDiagnostics = next.diagnostics?.(); await next.stop(); this.engines.delete(next); throw error; }
   }
   status() {
     const selected = this.variantID(this.active || this.manifest);
@@ -242,7 +244,7 @@ class Manager {
   }
   downloadVariant(id) {
     const model = this.variant(id);
-    if (this.closed || this.busy) throw Error('Model operation already running');
+    if (this.closed || this.busy || this.maintenance) throw Error('Model operation already running');
     if (this.installedVariants.has(id)) return this.status();
     this.busy = true;
     this.variantProgress = { id, state: 'downloading', downloaded: 0, total: model.bytes, error: '' };
@@ -258,7 +260,7 @@ class Manager {
     return this.status();
   }
   async activateVariant(id) {
-    if (this.closed || this.busy) throw Error('Model operation already running');
+    if (this.closed || this.busy || this.maintenance) throw Error('Model operation already running');
     const meta = this.variant(id);
     if (!this.installedVariants.has(id)) throw Error('Model not installed');
     const file = this.variantFile(meta);
@@ -276,14 +278,14 @@ class Manager {
     } finally { this.busy = false; }
   }
   async deactivateVariant(id) {
-    if (this.closed || this.busy) throw Error('Model operation already running');
+    if (this.closed || this.busy || this.maintenance) throw Error('Model operation already running');
     if (this.variantID(this.active) !== id) throw Error('Model is not selected');
     await this.setEnabled(false);
     return this.status();
   }
   async removeVariant(id) {
     const model = this.variant(id);
-    if (this.closed || this.busy || (this.variantID(this.active) === id && this.state.ready)) throw Error('Model is active or busy');
+    if (this.closed || this.busy || this.maintenance || (this.variantID(this.active) === id && this.state.ready)) throw Error('Model is active or busy');
     await fs.rm(this.variantFile(model), { force: true });
     this.installedVariants.delete(id);
     if (this.variantID(this.active) === id) this.state.state = this.enabled ? 'missing' : 'disabled';
@@ -291,7 +293,7 @@ class Manager {
     return this.status();
   }
   async check() {
-    if (this.busy) throw Error('Model operation already running');
+    if (this.busy || this.maintenance) throw Error('Model operation already running');
     if (this.variantID(this.active) !== 'embeddinggemma-2-bf16') throw Error('Select BF16 to check its updates');
     this.busy = true; this.state.error = '';
     try { const meta = await this.discover(); validate(meta); this.state.checked = true; this.state.candidate = meta.sha256 === this.active.sha256 ? null : meta; return this.status(); }
@@ -300,7 +302,7 @@ class Manager {
   }
   update() {
     if (!this.enabled) throw Error('Built-in embeddings disabled');
-    if (this.busy) throw Error('Model operation already running');
+    if (this.busy || this.maintenance) throw Error('Model operation already running');
     if (!this.state.candidate) throw Error('Check for a model update first');
     this.busy = true; const meta = this.state.candidate;
     Object.assign(this.state, { state: 'downloading', error: '', downloaded: 0, total: meta.bytes });
@@ -321,18 +323,31 @@ class Manager {
     return this.status();
   }
   async encode(body, { signal } = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
     if (body.model !== MODEL || !Array.isArray(body.input) || !body.input.length || body.input.length > 16 ||
         body.input.some(v => typeof v !== 'string' || !v.trim() || v.length > 16000) ||
         (body.dimensions ?? 768) !== 768 || (body.encoding_format ?? 'float') !== 'float' ||
-        (body.priority !== undefined && !['interactive', 'background'].includes(body.priority))) throw Error('Invalid embedding request');
+        (body.priority !== undefined && !['interactive', 'background'].includes(body.priority))) {
+      this.lastRequestError = { at: new Date().toISOString(), http_status: 400, category: 'invalid_embedding_request',
+        model_matches: body.model === MODEL, input_count: Array.isArray(body.input) ? body.input.length : null,
+        expected_model: MODEL, expected_dimensions: 768, max_inputs: 16, max_input_chars: 16000,
+        invalid_inputs: Array.isArray(body.input) ? body.input.filter(v => typeof v !== 'string' || !v.trim() || v.length > 16000).length : null,
+        priority_valid: body.priority === undefined || ['interactive', 'background'].includes(body.priority),
+        dimensions_valid: (body.dimensions ?? 768) === 768, encoding_valid: (body.encoding_format ?? 'float') === 'float' };
+      this.journal?.record('request_failed', { task: 'embedding', http_status: 400, category: 'invalid_embedding_request' }, 'ERROR');
+      throw Object.assign(Error('Invalid embedding request'), { status: 400, category: 'invalid_embedding_request' });
+    }
     signal = AbortSignal.any([this.shutdown.signal, this.work.signal, ...(signal ? [signal] : [])]);
     signal.throwIfAborted();
-    await this.ensureReady();
-    signal.throwIfAborted();
-    const priority = body.priority || (body.input.length === 1 ? 'interactive' : 'background');
-    const profile = this.profile(this.active), engine = this.engine;
-    this.requests++;
+    while (this.maintenance) { signal.throwIfAborted(); await delay(20); }
+    this.admissions = (this.admissions || 0) + 1;
+    let admitted = false;
     try {
+      await this.ensureReady();
+      signal.throwIfAborted();
+      const profile = this.profile(this.active), engine = this.engine;
+      const priority = body.priority || (body.input.length === 1 ? 'interactive' : 'background');
+      this.requests++; admitted = true;
       // One sequence at a time avoids the non-causal encoder's aggregate batch limit.
       const data = [];
       for (const input of body.input) {
@@ -341,11 +356,11 @@ class Manager {
         data.push({ ...result.data[0], index: data.length });
       }
       return { object: 'list', model: MODEL, profile, data };
-    } finally { this.requests--; }
+    } finally { if (admitted) this.requests--; this.admissions--; }
   }
   checkAcceleration() {
     if (this.accelerationCheck) return this.accelerationCheck;
-    if (this.closed || !this.enabled || this.busy || !this.state.ready || !this.engine?.recoveryDue?.()) return Promise.resolve(false);
+    if (this.closed || this.maintenance || !this.enabled || this.busy || !this.state.ready || !this.engine?.recoveryDue?.()) return Promise.resolve(false);
     const engine = this.engine;
     const signal = AbortSignal.any([this.shutdown.signal, this.work.signal]);
     // Count maintenance as an engine user so activation/deactivation cannot race it.
@@ -361,6 +376,7 @@ class Manager {
   }
 }
 function serve(manager, listen, local = null, accelerationMonitor = null, npu = null) {
+  const maintenance = new LocalMaintenance(manager, local, accelerationMonitor);
   const server = http.createServer(async (req, res) => {
     const reply = (code, value) => { if (res.destroyed || res.writableEnded) return; if (res.headersSent) { res.destroy(); return; } res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); };
     // No CORS; also require a private key, including all management operations.
@@ -368,6 +384,19 @@ function serve(manager, listen, local = null, accelerationMonitor = null, npu = 
     const actual = Buffer.from(req.headers.authorization || ''), expected = Buffer.from('Bearer ' + manager.token);
     if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return reply(401, { error: 'Unauthorized' });
     try {
+      if (req.method === 'GET' && (req.url === '/logs' || req.url.startsWith('/logs?'))) {
+        if (!manager.journal) return reply(503, { reason_code: 'logs_unavailable' });
+        return reply(200, manager.journal.read(new URL(req.url, 'http://localhost').searchParams.get('after') || ''));
+      }
+      if (req.method === 'GET' && req.url === '/diagnostics') return reply(200, maintenance.diagnostics());
+      if (req.method === 'GET' && /^\/maintenance\/[a-f0-9-]{36}$/.test(req.url)) {
+        const job = maintenance.get(req.url.split('/')[2]); return reply(job ? 200 : 404, job || { error: 'operation_not_found' });
+      }
+      const repair = /^\/maintenance\/restart\/(embedding|generation|all)\/(gpu|ready)(?:\/([a-z0-9.-]+))?$/.exec(req.url);
+      if (req.method === 'POST' && repair) {
+        const job = maintenance.restart({ target: repair[1], require_gpu: repair[2] === 'gpu', model_id: repair[3] || null }, req.headers['idempotency-key']);
+        return reply(202, job);
+      }
       if (npu && req.method === 'GET' && req.url === '/npu/status') return reply(200, npu.status());
       if (npu && req.method === 'POST' && req.url === '/npu/check') return reply(200, await npu.check());
       const npuOperation = /^\/npu\/(download|activate|deactivate|delete)\/([a-z0-9.:-]+)$/.exec(req.url);
@@ -408,16 +437,22 @@ function serve(manager, listen, local = null, accelerationMonitor = null, npu = 
         } finally { req.removeListener('aborted', cancel); res.removeListener('close', cancel); }
       }
       reply(404, { error: 'Not found' });
-    } catch { reply(503, { error: 'Local model operation unavailable', ...manager.status() }); }
+    } catch (error) {
+      const code = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : 503;
+      reply(code, { error: 'Local model operation unavailable', reason_code: error.category || 'operation_unavailable', ...manager.status() });
+    }
   });
   server.requestTimeout = 70000; server.listen(listen, process.env.EMBEDDING_HOST || '127.0.0.1'); return server;
 }
 async function main() {
-  const manager = new Manager({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: process.env.RAG_EMBEDDING_KEY_FILE });
+  const { LlamaLog } = require('./llama-log.cjs');
+  const journal = new LlamaLog(path.join(process.env.EMBEDDING_DATA_DIR, 'logs'));
+  await journal.init();
+  const manager = new Manager({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: process.env.RAG_EMBEDDING_KEY_FILE, journal });
   // The HTTP control endpoint remains available during model loading.
   manager.token = (await fs.readFile(manager.keyFile, 'utf8')).trim();
   const { LocalModels } = require('./local-models.cjs');
-  const local = new LocalModels({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: manager.keyFile, token: manager.token, logger: console });
+  const local = new LocalModels({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR, keyFile: manager.keyFile, token: manager.token, logger: console, journal });
   await local.init();
   const { RyzenAI } = require('./ryzen-ai.cjs');
   const npu = new RyzenAI({ bundle: __dirname, data: process.env.EMBEDDING_DATA_DIR });
@@ -427,7 +462,7 @@ async function main() {
   const stop = async signal => {
     console.log(JSON.stringify({ event: 'local model service stopping', signal, model: local.downloadState.id,
       download_state: local.downloadState.state, downloaded_bytes: local.downloadState.downloaded }));
-    server.close(); await Promise.all([manager.close(), local.close(), npu.close()]); await accelerationMonitor.stop(); process.exit(0);
+    server.close(); await Promise.all([manager.close(), local.close(), npu.close()]); await accelerationMonitor.stop(); await journal.flush(); process.exit(0);
   };
   process.once('SIGTERM', () => void stop('SIGTERM')); process.once('SIGINT', () => void stop('SIGINT'));
   await manager.init({ lazy: true });

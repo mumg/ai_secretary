@@ -1191,6 +1191,10 @@
     "en": "Issues detected",
     "zh": "存在问题"
   },
+  "Журнал llama.cpp недоступен или неполон": {
+    "en": "The llama.cpp log is unavailable or incomplete",
+    "zh": "llama.cpp 日志不可用或不完整"
+  },
   "Журнал обновляется автоматически": {
     "en": "Log updates automatically",
     "zh": "日志自动更新"
@@ -2659,6 +2663,10 @@
     "en": "Refresh context",
     "zh": "刷新上下文"
   },
+  "Обновить предпросмотр": {
+    "en": "Refresh preview",
+    "zh": "刷新预览"
+  },
   "Обновить статусы": {
     "en": "Refresh statuses",
     "zh": "刷新状态"
@@ -3743,6 +3751,10 @@
     "en": "Why this task is in the plan",
     "zh": "此任务列入计划的原因"
   },
+  "Почему назначено": {
+    "en": "Why was this assigned?",
+    "zh": "为什么分配此任务"
+  },
   "Правила разбора ссылок на источник": {
     "en": "Source link parsing rules",
     "zh": "来源链接解析规则"
@@ -3826,6 +3838,10 @@
   "Приостановлен": {
     "en": "Paused",
     "zh": "已暂停"
+  },
+  "Проанализируй, почему назначена эта задача или поручение. Используй core.assignments.explain с kind={0} и id={1}. Подготовь отчёт с основаниями, алгоритмом обработки, подтверждёнными фактами и ограничениями, предложением коррекции и обезличенным проверочным сценарием. Ничего не изменяй и не отправляй обращений.": {
+    "en": "Analyze why this task or delegation was assigned. Use core.assignments.explain with kind={0} and id={1}. Prepare a report with evidence, the processing algorithm, confirmed facts and limitations, a proposed correction and an anonymized regression scenario. Do not change anything or submit reports.",
+    "zh": "分析为什么分配了此任务或委派。使用 core.assignments.explain，kind={0}，id={1}。生成报告，包含依据、处理算法、已确认事实及局限、修正建议和匿名化回归场景。不要更改任何内容或提交问题报告。"
   },
   "Проверим доступ к API сервера, затем сохраним настройки и откроем приложение.": {
     "en": "We will check access to the server API, then save settings and open the app.",
@@ -4415,6 +4431,10 @@
     "en": "Rate over the last 15 minutes: completed",
     "zh": "最近 15 分钟的速率：已完成"
   },
+  "Скрыто сообщений llama.cpp": {
+    "en": "Withheld llama.cpp messages",
+    "zh": "已隐藏的 llama.cpp 消息"
+  },
   "Скрыть QR-код": {
     "en": "Hide QR code",
     "zh": "隐藏二维码"
@@ -4498,6 +4518,10 @@
   "События сервера, обработчика, Exchange, МТС Линк и плагинов. Новые записи появляются сверху.": {
     "en": "Server, worker, Exchange, MTS Link, and plugin events. New entries appear at the top.",
     "zh": "服务器、后台处理器、Exchange、MTS Link 和插件事件。新日志显示在顶部。"
+  },
+  "События сервера, обработчика, llama.cpp, Exchange, МТС Линк и плагинов. Новые записи появляются сверху.": {
+    "en": "Events from the server, worker, llama.cpp, Exchange, MTS Link and plugins. New entries appear at the top.",
+    "zh": "服务器、工作进程、llama.cpp、Exchange、MTS Link 和插件的事件。最新记录显示在顶部。"
   },
   "Совместимый API /v1/embeddings, размерность 768. Документы и поисковые запросы передаются выбранному сервису. При изменении модели обновите ревизию, чтобы перестроить индекс.": {
     "en": "Compatible /v1/embeddings API with 768 dimensions. Documents and search queries are sent to the selected service. Update the revision when the model changes to rebuild the index.",

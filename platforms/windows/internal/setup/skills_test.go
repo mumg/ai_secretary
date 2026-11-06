@@ -13,7 +13,7 @@ import (
 )
 
 func TestBundledSkillsInstallPreserveLocalAndVerifyChecksum(t *testing.T) {
-	for _, skillID := range []string{"mts-presentation", "merge-request-review"} {
+	for _, skillID := range []string{"mts-presentation", "merge-request-review", "mts-arch-c4", "mts-arch-adr"} {
 		t.Run(skillID, func(t *testing.T) {
 			directory := t.TempDir()
 			data := []byte("synthetic skill archive")

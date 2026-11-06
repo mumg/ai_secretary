@@ -236,7 +236,11 @@ func (s *Server) adminRoutes() {
 			fail(503, "Logs unavailable")
 		}
 		q.w.Header().Set("Cache-Control", "no-store")
-		return M{"items": items, "next": next}
+		result := M{"items": items, "next": next}
+		if _, configured := localLLMURL(); configured == nil {
+			result["llama_logs"] = q.localModelMaintenance("diagnose", M{"action": "logs", "cursor": q.r.URL.Query().Get("llama_after")}, "")
+		}
+		return result
 	})
 	s.route("GET /api/v1/admin/settings", false, func(q *request) any { return q.settingsRead() })
 	s.route("POST /api/v1/admin/llm/models", false, func(q *request) any { return q.availableLLMModels() })

@@ -1917,6 +1917,31 @@ for (const [tab,kind,id] of [['tasks','task','task1'],['results','result','resul
  });
 }
 
+for(const [tab,kind,id] of [['tasks','task','task1'],['delegations','delegation','synthetic-delegation']]) {
+ test(`assignment explanation starts a contextual analysis for ${kind}`,async t=>{
+  const api=createAPI(),base=api.handle,requests=[],mutations=[];
+  api.handle=async(url,options={})=>{
+   const p=new URL(url,'http://localhost').pathname;
+   if(p==='/api/v1/chat/requests'&&options.method==='POST')requests.push(JSON.parse(options.body));
+   if(options.method&&options.method!=='GET'&&/\/(tasks|delegations|diagnostic-reports)(\/|$)/.test(p))mutations.push(p);
+   if(p.includes('/delegations')){
+    const record={id,title:'Тестовое поручение',status:'ASSIGNED',history:[]};
+    return {ok:true,status:200,json:async()=>p.endsWith('/delegations')?{items:[record],has_more:false,recipients:[]}:record};
+   }
+   return base(url,options);
+  };
+  const {d}=setup(t,api,`#tab=${tab}&kind=${kind}&id=${id}`);await settle();
+  const button=d.querySelector('[data-assignment-explain]');assert.ok(button);
+  button.click();button.click();await settle();await settle();await settle();
+  assert.equal(requests.length,1);
+  assert.match(requests[0].query,/core\.assignments\.explain/);
+  assert.ok(requests[0].query.includes(`kind=${kind}`));assert.ok(requests[0].query.includes(`id=${id}`));
+  const session=api.data.chatSessions.find(s=>s.id===requests[0].session_id);
+  assert.equal(session.context_type,kind);assert.equal(session.context_id,id);
+  assert.deepEqual(mutations,[],'Analysis must not update the object or submit a diagnostic report');
+ });
+}
+
 test('failed contextual session creation keeps detail available for retry',async t=>{
  const api=createAPI(),original=api.handle;let fail=true;
  api.handle=async(url,options={})=>{

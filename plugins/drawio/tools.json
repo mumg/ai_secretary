@@ -274,8 +274,8 @@
     "id": "edit_drawio",
     "name": "Изменить draw.io",
     "version": 1,
-    "description": "Точечные изменения с сохранением остальных координат.",
-    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Используй add_node/add_edge/update/remove по ID. В update передавай только изменяемые поля. При удалении узла явно удали связанные рёбра и детей в том же вызове. Не вызывай автолейаут без просьбы пользователя.",
+    "description": "Изменение диаграммы с обязательной автоматической C4-раскладкой изменённой страницы.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Используй add_node/add_edge/update/remove по ID. В update передавай только изменяемые поля. При удалении узла явно удали связанные рёбра и детей в том же вызове. Не вызывай автолейаут без просьбы пользователя. После каждой правки автоматически выполняется C4-раскладка изменённой страницы, в том числе для диаграмм без C4-атрибутов. Отдельный вызов layout_drawio не нужен. Результат сохраняется только после успешной раскладки; используй возвращённый file_id для предпросмотра и экспорта.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -381,6 +381,68 @@
               "id"
             ]
           }
+        },
+        "layout_options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "nodeGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 500
+            },
+            "bandGap": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 1000
+            },
+            "edgeSpacing": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 100
+            },
+            "boundaryPadding": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 300
+            },
+            "titleStrip": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 150
+            },
+            "multiStart": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "maxRowWidth": {
+              "type": "integer",
+              "minimum": 400,
+              "maximum": 12000
+            },
+            "rowGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 500
+            },
+            "busThreshold": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 30
+            },
+            "clearance": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 50
+            }
+          },
+          "required": []
         }
       },
       "required": [
