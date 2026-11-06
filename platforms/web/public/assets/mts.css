@@ -136,7 +136,7 @@ button, .icon-button, a.primary, a.secondary {
   box-sizing: border-box;
   min-height: var(--button-height, 40px);
   padding: var(--button-padding, 9px 14px);
-  border: 1px solid var(--line);
+  border: 1px solid var(--accent);
   border-radius: var(--radius-m);
   background: transparent;
   color: var(--text);
@@ -161,14 +161,14 @@ button:enabled:hover, a:is(.icon-button, .primary, .secondary):not([aria-disable
 button.primary, a.primary {
   color: var(--accent-contrast);
   background: var(--accent);
-  border-color: transparent;
+  border-color: var(--accent);
 }
 button.primary:enabled:hover, a.primary:not([aria-disabled="true"]):hover {
   background: var(--accent-hover);
 }
 button.danger:not(.primary), a.secondary.danger {
   color: var(--danger-text);
-  border-color: color-mix(in srgb, var(--danger-text) 50%, var(--line));
+  border-color: var(--accent);
 }
 button.danger:not(.primary):enabled:hover, a.secondary.danger:not([aria-disabled="true"]):hover {
   background: var(--tint-danger);

@@ -418,7 +418,7 @@ body.workflow-settings .shell {
   height: 28px;
   min-height: 28px;
   padding: 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--accent);
   border-radius: var(--radius-m);
   background: var(--panel);
   fill: var(--text);

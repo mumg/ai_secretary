@@ -225,12 +225,12 @@ dialog::backdrop { background: var(--backdrop); }
 #mtsSsoForm details { margin-bottom: 20px; color: var(--muted); }
 #mtsSsoForm summary { cursor: pointer; }
 #mtsSsoChoices { display: grid; gap: 8px; margin: 16px 0; }
-#mtsSsoChoices button { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--panel); color: var(--text); text-align: left; }
+#mtsSsoChoices button { padding: 12px 16px; border: 1px solid var(--accent); border-radius: var(--radius-m); background: var(--panel); color: var(--text); text-align: left; }
 #mtsSsoChoices button:hover { border-color: var(--accent); background: var(--hover); }
 #mtsSsoStatus { margin: 16px 0; }
 #sourceForm, #adapterForm { padding: 28px; }
 .dialog-heading { display: flex; justify-content: space-between; }
-button.icon-button { --button-height: 36px; padding: 0; flex-shrink: 0; line-height: 1; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: var(--radius-m); background: transparent; font-size: 24px; }
+button.icon-button { --button-height: 36px; padding: 0; flex-shrink: 0; line-height: 1; width: 36px; height: 36px; border: 1px solid var(--accent); border-radius: var(--radius-m); background: transparent; font-size: 24px; }
 .form-stack { margin-top: 20px; }
 .toggle { display: flex; align-items: center; gap: 9px; }
 .toggle input { width: auto; margin: 0; accent-color: var(--accent); }
@@ -360,8 +360,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outlin
 .project-tree-row .tag-name:hover, .project-tree-row .tag-name:focus { border-color: var(--line); }
 .project-tree-row .tag-usage { flex: 0 0 auto; font-size: 11px; color: var(--muted); }
 .project-tree-row .card-actions { flex: 0 0 auto; gap: 2px; margin: 0; }
-.space-icon-button { --button-height: 28px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; width: 28px; height: 28px; padding: 0; border-color: transparent; font-size: 16px; }
-.space-icon-button:hover { border-color: var(--line); }
+.space-icon-button { --button-height: 28px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 28px; width: 28px; height: 28px; padding: 0; border-color: var(--accent); font-size: 16px; }
 .space-tree-spacer { flex: 0 0 28px; }
 .space-drag-handle { cursor: grab; flex: 0 0 auto; touch-action: manipulation; }
 .space-drag-handle:active { cursor: grabbing; }
