@@ -454,6 +454,8 @@
       <label>Пространство<select id="folderSourceProject"><option value="">Общее пространство</option></select></label>
       <label>Исключения (по одному шаблону на строку)<textarea id="folderSourceExcludes" rows="3"></textarea></label>
       <label class="toggle"><input id="folderSourceIncludeCode" type="checkbox"><span>Индексировать исходный код</span></label>
+      <label class="toggle"><input id="folderSourceAnalyzeDocuments" type="checkbox" checked><span>Автоматически анализировать документы и обновлять память</span></label>
+      <small>Навык выбирается по содержимому файла. Анализ включает YAML и JSON; остальные исходники — по отдельной галке.</small>
       <p id="folderSourceError" class="form-error" role="alert"></p>
       <div class="dialog-actions"><button type="button" id="folderSourceCancel">Отмена</button><button type="submit" id="folderSourceSave" class="primary">Подключить выбранные папки</button></div>
     </form>

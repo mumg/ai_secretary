@@ -4,8 +4,8 @@
 комплект доступных в репозитории встроенных пакетов:
 
 - плагины Jira, Confluence, МТС Линк, GitLab, Office, PlantUML, Mermaid и [draw.io](plugins/drawio.md);
-- навыки `mts-presentation`, `merge-request-review`, `mts-arch-c4` и
-  `mts-arch-adr` со всеми ресурсами.
+- навыки `mts-presentation`, `merge-request-review`, `mts-arch-c4`,
+  `mts-arch-adr` и `mts-arch-yaml` со всеми ресурсами.
 
 Плагин draw.io включает локальный редактор, автораскладку любых диаграмм
 на основе C4 и среду фонового PNG-рендеринга. Состав требований не подтверждает

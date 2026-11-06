@@ -175,8 +175,9 @@ func workflowBuiltinComponents() []M {
 	c = append(c, skillToolComponents()...)
 	c = append(c, memoryToolComponents()...)
 	c = append(c, archiveToolComponents()...)
+	c = append(c, knowledgeToolComponents()...)
 	c = append(c, chatContextToolComponents()...)
-	c = append(c, M{"id": "core.files.read_text", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Прочитать текст файла", "llm_instructions": "Читает PDF, TXT, Markdown и CSV из хранилища ядра. Для Office используй инструмент установленного плагина из read_tools. Следующую страницу читай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"file_id": M{"type": "string", "format": "uuid"}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 1, "maximum": 20000}}, "file_id"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
+	c = append(c, M{"id": "core.files.read_text", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Прочитать текст файла", "llm_instructions": "Читает PDF и UTF-8 текст TXT, Markdown, CSV, YAML, JSON из хранилища ядра. YAML/JSON возвращаются как текст, без исполнения тегов или валидации структуры. Для Office используй инструмент установленного плагина из read_tools. Следующую страницу читай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"file_id": M{"type": "string", "format": "uuid"}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 1, "maximum": 20000}}, "file_id"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
 
 	c = append(c, M{"id": "core.files.list", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Найти созданные файлы", "llm_instructions": "Показывает файлы, сохранённые ядром, и их file_id для вызовов обработки. Не сканирует источники или папки. Можно указать project_id. Следующую страницу запрашивай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"offset": M{"type": "integer", "minimum": 0, "maximum": 100000}, "project_id": M{"type": "string", "format": "uuid"}}), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
 	c = append(c, workflowSaveTool())
@@ -184,7 +185,7 @@ func workflowBuiltinComponents() []M {
 		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))
 	}
 
-	for _, step := range []struct{ id, name string }{{"builtin.chat.answer", "Поиск и подготовка ответа"}, {"builtin.chat.save", "Сохранение ответа"}, {"builtin.rag.lexical", "Разбиение и текстовый индекс"}, {"builtin.rag.embedding", "Поисковые векторы"}, {"builtin.focused_tasks", "Уточняющий анализ задач"}, {"builtin.thread.analyze", "Анализ тем переписки"}, {"builtin.thread.save", "Сохранение резюме переписки"}, {"builtin.context.analyze", "Подготовка контекста встречи"}, {"builtin.context.save", "Сохранение контекста встречи"}} {
+	for _, step := range []struct{ id, name string }{{"builtin.chat.answer", "Поиск и подготовка ответа"}, {"builtin.chat.save", "Сохранение ответа"}, {"builtin.rag.lexical", "Разбиение и текстовый индекс"}, {"builtin.rag.analyze", "Анализ документа и обновление памяти"}, {"builtin.rag.embedding", "Поисковые векторы"}, {"builtin.focused_tasks", "Уточняющий анализ задач"}, {"builtin.thread.analyze", "Анализ тем переписки"}, {"builtin.thread.save", "Сохранение резюме переписки"}, {"builtin.context.analyze", "Подготовка контекста встречи"}, {"builtin.context.save", "Сохранение контекста встречи"}} {
 		c = append(c, workflowComponent(step.id, step.name))
 	}
 	return c

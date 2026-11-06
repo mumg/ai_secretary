@@ -1,0 +1,166 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func TestFolderKnowledgeCommitsBeforeEmbeddingFailure(t *testing.T) {
+	s := testServer(t)
+	brokenEmbedding := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	t.Cleanup(brokenEmbedding.Close)
+	t.Setenv("RAG_EMBEDDING_URL", brokenEmbedding.URL)
+	root := t.TempDir()
+	check(os.WriteFile(filepath.Join(root, "guide.md"), []byte("Демонстрационный регламент."), 0600))
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_embedding_demo", "label": "Демонстрационный регламент", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{}, "reason": "Обычный документ"}
+		}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран регламент", "notes": []M{{"key": "rule", "title": "Регламент", "content": input["content"], "evidence": []string{str(input, "content")}}}, "limitations": []string{}}
+	})
+	if !s.processRAGFolder(context.Background()) || !s.processRAG(context.Background()) {
+		t.Fatal("Document pipeline did not run")
+	}
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE source_id='knowledge_embedding_demo'")
+		if doc["state"] != "FAILED" || obj(obj(doc, "metadata"), "knowledge_analysis")["memory_status"] != "saved" {
+			t.Fatal("Embedding failure rolled back completed document analysis", doc["state"], doc["metadata"])
+		}
+		entry := q.one("SELECT * FROM memory_entries WHERE origin_document_id=$1", doc["id"])
+		if entry["status"] != "ACTIVE" || entry["origin_version"] != doc["version"] {
+			t.Fatal("Committed memory is unavailable after embedding failure", entry)
+		}
+	})
+}
+
+func TestFolderKnowledgeSelectsSkillsAndUpdatesSourceOwnedMemory(t *testing.T) {
+	s := testServer(t)
+	root := t.TempDir()
+	check(os.WriteFile(filepath.Join(root, "model.yaml"), []byte("systems: DEMO_A"), 0600))
+	check(os.WriteFile(filepath.Join(root, "guide.md"), []byte("Регламент: сохранять журнал."), 0600))
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-architecture"), "references/rules.md": []byte("Preserve source IDs.")}), "", 201)
+	created := M(call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_demo", "label": "Демонстрационные материалы", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201).(map[string]any))
+	folderID := str(obj(created, "folder"), "id")
+	var modelCalls atomic.Int64
+	chatWorkflowModel(t, s, func(input M) any {
+		modelCalls.Add(1)
+		if input["skills"] != nil {
+			ids := []string{}
+			if strings.HasPrefix(str(input, "content"), "systems:") {
+				ids = append(ids, "synthetic-architecture")
+			}
+			return M{"skill_ids": ids, "reason": "Выбор по содержимому"}
+		}
+		inventory := workflowRecords(input["inventory"])
+		if len(inventory) > 0 && len(workflowRecords(input["resources"])) == 0 {
+			return M{"action": "read", "resource_ids": []string{str(inventory[0], "id")}, "summary": "", "notes": []M{}, "limitations": []string{}}
+		}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран документ", "notes": []M{{"key": "source-fact", "title": "Демонстрационный факт", "content": input["content"], "evidence": []string{str(input, "content")}}}, "limitations": []string{"Покрытие: текущий файл"}}
+	})
+	scan := func() {
+		ragJob(t, s, func(q *request) { q.exec("UPDATE rag_folders SET next_scan_at=now() WHERE id=$1", folderID) })
+		if !s.processRAGFolder(context.Background()) {
+			t.Fatal("folder not scanned")
+		}
+		ragJob(t, s, func(q *request) {
+			for _, doc := range q.rows("SELECT * FROM rag_documents WHERE folder_id=$1 ORDER BY title", folderID) {
+				q.workflowRAGAnalyze(M{"original": doc, "context": M{}})
+			}
+		})
+	}
+	scan()
+	var memoryID string
+	ragJob(t, s, func(q *request) {
+		if count := num(q.one("SELECT count(*) AS n FROM memory_entries"), "n"); count != 2 {
+			t.Fatal("Expected one source-owned memory entry per document", count)
+		}
+		doc := q.one("SELECT * FROM rag_documents WHERE folder_id=$1 AND title='model.yaml'", folderID)
+		analysis := obj(obj(doc, "metadata"), "knowledge_analysis")
+		if strings.Join(stringsArray(analysis["skill_ids"]), ",") != "synthetic-architecture" {
+			t.Fatal("Skill not selected", analysis)
+		}
+		memoryID = str(q.one("SELECT * FROM memory_entries WHERE origin_document_id=$1", doc["id"]), "id")
+	})
+	before := modelCalls.Load()
+	scan()
+	if modelCalls.Load() != before {
+		t.Fatal("Unchanged files were analyzed again")
+	}
+	// A new raw version invalidates old knowledge even before LLM completion.
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE folder_id=$1 AND title='model.yaml'", folderID)
+		q.ragPutDocument("file", str(doc, "origin_id"), str(doc, "source_id"), folderID, str(doc, "title"), "systems: DEMO_B", obj(doc, "metadata"))
+		if rows := q.ragActiveMemory(nil, false); len(rows) != 1 || rows[0]["id"] == memoryID {
+			t.Fatal("Stale file knowledge remained active", rows)
+		}
+	})
+	check(os.WriteFile(filepath.Join(root, "model.yaml"), []byte("systems: DEMO_B"), 0600))
+	scan()
+	ragJob(t, s, func(q *request) {
+		entry := q.one("SELECT * FROM memory_entries WHERE id=$1", memoryID)
+		if !strings.Contains(str(entry, "content"), "DEMO_B") || strings.Contains(str(entry, "content"), "DEMO_A") || num(entry, "revision") < 2 {
+			t.Fatal("Knowledge was not replaced with revision history", entry)
+		}
+		if num(q.one("SELECT count(*) AS n FROM memory_history WHERE entry_id=$1", memoryID), "n") != 1 {
+			t.Fatal("Missing memory history")
+		}
+		q.memoryForgetEntry(entry)
+	})
+	check(os.WriteFile(filepath.Join(root, "model.yaml"), []byte("systems: DEMO_C"), 0600))
+	scan()
+	ragJob(t, s, func(q *request) {
+		if num(q.one("SELECT count(*) AS n FROM memory_entries"), "n") != 1 {
+			t.Fatal("Forgotten generated memory was recreated")
+		}
+	})
+	ragJob(t, s, func(q *request) {
+		entry := q.one("SELECT * FROM memory_entries LIMIT 1")
+		q.exec("UPDATE memory_entries SET edited=true,content='Ручное уточнение' WHERE id=$1", entry["id"])
+	})
+	check(os.WriteFile(filepath.Join(root, "guide.md"), []byte("Регламент изменён."), 0600))
+	scan()
+	ragJob(t, s, func(q *request) {
+		if got := str(q.one("SELECT content FROM memory_entries LIMIT 1"), "content"); got != "Ручное уточнение" {
+			t.Fatal("User-edited memory overwritten", got)
+		}
+	})
+	check(os.Remove(filepath.Join(root, "guide.md")))
+	scan()
+	ragJob(t, s, func(q *request) {
+		if num(q.one("SELECT count(*) AS n FROM memory_entries"), "n") != 0 {
+			t.Fatal("Removed file retained generated knowledge")
+		}
+	})
+}
+
+func TestFolderKnowledgeRequiresLiteralEvidenceAndExplicitStructuredOptIn(t *testing.T) {
+	for _, name := range []string{"model.yaml", "MODEL.YML", "schema.json"} {
+		if ragFolderIndexedFile(name, M{}) || !ragFolderIndexedFile(name, M{"analyze_documents": true}) {
+			t.Fatal("Invalid structured document opt-in", name)
+		}
+	}
+	for _, name := range []string{"run.sh", "main.go", "package-lock.json", "pnpm-lock.yaml"} {
+		if ragFolderIndexedFile(name, M{"analyze_documents": true}) {
+			t.Fatal("Analysis enabled unrelated code/noise", name)
+		}
+	}
+	var caught apiError
+	func() {
+		defer func() {
+			if value := recover(); value != nil {
+				caught = value.(apiError)
+			}
+		}()
+		folderKnowledgeNotes(M{"notes": []M{{"key": "a", "title": "Факт", "content": "Неизвестное утверждение", "evidence": []string{"Придуманная цитата"}}}}, "Известный текст")
+	}()
+	if caught.Status != 422 {
+		t.Fatal("Invented evidence accepted")
+	}
+}

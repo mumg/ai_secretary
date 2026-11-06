@@ -658,7 +658,7 @@ func chatModelObservations(rows []M, window ...int) []M {
 			out = append(out, v)
 			continue
 		}
-		if row["tool_id"] == "core.execution.result" || row["tool_id"] == "core.skills.read_file" || row["tool_id"] == "core.files.read_text" || row["tool_id"] == "core.memory.read" || row["tool_id"] == "core.chat_context.read_message" {
+		if row["tool_id"] == "core.execution.result" || row["tool_id"] == "core.skills.read_file" || row["tool_id"] == "core.files.read_text" || row["tool_id"] == "core.memory.read" || row["tool_id"] == "core.knowledge.read" || row["tool_id"] == "core.chat_context.read_message" {
 			// Pages are already bounded by the tool contract (in Unicode characters).
 			// Applying the ordinary byte budget again hides the page and its cursor.
 			if i < len(rows)-40 {
@@ -669,6 +669,10 @@ func chatModelObservations(rows []M, window ...int) []M {
 					if row["tool_id"] == "core.files.read_text" {
 						obj(v, "result")["instruction"] = "Текст старой страницы файла скрыт. Продолжай с next_offset; при необходимости прочитай исходный file_id с offset и limit через core.files.read_text."
 					}
+				}
+				if row["tool_id"] == "core.knowledge.read" {
+					v["result"] = pick(obj(row, "result"), "id", "version", "offset", "next_offset", "source_truncated", "source_warning")
+					obj(v, "result")["instruction"] = "Прочитай материал заново через core.knowledge.read с исходными id/version или продолжи с next_offset."
 				}
 				if row["tool_id"] == "core.memory.read" {
 					obj(v, "result")["instruction"] = "Текст старой страницы памяти скрыт. Для продолжения используй исходный id записи и next_offset через core.memory.read."

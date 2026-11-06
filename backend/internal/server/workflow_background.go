@@ -19,6 +19,15 @@ func workflowBackgroundDefaults() []M {
 		types = append(types, "core.finish")
 		g := workflowLinear(types)
 		g.Nodes[0].Parameters = M{"object_type": workflowObjectType(d.event)}
+		if d.id == "rag" {
+			// Keep existing node IDs stable so template updates preserve user edits.
+			analysis := g.Nodes[2]
+			analysis.ID, analysis.Type, analysis.Name = "knowledge-analysis", "builtin.rag.analyze", "Анализ документа и обновление памяти"
+			analysis.Position = []float64{360, 180}
+			g.Nodes = append(g.Nodes, analysis)
+			g.Connections[analysis.ID] = g.Connections[g.Nodes[1].ID]
+			g.Connections[g.Nodes[1].ID] = map[string][][]workflowConnection{"main": {{{Node: analysis.ID, Type: "main"}}}}
+		}
 		if d.id == "meeting_mail" {
 			g.Nodes[1].Parameters = M{"path": "original.status", "operator": "equals", "value": "PENDING"}
 			g.Connections["step-1"]["main"] = append(g.Connections["step-1"]["main"], []workflowConnection{{Node: "step-4", Type: "main"}})
@@ -104,6 +113,8 @@ func (q *request) workflowBackgroundNode(n workflowNode, env M) bool {
 		live.publish(chatUpdate{Stage: "complete", Message: "Ответ готов", Answer: str(result, "answer")})
 	case "builtin.rag.lexical":
 		q.workflowRAGLexical(env)
+	case "builtin.rag.analyze":
+		q.workflowRAGAnalyze(env)
 	case "builtin.rag.embedding":
 		q.workflowRAGEmbedding(env)
 	case "builtin.focused_tasks":
@@ -147,7 +158,7 @@ func (q *request) workflowDomainFailure(run M, state, detail string, attempt flo
 		}
 		live.publish(chatUpdate{Stage: stage, Message: message})
 	case "document_index":
-		q.exec(`UPDATE rag_documents SET state='FAILED',error=$2,attempts=attempts+1,retry_at=CASE WHEN $3='FAILED' THEN NULL ELSE now()+interval '10 seconds' END WHERE id=$1`, run["object_id"], detail, state)
+		q.exec(`UPDATE rag_documents SET state='FAILED',error=$2,attempts=attempts+1,retry_at=CASE WHEN $3='FAILED' THEN NULL ELSE now()+interval '10 seconds' END WHERE id=$1 AND version=$4`, run["object_id"], detail, state, obj(obj(run, "input"), "original")["version"])
 	case "thread_topics":
 		q.exec(`UPDATE conversation_threads SET topic_summary_status='FAILED',topic_summary_error=$2,topic_summary_retry_at=CASE WHEN $3='FAILED' THEN NULL ELSE now()+interval '10 seconds' END,updated_at=now() WHERE id=$1`, run["object_id"], detail, state)
 	case "meeting_context":

@@ -345,7 +345,7 @@ class Services {
     const installed = (await response.json()).items;
     if (!Array.isArray(installed)) throw Error('Invalid installed skill list');
     for (const item of packages) {
-      if (!['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr'].includes(item.id) || item.file !== `${item.id}.zip` || !/^[a-f0-9]{64}$/.test(item.sha256))
+      if (!['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-yaml'].includes(item.id) || item.file !== `${item.id}.zip` || !/^[a-f0-9]{64}$/.test(item.sha256))
         throw Error('Invalid bundled skill manifest');
       const current = installed.find(skill => skill.id === item.id);
       const replacements = item.replaces || [];

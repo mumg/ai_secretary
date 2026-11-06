@@ -39,6 +39,8 @@
 | Навык презентаций MWS и фирменные ресурсы | [mts-presentation-skill.md](mts-presentation-skill.md) |
 | Заполнение ADR по шаблону и классификации МТС | [mts-arch-adr-skill.md](mts-arch-adr-skill.md) |
 | Архитектурные схемы C4 МТС в Mermaid и draw.io | [mts-arch-c4-skill.md](mts-arch-c4-skill.md) |
+| Создание, анализ и индексация YAML-моделей TechGov/ArchOps | [mts-arch-yaml-skill.md](mts-arch-yaml-skill.md) |
+| Автоматический подбор навыков и обновление памяти из папок | [folder-knowledge-analysis.md](folder-knowledge-analysis.md) |
 | RAG, пространства и память | [RAG.md](RAG.md) |
 | Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
