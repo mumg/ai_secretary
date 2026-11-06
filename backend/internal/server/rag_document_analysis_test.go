@@ -181,6 +181,40 @@ func TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t *testing.T) {
 	})
 }
 
+func TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory(t *testing.T) {
+	s := testServer(t)
+	root := t.TempDir()
+	const content = "Регламент: хранить журнал изменений."
+	check(os.WriteFile(filepath.Join(root, "guide.md"), []byte(content), 0600))
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_evidence_repair", "label": "Synthetic rules", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	var turns atomic.Int64
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{}, "reason": "General document"}
+		}
+		quote := "Следует сохранять историю."
+		if turns.Add(1) > 1 {
+			feedback := obj(input, "validation_feedback")
+			if str(feedback, "error") == "" || obj(feedback, "previous_result")["notes"] == nil {
+				t.Error("Evidence repair lacks the rejected response and validation error")
+			}
+			quote = content
+		}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Rules analyzed", "notes": []M{{"key": "rule", "title": "Правило", "content": "Хранить журнал изменений.", "evidence": []string{quote}}}, "limitations": []string{}}
+	})
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE source_id='knowledge_evidence_repair'")
+		q.workflowRAGAnalyze(M{"original": doc, "context": M{}})
+		entry := q.one("SELECT * FROM memory_entries WHERE origin_document_id=$1", doc["id"])
+		if turns.Load() != 2 || entry["status"] != "ACTIVE" || !strings.Contains(str(entry, "content"), content) || strings.Contains(str(entry, "content"), "Следует сохранять историю.") {
+			t.Fatal("Memory was not saved with repaired literal evidence")
+		}
+	})
+}
+
 func TestFolderKnowledgeRequiresLiteralEvidenceAndExplicitStructuredOptIn(t *testing.T) {
 	for _, name := range []string{"model.yaml", "MODEL.YML", "schema.json"} {
 		if ragFolderIndexedFile(name, M{}) || !ragFolderIndexedFile(name, M{"analyze_documents": true}) {
