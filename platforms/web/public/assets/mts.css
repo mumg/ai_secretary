@@ -130,3 +130,66 @@ html[data-theme="light"] {
   --shadow-pop: 0 16px 48px rgba(29, 32, 35, 0.18);
   --shadow-card: 0 8px 16px rgba(0, 0, 0, 0.08), 0 4px 24px rgba(0, 0, 0, 0.12); /* Shadows/Middle */
 }
+
+/* Shared action controls. Page styles own layout; compact contexts override tokens. */
+button, .icon-button, a.primary, a.secondary {
+  box-sizing: border-box;
+  min-height: var(--button-height, 40px);
+  padding: var(--button-padding, 9px 14px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--text);
+  font: 600 var(--button-font-size, 14px)/var(--button-line-height, 20px) var(--font-body);
+  letter-spacing: normal;
+  text-transform: none;
+  text-decoration: none;
+  vertical-align: middle;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 120ms, border-color 120ms, color 120ms;
+}
+a.icon-button, a.primary, a.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+button:enabled:hover, a:is(.icon-button, .primary, .secondary):not([aria-disabled="true"]):hover {
+  background: var(--hover);
+}
+button.primary, a.primary {
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border-color: transparent;
+}
+button.primary:enabled:hover, a.primary:not([aria-disabled="true"]):hover {
+  background: var(--accent-hover);
+}
+button.danger:not(.primary), a.secondary.danger {
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger-text) 50%, var(--line));
+}
+button.danger:not(.primary):enabled:hover, a.secondary.danger:not([aria-disabled="true"]):hover {
+  background: var(--tint-danger);
+}
+button:enabled:active, a:is(.icon-button, .primary, .secondary):not([aria-disabled="true"]):active {
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 18%);
+}
+button:disabled, a:is(.icon-button, .primary, .secondary)[aria-disabled="true"] {
+  opacity: .5;
+  cursor: not-allowed;
+}
+button:focus-visible, :is(.icon-button, a.primary, a.secondary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.button-compact {
+  --button-height: 28px;
+  --button-padding: 4px 9px;
+  --button-font-size: 12px;
+  --button-line-height: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+  button, .icon-button, a.primary, a.secondary { transition: none; }
+}
