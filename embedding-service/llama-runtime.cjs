@@ -11,6 +11,32 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const backends = new Set(['cpu', 'metal', 'cuda', 'vulkan']);
 const GPU_CHECK_INTERVAL = 30000;
 
+function failureCategory(status, message = '') {
+  if (/out of memory|failed to allocate|allocation failed/i.test(message)) return 'out_of_memory';
+  if (/context.{0,40}(exceed|large|limit)|exceed.{0,40}context|too many tokens/i.test(message)) return 'context_limit';
+  if (/batch|ubatch|non.causal/i.test(message)) return 'batch_limit';
+  if (status === 400 || status === 422) return 'invalid_request';
+  if (status === 401 || status === 403) return 'authentication_failed';
+  if (status === 404) return 'endpoint_or_model_missing';
+  if (status === 429) return 'overloaded';
+  return status ? 'engine_unavailable' : 'transport_or_response_error';
+}
+async function boundedErrorText(response) {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const parts = []; let size = 0;
+  // A broken error response must not occupy an inference slot indefinitely.
+  const timer = setTimeout(() => { void reader.cancel().catch(() => {}); }, 2000);
+  try {
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      size += value.length; if (size > 16384) break;
+      parts.push(Buffer.from(value));
+    }
+    return Buffer.concat(parts).toString('utf8');
+  } finally { clearTimeout(timer); await reader.cancel().catch(() => {}); }
+}
+
 function devices(text) {
   const section = String(text).split('Available devices:')[1] || '';
   return [...section.matchAll(/^\s+([\w.-]+): (.*?) \((\d+) MiB, (\d+) MiB free\)\s*$/gm)]
@@ -75,12 +101,42 @@ class Engine {
       next_gpu_check_at: this.recoveryDueTime === undefined || this.accelerationMode() === 'cpu' ? null : new Date(this.recoveryDueTime).toISOString(),
       recovery_failures: this.recoveryFailures };
   }
+  diagnostics() {
+    const child = this.child;
+    return { running: !!child && child.exitCode === null && child.signalCode === null, pid: child?.pid || null, exit_code: child?.exitCode ?? null,
+      task: this.settings?.task || 'embedding', context_length: this.settings?.context || ((this.settings?.task === 'chat') ? 16384 : 8192),
+      parallel: this.settings?.parallel || 1, batch_size: this.settings?.task === 'chat' ? 512 : 8192,
+      ubatch_size: this.settings?.task === 'chat' ? 256 : 8192, pooling: this.settings?.task === 'chat' ? null : 'mean',
+      acceleration: this.acceleration(), available_backends: (this.candidates || []).map(c => c.backend), last_error: this.lastError || null,
+      failure_count: this.failureCount || 0, last_success_at: this.lastSuccess || null };
+  }
+  recordFailure(status = null, category = failureCategory(status)) {
+    this.failureCount = (this.failureCount || 0) + 1;
+    this.lastError = { at: new Date().toISOString(), http_status: status, category };
+    this.logEvent('request_failed', { http_status: status, category }, 'ERROR');
+    return this.lastError;
+  }
+  async recordHTTPFailure(response) {
+    // Classify a bounded body, then discard it. It may contain user input.
+    let text = ''; try { text = await boundedErrorText(response); } catch {}
+    return this.recordFailure(response.status, failureCategory(response.status, text));
+  }
   accelerationMode() { return this.options.acceleration || process.env.LLAMA_ACCELERATION || 'auto'; }
+  logEvent(event, fields = {}, level = 'INFO') {
+    this.options.journal?.record(event, { task: this.settings?.task === 'chat' ? 'generation' : 'embedding',
+      backend: this.activeBackend, pid: this.child?.pid, ...fields }, level);
+  }
   recoveryDue() {
     return !this.closed && this.accelerationMode() === 'auto' && this.activeBackend === 'cpu' &&
       this.candidates?.some(candidate => candidate.backend !== 'cpu') && this.now() >= this.recoveryDueTime;
   }
   logPlacement(event) {
+    this.logEvent(({ 'local model CPU fallback': 'cpu_fallback', 'local model GPU restored': 'gpu_restored',
+      'local model GPU recovery deferred': 'gpu_recovery_deferred' })[event], { gpu_layers: this.gpuLayers, total_layers: this.totalLayers,
+      reason_code: ({ 'No compatible GPU available': 'gpu_unavailable', 'GPU initialization failed; using CPU': 'gpu_startup_failed',
+        'GPU inference failed; using CPU': 'gpu_inference_failed', 'GPU memory insufficient; using CPU': 'gpu_memory_insufficient',
+        'GPU recovery failed; using CPU': 'gpu_recovery_failed' })[this.fallbackReason] },
+    this.activeBackend === 'cpu' ? 'WARN' : 'INFO');
     // Only placement diagnostics: never model files, prompts or engine stderr.
     (this.options.logger || console).info(JSON.stringify({ event, backend: this.activeBackend,
       gpu_layers: this.gpuLayers, gpu_seen: this.gpuSeen, recovery_failures: this.recoveryFailures,
@@ -123,8 +179,19 @@ class Engine {
       '--threads', '4', '--no-webui', '--verbosity', '4', '--api-key-file', this.keyFile];
     if (embedding) args.push('--embedding', '--pooling', 'mean', '--batch-size', '8192', '--ubatch-size', '8192');
     else args.push('--jinja', '--alias', settings.model, '--batch-size', '512', '--ubatch-size', '256');
-    this.child = (this.options.spawn || spawn)(candidate.binary, args, { stdio: ['ignore', 'ignore', 'pipe'], env: environment(candidate.binary), windowsHide: true });
-    // Keep only placement numbers, never engine logs, model paths or prompts.
+    this.logEvent('process_starting', { pid: null, context_length: settings.context || (embedding ? 8192 : 16384), parallel: settings.parallel || 1 });
+    this.child = (this.options.spawn || spawn)(candidate.binary, args, { stdio: ['ignore', 'pipe', 'pipe'], env: environment(candidate.binary), windowsHide: true });
+    const child = this.child;
+    for (const stream of ['stdout', 'stderr']) {
+      const output = child[stream]; if (!output) continue;
+      output.setEncoding('utf8');
+      const sink = this.options.journal?.stream({ task: embedding ? 'embedding' : 'generation', backend: candidate.backend, pid: child.pid }, stream);
+      output.on('data', chunk => sink?.write(chunk));
+      output.on('end', () => sink?.end());
+    }
+    child.on('error', error => this.logEvent('process_error', { pid: child.pid, backend: candidate.backend, error_code: error.code }, 'ERROR'));
+    child.once('close', (code, signal) => this.logEvent('process_exit', { pid: child.pid, backend: candidate.backend, exit_code: code, signal }, code === 0 ? 'INFO' : 'WARN'));
+    // Placement parsing is independent of the bounded diagnostic journal.
     let partial = '';
     this.child.stderr.setEncoding('utf8');
     this.child.stderr.on('data', chunk => {
@@ -137,16 +204,17 @@ class Engine {
       }
       const last = partial.lastIndexOf('\n'); if (last !== -1) partial = partial.slice(last + 1);
     });
-    await once(this.child, 'spawn');
+    try { await once(this.child, 'spawn'); }
+    catch (error) { this.logEvent('startup_failed', {}, 'ERROR'); throw error; }
     const deadline = Date.now() + (settings.startupTimeout || (embedding ? 180000 : 120000));
     try {
       while (Date.now() < deadline) {
         if (this.closed || this.child.exitCode !== null || this.child.signalCode !== null) throw Error('Embedding engine exited');
-        try { const response = await fetch(this.url + '/health', { signal: AbortSignal.timeout(1000) }); const ready = response.ok; await response.body?.cancel(); if (ready) return; } catch { /* Loading. */ }
+        try { const response = await fetch(this.url + '/health', { signal: AbortSignal.timeout(1000) }); const ready = response.ok; await response.body?.cancel(); if (ready) { this.logEvent('process_ready', { gpu_layers: this.gpuLayers, total_layers: this.totalLayers }); return; } } catch { /* Loading. */ }
         await delay(250);
       }
       throw Error('Local model startup timed out');
-    } catch (error) { await this.stopChild(); throw error; }
+    } catch (error) { this.logEvent('startup_failed', {}, 'ERROR'); await this.stopChild(); throw error; }
   }
   async restartCPU() {
     if (this.closed) throw Error('Engine stopped');
@@ -207,13 +275,19 @@ class Engine {
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token },
       body: JSON.stringify({ input: inputs, encoding_format: 'float' }),
       signal: AbortSignal.any([AbortSignal.timeout(60000), ...(signal ? [signal] : [])]) });
-    if (!response.ok) { const error = Error('Embedding inference unavailable'); error.status = response.status; throw error; }
-    return vectors(await response.json(), inputs.length);
+    if (!response.ok) {
+      const detail = await this.recordHTTPFailure(response);
+      const error = Error('Embedding inference unavailable'); error.status = response.status;
+      error.category = detail.category; error.recorded = true; throw error;
+    }
+    const result = vectors(await response.json(), inputs.length);
+    this.lastSuccess = new Date().toISOString(); return result;
   }
   async encode(inputs, { signal } = {}) {
     const request = () => this.embeddingRequest(inputs, { signal });
     try { return await request(); }
     catch (error) {
+      if (!error.recorded && !signal?.aborted) this.recordFailure(error.status || null);
       if (signal?.aborted || this.closed || this.selectedBackend === 'cpu' || (error.status >= 400 && error.status < 500)) throw error;
       await this.restartCPU(); signal?.throwIfAborted(); return request();
     }

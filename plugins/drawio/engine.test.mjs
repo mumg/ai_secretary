@@ -20,6 +20,24 @@ const cells = (xml, page = 0) =>
   new Map(engine.inspect(xml, { page }).cells.map((c) => [c.id, c]));
 const compressed = (xml) =>
   Buffer.from(deflateRaw(encodeURIComponent(xml))).toString("base64");
+test("AI edit automatically lays out only the edited page and preserves semantic changes", async () => {
+  const xml = `<mxfile><diagram id="first">${simple}</diagram><diagram id="second">${simple}</diagram></mxfile>`;
+  const result = await engine.editAndLayout(xml, { page: 1, operations: [{ op: "update", id: "b", label: "Учебный сервис обновлён" }] });
+  assert.equal(result.reports.length, 1);
+  assert.deepEqual(engine.inspect(result.xml, { page: 0 }), engine.inspect(xml, { page: 0 }));
+  const edited = cells(result.xml, 1);
+  assert.equal(edited.get("b").label, "Учебный сервис обновлён");
+  assert.ok(edited.get("a").geometry.y < edited.get("b").geometry.y);
+  assert.ok(edited.get("b").geometry.y < edited.get("c").geometry.y);
+});
+test("AI edit returns no intermediate source when automatic layout fails", async () => {
+  let input;
+  await assert.rejects(engine.editAndLayout(simple, { operations: [{ op: "update", id: "a", label: "Новое имя" }] }, async xml => {
+    input = xml; throw Error("Synthetic layout failure");
+  }), /Synthetic layout failure/);
+  assert.equal(cells(input).get("a").label, "Новое имя");
+  assert.equal(cells(simple).get("a").label, "Учебный a");
+});
 test("ordinary graph without C4 metadata gets directed layers and deterministic routes", () => {
   const first = engine.layout(simple),
     second = engine.layout(simple);

@@ -407,6 +407,12 @@ export function edit(xml, { page = 0, operations = [] } = {}) {
   validate(result);
   return { xml: result, reports: [] };
 }
+// AI edits are one transaction: publish only after the edited page is laid out.
+// The visual editor's manual saves continue to preserve user placement.
+export async function editAndLayout(xml, args = {}, runLayout = layout) {
+  const edited = edit(xml, args);
+  return runLayout(edited.xml, { page: args.page ?? 0, layout_options: args.layout_options ?? {} });
+}
 export function pageSource(xml, index = 0) {
   const parsed = validate(xml);
   select(parsed, index);

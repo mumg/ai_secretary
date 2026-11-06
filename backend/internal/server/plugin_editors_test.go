@@ -130,10 +130,30 @@ func TestEditorRevisionsConflictCopyPreviewAndDisable(t *testing.T) {
 		t.Fatal("Old link did not resolve latest source")
 	}
 	call(t, s, "POST", "/api/v1/files/"+id+"/editor-preview", M{}, 409)
+	previewRow := M{"id": newID(), "session_id": newID(), "context_ref": M{"file_id": id, "revision": 1}}
+	policyJob(t, s, func(q *request) {
+		page := q.previewPublic(previewRow)
+		if !boolean(page, "preview_pending") || num(page, "display_revision") != 2 || len(workflowRecords(page["pages"])) != 0 {
+			t.Fatal("old preview must not be displayed as current", page)
+		}
+		if str(obj(page, "source_file"), "id") != str(saved, "id") {
+			t.Fatal("source link is stale", page)
+		}
+	})
 	preview := M(call(t, s, "POST", "/api/v1/files/"+str(saved, "id")+"/editor-preview", M{}, 200).(map[string]any))
 	if len(workflowRecords(preview["pages"])) != 1 {
 		t.Fatal(preview)
 	}
+	policyJob(t, s, func(q *request) {
+		page := q.previewPublic(previewRow)
+		pages := workflowRecords(page["pages"])
+		if boolean(page, "preview_pending") || len(pages) != 1 || str(pages[0], "image_url") != str(workflowRecords(preview["pages"])[0], "download_url") {
+			t.Fatal("chat preview did not follow editor render", page)
+		}
+		if num(obj(page, "context_ref"), "revision") != 1 || num(page, "display_revision") != 2 {
+			t.Fatal("historical source and display revision were mixed", page)
+		}
+	})
 	body["save_copy"] = true
 	copy := M(call(t, s, "POST", "/api/v1/files/"+id+"/editor", body, 200).(map[string]any))
 	if obj(copy, "editor")["document_id"] == obj(saved, "editor")["document_id"] {

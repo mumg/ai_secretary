@@ -40,7 +40,7 @@ def bundle(root, out, payload, vendors, download, include_model=False):
         'sha256': 'd07ca001968d167743b97841298845bdabf86cc5a4e555f39e522e57b7ea0207'}, out / 'vendor')
     with tarfile.open(source) as archive:
         (engine / 'LICENSE').write_bytes(archive.extractfile('llama.cpp-b11609/LICENSE').read())
-    for name in ['desktop.cjs', 'ryzen-ai.cjs', 'llama-runtime.cjs', 'local-models.cjs', 'llm-models.json', 'embedding-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
+    for name in ['desktop.cjs', 'ryzen-ai.cjs', 'llama-runtime.cjs', 'local-maintenance.cjs', 'llama-log.cjs', 'local-models.cjs', 'llm-models.json', 'embedding-models.json', 'model.json', 'MODEL-LICENSE', 'MODEL-NOTICE']:
         shutil.copy2(root / 'embedding-service' / name, destination / name)
     npu = destination / 'fastflowlm'
     npu.mkdir(parents=True, exist_ok=True)

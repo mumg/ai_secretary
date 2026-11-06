@@ -4,6 +4,16 @@ const { test } = require("node:test"),
   path = require("node:path");
 const { JSDOM } = require("jsdom");
 const flush = () => new Promise((r) => setImmediate(r));
+test('editable chat preview has one main image and no duplicate inline thumbnail', async t => {
+ const dom=new JSDOM('<section class="chat-preview"><a href="/api/v1/files/00000000-0000-4000-8000-000000000001/download">sample.example</a><figure><img data-preview-image src="/page.png"></figure></section>',{url:'https://example.invalid/app/',runScripts:'outside-only'});
+ t.after(()=>dom.window.close());const w=dom.window;
+ w.fetch=async url=>({ok:true,json:async()=>url.endsWith('/formats')?{extensions:{'.example':'application/x-example'}}:{id:'00000000-0000-4000-8000-000000000001',editor:{document_id:'doc',revision:1}}});
+ w.eval(fs.readFileSync(path.join(__dirname,'../public/assets/plugin-editors.js'),'utf8'));
+ await flush();await flush();
+ assert.ok(w.document.querySelector('.chat-preview button'));
+ assert.equal(w.document.querySelector('.plugin-editor-preview'),null);
+ assert.equal(w.document.querySelectorAll('img').length,1);
+});
 async function fixture(t) {
   const dom = new JSDOM("<body></body>", {
     url: "https://example.invalid/app/",

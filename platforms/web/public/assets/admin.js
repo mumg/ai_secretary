@@ -599,6 +599,7 @@ async function loadSources() {
 }
 
 let logsCursor = null;
+let llamaLogsCursor = null;
 let logsTimer = null;
 let logsGeneration = 0;
 let logsEntries = [];
@@ -667,7 +668,7 @@ function logNode(entry) {
   time.textContent = new Date(entry.time).toLocaleString();
   const source = document.createElement("strong");
   source.textContent = entry.plugin ? pluginLogLabel(entry.plugin) :
-    ({ mts_link: "МТС Линк", exchange: "Exchange", imap: "IMAP", worker: tr("Обработчик"), server: tr("Сервер"), application: tr("Приложение"), migrate: tr("Миграции") })[entry.component] || entry.component;
+    ({ llama: "llama.cpp", mts_link: "МТС Линк", exchange: "Exchange", imap: "IMAP", worker: tr("Обработчик"), server: tr("Сервер"), application: tr("Приложение"), migrate: tr("Миграции") })[entry.component] || entry.component;
   const level = document.createElement("span");
   level.textContent = entry.level;
   const message = document.createElement("span");
@@ -693,14 +694,27 @@ function logNode(entry) {
 
 async function pollLogs(generation) {
   try {
-    const suffix = logsCursor === null ? "" : `?after=${logsCursor}`;
+    const query = new URLSearchParams();
+    if (logsCursor !== null) query.set("after", logsCursor);
+    if (llamaLogsCursor !== null) query.set("llama_after", llamaLogsCursor);
+    const suffix = query.size ? `?${query}` : "";
     const result = await request(`/logs${suffix}`, { cache: "no-store" });
     if (generation !== logsGeneration) return;
+    const llama = result.llama_logs;
+    if (llama?.reset) logsEntries = logsEntries.filter(entry => entry.component !== "llama");
     logsEntries.push(...result.items || []);
+    logsEntries.push(...llama?.items || []);
+    logsEntries.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
     if (logsEntries.length > 1000) logsEntries = logsEntries.slice(-1000);
-    if (result.items?.length || logsCursor === null) renderLogs();
+    if (result.items?.length || llama?.items?.length || llama?.reset || logsCursor === null) renderLogs();
     logsCursor = result.next;
-    $("logsError").hidden = true;
+    if (llama?.next) llamaLogsCursor = llama.next;
+    $("llamaLogsInfo").hidden = !llama || llama.status === "unavailable";
+    if (llama) $("llamaLogsInfo").textContent = tr("Скрыто сообщений llama.cpp") + `: ${llama.withheld || 0}`;
+    const limited = llama?.status === "unavailable" || llama?.persistence_error || llama?.dropped > 0;
+    $("logsError").hidden = !limited;
+    if (limited) $("logsError").textContent = tr("Журнал llama.cpp недоступен или неполон") +
+      ` (${llama.reason_code || "dropped=" + (llama.dropped || 0) + ", persistence_error=" + !!llama.persistence_error})`;
   } catch (error) {
     if (generation !== logsGeneration) return;
     $("logsError").textContent = error.message;
@@ -713,7 +727,9 @@ async function pollLogs(generation) {
 function startLogs() {
   stopLogs();
   logsCursor = null;
+  llamaLogsCursor = null;
   logsEntries = [];
+  $("llamaLogsInfo").hidden = true;
   $("logsList").replaceChildren();
   $("logsState").textContent = tr("Загружаем последние 1000 записей…");
   void pollLogs(logsGeneration);

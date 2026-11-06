@@ -126,6 +126,13 @@ test(
       imported.reports?.length === 1,
       "import honors explicit auto_layout",
     );
+    const aiEdited = await outer.evaluate(xml => window.SecretaryEditor.execute("edit", {
+      xml, operations: [{ op: "update", id: "b", label: "Учебный сервис после изменения" }],
+    }), source);
+    assert.equal(aiEdited.reports?.length, 1, "AI edit always runs layout without an extra tool call");
+    const aiCells = engine.inspect(Buffer.from(aiEdited.data_base64, "base64").toString("utf8")).cells;
+    assert.equal(aiCells.find(c => c.id === "b").label, "Учебный сервис после изменения");
+    assert.ok(aiCells.find(c => c.id === "a").geometry.y < aiCells.find(c => c.id === "b").geometry.y);
     const before = await read();
     await outer.locator("#layout").click();
     await outer.waitForFunction(

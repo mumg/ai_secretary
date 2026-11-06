@@ -315,7 +315,7 @@ window.SecretaryEditor = {
                 : { xml: engine.normalize(args.xml), reports: [] }
               : engine.create(args)
             : operation === "edit"
-              ? engine.edit(xml, args)
+              ? await engine.editAndLayout(xml, args, autoLayout)
               : await autoLayout(xml, args);
         return { data_base64: encode(result.xml), reports: result.reports };
       }

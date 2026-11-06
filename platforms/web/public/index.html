@@ -361,12 +361,13 @@
     </section>
 
     <section id="logs" class="panel" aria-labelledby="logsTitle">
-      <div class="section-heading"><div><h2 id="logsTitle">Логи</h2><p>События сервера, обработчика, Exchange, МТС Линк и плагинов. Новые записи появляются сверху.</p></div></div>
+      <div class="section-heading"><div><h2 id="logsTitle">Логи</h2><p>События сервера, обработчика, llama.cpp, Exchange, МТС Линк и плагинов. Новые записи появляются сверху.</p></div></div>
       <label class="logs-filter">Компонент
         <select id="logsComponentFilter">
           <option value="all">Все компоненты</option>
           <option value="server">Сервер</option>
           <option value="worker">Обработчик</option>
+          <option value="llama">llama.cpp</option>
           <option value="exchange">Exchange</option>
           <option value="mts_link">МТС Линк</option>
           <option value="imap">IMAP</option>
@@ -376,6 +377,7 @@
         </select>
       </label>
       <p id="logsState" class="hint" role="status">Откройте вкладку для загрузки журнала.</p>
+      <p id="llamaLogsInfo" class="hint" hidden></p>
       <p id="logsError" class="form-error" role="alert" hidden></p>
       <ol id="logsList" class="logs-list" aria-label="Последние события"></ol>
     </section>

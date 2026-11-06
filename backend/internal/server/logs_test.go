@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -39,5 +40,47 @@ func TestAdminLogsExposeCompleteEntries(t *testing.T) {
 	}
 	if body.Items[0]["fields"].(map[string]any)["email"] != "fictional@example.test" {
 		t.Fatal("diagnostic field missing")
+	}
+}
+
+func TestAdminAndAILlamaLogsShareAuthenticatedSource(t *testing.T) {
+	dataDir := t.TempDir()
+	key := filepath.Join(dataDir, "key")
+	if err := os.WriteFile(key, []byte("synthetic-key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RAG_EMBEDDING_KEY_FILE", key)
+	cursor := newID() + ":1"
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/logs" || r.Header.Get("Authorization") != "Bearer synthetic-key" || r.URL.Query().Get("after") != cursor {
+			t.Error("incorrect log proxy request")
+		}
+		_ = json.NewEncoder(w).Encode(M{"items": []M{{"component": "llama", "msg": "llama.cpp: process_ready"}}, "next": cursor, "reset": false})
+	}))
+	defer service.Close()
+	t.Setenv("LOCAL_LLM_URL", service.URL)
+	s := New(nil, config.Config{DataDir: dataDir}, "test")
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/admin/logs?llama_after="+cursor, nil))
+	if response.Code != 200 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	var body M
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if str(obj(body, "llama_logs"), "next") != cursor {
+		t.Fatal(body)
+	}
+	q := &request{Context: httptest.NewRequest("GET", "/", nil).Context()}
+	page := q.localModelMaintenance("diagnose", M{"action": "logs", "cursor": cursor}, "")
+	if str(page, "next") != cursor {
+		t.Fatal(page)
+	}
+	service.Close()
+	response = httptest.NewRecorder()
+	s.ServeHTTP(response, httptest.NewRequest("GET", "/api/v1/admin/logs", nil))
+	if response.Code != 200 {
+		t.Fatal("unavailable llama must not hide application logs")
 	}
 }

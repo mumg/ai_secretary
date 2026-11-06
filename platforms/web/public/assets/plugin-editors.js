@@ -11,6 +11,7 @@
           }
         : {}),
       credentials: "same-origin",
+      cache: "no-store",
     });
     const value = await r.json();
     if (!r.ok) {
@@ -272,13 +273,16 @@
   }
   const cache = new Map(),
     artifacts = new Set();
+  const previewRequests = new WeakMap();
   async function preview(box, id, generate = false) {
+    const serial = (previewRequests.get(box) || 0) + 1;
+    previewRequests.set(box, serial);
     try {
       const value = await api(
         "/files/" + id + "/editor-preview",
         generate ? {} : undefined,
       );
-      if (!box.isConnected) return;
+      if (!box.isConnected || previewRequests.get(box) !== serial) return;
       box.replaceChildren();
       if (!value.pages?.length) {
         const b = document.createElement("button");
@@ -312,10 +316,13 @@
       box.append(img, download);
       show();
     } catch (error) {
+      if (!box.isConnected || previewRequests.get(box) !== serial) return;
       box.textContent = tr("Предпросмотр не обновлён: ") + error.message;
     }
   }
   function decorate() {
+    // A queued observer callback can outlive the document during window close.
+    if (!root.document?.body) return;
     for (const link of document.querySelectorAll('a[href*="/api/v1/files/"]')) {
       const match = link
         .getAttribute("href")
@@ -336,6 +343,9 @@
         button.textContent = tr("Редактировать");
         button.onclick = () => open(id);
         link.after(button);
+        // Chat cards already own a full-size, revision-aware preview.
+        // A second thumbnail here would drift independently from that image.
+        if (link.closest('.chat-preview')) return;
         const box = document.createElement("span");
         box.className = "plugin-editor-preview";
         button.after(box);
@@ -360,7 +370,9 @@
     for (const item of artifacts) {
       if (!item.box.isConnected) artifacts.delete(item);
       else if (item.documentId === event.detail.file.editor.document_id) {
+        previewRequests.set(item.box, (previewRequests.get(item.box) || 0) + 1);
         item.link.href = event.detail.file.download_url;
+        item.id = event.detail.file.id;
         item.box.textContent = tr(
           "Исходник изменён, предпросмотр обновляется…",
         );
