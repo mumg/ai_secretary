@@ -204,10 +204,20 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 				return nil
 			}
 			data, e := io.ReadAll(io.LimitReader(file, (25<<20)+1))
+			after, statErr := file.Stat()
 			_ = file.Close()
 			if e != nil || len(data) > 25<<20 {
 				q.ragMarkFileStale(id, path, "File read is incomplete")
 				failures++
+				return nil
+			}
+			current, currentErr := root.Stat(path)
+			if statErr != nil || currentErr != nil || !os.SameFile(opened, current) ||
+				opened.Size() != after.Size() || !opened.ModTime().Equal(after.ModTime()) ||
+				after.Size() != current.Size() || !after.ModTime().Equal(current.ModTime()) {
+				q.ragMarkFileStale(id, path, "File changed while reading")
+				failures++
+				deferred = true
 				return nil
 			}
 			fileHash := ragDigest(string(data))

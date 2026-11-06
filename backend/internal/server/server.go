@@ -38,6 +38,7 @@ type Server struct {
 	gateway                gatewayState
 	push                   notificationTransport
 	processingWake         processingWake
+	folderWake             processingWake
 	chatNotifications      chatNotifications
 	watchdog               workerWatchState
 	addressBook            addressBookState
