@@ -2786,7 +2786,6 @@
         "resource_ids": {
           "type": "array",
           "maxItems": 16,
-          "uniqueItems": true,
           "items": {
             "type": "string"
           }
