@@ -26,7 +26,7 @@ STATUS_METRICS = [{'key': 'transcripts_created',
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.19"
+VERSION = "1.2.20"
 
 
 def build(output: Path) -> None:
@@ -56,7 +56,7 @@ def build(output: Path) -> None:
                 {"id": "initial_sync_days", "label": "Глубина начальной загрузки, дней"},
                 {"id": "monitor_personal_chats", "label": "Отслеживать личные чаты", "options": [{"value": "yes", "label": "Да"}, {"value": "no", "label": "Нет"}]},
                 {"id": "channel_ids", "label": "Legacy channels", "hidden": True},
-                {"id": "chat_projects", "label": "Чаты и проекты", "multiline": True},
+                {"id": "chat_projects", "label": "Чаты и пространства", "multiline": True},
             ],
             "auth_flows": [{
                 "id": "corporate_sso", "label": "Войти через SSO",

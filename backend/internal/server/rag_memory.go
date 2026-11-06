@@ -7,7 +7,7 @@ import (
 )
 
 func (q *request) rememberChatCommand(m M) (M, bool) {
-	match := regexp.MustCompile(`(?is)^запомни( для всех проектов)?\s*:\s*(.+)$`).FindStringSubmatch(str(m, "query"))
+	match := regexp.MustCompile(`(?is)^запомни( для всех (?:пространств|проектов))?\s*:\s*(.+)$`).FindStringSubmatch(str(m, "query"))
 	if match == nil {
 		return nil, false
 	}
@@ -15,7 +15,7 @@ func (q *request) rememberChatCommand(m M) (M, bool) {
 	var project any
 	if match[1] == "" {
 		if boolean(m, "all_projects") || len(projects) > 1 {
-			return M{"answer": "Выберите один проект или используйте «Запомни для всех проектов: …».", "references": []M{}}, true
+			return M{"answer": "Выберите одно пространство или используйте «Запомни для всех пространств: …».", "references": []M{}}, true
 		}
 		if len(projects) == 1 {
 			project = q.memoryProject(projects[0])
@@ -27,7 +27,7 @@ func (q *request) rememberChatCommand(m M) (M, bool) {
 	q.memoryIndex(entry)
 	scope := "общую личную память"
 	if project != nil {
-		scope = "память выбранного проекта"
+		scope = "память выбранного пространства"
 	}
 	return M{"answer": "Сохранено в " + scope + ". Запись доступна во вкладке «Память» [E1].", "references": []M{{"key": "E1", "kind": "memory", "id": entry["id"], "title": entry["title"], "source_label": "Память", "occurred_at": nil, "snippet": bounded(content, 1000), "source_url": nil}}}, true
 }
@@ -38,7 +38,7 @@ func (q *request) memoryProject(value any) any {
 	}
 	id, ok := value.(string)
 	if !ok || len(q.rows("SELECT id FROM tags WHERE id::text=$1", id)) == 0 {
-		fail(422, "Unknown project")
+		fail(422, "Пространство не найдено")
 	}
 	return id
 }

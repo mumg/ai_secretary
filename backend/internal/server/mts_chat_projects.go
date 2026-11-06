@@ -5,7 +5,7 @@ import "encoding/json"
 func (q *request) saveMTSChatProjects(source, value string) {
 	projects := map[string]string{}
 	if json.Unmarshal([]byte(value), &projects) != nil || projects == nil || len(projects) > 50 {
-		fail(422, "Выберите проекты не более чем для 50 чатов МТС Линк")
+		fail(422, "Выберите пространства не более чем для 50 чатов МТС Линк")
 	}
 	personal := map[string]bool{}
 	for _, plugin := range q.rows("SELECT id FROM plugin_installations WHERE source_id=$1 AND package_id='mts_link_meetings'", source) {
@@ -15,10 +15,10 @@ func (q *request) saveMTSChatProjects(source, value string) {
 	}
 	for chat, project := range projects {
 		if !mtsChannelID.MatchString(chat) || project == "" {
-			fail(422, "Некорректная привязка чата к проекту")
+			fail(422, "Некорректная привязка чата к пространству")
 		}
 		if personal["mts-chat:"+chat] {
-			fail(422, "Личные чаты не привязываются к проектам")
+			fail(422, "Личные чаты не привязываются к пространствам")
 		}
 		if project != "root" {
 			q.memoryProject(project)

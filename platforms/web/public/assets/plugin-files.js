@@ -15,7 +15,7 @@
         const row=document.createElement('li');
         const link=document.createElement('a');link.textContent=file.filename;
         link.href=`/api/v1/files/${encodeURIComponent(file.id)}/download`;link.download=file.filename;
-        row.append(link,document.createTextNode(` · ${Math.ceil(file.size_bytes/1024)} KB · ${tr(file.storage_kind==='temporary'?'Временная папка':'Папка проекта')} `));
+        row.append(link,document.createTextNode(` · ${Math.ceil(file.size_bytes/1024)} KB · ${tr(file.storage_kind==='temporary'?'Временная папка':'Папка пространства')} `));
         const remove=document.createElement('button');remove.type='button';remove.textContent=tr('Удалить');remove.className='danger';
         remove.addEventListener('click',async()=>{
           if(!confirm(tr('Удалить файл «{0}»?',file.filename)))return;
@@ -34,8 +34,8 @@
       files=data.items;nextOffset=data.next_offset;
       const granted=data.storage.project_ids||[],selected=data.storage.default_project_id||'';
       dialog.innerHTML=`<form class="plugin-files-form"><div class="dialog-heading"><h2>${e(tr('Файлы и папки'))}</h2><button type="button" data-close aria-label="${e(tr('Закрыть'))}">×</button></div>
-        <p>${e(tr('Разрешите папки проектов для этого плагина. Новые файлы сохраняются в выбранную папку; существующие файлы не перемещаются.'))}</p>
-        <label>${e(tr('Разрешённые папки проектов'))}<select name="projects" multiple size="5">${data.projects.map(p=>`<option value="${e(p.id)}" ${granted.includes(p.id)?'selected':''}>${e(p.path||p.name)}</option>`).join('')}</select></label>
+        <p>${e(tr('Разрешите папки пространств для этого плагина. Новые файлы сохраняются в выбранную папку; существующие файлы не перемещаются.'))}</p>
+        <label>${e(tr('Разрешённые папки пространств'))}<select name="projects" multiple size="5">${data.projects.map(p=>`<option value="${e(p.id)}" ${granted.includes(p.id)?'selected':''}>${e(p.path||p.name)}</option>`).join('')}</select></label>
         <label>${e(tr('Сохранять по умолчанию'))}<select name="destination"><option value="">${e(tr('Временная папка'))}</option>${data.projects.map(p=>`<option value="${e(p.id)}" ${selected===p.id?'selected':''}>${e(p.path||p.name)}</option>`).join('')}</select></label>
         <button type="submit">${e(tr('Сохранить'))}</button>
         <p>${e(tr('Временные файлы хранятся до удаления пользователем. Плагин получает доступ только к своим файлам в разрешённых папках.'))}</p>
@@ -49,7 +49,7 @@
         const projectIds=[...dialog.querySelector('[name=projects]').selectedOptions].map(o=>o.value);
         const defaultId=dialog.querySelector('[name=destination]').value;
         try {
-          if(defaultId&&!projectIds.includes(defaultId))throw Error(tr('Сначала разрешите выбранную папку проекта'));
+          if(defaultId&&!projectIds.includes(defaultId))throw Error(tr('Сначала разрешите выбранную папку пространства'));
           await request(endpoint+'/storage',{method:'PUT',body:JSON.stringify({project_ids:projectIds,default_project_id:defaultId||null})});
           await load();
         } catch(err){error(err.message);button.disabled=false;}

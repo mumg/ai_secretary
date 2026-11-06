@@ -41,7 +41,7 @@ func decodeConfluenceScopes(value string) ([]confluenceTrackingScope, bool) {
 func (q *request) validateConfluenceScopes(value string) {
 	rows, ok := decodeConfluenceScopes(value)
 	if !ok {
-		fail(422, "Найдите каждую страницу или раздел и выберите проект")
+		fail(422, "Найдите каждую страницу или раздел и выберите пространство")
 	}
 	for _, row := range rows {
 		if row.ProjectID != "root" {
