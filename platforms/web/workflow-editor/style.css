@@ -413,10 +413,17 @@ body.workflow-settings .shell {
   padding: 2px 4px;
 }
 .wf-app .vue-flow__controls-button {
-  background: #243246;
-  border-color: #62708044;
-  fill: #d9e1eb;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--panel);
+  fill: var(--text);
 }
+.wf-app .vue-flow__controls-button:enabled:hover { background: var(--hover); }
 @media (max-width: 1100px) {
   .wf-catalog {
     width: 170px;
@@ -556,9 +563,6 @@ body.workflow-settings .shell {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.wf-prompt-heading button {
-  padding: 7px 10px;
-}
 .wf-prompt-log {
   flex: 1 1 0;
   min-height: 0;
@@ -586,7 +590,6 @@ body.workflow-settings .shell {
 }
 .wf-prompt-compose button {
   flex-shrink: 0;
-  padding: 10px;
 }
 .wf-prompt-panel > label,
 .wf-prompt-panel > button,

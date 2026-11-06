@@ -16,7 +16,6 @@
 .report-card p { margin: 6px 0; }
 .report-card .report-id { font-size: .85em; overflow-wrap: anywhere; color: var(--muted); }
 .report-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.report-card-actions button { font-size: .9em; }
 .report-block { border-top: 1px solid var(--line); padding: 18px 0; }
 .report-block h3 { margin: 0 0 10px; }
 .report-block article { padding: 8px 0; border-bottom: 1px solid var(--line); }

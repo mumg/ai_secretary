@@ -4,7 +4,8 @@
 [data-dictionary] .dictionary-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 8px}
 [data-dictionary] .dictionary-heading h2 {font-size:17px;line-height:24px;margin:0}
 [data-dictionary] .dictionary-heading>div {display:flex;gap:5px}
-[data-dictionary] button {font:inherit;font-size:12px;line-height:18px;min-height:28px;padding:4px 9px;margin:0;border-radius:4px;cursor:pointer}
+[data-dictionary] {--button-height:28px;--button-padding:4px 9px;--button-font-size:12px;--button-line-height:18px;}
+[data-dictionary] button {margin:0;}
 [data-dictionary] .dictionary-toolbar {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 [data-dictionary] #dictionary-add {display:flex;gap:4px;align-items:center;margin:0}
 [data-dictionary] input {box-sizing:border-box;max-width:100%;font:inherit;font-size:13px;line-height:20px;min-height:28px;margin:0;padding:3px 7px;color:var(--text,#e9edf3);background:transparent;border:1px solid var(--line,#61748b);border-radius:3px}
