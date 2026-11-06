@@ -319,7 +319,7 @@ class Services {
     if (!Array.isArray(installed)) throw Error(tr("Некорректный список установленных плагинов"));
     for (const item of packages) {
       if (!['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid', 'drawio'].includes(item.id) ||
-          !/^(jira|confluence|mts_link|gitlab|microsoft_office|plantuml|mermaid|drawio)\.secretary-plugin$/.test(item.file) ||
+          !/^(jira|confluence|mts_link|gitlab|office|plantuml|mermaid|drawio)\.secretary-plugin$/.test(item.file) ||
           !/^\d+\.\d+\.\d+$/.test(item.version) || !/^[a-f0-9]{64}$/.test(item.sha256))
         throw Error(tr("Повреждён список встроенных плагинов"));
       const current = installed.find(plugin => plugin.id === item.id);

@@ -68,7 +68,7 @@ func testDiagramPreviewComposition(t *testing.T, provider, source string) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	plant := installArtifactTestPlugin(t, s, provider)
-	office := installArtifactTestPlugin(t, s, "microsoft_office")
+	office := installArtifactTestPlugin(t, s, "office")
 	endpoint := httptest.NewServer(s)
 	t.Cleanup(endpoint.Close)
 	s.Config.Listen = strings.TrimPrefix(endpoint.URL, "http://")

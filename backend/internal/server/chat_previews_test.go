@@ -337,7 +337,7 @@ func TestChatLLMChoosesPreviewThenFinalToolFromConversation(t *testing.T) {
 
 func TestOfficePreviewDoesNotRequireFinalFilename(t *testing.T) {
 	var tools []pluginTool
-	check(json.Unmarshal(must(os.ReadFile("../../../plugins/microsoft_office/tools.json")), &tools))
+	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &tools))
 	for _, tool := range tools {
 		if tool.ID != "preview_pptx" && tool.ID != "create_pptx" {
 			continue

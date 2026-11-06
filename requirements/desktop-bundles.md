@@ -3,7 +3,7 @@
 Полные настольные установщики Windows, macOS и Linux включают одинаковый
 комплект доступных в репозитории встроенных пакетов:
 
-- плагины Jira, Confluence, МТС Линк, GitLab, Microsoft Office, PlantUML, Mermaid и [draw.io](plugins/drawio.md);
+- плагины Jira, Confluence, МТС Линк, GitLab, Office, PlantUML, Mermaid и [draw.io](plugins/drawio.md);
 - навыки `mts-presentation`, `merge-request-review`, `mts-arch-c4` и
   `mts-arch-adr` со всеми ресурсами.
 

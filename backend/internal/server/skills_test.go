@@ -402,7 +402,7 @@ func TestSkillExamplePackageMatchesOfficeContract(t *testing.T) {
 	var theme M
 	check(json.Unmarshal(files["assets/theme.json"], &theme))
 	var catalog []pluginTool
-	check(json.Unmarshal(must(os.ReadFile("../../../plugins/microsoft_office/tools.json")), &catalog))
+	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &catalog))
 	for _, tool := range catalog {
 		if tool.ID == "create_pptx" {
 			if !workflowValidateSchema(tool.InputSchema, M{"filename": "synthetic.pptx", "theme": theme, "slides": []M{{"title": "Example", "blocks": []M{}}}}) {

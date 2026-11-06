@@ -1,5 +1,7 @@
 import {Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, HeadingLevel, ImageRun, WidthType} from 'docx';
-import ExcelJS from 'exceljs';
+// Only the in-memory workbook is needed; the public Node entrypoint also loads
+// streaming ZIP extractors and legacy Promise code that this plugin never uses.
+import Workbook from 'exceljs/lib/doc/workbook.js';
 import PptxGenJS from 'pptxgenjs';
 import {preparePresentationLayout} from './presentation-preview.mjs';
 import {unzipSync} from 'fflate';
@@ -111,7 +113,7 @@ export function readDocx(bytes,args={}) {
   const files=unpack(bytes);return {format:'docx',...page(docxBlocks(files),args.offset,args.limit),images:images(files)};
 }
 export async function readXlsx(bytes,args={}) {
-  const files=unpack(bytes);const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(Buffer.from(bytes));
+  const files=unpack(bytes);const workbook=new Workbook();await workbook.xlsx.load(Buffer.from(bytes));
   const sheets=workbook.worksheets.map(w=>({name:w.name,rows:w.rowCount,columns:w.columnCount}));
   const selected=args.sheet?workbook.getWorksheet(args.sheet):workbook.worksheets[0];limit(selected,'Worksheet missing');
   const start=number(args.start_row,1,1,1048576),count=number(args.row_count,40,1,100);
@@ -193,7 +195,7 @@ export async function createDocx(spec,loadAsset) {
   return Buffer.from(await Packer.toBuffer(doc));
 }
 export async function createXlsx(spec) {
-  const t=theme(spec),workbook=new ExcelJS.Workbook();workbook.creator='AI Secretary';let cells=0;
+  const t=theme(spec),workbook=new Workbook();workbook.creator='AI Secretary';let cells=0;
   for(const input of items(spec.sheets,30)) {
     const name=string(input.name,31);limit(name.length>0&&!/[\\/*?:\[\]]/.test(name),'Invalid sheet name');
     const sheet=workbook.addWorksheet(name,{views:input.freeze_header?[{state:'frozen',ySplit:1}]:[]});
@@ -258,7 +260,7 @@ export async function extractText(bytes) {
  if(files['word/document.xml']){format='docx';blocks(docxBlocks(files));}
  else if(files['ppt/presentation.xml']){format='pptx';for(const slide of pptxSlides(files)){if(!append('## Слайд '+slide.slide)||!blocks(slide.blocks)||!append(slide.notes))break;}}
  else if(files['xl/workbook.xml']){
-  format='xlsx';const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(Buffer.from(bytes));
+  format='xlsx';const workbook=new Workbook();await workbook.xlsx.load(Buffer.from(bytes));
   const cellText=cell=>{const v=cell.value;if(v==null)return '';if(cell.formula)return cell.result==null?'='+cell.formula:String(cell.result);if(v instanceof Date)return v.toISOString();if(v.richText)return v.richText.map(r=>r.text).join('');return String(v.text??v.error??v);};
   outer:for(const sheet of workbook.worksheets){if(!append('## '+sheet.name))break;let stop=false;sheet.eachRow(row=>{if(stop)return;const values=[];row.eachCell(cell=>values.push(cell.address+': '+cellText(cell)));if(!append(values.join(' | ')))stop=true;});if(stop)break outer;}
  }else throw new Error('Unsupported Office package');

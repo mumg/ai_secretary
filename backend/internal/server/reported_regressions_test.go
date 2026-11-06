@@ -227,7 +227,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Kind == "confluence_pptx_ole_extraction" {
 				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 				defer cancel()
-				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Confluence PPTX extraction", filepath.Join("..", "..", "..", "plugins", "microsoft_office", "engine.test.mjs"))
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Confluence PPTX extraction", filepath.Join("..", "..", "..", "plugins", "office", "engine.test.mjs"))
 				if output, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("Confluence Office extraction regression: %v\n%s", err, output)
 				}
@@ -447,7 +447,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					args = []string{"--test", filepath.Join("..", "..", "..", "platforms", "macos", "tests", "generated-files.test.cjs")}
 				} else {
 					TestDocumentReviewsRetainPrimarySourceDespiteLossySummary(t)
-					args = []string{"--test", "--test-name-pattern=PPTX explicit layout", filepath.Join("..", "..", "..", "plugins", "microsoft_office", "engine.test.mjs")}
+					args = []string{"--test", "--test-name-pattern=PPTX explicit layout", filepath.Join("..", "..", "..", "plugins", "office", "engine.test.mjs")}
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()

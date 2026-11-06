@@ -23,8 +23,8 @@ class BundledOfficeLauncherTests(unittest.TestCase):
             return original_read_text(path, encoding=encoding or 'cp1252', errors=errors, **kwargs)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            office = root / 'plugins/microsoft_office'
-            for name in ('dist/plugin.cjs', 'dist/THIRD_PARTY_NOTICES.txt',
+            office = root / 'plugins/office'
+            for name in ('dist/plugin.cjs', 'dist/build-info.json', 'dist/THIRD_PARTY_NOTICES.txt', 'dist/resvg.wasm', 'dist/Arimo.ttf',
                          'assets/icon.png', 'assets/NOTICE.md'):
                 path = office / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -34,7 +34,7 @@ class BundledOfficeLauncherTests(unittest.TestCase):
             license_path.write_bytes(b'synthetic license')
             tools = [{'id': 'extract_text', 'description': '\u041f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 \u0442\u0435\u043a\u0441\u0442\u0430'}]
             (office / 'tools.json').write_text(json.dumps(tools, ensure_ascii=False), encoding='utf-8')
-            spec = importlib.util.spec_from_file_location('office_packager', ROOT / 'plugins/microsoft_office/build_plugin.py')
+            spec = importlib.util.spec_from_file_location('office_packager', ROOT / 'plugins/office/build_plugin.py')
             packager = importlib.util.module_from_spec(spec)
             with patch.object(Path, 'read_text', windows_read_text):
                 spec.loader.exec_module(packager)
@@ -42,7 +42,13 @@ class BundledOfficeLauncherTests(unittest.TestCase):
                     output = root / 'office.secretary-plugin'
                     packager.build(output)
             with zipfile.ZipFile(output) as archive:
-                self.assertEqual(json.loads(archive.read('manifest.json'))['tools'], tools)
+                manifest = json.loads(archive.read('manifest.json'))
+                self.assertEqual(manifest['id'], 'microsoft_office')
+                self.assertEqual(manifest['label'], 'Office')
+                self.assertEqual(manifest['runtime_files'], ['dist/resvg.wasm', 'dist/Arimo.ttf'])
+                for name in manifest['runtime_files']:
+                    self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), manifest['sha256'][name])
+                self.assertEqual(manifest['tools'], tools)
                 self.assertEqual(json.loads(archive.read('tools.json')), tools)
 
     def test_resolved_launcher_is_used_for_install_and_build(self):
@@ -53,6 +59,8 @@ class BundledOfficeLauncherTests(unittest.TestCase):
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as directory:
                 obsolete = Path(directory) / "mr_workflow.secretary-plugin"
                 obsolete.write_bytes(b"retired workflow package")
+                old_office = Path(directory) / "microsoft_office.secretary-plugin"
+                old_office.write_bytes(b"previous Office package")
                 calls = []
                 def run(command, **kwargs):
                     calls.append(command)
@@ -65,12 +73,13 @@ class BundledOfficeLauncherTests(unittest.TestCase):
                             archive.writestr('runtime.cjs', content)
                             archive.writestr('manifest.json', json.dumps(manifest))
                     return subprocess.CompletedProcess(command, 0)
-                with patch.object(BUILDER, 'PLUGINS', ('microsoft_office',)), \
+                with patch.object(BUILDER, 'PLUGINS', ('office',)), \
                      patch.object(BUILDER, 'os', SimpleNamespace(name=platform)), \
                      patch.object(BUILDER.shutil, 'which', return_value=resolved) as which, \
                      patch.object(BUILDER.subprocess, 'run', side_effect=run):
                     BUILDER.build(Path(directory))
                 self.assertFalse(obsolete.exists())
+                self.assertFalse(old_office.exists())
                 which.assert_called_once_with(launcher)
                 self.assertEqual(calls[:2], [
                     [resolved, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
@@ -78,10 +87,11 @@ class BundledOfficeLauncherTests(unittest.TestCase):
                 ])
                 metadata = json.loads((Path(directory) / 'plugins.json').read_text(encoding='utf-8'))
                 self.assertEqual(metadata[0]['id'], 'microsoft_office')
+                self.assertEqual(metadata[0]['file'], 'office.secretary-plugin')
 
     def test_missing_npm_fails_before_invoking_a_child(self):
         with tempfile.TemporaryDirectory() as directory, \
-             patch.object(BUILDER, 'PLUGINS', ('microsoft_office',)), \
+             patch.object(BUILDER, 'PLUGINS', ('office',)), \
              patch.object(BUILDER.shutil, 'which', return_value=None), \
              patch.object(BUILDER.subprocess, 'run') as run:
             with self.assertRaisesRegex(RuntimeError, 'npm is required'):

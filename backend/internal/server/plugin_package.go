@@ -40,6 +40,7 @@ type pluginManifest struct {
 	Permissions                []string                   `json:"permissions"`
 	Runtime                    string                     `json:"runtime"`
 	Entrypoint                 string                     `json:"entrypoint"`
+	RuntimeFiles               []string                   `json:"runtime_files,omitempty"`
 	AdoptSourceID              string                     `json:"adopt_source_id,omitempty"`
 	AuthFlows                  []pluginAuthFlow           `json:"auth_flows,omitempty"`
 	SettingsFields             []pluginSettingsField      `json:"settings_fields,omitempty"`
@@ -420,6 +421,19 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 	if manifest.WorkspaceFiles && manifest.FileTransport != "binary" {
 		return manifest, "", invalid
 	}
+	runtimeFiles := map[string]bool{}
+	if len(manifest.RuntimeFiles) > 64 {
+		return manifest, "", invalid
+	}
+	for _, name := range manifest.RuntimeFiles {
+		// Exact package members only. Node permission paths must not contain
+		// wildcards, option separators or Windows drive/stream syntax.
+		if len(name) > 512 || strings.ContainsAny(name, "*?,:\\\x00") || files[name] == nil ||
+			name == "manifest.json" || runtimeFiles[name] {
+			return manifest, "", invalid
+		}
+		runtimeFiles[name] = true
+	}
 	if !validPluginEditors(manifest, files) {
 		return manifest, "", invalid
 	}
@@ -645,7 +659,11 @@ func inspectPluginPackage(raw []byte) (pluginManifest, string, error) {
 		}
 		content, readErr := io.ReadAll(io.LimitReader(reader, (64<<20)+1))
 		_ = reader.Close()
-		if readErr != nil || len(content) > 64<<20 || nativePluginFile(name, content[:min(len(content), 4)]) {
+		// Declared WebAssembly v1 resources run in Node's existing WASM sandbox.
+		// Native libraries/executables remain forbidden, including disguised files.
+		wasmResource := runtimeFiles[name] && strings.HasSuffix(name, ".wasm") &&
+			bytes.HasPrefix(content, []byte{'\x00', 'a', 's', 'm', 1, 0, 0, 0})
+		if readErr != nil || len(content) > 64<<20 || nativePluginFile(name, content[:min(len(content), 4)]) && !wasmResource {
 			return manifest, "", invalid
 		}
 		digest := sha256.Sum256(content)

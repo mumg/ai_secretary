@@ -192,7 +192,7 @@ func (s *Server) pluginAddressBookSearch(ctx context.Context, id, packageID, dig
 	}
 	defer os.RemoveAll(directory)
 	node := pluginNodeBinary()
-	command := exec.CommandContext(ctx, node, pluginNodeArgs(node, directory, handler, directory)...)
+	command := exec.CommandContext(ctx, node, pluginNodeArgs(node, directory, handler, directory, nil)...)
 	command.Dir = directory
 	command.Env = []string{"HOME=" + directory, "TMPDIR=" + directory}
 	if runtime.GOOS == "windows" {

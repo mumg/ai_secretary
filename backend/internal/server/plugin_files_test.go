@@ -93,7 +93,7 @@ func TestPluginFilesScopesLeasesAndIdempotency(t *testing.T) {
 }
 
 func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
-	if _, err := os.Stat("../../../plugins/microsoft_office/dist/plugin.cjs"); os.IsNotExist(err) {
+	if _, err := os.Stat("../../../plugins/office/dist/plugin.cjs"); os.IsNotExist(err) {
 		t.Skip("Build the Office plugin before running its offline integration test")
 	}
 	node, err := exec.LookPath("node")
@@ -104,7 +104,7 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	archive := filepath.Join(t.TempDir(), "office.secretary-plugin")
-	if output, err := exec.Command("python3", "../../../plugins/microsoft_office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
+	if output, err := exec.Command("python3", "../../../plugins/office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
 		t.Fatal(err, string(output))
 	}
 	installed := uploadSourcePluginPackage(t, s, must(os.ReadFile(archive)), 201)

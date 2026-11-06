@@ -9,11 +9,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 VERSION = json.loads((HERE / "package.json").read_text(encoding="utf-8"))["version"]
 def build(output: Path) -> None:
-    files = {name: (HERE / name).read_bytes() for name in ("dist/plugin.cjs", "dist/THIRD_PARTY_NOTICES.txt", "tools.json", "assets/icon.png", "assets/NOTICE.md")}
+    runtime_files = ["dist/resvg.wasm", "dist/Arimo.ttf"]
+    files = {name: (HERE / name).read_bytes() for name in ("dist/plugin.cjs", "dist/build-info.json", "dist/THIRD_PARTY_NOTICES.txt", "tools.json", "assets/icon.png", "assets/NOTICE.md", *runtime_files)}
     files["sdk-LICENSE"] = (ROOT / "plugin-sdk/LICENSE").read_bytes()
     permissions = ["workflow.execute"]
-    manifest = {"id": "microsoft_office", "label": "Microsoft Office", "version": VERSION,
+    manifest = {"id": "microsoft_office", "label": "Office", "version": VERSION,
         "kind": "tools", "source_mode": "on_demand", "file_transport": "binary", "workspace_files": True,
+        "runtime_files": runtime_files,
         "icon": "assets/icon.png", "api_version": "0.1.0", "runtime": "nodejs", "entrypoint": "dist/plugin.cjs", "permissions": permissions,
         "tools": json.loads((HERE / "tools.json").read_text(encoding="utf-8")),
         "file_readers": [{"tool_id": "extract_text", "extensions": [".docx", ".xlsx", ".pptx"],
@@ -36,5 +38,5 @@ def build(output: Path) -> None:
             archive.writestr(info, data)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=ROOT / "dist" / f"microsoft-office-{VERSION}.secretary-plugin")
+    parser.add_argument("--output", type=Path, default=ROOT / "dist" / f"office-{VERSION}.secretary-plugin")
     build(parser.parse_args().output)
