@@ -896,6 +896,33 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       <progress class="queue-progress" max="${total || 1}" value="${Math.min(done, total)}" aria-label="${tr("Доля разобранных событий")}"></progress>
       <div class="queue-legend"><span>${tr("Исключено фильтрами:")} ${fmt(excluded)}</span><span>${tr("Отменено")}: ${fmt(n("events_cancelled"))}</span><span>${tr("Ожидают повтора:")} ${fmt(n("events_retry_waiting"))}</span><span>${tr("Дополнительная проверка задач:")} ${fmt(n("task_checks_pending"))}</span><span>${tr("Повтор тем переписок:")} ${fmt(n("topics_retry_waiting"))}</span></div>
       <p class="queue-note muted">${tr("Скорость за последние 15 минут: завершено")} ${fmt(n("events_completed_last_15m"))} ${tr("событий.")} ${n("events_rate_per_minute") ? tr("Неудачные попытки и исключённые события в скорость не входят.") : tr("За это время завершений не было; текущий анализ ещё может выполняться.")}</p>
+    </section>${indexingQueueHTML(metrics)}`;
+  }
+  function indexingQueueHTML(metrics) {
+    if (metrics?.rag_total == null) return "";
+    const n = key => Math.max(0, Number(metrics[key]) || 0);
+    const fmt = value => new Intl.NumberFormat(globalThis.SecretaryI18n?.locale || "ru-RU").format(value);
+    const total = n("rag_total"), ready = n("rag_ready");
+    const cards = [
+      [tr("Ожидают"), n("rag_pending"), "queue-waiting"],
+      [tr("В обработке"), n("rag_processing"), "queue-active"],
+      [tr("Проиндексировано"), ready, "queue-done"],
+      [tr("С ошибкой"), n("rag_failed"), "queue-errors"],
+    ];
+    return `<section class="queue-panel indexing-queue" aria-label="${tr("Индексация")}">
+      <div class="queue-heading"><h3>${tr("Индексация")}</h3><span class="tag ${state.statusLive ? "green" : "error"}" role="status">${state.statusLive ? tr("В реальном времени") : tr("Нет связи · данные устарели")}</span></div>
+      <p class="muted">${tr("Документы базы знаний · всего")} ${fmt(total)}</p>
+      <div class="queue-cards">${cards.map(([title, value, cls]) => `<div class="queue-card ${cls}"><span>${title}</span><strong class="numbers">${fmt(value)}</strong></div>`).join("")}</div>
+      <div class="queue-progress-label"><span>${total ? tr("Проиндексировано {0} из {1}", fmt(ready), fmt(total)) : tr("Очередь индексации пуста")}</span></div>
+      <progress class="queue-progress" max="${total || 1}" value="${Math.min(ready, total)}" aria-label="${tr("Доля проиндексированных документов")}"></progress>
+      <div class="queue-legend"><span>${tr("Ожидают повтора:")} ${fmt(n("rag_retry_waiting"))}</span><span>${tr("Ожидают актуального содержимого:")} ${fmt(n("rag_stale"))}</span></div>
+      <h4>${tr("Чтение файлов")}</h4>
+      <div class="queue-cards">${[
+        [tr("Ожидают чтения"), n("rag_files_pending")],
+        [tr("Читаются"), n("rag_files_processing")],
+        [tr("Ошибок чтения"), n("rag_files_failed")],
+      ].map(([title, value]) => `<div class="queue-card"><span>${title}</span><strong class="numbers">${fmt(value)}</strong></div>`).join("")}</div>
+      <p class="queue-note muted">${tr("Индексация включает анализ документов и обновление памяти, если они включены, и создание эмбеддингов. Чтение файлов учитывается отдельно.")}</p>
     </section>`;
   }
   function llmMetricsHTML(metrics) {

@@ -4302,5 +4302,49 @@
   "Перенести на верхний уровень": {
     "en": "Move to the top level",
     "zh": "移至顶层"
+  },
+  "Индексация": {
+    "en": "Indexing",
+    "zh": "索引"
+  },
+  "Документы базы знаний · всего": {
+    "en": "Knowledge base documents · total",
+    "zh": "知识库文档 · 总计"
+  },
+  "Проиндексировано {0} из {1}": {
+    "en": "Indexed {0} of {1}",
+    "zh": "已索引 {0} / {1}"
+  },
+  "Очередь индексации пуста": {
+    "en": "The indexing queue is empty",
+    "zh": "索引队列为空"
+  },
+  "Доля проиндексированных документов": {
+    "en": "Share of indexed documents",
+    "zh": "已索引文档比例"
+  },
+  "Ожидают актуального содержимого:": {
+    "en": "Awaiting up-to-date content:",
+    "zh": "等待最新内容："
+  },
+  "Чтение файлов": {
+    "en": "File extraction",
+    "zh": "文件读取"
+  },
+  "Ожидают чтения": {
+    "en": "Awaiting extraction",
+    "zh": "等待读取"
+  },
+  "Читаются": {
+    "en": "Being extracted",
+    "zh": "正在读取"
+  },
+  "Ошибок чтения": {
+    "en": "Extraction errors",
+    "zh": "读取错误"
+  },
+  "Индексация включает анализ документов и обновление памяти, если они включены, и создание эмбеддингов. Чтение файлов учитывается отдельно.": {
+    "en": "Indexing includes document analysis and memory updates when enabled, and embedding generation. File extraction is counted separately.",
+    "zh": "索引包括启用的文档分析和记忆更新，以及嵌入生成。文件读取单独统计。"
   }
 }
