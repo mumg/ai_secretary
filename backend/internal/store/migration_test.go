@@ -23,7 +23,7 @@ func TestLatestRevisionMatchesEmbeddedMigrations(t *testing.T) {
 }
 
 func TestUpgradeExistingRevisionPreservesData(t *testing.T) {
-	for _, start := range []int{21, 58, 67, 76, 106, 109} {
+	for _, start := range []int{21, 58, 67, 76, 106, 109, 121} {
 		t.Run(fmt.Sprint(start), func(t *testing.T) { testUpgradeExistingRevision(t, start) })
 	}
 }
@@ -66,6 +66,14 @@ func testUpgradeExistingRevision(t *testing.T, start int) {
 	task, err := Insert(ctx, pool, "tasks", Record{"title": "Существующая задача", "manually_created": true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if start == 121 {
+		_, err = pool.Exec(ctx, `INSERT INTO communication_sources(id,label,source_type,settings)
+ VALUES('synthetic-folder','Synthetic folder','folder','{"root":"/sample/documents"}');
+ INSERT INTO rag_folders(label,root,source_id) VALUES('Synthetic folder','/sample/documents','synthetic-folder')`)
+		if err != nil {
+			t.Fatal("prepare existing folder", err)
+		}
 	}
 	if start == 76 {
 		if _, err = pool.Exec(ctx, `INSERT INTO llm_recent_requests(request_type,outcome,input_bytes,output_bytes) VALUES('legacy-token-test','success',1200,300)`); err != nil {
@@ -118,6 +126,15 @@ INSERT INTO llm_temporary_corrections(correction_id,scope,issue_id,request_type,
 	}
 	if err = Migrate(ctx, pool); err != nil {
 		t.Fatal("repeat", err)
+	}
+	if start == 121 {
+		var analyze bool
+		if err = pool.QueryRow(ctx, "SELECT analyze_documents FROM rag_folders WHERE source_id='synthetic-folder'").Scan(&analyze); err != nil || analyze {
+			t.Fatal("existing folder must retain opt-out after upgrade", analyze, err)
+		}
+		if err = pool.QueryRow(ctx, "UPDATE rag_folders SET analyze_documents=true WHERE source_id='synthetic-folder' RETURNING analyze_documents").Scan(&analyze); err != nil || !analyze {
+			t.Fatal("folder analysis cannot be enabled after upgrade", analyze, err)
+		}
 	}
 	if start == 109 {
 		var preserved bool
