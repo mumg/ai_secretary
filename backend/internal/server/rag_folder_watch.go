@@ -171,12 +171,19 @@ func (s *Server) scheduleRAGFolderChanges(ctx context.Context, ids []string) ([]
 		}
 		// A scan holds the row lock. Keep its event pending instead of waiting
 		// on it or letting its next_scan_at overwrite this wake-up.
-		for _, row := range q.rows(`WITH due AS (
+		// Query directly: q.rows wraps SELECT in a subquery and cannot wrap
+		// a top-level UPDATE ... RETURNING statement.
+		rows := must(q.db.Query(q.Context, `WITH due AS (
  SELECT id FROM rag_folders WHERE enabled AND id=ANY($1::uuid[]) FOR UPDATE SKIP LOCKED
 ) UPDATE rag_folders f SET next_scan_at=least(f.next_scan_at,now())
- FROM due WHERE f.id=due.id RETURNING f.id`, ids) {
-			scheduled = append(scheduled, str(row, "id"))
+ FROM due WHERE f.id=due.id RETURNING f.id::text`, ids))
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			check(rows.Scan(&id))
+			scheduled = append(scheduled, id)
 		}
+		check(rows.Err())
 		return len(scheduled) > 0
 	})
 	if err != nil {
@@ -197,6 +204,7 @@ func (s *Server) maintainRAGFolderWatch(ctx context.Context) {
 	defer watcher.Close()
 	state := &ragFolderWatch{}
 	var fallback bool
+	var scheduleFailed bool
 	refresh := func() {
 		readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -256,8 +264,13 @@ func (s *Server) maintainRAGFolderWatch(ctx context.Context) {
 			scheduled, err := s.scheduleRAGFolderChanges(flushCtx, ids)
 			cancel()
 			if err != nil {
+				if !scheduleFailed {
+					slog.Warn("cannot schedule folder changes; pending notifications retained", "_log_component", "rag")
+				}
+				scheduleFailed = true
 				continue
 			}
+			scheduleFailed = false
 			for _, id := range scheduled {
 				delete(state.pending, id)
 			}
