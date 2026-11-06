@@ -1,0 +1,355 @@
+models:
+  TechGov:
+    desc: Единая модель TechGov для построения ландшафта экосистемы
+    schemas:
+      "sys-ARCHOPS.yaml": "systems-v2.json"
+      "prod-ARCHOPS.yaml": "product-v2.json"
+      "container-ARCHOPS.yaml": "container-v2.json"
+      "vs-ARCHOPS.yaml": "value_stream-v1.json"
+      "ext-ARCHOPS.yaml": "externals-v1.json"
+      "infra-ARCHOPS.yaml": "infrastructure-v1.json"
+      "paths-ARCHOPS.yaml": "paths-v2.json"
+      "data-ARCHOPS.yaml": "datamodel.json"
+      "scenario-ARCHOPS.yaml": "scenario-v1.json"
+    fileExceptions:
+      - "prod-CNP.yaml"
+    policies:
+      - query: "data.techgov.technical_elements"
+        desc: "В манифесте обнаружен deprecated блок"
+        priority:
+          "default": "warning"
+      - query: "data.techgov.products_registry_status_cancelled"
+        desc: "Проверка на существование  продукта (статус не отменен/архивный)"
+        priority:
+          "default": "warning"
+      # - query: "data.techgov.container_tech"
+      #   desc: "Проверка ввода технологии контейнера"
+      #   priority:
+      #     "default": "warning"
+      # - query: "data.techgov.interfaces_without_uri"
+      #   desc: "У интерфейсов отсутствует URI."
+      #   priority:
+      #     #"asis": "error"
+      #     #"tobe": "warning"
+      #     "default": "warning"
+      # - query: "data.techgov.interfaces_without_port"
+      #   desc: "У интерфейсов не указан порт (port)."
+      #   priority:
+      #     #"asis": "error"
+      #     #"tobe": "warning"
+      #     "default": "warning"
+      # - query: "data.techgov.interfaces_without_service"
+      #   desc: "У интерфейсов не указан предоставляемый сервис из каталога сервисов."
+      #   priority:
+      #     #"asis": "warning"
+      #     #"tobe": "warning"
+      #     "default": "warning"
+      - query: "data.techgov.interfaces_without_spec"
+        desc: "У интерфейсов не указана спецификация (spec)."
+        priority:
+          #"asis": "error"
+          #"tobe": "warning"
+          "default": "warning"
+      - query: "data.techgov.containers_without_repo"
+        desc: "У контейнеров не указан репозиторий (repo). Репозиторий должен быть у контейнеров с типом ui, service или при отсутствии типа (kind)."
+        priority:
+          #"asis": "error"
+          #"tobe": "warning"
+          "default": "warning"
+      - query: "data.techgov.containers_with_invalid_repo"
+        desc: "У контейнеров указан некорректный репозиторий (repo). Репозиторий должен находиться в gitlab.services.mts.ru/..."
+        priority:
+          "default": "warning"
+      - query: "data.techgov.duplicate_sys_ids"
+        desc: "В системах обнаружены дубликаты ID."
+        priority:
+          "default": "error"
+      - query: "data.techgov.duplicate_sys_names"
+        desc: "В системах обнаружены дубликаты имен."
+        priority:
+          "default": "error"
+      - query: "data.techgov.duplicate_interface_ids"
+        desc: "В интерфейсах обнаружены дубликаты."
+        priority:
+          "default": "error"
+      - query: "data.techgov.duplicate_ext_ids"
+        desc: "Во внешних системах обнаружены дубликаты."
+        priority:
+          "default": "error"
+      - query: "data.techgov.duplicate_prod_ids"
+        desc: "В продуктах обнаружены дубликаты."
+        priority:
+          "default": "error"
+      - query: "data.techgov.duplicate_sys_sol_ids"
+        desc: "У систем дублируются SOL ID."
+        priority:
+          "default": "error"
+      - query: "data.techgov.duplicate_usage_ids"
+        desc: "В ролях приложений/контейнеров обнаружены дубликаты."
+        priority:
+          "default": "error"
+      - query: "data.techgov.duplicate_dependency_ids"
+        desc: "В зависимостях обнаружены дубликаты."
+        priority:
+          "default": "error"
+      - query: "data.techgov.duplicate_container_ids"
+        desc: "В контейнерах обнаружены дубликаты."
+        priority:
+          "default": "error"
+      - query: "data.techgov.improper_container_k8sName"
+        desc: "Неверное k8s имя контейнера."
+        priority:
+          "default": "warning"
+      - query: "data.techgov.dependency_without_outer_link"
+        desc: "Зависимости указывают на несуществующие элементы"
+        priority:
+          "default": "warning"
+      - query: "data.techgov.dependency_without_outer_link_ext"
+        desc: "Зависимости указывают на несуществующие внешние элементы (EXT.*)"
+        priority:
+          "default": "warning"
+      - query: "data.techgov.invalid_uris_by_rfc"
+        desc: "Некорректный формат URL"
+        priority:
+          "default": "warning"
+      - query: "data.techgov.invalid_specs_by_rfc"
+        desc: "Некорректный формат URL в атрибуте spec"
+        priority:
+          "default": "warning"
+      - query: "data.techgov.system_ids_already_exists"
+        desc: "ID приложения уже занят другим продуктом"
+        priority:
+          "default": "error"
+      - query: "data.techgov.system_names_already_exists"
+        desc: "Имя приложения уже занято в другом продукте"
+        priority:
+          "default": "error"
+      - query: "data.techgov.container_ids_already_exists"
+        desc: "ID контейнера уже занят другим продуктом"
+        priority:
+          "default": "error"
+      - query: "data.techgov.interface_ids_already_exists"
+        desc: "ID интерфейса уже занят другим продуктом"
+        priority:
+          "default": "error"
+      - query: "data.techgov.dependency_ids_already_exists"
+        desc: "Зависимость уже объявлена в другом продукте"
+        priority:
+          "default": "error"
+      - query: "data.techgov.usage_ids_already_exists"
+        desc: "Роль приложения/контейнера уже объявлена в другом продукте"
+        priority:
+          "default": "error"
+      - query: "data.techgov.ext_ids_already_exists"
+        desc: "Внешняя система уже объявлена в другом продукте"
+        priority:
+          "default": "error"
+      - query: "data.techgov.sol_ids_already_exists"
+        desc: "SOL ID приложения уже занят в другом продукте"
+        priority:
+          "default": "error"
+      - query: "data.techgov.dot_in_sysid"
+        desc: "Недопустимо использование точки в system.id"
+        priority:
+          "default": "error"
+    parser: >
+      (
+      $formatContainerTech := function($tech) {
+        $tech.name ?
+        $join($tech.(
+          $name := name & (version ? " " & version : "") 
+        ), "; ") :
+        $tech
+      };
+      $formatContainerSoftwareTech := function($tech) {
+        $tech ? ($tech.name ? $tech : [{'name': $tech}]) : $nil
+      };
+  
+      $deployment_nodes := $distinct(**.nodes.{
+                'id': id,
+                'type': 'node',
+                'name': name,
+                'attrs': {
+                    'type': type,
+                    'provider': provider,
+                    'locationId': location,
+                    'networkId': network_segment,
+                    'dataCategories': dataCategories,
+                    'systemCategories': systemCategories,
+                    'parentId': parentId,
+                    'hostname': hostname,
+                    'ip': ip,
+                    'subnets': subnets,
+                    'egress_ip': egress_ip,
+                    'ingress_ip': ingress_ip,
+                    'kubectl_ip': kubectl_ip,
+                    'containers': containers,
+                    'dn': dn
+                    }
+                });
+
+      $network_segments := $distinct($deployment_nodes.{
+                'id': attrs.networkId,
+                'type': 'network',
+                'name': attrs.networkId,
+                'attrs': {}
+                });
+      $locations := $distinct($deployment_nodes.{
+                'id': attrs.locationId,
+                'type': 'location',
+                'name': attrs.locationId,
+                'attrs': {}
+                });
+      $deployments := deployments.{
+                'id': productId & '_' & environment ,
+                'type': 'deployment',
+                'name': productId & ' ' & environment,
+                'attrs': {'productId' : productId,
+                          'environment' : environment,
+                          'nodes' : nodes,
+                          'informationSystem': informationSystem,
+                          'externalSystems': externalSystems,
+                          'information_category': information_category,
+                          'paths': paths}
+            };
+
+      $paths := paths.{
+        'id': id,
+        'type': 'connectionPathTemplate',
+        'name': name,
+        'attrs': { 
+          'sourceNetwork': sourceNetwork,
+          'targetNetwork': targetNetwork,
+          'pathTemplate': pathTemplate,
+          'pathNodes': nodes
+        }
+      };
+
+      $scenarios := scenarios.{'id':id, 'type':'scenario', 'name': name, 'attrs':{'desc':desc,'productId':productId,'roles':roles}};
+      $scenarios_rels := scenarios.(
+        $scenarioId := id;
+        $app_rels := **.applications.(
+        $appId := function() {$.applicationId};
+        $deps := dependencies.{'id': ($appId() & '_' & id & interfaceId & '_' & dataflow), 'type':'dependency', 'name': id, 'attrs': {'sourceId': $appId(), 'targetId' : id, 'desc' : desc, 'tech':tech, 'dataflow': dataflow, 'dataobjects': dataobjects, 'interfaceId':interfaceId, 'port' : port,'protocol' : protocol, 'scenarioId':$scenarioId}};
+        $usages := usedBy.{'id':id & '_' & $appId(), 'type': 'usage', 'name': id, 'attrs':{'sourceId' : id, 'targetId': $appId(),  'desc': desc, 'tech':tech,'scenarioId':$scenarioId}};
+        [$deps,$usages];
+        );
+        $ext_rels := **.externals.(
+        $appId := function() {$.id};
+        $deps := dependencies.{'id': ($appId() & '_' & id & interfaceId & '_' & dataflow), 'type':'dependency', 'name': id, 'attrs': {'sourceId': $appId(), 'targetId' : id, 'desc' : desc, 'tech':tech, 'dataflow': dataflow, 'dataobjects': dataobjects, 'interfaceId':interfaceId, 'port' : port,'protocol' : protocol, 'scenarioId':$scenarioId}};
+        $usages := roles.{'id':id & '_' & $appId(), 'type': 'usage', 'name': id, 'attrs':{'sourceId' : id, 'targetId': $appId(),  'desc': desc, 'tech':tech,'scenarioId':$scenarioId}};
+        [$deps,$usages];
+        );
+        $res := [$app_rels,$ext_rels];
+
+      );
+     
+
+      [$scenarios,
+       $scenarios_rels,
+       $deployment_nodes, 
+       $network_segments,
+       $locations,
+       $deployments,
+       $paths,
+      valueStreams.(
+      $VSId := function() {$.id};
+      stages.{'id':id, 'type':'vsstage','name':name,'attrs':{'stages':$VSId()}}),
+      valueStreams.stages.{'id':id & '_' & next,'type':'vslink', 'name':'','attrs':{'sourceId':id,'targetId':next}},
+      products.{'id':id,'type':'product', 'name': name, 'repo':repo, 'attrs':{'tech':$formatContainerTech(tech),'softwareTech': $formatContainerSoftwareTech(tech)}},
+      products.(
+        $ProdId := function() {$.id};
+        systems.{'id':id,'type':'system', 'name': name, 'repo':repo, 'attrs':{'status':status, 'repo':repo, 'solid':solID, 'solTech':solTech, 'docslink':docsLink, 'productId':$ProdId(), 'interfaces': interfaces, 'desc': desc, 'pbc': pbc,'services':[interfaces.**.serviceId.($type($) = 'array' ? $ : [$]), containers.interfaces.**.serviceId.($type($) = 'array' ? $ : [$])]}};
+        ),
+      systems.{'id':id,'type':'system', 'name': name, 'repo':repo, 'attrs':{'status':status, 'repo':repo, 'solid':solID, 'solTech':solTech, 'docslink':docsLink, 'productId':productId, 'parentId':parentId, 'interfaces': interfaces, 'desc': desc, 'pbc': pbc, 'datacategories': dataCategories, 'tech':($containerTeches := $map([(**.containers.tech)], $formatContainerTech); $exists($containerTeches) ? [$distinct($containerTeches)] : []),'services':[interfaces.**.serviceId.($type($) = 'array' ? $ : [$]), containers.interfaces.**.serviceId.($type($) = 'array' ? $ : [$])]}},
+      **.systems.(
+        $SysId := function() {$.id};
+        containers.{'id':id, 'type':'container', 'name': name, 'repo':repo, 'attrs':{'repo':repo, 'systemId':$SysId(), 'services':functions, 'interfaces': interfaces, 'tech':$formatContainerTech(tech),'softwareTech': $formatContainerSoftwareTech(tech), 'kind':kind, 'deployments':deployments, 'datacategories':dataCategories, 'desc': desc, 'k8sName': k8sName}};
+        ),
+      containers.{'id':id, 'type':'container', 'name': name, 'repo':repo, 'attrs':{'repo':repo, 'systemId':systemId, 'services':functions, 'interfaces': interfaces, 'tech':$formatContainerTech(tech),'softwareTech': $formatContainerSoftwareTech(tech), 'kind':kind, 'deployments':deployments, 'datacategories':dataCategories, 'desc': desc, 'k8sName': k8sName}},    
+        **.systems.(
+        $SysId := function() {$.id};
+        dependencies.{'id': (id & '_' & $SysId() & interfaceId & tech & '_' & dataflow), 'type':'dependency', 'name': id, 'attrs': {'sourceId': $SysId(), 'targetId' : id, 'desc' : desc, 'tech':tech, 'dataflow': dataflow, 'dataobjects': dataobjects, 'interfaceId':interfaceId, 'port' : port,'protocol' : protocol}};
+        ),
+      **.systems.(
+        $SysId := function() {$.id};
+        interfaces.{
+          'id': id,
+          'type':'interface',
+          'name': name,
+          'attrs':
+            {
+              'parentId': $SysId(),
+              'desc' : desc,
+              'tech':tech,
+              'serviceId': serviceId ? ($type(serviceId) = 'array' ? serviceId : [serviceId]) : [],
+              'port':port,
+              'dataobjects': dataobjects,
+              'SLO': SLO,
+              'uri': uri,
+              'spec': spec,
+              'consumers': consumers,
+              'public': public,
+              'mode': mode
+            }
+          };
+        ),
+      **.systems.(
+        $SysId := function() {$.id};
+        roles.{'id':id & '_' & $SysId(), 'type': 'usage', 'name': id, 'attrs':{'sourceId' : id, 'targetId': $SysId(),  'desc': desc, 'tech':tech}}
+        ),
+      **.containers.(
+          $ContainerId := function() {$.id};
+          dependencies.{'id': (id & '_' & $ContainerId() & interfaceId & tech & '_' & dataflow), 'type':'dependency', 'name': id, 'attrs': {'sourceId': $ContainerId(), 'targetId' : id, 'desc' : desc, 'tech':tech, 'dataflow': dataflow, 'dataobjects': dataobjects, 'interfaceId':interfaceId, 'port': port,'protocol' : protocol}};
+      ),
+      **.containers.(
+        $ContainerId := function() {$.id};
+        interfaces.{
+          'id': id,
+          'type':'interface',
+          'name': name,
+          'attrs':
+            {
+              'parentId': $ContainerId(),
+              'desc' : desc,
+              'tech':tech,
+              'serviceId': serviceId ? ($type(serviceId) = 'array' ? serviceId : [serviceId]) : [],
+              'port':port,
+              'dataobjects': dataobjects,
+              'SLO': SLO,
+              'uri': uri,
+              'spec': spec,
+              'consumers': consumers,
+              'public': public,
+              'mode': mode
+            }
+          };
+      ),
+      **.containers.(
+        $ContainerId := function() {$.id};
+        roles.{'id': id & '_' & ($ContainerId()), 'type':'usage', 'name': id, 'attrs': {'sourceId': id, 'targetId' : $ContainerId(), 'desc' : desc, 'tech':tech}};
+      ),
+      **.roles.{"id":id, "type": "role"},
+      **.systems.(
+        $SysId := function() {$.id};
+        interfaces.(
+            $dep:= function($c) {{'id': $c & '_' & $SysId() & id & tech,'type':'dependency','name':id,'isShortcut': true, 'attrs':{'sourceId':$c, 'targetId':$SysId(),'desc':desc,'tech':tech, 'interfaceId':id, 'dataObjects': dataobjects, 'port':port,'protocol' : protocol} }};
+
+            consumers.($dep(id))
+            )
+        ),
+      **.containers.(
+        $ContainerId := function() {$.id};
+        interfaces.(
+            $dep:= function($c) {{'id': $c & '_' & $ContainerId() & id & tech,'type':'dependency','name':id, 'isShortcut': true, 'attrs':{'sourceId':$c, 'targetId':$ContainerId(),'desc':desc,'tech':tech, 'interfaceId':id, 'dataObjects': dataobjects, 'port':port,'protocol' : protocol} }};
+
+            consumers.($dep(id))
+            )
+        ),  
+      **.externals.{'id':id,'type':'externalSystem','name':name, 'attrs':{'desc' : desc}},
+      externals.(
+        $SysId := function() {$.id};
+        roles.{'id':id & '_' & $SysId(), 'type':'usage', 'name': id, 'attrs': {'sourceId': id, 'targetId' : $SysId(), 'desc' : desc, 'tech':tech} }
+        )
+      ] 
+      )

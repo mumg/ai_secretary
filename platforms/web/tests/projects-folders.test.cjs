@@ -27,6 +27,7 @@ test('folder selection creates separate sources and retries only unsaved folders
  w.eval(fs.readFileSync(path.join(root,'assets/folder-sources.js'),'utf8'));
  await w.FolderSources.open();await settle();
  assert.equal($('folderSourceDialog').open,true);
+ assert.equal($('folderSourceAnalyzeDocuments').checked,true);
  for(const input of w.document.querySelectorAll('[data-select-folder]')){input.checked=true;input.dispatchEvent(new w.Event('change',{bubbles:true}));}
  $('folderSourceProject').value='child';$('folderSourceExcludes').value='*.tmp';
  await $('folderSourceForm').onsubmit({preventDefault(){}});
@@ -36,6 +37,7 @@ test('folder selection creates separate sources and retries only unsaved folders
  await $('folderSourceForm').onsubmit({preventDefault(){}});
  assert.equal(writes.length,3);assert.equal(writes[1].id,writes[2].id);
  assert.equal(writes.filter(x=>x.settings.root==='/sample/a').length,1);
+ assert.equal(writes[0].settings.analyze_documents,true);
  assert.deepEqual(writes[0].tag_ids,['child']);assert.deepEqual(writes[0].settings.excludes,['*.tmp']);
  assert.equal($('folderSourceDialog').open,false);
  assert.equal(w.document.querySelector('#knowledge #rag-folder-form'),null);

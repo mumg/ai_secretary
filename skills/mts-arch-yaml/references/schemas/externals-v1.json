@@ -1,0 +1,71 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/ExternalSchema",
+    "definitions": {
+        "ExternalSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "schema": {
+                    "type": "string"
+                },
+                "externals": {
+                    "type": "array",
+                    "items": {
+                        "allOf" : [
+                            { "$ref": "#/definitions/ExternalSystem"} 
+                        ]
+                       
+                    }
+                }
+            },
+            "required": [
+                "externals"
+            ],
+            "title": "ArchOps Schema for External System description",
+            "description": "Схема для описания внешних по отношению к экосистеме, компонент"
+        },
+
+        "ExternalSystem": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/definitions/SystemId",
+                    "description": "ID of External System"
+
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name of External System"
+                },
+                "desc": {
+                    "type": "string",
+                    "description": "Brief description of External System"
+                },
+                
+                "roles": {
+                    "type": "array",
+                    "description": "List of human roles, interacting with the Software System",
+                    "items": {
+                        "$ref": "role_interaction-v1.json#/definitions/RoleInteraction"
+                    }
+                }
+                
+            },
+            "required": [
+                "id",
+                "name"
+            ],
+            "title": "External System",
+            "description": "Внешний по отношению к экосистеме компонент"
+        },
+
+        "SystemId": {
+            "type": "string",
+            "pattern": "^EXT.[a-zA-Z0-9_]*$",
+            "description": "ID of External System"
+        }
+        
+    }
+}

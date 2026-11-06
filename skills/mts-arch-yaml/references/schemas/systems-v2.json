@@ -1,0 +1,33 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/SystemSchema",
+    "definitions": {
+        "SystemSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "schema": {
+                    "type": "string"
+                },
+                "systems": {
+                    "type": "array",
+                    "items": {
+                        "allOf" : [
+                            { "$ref": "systems-v1.json#/definitions/System"} 
+                        ],
+                        "oneOf": [
+                            {"required": ["productId"]},
+                            {"required": ["parentId"]}
+                        ]
+                       
+                    }
+                }
+            },
+            "required": [
+                "systems"
+            ],
+            "title": "ArchOps Schema for Software System description"
+        }
+        
+    }
+}

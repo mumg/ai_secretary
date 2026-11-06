@@ -1,0 +1,204 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/Interface",
+    "definitions": {
+        "Interface": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/definitions/InterfaceId",
+                    "description": "ID of Interface"
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name of Interface"
+                },
+                "serviceId": {
+                    "description": "Id of service associated with the Interface",
+                    "oneOf": [
+                        {
+                            "$ref": "service-v1.json#/definitions/ServiceId",
+                            "description": "REQUEST:statusFilter=Архив;endpoint:external/services;insertValue:code;label:name;description:Id of service associated with the Interface"   
+                        },
+                        {
+                            "type": "array",
+                            "items": {
+                                "$ref": "service-v1.json#/definitions/ServiceId",
+                                "description": "REQUEST:statusFilter=Архив;endpoint:external/services;insertValue:code;label:name;description:Id of services associated with the Interface"
+                            }   
+                        }
+                    ]
+                },
+                "desc": {
+                    "type": "string",
+                    "description": "Description of Interface"
+                },
+                "tech": {
+                    "$ref": "#/definitions/IntegrationTech",
+                    "description": "используемая интеграционная технология"
+                },
+                "dataobjects": {
+                    "$ref": "#/definitions/DataObjects",
+                    "description": "Передаваемые объекты данных"
+                },
+                "dataflow": {
+                    "$ref": "#/definitions/Dataflow",
+                    "deprecated": true,
+                    "description": "Dataflow direction"
+                },
+                "spec": {
+                    "$ref": "#/definitions/Specification",
+                    "description": "link to API specification"
+                },
+                "SLO": {
+                    "$ref": "#/definitions/SLO"
+                },
+                "uri": {
+                    "type": "string",
+                    "pattern": "^(([^:/.]+):)?(//([^/.]*))?([^.]*)(\\?([^.]*))?(.(.*))?",
+                    "description": "interface endpoint"
+                },
+                "port": {
+                    "type": "number",
+                    "description": "IP Port"
+                },
+               
+                "consumers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Consumer"
+                    },
+                    "description": "Список известных потребителей интерфейса"
+                },
+                "public": {
+                    "type": "boolean",
+                    "description": "Is interface public (for systems all interfaces are public by default, for containers - non-public)."
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": [
+                        "operational",
+                        "analytical",
+                        "telemetry"
+                    ],
+                    "description": "Interface usage mode (operational by default)"
+                }
+            },
+            "required": [
+                "id",
+                "name"
+            ],
+            "title": "Integration Interface (API) of the System",
+            "description": "Interface, provided by Software system or its component(s)"
+        },
+        "Consumer": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "REQUEST:types=externalSystem;insert:elementId;label:name;description:ID известной системы-потребителя интерфейса"
+                }
+            },
+            "required": [
+                "id"
+            ],
+            "title": "Consumer",
+            "description": "Known external systems who consume the interface"
+        },
+        "InterfaceId": {
+            "type": "string",
+            "pattern": "^([^\\.bB]|([bB][^iI])|([bB][iI][^_]))\\w*(\\.\\w+)*\\.INT\\d{3}$",
+            "description": "Interface ID"
+            
+        },
+        "Specification": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://",
+            "description": "link to API specification"
+        },
+        "DataObjects": {
+            "type": "array",
+            "items": {
+                "type": "string"
+            },
+            "description": "Передаваемые объекты данных"
+        },
+        "Dataflow":{
+            "type": "string",
+            "enum": [
+                "pull",
+                "push",
+                "both"
+            ],
+            "description": "Dataflow direction"
+        },
+        "IntegrationTech": {
+            "type": "string",
+            "enum": [
+                        "Web API",
+                        "Web API/REST",
+                        "Web API/GraphQL",
+                        "Web API/SOAP",
+                        "Web API/gRPC",
+                        "Web API/WebSocket",
+                        "Web API/JSON-RPC",
+                        "Web API/XML-RPC",
+                        "Web API/WCF",
+                        "Web API/MCP",
+                        "Web API/A2A",
+                        "UI",
+                        "UI/MacOS",
+                        "UI/Windows",
+                        "UI/Linux",
+                        "UI/Web",
+                        "UI/CLI",
+                        "UI/Android",
+                        "UI/iOS",
+                        "UI/Mobile",
+                        "UI/TV",
+                        "UI/PoS",
+                        "UI/STB",
+                        "DB",
+                        "DB/SQL",
+                        "DB/CDC",
+                        "Messaging",
+                        "Messaging/Kafka",
+                        "Messaging/RabbitMQ",
+                        "Messaging/Redis",
+                        "Messaging/MSMQ",
+                        "Messaging/ActiveMQ",
+                        "File",
+                        "File/Email",
+                        "File/FTP",
+                        "File/S3",
+                        "File/SharePoint",
+                        "File/HDFS",
+                        "TCP",
+                        "TCP/SMPP",
+                        "TCP/DIAMETER",
+                        "UDP",
+                        "API (p-2-p)",
+                        "Proprietary"
+                    ],
+            "description": "Integration interface type/technology"
+        },
+        "SLO": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties":{
+                "latency": {
+                    "type": "number",
+                    "description": "Latency, ms"
+                },
+                "throughput": {
+                    "type": "number",
+                    "description": "Number of transactions/requests a system processes in a given time"
+                }
+            },
+            "description": "Service Level Objectives"
+        }
+    }
+}

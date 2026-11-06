@@ -99,7 +99,7 @@ class BundledComponentsTests(unittest.TestCase):
             mr_skill = root / 'merge-request-review.zip'
             mr_skill.write_bytes(b'synthetic MR skill')
             skills.append({'id': 'merge-request-review', 'file': mr_skill.name, 'sha256': build.digest(mr_skill)})
-            for name in ('mts-arch-c4', 'mts-arch-adr'):
+            for name in ('mts-arch-c4', 'mts-arch-adr', 'mts-arch-yaml'):
                 file = root / (name + '.zip')
                 file.write_bytes(b'synthetic architecture skill')
                 skills.append({'id': name, 'file': file.name, 'sha256': build.digest(file)})

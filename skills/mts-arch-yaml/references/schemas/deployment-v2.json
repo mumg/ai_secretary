@@ -1,0 +1,83 @@
+
+{
+  "$schema": "http://json-schema.org/draft-06/schema#",
+  "$ref": "#/definitions/Deployment",
+  "definitions": {
+    "Deployment": {
+      "type": "object",
+      "title": "Deployment",
+      "description": "Deployment manifest for an information system.",
+      "additionalProperties": false,
+      "properties": {
+        "productId": {
+          "$ref": "product-v2.json#/definitions/ProductId"
+        },
+        "environment": {
+          "type": "string",
+          "enum": [
+            "prod",
+            "dev",
+            "test"
+          ],
+          "description": "Deployment environment."
+        },
+        "informationSystem": {
+          "$ref": "#/definitions/InformationSystem"
+        },
+        "externalSystems": {
+          "type": "array",
+          "description": "External information systems referenced by the deployment.",
+          "items": {
+            "$ref": "#/definitions/InformationSystem"
+          },
+          "uniqueItems": true
+        },
+        "information_category": {
+          "type": "array",
+          "description": "Information categories according to the data categories schema.",
+          "items": {
+            "$ref": "dataCategories-v1.json#/definitions/DataCategory"
+          },
+          "uniqueItems": true
+        },
+        "nodes": {
+          "type": "array",
+          "description": "Infrastructure and application nodes in the deployment.",
+          "items": {
+            "$ref": "deployment_node-v2.json#/definitions/DeploymentNode"
+          }
+        },
+        "paths": {
+          "$ref": "paths-v2.json#/definitions/Paths",
+          "description": "Network paths associated with information flows."
+        }
+      },
+      "required": [
+        "productId",
+        "environment",
+        "informationSystem",
+        "nodes"
+      ]
+    },
+    "InformationSystem": {
+      "type": "object",
+      "title": "InformationSystem",
+      "description": "Information system reference according to IMS.",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Information system identifier according to IMS."
+        },
+        "name": {
+          "type": "string",
+          "description": "Information system name according to IMS."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    }
+  }
+}

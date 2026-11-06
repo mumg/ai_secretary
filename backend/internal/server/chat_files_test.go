@@ -22,6 +22,31 @@ func uploadChatFixture(t *testing.T, s *Server, session, name, content string) M
 	check(json.Unmarshal(w.Body.Bytes(), &result))
 	return result
 }
+
+func TestStructuredTextAttachmentsAreReadAsLiteralUTF8(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	for _, name := range []string{"model.yaml", "model.YML", "schema.json"} {
+		// Tags and invalid document syntax remain literal data, not executable input.
+		text := "имя: !custom значение\nключ: [незавершённый"
+		file := uploadChatFixture(t, s, str(session, "id"), name, text)
+		if readers := stringsArray(file["read_tools"]); len(readers) != 1 || readers[0] != "core.files.read_text" {
+			t.Fatal("Missing text reader", name, readers)
+		}
+		policyJob(t, s, func(q *request) {
+			page := q.hostFileReadText(M{"file_id": file["id"], "limit": 7})
+			if page["text"] != string([]rune(text)[:7]) || page["next_offset"] != 7 {
+				t.Fatal("Incorrect Unicode page", name, page)
+			}
+			rest := q.hostFileReadText(M{"file_id": file["id"], "offset": 7})
+			if str(page, "text")+str(rest, "text") != text || rest["next_offset"] != nil || boolean(rest, "truncated") {
+				t.Fatal("Text changed or truncated", name, rest)
+			}
+		})
+	}
+}
+
 func TestChatAttachmentsStayInSessionAndReachToolAgent(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()

@@ -146,6 +146,8 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowChatContextTool(n, env, step, run)
 	case "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget", "core.memory.clear":
 		return q.workflowMemoryTool(n, env, step, run)
+	case "core.knowledge.list", "core.knowledge.read":
+		return q.workflowKnowledgeTool(n, env)
 	case "core.archive.search":
 		return q.workflowArchiveSearch(n, env)
 	case "core.skills.activate":

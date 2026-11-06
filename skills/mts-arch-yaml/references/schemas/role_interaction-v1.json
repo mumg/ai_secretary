@@ -1,0 +1,42 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/RoleInteraction",
+    "definitions": {
+        "RoleInteraction": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "role-v1.json#/definitions/RoleId",
+                    "description": "Id of Human Role"
+                },
+                "desc": {
+                    "type": "string",
+                    "description": "Description of Human Role interaction with the Software System"
+                },
+                "tech": {
+                    "type": "string",
+                    "description": "Used interface (GUI,CLI)"
+                },
+                "dataflow": {
+                    "$ref":"interface-v1.json#/definitions/Dataflow",
+                    "description": "Dataflow direction"
+                },
+                "dataobjects": {
+                    "$ref":"interface-v1.json#/definitions/DataObjects",
+                    "description": "Передаваемые объекты данных"
+                }
+            },
+            "required": [
+                "id",
+                "desc",
+                "tech"
+            
+            ],
+            "title": "Role Interaction",
+            "description": "Human Role interaction with the Software System"
+        }
+
+
+    }
+}

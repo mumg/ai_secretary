@@ -70,6 +70,8 @@ func (q *request) ragRememberAnalysis(doc M) {
 
 func (q *request) memoryReadable() string {
 	return `(m.origin_document_id IS NULL OR EXISTS(SELECT 1 FROM rag_documents d WHERE d.id=m.origin_document_id
+      AND d.metadata->>'stale' IS DISTINCT FROM 'true'
+      AND (d.folder_id IS NULL OR EXISTS(SELECT 1 FROM rag_folders f WHERE f.id=d.folder_id AND f.enabled AND f.analyze_documents))
       AND (d.source_id IS NULL OR (EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=d.source_id AND s.enabled)
         AND ((m.project_id IS NULL AND cardinality(rag_source_projects(d.kind,d.origin_id,d.source_id))=0)
           OR m.project_id::text=ANY(rag_source_projects(d.kind,d.origin_id,d.source_id)))))))`

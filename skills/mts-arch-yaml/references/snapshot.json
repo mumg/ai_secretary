@@ -1,0 +1,107 @@
+{
+  "repository": "ecosystem-archrepo",
+  "commit": "0823955c0de1c5ec89893965b286c6bd6773b695",
+  "metamodel": "TechGov",
+  "files": {
+    "schemas/container-v1.json": {
+      "source": "metamodels/techgov/schemas/container-v1.json",
+      "sha256": "357f81513cddb85790383da976994dcf986b721f25ab320ca25c5cbf991ccfb9"
+    },
+    "schemas/container-v2.json": {
+      "source": "metamodels/techgov/schemas/container-v2.json",
+      "sha256": "3ef6e0700fbcc63ad74100d50271897674ac56fec09e5442c8062a5cc74faeba"
+    },
+    "schemas/dataCategories-v1.json": {
+      "source": "metamodels/techgov/schemas/dataCategories-v1.json",
+      "sha256": "09d69055d23578d243505dc9af13fd31109aa62bf19aaf44b5e3f4cc14e1cd89"
+    },
+    "schemas/datacatalog.json": {
+      "source": "metamodels/techgov/schemas/datacatalog.json",
+      "sha256": "2ef5d59c01e9fc07bd3167c8616d275f30360d3b0ae30e60e626b06a00635326"
+    },
+    "schemas/datamodel.json": {
+      "source": "metamodels/techgov/schemas/datamodel.json",
+      "sha256": "04c7b9efb4e24640cc510a245112c5a50070aedf2443a55c918d46eb9df7df00"
+    },
+    "schemas/dependency-v1.json": {
+      "source": "metamodels/techgov/schemas/dependency-v1.json",
+      "sha256": "95b0d84cdca6dd71dab75fff496e0335c86326d41c1d4465f5a4db54bd318e88"
+    },
+    "schemas/deployment-v1.json": {
+      "source": "metamodels/techgov/schemas/deployment-v1.json",
+      "sha256": "058326b3158a22d326dc87dd102441cd026faf6881696d00a968f9b48aa305f5"
+    },
+    "schemas/deployment-v2.json": {
+      "source": "metamodels/techgov/schemas/deployment-v2.json",
+      "sha256": "fbd1558b473a35e55e530ea9ce3fefaf3fd2a91b46d70c57ee86ab30c847fbe3"
+    },
+    "schemas/deployment_node-v1.json": {
+      "source": "metamodels/techgov/schemas/deployment_node-v1.json",
+      "sha256": "0a9aa4ca32e7202dd65731e21fb52aeba0c77aa77aff5dfd7bd7a9aeafc2e960"
+    },
+    "schemas/deployment_node-v2.json": {
+      "source": "metamodels/techgov/schemas/deployment_node-v2.json",
+      "sha256": "43e9af8f4f8e636717e1d1953740965128b4f78da1f2ace8e36c4370230ae304"
+    },
+    "schemas/externals-v1.json": {
+      "source": "metamodels/techgov/schemas/externals-v1.json",
+      "sha256": "f69c74c242df1aacd461712f3d57b37f04f3518856a5022e71eaec4007f43ddb"
+    },
+    "schemas/infrastructure-v1.json": {
+      "source": "metamodels/techgov/schemas/infrastructure-v1.json",
+      "sha256": "648457726895d251246480acdc4c8f462c19ccc4cb33ff2988547197758404e1"
+    },
+    "schemas/interface-v1.json": {
+      "source": "metamodels/techgov/schemas/interface-v1.json",
+      "sha256": "41674cc5fd4ec24b9046437a5c8229e56e53ffbe46f0224121873ec3603c18b0"
+    },
+    "schemas/paths-v1.json": {
+      "source": "metamodels/techgov/schemas/paths-v1.json",
+      "sha256": "61363f1298fe5f0bdede8cf2bb6056c848d57806e3a826cf1df6fc3e65032fd6"
+    },
+    "schemas/paths-v2.json": {
+      "source": "metamodels/techgov/schemas/paths-v2.json",
+      "sha256": "f744f2068a36a8fd5468442b5935609758b03c190065b56fcbb5c36c430316f1"
+    },
+    "schemas/product-v2.json": {
+      "source": "metamodels/techgov/schemas/product-v2.json",
+      "sha256": "c09352ef2632a8f4d3692b0c9d6e06597b86a241800dd01945f1f6ca4a471d06"
+    },
+    "schemas/role-v1.json": {
+      "source": "metamodels/techgov/schemas/role-v1.json",
+      "sha256": "df569d1b9f378f8a2e65b2f0e2cacb9cac62a33bd82749cfd52d98eea98329db"
+    },
+    "schemas/role_interaction-v1.json": {
+      "source": "metamodels/techgov/schemas/role_interaction-v1.json",
+      "sha256": "38cb14b8b7531499233dfee1b111982500177493b643a54eb2f5facbe510f40a"
+    },
+    "schemas/scenario-v1.json": {
+      "source": "metamodels/techgov/schemas/scenario-v1.json",
+      "sha256": "107a958c32fed86806666514fb058acc99c27a764cc50150071654ae4f6f804d"
+    },
+    "schemas/service-v1.json": {
+      "source": "metamodels/techgov/schemas/service-v1.json",
+      "sha256": "9a325c9e5df4547a70ed93de9917d39094cea9a07678db1053966a89f2169522"
+    },
+    "schemas/softwareTech.json": {
+      "source": "metamodels/techgov/schemas/softwareTech.json",
+      "sha256": "230ebedcd518ca04aa76889e393dc9aa9664e0475d2c6e65f993195ca9cbb18e"
+    },
+    "schemas/systems-v1.json": {
+      "source": "metamodels/techgov/schemas/systems-v1.json",
+      "sha256": "504c0616c564beb68c1ada92c8668ee7b5d8af6d0c40d74ab95554383106ed2a"
+    },
+    "schemas/systems-v2.json": {
+      "source": "metamodels/techgov/schemas/systems-v2.json",
+      "sha256": "f93157df348815a25b2a075e833b9f127d0918257923c116ab3c618ccb8d391a"
+    },
+    "schemas/value_stream-v1.json": {
+      "source": "metamodels/techgov/schemas/value_stream-v1.json",
+      "sha256": "ad53fa82a5ba9484fdd7dd27722fca0bdcd89c84e54a230adbe9107bdaafdcd6"
+    },
+    "configs/techgov.yaml": {
+      "source": "metamodels/techgov/configs/models/techgov.yaml",
+      "sha256": "f03653a11e9a811faa7b39961343515cc967e78d89463e75868b2d43b3d78df3"
+    }
+  }
+}

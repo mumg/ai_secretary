@@ -169,7 +169,7 @@ test('bundled plugins install once and leave same or newer installed packages in
 });
 
 
-for (const skillName of ['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr']) test(`bundled ${skillName} skill installs offline once, preserves local edits and rejects corruption`, { skip: process.platform === 'win32' },async t=>{
+for (const skillName of ['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-yaml']) test(`bundled ${skillName} skill installs offline once, preserves local edits and rejects corruption`, { skip: process.platform === 'win32' },async t=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'secretary-skills-'));
  t.after(()=>fs.rm(directory,{recursive:true,force:true}));
  const s=new Services({payload:path.join(directory,'server'),data:directory});

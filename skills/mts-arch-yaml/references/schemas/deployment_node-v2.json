@@ -1,0 +1,196 @@
+
+{
+  "$schema": "http://json-schema.org/draft-06/schema#",
+  "$ref": "#/definitions/DeploymentNode",
+  "definitions": {
+    "DeploymentNodeId": {
+      "type": "string",
+      "description": "Unique identifier of a deployment node."
+    },
+    "DeploymentNode": {
+      "type": "object",
+      "title": "DeploymentNode",
+      "description": "Infrastructure or application node in the deployment.",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/DeploymentNodeId"
+        },
+        "name": {
+          "type": "string",
+          "description": "Node display name."
+        },
+        "type": {
+          "type": "string",
+          "description": "Node type according to the deployment MVP taxonomy.",
+          "enum": [
+            "network",
+            "datacenter",
+            "securityZone",
+            "stand",
+            "server",
+            "k8sCluster",
+            "k8sNamespace",
+            "managedServices",
+            "database",
+            "queue",
+            "storage",
+            "apiGateway",
+            "webServer",
+            "appServer",
+            "k8sIngress",
+            "k8sEgress",
+            "loadBalancer",
+            "firewall",
+            "switch",
+            "containerinstance",
+            "containerGroup",
+            "externalSystem"
+          ]
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "Ocean",
+            "MTS-Cloud",
+            "ВКИ",
+            "Ext-Cloud",
+            "Bare Metal Cloud",
+            "Bare Metal Local"
+          ],
+          "description": "Infrastructure provider, where applicable."
+        },
+        "location": {
+          "type": "string",
+          "enum": [
+            "Москва-s1",
+            "Москва-s2",
+            "Москва-s3",
+            "Москва-s4",
+            "Москва-s5",
+            "Москва-s6",
+            "Москва-s7",
+            "Москва-s8",
+            "Санкт-Петербург-s1",
+            "Санкт-Петербург-s2",
+            "Санкт-Петербург-s3",
+            "Краснодар-s1",
+            "Краснодар-s2",
+            "Краснодар-s3",
+            "Краснодар-s4",
+            "Краснодар-s5",
+            "Нижний Новгород-s1",
+            "Нижний Новгород-s2",
+            "Нижний Новгород-s3",
+            "Самара-s1",
+            "Екатеринбург-s1",
+            "Екатеринбург-s2",
+            "Екатеринбург-s3",
+            "Новосибирск-s1",
+            "Новосибирск-s2",
+            "Новосибирск-s3",
+            "Владивосток-s1",
+            "Владивосток-s2"
+          ],
+          "description": "Datacenter or infrastructure location, where applicable."
+        },
+        "network_segment": {
+          "type": "string",
+          "enum": [
+            "Inside",
+            "Client",
+            "Com-Sec",
+            "DMZ-Internet"
+          ],
+          "description": "Network segment, where applicable."
+        },
+        "hostname": {
+          "type": "string",
+          "description": "Host name or FQDN."
+        },
+        "ip": {
+          "type": "array",
+          "description": "IPv4 addresses assigned to the node.",
+          "items": {
+            "type": "string",
+            "format": "ipv4"
+          },
+          "uniqueItems": true
+        },
+        "subnets": {
+          "type": "array",
+          "description": "Subnets associated with the node.",
+          "items": {
+            "$ref": "#/definitions/Subnet"
+          },
+          "uniqueItems": true
+        },
+        "egress_ip": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Egress IPv4 address, where applicable."
+        },
+        "ingress_ip": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Ingress IPv4 address, where applicable."
+        },
+        "kubectl_ip": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Kubernetes API access IPv4 address, where applicable."
+        },
+        "containers": {
+          "type": "array",
+          "description": "IDs of deployed C4 containers.",
+          "items": {
+            "$ref": "container-v1.json#/definitions/ContainerId"
+          },
+          "uniqueItems": true
+        },
+        "parentId": {
+          "$ref": "#/definitions/DeploymentNodeId",
+          "description": "Identifier of the parent node in the deployment hierarchy."
+        },
+        "dn": {
+          "type": "string",
+          "description": "Distinguished Name, where applicable."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type"
+      ]
+    },
+    "Subnet": {
+      "type": "object",
+      "title": "Subnet",
+      "additionalProperties": false,
+      "properties": {
+        "ip_address": {
+          "type": "string",
+          "format": "ipv4",
+          "description": "Subnet network IPv4 address."
+        },
+        "mask": {
+          "type": "string",
+          "description": "CIDR prefix or dotted-decimal subnet mask.",
+          "pattern": "^(?:/(?:[0-9]|[12][0-9]|3[0-2])|(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9]))$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "source",
+            "destination",
+            "local"
+          ]
+        }
+      },
+      "required": [
+        "ip_address",
+        "mask"
+      ]
+    }
+  }
+}

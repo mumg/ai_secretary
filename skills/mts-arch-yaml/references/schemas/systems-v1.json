@@ -1,0 +1,126 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/System",
+    "definitions": {
+        "System": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/definitions/SystemId"
+                },
+                "productId": {
+                    "$ref": "product-v2.json#/definitions/ProductId",
+                    "description": "REQUEST:types=product;insert:elementId;label:name;description:Код продукта в PPInfo"
+                },
+                "parentId": {
+                    "type": "string",
+                    "pattern": "^(([^bB]|([bB][^iI])|([bB][iI][^_])))(\\w+)(\\.\\w+)*$",
+                    "description": "REQUEST:types=system;insert:elementId;label:name;description:ID of Parent Software System"
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name of Software System"
+                },
+                "desc": {
+                    "type": "string",
+                    "description": "Brief description of Software System"
+                },
+                "pbc": {
+                    "type": "boolean",
+                    "description": "If Software System is Packaged Business Capability (PBC) then set to true"
+                },
+                "repo": {
+                    "type": "string",
+                    "description": "Source code Repository for Software System"
+                },
+                "docsLink": {
+                    "type": "string",
+                    "description": "Link to documentation site (wiki or similar)"
+                },
+                "solID": {
+                    "type": "number",
+                    "description": "Solution library code (for backward compatibility)"
+                },
+                "dependencies": {
+                    "type": "array",
+                    "description": "List of other software systems, the Software System depends on",
+                    "items": {
+                        "$ref": "dependency-v1.json#/definitions/Dependency"
+                    }
+                },
+                "roles": {
+                    "type": "array",
+                    "description": "List of human roles, interacting with the Software System",
+                    "items": {
+                        "$ref": "role_interaction-v1.json#/definitions/RoleInteraction"
+                    }
+                },
+                "containers": {
+                    "type": "array",
+                    "description": "List of C4 containers, the Software System consists of",
+                    "items": {
+                        "$ref": "container-v1.json#/definitions/Container"
+                    }
+                },
+                "dataCategories": {
+                    "type": "array",
+                    "description": "Data Categories processed by the Software System",
+                    "items": {
+                        "$ref": "#/definitions/DataCategory"
+                    }
+                },
+                "interfaces": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "interface-v1.json#/definitions/Interface"
+                    },
+                    "description": "List of interfaces, provided by the Software System"
+                },
+                "solTech": {
+                    "type": "string",
+                    "description": "Technologies from SOL. NOT FOR EDIT!!!"
+                },
+                "status": {
+                    "enum": [
+                        "operational",
+                        "archived"
+                    ],
+                    "description": "Proposed status of the Software System"
+                }
+            },
+            "required": [
+                "id",
+                "name"
+            ],
+            "title": "System",
+            "description": "C4 Software System"
+        },
+        "SystemId": {
+            "type": "string",
+            "pattern": "^(([^\\.bB]|([bB][^iI])|([bB][iI][^_])))(\\w*)(\\.\\w+)*$",
+            "description": "ID of Software System"
+        },
+        "DataCategory": {
+            "description": "Категория данных, обрабатываемых системой",
+            "oneOf": [
+                {
+                    "const": "Public",
+                    "title": "Публичные данные"
+                },
+                {
+                    "const": "Personal",
+                    "title": "Персональные данные"
+                },
+                {
+                    "const": "PCI DSS",
+                    "title": "Данные банковских карт"
+                },
+                {
+                    "const": "Commercial",
+                    "title": "Коммерческая тайна"
+                }
+            ]
+        }
+    }
+}

@@ -3,7 +3,7 @@
   const t=(...args)=>globalThis.SecretaryI18n?.t(...args)||args[0];
   window.SecretaryChatFiles={create({pane,list,button,input,getKey,upload,onError}) {
     const drafts=new Map();let depth=0,busy=false;
-    const extensions=new Set([".docx",".xlsx",".pptx",".pdf",".txt",".md",".csv",".png",".jpg",".jpeg"]);
+    const extensions=new Set([".docx",".xlsx",".pptx",".pdf",".txt",".md",".csv",".yaml",".yml",".json",".png",".jpg",".jpeg"]);
     window.SecretaryPluginEditors?.formats.then(items=>{for(const ext of items)extensions.add(ext);input.accept=[...extensions].join(",");});
     const key=()=>getKey(), items=(id=key())=>drafts.get(id)||[];
     function render() {
@@ -22,7 +22,7 @@
       const rows=files.map(file=>file.token?file:{file,filename:file.name,size_bytes:file.size});
       if(items(id).length+rows.length>10 || rows.some(row=>!row.size_bytes||row.size_bytes>2*1024*1024*1024||!extensions.has("."+row.filename.split(".").pop().toLowerCase()))) {
         for(const row of rows)if(row.token)window.SecretaryDesktopFiles?.forget?.(row.token);
-        onError(t('Прикрепите до 10 файлов: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, PNG или JPEG. До 2 ГБ на файл.'));return;
+        onError(t('Прикрепите до 10 файлов: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, YAML, JSON, PNG или JPEG. До 2 ГБ на файл.'));return;
       }
       drafts.set(id,[...items(id),...rows]);render();
     }

@@ -1,0 +1,31 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/Role",
+    "definitions": {
+        "Role": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/definitions/RoleId",
+                    "description": "Id of Human Role"
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name of Human Role"
+                }
+            },
+            "required": [
+                "id",
+                "name"
+            ],
+            "title": "Role",
+            "description": "Human Role interacting with the Software System"
+        },
+        "RoleId": {
+            "type": "string",
+            "title": "Role's ID"
+        }
+
+    }
+}

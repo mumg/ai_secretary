@@ -45,8 +45,9 @@ def verify_node_runtime(node):
     if sys.platform == 'darwin' and platform.machine() == 'arm64':
         commands.append(['arch', '-x86_64', str(node)])
     for command in commands:
-        # A newly signed Intel binary can require a cold Rosetta translation.
-        timeout = 120 if command[0] == 'arch' else 30
+        # Cold code-signature checks on a mounted DMG and Rosetta translation
+        # can both delay startup before the JavaScript probe runs.
+        timeout = 120
         result = subprocess.run([*command, '-e', 'process.stdout.write("ready")'],
                                 capture_output=True, text=True, timeout=timeout)
         if result.returncode != 0 or result.stdout != 'ready':

@@ -2743,6 +2743,108 @@
       "required": [
         "verdicts"
       ]
+    },
+    "DocumentSkillSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "skill_ids",
+        "reason"
+      ],
+      "properties": {
+        "skill_ids": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "DocumentKnowledge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "resource_ids",
+        "summary",
+        "notes",
+        "limitations"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "read",
+            "finish"
+          ]
+        },
+        "resource_ids": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "maxItems": 32
+        },
+        "notes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "title",
+              "content",
+              "evidence"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "content": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 5000
+              },
+              "evidence": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "maxItems": 8
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

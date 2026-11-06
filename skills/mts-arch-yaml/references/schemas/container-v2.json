@@ -1,0 +1,33 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/ContainerSchema",
+    "definitions": {
+        "ContainerSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "schema": {
+                    "type": "string",
+                    "description": "json-схема для валидации"
+                },
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "allOf" : [
+                            {"$ref": "container-v1.json#/definitions/Container"} 
+                        ],
+                        "required": ["systemId"]
+                        
+                    },
+                    "description": "реестр контейнеров"
+                }
+            },
+            "required": [
+                "containers"
+            ],
+            "title": "ContainerSchema",
+            "description": "Схема для описания контейнера в отдельном файле"
+        }
+        
+    }
+}

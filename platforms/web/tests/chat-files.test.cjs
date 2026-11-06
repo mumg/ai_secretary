@@ -38,3 +38,11 @@ test('file transport accepts a 2 GiB attachment without the previous batch cap',
  const f=fixture(t);f.files.add([{name:'large.txt',size:2*1024*1024*1024}]);
  assert.equal(f.files.items().length,1);assert.equal(f.errors.length,0);
 });
+
+test('architecture YAML and JSON attachments remain drafts until sent',async t=>{
+ const f=fixture(t);
+ const names=['product.yaml','system.YML','schema.json'];
+ f.files.add(names.map(name=>new f.w.File(['name: Демонстрация'],name)));
+ assert.equal(f.errors.length,0);assert.equal(f.files.items().length,3);assert.equal(f.uploads.length,0);
+ assert.deepEqual(Array.from(await f.files.collect('one')),names.map(name=>'saved-'+name));
+});

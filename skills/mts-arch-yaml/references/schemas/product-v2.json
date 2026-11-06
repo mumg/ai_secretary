@@ -1,0 +1,62 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/ProductSchema",
+    "definitions": {
+        "ProductSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "schema": {
+                    "type": "string"
+                },
+                "products": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Product"
+                    }
+                }
+            },
+            "required": [
+                "products"
+            ],
+            "title": "ProductSchema"
+        },
+        "Product": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/definitions/ProductId"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "tech": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "softwareTech.json#/definitions/SoftwareTech"
+                    }
+                },
+                "systems": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "systems-v1.json#/definitions/System"
+
+                    }
+                }
+            },
+            "required": [
+                "id",
+                "name"
+            ],
+            "title": "Product"
+        },
+        "ProductId": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_]*$",
+            "title": "Product ID",
+            "description":"REQUEST:types=product;insert:elementId;label:name;description:Код продукта PPInfo"
+        }
+        
+    }
+}
