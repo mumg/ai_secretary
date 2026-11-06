@@ -79,6 +79,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
 			}
+			if tc.Kind == "folder_knowledge_repeated_resource" {
+				TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t)
+				return
+			}
 			if tc.Kind == "chat_discovery_latency" {
 				TestReadyChatDiscoveryResumesAfterClaimRollbackWithoutNotify(t)
 				TestChatDiscoveryContinuesWithoutWaitingForChildLease(t)

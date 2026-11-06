@@ -140,6 +140,47 @@ func TestFolderKnowledgeSelectsSkillsAndUpdatesSourceOwnedMemory(t *testing.T) {
 	})
 }
 
+func TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t *testing.T) {
+	s := testServer(t)
+	root := t.TempDir()
+	const content = "systems: SYNTHETIC_A"
+	check(os.WriteFile(filepath.Join(root, "model.yaml"), []byte(content), 0600))
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-architecture"), "references/rules.md": []byte("Preserve source IDs.")}), "", 201)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_repeated_reads", "label": "Synthetic architecture", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	var turns atomic.Int64
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{"synthetic-architecture"}, "reason": "Architecture document"}
+		}
+		inventory := workflowRecords(input["inventory"])
+		id := str(inventory[0], "id")
+		turn := turns.Add(1)
+		if turn <= 2 {
+			// A duplicate in one response, followed by a repeated read next turn.
+			return M{"action": "read", "resource_ids": []string{id, id}, "summary": "", "notes": []M{}, "limitations": []string{}}
+		}
+		loaded := workflowRecords(input["resources"])
+		if len(loaded) != 1 || str(loaded[0], "id") != id || str(loaded[0], "text") == "" {
+			t.Error("Repeated read lost or duplicated resource content")
+		}
+		if len(stringsArray(obj(input, "resource_read_status")["already_loaded_ids"])) != 1 {
+			t.Error("Model was not informed that the resource is already available")
+		}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Architecture analyzed", "notes": []M{{"key": "system", "title": "Synthetic system", "content": content, "evidence": []string{content}}}, "limitations": []string{}}
+	})
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE source_id='knowledge_repeated_reads'")
+		q.workflowRAGAnalyze(M{"original": doc, "context": M{}})
+		entry := q.one("SELECT * FROM memory_entries WHERE origin_document_id=$1", doc["id"])
+		if entry["status"] != "ACTIVE" || !strings.Contains(str(entry, "content"), content) || turns.Load() != 3 {
+			t.Fatal("Repeated skill reads prevented saving source-linked memory")
+		}
+	})
+}
+
 func TestFolderKnowledgeRequiresLiteralEvidenceAndExplicitStructuredOptIn(t *testing.T) {
 	for _, name := range []string{"model.yaml", "MODEL.YML", "schema.json"} {
 		if ragFolderIndexedFile(name, M{}) || !ragFolderIndexedFile(name, M{"analyze_documents": true}) {
