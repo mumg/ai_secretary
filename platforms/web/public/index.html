@@ -189,14 +189,10 @@
 
     <section id="tags" class="panel" data-configuration-widget="tags">
       <div class="section-heading">
-        <div><p class="eyebrow">СПРАВОЧНИК</p><h2>Пространства</h2><p>Создавайте пространства и вложенные пространства любой глубины. Поиск и память выбранного пространства включают все его вложенные пространства. Источники без пространства относятся к общему пространству.</p></div>
+        <h2>Пространства</h2>
+        <button id="newSpaceButton" type="button" class="space-icon-button primary" title="Добавить пространство" aria-label="Добавить пространство">+</button>
       </div>
-      <form id="tagCreateForm" class="tag-create-form">
-        <label>Новое пространство<input id="newTagName" maxlength="100" required placeholder="Например, Работа"></label>
-        <label>Родительское пространство<select id="newTagParent"><option value="">Общее пространство</option></select></label><button class="primary" type="submit">Добавить пространство</button>
-      </form>
-      <p class="hint">Переносите пространства за ручку или кнопкой «Переместить». Вложенные пространства перемещаются вместе с родителем.</p>
-      <div id="spaceRootDrop" class="space-root-drop" data-space-drop="">Верхний уровень — перетащите пространство сюда</div>
+      <div id="spaceRootDrop" class="space-root-drop" data-space-drop="" title="Перенести на верхний уровень">Верхний уровень</div>
       <div id="tagList" class="tag-list"><div class="empty">Загрузка пространств…</div></div>
     </section>
 
@@ -463,6 +459,16 @@
     </form>
   </dialog>
 
+  <dialog id="spaceCreateDialog" aria-labelledby="spaceCreateTitle">
+    <form id="tagCreateForm">
+      <h2 id="spaceCreateTitle">Новое пространство</h2>
+      <p id="spaceCreateContext" class="hint"></p>
+      <input id="newTagParent" type="hidden">
+      <label>Название пространства<input id="newTagName" maxlength="100" required placeholder="Например, Работа"></label>
+      <p id="spaceCreateError" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" id="spaceCreateCancel">Отмена</button><button class="space-icon-button primary" type="submit" title="Добавить пространство" aria-label="Добавить пространство">+</button></div>
+    </form>
+  </dialog>
   <dialog id="spaceMoveDialog" aria-labelledby="spaceMoveTitle">
     <form id="spaceMoveForm">
       <h2 id="spaceMoveTitle">Переместить пространство</h2>

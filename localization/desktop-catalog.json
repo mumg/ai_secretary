@@ -4290,5 +4290,17 @@
   "Найдите каждую страницу или раздел и выберите пространство": {
     "en": "Find each page or Confluence space and select an application space",
     "zh": "查找每个页面或 Confluence 空间，并选择应用空间"
+  },
+  "Название пространства «{0}»": {
+    "en": "Name of space “{0}”",
+    "zh": "空间“{0}”的名称"
+  },
+  "Внутри «{0}»": {
+    "en": "Inside “{0}”",
+    "zh": "位于“{0}”内"
+  },
+  "Перенести на верхний уровень": {
+    "en": "Move to the top level",
+    "zh": "移至顶层"
   }
 }

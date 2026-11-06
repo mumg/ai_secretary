@@ -41,7 +41,7 @@ test('folder selection creates separate sources and retries only unsaved folders
  assert.equal(w.document.querySelector('#knowledge #rag-folder-form'),null);
  assert.equal($('rag-embedding').closest('.panel').id,'analysisConfig');
 });
-test('project editor displays paths, creates children, excludes descendants from parent choices',async t=>{
+test('compact space tree uses icon actions, creates children and renames without changing parents',async t=>{
  const w=setup(t),writes=[];
  const projects=[{id:'root',name:'Root',path:'Root',parent_id:null,depth:0,source_count:0},{id:'child',name:'Child',path:'Root / Child',parent_id:'root',depth:1,source_count:0},{id:'leaf',name:'Leaf',path:'Root / Child / Leaf',parent_id:'child',depth:2,source_count:0},{id:'other',name:'Other',path:'Other',parent_id:null,depth:0,source_count:0}];
  w.fetch=async(url,options={})=>{
@@ -51,16 +51,23 @@ test('project editor displays paths, creates children, excludes descendants from
  w.eval(fs.readFileSync(path.join(root,'assets/admin.js'),'utf8'));await settle();
  await w.loadTags();
  const row=w.document.querySelector('[data-tag-id="child"]');
- assert.match(row.textContent,/Root \/ Child/);
- assert.deepEqual([...row.querySelector('.tag-parent').options].map(x=>x.value),['','root','other']);
+ assert.equal(row.querySelector(".tag-name").title,"Root / Child");
+ assert.equal(row.querySelector(".tag-parent"),null);
+ assert.deepEqual([...row.querySelectorAll(".card-actions button")].map(b=>b.textContent),["+","💾","−"]);
+ row.querySelector("[data-space-drag]").click();
+ assert.deepEqual([...w.document.getElementById('spaceMoveParent').options].map(x=>x.value),['','root','other']);
+ w.document.getElementById('spaceMoveCancel').click();
  row.querySelector('[data-tag-action="child"]').click();
  assert.equal(w.document.getElementById('newTagParent').value,'child');
  w.document.getElementById('newTagName').value='New example';
  await w.createTag({preventDefault(){}});
  assert.deepEqual(writes.at(-1).body,{name:'New example',parent_id:'child'});
- const edited=w.document.querySelector('[data-tag-id="child"]');edited.querySelector('.tag-parent').value='other';
- await w.tagAction({target:edited.querySelector('[data-tag-action="save"]')});
- assert.deepEqual(writes.at(-1).body,{name:'Child',parent_id:'other'});
+ const edited=w.document.querySelector('[data-tag-id="child"]');edited.querySelector('.tag-name').value='Renamed child';
+ assert.equal(edited.querySelector('[data-tag-action="save"]').disabled,true);
+ edited.querySelector('.tag-name').dispatchEvent(new w.Event('input',{bubbles:true}));
+ assert.equal(edited.querySelector('[data-tag-action="save"]').disabled,false);
+ edited.querySelector('[data-tag-action="save"]').click();await settle();
+ assert.deepEqual(writes.at(-1).body,{name:'Renamed child'});
  w.document.querySelector('[data-tag-id="root"] [data-tag-action="toggle"]').click();
  assert.equal(w.document.querySelector('[data-tag-id="leaf"]'),null);
  assert.ok(w.document.querySelector('[data-tag-id="other"]'));
@@ -79,15 +86,15 @@ test('spaces move by dialog and drag, preserve descendants and reject cycles and
  w.eval(fs.readFileSync(path.join(root,'assets/admin.js'),'utf8'));await settle();await w.loadTags();
  const row=id=>w.document.querySelector(`[data-tag-id="${id}"]`);
  assert.equal(w.document.querySelector('[data-panel="tags"]').textContent,'Пространства');
- row('b').querySelector('.card-actions [data-tag-action="move"]').click();
+ row('b').querySelector('[data-space-drag]').click();
  assert.equal($('spaceMoveDialog').open,true);
  assert.deepEqual([...$('spaceMoveParent').options].map(x=>x.value),['','a','d']);
  $('spaceMoveCancel').click();assert.equal(writes.length,0);assert.equal($('spaceMoveDialog').open,false);
- row('b').querySelector('.card-actions [data-tag-action="move"]').click();$('spaceMoveParent').value='d';
+ row('b').querySelector('[data-space-drag]').click();$('spaceMoveParent').value='d';
  $('spaceMoveForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();
  assert.equal($('spaceMoveDialog').open,false);
  assert.deepEqual(writes.at(-1),{url:'/api/v1/admin/tags/b',body:{name:'Beta',parent_id:'d'}});
- assert.equal(spaces.find(x=>x.id==='c').parent_id,'b');assert.match(row('c').textContent,/Delta \/ Beta \/ Child/);
+ assert.equal(spaces.find(x=>x.id==='c').parent_id,'b');assert.match(row('c').querySelector('.tag-name').title,/Delta \/ Beta \/ Child/);
  const transfer={setData(){},effectAllowed:'',dropEffect:''};
  function dragEvent(type,target){const e=new w.Event(type,{bubbles:true,cancelable:true});Object.defineProperty(e,'dataTransfer',{value:transfer});target.dispatchEvent(e);return e;}
  dragEvent('dragstart',row('b').querySelector('[data-space-drag]'));
@@ -96,9 +103,9 @@ test('spaces move by dialog and drag, preserve descendants and reject cycles and
  dragEvent('dragstart',row('b').querySelector('[data-space-drag]'));
  assert.equal(dragEvent('dragover',$('spaceRootDrop')).defaultPrevented,true);
  dragEvent('drop',$('spaceRootDrop'));await settle();
- assert.equal(writes.at(-1).body.parent_id,null);assert.match(row('c').textContent,/Beta \/ Child/);
+ assert.equal(writes.at(-1).body.parent_id,null);assert.match(row('c').querySelector('.tag-name').title,/Beta \/ Child/);
  row('b').querySelector('.tag-name').value='Unsaved name';
- row('b').querySelector('.card-actions [data-tag-action="move"]').click();
+ row('b').querySelector('[data-space-drag]').click();
  assert.equal($('spaceMoveDialog').open,false);assert.equal(writes.length,2);
  assert.match($('toast').textContent,/Сначала сохраните/);
 });
@@ -112,11 +119,11 @@ test('failed space move leaves the branch in place and prevents duplicate submis
   return {ok:true,json:async()=>url.endsWith('/tags')?spaces:url.endsWith('/sources')?[]:{}};
  };
  w.eval(fs.readFileSync(path.join(root,'assets/admin.js'),'utf8'));await settle();await w.loadTags();
- w.document.querySelector('[data-tag-id="b"] .card-actions [data-tag-action="move"]').click();$('spaceMoveParent').value='';
+ w.document.querySelector('[data-tag-id="b"] [data-space-drag]').click();$('spaceMoveParent').value='';
  const submit=()=>$('spaceMoveForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
  submit();submit();await settle();assert.equal(writes.length,1);assert.equal($('spaceMoveSave').disabled,true);
  finish({ok:false,json:async()=>({detail:'Пространство с таким названием уже существует в этой ветке'})});await settle();
  assert.equal($('spaceMoveDialog').open,true);assert.equal($('spaceMoveSave').disabled,false);
  assert.match($('spaceMoveError').textContent,/уже существует/);assert.equal($('spaceMoveError').hidden,false);
- assert.match(w.document.querySelector('[data-tag-id="b"]').textContent,/Alpha \/ Beta/);
+ assert.match(w.document.querySelector('[data-tag-id="b"] .tag-name').title,/Alpha \/ Beta/);
 });
