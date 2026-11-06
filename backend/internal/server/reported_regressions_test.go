@@ -81,6 +81,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "folder_knowledge_repeated_resource" {
 				TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t)
+				TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory(t)
 				return
 			}
 			if tc.Kind == "chat_discovery_latency" {

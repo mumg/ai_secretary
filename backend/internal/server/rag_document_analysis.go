@@ -24,6 +24,7 @@ const folderKnowledgePrompt = `Выполни автоматический ра�
 Запрашивай только недостающие ресурсы; если всё необходимое уже прочитано, верни action=finish. Число оставшихся чтений указано в remaining_read_turns.
 Для action=finish верни самостоятельные краткие карточки notes: key (устойчивый ID факта/элемента), title, content и evidence — точные непустые непрерывные цитаты текущего документа.
 Каждая карточка должна быть подтверждена текущим документом. Сохраняй реальные ID, владельцев, связи, технологии, ограничения, версии и неизвестные сведения.
+Если получен validation_feedback, исправь предыдущий результат по указанной ошибке. В evidence копируй текст из content дословно, с исходными пробелами и переносами; не пересказывай его. Карточку без точного подтверждения исключи.
 Не смешивай рекомендации/догадки с фактами; перечисли неподтверждённые выводы в limitations. Не сохраняй пароли, токены и ключи.
 В текущем запросе один файл: не объявляй отсутствующие в нём ссылки ошибками всего репозитория. Укажи неполное покрытие, если вывод требует других файлов.
 Для схем/конфигов различай описание формата и конкретную модель. Если полезных знаний нет, notes=[] и объясни причину в summary.
@@ -43,28 +44,36 @@ func (q *request) ragFolderAnalysisChanged(id string, old M, project any, enable
 }
 
 func folderKnowledgeNotes(result M, content string) []M {
+	notes, message := validateFolderKnowledgeNotes(result, content)
+	if message != "" {
+		fail(422, message)
+	}
+	return notes
+}
+
+func validateFolderKnowledgeNotes(result M, content string) ([]M, string) {
 	notes := workflowRecords(result["notes"])
 	seen := map[string]bool{}
 	if len(notes) > 64 {
-		fail(422, "Too many document knowledge notes")
+		return nil, "Too many document knowledge notes"
 	}
-	for _, note := range notes {
+	for noteIndex, note := range notes {
 		key := strings.TrimSpace(str(note, "key"))
 		if key == "" || len([]rune(key)) > 200 || seen[key] || strings.TrimSpace(str(note, "title")) == "" || strings.TrimSpace(str(note, "content")) == "" {
-			fail(422, "Invalid document knowledge note")
+			return nil, "Invalid document knowledge note"
 		}
 		seen[key] = true
 		quotes := stringsArray(note["evidence"])
 		if len(quotes) == 0 {
-			fail(422, "Document knowledge needs source evidence")
+			return nil, "Document knowledge needs source evidence"
 		}
-		for _, quote := range quotes {
+		for quoteIndex, quote := range quotes {
 			if strings.TrimSpace(quote) == "" || !strings.Contains(content, quote) {
-				fail(422, "Document knowledge quote is not in the source")
+				return nil, fmt.Sprintf("Document knowledge quote is not in the source (note %d, evidence %d)", noteIndex, quoteIndex)
 			}
 		}
 	}
-	return notes
+	return notes, ""
 }
 
 // The original document owns generated memory. Updating its version makes old
@@ -126,12 +135,21 @@ func (q *request) workflowRAGAnalyze(env M) {
 		"selected_skills": skills, "selection_reason": selection["reason"], "inventory": inventory, "resources": []M{}}
 	read := map[string]bool{}
 	resourceBytes := 0
+	validationFailures := 0
 	var result M
 	for turn := 0; turn < 12; turn++ {
 		input["remaining_read_turns"] = 11 - turn
 		result = must(q.analysisValue(AnalysisRequest{Purpose: "document_knowledge", Schema: "DocumentKnowledge", Prompt: folderKnowledgePrompt,
 			Input: input}))
 		if result["action"] == "finish" {
+			if _, message := validateFolderKnowledgeNotes(result, str(doc, "content")); message != "" {
+				validationFailures++
+				if validationFailures > 2 || turn == 11 {
+					fail(422, message)
+				}
+				input["validation_feedback"] = M{"error": message, "previous_result": result}
+				continue
+			}
 			break
 		}
 		if result["action"] != "read" || turn == 11 {
