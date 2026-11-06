@@ -12,7 +12,7 @@ def build(destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     metadata = []
     replacements = json.loads((ROOT / 'scripts/builtin_skill_replacements.json').read_text())
-    for name in ['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-yaml']:
+    for name in ['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops']:
         source = ROOT / 'skills' / name
         if not (source / 'SKILL.md').is_file():
             raise ValueError(f'Missing bundled skill instructions: {name}')

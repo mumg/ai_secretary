@@ -383,7 +383,7 @@ def verify_bundled_plugins(directory):
         if file.name not in expected_files or digest(file) != item['sha256']:
             raise ValueError(f'Invalid bundled plugin: {item["id"]}')
     skills = json.loads((directory / 'skills.json').read_text())
-    if {item['id'] for item in skills} != {'mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-yaml'} or len(skills) != 5:
+    if {item['id'] for item in skills} != {'mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops'} or len(skills) != 5:
         raise ValueError('DMG must contain presentation, MR review, C4 architecture, ADR skills and TechGov YAML analysis')
     for item in skills:
         if item['file'] != f"{item['id']}.zip" or digest(directory / item['file']) != item['sha256']:

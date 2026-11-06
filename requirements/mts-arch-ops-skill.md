@@ -1,6 +1,6 @@
 # Создание, анализ и индексация YAML-архитектуры TechGov
 
-Навык `mts-arch-yaml` доступен в AI-чате Секретаря и входит вместе с ресурсами
+Навык `mts-arch-ops` доступен в AI-чате Секретаря и входит вместе с ресурсами
 в настольные поставки Windows, macOS и Linux. Он анализирует YAML-манифесты
 TechGov/ArchOps по снимку схем `ecosystem-archrepo/metamodels/techgov/schemas`
 и конфигурации `metamodels/techgov/configs/models/techgov.yaml`.
