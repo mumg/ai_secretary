@@ -20,6 +20,7 @@ body {
   color: var(--text);
   font: 14px/1.5 var(--font-body);
 }
+button,
 input,
 textarea,
 select {
@@ -31,6 +32,8 @@ a,
 summary {
   touch-action: manipulation;
 }
+button,
+.icon-button,
 select {
   color: inherit;
   border: 1px solid var(--line);
@@ -43,6 +46,15 @@ button,
 summary {
   cursor: pointer;
 }
+button:hover,
+.icon-button:hover {
+  background: var(--hover);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+button:focus-visible,
 a:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {
@@ -73,6 +85,21 @@ select:focus {
 input::placeholder,
 textarea::placeholder {
   color: var(--muted);
+}
+.primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: transparent;
+  font-family: var(--font-wide);
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  padding: 12px 20px;
+}
+.primary:hover {
+  background: var(--accent-hover);
 }
 .app-header {
   height: 60px;
@@ -257,6 +284,9 @@ textarea::placeholder {
 .page-heading p {
   margin: 0 0 10px;
 }
+.page-heading button {
+  font-size: 12px;
+}
 .page-heading .archive-tabs button {
   font-size: 18px;
   text-transform: none;
@@ -326,7 +356,7 @@ html[data-theme="light"] .toolbar select {
   display: none;
 }
 .search button {
-  border: 1px solid var(--accent);
+  border: 0;
   font-size: 18px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
@@ -597,7 +627,6 @@ h3 {
   font-size: 13px;
 }
 .link-button {
-  min-height: 0;
   padding: 0;
   border: 0;
   color: var(--link);
@@ -1037,6 +1066,10 @@ dialog select {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
+  .header-actions button,
+  .header-actions .icon-button {
+    padding: 7px 8px;
+  }
 }
 
 /* Phone layout: stack the record list above the reading pane instead of
@@ -1134,8 +1167,8 @@ dialog select {
 .topic-references button { margin-left: 8px; }
 
 .llm-metrics, .llm-token-usage { margin: 24px 0; }
-.llm-retry { border: 1px solid var(--accent); cursor: pointer; font: inherit; white-space: nowrap; }
-.llm-error-exchange { border: 1px solid var(--accent); cursor: pointer; font-family: inherit; overflow-wrap: normal; word-break: normal; }
+.llm-retry { border: 1px solid currentColor; cursor: pointer; font: inherit; white-space: nowrap; }
+.llm-error-exchange { border: 1px solid currentColor; cursor: pointer; font-family: inherit; overflow-wrap: normal; word-break: normal; }
 .llm-outcome-actions { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .llm-retry-icon { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; font-size: 18px; line-height: 1; }
 .llm-retry:hover, .llm-retry:focus-visible, .llm-error-exchange:hover, .llm-error-exchange:focus-visible { text-decoration: underline; }
@@ -1177,7 +1210,7 @@ dialog select {
 .chat-files:empty {display:none;}
 .chat-file-chip {display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:4px 8px;max-width:100%;min-width:0;}
 .chat-file-chip>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.chat-file-chip button {--button-height:28px;--button-padding:3px 6px;}
+.chat-file-chip button {padding:2px 6px;min-height:28px;}
 .chat-turn-files {display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;overflow-wrap:anywhere;}
 #chat-form {grid-template-columns:auto minmax(0,1fr) auto;}
 #chat-form #message {grid-column:2;grid-row:auto;}
@@ -1227,6 +1260,7 @@ dialog select {
 .preview-pages {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0 12px;}
 .preview-pages select {flex:1 1 180px;min-width:0;max-width:32rem;text-overflow:ellipsis;}
 .preview-pages button,.preview-page-count {flex:0 0 auto;white-space:nowrap;}
+.preview-pages button:disabled {cursor:default;}
 .chat-preview figure {margin:0 0 12px;}
 .chat-preview figure img {display:block;width:100%;aspect-ratio:16 / 9;max-height:60vh;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px;}
 .chat-preview figcaption {margin-top:8px;color:var(--muted);}
