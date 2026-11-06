@@ -109,11 +109,11 @@ test('bundled plugins install once and leave same or newer installed packages in
   const pluginDir = path.join(directory, 'plugins');
   await fs.mkdir(pluginDir);
   const packages = [];
-  for (const name of ['jira', 'confluence', 'mts_link', 'gitlab', 'microsoft_office', 'plantuml', 'mermaid', 'drawio']) {
+  for (const name of ['jira', 'confluence', 'mts_link', 'gitlab', 'office', 'plantuml', 'mermaid', 'drawio']) {
     const file = `${name}.secretary-plugin`;
     const data = Buffer.from(`fictional ${name} package`);
     await fs.writeFile(path.join(pluginDir, file), data);
-    packages.push({ id: ({mts_link:'mts_link_meetings',microsoft_office:'microsoft_office',plantuml:'plantuml',mermaid:'mermaid',drawio:'drawio'})[name] || `${name}_resources`, version: '1.2.0', file,
+    packages.push({ id: ({mts_link:'mts_link_meetings',office:'microsoft_office',plantuml:'plantuml',mermaid:'mermaid',drawio:'drawio'})[name] || `${name}_resources`, version: '1.2.0', file,
       sha256: crypto.createHash('sha256').update(data).digest('hex') });
   }
   await fs.writeFile(path.join(pluginDir, 'plugins.json'), JSON.stringify(packages));
@@ -122,7 +122,8 @@ test('bundled plugins install once and leave same or newer installed packages in
   const uploads = [];
   global.fetch = async (url, options) => {
     if (url.endsWith('/admin/plugins')) return { ok: true, json: async () => ({ items: [
-      { id: 'confluence_resources', package_version: '1.3.0' }
+      { id: 'confluence_resources', package_version: '1.3.0' },
+      { id: 'microsoft_office', package_version: '1.0.15' }
     ] }) };
     uploads.push({ url, options });
     return { status: 201 };
@@ -132,7 +133,7 @@ test('bundled plugins install once and leave same or newer installed packages in
   assert.equal(uploads[0].options.headers['X-Plugin-Filename'], 'jira.secretary-plugin');
   assert.equal(uploads[1].options.headers['X-Plugin-Filename'], 'mts_link.secretary-plugin');
   assert.equal(uploads[2].options.headers['X-Plugin-Filename'], 'gitlab.secretary-plugin');
-  assert.equal(uploads[3].options.headers['X-Plugin-Filename'], 'microsoft_office.secretary-plugin');
+  assert.equal(uploads[3].options.headers['X-Plugin-Filename'], 'office.secretary-plugin');
   assert.equal(uploads[4].options.headers['X-Plugin-Filename'], 'plantuml.secretary-plugin');
   assert.equal(uploads[5].options.headers['X-Plugin-Filename'], 'mermaid.secretary-plugin');
   assert.equal(uploads[6].options.headers['X-Plugin-Filename'], 'drawio.secretary-plugin');

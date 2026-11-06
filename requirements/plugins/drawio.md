@@ -211,4 +211,4 @@ XML-сущности и запуск пользовательских скрип
 
 Связанные требования: [инструментальные пакеты](tool-packages.md),
 [файловые папки](file-workspaces.md), [предпросмотр](../chat-previews.md),
-[Office](microsoft-office.md), [настольные поставки](../desktop-bundles.md).
+[Office](office.md), [настольные поставки](../desktop-bundles.md).

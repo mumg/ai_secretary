@@ -63,10 +63,10 @@ node --test plugins/mts_link/*.test.mjs
 node --test plugins/gitlab/*.test.mjs
 node --test plugins/confluence/*.test.mjs
 node --test plugins/jira/*.test.mjs
-if [[ ! -d plugins/microsoft_office/node_modules ]]; then npm ci --ignore-scripts --prefix plugins/microsoft_office --no-audit --no-fund; fi
-npm test --prefix plugins/microsoft_office
-npm run build --prefix plugins/microsoft_office
-python3 plugins/microsoft_office/build_plugin.py
+if [[ ! -d plugins/office/node_modules ]]; then npm ci --ignore-scripts --prefix plugins/office --no-audit --no-fund; fi
+npm test --prefix plugins/office
+npm run build --prefix plugins/office
+python3 plugins/office/build_plugin.py
 
 if [[ ! -d plugins/plantuml/node_modules ]]; then npm ci --ignore-scripts --prefix plugins/plantuml --no-audit --no-fund; fi
 npm run build --prefix plugins/plantuml

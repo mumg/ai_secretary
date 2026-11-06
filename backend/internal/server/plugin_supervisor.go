@@ -64,10 +64,13 @@ func pluginAPIOrigin(listen string) (string, error) {
 	return "http://" + net.JoinHostPort("127.0.0.1", port), nil
 }
 
-func pluginNodeArgs(node, directory, entrypoint, configFile string, workspaces ...string) []string {
+func pluginNodeArgs(node, directory, entrypoint, configFile string, runtimeFiles []string, workspaces ...string) []string {
 	args := []string{"--permission"}
 	if configFile == "" {
 		args = append(args, "--allow-fs-read="+filepath.Join(directory, filepath.FromSlash(entrypoint)))
+		for _, name := range runtimeFiles {
+			args = append(args, "--allow-fs-read="+filepath.Join(directory, filepath.FromSlash(name)))
+		}
 	} else {
 		args = append(args, "--allow-fs-read="+directory, "--allow-fs-read="+configFile)
 	}
@@ -207,7 +210,7 @@ func (s *Server) startPlugin(ctx context.Context, id, digest, encrypted string) 
 		_ = os.RemoveAll(directory)
 		return nil, err
 	}
-	command := exec.CommandContext(childCtx, node, pluginNodeArgs(node, directory, manifest.Entrypoint, configFile, workspace)...)
+	command := exec.CommandContext(childCtx, node, pluginNodeArgs(node, directory, manifest.Entrypoint, configFile, manifest.RuntimeFiles, workspace)...)
 	command.Dir = directory
 	command.Env = []string{"SECRETARY_PLUGIN_ID=" + id, "SECRETARY_PLUGIN_SECRET=" + secret,
 		"SECRETARY_PLUGIN_BASE_URL=" + origin,

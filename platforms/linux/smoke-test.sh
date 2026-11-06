@@ -28,7 +28,7 @@ test -f squashfs-root/resources/plugins/plugins.json
 test -f squashfs-root/resources/plugins/merge-request-review.zip
 test -f squashfs-root/resources/plugins/skills.json
 test -f squashfs-root/resources/plugins/mts-presentation.zip
-for plugin in jira confluence mts_link gitlab microsoft_office plantuml mermaid drawio; do
+for plugin in jira confluence mts_link gitlab office plantuml mermaid drawio; do
   test -f "squashfs-root/resources/plugins/$plugin.secretary-plugin"
 done
 AI_SECRETARY_SMOKE_ROOT="$data" AI_SECRETARY_SMOKE_LABEL="$label" \

@@ -1,16 +1,26 @@
 import {Resvg,initWasm} from '@resvg/resvg-wasm';
+import {readFile} from 'node:fs/promises';
+import path from 'node:path';
 
-// Build embeds both resources in the sole permitted entrypoint. The renderer
-// never reads host fonts/files or fetches WASM at execution time.
-let resources=typeof OFFICE_RASTER_RESOURCES==='undefined'?null:OFFICE_RASTER_RESOURCES;
+// The host grants read-only access to these two hashed package resources.
+// No host font discovery or downloads are involved.
+const packaged=typeof OFFICE_PACKAGED_RESOURCES!=='undefined'&&OFFICE_PACKAGED_RESOURCES;
+let resources=null;
 let ready;
+const asBytes=value=>typeof value==='string'?Buffer.from(value,'base64'):value;
 const xml=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 async function initialize(){
- if(!resources)throw Error('Raster resources were not bundled');
- ready??=initWasm(Buffer.from(resources.wasm,'base64'));
+ ready??=(async()=>{
+  if(!resources&&packaged){
+   const [wasm,font]=await Promise.all([readFile(path.join(__dirname,'resvg.wasm')),readFile(path.join(__dirname,'Arimo.ttf'))]);
+   resources={wasm,font};
+  }
+  if(!resources)throw Error('Raster resources were not bundled');
+  await initWasm(asBytes(resources.wasm));
+ })();
  await ready;
 }
-function fonts(fontBuffers){return {fontBuffers:[Buffer.from(resources.font,'base64'),...fontBuffers],defaultFontFamily:'Arimo',sansSerifFamily:'Arimo'};}
+function fonts(fontBuffers){return {fontBuffers:[asBytes(resources.font),...fontBuffers],defaultFontFamily:'Arimo',sansSerifFamily:'Arimo'};}
 export function configureRasterResources(value){
  if(ready)throw Error('Raster renderer is already initialized');
  resources=value;
@@ -31,8 +41,8 @@ export async function renderPNG(svg,fontBuffers=[]){
 // No raster surface is allocated, and repeated line measurements are cached.
 export async function createTextMeasurer(fontFamily='Arimo',fontBuffers=[]){
  // Standalone Office readers/builders can be used without bundled raster
- // resources. Packaged plugin workers always have them embedded.
- if(!resources)return undefined;
+ // resources. Packaged plugin workers load their declared resources lazily.
+ if(!resources&&!packaged)return undefined;
  await initialize();
  const cache=new Map(),font=fonts(fontBuffers);
  return (text,bold=false)=>{

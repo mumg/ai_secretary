@@ -14,6 +14,13 @@ configuration wizard or authentication flow. Server migration 0103 allows a null
 Installation enables these tools, and disabling the package removes them from
 the catalog. See [requirements](../requirements/plugins/tool-packages.md).
 
+The optional root `runtime_files` array lists exact, SHA-256-covered package
+members needed at execution time, for example `["dist/renderer.wasm", "dist/font.ttf"]`.
+The binary supervisor passes separate Node read permissions for these files.
+Resolve them relative to the bundled entrypoint, not the host working directory.
+The contract and restrictions are described under
+[package runtime resources](../requirements/plugins/tool-packages.md#ресурсы-исполнения-пакета).
+
 A package or source capability can declare `tools` (up to 64). Each declaration
 uses `tools.schema.json` and needs the existing `workflow.execute` permission.
 IDs must be unique across `tools` and `workflow_components` in that scope.
@@ -128,7 +135,7 @@ A repeated write for the same step returns the existing receipt. Check
 to recreate files. Paths are never accepted; temporary files and project
 folders are owned by the host, outside the read-only plugin sandbox.
 
-See [file requirements](../requirements/plugins/microsoft-office.md) and
+See [file requirements](../requirements/plugins/office.md) and
 [the OpenAPI contract](../backend/internal/contracts/plugin-openapi.json).
 
 ## Declaring file readers
