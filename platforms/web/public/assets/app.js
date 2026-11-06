@@ -1046,8 +1046,10 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const button=document.createElement('button');
       button.type='button';button.className='object-chat-launch';button.dataset.objectChatLaunch='';
       button.textContent=tr("Чат с AI");button.setAttribute('aria-label',tr("Чат с AI")+': '+title);
-      button.onclick=async()=>{
-        if(button.disabled)return;button.disabled=true;
+      const explain=['task','delegation'].includes(selection.kind)?document.createElement('button'):null;
+      if(explain){explain.type='button';explain.dataset.assignmentExplain='';explain.textContent=tr("Почему назначено");explain.setAttribute('aria-label',tr("Почему назначено")+': '+title);}
+      const launch=async(analyze=false)=>{
+        if(button.disabled)return;button.disabled=true;if(explain)explain.disabled=true;
         const key=selectionKey(selection);
         try {
           const session=await api('/chat/sessions',{method:'POST',body:JSON.stringify({...chatScopeBody(),context_type:selection.kind,context_id:selection.id,title:title.slice(0,200)})});
@@ -1056,9 +1058,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           state.chatSessions.unshift(session);state.chatRows=[];state.chatRowsSession=session.id;
           restoreChatDraft();renderChatSessions();renderChat();
           await switchTab('chat');
-        }catch(error){toast(failText(error),true);}finally{button.disabled=false;}
+          if(analyze&&state.chatSession===session.id){
+            $("message").value=tr("Проанализируй, почему назначена эта задача или поручение. Используй core.assignments.explain с kind={0} и id={1}. Подготовь отчёт с основаниями, алгоритмом обработки, подтверждёнными фактами и ограничениями, предложением коррекции и обезличенным проверочным сценарием. Ничего не изменяй и не отправляй обращений.",selection.kind,selection.id);
+            saveChatDraft();$("chat-form").requestSubmit();
+          }
+        }catch(error){toast(failText(error),true);}finally{button.disabled=false;if(explain)explain.disabled=false;}
       };
+      button.onclick=()=>launch();if(explain)explain.onclick=()=>launch(true);
       $("detail").append(button);
+      if(explain)$("detail").append(explain);
     } else window.SecretaryObjectChat?.attach($("detail"),state.selected);
     $("detail").scrollTop = preserve ? scroll : 0;
   }

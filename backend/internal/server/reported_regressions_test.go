@@ -976,6 +976,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				}
 				return
 			}
+			if tc.Kind == "chat_reaction_created_task" {
+				TestConversationTaskProofRejectsReactionsForeignPromisesAndInventedEvidence(t)
+				TestConversationTaskReviewRejectsReactionButKeepsPoliteRequest(t)
+				return
+			}
 			if tc.Kind == "chat_conversation_backfill" {
 				t.Run("backfill", TestChatHistoryBackfillIsOneWholeConversationBeforeLiveArrivals)
 				t.Run("arrival", TestNewChatMessageDuringSummaryRemainsPendingForNextWholePass)

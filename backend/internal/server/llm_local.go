@@ -57,6 +57,7 @@ func supportedLocalModel(id string) bool {
 }
 
 func (s *Server) localModelRoutes() {
+	s.localModelMaintenanceRoutes()
 	s.ryzenAIRoutes()
 	s.route("GET /api/v1/admin/llm/local-models", false, func(q *request) any {
 		base, err := localLLMURL()

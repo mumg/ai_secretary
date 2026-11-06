@@ -1,0 +1,13 @@
+{
+  "id": "chat-architecture-format-selection",
+  "kind": "chat_architecture_format_selection",
+  "status": "pending",
+  "condition": "В новом поручении пользователь просит нарисовать архитектуру учебной системы. Презентация и PowerPoint не запрошены. Плагины Mermaid и draw.io включены.",
+  "reported_behavior": "AI создаёт презентацию вместо архитектурной диаграммы. В локальной установке отсутствовал навык mts-arch-c4: настольная поставка включала только навыки презентаций и MR review.",
+  "expected_behavior": "Архитектурный навык доступен в установленном приложении. Без явного формата он выбирает C4 Mermaid; явный draw.io или текущий исходник .drawio сохраняет этот формат. Презентация создаётся только по соответствующему поручению.",
+  "checks": [
+    "platforms/macos/tests/services.test.cjs: bundled mts-arch-c4 skill installs offline once, preserves local edits and rejects corruption",
+    "platforms/windows/internal/setup/skills_test.go: TestBundledSkillsInstallPreserveLocalAndVerifyChecksum"
+  ],
+  "remaining_validation": "Отсутствующие навыки установлены и включены через API; проверены их инструкции, ресурсы и доступность зависимостей. Автоматический выбор формата на реальной LLM ещё не воспроизведён после установки, поэтому регрессия остаётся ожидающей проверки."
+}

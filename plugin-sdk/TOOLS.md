@@ -1,5 +1,7 @@
 # Tool catalog integration
 
+Packages can provide [embedded editors and browser rendering](EDITORS.md).
+
 Skills can discover these tools and supply style resources: [skill integration](SKILLS.md).
 
 Behavioral requirements: [tool catalog](../requirements/tool-catalog.md),

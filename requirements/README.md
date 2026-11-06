@@ -37,6 +37,8 @@
 | Подключение каталогов навыков, прокси и проверка совместимости | [skill-catalogs.md](skill-catalogs.md) |
 | Универсальное чтение репозиториев и автоматический выбор источника | [repository-tools.md](repository-tools.md) |
 | Навык презентаций MWS и фирменные ресурсы | [mts-presentation-skill.md](mts-presentation-skill.md) |
+| Заполнение ADR по шаблону и классификации МТС | [mts-arch-adr-skill.md](mts-arch-adr-skill.md) |
+| Архитектурные схемы C4 МТС в Mermaid и draw.io | [mts-arch-c4-skill.md](mts-arch-c4-skill.md) |
 | RAG, проекты и память | [RAG.md](RAG.md) |
 | Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
@@ -46,6 +48,7 @@
 | Обновления интерфейса и уведомления | [REALTIME.md](REALTIME.md) |
 | Удалённая диагностика Windows без передачи пользовательских данных | [support.md](support.md) |
 | Самодиагностика LLM, инструмент проверки системы и инструкции модели | [llm-self-diagnostics.md](llm-self-diagnostics.md) |
+| Диагностика и безопасное восстановление локальных моделей из AI-чата | [local-model-maintenance.md](local-model-maintenance.md) |
 | Каталог диагностических функций плагинов и инструкции для LLM | [plugins/diagnostics.md](plugins/diagnostics.md) |
 | Удаление Windows-установки с сохранением данных | [windows-cleaner.md](windows-cleaner.md) |
 | AMD Ryzen AI NPU в Windows | [windows-ryzen-ai.md](windows-ryzen-ai.md) |
@@ -54,6 +57,7 @@
 | Ускорение общего сервиса llama.cpp | [local-model-acceleration.md](local-model-acceleration.md) |
 | Предварительная конфигурация | [PRECONFIGURATION.md](PRECONFIGURATION.md) |
 | Совместимость мобильного API | [mobile-api-compatibility.md](mobile-api-compatibility.md) |
+| Анализ причин назначения задач и поручений | [assignment-explanation.md](assignment-explanation.md) |
 | Отчёты об ошибках анализа | [diagnostic-reporting.md](diagnostic-reporting.md) |
 | Сохранение запросов и ответов при ошибках LLM | [llm-error-exchanges.md](llm-error-exchanges.md) |
 | Статистика токенов и скорость генерации провайдеров | [llm-token-usage.md](llm-token-usage.md) |
@@ -73,6 +77,8 @@
 | Плагин Microsoft Office, файлы и папки проектов | [plugins/microsoft-office.md](plugins/microsoft-office.md) |
 | Локальная отрисовка PlantUML в AI-чате | [plugins/plantuml.md](plugins/plantuml.md) |
 | Полный Mermaid и C4 в AI-чате | [plugins/mermaid.md](plugins/mermaid.md) |
+| draw.io: создание и редактирование в AI-чате, PNG, презентации и автолейаут C4 | [plugins/drawio.md](plugins/drawio.md) |
+| Общие редакторы файлов и фоновый браузерный рендеринг плагинов | [plugins/editors-and-rendering.md](plugins/editors-and-rendering.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |

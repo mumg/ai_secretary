@@ -77,6 +77,7 @@ test('local files are selected without HTTP upload and attached through a tempor
   registerIPC({handle(name,fn){handlers[name]=fn;}},()=>contents,()=> 'http://127.0.0.1:18000',
     {async openPath(file){opened.push(file);return '';}},root,{dialog:{async showOpenDialog(){return {filePaths:[source]};}},
       async fetch(url,options){
+        if(url.endsWith("/files/formats"))return new Response(JSON.stringify({extensions:{".txt":"text/plain",".synthetic":"application/x-synthetic"}}));
         const body=JSON.parse(options.body);requests.push({url,body});
         assert.equal(options.headers['X-Secretary-Desktop'],'files-v1');assert.equal(options.headers['Content-Type'],'application/json');
         assert.doesNotMatch(options.body,/Synthetic local text|data_base64/);

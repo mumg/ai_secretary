@@ -9,8 +9,8 @@ const { Engine } = require('./llama-runtime.cjs');
 const { hash, secureFetch } = require('./desktop.cjs');
 
 class LocalModels {
-  constructor({ bundle, data, keyFile, token, catalog, engineFactory, fetchModel = secureFetch, logger = null }) {
-    Object.assign(this, { bundle, data: path.join(data, 'llm'), keyFile, token, catalog, engineFactory, fetchModel, logger });
+  constructor({ bundle, data, keyFile, token, catalog, engineFactory, fetchModel = secureFetch, logger = null, journal }) {
+    Object.assign(this, { bundle, data: path.join(data, 'llm'), keyFile, token, catalog, engineFactory, fetchModel, logger, journal });
     this.installed = new Set(); this.verified = new Set(); this.queue = []; this.active = 0;
     this.disabled = new Set();
     this.downloadState = {}; this.shutdown = new AbortController();
@@ -54,7 +54,7 @@ class LocalModels {
       try { if ((await fs.stat(this.file(model))).size === model.bytes) this.installed.add(model.id); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
-    this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), this.keyFile, this.token);
+    this.engineFactory ||= () => new Engine(path.join(this.bundle, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), this.keyFile, this.token, { journal: this.journal });
   }
   model(id) { const model = this.catalog.models.find(model => model.id === id); if (!model) throw Error('Unknown local model'); return model; }
   file(model) { return path.join(this.data, model.id + '.gguf'); }
@@ -73,7 +73,7 @@ class LocalModels {
   }
   async activate(id) {
     this.model(id);
-    if (this.closed || this.active || this.loading || this.draining || this.queue.length || this.downloading || this.removing) throw Error('Model is busy');
+    if (this.closed || this.maintenance || this.active || this.loading || this.draining || this.queue.length || this.downloading || this.removing) throw Error('Model is busy');
     if (!this.installed.has(id)) throw Error('Model not installed; use Download in settings');
     const wasDisabled = this.disabled.delete(id);
     this.loading = true;
@@ -86,7 +86,7 @@ class LocalModels {
   }
   async deactivate(id) {
     this.model(id);
-    if (this.closed || this.active || this.loading || this.draining || this.queue.length || this.downloading || this.removing) throw Error('Model is busy');
+    if (this.closed || this.maintenance || this.active || this.loading || this.draining || this.queue.length || this.downloading || this.removing) throw Error('Model is busy');
     this.loading = true;
     try {
       this.disabled.add(id); await this.saveRuntime();
@@ -103,7 +103,7 @@ class LocalModels {
   download(id) {
     const model = this.model(id);
     if (this.closed) throw Error('Service stopped');
-    if (this.downloading) throw Error('Model download already running');
+    if (this.downloading || this.maintenance) throw Error('Model operation already running');
     if (this.installed.has(id)) return this.status();
     this.downloading = new AbortController();
     this.downloadState = { id, state: 'downloading', downloaded: 0, total: model.bytes, error: '' };
@@ -166,7 +166,7 @@ class LocalModels {
   cancel(id) { this.model(id); if (this.downloadState.id === id) this.downloading?.abort(); return this.status(); }
   async remove(id) {
     const model = this.model(id);
-    if (this.removing || this.active || this.loading || this.queue.length || this.loaded?.model === id || (this.downloading && this.downloadState.id === id)) throw Error('Model is busy');
+    if (this.maintenance || this.removing || this.active || this.loading || this.queue.length || this.loaded?.model === id || (this.downloading && this.downloadState.id === id)) throw Error('Model is busy');
     this.removing = true;
     try {
       await fs.rm(this.file(model), { force: true }); this.installed.delete(id); this.verified.delete(id);
@@ -209,7 +209,7 @@ class LocalModels {
     });
   }
   async drain() {
-    if (this.draining || this.loading || this.recovering || this.closed) return;
+    if (this.maintenance || this.draining || this.loading || this.recovering || this.closed) return;
     this.draining = true;
     try {
       if (this.accelerationPending) {
@@ -220,7 +220,7 @@ class LocalModels {
         finally { this.loading = false; }
         if (this.closed) return;
       }
-      while (this.queue.length) {
+      while (this.queue.length && !this.maintenance) {
         if (this.forceCPU && this.active) break;
         const job = this.queue[0];
         if (this.active && (JSON.stringify(job.settings) !== JSON.stringify(this.loaded) || this.active >= job.settings.parallel)) break;
@@ -238,8 +238,18 @@ class LocalModels {
     return this.run(body, async (engine, requestSignal) => {
       const payload = { ...body, chat_template_kwargs: { enable_thinking: false } };
       delete payload.local_context_length; delete payload.local_parallel;
-      const send = () => fetch(engine.url + '/v1/chat/completions', { method: 'POST', signal: requestSignal,
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token }, body: JSON.stringify(payload) });
+      const send = async () => {
+        let response;
+        try { response = await fetch(engine.url + '/v1/chat/completions', { method: 'POST', signal: requestSignal,
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + this.token }, body: JSON.stringify(payload) }); }
+        catch (error) { if (!requestSignal.aborted) engine.recordFailure?.(); throw error; }
+        if (!response.ok && engine.recordHTTPFailure) {
+          const detail = await engine.recordHTTPFailure(response);
+          return new Response(JSON.stringify({ error: { message: 'Local model request failed', code: detail.category } }),
+            { status: response.status, headers: { 'Content-Type': 'application/json' } });
+        }
+        return response;
+      };
       let response;
       try { response = await send(); if (response.status >= 500) throw Error('GPU inference failed'); }
       catch (error) {
@@ -254,12 +264,13 @@ class LocalModels {
         res.writeHead(response.status, { 'Content-Type': response.headers.get('content-type') || 'application/json' });
         for await (const chunk of response.body) { requestSignal.throwIfAborted(); if (!res.write(chunk)) await once(res, 'drain', { signal: requestSignal }); }
         res.end();
+        if (response.ok) engine.lastSuccess = new Date().toISOString();
       } finally { await response.body?.cancel().catch(() => {}); }
     }, signal);
   }
   checkAcceleration() {
     if (this.recovering) return this.recovering;
-    if (this.closed || this.removing || this.disabled.has(this.loaded?.model) || !this.engine?.recoveryDue?.()) return Promise.resolve(false);
+    if (this.closed || this.maintenance || this.removing || this.disabled.has(this.loaded?.model) || !this.engine?.recoveryDue?.()) return Promise.resolve(false);
     this.accelerationPending = true;
     if (this.active || this.loading || this.draining || this.forceCPU) return Promise.resolve(false);
     this.accelerationPending = false;

@@ -1,0 +1,16 @@
+{
+  "description": "Заготовки оформления C4 МТС. Стиль заменяется целиком; при правках сохраняйте существующие свойства.",
+  "colors": {
+    "mts_background": "#E51400",
+    "mts_text": "#FFFFFF"
+  },
+  "styles": {
+    "product": "rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;verticalAlign=middle;fillColor=#E51400;fontColor=#FFFFFF;strokeColor=#E51400;fontSize=12;spacing=10;",
+    "external": "rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=center;fillColor=#999999;strokeColor=#777777;fontColor=#FFFFFF;fontSize=12;spacing=10;",
+    "person": "shape=mxgraph.c4.person2;whiteSpace=wrap;html=1;align=center;fillColor=#083F75;strokeColor=#06315C;fontColor=#FFFFFF;fontSize=12;spacing=10;",
+    "boundary": "rounded=1;arcSize=20;absoluteArcSize=1;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#666666;fontColor=#333333;align=left;verticalAlign=bottom;spacing=10;container=1;recursiveResize=0;",
+    "browser": "shape=mxgraph.c4.webBrowserContainer2;whiteSpace=wrap;html=1;align=center;fillColor=#E51400;strokeColor=#E51400;fontColor=#FFFFFF;fontSize=12;spacing=10;",
+    "database": "shape=cylinder3;whiteSpace=wrap;html=1;align=center;fillColor=#E51400;strokeColor=#E51400;fontColor=#FFFFFF;fontSize=12;spacingTop=12;spacing=10;",
+    "relation": "edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=blockThin;endFill=1;strokeColor=#545454;strokeWidth=1;endSize=14;startSize=14;fontColor=#404040;fontSize=10;jumpStyle=arc;jumpSize=16;labelBackgroundColor=#FFFFFF;"
+  }
+}

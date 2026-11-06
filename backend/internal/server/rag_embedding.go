@@ -21,6 +21,14 @@ func ragManaged(ctx context.Context, method, path string) (M, error) {
 }
 
 func managedModelRequest(ctx context.Context, base, method, path string) (M, error) {
+	return managedModelRequestKey(ctx, base, method, path, "")
+}
+
+type managedModelHTTPError struct{ Status int }
+
+func (e *managedModelHTTPError) Error() string { return "bundled embedding operation failed" }
+
+func managedModelRequestKey(ctx context.Context, base, method, path, idempotencyKey string) (M, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Scheme != "http" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "embedding") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" {
 		return nil, fmt.Errorf("bundled embedding service is not configured")
@@ -40,6 +48,9 @@ func managedModelRequest(ctx context.Context, base, method, path string) (M, err
 		return nil, fmt.Errorf("embedding credential unavailable")
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
+	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(req)
 	if err != nil {
@@ -47,8 +58,11 @@ func managedModelRequest(ctx context.Context, base, method, path string) (M, err
 	}
 	defer response.Body.Close()
 	var result M
-	if json.NewDecoder(io.LimitReader(response.Body, 65536)).Decode(&result) != nil || response.StatusCode >= 300 {
+	if json.NewDecoder(io.LimitReader(response.Body, 65536)).Decode(&result) != nil {
 		return nil, fmt.Errorf("bundled embedding operation failed")
+	}
+	if response.StatusCode >= 300 {
+		return result, &managedModelHTTPError{response.StatusCode}
 	}
 	return result, nil
 }

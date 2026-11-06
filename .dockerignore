@@ -63,3 +63,9 @@ platforms/windows/**
 !platforms/windows/internal/**
 !platforms/windows/diagnostics/
 !platforms/windows/diagnostics/**
+
+# Format-neutral isolated browser worker.
+!platforms/editor-runtime/
+!platforms/editor-runtime/package.json
+!platforms/editor-runtime/package-lock.json
+!platforms/editor-runtime/worker.cjs

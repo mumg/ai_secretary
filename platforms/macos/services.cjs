@@ -149,6 +149,8 @@ class Services {
       CLIENT_ISSUER_CERT_FILE: path.join(this.data, 'certificates/client-ca.pem'),
       CLIENT_ISSUER_KEY_FILE: path.join(this.data, 'certificates/client-ca.key'),
       DATA_DIR: path.join(this.data, 'data'),
+      SECRETARY_EDITOR_RUNTIME: process.env.APPIMAGE || process.execPath,
+      SECRETARY_EDITOR_RUNTIME_ENTRY: path.join(__dirname, 'editor-worker.cjs'),
       LISTEN_ADDR: `127.0.0.1:${c.apiPort}`,
       DOCUMENT_PARSER_URL: `http://127.0.0.1:${c.parserPort}`,
       OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
@@ -316,8 +318,8 @@ class Services {
     const installed = (await response.json()).items;
     if (!Array.isArray(installed)) throw Error(tr("Некорректный список установленных плагинов"));
     for (const item of packages) {
-      if (!['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid'].includes(item.id) ||
-          !/^(jira|confluence|mts_link|gitlab|microsoft_office|plantuml|mermaid)\.secretary-plugin$/.test(item.file) ||
+      if (!['jira_resources', 'confluence_resources', 'mts_link_meetings', 'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid', 'drawio'].includes(item.id) ||
+          !/^(jira|confluence|mts_link|gitlab|microsoft_office|plantuml|mermaid|drawio)\.secretary-plugin$/.test(item.file) ||
           !/^\d+\.\d+\.\d+$/.test(item.version) || !/^[a-f0-9]{64}$/.test(item.sha256))
         throw Error(tr("Повреждён список встроенных плагинов"));
       const current = installed.find(plugin => plugin.id === item.id);
@@ -343,7 +345,7 @@ class Services {
     const installed = (await response.json()).items;
     if (!Array.isArray(installed)) throw Error('Invalid installed skill list');
     for (const item of packages) {
-      if (!['mts-presentation', 'merge-request-review'].includes(item.id) || item.file !== `${item.id}.zip` || !/^[a-f0-9]{64}$/.test(item.sha256))
+      if (!['mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr'].includes(item.id) || item.file !== `${item.id}.zip` || !/^[a-f0-9]{64}$/.test(item.sha256))
         throw Error('Invalid bundled skill manifest');
       const current = installed.find(skill => skill.id === item.id);
       const replacements = item.replaces || [];

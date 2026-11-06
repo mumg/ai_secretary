@@ -295,6 +295,7 @@ func (s *Server) pluginRoutes() {
 	s.pluginTaskStateRoutes()
 	s.pluginDocumentRoutes()
 	s.pluginFileRoutes()
+	s.pluginEditorRoutes()
 	s.pluginKnowledgeRoutes()
 	s.pluginContextRoutes()
 	s.pluginLLMRoutes()

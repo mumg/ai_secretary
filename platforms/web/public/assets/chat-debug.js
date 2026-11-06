@@ -5,6 +5,7 @@
   const root = $("debug-calls");
 	const parameters = new URLSearchParams(location.search);
 	if (parameters.get("errors") === "1") {
+	  $("debug-auto-scroll").closest("label").hidden = true;
 	  const requestID = parameters.get("request_id");
 	  document.title = "Ошибки LLM";
 	  document.querySelector("h1").textContent = "Ошибки LLM";
@@ -66,6 +67,14 @@
 	  load().catch(showError);
 	  return;
 	}
+  // This preference belongs only to this window; never persist it in storage.
+  const autoScroll = $("debug-auto-scroll");
+  autoScroll.checked = true;
+  let latestText = null;
+  const followLatestText = () => {
+    if (autoScroll.checked && latestText?.isConnected) latestText.scrollIntoView?.({block:"end",behavior:"instant"});
+  };
+  autoScroll.onchange = followLatestText;
   const stream = new EventSource("/api/v1/chat/debug/live");
   function render(event) {
     const call = event.call;
@@ -81,31 +90,43 @@
       root.append(article);
     }
     article.querySelector(".debug-meta").textContent = [call.model, call.schema, labels[call.status] || "Выполняется"].filter(Boolean).join(" · ");
-    if (event.event === "request") article.querySelector(".debug-request").textContent = JSON.stringify(call.request, null, 2);
+    latestText = article.querySelector(".debug-meta");
+    if (event.event === "request") {
+      latestText = article.querySelector(".debug-request");
+      latestText.textContent = JSON.stringify(call.request, null, 2);
+    }
     if (event.event === "reasoning") {
       article.querySelector(".debug-reasoning-title").hidden = false;
       const reasoning = article.querySelector(".debug-reasoning");
       reasoning.hidden = false;
       reasoning.textContent += call.text || "";
+      latestText = reasoning;
     }
-    if (event.event === "delta") article.querySelector(".debug-response").textContent += call.text || "";
+    if (event.event === "delta") {
+      latestText = article.querySelector(".debug-response");
+      latestText.textContent += call.text || "";
+    }
     if (event.event === "finished") {
       article.querySelector(".debug-error").textContent = call.error || "";
       article.querySelector(".debug-error").hidden = !call.error;
+      latestText = call.error ? article.querySelector(".debug-error") :
+        [".debug-response", ".debug-reasoning", ".debug-request"].map(selector=>article.querySelector(selector)).find(node=>!node.hidden&&node.textContent) || latestText;
     }
+    followLatestText();
   }
   stream.onmessage = message => {
     try {
       const event = JSON.parse(message.data);
       if (event.type === "connected") {
         root.replaceChildren();
+        latestText = null;
         $("debug-status").textContent = "Подключено · только живой обмен";
         $("debug-error").hidden = true;
       } else if (event.type === "llm_debug") render(event);
     } catch { /* Wait for the next complete event. */ }
   };
   stream.onerror = () => { $("debug-error").textContent = "Связь прервана. Переподключаюсь без загрузки истории…"; $("debug-error").hidden = false; };
-  $("debug-clear").onclick = () => root.replaceChildren();
+  $("debug-clear").onclick = () => { root.replaceChildren(); latestText = null; };
   $("debug-close").onclick = () => { stream.close(); window.close(); };
   window.addEventListener("beforeunload", () => stream.close());
   window.addEventListener("pagehide", () => stream.close());

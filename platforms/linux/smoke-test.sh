@@ -28,7 +28,7 @@ test -f squashfs-root/resources/plugins/plugins.json
 test -f squashfs-root/resources/plugins/merge-request-review.zip
 test -f squashfs-root/resources/plugins/skills.json
 test -f squashfs-root/resources/plugins/mts-presentation.zip
-for plugin in jira confluence mts_link gitlab microsoft_office plantuml mermaid; do
+for plugin in jira confluence mts_link gitlab microsoft_office plantuml mermaid drawio; do
   test -f "squashfs-root/resources/plugins/$plugin.secretary-plugin"
 done
 AI_SECRETARY_SMOKE_ROOT="$data" AI_SECRETARY_SMOKE_LABEL="$label" \
@@ -54,8 +54,8 @@ for endpoint, expected in [('/health/live', {'status': 'ok', 'version': version}
     assert all(actual.get(key) == value for key, value in expected.items()), actual
 for endpoint, expected in [
     ('admin/plugins', {'jira_resources', 'confluence_resources', 'mts_link_meetings',
-                       'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid'}),
-    ('admin/skills', {'mts-presentation', 'merge-request-review'}),
+                       'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid', 'drawio'}),
+    ('admin/skills', {'mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr'}),
 ]:
     with urlopen(f'http://127.0.0.1:{port}/api/v1/{endpoint}', timeout=10) as response:
         actual = {item['id'] for item in json.load(response)['items']}

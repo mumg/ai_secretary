@@ -1,0 +1,14 @@
+{
+  "id": "editor-save-chat-preview-stale",
+  "kind": "editor_save_chat_preview_stale",
+  "status": "pending",
+  "condition": "В чате показан предпросмотр учебной диаграммы с двумя сервисами. Пользователь открывает встроенный редактор, меняет подпись и расположение узла, сохраняет документ.",
+  "reported_behavior": "Рядом со ссылкой появляется обновлённая миниатюра, но большая картинка и номер версии в основной карточке остаются прежними.",
+  "expected_behavior": "Основная карточка показывает текущую ревизию, новый исходник, PNG и ссылку скачивания после рендера; состояние сохраняется после перезагрузки. Второй миниатюры внутри карточки нет. Пока рендер не готов, старая картинка скрыта и доступен повтор. Исторические исходники остаются неизменяемыми; сохранение копии не заменяет исходный документ.",
+  "automated_checks": [
+    "platforms/web/tests/chat-previews.test.cjs: editor save refreshes the main chat preview",
+    "platforms/web/tests/plugin-editors.test.cjs: editable chat preview has one main image",
+    "backend/internal/server/plugin_editors_test.go: TestEditorRevisionsConflictCopyPreviewAndDisable"
+  ],
+  "remaining_validation": "Автоматические проверки обновления карточки, скачивания, ревизии и ожидания PNG прошли в веб- и серверном наборе при подготовке выпуска. Живая проверка редактора после установки ещё требуется."
+}

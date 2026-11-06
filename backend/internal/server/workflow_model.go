@@ -169,6 +169,8 @@ func workflowBuiltinComponents() []M {
 	c = append(c, processingToolComponents()...)
 	c = append(c, peopleToolComponents()...)
 	c = append(c, systemDiagnosticComponent())
+	c = append(c, localModelToolComponents()...)
+	c = append(c, assignmentExplanationComponent())
 	c = append(c, workflowSkillActivationComponent())
 	c = append(c, skillToolComponents()...)
 	c = append(c, memoryToolComponents()...)

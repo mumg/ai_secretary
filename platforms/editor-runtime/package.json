@@ -1,0 +1,7 @@
+{
+  "name": "secretary-editor-runtime",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Headless host for the generic plugin editor interface",
+  "dependencies": {"playwright-core": "1.58.2"}
+}

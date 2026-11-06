@@ -223,6 +223,9 @@ func TestWholeChatSummaryTasksKeepVerifiedSourceAndFilters(t *testing.T) {
 		if strings.Contains(string(workflowJSON(payload)), "EXCLUDED SYNTHETIC CONTENT") {
 			t.Error("filtered message reached model")
 		}
+		if answerSyntheticTaskReview(w, payload) {
+			return
+		}
 		candidate := M{"title": "Подготовить нейтральный отчёт", "description": "Подготовить нейтральный отчёт по явному поручению.", "assignee": "user", "assignee_address": "owner@example.test", "assignment_evidence": "Вымышленный Пользователь, подготовьте нейтральный отчёт.", "evidence": "подготовьте нейтральный отчёт.", "confidence": 0.99, "priority": "NORMAL"}
 		writeJSON(w, 200, M{"message": M{"content": string(workflowJSON(M{"summary": "В переписке поручено подготовить нейтральный отчёт.", "tasks": []M{{"message_ids": []string{str(event, "external_id")}, "evidence": []M{{"message_id": event["external_id"], "quote": candidate["evidence"]}}, "task": candidate}, {"message_ids": []string{"unknown-message"}, "evidence": []M{{"message_id": "unknown-message", "quote": candidate["evidence"]}}, "task": candidate}, {"message_ids": []string{str(filtered, "external_id")}, "evidence": []M{{"message_id": filtered["external_id"], "quote": candidate["evidence"]}}, "task": candidate}}, "completion_candidates": []M{{"task_id": task["id"], "message_id": completionEvent["external_id"], "evidence": "Готово.", "confidence": 0.99}}}))}})
 	}))

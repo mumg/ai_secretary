@@ -105,7 +105,7 @@ func (s *Server) chatFileRoutes() {
 			name = q.r.URL.Query().Get("filename")
 			input = q.r.Body
 		}
-		media := pluginFileTypes[strings.ToLower(filepath.Ext(name))]
+		media := q.editorFileMedia(M{}, name)
 		if media == "" {
 			media = chatInputTypes[strings.ToLower(filepath.Ext(name))]
 		}
