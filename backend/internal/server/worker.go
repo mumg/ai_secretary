@@ -112,6 +112,8 @@ func (s *Server) Worker(ctx context.Context) {
 	go func() { defer wg.Done(); s.listenProcessingWake(ctx) }()
 	wg.Add(1)
 	go func() { defer wg.Done(); chat.listenProcessingWake(ctx) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); s.maintainRAGFolderWatch(ctx) }()
 	loop := func(name string, idle time.Duration, fn func(context.Context) bool) {
 		wg.Add(1)
 		go func() {
@@ -120,6 +122,8 @@ func (s *Server) Worker(ctx context.Context) {
 				var wake <-chan struct{}
 				if name == "chat" || name == "chat-controls" {
 					wake = chat.processingWake.snapshot()
+				} else if name == "rag-folders" {
+					wake = s.folderWake.snapshot()
 				} else if name == "thread-topics" || name == "task-extraction" || name == "contexts" || name == "analysis-filters" {
 					wake = s.processingWake.snapshot()
 				}
