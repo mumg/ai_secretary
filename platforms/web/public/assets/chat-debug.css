@@ -4,6 +4,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(
 header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
 h1 { font-size: 20px; margin: 0; }
 #debug-status { margin-right: auto; color: var(--muted); }
+.debug-auto-scroll { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.debug-auto-scroll input { width: auto; margin: 0; }
 button { padding: 8px 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-m); cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 main { max-width: 1400px; padding: 12px 24px 48px; margin: auto; }

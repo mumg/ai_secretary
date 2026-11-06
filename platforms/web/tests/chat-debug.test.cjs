@@ -4,6 +4,56 @@ const { JSDOM } = require('jsdom');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../public');
+test('autoscrolling follows the latest received text across interleaved calls and respects the window toggle', t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), { url: 'http://localhost/app/chat-debug', runScripts: 'outside-only' });
+  const w = dom.window, d = w.document, scrolls = [];
+  t.after(() => w.close());
+  w.HTMLElement.prototype.scrollIntoView = function(options) { scrolls.push({node:this, options}); };
+  let stream;
+  w.EventSource = class {
+    constructor() { stream = this; }
+    close() {}
+    message(value) { this.onmessage({data:JSON.stringify(value)}); }
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  const toggle = d.getElementById('debug-auto-scroll');
+  assert.equal(toggle.checked, true);
+  assert.match(toggle.closest('label').textContent, /Автоскроллинг/);
+  const send = (id, event, extra={}) => stream.message({type:'llm_debug', event, call:{id,...extra}});
+  const followed = selector => {
+    assert.equal(scrolls.at(-1)?.node, d.querySelector(selector));
+    assert.equal(scrolls.at(-1)?.options.block, 'end');
+    assert.equal(scrolls.at(-1)?.options.behavior, 'instant');
+  };
+  send('first', 'request', {request:{prompt:'Тестовый запрос'}});
+  followed('.debug-request');
+  send('first', 'reasoning', {text:'Тестовое рассуждение'});
+  followed('.debug-reasoning');
+  send('second', 'delta', {text:'Ответ второго вызова'});
+  followed('[data-call-id="second"] .debug-response');
+  send('first', 'delta', {text:'Последний полученный текст первого вызова'});
+  followed('[data-call-id="first"] .debug-response');
+  assert.deepEqual([...d.querySelectorAll('.debug-call')].map(node=>node.dataset.callId), ['first','second']);
+  toggle.checked=false;toggle.dispatchEvent(new w.Event('change'));
+  const count=scrolls.length;
+  d.documentElement.scrollTop=120;
+  send('second', 'delta', {text:' Новый фрагмент'});
+  assert.equal(scrolls.length,count);assert.equal(d.documentElement.scrollTop,120);
+  toggle.checked=true;toggle.dispatchEvent(new w.Event('change'));
+  followed('[data-call-id="second"] .debug-response');
+  send('first','finished',{status:'FAILED',error:'Тестовая ошибка'});
+  followed('[data-call-id="first"] .debug-error');
+  d.getElementById('debug-clear').click();
+  const cleared=scrolls.length;toggle.dispatchEvent(new w.Event('change'));
+  assert.equal(scrolls.length,cleared,'cleared nodes must not be scrolled');
+  toggle.checked=false;toggle.dispatchEvent(new w.Event('change'));
+  stream.message({type:'connected'});
+  assert.equal(toggle.checked,false,'reconnect must preserve the preference');
+  send('third','delta',{text:'После переподключения'});
+  assert.equal(scrolls.length,cleared);
+  assert.equal(w.localStorage.length,0);assert.equal(w.sessionStorage.length,0);
+});
+
 test('one live-only viewer receives multiple model calls without fetching or replaying history', t => {
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), { url: 'http://localhost/app/chat-debug', runScripts: 'outside-only' });
   const w = dom.window, d = w.document, streams = [], closeNative = w.close.bind(w);

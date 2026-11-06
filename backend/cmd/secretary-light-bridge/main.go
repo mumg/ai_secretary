@@ -66,6 +66,20 @@ func newHandler(webDir, origin, token string, transport http.RoundTripper) http.
 		log.Printf("gateway request failed: %T", err)
 		http.Error(w, "Сервер временно недоступен", http.StatusBadGateway)
 	}
+	proxy.ModifyResponse = func(response *http.Response) error {
+		if strings.Contains(response.Header.Get("Content-Security-Policy"), "/api/v1/editor-assets/") {
+			// Package CSP paths must point at this authenticated local bridge,
+			// rather than the gateway's internal upstream host name.
+			parts := strings.Fields(response.Header.Get("Content-Security-Policy"))
+			for i, part := range parts {
+				if at := strings.Index(part, "/api/v1/editor-assets/"); at > 0 {
+					parts[i] = strings.TrimPrefix(origin, "http://") + part[at:]
+				}
+			}
+			response.Header.Set("Content-Security-Policy", strings.Join(parts, " "))
+		}
+		return nil
+	}
 	baseDirector := proxy.Director
 	proxy.Director = func(r *http.Request) {
 		baseDirector(r)
@@ -76,7 +90,8 @@ func newHandler(webDir, origin, token string, transport http.RoundTripper) http.
 	}
 	assets := http.StripPrefix("/app/assets/", http.FileServer(http.Dir(filepath.Join(webDir, "assets"))))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != strings.TrimPrefix(origin, "http://") || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != origin) {
+		editorAsset := strings.HasPrefix(r.URL.Path, "/api/v1/editor-assets/") && (r.Method == http.MethodGet || r.Method == http.MethodHead)
+		if r.Host != strings.TrimPrefix(origin, "http://") || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != origin && !(editorAsset && r.Header.Get("Origin") == "null")) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
@@ -86,8 +101,12 @@ func newHandler(webDir, origin, token string, transport http.RoundTripper) http.
 			return
 		}
 		cookie, err := r.Cookie("secretary_light_session")
-		if err != nil || cookie.Value != token {
+		if !editorAsset && (err != nil || cookie.Value != token) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		if editorAsset {
+			proxy.ServeHTTP(w, r)
 			return
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; base-uri 'self'; connect-src 'self' ws://"+strings.TrimPrefix(origin, "http://")+"; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; script-src 'self'; style-src 'self'")

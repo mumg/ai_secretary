@@ -30,7 +30,7 @@ class LinuxServices extends Services {
     process.env.LD_LIBRARY_PATH = this.libraryPath;
   }
   environment(c) {
-    return { ...super.environment(c), LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', LD_LIBRARY_PATH: this.libraryPath };
+    return { ...super.environment(c), LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', LD_LIBRARY_PATH: this.libraryPath, ...(process.env.DISPLAY ? {DISPLAY: process.env.DISPLAY} : {}), ...(process.env.XAUTHORITY ? {XAUTHORITY: process.env.XAUTHORITY} : {}) };
   }
   definition(name, c) {
     const job = super.definition(name, c);

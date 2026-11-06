@@ -58,6 +58,9 @@ func (q *request) pluginFilePolicy(id string) M {
 func (q *request) pluginFileMetadata(file M) M {
 	result := pick(file, "id", "filename", "media_type", "size_bytes", "sha256", "storage_kind", "project_id", "created_at")
 	result["download_url"] = "/api/v1/files/" + str(file, "id") + "/download"
+	if editor := q.editorDescriptor(file); editor != nil {
+		result["editor"] = editor
+	}
 	return result
 }
 func (q *request) pluginFileList(id string, offset int, scoped bool) M {
@@ -134,7 +137,7 @@ func (q *request) pluginFileSave(plugin M, body M, data []byte, operation any) M
 func (q *request) saveToolFile(plugin M, body M, data []byte, operation any, host bool) M {
 	filename := str(body, "filename")
 	extension := strings.ToLower(path.Ext(filename))
-	mediaType := pluginFileTypes[extension]
+	mediaType := q.editorFileMedia(plugin, filename)
 	if host && mediaType == "" {
 		mediaType = chatInputTypes[extension]
 	}
@@ -247,7 +250,9 @@ func (q *request) saveToolFileStream(plugin M, body M, input io.Reader, size int
 		check(err)
 	}
 	q.referenceChatFile(id, operation)
-	return q.pluginFileMetadata(q.one("SELECT * FROM plugin_files WHERE id=$1", id))
+	saved := q.one("SELECT * FROM plugin_files WHERE id=$1", id)
+	q.trackEditorFile(saved, body)
+	return q.pluginFileMetadata(saved)
 }
 func (s *Server) pluginFileRoutes() {
 	s.chatFileRoutes()

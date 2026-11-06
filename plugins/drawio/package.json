@@ -1,0 +1,21 @@
+{
+  "name": "secretary-drawio-plugin",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Local draw.io editor, AI tools and C4 layout for AI Secretary",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test *.test.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "pako": "2.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

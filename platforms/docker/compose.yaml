@@ -30,6 +30,9 @@ x-app-common: &app-common
     - app_net
     - parser_net
     - egress_net
+  # Chromium keeps its own sandbox; this profile permits its user namespaces.
+  security_opt:
+    - seccomp=./platforms/editor-runtime/seccomp.json
   restart: unless-stopped
 
 services:

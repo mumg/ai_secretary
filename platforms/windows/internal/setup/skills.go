@@ -39,7 +39,7 @@ func installBundledSkillPackages(baseURL, directory string, client *http.Client)
 	}
 	seen := map[string]bool{}
 	for _, item := range packages {
-		if (item.ID != "merge-request-review" && item.ID != "mts-presentation") || item.File != item.ID+".zip" || !skillChecksumPattern.MatchString(item.SHA256) || seen[item.ID] {
+		if (item.ID != "merge-request-review" && item.ID != "mts-presentation" && item.ID != "mts-arch-c4" && item.ID != "mts-arch-adr") || item.File != item.ID+".zip" || !skillChecksumPattern.MatchString(item.SHA256) || seen[item.ID] {
 			return fmt.Errorf("invalid bundled skill identity")
 		}
 		seen[item.ID] = true

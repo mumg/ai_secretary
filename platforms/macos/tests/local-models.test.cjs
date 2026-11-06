@@ -8,10 +8,32 @@ const crypto = require('node:crypto');
 const { LocalModels } = require('../../../embedding-service/local-models.cjs');
 const { serve } = require('../../../embedding-service/desktop.cjs');
 const { AccelerationMonitor } = require('../../../embedding-service/llama-runtime.cjs');
+const { LocalMaintenance } = require('../../../embedding-service/local-maintenance.cjs');
 const base = require('../../../embedding-service/llm-models.json');
 const id = base.default_model;
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return {promise,resolve}; };
+test('manual repair drains active generation and resumes queued requests on replacement engine', { timeout: 5000 }, async t => {
+  const { manager } = await fixture(t);
+  manager.download(id); await manager.pending;
+  manager.engineFactory = () => ({ running: false,
+    async start() { this.running = true; }, async stop() { this.running = false; },
+    diagnostics() { return { running: this.running, acceleration: { backend: 'cuda', gpu_layers: 12 } }; },
+  });
+  const entered = deferred(), release = deferred();
+  const first = manager.run({ model: id }, async () => { entered.resolve(); await release.promise; });
+  await entered.promise;
+  const old = manager.engine, maintenance = new LocalMaintenance(null, manager);
+  const job = maintenance.restart({ target: 'generation', require_gpu: true }, crypto.randomUUID());
+  let ran = false;
+  const second = manager.run({ model: id }, async engine => {
+    ran = true; assert.notEqual(engine, old); assert.equal(old.running, false);
+  });
+  assert.equal(ran, false); assert.equal(old.running, true);
+  await assert.rejects(manager.deactivate(id), /busy/);
+  release.resolve(); await first; await maintenance.pending; await second;
+  assert.equal(job.state, 'completed'); assert.equal(ran, true);
+});
 async function fixture(t, options={}) {
   const data=await fs.mkdtemp(path.join(os.tmpdir(),'qwen-models-'));t.after(()=>fs.rm(data,{recursive:true,force:true}));
   let downloads=0;const engines=[];

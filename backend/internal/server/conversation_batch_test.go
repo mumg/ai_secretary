@@ -44,6 +44,9 @@ func TestConversationBatchesKeepSendersAndAllTaskAssignmentSources(t *testing.T)
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var payload, input M
 				check(json.NewDecoder(r.Body).Decode(&payload))
+				if answerSyntheticTaskReview(w, payload) {
+					return
+				}
 				transport := workflowRecords(payload["messages"])
 				check(json.Unmarshal([]byte(str(transport[1], "content")), &input))
 				batch := workflowRecords(input["messages"])

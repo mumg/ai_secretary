@@ -113,6 +113,10 @@ func (q *request) summarizeChatThread(thread M) {
 	if summary == "" {
 		panic(fmt.Errorf("empty chat summary"))
 	}
+	// A malformed verdict must be regenerated on the next bounded retry, not
+	// replayed forever from the successful JSON-response checkpoint.
+	reviewScope := fmt.Sprintf("%s:attempt-%d", snapshot, int(num(thread, "topic_summary_attempts")))
+	reviews := q.reviewConversationTasks(workflowRecords(response.Value["tasks"]), batch, events, input, thread["id"], reviewScope)
 	// Identity and content guards make results safe when import or editing
 	// continues during the request. New arrivals remain queued for the next pass.
 	current := q.one("SELECT * FROM conversation_threads WHERE id=$1 FOR UPDATE", thread["id"])
@@ -125,23 +129,22 @@ func (q *request) summarizeChatThread(thread M) {
 			fail(409, "Conversation message changed during analysis")
 		}
 	}
-	for _, item := range workflowRecords(response.Value["tasks"]) {
-		sources, valid := conversationSources(item, batch, events)
-		if !valid {
+	for i := range reviews {
+		review := &reviews[i]
+		if !review.allowed {
 			continue
 		}
-		for _, source := range sources {
-			candidate := copyMap(obj(item, "task"))
-			candidate["evidence"] = source.Quote
-			context := q.messageAnalysisContext(source.Event)
-			if !boolean(context.Assignment, "eligible") {
-				continue
-			}
-			task := q.taskCandidate(source.Event, candidate, context.Assignment, context.Addresses, context.Names, response.Model.settings(obj(settings, "llm")), context.Previous...)
-			if task != nil {
-				q.linkConversationSources("task", task["id"], sources)
-				break
-			}
+		candidate := copyMap(obj(review.item, "task"))
+		candidate["evidence"], candidate["assignment_evidence"] = review.proof.Quote, review.proof.Quote
+		candidate["assignee"] = review.record["assignee"]
+		context := q.messageAnalysisContext(review.proof.Event)
+		if !boolean(context.Assignment, "eligible") {
+			continue
+		}
+		task := q.taskCandidate(review.proof.Event, candidate, context.Assignment, context.Addresses, context.Names, response.Model.settings(obj(settings, "llm")), context.Previous...)
+		if task != nil {
+			q.linkConversationSources("task", task["id"], review.sources)
+			review.record["outcome"], review.record["task_id"] = "applied", task["id"]
 		}
 	}
 	for _, item := range workflowRecords(response.Value["delegations"]) {
@@ -181,7 +184,16 @@ func (q *request) summarizeChatThread(thread M) {
 		if event["analysis_state"] == "COMPLETED" && str(obj(event, "analysis_result"), "conversation_summary_id") == str(thread, "id") {
 			continue
 		}
-		q.update("communication_events", event["id"], M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_model": response.Model.Name, "analyzed_at": q.now(), "semantic_version": currentSemanticVersion, "analysis_result": M{"conversation_summary_id": thread["id"], "conversation_snapshot": snapshot}})
+		trace := []M{}
+		for _, review := range reviews {
+			for _, source := range review.sources {
+				if source.Event["id"] == event["id"] {
+					trace = append(trace, review.record)
+					break
+				}
+			}
+		}
+		q.update("communication_events", event["id"], M{"analysis_state": "COMPLETED", "analysis_error": nil, "next_analysis_at": nil, "analysis_model": response.Model.Name, "analyzed_at": q.now(), "semantic_version": currentSemanticVersion, "analysis_result": M{"conversation_summary_id": thread["id"], "conversation_snapshot": snapshot, "task_assignment_reviews": trace}})
 	}
 	q.rebuildThread(events[len(events)-1], M{})
 	q.update("conversation_threads", thread["id"], M{"summary": summary, "summary_model": response.Model.Name, "summarized_at": q.now(), "topics": []any{}, "topic_changes": []any{}, "topic_summary_status": "READY", "topic_summary_version": snapshot, "topic_summary_target_version": snapshot, "topic_summary_event_count": len(events), "topic_summary_target_count": len(events), "topic_summary_error": nil, "topic_summary_retry_at": nil, "topic_summary_attempts": 0})

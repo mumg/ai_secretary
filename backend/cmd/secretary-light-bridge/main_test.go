@@ -68,3 +68,28 @@ func TestBundledPagesAndAPIExcludeAdministration(t *testing.T) {
 		t.Fatal("user API not forwarded", w.Code)
 	}
 }
+
+func TestOpaqueEditorAssetsKeepSandboxAcrossRemoteBridge(t *testing.T) {
+	origin := "http://127.0.0.1:39100"
+	handler := newHandler(t.TempDir(), origin, "token", roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Request: r, Body: io.NopCloser(strings.NewReader("editor")), Header: http.Header{"Content-Security-Policy": []string{"sandbox allow-scripts; default-src 'none'; script-src secretary.internal/api/v1/editor-assets/package/digest/editor/ 'unsafe-inline'; connect-src secretary.internal/api/v1/editor-assets/package/digest/editor/"}}}, nil
+	}))
+	for _, item := range []struct {
+		method, path, from string
+		status             int
+	}{{"GET", "/api/v1/editor-assets/package/digest/editor/engine.js", "null", 200}, {"GET", "/api/v1/tasks", "null", 403}, {"POST", "/api/v1/editor-assets/package/digest/editor/engine.js", "null", 403}, {"GET", "/api/v1/editor-assets/package/digest/editor/engine.js", "https://foreign.example.test", 403}} {
+		r := httptest.NewRequest(item.method, origin+item.path, nil)
+		r.Header.Set("Origin", item.from)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != item.status {
+			t.Fatal(item, w.Code)
+		}
+		if w.Code == 200 {
+			policy := w.Header().Get("Content-Security-Policy")
+			if strings.Contains(policy, "secretary.internal") || !strings.Contains(policy, "127.0.0.1:39100/api/v1/editor-assets/") || !strings.Contains(policy, "sandbox allow-scripts") {
+				t.Fatal(policy)
+			}
+		}
+	}
+}

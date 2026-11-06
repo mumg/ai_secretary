@@ -138,7 +138,7 @@ func (q *request) pluginBinaryOutput(plugin, step, run, body M) M {
 	}
 	// Check the ordinary result before creating any persistent side effect.
 	workflowValidateComponentOutput(component, obj(step, "input"), output, []int{0})
-	saved := q.saveToolFile(plugin, pick(parameters, "filename", "destination", "project_id"), data, step["id"], true)
+	saved := q.saveToolFile(plugin, pick(parameters, "filename", "destination", "project_id", "file_id"), data, step["id"], true)
 	for key, value := range saved {
 		result[key] = value
 	}

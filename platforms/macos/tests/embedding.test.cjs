@@ -6,10 +6,41 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { Manager, download, serve } = require('../../../embedding-service/desktop.cjs');
 const { AccelerationMonitor } = require('../../../embedding-service/llama-runtime.cjs');
+const { LocalMaintenance } = require('../../../embedding-service/local-maintenance.cjs');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const base = require('../../../embedding-service/model.json');
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 function result() { return { data: [{ index: 0, embedding: [1, ...Array(767).fill(0)] }] }; }
+test('repair waits for admitted lazy embedding load without deadlock and validates new vector', { timeout: 5000 }, async t => {
+  const started = deferred(), release = deferred(); let starts = 0, probes = 0;
+  const { manager } = await fixture(t, { initOptions: { lazy: true }, engineFactory: () => ({
+    running: false,
+    async start() { starts++; if (starts === 1) { started.resolve(); await release.promise; } this.running = true; },
+    async encode() { probes++; return result(); }, async stop() { this.running = false; },
+    diagnostics() { return { running: this.running, acceleration: { backend: 'metal', gpu_layers: 12 } }; },
+  }) });
+  const maintenance = new LocalMaintenance(manager);
+  const request = manager.encode({ model: base.model, input: ['synthetic text'] });
+  await started.promise;
+  const job = maintenance.restart({ target: 'embedding', require_gpu: true }, crypto.randomUUID());
+  assert.equal(job.state, 'queued');
+  // Embedding maintenance first waits for the asynchronous toggle barrier.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(job.state, 'waiting_for_idle'); assert.equal(starts, 1);
+  release.resolve(); await request; await maintenance.pending;
+  assert.equal(job.state, 'completed'); assert.equal(starts, 2); assert.equal(probes, 3);
+  assert.equal(manager.admissions, 0); assert.equal(job.results[0].embedding_probe, 'passed');
+});
+
+test('invalid embedding payload returns 400 with metadata but no request content', async t => {
+  const { manager } = await fixture(t);
+  for (const body of [null, { model: 'synthetic-private-model', input: ['synthetic private text'], dimensions: 12 }]) {
+    await assert.rejects(manager.encode(body), error => error.status === 400);
+  }
+  assert.equal(manager.lastRequestError.category, 'invalid_embedding_request');
+  assert.equal(manager.lastRequestError.dimensions_valid, false);
+  assert.doesNotMatch(JSON.stringify(manager.lastRequestError), /synthetic-private|synthetic private/);
+});
 async function fixture(t, options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'embedding-test-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

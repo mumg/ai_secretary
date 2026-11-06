@@ -1,0 +1,43 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font: 14px system-ui;
+  background: #fff;
+  color: #182230;
+}
+body {
+  display: flex;
+  flex-direction: column;
+}
+nav {
+  padding: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border-bottom: 1px solid #ccd2da;
+}
+button,
+select {
+  font: inherit;
+  padding: 6px 10px;
+  border: 1px solid #aeb8c6;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+#status {
+  overflow: auto;
+  max-height: 55px;
+}
+iframe {
+  flex: 1;
+  border: 0;
+  width: 100%;
+  min-height: 0;
+}

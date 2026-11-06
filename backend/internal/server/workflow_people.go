@@ -105,6 +105,10 @@ func (q *request) workflowPeopleWait(n workflowNode, env, step, run M) (string, 
 
 func (q *request) workflowExecutionTool(n workflowNode, env, step, run M) (string, []int) {
 	switch n.Type {
+	case "core.assignments.explain":
+		obj(env, "context")["tool_result"] = q.workflowAssignmentExplanation(n, env, run)
+	case "core.local_models.diagnose", "core.local_models.restart":
+		obj(env, "context")["tool_result"] = q.workflowLocalModels(n, env, step, run)
 	case "core.system.diagnose":
 		obj(env, "context")["tool_result"] = q.workflowSystemDiagnose(n, env, step, run)
 	case "core.application.capabilities":

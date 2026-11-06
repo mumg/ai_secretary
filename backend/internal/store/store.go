@@ -19,7 +19,7 @@ import (
 
 type Record map[string]any
 
-const LatestRevision = 120
+const LatestRevision = 121
 
 type DB interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)

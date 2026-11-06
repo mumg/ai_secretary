@@ -1,4 +1,7 @@
 'use strict';
+if (process.argv.includes('--secretary-editor-worker')) {
+  require('./editor-worker.cjs');
+} else {
 const language = require('./i18n.cjs');
 const { tr } = language;
 
@@ -228,4 +231,6 @@ else {
     }
     await start();
   }).catch(error => { dialog.showErrorBox(tr("AI Секретарь"), error.message); app.quit(); });
+}
+
 }

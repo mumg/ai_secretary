@@ -8,6 +8,22 @@ function fixture(t){
  const controller=w.SecretaryChatPreviews.create({host,onError:e=>errors.push(e),api:async(url,options={})=>{calls.push({url,options});return {items:[data]};}});
  t.after(()=>controller.destroy());return {w,host,controller,calls,errors,get data(){return data;},set data(value){data=value;}};
 }
+test('editor save refreshes the main chat preview, revision and download; render failure never shows the old PNG as current', async t => {
+ const f=fixture(t), file={id:'current-file',download_url:'/api/v1/files/current-file/download',filename:'sample.example',editor:{document_id:'doc'}};
+ f.data={...f.data,source_file:file,display_revision:1,pages:[{position:0,title:'Before',image_url:'/old.png'}]};
+ await f.controller.refresh('session-a');
+ f.data={...f.data,display_revision:2,preview_pending:true,pages:[]};
+ f.w.dispatchEvent(new f.w.CustomEvent('secretary-editor-saved',{detail:{file}}));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(f.host.textContent,/Версия 2/);assert.equal(f.host.querySelector('[data-preview-image]'),null);
+ assert.ok(f.host.querySelector('[data-preview-regenerate]'));
+ f.data={...f.data,preview_pending:false,pages:[{position:0,title:'After',image_url:'/new.png'}]};
+ f.w.dispatchEvent(new f.w.CustomEvent('secretary-editor-preview',{detail:{file}}));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.host.querySelector('[data-preview-image]').getAttribute('src'),'/new.png');
+ assert.equal(f.host.querySelector('.preview-save-image').getAttribute('href'),'/new.png');
+ await f.controller.refresh();assert.equal(f.host.querySelector('img').getAttribute('src'),'/new.png');
+});
 test('chat shows raster pages and notes without deciding approval or starting assembly',async t=>{
  const f=fixture(t);await f.controller.refresh('session-a');
  assert.equal(f.host.querySelector('figcaption span').textContent,'Первый <слайд>');assert.equal(f.host.querySelector('слайд'),null);assert.match(f.host.textContent,/Версия 2/);

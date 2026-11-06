@@ -4,6 +4,34 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
+test('llama logs join the timeline, filter separately, reset without duplicates and preserve application logs on failure', async t => {
+  const root = path.resolve(__dirname, '../public');
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), { url: 'http://localhost/admin', runScripts: 'outside-only' });
+  t.after(() => dom.window.close()); const w = dom.window;
+  const app = { time: '2026-10-06T10:00:00Z', level: 'INFO', msg: 'Application ready', component: 'server' };
+  const llama = { time: '2026-10-06T10:00:01Z', level: 'ERROR', msg: 'llama.cpp: out_of_memory', component: 'llama', fields: { task: 'embedding' } };
+  let count = 0; const urls = [];
+  w.fetch = async url => {
+    let result = { items: [] };
+    if (url.includes('/logs')) {
+      urls.push(url); count++;
+      result = { items: count === 1 ? [app] : [], next: 100, llama_logs: count < 3
+        ? { items: [llama], next: 'synthetic-cursor', reset: true, withheld: 4 }
+        : { status: 'unavailable', reason_code: 'local_service_unavailable' } };
+    }
+    return { ok: true, json: async () => url.endsWith('/sources') ? [] : result };
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/admin.js'), 'utf8') + '\nwindow.testPollLogs = () => pollLogs(logsGeneration);');
+  w.document.querySelector('[data-panel="logs"]').click(); await new Promise(resolve => setTimeout(resolve, 30));
+  const list = w.document.getElementById('logsList'), filter = w.document.getElementById('logsComponentFilter');
+  assert.equal(list.children.length, 2); assert.match(list.firstElementChild.textContent, /llama.cpp.*out_of_memory/);
+  assert.match(w.document.getElementById('llamaLogsInfo').textContent, /4/);
+  await w.testPollLogs(); assert.equal(list.children.length, 2); assert.match(urls[1], /llama_after=synthetic-cursor/);
+  filter.value = 'llama'; filter.dispatchEvent(new w.Event('change')); assert.equal(list.children.length, 1);
+  await w.testPollLogs(); assert.equal(w.document.getElementById('logsError').hidden, false);
+  filter.value = 'all'; filter.dispatchEvent(new w.Event('change')); assert.equal(list.children.length, 2);
+});
+
 test('settings logs load the latest entries and prepend updates from plugins', async t => {
   const root = path.resolve(__dirname, '../public');
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), {
