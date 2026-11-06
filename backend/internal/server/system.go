@@ -674,6 +674,10 @@ func (s *Server) refreshStatusSnapshot(ctx context.Context) (M, error) {
 func (q *request) processingStatus() M {
 	metrics := M{}
 	queued, stuck := 0.0, 0.0
+	for key, value := range q.ragQueueStatus() {
+		metrics[key] = value
+	}
+	queued += num(metrics, "rag_pending") + num(metrics, "rag_processing") + num(metrics, "rag_retry_waiting") + num(metrics, "rag_files_pending") + num(metrics, "rag_files_processing")
 	for _, spec := range [][3]string{{"events", "communication_events", "analysis_state"}, {"chat", "chat_requests", "status"}, {"contexts", "meeting_contexts", "status"}} {
 		counts := q.rows("SELECT " + spec[2] + " AS status,count(*) AS count FROM " + spec[1] + " GROUP BY " + spec[2])
 		for _, state := range []string{"PENDING", "PROCESSING", "FAILED"} {
