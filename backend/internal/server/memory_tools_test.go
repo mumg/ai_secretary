@@ -117,7 +117,7 @@ func TestMemoryForgetScopesRevisionAndTombstones(t *testing.T) {
 	entry := memoryFixture(t, s, "Common fixture", "COMMON-FORGET-702", "ACTIVE", nil, nil)
 	apply := func(q *request, id any, revision any) M {
 		env := M{"original": M{}, "context": M{}}
-		q.workflowMemoryTool(workflowNode{Type: "core.memory.forget", Parameters: M{"id": id, "revision": revision}}, env, M{}, M{})
+		q.workflowMemoryTool(workflowNode{Type: "core.memory.forget", Parameters: M{"id": id, "revision": revision, "scope": "common"}}, env, M{}, M{})
 		return obj(obj(env, "context"), "tool_result")
 	}
 	policyJob(t, s, func(q *request) {

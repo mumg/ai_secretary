@@ -1,5 +1,7 @@
 # Регрессионная проверка анализа писем
 
+`cases/llm-versioned-api.json` — исправлено добавление лишнего `/v1` к API с собственной версией. Регрессия проверяет генерацию, список моделей и диагностику на одном адресе; целевой набор прошёл.
+
 `cases/folder-knowledge-repeated-resource.json` — исправлено повторное чтение
 справочников при анализе папок. Добавлена исполняемая проверка сохранения памяти
 после повторов в одном и нескольких ответах модели и исправления цитат; тесты
@@ -575,6 +577,8 @@ LLM остаётся отдельной проверкой качества мо
 не подменяют его. Когда исправление случая ещё не готово, записывайте его в
 список «Ожидают решения» ниже, не выдавая за успешно пройденный тест.
 
+Диагностика отклонённых карточек, игнорирование и рекомендации из AI-чата: `cases/folder-knowledge-diagnostics.json`. Исполняемые проверки добавлены; автоматический прогон пока не выполнялся.
+
 Проверка статуса источника-папки и счётчиков индексации: `cases/folder-source-monitoring.json` (`TestFolderSourceMonitoringUsesScanAndIndex`).
 
 Сохранение полного содержания выбранного материала для ответа чата:
@@ -893,3 +897,13 @@ python3 -m unittest discover -s regression -p 'test_*.py'
 `cases/gitlab-review-ci-wrong-sha.json`: review получает только CI с SHA проверяемого коммита; результат старого pipeline и старого `head_pipeline` не выдаётся за успешную проверку новой ревизии (`previous commit pipeline` в `plugins/gitlab/plugin.test.mjs`).
 
 `cases/gitlab-source-review-history-cleanup.json`: удаление объекта или источника удаляет принадлежащие ему живые MR-запуски и контрольные точки, включая дочерние процессы, сохраняя историю независимого источника (`TestWorkflowMRSkillSourceDeletionErasesOwnedReviewHistory`).
+
+Различение пакетов и подключений в AI-чате: `cases/chat-plugin-package-connection.json`
+(`TestChatCapabilitiesSeparatePackagesFromConnections`). Проверка добавлена; локальный прогон не выполнялся.
+
+Поиск папки из корня дерева («Общее пространство»), родительской и соседней ветки в диагностике RAG: `cases/knowledge-folder-scope.json`
+(`TestKnowledgeDiagnosticsFindFolderAndExplainScope`). Проверка добавлена, прогон не выполнялся.
+
+Основания анализа YAML и справочников: `cases/document-evidence-references.json`
+(`TestKnowledgeEvidenceSourceReferences`, `TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory`).
+Проверки добавлены; локальный прогон не выполнялся.

@@ -27,6 +27,21 @@ func (q *request) projectSubtree(ids []string) []string {
 	return result
 }
 
+// The unnamed chat space is the root of the tree. Keep this read policy
+// separate from raw all_projects: session identity and memory write targets
+// must not change when an existing root conversation is continued.
+func chatReadsAllProjects(original M) bool {
+	return boolean(original, "all_projects") || len(stringsArray(original["tag_ids"])) == 0
+}
+
+// Describe the same expanded read scope used by archive, knowledge and memory.
+// all_projects takes precedence over project_ids; these are not write targets.
+func chatSearchScope(original M, projects any) M {
+	selected := stringsArray(original["tag_ids"])
+	return M{"all_projects": chatReadsAllProjects(original), "selected_project_ids": selected,
+		"project_ids": projects, "includes_descendants": true, "includes_common": true}
+}
+
 func (q *request) projectRows() []M {
 	return q.rows(`WITH RECURSIVE tree AS (
  SELECT t.*,t.name::text AS path,0 AS depth,ARRAY[t.normalized_name::text,t.id::text] AS ordering FROM tags t WHERE parent_id IS NULL

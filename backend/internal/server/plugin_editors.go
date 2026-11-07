@@ -154,7 +154,7 @@ func (s *Server) pluginEditorRoutes() {
 		// Do not hold workflow locks while a browser is working. Cancellation and
 		// lease/package changes revoke the isolated invocation promptly.
 		go func() {
-			ticker := time.NewTicker(500 * time.Millisecond)
+			ticker := time.NewTicker(100 * time.Millisecond)
 			defer ticker.Stop()
 			for {
 				select {

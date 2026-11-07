@@ -116,9 +116,19 @@ func (s *Server) chatExecutionRoutes() {
 	s.route("GET /api/v1/chat/requests/{id}/execution", false, func(q *request) any { return q.chatExecution(q.id("id")) })
 	s.route("POST /api/v1/chat/requests/{id}/control", true, func(q *request) any {
 		id := q.id("id")
-		row := q.one(`SELECT * FROM chat_requests WHERE id=$1 FOR UPDATE`, id)
 		b := q.body()
 		action := str(b, "action")
+		if action == "cancel" {
+			q.get("chat_requests", id)
+			check(s.stopChat(q.Context, id))
+			s.revokeSystemDiagnostics("chat:" + id)
+			for _, run := range q.wfRows(`SELECT * FROM wf_runs WHERE object_type='chat' AND object_id=$1 AND parent_id IS NULL`, id) {
+				q.workflowCancel(run, true)
+			}
+			q.chatActivity(id, "user-stop", "control", "cancel", M{})
+			return q.chatExecution(id)
+		}
+		row := q.one(`SELECT * FROM chat_requests WHERE id=$1 FOR UPDATE`, id)
 		q.grantSystemDiagnostics("chat:" + id)
 		if row["status"] == "COMPLETED" || row["status"] == "FAILED" {
 			fail(409, "Execution has finished")
@@ -130,12 +140,6 @@ func (s *Server) chatExecutionRoutes() {
 				value = "RUNNING"
 			}
 			q.exec(`UPDATE chat_requests SET control_state=$2,updated_at=now() WHERE id=$1`, id, value)
-		case "cancel":
-			q.server.revokeSystemDiagnostics("chat:" + id)
-			for _, r := range q.wfRows(`SELECT * FROM wf_runs WHERE object_type='chat' AND object_id=$1 AND parent_id IS NULL`, id) {
-				q.workflowCancel(r, true)
-			}
-			q.exec(`UPDATE chat_requests SET control_state='CANCELLED',status='FAILED',error='Выполнение отменено пользователем',updated_at=now() WHERE id=$1`, id)
 		case "update":
 			text := strings.TrimSpace(str(b, "text"))
 			if text == "" || len(text) > 16000 {

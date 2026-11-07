@@ -1,0 +1,9 @@
+{
+  "id": "folder-knowledge-diagnostics",
+  "kind": "folder_knowledge_diagnostics",
+  "condition": "A synthetic folder document produces a knowledge card whose evidence quote is absent from the source. The model repeats the same invalid evidence after repair feedback.",
+  "reported_behavior": "The folder card reports a system problem without useful document diagnostics or controls for ignoring the remark and discussing a correction.",
+  "expected_behavior": "Keep the folder healthy, retain a rejected-card diagnostic, provide diagnostics and ignoring through scoped AI-chat tools without declaring success, and apply explicit user guidance through a scoped AI tool before reanalysis. Old errors without a saved card must disclose that limitation.",
+  "automated_check": "TestKnowledgeDiagnosticsPreserveRejectedCardIgnoreAndChatGuidance; TestKnowledgeDiagnosticMissingSnapshotIsExplicit",
+  "validation": "Checks added; not executed during local development."
+}

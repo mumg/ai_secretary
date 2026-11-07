@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -371,9 +372,7 @@ func (s *Server) systemRoutes() {
 		}
 		path := "/api/version"
 		if openAICompatible(str(cfg, "provider")) {
-			if !strings.HasSuffix(base, "/v1") {
-				base += "/v1"
-			}
+			base = openAIBaseURL(base)
 			path = "/models"
 		}
 		var req *http.Request
@@ -532,10 +531,12 @@ func folderStatus(source, folder, metrics M) M {
 		status, message = "ERROR", folder["error"]
 	case folder["scanned_at"] == nil:
 		status, message = "BUSY", "Ожидает первого обхода папки"
-	case num(metrics, "source_documents_failed") > 0:
-		status, message = "DEGRADED", "Не все документы проиндексированы; обработка будет повторена"
 	case num(metrics, "source_documents_pending") > 0:
 		status, message = "BUSY", "Документы ожидают индексации"
+	case num(metrics, "source_documents_failed") > 0:
+		// A rejected document analysis is not a source/service outage. Keep
+		// errors in queue diagnostics without promising an unscheduled retry.
+		message = fmt.Sprintf("Проиндексировано документов: %.0f из %.0f", num(metrics, "source_documents_indexed"), num(metrics, "source_documents"))
 	}
 	return M{"id": "source-" + str(source, "id"), "label": source["label"],
 		"component_type": "event_loader", "status": status, "message": message,
@@ -890,9 +891,7 @@ func (s *Server) llmConnectionStatus(parent context.Context, cfg M, label string
 	field := "models"
 	id := "name"
 	if openAICompatible(str(cfg, "provider")) {
-		if !strings.HasSuffix(base, "/v1") {
-			base += "/v1"
-		}
+		base = openAIBaseURL(base)
 		path = "/models"
 		field = "data"
 		id = "id"

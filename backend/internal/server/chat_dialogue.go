@@ -61,12 +61,15 @@ func (q *request) chatDialogueView(id any, public bool) []M {
 func (s *Server) processChatControls(ctx context.Context) bool {
 	var id string
 	worked, err := s.job(ctx, func(q *request) bool {
-		rows := q.rows(`SELECT r.* FROM chat_requests r WHERE EXISTS(SELECT 1 FROM chat_activity a WHERE a.request_id=r.id AND a.kind='user' AND a.details->>'pending'='true' AND (a.details->>'retry_at' IS NULL OR (a.details->>'retry_at')::timestamptz<=now())) ORDER BY r.updated_at LIMIT 1`)
+		rows := q.rows(`SELECT r.* FROM chat_requests r WHERE r.control_state<>'CANCELLED' AND EXISTS(SELECT 1 FROM chat_activity a WHERE a.request_id=r.id AND a.kind='user' AND a.details->>'pending'='true' AND (a.details->>'retry_at' IS NULL OR (a.details->>'retry_at')::timestamptz<=now())) ORDER BY r.updated_at LIMIT 1`)
 		if len(rows) == 0 {
 			return false
 		}
 		row := rows[0]
 		id = str(row, "id")
+		guarded, stop := s.chatCancellationContext(q.Context, id)
+		defer stop()
+		q.Context = guarded
 		acquired := false
 		check(q.db.QueryRow(q.Context, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))`, "chat-control:"+id).Scan(&acquired))
 		if !acquired {
@@ -152,7 +155,10 @@ func (s *Server) processChatControls(ctx context.Context) bool {
 			}
 		}
 		q.chatActivity(id, "message-reply:"+fmt.Sprint(inbox[len(inbox)-1]["id"]), "assistant", str(decision, "reply"), replyDetails)
-		q.one(`SELECT id FROM chat_requests WHERE id=$1 FOR UPDATE`, id)
+		current := q.one(`SELECT id,control_state FROM chat_requests WHERE id=$1 FOR UPDATE`, id)
+		if current["control_state"] == "CANCELLED" {
+			fail(409, "Execution was cancelled")
+		}
 		pending := q.rows(`SELECT id FROM chat_activity WHERE request_id=$1 AND kind='user' AND details->>'pending'='true'`, id)
 		if len(pending) > 0 && state != "CANCELLED" {
 			q.exec(`UPDATE chat_activity SET details=jsonb_set(details,'{previous_state}',to_jsonb($2::text)) WHERE request_id=$1 AND kind='user' AND details->>'pending'='true'`, id, state)
@@ -167,6 +173,11 @@ func (s *Server) processChatControls(ctx context.Context) bool {
 		return true
 	})
 	if err != nil && id != "" {
+		var cancelled bool
+		_ = s.Pool.QueryRow(ctx, `SELECT control_state='CANCELLED' FROM chat_requests WHERE id=$1`, id).Scan(&cancelled)
+		if cancelled {
+			return true
+		}
 		_, _ = s.Pool.Exec(ctx, `UPDATE chat_activity SET details=jsonb_set(details,'{retry_at}',to_jsonb($2::text)) WHERE request_id=$1 AND kind='user' AND details->>'pending'='true'`, id, time.Now().Add(30*time.Second).Format(time.RFC3339Nano))
 		(&chatLiveWriter{server: s, ctx: ctx, id: id}).publish(chatUpdate{Stage: "retrying", Message: "Не удалось обработать уточнение. Повторю попытку; сообщение сохранено."})
 		slog.Warn("chat control retry pending", "error_type", fmt.Sprintf("%T", err))

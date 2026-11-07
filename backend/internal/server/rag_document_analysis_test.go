@@ -23,7 +23,7 @@ func TestFolderKnowledgeCommitsBeforeEmbeddingFailure(t *testing.T) {
 		if input["skills"] != nil {
 			return M{"skill_ids": []string{}, "reason": "Обычный документ"}
 		}
-		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран регламент", "notes": []M{{"key": "rule", "title": "Регламент", "content": input["content"], "evidence": []string{str(input, "content")}}}, "limitations": []string{}}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран регламент", "notes": []M{{"key": "rule", "title": "Регламент", "content": input["content"], "evidence": knowledgeTestEvidence(input, str(input, "content"))}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) || !s.processRAG(context.Background()) {
 		t.Fatal("Document pipeline did not run")
@@ -62,7 +62,12 @@ func TestFolderKnowledgeSelectsSkillsAndUpdatesSourceOwnedMemory(t *testing.T) {
 		if len(inventory) > 0 && len(workflowRecords(input["resources"])) == 0 {
 			return M{"action": "read", "resource_ids": []string{str(inventory[0], "id")}, "summary": "", "notes": []M{}, "limitations": []string{}}
 		}
-		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран документ", "notes": []M{{"key": "source-fact", "title": "Демонстрационный факт", "content": input["content"], "evidence": []string{str(input, "content")}}}, "limitations": []string{"Покрытие: текущий файл"}}
+		evidence := knowledgeTestEvidence(input, str(input, "content"))
+		if loaded := workflowRecords(input["resources"]); len(loaded) > 0 {
+			source := obj(loaded[0], "evidence_source")
+			evidence = append(evidence, M{"source_id": source["source_id"], "version": source["version"], "start_line": 1, "end_line": 1, "start_column": 0, "end_column": 0})
+		}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран документ", "notes": []M{{"key": "source-fact", "title": "Демонстрационный факт", "content": input["content"], "evidence": evidence}}, "limitations": []string{"Покрытие: текущий файл"}}
 	})
 	scan := func() {
 		ragJob(t, s, func(q *request) { q.exec("UPDATE rag_folders SET next_scan_at=now() WHERE id=$1", folderID) })
@@ -85,6 +90,13 @@ func TestFolderKnowledgeSelectsSkillsAndUpdatesSourceOwnedMemory(t *testing.T) {
 		analysis := obj(obj(doc, "metadata"), "knowledge_analysis")
 		if strings.Join(stringsArray(analysis["skill_ids"]), ",") != "synthetic-architecture" {
 			t.Fatal("Skill not selected", analysis)
+		}
+		provenance := workflowRecords(analysis["evidence"])
+		if len(provenance) != 1 || len(workflowRecords(provenance[0]["evidence"])) != 2 {
+			t.Fatal("document and resource provenance not saved", analysis)
+		}
+		if !strings.Contains(str(q.one("SELECT content FROM memory_entries WHERE origin_document_id=$1", doc["id"]), "content"), "Справочник") {
+			t.Fatal("schema evidence was not labeled separately in memory")
 		}
 		memoryID = str(q.one("SELECT * FROM memory_entries WHERE origin_document_id=$1", doc["id"]), "id")
 	})
@@ -166,7 +178,7 @@ func TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t *testing.T) {
 		if len(stringsArray(obj(input, "resource_read_status")["already_loaded_ids"])) != 1 {
 			t.Error("Model was not informed that the resource is already available")
 		}
-		return M{"action": "finish", "resource_ids": []string{}, "summary": "Architecture analyzed", "notes": []M{{"key": "system", "title": "Synthetic system", "content": content, "evidence": []string{content}}}, "limitations": []string{}}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Architecture analyzed", "notes": []M{{"key": "system", "title": "Synthetic system", "content": content, "evidence": knowledgeTestEvidence(input, content)}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) {
 		t.Fatal("Folder was not scanned")
@@ -200,7 +212,7 @@ func TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory(t *testing.T) {
 			}
 			quote = content
 		}
-		return M{"action": "finish", "resource_ids": []string{}, "summary": "Rules analyzed", "notes": []M{{"key": "rule", "title": "Правило", "content": "Хранить журнал изменений.", "evidence": []string{quote}}}, "limitations": []string{}}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Rules analyzed", "notes": []M{{"key": "rule", "title": "Правило", "content": "Хранить журнал изменений.", "evidence": knowledgeTestEvidence(input, quote)}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) {
 		t.Fatal("Folder was not scanned")
@@ -226,16 +238,21 @@ func TestFolderKnowledgeRequiresLiteralEvidenceAndExplicitStructuredOptIn(t *tes
 			t.Fatal("Analysis enabled unrelated code/noise", name)
 		}
 	}
-	var caught apiError
-	func() {
-		defer func() {
-			if value := recover(); value != nil {
-				caught = value.(apiError)
-			}
-		}()
-		folderKnowledgeNotes(M{"notes": []M{{"key": "a", "title": "Факт", "content": "Неизвестное утверждение", "evidence": []string{"Придуманная цитата"}}}}, "Известный текст")
-	}()
-	if caught.Status != 422 {
-		t.Fatal("Invented evidence accepted")
+	_, issues := resolveKnowledgeEvidence(M{"notes": []M{{"key": "a", "title": "Факт", "content": "Неизвестное утверждение", "evidence": []string{"Придуманная цитата"}}}}, map[string]M{"document": knowledgeEvidenceSource("document", "v1", "source.txt", "Известный текст")})
+	if len(issues) == 0 {
+		t.Fatal("Generated quote accepted instead of a source reference")
 	}
+}
+
+// Return a real line reference for a literal fixture; invalid quotes exercise
+// the production reference-repair path using an out-of-range line.
+func knowledgeTestEvidence(input M, quote string) []M {
+	source := obj(input, "document_source")
+	content := str(input, "content")
+	start, end := int(num(source, "line_count"))+1, int(num(source, "line_count"))+1
+	if offset := strings.Index(content, quote); offset >= 0 {
+		start = strings.Count(content[:offset], "\n") + 1
+		end = start + strings.Count(quote, "\n")
+	}
+	return []M{{"source_id": "document", "version": source["version"], "start_line": start, "end_line": end, "start_column": 0, "end_column": 0}}
 }

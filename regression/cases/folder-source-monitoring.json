@@ -2,7 +2,7 @@
   "id": "folder-source-monitoring",
   "kind": "folder_source_monitoring",
   "condition": "An enabled synthetic folder source contains a UTF-8 Markdown document. The worker successfully scans it, with no mail events or source heartbeats.",
-  "reported_behavior": "Monitoring displays No data and zero mail counters although folder documents are already stored.",
-  "expected_behavior": "Report scan and indexing state with document totals, indexed, pending and failed counts. Show access errors while retaining saved documents, recover after access is restored, and distinguish disabled and successfully scanned empty folders.",
+  "reported_behavior": "Monitoring displays No data and zero mail counters although folder documents are already stored. A rejected knowledge card also marks an available folder as a degraded system component and promises a retry with no scheduled attempt.",
+  "expected_behavior": "Report scan and indexing state with document totals, indexed, pending and failed counts. Show access errors while retaining saved documents, recover after access is restored, and distinguish disabled and successfully scanned empty folders. Failed document analysis remains visible in indexing diagnostics without changing folder health or promising an unscheduled retry.",
   "automated_check": "TestFolderSourceMonitoringUsesScanAndIndex"
 }
