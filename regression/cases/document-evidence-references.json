@@ -1,0 +1,9 @@
+{
+  "id": "document-evidence-references",
+  "kind": "document_evidence_references",
+  "condition": "Synthetic YAML contains separated identity fields, a source typo, several list items and a reference to a loaded schema.",
+  "reported_behavior": "Generated evidence quotes a schema as the current document, joins fragments, skips intervening lines or corrects source spelling; document knowledge is rejected.",
+  "expected_behavior": "Resolve versioned source line references on the server, preserve exact source text, distinguish loaded schema references, require current-document evidence, reject unread or stale references and report all invalid card references.",
+  "automated_check": "TestKnowledgeEvidenceSourceReferences; TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory",
+  "validation": "Checks added; not executed during local development."
+}

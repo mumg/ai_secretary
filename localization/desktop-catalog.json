@@ -4346,5 +4346,21 @@
   "Индексация включает анализ документов и обновление памяти, если они включены, и создание эмбеддингов. Чтение файлов учитывается отдельно.": {
     "en": "Indexing includes document analysis and memory updates when enabled, and embedding generation. File extraction is counted separately.",
     "zh": "索引包括启用的文档分析和记忆更新，以及嵌入生成。文件读取单独统计。"
+  },
+  "Стоп": {
+    "en": "Stop",
+    "zh": "停止"
+  },
+  "Останавливаю…": {
+    "en": "Stopping…",
+    "zh": "正在停止…"
+  },
+  "Выполнение отменено пользователем": {
+    "en": "Execution cancelled by the user",
+    "zh": "执行已被用户取消"
+  },
+  "Не удалось остановить выполнение: {0}": {
+    "en": "Could not stop execution: {0}",
+    "zh": "无法停止执行：{0}"
   }
 }

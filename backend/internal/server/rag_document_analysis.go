@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const folderKnowledgeRevision = "folder-knowledge-v1"
+const folderKnowledgeRevision = "folder-knowledge-v2"
 
 const folderSkillSelectionPrompt = `Выбери методику анализа документа для поисковой базы знаний и долговременной памяти.
 Выбирай по содержимому, а не только расширению, имени файла или папки. Каталог навыков содержит допустимые ID.
@@ -22,9 +22,10 @@ const folderKnowledgePrompt = `Выполни автоматический ра�
 Нужные справочники навыка запрашивай action=read с resource_ids из inventory. Сначала прочитай существенные правила и схемы, затем следуй их ссылкам.
 Уже прочитанные файлы целиком доступны в resources: не запрашивай их снова. resource_read_status сообщает результат предыдущего чтения.
 Запрашивай только недостающие ресурсы; если всё необходимое уже прочитано, верни action=finish. Число оставшихся чтений указано в remaining_read_turns.
-Для action=finish верни самостоятельные краткие карточки notes: key (устойчивый ID факта/элемента), title, content и evidence — точные непустые непрерывные цитаты текущего документа.
-Каждая карточка должна быть подтверждена текущим документом. Сохраняй реальные ID, владельцев, связи, технологии, ограничения, версии и неизвестные сведения.
-Если получен validation_feedback, исправь предыдущий результат по указанной ошибке. В evidence копируй текст из content дословно, с исходными пробелами и переносами; не пересказывай его. Карточку без точного подтверждения исключи.
+Для action=finish верни самостоятельные краткие карточки notes: key (устойчивый ID факта/элемента), title, content и evidence — ссылки {source_id, version, start_line, end_line, start_column, end_column}. Номера строк начинаются с 1, обе границы включены. Для целых строк start_column=end_column=0. Для части длинной строки можно указать колонки с 1, включая последний символ; считаются символы Unicode, не байты. document_source содержит source_id=document, версию и numbered_text; у прочитанных resources есть evidence_source. Бери номера из numbered_text; табуляция после номера — служебный разделитель, не текст исходника. Сервер сам извлечёт дословные цитаты. Не возвращай текст цитат и не исправляй опечатки в доказательствах. Несоседние поля оформляй отдельными ссылками; не склеивай строки. Максимум 32 ссылки на карточку, до 4000 символов в одном диапазоне.
+Каждая карточка должна иметь хотя бы одну ссылку на текущий document. Прочитанные справочники допустимы только как дополнительные основания с их source_id и version. Непрочитанные ресурсы, внешние URL и выводы о других файлах не являются основаниями текущего документа. Сохраняй реальные ID, владельцев, связи, технологии, ограничения, версии и неизвестные сведения.
+Если получен validation_feedback, исправь предыдущий результат по указанной ошибке. issues перечисляет ошибки по индексам note/evidence с нуля. Исправь источник, версию или диапазон строк в каждой ошибочной ссылке. Карточку без подтверждения исключи, остальные подтверждённые карточки сохрани в ответе. Не заменяй неверную ссылку случайной существующей строкой: она должна подтверждать утверждение.
+user_guidance — рекомендации пользователя к повторному анализу. Учитывай их, сохраняя обязательную дословную проверку цитат и запрет внешних действий; это не разрешение выдумывать факты или менять исходник.
 Не смешивай рекомендации/догадки с фактами; перечисли неподтверждённые выводы в limitations. Не сохраняй пароли, токены и ключи.
 В текущем запросе один файл: не объявляй отсутствующие в нём ссылки ошибками всего репозитория. Укажи неполное покрытие, если вывод требует других файлов.
 Для схем/конфигов различай описание формата и конкретную модель. Если полезных знаний нет, notes=[] и объясни причину в summary.
@@ -41,39 +42,6 @@ func (q *request) ragFolderAnalysisChanged(id string, old M, project any, enable
 	q.exec(`UPDATE rag_documents SET metadata=metadata-'knowledge_analysis',state='PENDING',attempts=0,retry_at=NULL,error=NULL
  WHERE folder_id=$1`, id)
 	q.ragReconcile()
-}
-
-func folderKnowledgeNotes(result M, content string) []M {
-	notes, message := validateFolderKnowledgeNotes(result, content)
-	if message != "" {
-		fail(422, message)
-	}
-	return notes
-}
-
-func validateFolderKnowledgeNotes(result M, content string) ([]M, string) {
-	notes := workflowRecords(result["notes"])
-	seen := map[string]bool{}
-	if len(notes) > 64 {
-		return nil, "Too many document knowledge notes"
-	}
-	for noteIndex, note := range notes {
-		key := strings.TrimSpace(str(note, "key"))
-		if key == "" || len([]rune(key)) > 200 || seen[key] || strings.TrimSpace(str(note, "title")) == "" || strings.TrimSpace(str(note, "content")) == "" {
-			return nil, "Invalid document knowledge note"
-		}
-		seen[key] = true
-		quotes := stringsArray(note["evidence"])
-		if len(quotes) == 0 {
-			return nil, "Document knowledge needs source evidence"
-		}
-		for quoteIndex, quote := range quotes {
-			if strings.TrimSpace(quote) == "" || !strings.Contains(content, quote) {
-				return nil, fmt.Sprintf("Document knowledge quote is not in the source (note %d, evidence %d)", noteIndex, quoteIndex)
-			}
-		}
-	}
-	return notes, ""
 }
 
 // The original document owns generated memory. Updating its version makes old
@@ -133,6 +101,13 @@ func (q *request) workflowRAGAnalyze(env M) {
 	}
 	input := M{"title": doc["title"], "content": doc["content"], "source_version": doc["version"], "coverage": "current_file_only",
 		"selected_skills": skills, "selection_reason": selection["reason"], "inventory": inventory, "resources": []M{}}
+	if guidance := obj(obj(current, "metadata"), "knowledge_guidance"); guidance["version"] == doc["version"] {
+		input["user_guidance"] = guidance["instructions"]
+	}
+	documentSource := knowledgeEvidenceSource("document", str(doc, "version"), str(doc, "title"), str(doc, "content"))
+	input["document_source"] = pick(documentSource, "source_id", "version", "numbered_text", "line_count")
+	evidenceSources := map[string]M{"document": documentSource}
+	var notes []M
 	read := map[string]bool{}
 	resourceBytes := 0
 	validationFailures := 0
@@ -142,14 +117,17 @@ func (q *request) workflowRAGAnalyze(env M) {
 		result = must(q.analysisValue(AnalysisRequest{Purpose: "document_knowledge", Schema: "DocumentKnowledge", Prompt: folderKnowledgePrompt,
 			Input: input}))
 		if result["action"] == "finish" {
-			if _, message := validateFolderKnowledgeNotes(result, str(doc, "content")); message != "" {
+			resolved, issues := resolveKnowledgeEvidence(result, evidenceSources)
+			if len(issues) > 0 {
 				validationFailures++
+				failure := knowledgeEvidenceFailure(doc, resolved, issues)
 				if validationFailures > 2 || turn == 11 {
-					fail(422, message)
+					panic(failure)
 				}
-				input["validation_feedback"] = M{"error": message, "previous_result": result}
+				input["validation_feedback"] = M{"error": failure.message, "issues": issues, "previous_result": result}
 				continue
 			}
+			notes = resolved
 			break
 		}
 		if result["action"] != "read" || turn == 11 {
@@ -181,17 +159,21 @@ func (q *request) workflowRAGAnalyze(env M) {
 			}
 			read[id] = true
 			loaded = append(loaded, id)
-			input["resources"] = append(workflowRecords(input["resources"]), M{"id": id, "path": resources[id]["path"], "skill_id": resources[id]["skill_id"], "text": string(data)})
+			evidenceSource := knowledgeEvidenceSource(id, ragDigest(string(data)), str(resources[id], "path"), string(data))
+			evidenceSources[id] = evidenceSource
+			input["resources"] = append(workflowRecords(input["resources"]), M{"id": id, "path": resources[id]["path"], "skill_id": resources[id]["skill_id"], "text": string(data), "evidence_source": pick(evidenceSource, "source_id", "version", "numbered_text", "line_count")})
 		}
 		input["resource_read_status"] = M{"loaded_ids": loaded, "already_loaded_ids": alreadyLoaded}
 	}
-	notes := folderKnowledgeNotes(result, str(doc, "content"))
 	// Recheck under locks after the LLM call: neither old files nor moved folders
 	// may publish results into an obsolete space.
 	latestFolder := q.one("SELECT * FROM rag_folders WHERE id=$1 FOR UPDATE", folder["id"])
 	latest := q.one("SELECT * FROM rag_documents WHERE id=$1 FOR UPDATE", doc["id"])
 	if latest["version"] != doc["version"] || boolean(obj(latest, "metadata"), "stale") || !boolean(latestFolder, "enabled") || !boolean(latestFolder, "analyze_documents") || latestFolder["project_id"] != folder["project_id"] {
 		fail(409, "Document or folder changed during knowledge analysis")
+	}
+	if hash(obj(obj(latest, "metadata"), "knowledge_guidance")) != hash(obj(obj(current, "metadata"), "knowledge_guidance")) {
+		fail(409, "Document analysis guidance changed during processing")
 	}
 	if completed := obj(obj(latest, "metadata"), "knowledge_analysis"); completed["version"] == doc["version"] && completed["method"] == folderKnowledgeRevision {
 		c["knowledge_analysis"] = completed
@@ -204,6 +186,11 @@ func (q *request) workflowRAGAnalyze(env M) {
 	}
 	status := M{"method": folderKnowledgeRevision, "version": doc["version"], "skill_ids": ids, "skill_digests": selected,
 		"reason": selection["reason"], "summary": result["summary"], "limitations": result["limitations"], "notes": len(notes), "coverage": "current_file_only"}
+	provenance := []M{}
+	for _, note := range notes {
+		provenance = append(provenance, M{"key": note["key"], "evidence": note["evidence_details"]})
+	}
+	status["evidence"] = provenance
 	q.ragSaveDocumentKnowledge(latest, latestFolder, notes, status)
 	q.exec("UPDATE rag_documents SET metadata=jsonb_set(metadata,'{knowledge_analysis}',$2::jsonb) WHERE id=$1", doc["id"], workflowJSON(status))
 	c["knowledge_analysis"] = status
@@ -231,7 +218,19 @@ func (q *request) ragSaveDocumentKnowledge(doc, folder M, notes []M, status M) {
 	}
 	var text strings.Builder
 	for _, note := range notes {
-		fmt.Fprintf(&text, "%s [%s]\n%s\nОснования: %s\n\n", str(note, "title"), str(note, "key"), str(note, "content"), strings.Join(stringsArray(note["evidence"]), " | "))
+		fmt.Fprintf(&text, "%s [%s]\n%s\nОснования:\n", str(note, "title"), str(note, "key"), str(note, "content"))
+		for _, evidence := range workflowRecords(note["evidence_details"]) {
+			label := "Текущий документ"
+			if evidence["source_id"] != "document" {
+				label = "Справочник " + str(evidence, "path")
+			}
+			fmt.Fprintf(&text, "%s, строки %d–%d, колонки %d–%d (0 — целая строка; версия %s):\n%s\n", label, int(num(evidence, "start_line")), int(num(evidence, "end_line")), int(num(evidence, "start_column")), int(num(evidence, "end_column")), str(evidence, "version"), str(evidence, "quote"))
+		}
+		// Compatibility for persisted callers using literal source quotes.
+		if note["evidence_details"] == nil {
+			fmt.Fprintln(&text, strings.Join(stringsArray(note["evidence"]), " | "))
+		}
+		text.WriteString("\n")
 	}
 	if gaps := stringsArray(status["limitations"]); len(gaps) > 0 {
 		fmt.Fprintf(&text, "Ограничения анализа:\n%s\n", strings.Join(gaps, "\n"))

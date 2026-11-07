@@ -158,8 +158,8 @@ func TestMemoryContextIncludesOnlyEffectiveScopedEntries(t *testing.T) {
 		q.archiveAnswer(M{"query": "Какой общий протокол?", "tag_ids": []string{}}, nil)
 	})
 	raw = string(must(json.Marshal(memoryLastAnswer(t, probe)["records"])))
-	if !strings.Contains(raw, "COMMON_COBALT_PROTOCOL") || strings.Contains(raw, "CHILD_AMBER_PROTOCOL") {
-		t.Fatal("common scope leaked project memory")
+	if !strings.Contains(raw, "COMMON_COBALT_PROTOCOL") || !strings.Contains(raw, "CHILD_AMBER_PROTOCOL") || !strings.Contains(raw, "OTHER_SCOPE_DO_NOT_USE") {
+		t.Fatal("root scope lost descendant memory")
 	}
 	ragJob(t, s, func(q *request) {
 		q.archiveAnswer(M{"query": "Какие протоколы во всех проектах?", "all_projects": true}, nil)

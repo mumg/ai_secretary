@@ -576,9 +576,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	endpoint := base + "/api/chat"
 	openai := openAICompatible(str(cfg, "provider"))
 	if openai {
-		if !strings.HasSuffix(base, "/v1") {
-			base += "/v1"
-		}
+		base = openAIBaseURL(base)
 		endpoint = base + "/chat/completions"
 		payload = M{"model": cfg["model"], "messages": messages, "stream": true, "temperature": cfg["temperature"], "stream_options": M{"include_usage": true}}
 		if builtinLLMProvider(str(cfg, "provider")) {
@@ -1177,7 +1175,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 	archiveCount := len(records)
 	// Prepared summaries and memory are retrieved without another analysis pass.
 	publish(chatUpdate{Stage: "knowledge", Message: "Ищу в базе знаний по словам и смыслу"})
-	rag := q.ragSearch(resolveSearch(query, m["history"]), stringsArray(m["tag_ids"]), boolean(m, "all_projects"), 10)
+	rag := q.ragSearch(resolveSearch(query, m["history"]), stringsArray(m["tag_ids"]), chatReadsAllProjects(m), 10)
 	searchState := chatRetrievalSearchState{}
 	searchState.observe(rag)
 	publish(chatUpdate{Stage: "knowledge_found", Message: fmt.Sprintf("В базе знаний найдено материалов: %d; режим поиска: %s", len(rag["items"].([]M)), str(rag, "mode"))})
@@ -1200,7 +1198,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 		addKnowledge(row)
 	}
 	publish(chatUpdate{Stage: "memory", Message: "Проверяю память проекта"})
-	for _, memory := range q.ragActiveMemory(stringsArray(m["tag_ids"]), boolean(m, "all_projects")) {
+	for _, memory := range q.ragActiveMemory(stringsArray(m["tag_ids"]), chatReadsAllProjects(m)) {
 		key := fmt.Sprintf("E%d", len(references)+1)
 		references = append(references, M{"key": key, "kind": "memory", "id": memory["id"], "title": memory["title"], "source_label": "Память", "occurred_at": nil, "snippet": bounded(str(memory, "content"), 1000), "source_url": nil})
 		records = append(records, M{"reference_id": key, "kind": "memory", "memory_kind": memory["kind"], "project_id": memory["project_id"], "body": memory["content"]})
@@ -1256,7 +1254,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 			for _, task := range followupTasks {
 				addTask(task)
 			}
-			found := q.ragSearch(followup, stringsArray(m["tag_ids"]), boolean(m, "all_projects"), 10)
+			found := q.ragSearch(followup, stringsArray(m["tag_ids"]), chatReadsAllProjects(m), 10)
 			searchState.observe(found)
 			for _, row := range found["items"].([]M) {
 				addKnowledge(row)

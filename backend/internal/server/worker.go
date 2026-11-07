@@ -30,6 +30,9 @@ func (s *Server) job(ctx context.Context, fn func(*request) bool) (worked bool, 
 			if e, ok := v.(*sourceFailure); ok {
 				err = e
 			}
+			if e, ok := v.(*documentKnowledgeFailure); ok {
+				err = e
+			}
 			if e, ok := v.(apiError); ok && e.Status < 500 {
 				err = e
 			}

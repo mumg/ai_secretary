@@ -213,13 +213,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const detail = Array.isArray(body.detail)
         ? body.detail.map((x) => x.msg).join("; ")
         : body.detail;
-      throw new Error(
+      const error = new Error(
         response.status === 404
           ? tr("Запись не найдена. Возможно, она была удалена.")
           : response.status === 401 || response.status === 403
             ? tr("Нет доступа. Проверьте клиентский сертификат.")
             : detail || tr("Сервер вернул ошибку {0}", response.status),
       );
+      error.status=response.status;
+      throw error;
     }
     return response.status === 204 ? null : response.json();
   }
@@ -356,7 +358,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     memoryProjectsLoaded=true;
   }
-  function knowledgePath(id) { const scope=state.chatScope || $("chat-project").value; return `/rag/documents/${id}?format=markdown&${scope==="*"?"all_projects=true":`project_ids=${encodeURIComponent(scope)}`}`; }
+  function knowledgePath(id) { const scope=state.chatScope || $("chat-project").value; return `/rag/documents/${id}?format=markdown&${(!scope||scope==="*")?"all_projects=true":`project_ids=${encodeURIComponent(scope)}`}`; }
   function knowledgeHTML(x) {
     return head(tr("База знаний"))+`<h2>${e(x.title)}</h2><p class="muted">${e(({analysis:tr("Результаты анализа"),thread:tr("Резюме переписки"),result:tr("Итоги встречи"),memory:tr("Память"),document:tr("Документ")})[x.metadata?.kind || x.kind] || x.metadata?.kind || x.kind)} · ${e(date(x.updated_at))}</p>${x.metadata?.truncated || x.has_more ? `<p>${tr("Показан фрагмент материала")}</p>`:""}${markdown(x.content)}${x.has_more?`<button data-knowledge-more>${tr("Показать ещё")}</button>`:""}${x.metadata?.source_kind ? openButton(x.metadata.source_kind,x.metadata.source_record_id,tr("Открыть оригинал")):""}`;
   }
@@ -1370,7 +1372,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         try { update = JSON.parse(event.data); } catch { return; }
         if (update.type !== "chat_update" || update.id !== row.id) return;
         const current = state.chatRows.find(item => item.id === row.id);
-        if (!current) return;
+        if (!current || current.control_state === "CANCELLED") return;
         current.live = update;
         if (update.status) current.status = update.status;
         for (const key of ['control_state', 'work_state', 'created_at', 'updated_at', 'completed_at']) if (update[key] != null) current[key] = update[key];
@@ -1407,6 +1409,54 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       }
       paintNewCounts(result.new_counts);
     }});
+  let chatSubmission = null;
+  const stoppingChatRequests = new Set();
+  function activeChatRequests() {
+    return state.chatRows.filter(row => !["COMPLETED", "FAILED", "CANCELLED"].includes(row.status));
+  }
+  function updateChatStop() {
+    const submitting = chatSubmission && chatSubmission.session === state.chatSession;
+    const active = activeChatRequests();
+    const stopping = (submitting && chatSubmission.stopped) || active.some(row => stoppingChatRequests.has(row.id));
+    $("chat-stop").disabled = !!stopping || (!submitting && !active.length);
+    $("chat-stop").textContent = tr(stopping ? "Останавливаю…" : "Стоп");
+  }
+  async function cancelChatRequest(row) {
+    if (stoppingChatRequests.has(row.id)) return;
+    stoppingChatRequests.add(row.id);
+    updateChatStop();
+    try {
+      const result = await api(`/chat/requests/${encodeURIComponent(row.id)}/control`, {method:"POST",body:JSON.stringify({action:"cancel"})});
+      const patch={status:result.status,control_state:result.control_state,work_state:"cancelled",error:tr("Выполнение отменено пользователем"),live:null};
+      Object.assign(row,patch);
+      const current=state.chatRows.find(item=>item.id===row.id);
+      if(current)Object.assign(current,patch);
+    } catch (error) {
+      // Completion may win the race; reload instead of misreporting cancellation.
+      if (error.status === 409) {
+        const fresh=await api(`/chat/requests/${encodeURIComponent(row.id)}`);
+        Object.assign(row,fresh);
+        const current=state.chatRows.find(item=>item.id===row.id);
+        if(current)Object.assign(current,fresh);
+      } else throw error;
+    } finally {
+      stoppingChatRequests.delete(row.id);
+      watchChatRows();
+      renderChat();
+    }
+  }
+  async function stopChat() {
+    if ($("chat-stop").disabled) return;
+    if (chatSubmission && chatSubmission.session === state.chatSession) chatSubmission.stopped = true;
+    const rows = activeChatRequests();
+    updateChatStop();
+    errorBox("chat-error", "");
+    const results = await Promise.allSettled(rows.map(cancelChatRequest));
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) errorBox("chat-error", tr("Не удалось остановить выполнение: {0}", failText(failed.reason)));
+    updateChatStop();
+  }
+  $("chat-stop").onclick = stopChat;
  function renderChat() {
  chatPreviews?.selectSession(state.chatSession);
     const scroller = $("chat-scroll"),
@@ -1432,6 +1482,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       .forEach((el, i) => enhance(el, state.chatRows[i].references));
     chatPreviews?.render();
     const activeReply = [...state.chatRows].reverse().find(row => !["COMPLETED","FAILED"].includes(row.status));
+    updateChatStop();
     const statusRow = activeReply || state.chatRows.at(-1);
     $("chat-status").innerHTML = window.SecretaryObjectChat?.composerStatusHTML(statusRow) || "";
     $("chat-status").hidden = !statusRow;
@@ -2116,6 +2167,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const query=draftQuery.trim()?draftQuery:(chatFiles.items().length?tr("Помоги с прикреплёнными файлами."):"");
     if (!query || $("send").disabled) return;
     let fileKey=state.chatSession||"new:"+(state.chatScope||"");
+    const submission={session:state.chatSession,stopped:false};
+    chatSubmission=submission;updateChatStop();
     chatFiles.setBusy(true);
     $("send").disabled = true;
     $("chat-quick-replies").replaceChildren();
@@ -2128,8 +2181,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         const created=await api("/chat/sessions",{method:"POST",body:JSON.stringify(scope)});session=created.id;
         if(revision===chatRevision){state.chatSession=session;state.chatSessions.unshift(created);chatFiles.move(fileKey,session);delete state.chatDrafts[fileKey];fileKey=session;state.chatDrafts[session]=$("message").value;renderChatSessions();saveLocation(true);}
       }
+      if(submission.session===null)submission.session=session;
+      updateChatStop();
+      if(submission.stopped)return;
       const file_ids=await chatFiles.collect(session,fileKey);
+      if(submission.stopped)return;
       const row=await api("/chat/requests",{method:"POST",body:JSON.stringify({query,history:[],session_id:session,...scope,...(file_ids.length?{file_ids}:{})})});
+      // Do not abort the POST: the server may already have accepted it. Cancel
+      // by the returned ID so a stop during submission cannot orphan a process.
+      if(submission.stopped)await cancelChatRequest(row);
       chatFiles.clear(fileKey);
       if(revision!==chatRevision||session!==state.chatSession)return;
       chatRevision++;
@@ -2146,7 +2206,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         "chat",
       );
     } finally {
-      $("send").disabled = false;chatFiles.setBusy(false);
+      if(chatSubmission===submission)chatSubmission=null;
+      $("send").disabled = false;chatFiles.setBusy(false);updateChatStop();
     }
   };
   $("message").onkeydown = (ev) => {

@@ -235,10 +235,11 @@
                 maxlength="262144"
                 rows="3"
                 placeholder="Найти ответ, договорённость или задачу…"
-              ></textarea
-              ><button class="primary" id="send" type="submit">
-                Отправить
-              </button>
+              ></textarea>
+              <div class="chat-composer-actions">
+                <button class="primary" id="send" type="submit">Отправить</button>
+                <button id="chat-stop" type="button" disabled>Стоп</button>
+              </div>
               <p class="muted">
                 Enter — отправить · Shift+Enter — новая строка. Ответ готовится
                 на сервере.

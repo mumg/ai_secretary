@@ -346,7 +346,13 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 		}
 		return false
 	}
-	_, err = s.job(ctx, func(q *request) bool {
+	executionCtx := ctx
+	if run["object_type"] == "chat" && run["mode"] == "live" {
+		var stop context.CancelFunc
+		executionCtx, stop = s.chatCancellationContext(ctx, str(run, "object_id"))
+		defer stop()
+	}
+	_, err = s.job(executionCtx, func(q *request) bool {
 		q.workflowRoot = str(run, "root_schema")
 		q.workflowRun = run
 		locked := q.wfOne(`SELECT * FROM wf_runs WHERE id=$1 FOR UPDATE`, run["id"])
@@ -385,11 +391,16 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 			terminal = lf.terminal
 		}
 		_, markErr := s.job(context.WithoutCancel(ctx), func(q *request) bool {
+			if run["object_type"] == "chat" && run["mode"] == "live" && len(q.rows(`SELECT id FROM chat_requests WHERE id=$1 AND control_state='CANCELLED'`, run["object_id"])) > 0 {
+				q.workflowCancel(run, true)
+				return false
+			}
 			// A delayed former claimant may find that recovery already assigned
 			// another token. It must not fail that execution or its domain object.
 			if len(q.wfRows(`SELECT id FROM wf_steps WHERE id=$1 AND lease_token=$2 AND state='RUNNING' FOR UPDATE`, step["id"], token)) == 0 {
 				return false
 			}
+
 			node, _ := workflowDecode(run["graph"]).node(str(step, "node_id"))
 			limit := 3
 			if v := num(workflowNodeOptions(node), "max_attempts"); v >= 1 && v <= 8 {
@@ -423,6 +434,10 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 			q.workflowRunState(run)
 			if !handled {
 				q.workflowDomainFailure(run, state, detail, num(step, "attempts")+1)
+				var knowledgeFailure *documentKnowledgeFailure
+				if errors.As(err, &knowledgeFailure) && run["mode"] == "live" && run["object_type"] == "document_index" {
+					q.exec("UPDATE rag_documents SET metadata=jsonb_set(metadata,'{knowledge_diagnostic}',$2::jsonb) WHERE id=$1 AND version=$3", run["object_id"], workflowJSON(knowledgeFailure.diagnostic), knowledgeFailure.diagnostic["version"])
+				}
 			}
 
 			return true

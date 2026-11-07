@@ -191,10 +191,12 @@ func TestLLMThinkingIsAnAnalysisTypeSetting(t *testing.T) {
 func TestArchiveSearchToolReturnsGroundedExcerpts(t *testing.T) {
 	s := testServer(t)
 	queueToolSource(t, s, "synthetic-archive")
+	space := M(call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Synthetic archive branch"}, 201).(map[string]any))
 	policyJob(t, s, func(q *request) {
+		q.exec("INSERT INTO communication_source_tags(source_id,tag_id) VALUES($1,$2)", "synthetic-archive", space["id"])
 		q.exec(`INSERT INTO communication_events(id,source_id,source_type,external_id,event_type,direction,subject,body,participants,raw_headers,occurred_at,content_hash,analysis_state)
  VALUES(gen_random_uuid(),'synthetic-archive','imap','synthetic-1','email','INCOMING','Синтетический бюджет','Бюджет проекта KITE-731 утверждён на 30 ячеек.','[]','{}',now(),'synthetic-1','DONE')`)
-		env := M{"original": M{"tag_ids": []any{}, "all_projects": true}, "context": M{}}
+		env := M{"original": M{"tag_ids": []any{}, "all_projects": false}, "context": M{}}
 		state, _ := q.workflowArchiveSearch(workflowNode{Type: "core.archive.search", Parameters: M{"query": "KITE-731", "limit": 5}}, env)
 		result := obj(obj(env, "context"), "tool_result")
 		if state != "COMPLETED" || !strings.Contains(string(workflowJSON(result)), "30 ячеек") {

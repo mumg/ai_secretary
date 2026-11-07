@@ -218,7 +218,10 @@ func TestFolderSourceMonitoringUsesScanAndIndex(t *testing.T) {
 		t.Fatalf("successful folder message: %v", row["message"])
 	}
 	ragJob(t, s, func(q *request) { q.exec("UPDATE rag_documents SET state='FAILED' WHERE source_id='folder-monitor'") })
-	check("DEGRADED", 1, 0, 0, 1)
+	row = check("OK", 1, 0, 0, 1)
+	if componentSeverity(row) != 0 || row["message"] != "Проиндексировано документов: 0 из 1" {
+		t.Fatal("document failure surfaced as a system fault or promised a retry", row)
+	}
 	ragJob(t, s, func(q *request) {
 		q.exec("UPDATE rag_documents SET state='READY' WHERE source_id='folder-monitor'")
 		q.exec("UPDATE communication_sources SET enabled=false WHERE id='folder-monitor'")

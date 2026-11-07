@@ -34,7 +34,18 @@ func (q *request) chatCapabilities(section string, offset, limit int) M {
 		}
 	case "plugins":
 		catalog := q.toolCatalog()
-		for _, plugin := range q.rows(`SELECT p.id,p.package_id,coalesce(s.label,p.package_manifest->>'label',p.id) AS label,p.package_manifest->>'description' AS description,p.package_manifest->>'kind' AS kind,p.package_version,p.enabled,p.is_template,p.is_adapter,p.configuration_completed_at IS NOT NULL AS configured,jsonb_array_length(coalesce(p.package_manifest::jsonb->'configuration_steps','[]'::jsonb))>0 AS configuration_required,p.source_id IS NOT NULL AS has_source,coalesce(s.enabled,false) AND NOT coalesce(s.configuration_deleted,false) AS source_enabled FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id ORDER BY p.id`) {
+		plugins := q.rows(`SELECT p.id,p.package_id,coalesce(s.label,p.package_manifest->>'label',p.id) AS label,p.package_manifest->>'description' AS description,p.package_manifest->>'kind' AS kind,p.package_version,p.enabled,p.is_template,p.is_adapter,p.configuration_completed_at IS NOT NULL AS configured,jsonb_array_length(coalesce(p.package_manifest::jsonb->'configuration_steps','[]'::jsonb))>0 AS configuration_required,s.id IS NOT NULL AND (` + dataSourceFilter + `) AS has_source,coalesce(s.enabled,false) AND NOT coalesce(s.configuration_deleted,false) AS source_enabled FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id ORDER BY p.id`)
+		connectionCounts, enabledCounts := map[string]int{}, map[string]int{}
+		for _, plugin := range plugins {
+			if !boolean(plugin, "is_template") && !boolean(plugin, "is_adapter") && boolean(plugin, "has_source") {
+				packageID := str(plugin, "package_id")
+				connectionCounts[packageID]++
+				if boolean(plugin, "enabled") && boolean(plugin, "source_enabled") {
+					enabledCounts[packageID]++
+				}
+			}
+		}
+		for _, plugin := range plugins {
 			tools := []M{}
 			for _, tool := range catalog {
 				if strings.HasPrefix(str(tool, "id"), str(plugin, "id")+":") {
@@ -48,6 +59,21 @@ func (q *request) chatCapabilities(section string, offset, limit int) M {
 			}
 			// Full contracts and long lists remain in the paged tools section.
 			plugin["tool_examples"] = tools[:min(3, len(tools))]
+			plugin["record_type"] = "plugin"
+			if boolean(plugin, "is_template") {
+				plugin["record_type"] = "package"
+				plugin["connection_count"] = connectionCounts[str(plugin, "id")]
+				plugin["enabled_connection_count"] = enabledCounts[str(plugin, "id")]
+				// A package template is installed, not enabled/disabled as a connection.
+				for _, key := range []string{"enabled", "source_enabled", "configured", "configuration_required"} {
+					delete(plugin, key)
+				}
+				plugin["has_source"] = false
+			} else if boolean(plugin, "is_adapter") {
+				plugin["record_type"] = "adapter"
+			} else if boolean(plugin, "has_source") {
+				plugin["record_type"] = "connection"
+			}
 			items = append(items, plugin)
 		}
 	case "skills":
@@ -59,7 +85,7 @@ func (q *request) chatCapabilities(section string, offset, limit int) M {
 			items = append(items, skill)
 		}
 	case "sources":
-		items = q.rows(`SELECT source_type AS kind,count(*) AS configured_count,count(*) FILTER(WHERE enabled) AS enabled_count FROM communication_sources WHERE NOT configuration_deleted GROUP BY source_type ORDER BY source_type`)
+		items = q.rows(`SELECT source_type AS kind,count(*) AS configured_count,count(*) FILTER(WHERE enabled) AS enabled_count FROM communication_sources s WHERE ` + dataSourceFilter + ` GROUP BY source_type ORDER BY source_type`)
 	default:
 		fail(422, "Неизвестный раздел возможностей")
 	}

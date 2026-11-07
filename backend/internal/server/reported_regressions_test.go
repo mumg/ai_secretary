@@ -79,6 +79,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
 			}
+			if tc.Kind == "llm_versioned_api" {
+				TestVersionedCompatibleAPIEndpoints(t)
+				return
+			}
+			if tc.Kind == "document_evidence_references" {
+				TestKnowledgeEvidenceSourceReferences(t)
+				TestKnowledgeEvidenceUnicodeColumns(t)
+				TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory(t)
+				return
+			}
 			if tc.Kind == "folder_knowledge_repeated_resource" {
 				TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t)
 				TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory(t)
@@ -1191,12 +1201,25 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				t.Run("migration_and_removed_creation", TestLegacyConnectionsBecomeIndependentSources)
 				return
 			}
+			if tc.Kind == "chat_plugin_package_connection" {
+				TestChatCapabilitiesSeparatePackagesFromConnections(t)
+				return
+			}
 			if tc.Kind == "plugin_role_monitoring" {
 				t.Run("roles", TestPluginMonitoringSeparatesWorkflowAndSource)
 				t.Run("source_count", TestAdminSourceCountMatchesVisibleSources)
 				t.Run("authorization", TestSourceAuthorizationCheckDoesNotImportData)
 				t.Run("poll_interval", TestPluginStatusUsesConfiguredPollingInterval)
 				t.Run("on_demand", TestOnDemandSourceNeverExpiresFromInactivity)
+				return
+			}
+			if tc.Kind == "knowledge_folder_scope" {
+				TestKnowledgeDiagnosticsFindFolderAndExplainScope(t)
+				return
+			}
+			if tc.Kind == "folder_knowledge_diagnostics" {
+				TestKnowledgeDiagnosticsPreserveRejectedCardIgnoreAndChatGuidance(t)
+				TestKnowledgeDiagnosticMissingSnapshotIsExplicit(t)
 				return
 			}
 			if tc.Kind == "folder_source_monitoring" {

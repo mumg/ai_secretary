@@ -1,0 +1,9 @@
+{
+  "id": "chat-plugin-package-connection",
+  "kind": "chat_plugin_package_connection",
+  "condition": "A synthetic service has one installed package template and one source connection with the same label. The connection can be enabled or disabled; another package has no connections.",
+  "reported_behavior": "AI counts the template and connection as two disabled instances and includes template placeholders in source totals.",
+  "expected_behavior": "Identify one package and one connection. Do not expose template enabled/configured flags as connection state. Preserve actual connection state and package counts across pagination; source totals exclude templates.",
+  "automated_check": "TestChatCapabilitiesSeparatePackagesFromConnections",
+  "validation": "Added; not executed during local development."
+}

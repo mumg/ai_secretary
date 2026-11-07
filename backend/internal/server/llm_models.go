@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -14,6 +15,18 @@ import (
 
 func openAICompatible(provider string) bool {
 	return provider == "openai" || provider == "lmstudio" || provider == "openai_compatible" || builtinLLMProvider(provider)
+}
+
+// Preserve an explicitly versioned API prefix (for example /api/paas/v4).
+// Unversioned proxy prefixes retain the historical /v1 default.
+var openAIVersionSuffix = regexp.MustCompile(`/v[0-9]+$`)
+
+func openAIBaseURL(base string) string {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if !openAIVersionSuffix.MatchString(base) {
+		base += "/v1"
+	}
+	return base
 }
 
 func modelListURL(provider, base string) (string, error) {
@@ -34,9 +47,7 @@ func modelListURL(provider, base string) (string, error) {
 	case "ollama":
 		u.Path += "/api/tags"
 	case "openai", "lmstudio", "openai_compatible", "llama_cpp", "fastflowlm":
-		if !strings.HasSuffix(u.Path, "/v1") {
-			u.Path += "/v1"
-		}
+		u.Path = openAIBaseURL(u.Path)
 		u.Path += "/models"
 	default:
 		return "", fmt.Errorf("Неизвестный тип подключения LLM")
