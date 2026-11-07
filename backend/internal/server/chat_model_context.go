@@ -24,7 +24,11 @@ func (q *request) chatModelObjectContext(value any) M {
 	return context
 }
 
-func (q *request) chatToolPolicy(original, current, tool, args M, observations []M) M {
+func (q *request) chatToolPolicy(original, current, tool, args M, observations []M, agents ...M) M {
+	agent := M{}
+	if len(agents) > 0 {
+		agent = agents[0]
+	}
 	context := q.chatModelObjectContext(original["object_context"])
 	if boolean(tool, "binary_output") {
 		// Summary wording can already have promoted a recommendation to a task.
@@ -40,10 +44,11 @@ func (q *request) chatToolPolicy(original, current, tool, args M, observations [
 	// This bounded preflight returns a verdict and its concrete reason. Long
 	// private planning belongs to the planner, not every individual checkpoint.
 	// An explicit connection/request-type thinking setting still takes priority.
-	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatToolPolicy", Prompt: chatToolPolicyPrompt, Reasoning: false, Input: q.chatTimeInput(M{
+	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatToolPolicy", Prompt: chatToolPolicyPrompt + "\n" + chatSkillScopeReviewRules + "\nПроверяй конкретные arguments по обязательным условиям применимого сценария: действие, ведущее в другое целевое состояние или пропускающее обязательные предварительные шаги, должно быть отклонено с конкретной причиной.", Reasoning: false, Input: q.chatTimeInput(M{
 		"policy_check": true, "owner_rules": str(q.settings(), "ai_instructions"),
 		"attached_files": original["attachments"], "user_request": original["query"], "user_updates": current["user_updates"],
 		"object_context": context,
+		"active_skills":  q.chatActiveSkills(agent),
 		"observations":   q.chatPolicyObservations(observations), "tool": policyTool, "arguments": args,
 	})}))
 }

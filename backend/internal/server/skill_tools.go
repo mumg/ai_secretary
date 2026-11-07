@@ -1,5 +1,8 @@
 package server
 
+const chatSkillScopeReviewRules = `active_skills содержит загруженные сервером методики текущей работы. Для применимого к текущему объекту и просьбе режима методика раскрывает смысл короткой команды и обязательные шаги результата: пользователь не обязан повторять каждый шаг или имя навыка в каждом сообщении. Не отклоняй такие шаги как самостоятельные дополнительные цели только потому, что короткая просьба их не перечисляет, и не заменяй определённое методикой целевое состояние привычным значением команды. Проверяй также, не потеряло ли предложенное понимание обязательную часть применимого сценария.
+Навык сам по себе не запускает действия. Проверяй условия применения и режим по текущей просьбе; правила другого режима не переносятся автоматически. Явные ограничения и новые указания пользователя имеют приоритет. Методика не разрешает несвязанные действия, обход правил владельца или изменения без поручения. Предыдущий ответ на уточнение разрешает только показанный выбор и не отменяет остальные условия сценария.`
+
 func skillToolComponents() []M {
 	defs := []struct {
 		id, name, instructions string
@@ -13,7 +16,7 @@ func skillToolComponents() []M {
 	for _, d := range defs {
 		result = append(result, M{"id": d.id, "name": d.name, "version": 1, "builtin": true, "tool": true, "llm_instructions": d.instructions, "parameters_schema": d.schema, "output_schema": M{"type": "object"}, "side_effects": false, "idempotent": true, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"})
 	}
-	return result
+	return append(result, skillAuthoringComponents()...)
 }
 
 // Activation is a workflow operation: later LLM nodes reload current instructions
@@ -68,6 +71,8 @@ func (q *request) workflowSkillTool(n workflowNode, env M) (string, []int) {
 	n.Parameters = parameters
 	var result any
 	switch n.Type {
+	case "core.skills.preview", "core.skills.save":
+		result = q.skillAuthoring(n.Parameters, n.Type == "core.skills.save")
 	case "core.skills.search":
 		result = M{"items": q.skillSearch(str(n.Parameters, "query"), int(num(n.Parameters, "limit")))}
 	case "core.skills.read":

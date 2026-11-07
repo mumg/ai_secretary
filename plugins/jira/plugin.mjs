@@ -1,5 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import tls from 'node:tls';
+import { jiraRequest } from './http.mjs';
+import { runToolWorker } from './sdk/tools.mjs';
+import { managementHandlers } from './management.mjs';
+import { subscriptionHandlers, pollSubscriptions } from './subscriptions.mjs';
 import { PluginClient, createResourceTransport, createSignedTransport } from './sdk/index.mjs';
 
 // Packaged plugin processes have a minimal environment; use the OS trust store
@@ -183,28 +187,8 @@ export class JiraProvider {
     this.api = config.api_email ? '3' : '2';
   }
 
-  async request(path, { signal } = {}) {
-    const url = new URL(`${contextPath(this.base)}${path}`, this.base.origin);
-    const started = Date.now();
-    try {
-      const response = await this.fetch(url, { headers: { Accept: 'application/json', ...credentials(this.config) },
-        redirect: 'manual', signal: signal || AbortSignal.timeout(20000) });
-      pluginLog('Jira HTTP response', 'INFO', { url: url.href, http_status: response.status, duration_ms: Date.now() - started });
-      if (response.status === 401 || response.status >= 300 && response.status < 400)
-        return { status: 'auth_required' };
-      if (response.status === 403) return { status: 'forbidden' };
-      if (response.status === 404) return { status: 'not_found' };
-      if (!response.ok || Number(response.headers.get('content-length') || 0) > MAX_RESPONSE)
-        return { status: 'unavailable' };
-      const body = await response.text();
-      if (body.length > MAX_RESPONSE) return { status: 'unavailable' };
-      const data = JSON.parse(body);
-      if (!data || typeof data !== 'object') return { status: 'unavailable' };
-      return { status: 'available', data };
-    } catch (error) {
-      pluginLog('Jira HTTP failed', 'ERROR', { url: url.href, error: String(error?.stack || error) });
-      return { status: 'unavailable' };
-    }
+  async request(path, options = {}) {
+    return jiraRequest(this, path, options);
   }
 
   async probe({ signal } = {}) {
@@ -264,11 +248,94 @@ function sameJiraUser(assignee, myself) {
   return false;
 }
 
+function metadataText(value, depth = 0) {
+  if (value == null || depth > 5) return '';
+  if (typeof value !== 'object') return String(value);
+  if (Array.isArray(value)) return value.map(v => metadataText(v, depth + 1)).filter(Boolean).join(', ');
+  if (value.type === 'doc') return documentText(value);
+  const name = value.displayName || value.name || value.value || value.key || value.filename;
+  if (name != null) {
+    const text = metadataText(name, depth + 1);
+    return value.child ? `${text} / ${metadataText(value.child, depth + 1)}` : text;
+  }
+  return Object.entries(value).filter(([k]) => !['self', 'avatarUrls', 'iconUrl'].includes(k))
+    .map(([k, v]) => { const text = metadataText(v, depth + 1); return text ? `${k}: ${text}` : ''; }).filter(Boolean).join('; ');
+}
+
+function customMetadataValue(issue, key, base) {
+  const value = issue.fields[key];
+  const label = String(issue.names?.[key] || '').trim().toLocaleLowerCase();
+  const type = String(issue.schema?.[key]?.custom || '').toLowerCase();
+  // Field IDs are installation-specific. Match meaning/type, not customfield_N.
+  if (/^(development|разработка|rank|ранг|ранжирование)$/.test(label) ||
+      /devstatus|gh-lexo-rank|:rank$/.test(type)) return undefined;
+  const text = metadataText(value);
+  if (/^\d+\|[0-9a-z]+:$/i.test(text.trim())) return undefined;
+  // Jira plugins sometimes expose Java toString() instead of user data.
+  if (/\b(?:com|org|java)\.[\w.$]+(?:@[0-9a-f]+|\[|\{)/i.test(text) ||
+      /\bsummaryBean\s*=|\bbyInstanceType\s*=/.test(text)) return undefined;
+  if (/checklist|чек.?лист/.test(label) || /checklist/.test(type)) {
+    if (/^\s*Checklist\s*\(/i.test(text) || /^\s*0\s*\/\s*0(?:\s*[-–—].*)?$/.test(text)) return undefined;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if (/progress|прогресс/.test(label + ' ' + type) && value.total === 0) return undefined;
+      const items = value.items ?? value._items;
+      if (Array.isArray(items)) {
+        return items.map(item => typeof item === 'string' ? item : metadataText(item?.text ?? item?.name ?? item?.label ?? item?.content)).filter(Boolean).join('; ');
+      }
+    }
+  }
+  // Keep useful issue references as navigable links, without a technical field ID.
+  const reference = typeof value === 'string' ? value : value?.key;
+  return typeof reference === 'string' && ISSUE_KEY.test(reference) ? `${reference} — ${issueURL(base, reference)}` : text;
+}
+
+export function businessCustomFields(issue, base) {
+  return Object.keys(issue.fields || {}).filter(k => /^customfield_\d+$/.test(k)).sort().flatMap(id => {
+    const value = customMetadataValue(issue, id, base);
+    return value ? [{id, name: issue.names?.[id] || id, value}] : [];
+  });
+}
+
+// Assignment transport has a 20,000-character description limit. Keep Jira's
+// identity and relationships even for a long original description.
+export function assignmentDescription(issue, base) {
+  const f = issue.fields || {}, lines = ['Метаданные Jira'];
+  const add = (label, value) => {
+    const text = metadataText(value);
+    if (text) lines.push(`${label}: ${text.length > 1200 ? text.slice(0, 1170) + '… [поле сокращено]' : text}`);
+  };
+  add('Ключ', issue.key);
+  add('Ссылка', issueURL(base, issue.key));
+  add('Проект', f.project?.key ? `${f.project.key}${f.project.name ? ' — ' + f.project.name : ''}` : f.project);
+  for (const [label, key] of [['Тип', 'issuetype'], ['Статус Jira', 'status'], ['Приоритет', 'priority'],
+    ['Исполнитель', 'assignee'], ['Автор', 'reporter'], ['Создатель', 'creator'],
+    ['Создана', 'created'], ['Обновлена в Jira', 'updated'], ['Срок', 'duedate'],
+    ['Решение', 'resolution'], ['Дата решения', 'resolutiondate'], ['Метки', 'labels'],
+    ['Компоненты', 'components'], ['Версии исправления', 'fixVersions'], ['Затронутые версии', 'versions']]) add(label, f[key]);
+  if (f.parent?.key && ISSUE_KEY.test(f.parent.key)) add('Родительская задача', `${f.parent.key} — ${f.parent.fields?.summary || ''} ${issueURL(base, f.parent.key)}`);
+  for (const link of f.issuelinks || []) {
+    const task = link.outwardIssue || link.inwardIssue;
+    if (task?.key && ISSUE_KEY.test(task.key)) add(link.outwardIssue ? link.type?.outward || 'Связанная задача' : link.type?.inward || 'Связанная задача', `${task.key} — ${task.fields?.summary || ''} ${issueURL(base, task.key)}`);
+  }
+  for (const key of Object.keys(f).filter(k => /^customfield_\d+$/.test(k)).sort()) {
+    const value = customMetadataValue(issue, key, base);
+    if (value !== undefined) add(issue.names?.[key] || key, value);
+  }
+  const marker = '\n… [метаданные сокращены; полный набор доступен в Jira]';
+  const metadata = lines.join('\n');
+  const header = metadata.length > 8000 ? metadata.slice(0, 8000 - marker.length) + marker : metadata;
+  const description = documentText(f.description);
+  if (!description) return header;
+  const prefix = header + '\n\nОписание Jira:\n', remaining = 20000 - prefix.length;
+  const shortened = '\n… [описание сокращено; полный текст доступен в Jira]';
+  return prefix + (description.length > remaining ? description.slice(0, remaining - shortened.length) + shortened : description);
+}
+
 function assignedTask(issue, base) {
   const fields = issue.fields || {};
   if (!String(issue.id || '').match(/^\d+$/) || !ISSUE_KEY.test(issue.key || '') ||
       !fields.summary || !fields.updated || Number.isNaN(Date.parse(fields.updated))) return null;
-  const description = documentText(fields.description).slice(0, 20000);
+  const description = assignmentDescription(issue, base);
   return { external_id: `jira:${issue.id}`, title: String(fields.summary).slice(0, 500),
     description, source_url: issueURL(base, issue.key), source_updated_at: new Date(fields.updated).toISOString(),
     ...(fields.duedate ? { due_at: `${fields.duedate}T00:00:00Z` } : {}), status: 'NEW' };
@@ -313,7 +380,7 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
     let nextToken = resume?.nextToken || '', startAt = resume?.startAt || 0;
     for (let page = resume?.page || 0; page < Math.ceil(MAX_ASSIGNED_ISSUES / ASSIGNMENT_PAGE_SIZE); page++) {
       const params = new URLSearchParams({ jql, maxResults: String(ASSIGNMENT_PAGE_SIZE),
-        fields: 'summary,description,status,assignee,duedate,updated,project' });
+        fields: '*all,-comment,-worklog', expand: 'names,schema' });
       if (provider.api === '3' && nextToken) params.set('nextPageToken', nextToken);
       if (provider.api === '2') params.set('startAt', String(startAt));
       const path = provider.api === '3' ? '/rest/api/3/search/jql' : '/rest/api/2/search';
@@ -328,7 +395,8 @@ export async function syncAssignments(provider, taskTransport, { signal, since, 
         if (!sameJiraUser(issue.fields?.assignee, self.data)) continue;
         const key=issue.fields?.project?.key || String(issue.key||'').replace(/-\d+$/,'');
         if(projects!==null && !Object.hasOwn(projects,key))continue;
-        const task = assignedTask(issue, provider.base);
+        const task = assignedTask({ ...issue, names: { ...reply.data.names, ...issue.names },
+          schema: { ...reply.data.schema, ...issue.schema } }, provider.base);
         if (!task || seen.has(task.external_id)) continue;
         seen.add(task.external_id);
         if (!full && recent[task.external_id] === task.source_updated_at) continue;
@@ -401,6 +469,24 @@ async function main() {
       put: createSignedTransport({ ...common, resource: 'contextPut' }),
       delete: createSignedTransport({ ...common, resource: 'contextDelete' }) },
     statusTransport: createSignedTransport({ ...common, resource: 'status' }) });
+  const configLoader = () => loadConfig(configFile);
+  const filesRead = createSignedTransport({ ...common, resource: 'filesRead' });
+  const notify = createSignedTransport({ ...common, resource: 'notificationsPublish' });
+  void runToolWorker({ transport: common, handlers: {
+    ...managementHandlers(configLoader, { readFile: (file_id, execution) => filesRead({ file_id,
+      step_id: execution.stepId, lease_token: execution.leaseToken }, { signal: execution.signal }) }),
+    ...subscriptionHandlers(configLoader, client),
+  }, onError: error => pluginLog('Jira tool failed', 'WARN', { error_type: error.name }) });
+  void (async () => {
+    for (;;) {
+      try {
+        const provider = new JiraProvider(await configLoader());
+        const result = await pollSubscriptions(provider, client, notify, { signal: AbortSignal.timeout(120000) });
+        if (result.watched) pluginLog('Jira activity checked', result.failed ? 'WARN' : 'INFO', result);
+      } catch (error) { pluginLog('Jira activity unavailable', 'WARN', { error_type: error.name }); }
+      await new Promise(resolve => setTimeout(resolve, 60000));
+    }
+  })();
   for (;;) {
     try {
       const loaded = await loadConfig(configFile);

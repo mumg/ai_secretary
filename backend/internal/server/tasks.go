@@ -100,6 +100,10 @@ func searchClause(table, parameter string) string {
 
 func (s *Server) taskRoutes() {
 	s.pluginManualAnalysisRoutes()
+	s.contextLinkRoutes()
+	s.route("POST /api/v1/tasks/{id}/merge", true, func(q *request) any {
+		return q.mergeTasks(q.id("id"), str(q.body(), "duplicate_id"))
+	})
 	s.route("GET /api/v1/tasks", true, func(q *request) any {
 		q.rerank()
 		query := clean(q.r.URL.Query().Get("q"))
@@ -161,7 +165,7 @@ func (s *Server) taskRoutes() {
 				}
 			}
 		}
-		return M{"task": q.taskRead(t), "source": source}
+		return M{"task": q.taskRead(t), "source": source, "sources": q.taskSourceCards(str(t, "id")), "merged_tasks": q.rows("SELECT id,title,merged_at FROM tasks WHERE merged_into_id=$1 ORDER BY merged_at,id", t["id"])}
 	})
 	s.route("PUT /api/v1/tasks/{id}/viewed", true, func(q *request) any {
 		id := q.id("id")
@@ -170,7 +174,7 @@ func (s *Server) taskRoutes() {
 	})
 	s.route("PATCH /api/v1/tasks/{id}", true, func(q *request) any {
 		id := q.id("id")
-		previous := q.get("tasks", id)
+		previous := q.mutableTask(id)
 		m := q.body()
 		validateTask(m, false)
 		v := pick(m, "title", "description", "priority", "status")
@@ -209,7 +213,7 @@ func (s *Server) taskRoutes() {
 	for _, action := range []string{"complete", "confirm", "reject"} {
 		s.route("POST /api/v1/tasks/{id}/"+action, true, func(q *request) any {
 			id := q.id("id")
-			t := q.get("tasks", id)
+			t := q.mutableTask(id)
 			v := M{}
 			switch action {
 			case "complete":
@@ -234,7 +238,7 @@ func (s *Server) taskRoutes() {
 	}
 	s.route("POST /api/v1/tasks/{id}/reminders", true, func(q *request) any {
 		id := q.id("id")
-		q.get("tasks", id)
+		q.mutableTask(id)
 		m := q.body()
 		dateField(m, "remind_at", true)
 		r := q.insert("reminders", M{"task_id": id, "remind_at": m["remind_at"]})

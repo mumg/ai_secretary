@@ -64,6 +64,10 @@ func newerPluginVersion(next, current string) bool {
 	return false
 }
 
+func validPluginPermission(permission string) bool {
+	return slices.Contains([]string{pluginNotificationsWrite, pluginFilesRead, pluginFilesWrite, pluginAddressBookSearch, pluginConversationWrite, pluginTaskWrite, pluginMeetingWrite, "auth.interactive", pluginResourceRead, pluginLLMAnalyze, pluginDocumentExtract, pluginDocumentWrite, pluginWorkflowSubmit, pluginWorkflowExecute}, permission)
+}
+
 func pluginPermissions(value any) []string {
 	items, ok := value.([]any)
 	if !ok || len(items) == 0 || len(items) > 12 {
@@ -73,7 +77,7 @@ func pluginPermissions(value any) []string {
 	permissions := []string{}
 	for _, item := range items {
 		permission, ok := item.(string)
-		if !ok || (permission != pluginFilesRead && permission != pluginFilesWrite && permission != pluginAddressBookSearch && permission != pluginConversationWrite && permission != pluginTaskWrite && permission != pluginMeetingWrite && permission != "auth.interactive" && permission != pluginResourceRead && permission != pluginLLMAnalyze && permission != pluginDocumentExtract && permission != pluginDocumentWrite && permission != pluginWorkflowSubmit && permission != pluginWorkflowExecute) || seen[permission] {
+		if !ok || !validPluginPermission(permission) || seen[permission] {
 			fail(422, "Invalid plugin permission")
 		}
 		seen[permission] = true
@@ -246,7 +250,7 @@ func (q *request) signedPlugin(permission string) (M, []byte) {
 	if str(plugin, "source_id") != "" {
 		source := q.one("SELECT * FROM communication_sources WHERE id=$1 FOR UPDATE", plugin["source_id"])
 		if !boolean(source, "enabled") || (str(source, "source_type") != "plugin" &&
-			!((permission == "" || permission == pluginTaskWrite || permission == pluginResourceRead) && str(source, "source_type") == "external_tasks")) {
+			!((permission == "" || permission == pluginTaskWrite || permission == pluginResourceRead || permission == pluginWorkflowExecute || permission == pluginFilesRead || permission == pluginNotificationsWrite) && str(source, "source_type") == "external_tasks")) {
 			fail(403, "Plugin source is disabled")
 		}
 	} else if str(obj(plugin, "package_manifest"), "kind") != "tools" || boolean(plugin, "is_template") {
@@ -298,6 +302,7 @@ func (s *Server) pluginRoutes() {
 	s.pluginEditorRoutes()
 	s.pluginKnowledgeRoutes()
 	s.pluginContextRoutes()
+	s.pluginNotificationRoutes()
 	s.pluginLLMRoutes()
 	s.pluginWorkflowRoutes()
 	s.pluginSourceProjectRoutes()

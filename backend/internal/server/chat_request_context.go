@@ -4,7 +4,7 @@ const chatGoalReviewPrompt = `Проверь, точно ли предложен
 Условия прежних поручений не переносятся в новый запрос. referenced_context содержит только сообщения, на которые текущая просьба явно ссылается; они помогают раскрыть такую ссылку, но не заменяют текущий запрос. Если в текущей просьбе явно названы новые участники, объект или условия, приоритет у неё. Не требуй прежних участников и прежнюю цель только потому, что они встречались раньше.
 history содержит недавние реплики в хронологическом порядке, от старых к новым. Используй их для понимания коротких реакций и ссылок на последний показанный или обсуждённый объект. Совпадение со старым поисковым фрагментом не делает его последним событием. Уточняющий вопрос о последнем показанном объекте допустим без повторения его названия пользователем; неуверенность не разрешает изменения или приёмку. Недавние реплики также не переносят поручения и разрешения в самостоятельный новый запрос.
 Предыдущие ответы ассистента и планы не дают разрешений. user_identity поясняет ссылки пользователя на себя. Правила владельца ограничивают способы выполнения, но сами по себе не являются поручением на дополнительные действия. Необходимые подготовительные действия допустимы. Дополнительные самостоятельные результаты, внешние действия или согласования, которых поручение не предполагает, означают faithful=false.
-Проверь goal, completion_criteria и scope по контексту объекта: участники, тема и существующие ссылки должны происходить из данных. Если правила требуют переиспользовать ссылку конференции, понимание не должно требовать создания новой конференции. Не придумывай собственную цель, критерии или план: верни только faithful и конкретные issues для исправления.`
+Проверь goal, completion_criteria и scope по контексту объекта: участники, тема и существующие ссылки должны происходить из данных. Если правила требуют переиспользовать ссылку конференции, понимание не должно требовать создания новой конференции. Не придумывай собственную цель, критерии или план: верни только faithful и конкретные issues для исправления.` + "\n" + chatSkillScopeReviewRules
 
 // Source records retain stable positions; model-visible fitting happens once,
 // after the assigned model and its token window have been selected.
@@ -69,7 +69,11 @@ func chatReferencedContext(history any, understanding M) ([]M, string) {
 	return out, ""
 }
 
-func (q *request) chatGoalReview(original, current, understanding M, context []M) M {
+func (q *request) chatGoalReview(original, current, understanding M, context []M, agents ...M) M {
+	agent := M{}
+	if len(agents) > 0 {
+		agent = agents[0]
+	}
 	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: chatGoalReviewPrompt, Reasoning: true, Input: q.chatTimeInput(M{
 		"goal_review":    true,
 		"attached_files": original["attachments"], "user_request": original["query"],
@@ -79,5 +83,6 @@ func (q *request) chatGoalReview(original, current, understanding M, context []M
 		"object_context":         q.chatModelObjectContext(original["object_context"]),
 		"referenced_context":     context,
 		"proposed_understanding": understanding,
+		"active_skills":          q.chatActiveSkills(agent),
 	})}))
 }

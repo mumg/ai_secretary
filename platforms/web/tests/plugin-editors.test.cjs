@@ -10,7 +10,7 @@ test('editable chat preview has one main image and no duplicate inline thumbnail
  w.fetch=async url=>({ok:true,json:async()=>url.endsWith('/formats')?{extensions:{'.example':'application/x-example'}}:{id:'00000000-0000-4000-8000-000000000001',editor:{document_id:'doc',revision:1}}});
  w.eval(fs.readFileSync(path.join(__dirname,'../public/assets/plugin-editors.js'),'utf8'));
  await flush();await flush();
- assert.ok(w.document.querySelector('.chat-preview button'));
+ assert.equal(w.document.querySelector('.chat-preview button'),null);
  assert.equal(w.document.querySelector('.plugin-editor-preview'),null);
  assert.equal(w.document.querySelectorAll('img').length,1);
 });
@@ -115,6 +115,39 @@ test("opaque editor rejects forged source, origin and stale session", async (t) 
   );
   assert.equal(f.frame.getAttribute("sandbox"), "allow-scripts");
 });
+
+test("editor toolbar uses the authenticated bridge and preserves controls on state updates", async t => {
+  const f = await fixture(t), w = f.w;
+  assert.equal(f.initial.features.toolbar, true);
+  assert.equal(w.document.querySelector('header').textContent.includes('test.example'), false);
+  const controls = [
+    {id:'export',type:'button',label:'Скачать изображение',paths:['M12 3v12'],hidden:false},
+    {id:'scope',type:'select',label:'Область',options:[{value:'current',label:'Текущая'},{value:'all',label:'Все'}],value:'current'},
+  ];
+  f.message({type:'toolbar', controls}, w);
+  assert.equal(w.document.querySelector('[data-toolbar]').children.length, 0);
+  f.message({type:'ready'});
+  f.message({type:'toolbar', controls});
+  const button = w.document.querySelector('[data-control="export"]');
+  const select = w.document.querySelector('[data-control="scope"]');
+  assert.equal(button.getAttribute('aria-label'), 'Скачать изображение');
+  assert.ok(button.querySelector('svg path'));
+  const sent=[];
+  f.frame.contentWindow.postMessage = m => sent.push(m);
+  button.click();
+  assert.equal(sent.at(-1).type,'toolbar-action');
+  assert.equal(sent.at(-1).id,'export');
+  select.value='all';select.dispatchEvent(new w.Event('change'));
+  assert.equal(sent.at(-1).value,'all');
+  f.message({type:'toolbar',controls:[{...controls[0],disabled:true},{...controls[1],value:'all'}],status:'Обработка…'});
+  assert.equal(w.document.querySelector('[data-control="scope"]'),select);
+  assert.equal(button.disabled,true);
+  assert.equal(select.value,'all');
+  f.message({type:'toolbar',controls:[{...controls[0],type:'script'}]});
+  assert.equal(w.document.querySelector('[data-toolbar]').children.length,2);
+  f.message({type:'toolbar',controls:[{...controls[0],hidden:true},controls[1]]});
+  assert.equal(button.hidden,true);
+});
 test("dirty close waits for a choice; conflict offers copy without silently overwriting", async (t) => {
   const f = await fixture(t);
   f.message({ type: "ready" });
@@ -156,4 +189,22 @@ test("changes made during an in-flight save remain dirty", async (t) => {
     f.w.document.querySelector("[data-unsaved]"),
     "later edits must not be discarded by the save acknowledgement",
   );
+});
+
+test('save and close publishes preview failure before removing the editor',async t=>{
+ const f=await fixture(t),events=[],fetch=f.w.fetch;
+ f.w.fetch=async(url,options)=>url.endsWith('/editor-preview')
+  ? {ok:false,status:422,json:async()=>({detail:'Invalid editor response'})}
+  : fetch(url,options);
+ f.w.addEventListener('secretary-editor-preview',e=>events.push(e.detail));
+ f.message({type:'ready'});
+ f.message({type:'changed',dirty:true});
+ f.w.document.querySelector('[data-close]').click();
+ f.w.document.querySelector('[data-unsaved] button').click();
+ f.message({type:'save',revision:1,data_base64:'eA=='});
+ await flush();await flush();
+ assert.equal(f.w.document.querySelector('dialog'),null);
+ assert.equal(events.length,1);
+ assert.equal(events[0].error,'Invalid editor response');
+ assert.equal(events[0].file.editor.revision,2);
 });

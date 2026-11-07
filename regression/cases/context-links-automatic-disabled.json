@@ -1,0 +1,13 @@
+{
+  "id": "context-links-automatic-disabled",
+  "kind": "context_links_automatic_disabled",
+  "condition": "Задача и несколько несвязанных переписок содержат общие слова. Появляются новые сообщения и изменяется текст задачи.",
+  "reported_behavior": "Автоматический подбор предлагает слишком широкий набор материалов.",
+  "expected_behavior": "Без действия пользователя связи и предложения не создаются. При обновлении удаляются только неподтверждённые автоматические предложения, подтверждённые и ручные связи сохраняются.",
+  "automated_checks": [
+    "TestContextSearchUsesWholeConversations",
+    "TestContextLinksManualCreationAndRemoval",
+    "TestUpgradeExistingRevisionPreservesData/125"
+  ],
+  "validation": "Исправление подготовлено; автоматические проверки не запускались согласно правилам локальной разработки."
+}

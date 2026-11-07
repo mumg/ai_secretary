@@ -79,6 +79,38 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
 			}
+			if tc.Kind == "task_merge_explicit_primary" {
+				TestTaskMergePreservesAllContextAndExplicitPrimary(t)
+				return
+			}
+			if tc.Kind == "chat_context_skill_selection" {
+				TestSkillContextMatchRequiresAllConditions(t)
+				TestChatContextSkillActivationAndWithdrawal(t)
+				return
+			}
+			if tc.Kind == "chat_skill_review_scope" {
+				TestChatReviewsReceiveTheActiveMethod(t)
+				return
+			}
+			if tc.Kind == "chat_merged_task_context" {
+				TestChatResolvesMergedTaskContext(t)
+				TestMergedChatRelatedContextKeepsSpaceScope(t)
+				return
+			}
+			if tc.Kind == "context_links_conversations" || tc.Kind == "context_links_automatic_disabled" {
+				TestContextSearchUsesWholeConversations(t)
+				TestContextLinksManualCreationAndRemoval(t)
+				return
+			}
+			if tc.Kind == "editor_response_truncated" {
+				ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "../../../regression/checks/editor-runtime-output.test.cjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("editor transport regression: %v\n%s", err, output)
+				}
+				return
+			}
 			if tc.Kind == "llm_versioned_api" {
 				TestVersionedCompatibleAPIEndpoints(t)
 				return
@@ -1320,6 +1352,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 						t.Fatalf("direct assignment created %d delegations, want %d", got, *tc.ExpectedNewDelegations+1)
 					}
 				})
+				return
+			}
+			if tc.Kind == "jira_assignment_metadata_body" {
+				ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Jira assignment metadata", "../../../plugins/jira/plugin.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("Jira task metadata regression: %v\n%s", err, output)
+				}
 				return
 			}
 			if tc.Kind == "jira_assignment_status_filter" {

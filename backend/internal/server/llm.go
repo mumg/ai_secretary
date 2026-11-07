@@ -1149,7 +1149,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 		}
 		seenArchive[id] = true
 		references = append(references, M{"key": key, "kind": "event", "id": event["id"], "title": event["subject"], "source_label": event["source_label"], "occurred_at": event["occurred_at"], "snippet": bounded(snippet, 1000), "source_url": event["source_url"]})
-		records = append(records, M{"reference_id": key, "kind": "event", "event_type": event["event_type"], "subject": event["subject"], "body": snippet, "body_truncated": len([]rune(body)) > len([]rune(snippet)), "occurred_at": event["occurred_at"], "semantic_summary": event["semantic_summary"]})
+		records = append(records, M{"reference_id": key, "kind": "event", "event_type": event["event_type"], "subject": event["subject"], "body": snippet, "body_truncated": len([]rune(body)) > len([]rune(snippet)), "occurred_at": event["occurred_at"], "semantic_summary": event["semantic_summary"], "related_context": event["related_context"]})
 	}
 
 	addTask := func(t M) {
@@ -1164,7 +1164,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 		}
 		seenArchive[id] = true
 		references = append(references, M{"key": key, "kind": kind, "id": t["id"], "title": t["title"], "source_label": t["source_label"], "occurred_at": nil, "snippet": bounded(str(t, "description"), 1000), "source_url": t["source_url"]})
-		records = append(records, M{"reference_id": key, "kind": kind, "assignee_name": t["assignee_name"], "assignee_email": t["assignee_email"], "expected_result": t["expected_result"], "evidence": t["evidence"], "source_event_id": t["source_event_id"], "title": t["title"], "description": bounded(str(t, "description"), 2000), "status": t["status"], "due_at": t["due_at"]})
+		records = append(records, M{"reference_id": key, "kind": kind, "assignee_name": t["assignee_name"], "assignee_email": t["assignee_email"], "expected_result": t["expected_result"], "evidence": t["evidence"], "source_event_id": t["source_event_id"], "title": t["title"], "description": bounded(str(t, "description"), 2000), "status": t["status"], "due_at": t["due_at"], "related_context": t["related_context"]})
 	}
 	for _, event := range events {
 		addEvent(event)
@@ -1404,8 +1404,8 @@ func (s *Server) llmRoutes() {
 		if m["session_id"] != nil {
 			textField(m, "session_id", 36, 36, true)
 			session := q.chatSession(str(m, "session_id"))
-			m["object_context"] = q.chatObject(str(session, "context_type"), str(session, "context_id"))
 			m["tag_ids"], m["all_projects"], m["history"] = session["tag_ids"], session["all_projects"], []any{}
+			m["object_context"] = q.chatScopedObjectPage(str(session, "context_type"), str(session, "context_id"), m, 0, 30)
 			title := str(session, "title")
 			if title == "Новый чат" {
 				title = bounded(str(m, "query"), 80)

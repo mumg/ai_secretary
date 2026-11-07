@@ -24,6 +24,10 @@ func (q *request) createTask(values M) M {
 
 func (q *request) updateTask(id any, values M) M {
 	q.exec("SELECT pg_advisory_xact_lock($1)", taskWriteLock)
+	// A local merge is final for the absorbed record; importers must not reopen it.
+	if previous := q.get("tasks", id); str(previous, "merged_into_id") != "" {
+		return previous
+	}
 	row := q.update("tasks", id, values)
 	if values["status"] == "POSSIBLY_COMPLETED" {
 		q.notifications = append(q.notifications, [2]string{"TASK_POSSIBLY_COMPLETED", str(row, "id")})

@@ -153,11 +153,15 @@ func (q *request) workflowExecutionTool(n workflowNode, env, step, run M) (strin
 		obj(env, "context")["tool_result"] = result
 	case "core.context.refresh":
 		c := obj(obj(env, "original"), "object_context")
+		id := str(c, "id")
+		if str(c, "type") == "task" && str(obj(c, "merged_from"), "id") != "" {
+			id = str(obj(c, "merged_from"), "id")
+		}
 		limit := int(num(n.Parameters, "events_limit"))
 		if limit == 0 {
 			limit = 30
 		}
-		obj(env, "context")["tool_result"] = q.chatObjectPage(str(c, "type"), str(c, "id"), int(num(n.Parameters, "events_offset")), limit)
+		obj(env, "context")["tool_result"] = q.chatScopedObjectPage(str(c, "type"), id, obj(env, "original"), int(num(n.Parameters, "events_offset")), limit)
 	case "core.execution.wait":
 		until, err := time.Parse(time.RFC3339, str(n.Parameters, "until"))
 		if err != nil || until.Sub(q.now()) > 365*24*time.Hour {

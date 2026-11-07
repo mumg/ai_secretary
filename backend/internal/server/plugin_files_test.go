@@ -313,3 +313,21 @@ func TestPluginFilesRollbackRemovesUncommittedOutput(t *testing.T) {
 		return nil
 	}))
 }
+
+func TestPluginConnectorReadsOnlyExplicitForeignInput(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	owner, step := fileTestPlugin(t, s, "context_file_owner")
+	encoded := base64.StdEncoding.EncodeToString([]byte("Synthetic shared document"))
+	saved := signedPluginPathCall(t, s, str(owner, "id"), str(owner, "secret"), "explicit_file_save_nonce", "files:write", M{"step_id": step["id"], "lease_token": step["lease_token"], "filename": "sample.docx", "data_base64": encoded}, 200)
+	reader, lease := fileTestPlugin(t, s, "context_file_reader")
+	read := M{"step_id": lease["id"], "lease_token": lease["lease_token"], "file_id": saved["id"]}
+	signedPluginPathCall(t, s, str(reader, "id"), str(reader, "secret"), "explicit_file_deny_nonce", "files:read", read, 404)
+	policySQL(t, s, `UPDATE wf_steps SET operation=jsonb_set(operation::jsonb,'{parameters}', $2::jsonb) WHERE id=$1`, lease["id"], workflowJSON(M{"file_id": saved["id"]}))
+	got := signedPluginPathCall(t, s, str(reader, "id"), str(reader, "secret"), "explicit_file_allow_nonce", "files:read", read, 200)
+	if got["data_base64"] != encoded {
+		t.Fatal("explicit input bytes changed", got)
+	}
+	policySQL(t, s, "UPDATE wf_steps SET lease_until=now()-interval '1 second' WHERE id=$1", lease["id"])
+	signedPluginPathCall(t, s, str(reader, "id"), str(reader, "secret"), "explicit_file_stale_nonce", "files:read", read, 409)
+}

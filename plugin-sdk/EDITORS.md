@@ -27,13 +27,28 @@ outer frame communicates using `postMessage`, channel `secretary-editor`,
 `version: 1` and a host-generated `session`. Validate source and session on every
 message. Host checks frame identity and opaque origin. Payloads:
 
-- Host `load`: `data_base64`, `revision`, `filename`.
+- Host `load`: `data_base64`, `revision`, `filename`, optional `features.toolbar`.
 - Editor `ready`, `changed` with boolean `dirty`, or `error` with `message`.
 - Host `save-request`; editor `save` with `data_base64` and loaded `revision`.
 - Host `saved` with new `revision` and `dirty` when edits arrived during save,
   or `error` (draft remains available). A save acknowledgement must not clear
   changes made after its snapshot.
 - Editor `download`: `filename`, `media_type`, `data_base64`; host offers a file.
+
+When `features.toolbar` is true, the editor can hide its own action row after
+`ready` and publish `toolbar` messages. Each message replaces the control state:
+`controls` (up to 12) and optional plain-text `status`. A control has unique
+`id` (1–64 ASCII letters, digits, underscore or hyphen), `type` (`button` or
+`select`), `label` (up to 200 characters), boolean `disabled`/`hidden`.
+Buttons optionally provide `paths`: up to eight SVG path `d` strings, each up
+to 1000 characters, drawn in a 24×24 viewBox. No HTML, script or remote icon URL
+is accepted. Selects provide `options` (up to 20 `{value,label}` pairs; values
+up to 100 characters) and `value` matching an option. The host sends
+`toolbar-action` with the control `id` and, for selects, `value`. Validate it
+against the editor's own controls and disabled/hidden state before handling it.
+Publish new state when an operation starts/ends or selection changes. Keep
+local controls as the fallback for hosts without this feature and standalone
+rendering. Source, origin and session checks apply to these messages too.
 
 Do not directly fetch the host API. Rendering and document logic belong in the
 package. The same entrypoint exposes async

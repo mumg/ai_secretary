@@ -305,5 +305,16 @@ func (q *request) retrieveArchive(m M) ([]M, []M) {
 			tasks = append(tasks, retrieve(true, true)...)
 		}
 	}
+	scope := []any{chatReadsAllProjects(m), projects}
+	for _, event := range events {
+		event["related_context"] = q.relatedEventContext(event, scope)
+	}
+	for _, task := range tasks {
+		kind := "task"
+		if task["record_kind"] == "delegation" {
+			kind = "delegation"
+		}
+		task["related_context"] = q.relatedContext(kind, str(task, "id"), scope)
+	}
 	return events, tasks
 }
