@@ -34,19 +34,22 @@
     dialog.className = "plugin-editor-dialog";
     active = dialog;
     dialog.innerHTML =
-      '<header><strong></strong><button data-save></button><button data-copy hidden></button><button data-reload hidden></button><button data-close>×</button></header><p role="status" data-status></p><iframe sandbox="allow-scripts" title="Editor"></iframe>';
-    const title = dialog.querySelector("strong"),
-      status = dialog.querySelector("[data-status]"),
+      '<header><button type="button" data-close class="plugin-editor-icon"></button><button type="button" data-save class="plugin-editor-icon"></button><span data-toolbar></span><button data-copy hidden></button><button data-reload hidden></button><span role="status" data-status></span><span role="status" data-plugin-status></span></header><iframe sandbox="allow-scripts" title="Editor"></iframe>';
+    dialog.setAttribute("aria-label", tr("Редактор"));
+    const status = dialog.querySelector("[data-status]"),
       frame = dialog.querySelector("iframe");
     const save = dialog.querySelector("[data-save]"),
       copy = dialog.querySelector("[data-copy]"),
       reload = dialog.querySelector("[data-reload]");
-    save.textContent = tr("Сохранить");
+    const iconButton = (button, label, paths) => {
+      button.title = tr(label);
+      button.setAttribute("aria-label", tr(label));
+      button.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+    };
+    iconButton(save, "Сохранить", '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/>');
+    iconButton(dialog.querySelector("[data-close]"), "Назад", '<path d="m12 5-7 7 7 7M5 12h15"/>');
     copy.textContent = tr("Сохранить копию");
     reload.textContent = tr("Загрузить актуальную версию");
-    dialog
-      .querySelector("[data-close]")
-      .setAttribute("aria-label", tr("Закрыть"));
     let context,
       token,
       dirty = false,
@@ -72,15 +75,72 @@
         e.returnValue = "";
       }
     };
+    const toolbar = dialog.querySelector("[data-toolbar]");
+    let toolbarShape = "";
+    function updateToolbar(message) {
+      if (!Array.isArray(message.controls) || message.controls.length > 12) return;
+      const controls = message.controls;
+      const ids = new Set();
+      for (const c of controls) {
+        if (!c || typeof c.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(c.id) || ids.has(c.id) ||
+            !["button", "select"].includes(c.type) || typeof c.label !== "string" || c.label.length > 200) return;
+        ids.add(c.id);
+        if (c.type === "select" && (!Array.isArray(c.options) || c.options.length > 20 ||
+            c.options.some(o => !o || typeof o.value !== "string" || o.value.length > 100 || typeof o.label !== "string" || o.label.length > 200))) return;
+        if (c.type === "select" && (typeof c.value !== "string" || !c.options.some(o => o.value === c.value))) return;
+        if (c.paths !== undefined && (!Array.isArray(c.paths) || c.paths.length > 8 ||
+            c.paths.some(p => typeof p !== "string" || p.length > 1000))) return;
+      }
+      const shape = JSON.stringify(controls.map(c => ({id:c.id, type:c.type, label:c.label,
+        options:c.type === "select" ? c.options.map(o => ({value:o.value,label:o.label})) : undefined, paths:c.paths})));
+      if (shape !== toolbarShape) {
+        toolbarShape = shape;
+        toolbar.replaceChildren();
+        for (const c of controls) {
+          const el = document.createElement(c.type);
+          el.dataset.control = c.id;
+          el.title = c.label;
+          el.setAttribute("aria-label", c.label);
+          if (c.type === "select") {
+            for (const option of c.options) el.add(new Option(option.label, option.value));
+            el.onchange = () => send("toolbar-action", { id: c.id, value: el.value });
+          } else {
+            el.type = "button";
+            if (c.paths?.length) {
+              el.className = "plugin-editor-icon";
+              const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+              for (const [key, value] of Object.entries({width:"22",height:"22",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false"})) svg.setAttribute(key, value);
+              for (const d of c.paths) {
+                const path = document.createElementNS(svg.namespaceURI, "path");
+                path.setAttribute("d", d);
+                svg.append(path);
+              }
+              el.append(svg);
+            } else el.textContent = c.label;
+            el.onclick = () => send("toolbar-action", { id: c.id });
+          }
+          toolbar.append(el);
+        }
+      }
+      controls.forEach((c, i) => {
+        const el = toolbar.children[i];
+        el.disabled = !loaded || c.disabled === true;
+        el.hidden = c.hidden === true;
+        if (c.type === "select") el.value = c.value;
+      });
+      dialog.querySelector("[data-plugin-status]").textContent = typeof message.status === "string" ? message.status.slice(0, 1000) : "";
+    }
     async function load() {
       loaded = false;
+      toolbar.replaceChildren();
+      toolbarShape = "";
+      dialog.querySelector("[data-plugin-status]").textContent = "";
       save.disabled = true;
       context = await api("/files/" + id + "/editor");
       id = context.file.id;
       token = crypto.randomUUID();
       dirty = false;
       draft = null;
-      title.textContent = context.file.filename;
       frame.src = context.entry_url;
       copy.hidden = reload.hidden = true;
       status.textContent = tr("Загрузка редактора…");
@@ -91,6 +151,7 @@
           data_base64: context.data_base64,
           revision: context.revision,
           filename: context.file.filename,
+          features: { toolbar: true },
         });
     };
     async function persist(data, saveCopy = false) {
@@ -114,7 +175,7 @@
         dirty = changeSerial !== savedSerial;
         copy.hidden = reload.hidden = true;
         send("saved", { revision: context.revision, dirty });
-        status.textContent = tr("Сохранено. Обновление предпросмотра…");
+        status.textContent = tr("Обновление предпросмотра…");
         root.dispatchEvent(
           new CustomEvent("secretary-editor-saved", { detail: { file } }),
         );
@@ -122,13 +183,18 @@
           await api("/files/" + id + "/editor-preview", {});
           status.textContent = dirty
             ? tr("Есть несохранённые изменения.")
-            : tr("Сохранено");
+            : "";
           root.dispatchEvent(
             new CustomEvent("secretary-editor-preview", { detail: { file } }),
           );
         } catch (error) {
           status.textContent =
             tr("Исходник сохранён, предпросмотр не обновлён: ") + error.message;
+          root.dispatchEvent(
+            new CustomEvent("secretary-editor-preview", {
+              detail: { file, error: error.message },
+            }),
+          );
         }
         if (closeAfterSave && !dirty) dialog.close();
         else if (closeAfterSave) {
@@ -163,6 +229,7 @@
         save.disabled = false;
         status.textContent = "";
       }
+      if (m.type === "toolbar") updateToolbar(m);
       if (m.type === "changed" && typeof m.dirty === "boolean") {
         dirty = m.dirty;
         if (dirty) changeSerial++;
@@ -324,6 +391,7 @@
     // A queued observer callback can outlive the document during window close.
     if (!root.document?.body) return;
     for (const link of document.querySelectorAll('a[href*="/api/v1/files/"]')) {
+      if (link.closest('.chat-preview')) continue;
       const match = link
         .getAttribute("href")
         ?.match(/^\/api\/v1\/files\/([a-f0-9-]{36})\/download$/i);
@@ -343,9 +411,6 @@
         button.textContent = tr("Редактировать");
         button.onclick = () => open(id);
         link.after(button);
-        // Chat cards already own a full-size, revision-aware preview.
-        // A second thumbnail here would drift independently from that image.
-        if (link.closest('.chat-preview')) return;
         const box = document.createElement("span");
         box.className = "plugin-editor-preview";
         button.after(box);

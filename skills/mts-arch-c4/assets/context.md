@@ -1,8 +1,9 @@
 # Контекст учебного продукта
 
 Обезличенный пример: названия, технологии и ID вымышлены.
-Все внутренние части учебного продукта принадлежат МТС.
-Подсистема уведомлений без BI_ подтверждена пользователем,
+Текущий проект — учебный портал BI_DEMO_PORTAL. Его система, сервисы,
+компоненты и хранилища сохраняют обычную палитру C4, хотя принадлежат МТС.
+Подсистема уведомлений — вне текущего проекта, МТС подтверждено пользователем;
 внешний поставщик — сторонняя организация.
 
 ```mermaid
@@ -15,7 +16,6 @@ C4Context
   Rel(user, portal, "Запрос", "HTTPS")
   Rel(portal, notify, "Передаёт уведомление", "HTTPS")
   Rel(portal, partner, "Запрашивает данные", "HTTPS")
-  UpdateElementStyle(portal, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
   UpdateElementStyle(notify, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
   UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")
   UpdateRelStyle(user, portal, $offsetX="-40", $offsetY="-45")

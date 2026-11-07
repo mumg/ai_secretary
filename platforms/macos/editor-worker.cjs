@@ -53,15 +53,24 @@ async function finish(result, error) {
   if (finished) return;
   finished = true;
   clearTimeout(deadline);
+  const value = JSON.stringify(error ? { error } : { result });
+  // stdout is a pipe to the host. Exiting before its write callback drops
+  // the tail of large PNG/JSON responses even when the operation succeeded.
+  const frame = "SECRETARY_EDITOR_RESULT:" + value + "\n";
+  let delivered = false;
+  if (Buffer.byteLength(frame) <= 24 * 1024 * 1024)
+    delivered = await new Promise((resolve) => {
+      process.stdout.once("error", () => resolve(false));
+      process.stdout.write(frame, (error) => resolve(!error));
+    });
+  // Keep the last hidden window alive until stdout drains: Electron can
+  // otherwise quit on window-all-closed before the write callback fires.
   try {
     window?.destroy();
   } catch {}
-  const value = JSON.stringify(error ? { error } : { result });
-  if (Buffer.byteLength(value) <= 24 * 1024 * 1024)
-    process.stdout.write("SECRETARY_EDITOR_RESULT:" + value + "\n");
   if (profile && !managedProfile)
     await fs.rm(profile, { recursive: true, force: true }).catch(() => {});
-  app.exit(error ? 1 : 0);
+  app.exit(error || !delivered ? 1 : 0);
 }
 async function main() {
   let input = "";

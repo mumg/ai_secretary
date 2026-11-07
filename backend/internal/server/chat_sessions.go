@@ -17,7 +17,12 @@ func (q *request) chatSessionObjectTitle(session M) M {
 	}
 	table := map[string]string{"task": "tasks", "delegation": "delegations", "result": "meeting_results", "thread": "conversation_threads"}[str(session, "context_type")]
 	if table != "" && validUUID(str(session, "context_id")) {
-		rows := q.rows("SELECT title FROM "+table+" WHERE id=$1", session["context_id"])
+		query := "SELECT title FROM " + table + " WHERE id=$1"
+		if table == "tasks" {
+			// Merge flattens all absorbed members onto the current primary.
+			query = "SELECT coalesce(p.title,t.title) AS title FROM tasks t LEFT JOIN tasks p ON p.id=t.merged_into_id WHERE t.id=$1"
+		}
+		rows := q.rows(query, session["context_id"])
 		if len(rows) > 0 && str(rows[0], "title") != "" {
 			session["title"] = bounded(str(rows[0], "title"), 200)
 		}
@@ -70,6 +75,7 @@ func (q *request) chatScopeSQL(scope string, args []any) (string, []any) {
 }
 
 func (s *Server) chatSessionRoutes() {
+	s.chatSkillRoutes()
 	s.chatExecutionRoutes()
 	s.chatUnreadRoutes()
 	s.route("POST /api/v1/chat/sessions/reset", true, func(q *request) any {

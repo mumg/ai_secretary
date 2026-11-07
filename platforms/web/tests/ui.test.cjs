@@ -82,6 +82,7 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
     "realtime.js",
     "object-chat.js",
     "chat-files.js",
+    "chat-skills.js",
     "chat-unread.js",
     "app.js",
   ])
@@ -1182,11 +1183,12 @@ test('read-only URL linking preserves punctuation, existing links and editing co
   const root=d.createElement('section');
   root.innerHTML='<h2></h2><p></p><a href="https://example.test/existing">https://example.test/existing</a><pre><code>https://example.test/code</code></pre><form><textarea>https://example.test/draft</textarea></form><button>https://example.test/action</button>';
   root.querySelector('h2').textContent='Синтетический текст '.repeat(1000)+'https://example.test/title';
-  root.querySelector('p').textContent='(https://example.test/a_(b)). www.example.org/path и synthetic@example.org; javascript:alert(1), file:///tmp/example, <img onerror="alert(1)">';
+  root.querySelector('p').textContent='(https://example.test/a_(b)). www.example.org/path и synthetic@example.org; javascript:alert(1), file:///tmp/example, <img onerror="alert(1)">\nСсылка на эпик: TEAM-10 — https://jira.example.test/jira/browse/TEAM-10';
   const before=root.textContent;w.SecretaryCore.linkifyText(root);w.SecretaryCore.linkifyText(root);
   assert.equal(root.textContent,before);
   assert.ok(root.querySelector('h2 a'));
   assert.equal(root.querySelector('p a').href,'https://example.test/a_(b)');
+  assert.ok(root.querySelector('a[href="https://jira.example.test/jira/browse/TEAM-10"]'));
   assert.ok(root.querySelector('a[href="http://www.example.org/path"]'));
   assert.ok(root.querySelector('a[href="mailto:synthetic@example.org"]'));
   assert.equal(root.querySelectorAll('a[href="https://example.test/existing"]').length,1);

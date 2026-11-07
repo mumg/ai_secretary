@@ -402,7 +402,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       tags:
         badge(priorities[x.priority], x.priority.toLowerCase()) +
         badge(
-          label(x.status),
+          x.merged_into_id ? tr("Объединена") : label(x.status),
           x.status === "NEEDS_CONFIRMATION" ? "warning" : "",
         ) +
         (overdue ? badge(tr("Просрочена"), "error") : ""),
@@ -758,12 +758,17 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (!sources?.length) return "";
     return `<h3>${tr("Исходные сообщения")}</h3>${sources.map(source=>`<article class="source"><p class="muted">${e(source.author || tr("Автор не указан"))} · ${e(date(source.occurred_at))}</p><div class="text-body">${e(source.evidence)}</div>${openButton("event",source.event_id,tr("Открыть сообщение"))}</article>`).join("")}`;
   }
+  function taskSourcesHTML(sources) {
+    if(!sources?.length)return `<p class="muted">${tr("Исходное сообщение отсутствует.")}</p>`;
+    return sources.map(source=>`<article class="source task-source-card"><div class="eyebrow">${e(source.source_label||tr("Первоисточник"))}</div><h4>${e(source.subject||tr("Без темы"))}</h4><p class="muted">${e(source.author||tr("Автор не указан"))} · ${e(date(source.occurred_at))}</p><p><span class="muted">${source.summary_kind==='summary'?tr("Краткое описание"):tr("Фрагмент текста")}:</span> ${e(String(source.summary||'').replace(/\s+/g,' ').slice(0,420))}</p><div class="actions">${openButton(source.thread_id?'thread':'event',source.thread_id||source.id,source.thread_id?tr("Открыть переписку"):tr("Открыть сообщение"))}${source.thread_id?openButton('event',source.id,tr("Сообщение-основание")):''}</div></article>`).join('');
+  }
   function taskHTML(data) {
     const t = data.task;
+    if(t.merged_into_id)return head(tr("Задача"))+`<h2>${e(t.title)}</h2><div class="callout">${tr("Объединена с основной задачей")}</div>${openButton('task',t.merged_into_id,tr("Открыть основную задачу"))}${t.description?`<h3>${tr("Исходное описание")}</h3>${markdown(t.description)}`:''}<h3>${tr("Первоисточники")}</h3>${taskSourcesHTML(data.sources)}`;
     const rejectButton = `<button data-action="reject" title="${tr("Отказаться от задачи")}" aria-label="${tr("Отказаться от задачи")}">${tr("Отменить")}</button>`;
     return (
       head(tr("Задача")) +
-      `<h2>${e(t.title)}</h2><div class="actions"><button data-action="edit-task">${tr("Изменить задачу")}</button>${data.source?.analysis_action_available && !closed(t) ? `<button data-action="repeat-source-analysis" ${data.source.manual_analysis_result === "pending" ? "disabled" : ""}>${tr("Повторить анализ")}</button>` : ""}${!closed(t) ? `${t.status === "NEEDS_CONFIRMATION" ? `<button class="primary" data-action="confirm">${tr("Подтвердить")}</button>` : `<button class="primary" data-action="complete">${tr("✓ Завершить")}</button>`}${rejectButton}<button data-action="remind">${tr("◷ Напомнить")}</button>` : ""}${diagnosticAction("task", data)}</div>${data.source?.manual_analysis_result === "no_changes" ? `<p class="muted">${tr("Новых изменений нет")}</p>` : data.source?.manual_analysis_result === "pending" ? `<p class="muted">${tr("Анализ ожидается")}</p>` : ""}<div class="tags">${badge(priorities[t.priority], t.priority.toLowerCase())}${badge(label(t.status))}</div>${t.edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(t.edited_at)))}</p>` : ""}<div class="facts">${fact(tr("Срок"), e(t.due_at ? date(t.due_at) : tr("Без срока")))}${fact(tr("Статус"), e(label(t.status)))}${fact(tr("Приоритет"), e(priorities[t.priority]))}${fact(tr("Рейтинг"), e(t.ranking_score.toFixed(2)))}</div><h3>${tr("Что нужно сделать")}</h3>${t.description ? markdown(t.description) : `<p class="muted">${tr("Описание не указано.")}</p>`}${t.ranking_reasons.length ? `<h3>${tr("Почему задача в плане")}</h3><ul>${t.ranking_reasons.map((r) => `<li>${e(r)}</li>`).join("")}</ul>` : ""}${t.evidence ? `<h3>${tr("Основание назначения")}</h3><div class="callout text-body">${e(t.evidence)}</div>` : ""}<h3>${tr("Напоминания")}</h3>${t.reminders.length ? `<ul>${t.reminders.map((r) => `<li>${e(date(r.remind_at))} · ${r.sent_at ? tr("Отправлено") : r.enabled ? tr("Запланировано") : tr("Отключено")} ${!r.sent_at ? `<button class="link-button" data-remove-reminder="${e(r.id)}">${tr("Удалить")}</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">${tr("Напоминания не установлены.")}</p>`}${actionSourcesHTML(t.source_messages)}<h3>${tr("Первоисточник")}</h3>${sourceHTML(data.source)}`
+      `<h2>${e(t.title)}</h2><div class="actions"><button data-action="edit-task">${tr("Изменить задачу")}</button>${data.source?.analysis_action_available && !closed(t) ? `<button data-action="repeat-source-analysis" ${data.source.manual_analysis_result === "pending" ? "disabled" : ""}>${tr("Повторить анализ")}</button>` : ""}${!closed(t) ? `${t.status === "NEEDS_CONFIRMATION" ? `<button class="primary" data-action="confirm">${tr("Подтвердить")}</button>` : `<button class="primary" data-action="complete">${tr("✓ Завершить")}</button>`}${rejectButton}<button data-action="remind">${tr("◷ Напомнить")}</button>` : ""}${diagnosticAction("task", data)}</div>${data.source?.manual_analysis_result === "no_changes" ? `<p class="muted">${tr("Новых изменений нет")}</p>` : data.source?.manual_analysis_result === "pending" ? `<p class="muted">${tr("Анализ ожидается")}</p>` : ""}<div class="tags">${badge(priorities[t.priority], t.priority.toLowerCase())}${badge(label(t.status))}</div>${t.edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(t.edited_at)))}</p>` : ""}<div class="facts">${fact(tr("Срок"), e(t.due_at ? date(t.due_at) : tr("Без срока")))}${fact(tr("Статус"), e(label(t.status)))}${fact(tr("Приоритет"), e(priorities[t.priority]))}${fact(tr("Рейтинг"), e(t.ranking_score.toFixed(2)))}</div><h3>${tr("Что нужно сделать")}</h3>${t.description ? markdown(t.description) : `<p class="muted">${tr("Описание не указано.")}</p>`}${t.ranking_reasons.length ? `<h3>${tr("Почему задача в плане")}</h3><ul>${t.ranking_reasons.map((r) => `<li>${e(r)}</li>`).join("")}</ul>` : ""}${t.evidence ? `<h3>${tr("Основание назначения")}</h3><div class="callout text-body">${e(t.evidence)}</div>` : ""}<h3>${tr("Напоминания")}</h3>${t.reminders.length ? `<ul>${t.reminders.map((r) => `<li>${e(date(r.remind_at))} · ${r.sent_at ? tr("Отправлено") : r.enabled ? tr("Запланировано") : tr("Отключено")} ${!r.sent_at ? `<button class="link-button" data-remove-reminder="${e(r.id)}">${tr("Удалить")}</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">${tr("Напоминания не установлены.")}</p>`}<h3>${tr("Первоисточники")}</h3>${taskSourcesHTML(data.sources || (data.source?[{...data.source,summary:data.source.context_summary||data.source.body}]:[]))}${data.merged_tasks?.length?`<h3>${tr("Объединённые задачи")}</h3>${data.merged_tasks.map(x=>`<article class="source">${openButton('task',x.id,x.title)}</article>`).join('')}`:''}`
     );
   }
   function taskEditorHTML(data) {
@@ -1053,7 +1058,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function renderWorkflowObjectActions() {
     const detail = $("detail"), title = detail.querySelector("h2");
-    if (!title || state.workflowActionKey !== selectionKey(state.selected) || !state.workflowActions.length || detail.querySelector("#result-edit-form,#task-edit-form")) return;
+    if (state.detail?.task?.merged_into_id || !title || state.workflowActionKey !== selectionKey(state.selected) || !state.workflowActions.length || detail.querySelector("#result-edit-form,#task-edit-form")) return;
     let toolbar = title.nextElementSibling;
     if (!toolbar?.classList.contains("actions")) {
       toolbar = document.createElement("div");toolbar.className = "actions";title.after(toolbar);
@@ -1095,8 +1100,19 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       };
       button.onclick=()=>launch();if(explain)explain.onclick=()=>launch(true);
       $("detail").append(button);
-      if(explain)$("detail").append(explain);
+      if(explain){
+        const heading=$('detail').querySelector('h2');
+        let toolbar=heading?.nextElementSibling;
+        if(!toolbar?.classList.contains('actions')){toolbar=document.createElement('div');toolbar.className='actions';heading?.after(toolbar);}
+        toolbar.append(explain);
+      }
     } else window.SecretaryObjectChat?.attach($("detail"),state.selected);
+    const linkButton=$('detail').querySelector('[data-link-add]');
+    if(linkButton){
+      const heading=$('detail').querySelector('h2');let toolbar=heading?.nextElementSibling;
+      if(!toolbar?.classList.contains('actions')){toolbar=document.createElement('div');toolbar.className='actions';heading?.after(toolbar);}
+      if(state.detail?.task?.merged_into_id)linkButton.remove();else toolbar.prepend(linkButton);
+    }
     $("detail").scrollTop = preserve ? scroll : 0;
   }
   const diagnosticKinds = {
@@ -1170,6 +1186,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           }
         }
       }
+      if (["task","delegation","thread","result","event"].includes(selected.kind)) data.context_links = await api(`/context-links?${new URLSearchParams({kind:selected.kind,id:selected.id})}`,{signal});
       if (
         serial !== detailSerial ||
         key !== selectionKey(state.selected) ||
@@ -1211,7 +1228,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
                     ? threadHTML(data)
                     : selected.kind === "event"
                       ? head(tr("Исходное сообщение")) + `<div class="actions">${data.analysis_state === "FAILED" ? `<button data-action="reanalyze-event" data-event-id="${e(data.id)}">${tr("Обработать заново")}</button>` : ""}${diagnosticAction("event", data)}</div>` + sourceHTML(data)
-                      : systemHTML(selected.id)),
+                      : systemHTML(selected.id)) + (window.SecretaryContextLinks?.html(selected.kind,selected.id,data.context_links) || ""),
           data.references,
           quiet,
         );
@@ -1396,6 +1413,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       };
     }
   }
+  let chatSkills=null;
   const chatPreviews=window.SecretaryChatPreviews?.create({host:$("chat-previews"),timeline:$("chat-messages"),api,tr,isVisible:()=>state.chat&&!document.hidden,onError:message=>errorBox("chat-error",message)});
   const chatUnread=window.SecretaryChatUnread?.create({host:$("chat-messages"),scroller:$("chat-scroll"),api,
     isVisible:()=>state.chat&&(!window.SecretaryDesktopNotifications||document.hasFocus())&&!document.querySelector("dialog[open]"),
@@ -1459,6 +1477,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   $("chat-stop").onclick = stopChat;
  function renderChat() {
  chatPreviews?.selectSession(state.chatSession);
+ chatSkills?.selectSession(state.chatSession);
     const scroller = $("chat-scroll"),
       atBottom =
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
@@ -1504,6 +1523,22 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const chatFiles=window.SecretaryChatFiles.create({pane:$("chat-pane"),list:$("chat-files"),button:$("chat-attach"),input:$("chat-file-input"),
     getKey:()=>state.chatSession||"new:"+(state.chatScope||""),onError:message=>errorBox("chat-error",message),
     upload:(session,file)=>api(`/chat/sessions/${encodeURIComponent(session)}/files?filename=${encodeURIComponent(file.name)}`,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file})});
+  chatSkills=window.SecretaryChatSkills?.create({button:$("chat-skills"),api,tr,getSession:()=>state.chatSession,
+    ensureSession:async()=>{
+      if($("send").disabled)throw Error(tr("Дождитесь создания текущего чата."));
+      $("send").disabled=true;
+      try {
+        const revision=chatRevision,oldKey=state.chatSession||"new:"+(state.chatScope||"");
+        saveChatDraft();
+        const session=await api("/chat/sessions",{method:"POST",body:JSON.stringify(chatScopeBody())});
+        if(revision!==chatRevision)return null;
+        state.chatDrafts[session.id]=state.chatDrafts[oldKey]||"";
+        chatFiles.move(oldKey,session.id);
+        chatRevision++;closeChatStreams();state.chatSession=session.id;state.chatSessions=[session,...state.chatSessions.filter(item=>item.id!==session.id)];state.chatRows=[];
+        restoreChatDraft();saveLocation(true);renderChatSessions();renderChat();void loadChat();return session.id;
+      } finally {if(!chatSubmission)$("send").disabled=false;}
+    }});
+  $("chat-skills").addEventListener("chat-skills-error",event=>errorBox("chat-error",event.detail));
   function saveChatDraft(){state.chatDrafts[state.chatSession||"new:"+(state.chatScope||"")]=$("message").value;}
   function restoreChatDraft(){$("message").value=state.chatDrafts[state.chatSession||"new:"+(state.chatScope||"")]||"";chatFiles.render();}
   $("message").addEventListener("input",saveChatDraft);
@@ -2441,4 +2476,5 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   fromLocation();
   chrome();
   refresh();
+  window.SecretaryContextLinks?.init({api,refresh:async(primaryID)=>{state.detailKey="";if(primaryID){await selectRecord("task",primaryID);await loadList({quiet:true});}else await loadDetail();}});
 })();

@@ -148,11 +148,13 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowMemoryTool(n, env, step, run)
 	case "core.knowledge.list", "core.knowledge.read", "core.knowledge.diagnose", "core.knowledge.ignore", "core.knowledge.reanalyze":
 		return q.workflowKnowledgeTool(n, env)
+	case "core.links.search", "core.links.list", "core.links.create", "core.links.remove":
+		return q.workflowContextLinks(n, env)
 	case "core.archive.search":
 		return q.workflowArchiveSearch(n, env)
 	case "core.skills.activate":
 		return q.workflowActivateSkill(n, env)
-	case "core.skills.search", "core.skills.read", "core.skills.read_file":
+	case "core.skills.search", "core.skills.read", "core.skills.read_file", "core.skills.preview", "core.skills.save":
 		return q.workflowSkillTool(n, env)
 	case "core.assignments.explain", "core.application.capabilities", "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result", "core.system.diagnose", "core.local_models.diagnose", "core.local_models.restart":
 		return q.workflowExecutionTool(n, env, step, run)

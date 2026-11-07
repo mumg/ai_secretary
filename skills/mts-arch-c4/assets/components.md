@@ -1,8 +1,9 @@
 # Компоненты сервиса
 
 Обезличенный пример: названия, технологии и ID вымышлены.
-Все внутренние части учебного продукта принадлежат МТС.
-Подсистема уведомлений без BI_ подтверждена пользователем,
+Текущий проект — учебный портал BI_DEMO_PORTAL. Его система, сервисы,
+компоненты и хранилища сохраняют обычную палитру C4, хотя принадлежат МТС.
+Подсистема уведомлений — вне текущего проекта, МТС подтверждено пользователем;
 внешний поставщик — сторонняя организация.
 
 ```mermaid
@@ -17,10 +18,6 @@ C4Component
   Rel(web, handler, "Передаёт запрос", "HTTPS")
   Rel(handler, logic, "Передаёт проверенные данные")
   Rel(logic, storage, "Сохраняет результат")
-  UpdateElementStyle(web, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
-  UpdateElementStyle(handler, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
-  UpdateElementStyle(logic, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
-  UpdateElementStyle(storage, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
   UpdateRelStyle(web, handler, $offsetX="0", $offsetY="-50")
   UpdateRelStyle(handler, logic, $offsetX="-30", $offsetY="-65")

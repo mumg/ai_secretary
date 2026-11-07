@@ -264,7 +264,14 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 		}
 	}
 	if _, present := input["available_skills"]; present {
-		input["available_skills"] = q.skillSearch(str(obj(input, "task_context"), "goal")+" "+str(input, "user_request"), 8)
+		selection := workflowClone(input)
+		selection["session_id"] = row["session_id"]
+		input["available_skills"] = q.chatSkillCandidates(selection, str(obj(input, "task_context"), "goal")+" "+str(input, "user_request"), 8)
+	}
+	if _, present := input["active_skills"]; present {
+		agent := M{"skills": input["active_skills"]}
+		q.chatApplySkillPreferences(row, agent)
+		input["active_skills"] = q.chatActiveSkills(agent)
 	}
 
 	if boolean(input, "classification_only") {

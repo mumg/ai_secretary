@@ -46,10 +46,12 @@ Container_Boundary(api, "Сервис учебного продукта") {
 
 ## Оформление и раскладка
 
-Размещай команды стиля после объявлений элементов и связей:
+Для внешнего относительно текущего проекта элемента МТС размещай команды
+стиля после объявлений элементов и связей. Элементы самого проекта сохраняют
+стандартную палитру даже при `BI_`; прежнее красное переопределение убирается:
 
 ```text
-UpdateElementStyle(api, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
+UpdateElementStyle(externalSystem, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
 UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 UpdateRelStyle(client, api, $offsetY="-20", $offsetX="10")
 ```

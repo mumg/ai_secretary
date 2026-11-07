@@ -16,13 +16,39 @@ test('editor save refreshes the main chat preview, revision and download; render
  f.w.dispatchEvent(new f.w.CustomEvent('secretary-editor-saved',{detail:{file}}));
  await new Promise(resolve=>setImmediate(resolve));
  assert.match(f.host.textContent,/Версия 2/);assert.equal(f.host.querySelector('[data-preview-image]'),null);
- assert.ok(f.host.querySelector('[data-preview-regenerate]'));
+ assert.equal(f.host.querySelector('[data-preview-regenerate]'),null);
+ assert.ok(f.host.querySelector('.preview-hourglass'));
+ f.w.dispatchEvent(new f.w.CustomEvent('secretary-editor-preview',{detail:{file,error:'Invalid editor response'}}));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.ok(f.host.querySelector('.preview-render-error'));
+ assert.match(f.host.querySelector('[role="status"]').title,/Invalid editor response/);
+ assert.equal(f.host.querySelector('.preview-hourglass'),null);
+ assert.equal(f.host.querySelector('[data-preview-image]'),null);
  f.data={...f.data,preview_pending:false,pages:[{position:0,title:'After',image_url:'/new.png'}]};
  f.w.dispatchEvent(new f.w.CustomEvent('secretary-editor-preview',{detail:{file}}));
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(f.host.querySelector('[data-preview-image]').getAttribute('src'),'/new.png');
  assert.equal(f.host.querySelector('.preview-save-image').getAttribute('href'),'/new.png');
  await f.controller.refresh();assert.equal(f.host.querySelector('img').getAttribute('src'),'/new.png');
+});
+test('missing preview is generated automatically without duplicate polling requests or a refresh button',async t=>{
+ const dom=new JSDOM('<div id="host"></div>',{runScripts:'outside-only'});t.after(()=>dom.window.close());
+ const w=dom.window,host=w.document.querySelector('div'),posts=[];let finish;
+ let item={preview_id:'p',source_file:{id:'f',filename:'hidden.example',download_url:'/source',editor:{document_id:'doc'}},preview_pending:true,pages:[]};
+ w.eval(fs.readFileSync(path.join(__dirname,'../public/assets/chat-previews.js'),'utf8'));
+ const c=w.SecretaryChatPreviews.create({host,api:async(url,options)=>{
+  if(options?.method==='POST'){posts.push(url);await new Promise(r=>finish=r);item={...item,preview_pending:false,pages:[{position:0,title:'Page',image_url:'/new.png'}]};return {};}
+  return {items:[item]};
+ }});t.after(()=>c.destroy());
+ await c.refresh('s');await c.refresh();
+ assert.equal(posts.length,1);assert.ok(host.querySelector('.preview-hourglass'));
+ assert.equal(host.querySelector('[data-preview-regenerate]'),null);assert.equal(host.querySelector('h3'),null);
+ assert.doesNotMatch(host.textContent,/hidden.example|Исходник изменён|Обновить предпросмотр/);
+ finish();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+ assert.equal(host.querySelector('img').getAttribute('src'),'/new.png');assert.equal(host.querySelector('.preview-hourglass'),null);
+ let opened;w.SecretaryPluginEditors={open:id=>opened=id};host.querySelector('[data-preview-edit]').click();assert.equal(opened,'f');
+ assert.equal(host.querySelector('[download="hidden.example"]').getAttribute('href'),'/source');
+ assert.equal(host.querySelector('.preview-save-image').getAttribute('href'),'/new.png');
 });
 test('chat shows raster pages and notes without deciding approval or starting assembly',async t=>{
  const f=fixture(t);await f.controller.refresh('session-a');
@@ -35,7 +61,7 @@ test('chat shows raster pages and notes without deciding approval or starting as
 });
 test('refresh preserves selected page and switching session clears previous previews',async t=>{
  const f=fixture(t);await f.controller.refresh('session-a');f.host.querySelector('[data-preview-step="1"]').click();await f.controller.refresh();assert.equal(f.host.querySelector('figcaption span').textContent,'Второй слайд');
- f.controller.selectSession('session-b');assert.equal(f.host.hidden,true);f.data={...f.data,preview_id:'draft-2',title:'Other session'};await f.controller.refresh();assert.match(f.host.textContent,/Other session/);assert.equal(f.host.querySelector('[data-preview-id="draft-1"]'),null);
+ f.controller.selectSession('session-b');assert.equal(f.host.hidden,true);f.data={...f.data,preview_id:'draft-2',title:'Other session'};await f.controller.refresh();assert.ok(f.host.querySelector('[data-preview-id="draft-2"]'));assert.equal(f.host.querySelector('[data-preview-id="draft-1"]'),null);
 });
 test('late response cannot replace previews from another session',async t=>{
  const dom=new JSDOM('<div id="host"></div>',{url:'http://localhost',runScripts:'outside-only'});t.after(()=>dom.window.close());const host=dom.window.document.querySelector('div');dom.window.eval(fs.readFileSync(path.join(__dirname,'../public/assets/chat-previews.js'),'utf8'));let resolve;

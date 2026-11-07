@@ -35,6 +35,7 @@
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | Внешние навыки, активация в процессах, ревью MR, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
 | Подключение каталогов навыков, прокси и проверка совместимости | [skill-catalogs.md](skill-catalogs.md) |
+| Создание и улучшение навыков через AI-чат | [skill-creator.md](skill-creator.md) |
 | Универсальное чтение репозиториев и автоматический выбор источника | [repository-tools.md](repository-tools.md) |
 | Навык презентаций MWS и фирменные ресурсы | [mts-presentation-skill.md](mts-presentation-skill.md) |
 | Заполнение ADR по шаблону и классификации МТС | [mts-arch-adr-skill.md](mts-arch-adr-skill.md) |
@@ -81,6 +82,8 @@
 | Полный Mermaid и C4 в AI-чате | [plugins/mermaid.md](plugins/mermaid.md) |
 | draw.io: создание и редактирование в AI-чате, PNG, презентации и автолейаут C4 | [plugins/drawio.md](plugins/drawio.md) |
 | Общие редакторы файлов и фоновый браузерный рендеринг плагинов | [plugins/editors-and-rendering.md](plugins/editors-and-rendering.md) |
+| Связи задач, переписок и итогов; инструменты AI-чата | [context-links.md](context-links.md) |
+| Jira: управление задачами, история, комментарии, вложения, переходы и подписки | [plugins/jira.md](plugins/jira.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |

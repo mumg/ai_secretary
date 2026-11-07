@@ -29,14 +29,14 @@ func (q *request) workflowArchiveSearch(n workflowNode, env M) (string, []int) {
 	events, tasks := q.retrieveArchive(M{"query": query, "tag_ids": original["tag_ids"], "all_projects": chatReadsAllProjects(original)})
 	items := []M{}
 	for _, event := range events[:min(limit, len(events))] {
-		items = append(items, M{"kind": "event", "id": event["id"], "subject": event["subject"], "author": event["author"], "occurred_at": event["occurred_at"], "source_label": event["source_label"], "source_url": event["source_url"], "match": event["match"], "summary": bounded(str(event, "semantic_summary"), 600), "snippet": bounded(str(event, "body"), 1500)})
+		items = append(items, M{"kind": "event", "id": event["id"], "thread_id": event["thread_id"], "subject": event["subject"], "author": event["author"], "occurred_at": event["occurred_at"], "source_label": event["source_label"], "source_url": event["source_url"], "match": event["match"], "related_context": event["related_context"], "summary": bounded(str(event, "semantic_summary"), 600), "snippet": bounded(str(event, "body"), 1500)})
 	}
 	for _, task := range tasks[:min(limit, len(tasks))] {
 		kind := "task"
 		if task["record_kind"] == "delegation" {
 			kind = "delegation"
 		}
-		items = append(items, M{"kind": kind, "id": task["id"], "title": task["title"], "status": task["status"], "assignee_name": task["assignee_name"], "due_at": task["due_at"], "source_url": task["source_url"], "description": bounded(str(task, "description"), 800)})
+		items = append(items, M{"kind": kind, "id": task["id"], "title": task["title"], "status": task["status"], "related_context": task["related_context"], "assignee_name": task["assignee_name"], "due_at": task["due_at"], "source_url": task["source_url"], "description": bounded(str(task, "description"), 800)})
 	}
 	rag := q.ragSearch(query, stringsArray(original["tag_ids"]), chatReadsAllProjects(original), limit)
 	knowledge, _ := rag["items"].([]M)

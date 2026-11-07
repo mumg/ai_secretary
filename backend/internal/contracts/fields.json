@@ -44,7 +44,9 @@
     "edited_at",
     "viewed_at",
     "source_messages",
-    "notification_revision"
+    "notification_revision",
+    "merged_into_id",
+    "merged_at"
   ],
   "TaskSourceRead": [
     "id",
@@ -62,7 +64,9 @@
   ],
   "TaskDetailRead": [
     "task",
-    "source"
+    "source",
+    "sources",
+    "merged_tasks"
   ],
   "PlanItemRead": [
     "position",

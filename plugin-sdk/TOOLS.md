@@ -229,3 +229,20 @@ content validation can still fail; that failure must not be reported as a
 created file or image. A real export remains an explicit tool call when needed.
 
 Workspace ownership and reference-aware cleanup: [requirements](../requirements/plugins/file-workspaces.md).
+
+### Explicit file inputs and connector notifications
+
+A `files.read` tool may read a host file explicitly passed in its leased
+operation's `file_id` parameters. `files:read` still requires `step_id` and
+`lease_token`; other files remain subject to normal ownership and grants.
+The inline input limit is 16 MiB. No local paths or storage credentials are exposed.
+
+A source capability with `notifications.write` can use the signed transport
+resource `notificationsPublish` (`notifications:publish`). Send `stream_key`,
+`external_id`, `title`, `body`, and an HTTPS `source_url`. The server creates a
+completed, unread chat notification without starting an LLM or workflow. Repeating
+an external ID with the same content returns the original receipt; changed content
+with that ID returns 409. Deleting the chat preserves receipts. Use stable source
+change IDs and plain text; treat external content as untrusted data.
+
+Behavioral requirements: [Jira notifications](../requirements/plugins/jira.md).

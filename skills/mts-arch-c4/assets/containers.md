@@ -1,8 +1,9 @@
 # Контейнеры учебного продукта
 
 Обезличенный пример: названия, технологии и ID вымышлены.
-Все внутренние части учебного продукта принадлежат МТС.
-Подсистема уведомлений без BI_ подтверждена пользователем,
+Текущий проект — учебный портал BI_DEMO_PORTAL. Его система, сервисы,
+компоненты и хранилища сохраняют обычную палитру C4, хотя принадлежат МТС.
+Подсистема уведомлений — вне текущего проекта, МТС подтверждено пользователем;
 внешний поставщик — сторонняя организация.
 
 ```mermaid
@@ -19,9 +20,6 @@ C4Container
   Rel(web, api, "Передаёт запрос", "JSON/HTTPS")
   Rel(api, db, "Читает и сохраняет записи", "SQL")
   Rel(api, partner, "Получает данные", "HTTPS")
-  UpdateElementStyle(web, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
-  UpdateElementStyle(api, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
-  UpdateElementStyle(db, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
   UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
   UpdateRelStyle(user, web, $offsetX="0", $offsetY="-55")
   UpdateRelStyle(web, api, $offsetX="-35", $offsetY="-70")

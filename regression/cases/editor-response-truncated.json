@@ -1,0 +1,9 @@
+{
+  "id": "editor-response-truncated",
+  "kind": "editor_response_truncated",
+  "condition": "A synthetic embedded editor returns a one-megabyte result through stdout with a host-managed temporary profile.",
+  "reported_behavior": "The hidden last window closes and Electron exits successfully before its pipe drains; the host receives truncated JSON and reports Invalid editor response.",
+  "expected_behavior": "Wait for complete protocol delivery before closing the last window and exiting; render and accept the complete preview.",
+  "automated_check": "regression/checks/editor-runtime-output.test.cjs",
+  "validation": "Manual reproduction failed on the installed worker; corrected source worker delivered complete 16 KiB and 1 MiB payloads and rendered a 268617-byte synthetic diagram PNG. Automated suite not run."
+}

@@ -7,6 +7,15 @@ func (q *request) chatObject(kind, id string) M {
 	return q.chatObjectPage(kind, id, 0, 30)
 }
 
+func (q *request) chatScopedObjectPage(kind, id string, original M, offset, limit int) M {
+	object := q.chatObjectPage(kind, id, offset, limit)
+	if kind == "task" {
+		obj(object, "data")["related_context"] = q.relatedContext(kind, str(object, "id"), q.contextScope(original))
+		obj(object, "data")["related_context_reader"] = "core.links.list"
+	}
+	return object
+}
+
 func (q *request) chatObjectPage(kind, id string, offset, limit int) M {
 	if kind == "" {
 		return M{}
@@ -20,6 +29,8 @@ func (q *request) chatObjectPage(kind, id string, offset, limit int) M {
 		fail(422, "Unsupported chat object")
 	}
 	var row M
+	requestedID := id
+	var mergedFrom M
 	if kind == "review" {
 		rows := q.wfRows(`SELECT * FROM wf_reviews WHERE id=$1`, id)
 		if len(rows) > 0 {
@@ -29,6 +40,11 @@ func (q *request) chatObjectPage(kind, id string, offset, limit int) M {
 		}
 	} else {
 		row = q.get(table, id)
+		if kind == "task" && str(row, "merged_into_id") != "" {
+			mergedFrom = pick(row, "id", "title")
+			row = q.primaryTask(id)
+			id = str(row, "id")
+		}
 	}
 	data := pick(row, "id", "title", "subject", "description", "summary", "content", "decisions", "agreements", "starts_at", "ends_at", "meeting_url", "calendar_meeting_id", "tasks", "participants", "attendees", "organizer", "assignee_name", "assignee_email", "expected_result", "status", "state", "due_at", "source_event_id", "updated_at", "choice", "answer")
 
@@ -60,7 +76,7 @@ func (q *request) chatObjectPage(kind, id string, offset, limit int) M {
 		}
 	}
 	if eventID := str(row, "source_event_id"); validUUID(eventID) {
-		events := q.rows(`SELECT id,subject,author,participants,body,raw_headers,updated_at FROM communication_events WHERE id=$1`, eventID)
+		events := q.rows(`SELECT id,subject,author,participants,body,raw_headers,source_url,updated_at FROM communication_events WHERE id=$1`, eventID)
 		if len(events) > 0 {
 			events[0]["body"] = bounded(str(events[0], "body"), 32000)
 			data["source"] = events[0]
@@ -69,7 +85,15 @@ func (q *request) chatObjectPage(kind, id string, offset, limit int) M {
 	if meetingID := str(row, "calendar_meeting_id"); validUUID(meetingID) {
 		data["meeting"] = pick(q.get("meetings", meetingID), "id", "title", "participants", "attendees", "organizer", "starts_at", "ends_at", "location", "meeting_url")
 	}
-	return M{"type": kind, "id": id, "data": data}
+	object := M{"type": kind, "id": id, "data": data}
+	if kind == "task" {
+		data["sources"] = q.taskSourceCards(id)
+	}
+	if requestedID != id {
+		object["merged_from"] = mergedFrom
+		object["instruction"] = "Исходная задача объединена как дубликат. id и data относятся к актуальной основной задаче; её CANCELLED-дубликат не означает отмену задания. Используй id основной для чтения связей и дальнейших действий; историю чата считай историческими данными."
+	}
+	return object
 }
 func (q *request) chatActivity(id any, key, kind, title string, details M) {
 	if !validUUID(toString(id)) {
