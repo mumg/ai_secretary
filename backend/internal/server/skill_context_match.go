@@ -96,11 +96,16 @@ func (q *request) chatActivateContextSkills(original, agent M) {
 		}
 	}
 	agent["skills"] = kept
+	// Automatic reactivation must not move dependencies ahead of contracts
+	// explicitly discovered by the latest decision. Explicit skill reads still
+	// prioritize their dependencies through chatRememberSkill.
+	loaded := workflowRecords(agent["loaded"])
 	ids := []string{}
 	for i := len(methods) - 1; i >= 0; i-- {
 		chatRememberSkill(agent, methods[i])
 		ids = append(ids, str(methods[i], "id"))
 	}
+	agent["loaded"] = chatMergeTools(loaded, workflowRecords(agent["loaded"]), 24)
 	agent["context_skill_ids"] = ids
 	q.chatApplySkillPreferences(original, agent)
 }

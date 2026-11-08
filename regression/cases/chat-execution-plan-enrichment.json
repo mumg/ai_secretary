@@ -1,0 +1,15 @@
+{
+  "id": "chat-execution-plan-enrichment",
+  "kind": "chat_execution_plan_enrichment",
+  "status": "implemented",
+  "condition": "A synthetic task has an accepted ordered plan. Its current step needs additional skill reference pages and source data; the final assessment later finds a missing verification step.",
+  "reported_behavior": "The executor primarily stores the current script. Reading skill resources or continuing after collecting data is treated as preparing another batch plan. The final assessment returns only a request to continue, forcing a separate model call to generate the remaining plan.",
+  "expected_behavior": "The ordered plan and current step survive enrichment and restart. Skill reads and intermediate data scripts do not revise or advance the plan. Successful checked steps advance once. A failed script or invalid data can revise the remaining plan with a reason while preserving completed effects. Final assessment either finishes the task or supplies the new plan in the same response, optionally including its first script.",
+  "remaining_validation": "Added executable checks for state preservation, step ordering, paginated skill enrichment, worker restart, final-response replanning, script failure recovery, write deduplication and generation schemas. Tests have not been executed; local installation is recorded below.",
+  "local_installation": {
+    "version": "0.8.62+dev.20261108193630",
+    "artifact": "AI-Secretary-0.8.62+dev.20261108193630-mac-universal.dmg",
+    "sha256": "235dbf165c7a905ef460428f54dfec430848ddc5e221091e3a82a243d52d7bbb",
+    "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and database, embedding, parser, API and worker running. New execution-plan and result-log implementation markers present in installed runtime; desktop window ready. Tests and a new live LLM scenario were not run."
+  }
+}

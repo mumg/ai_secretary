@@ -1,0 +1,15 @@
+{
+  "id": "chat-program-policy-empty-selector",
+  "kind": "chat_program_policy_empty_selector",
+  "status": "implemented",
+  "condition": "A synthetic batch declares a preview step with tool_id set to an empty string and a nonempty tool_query, as required by the execution wire schema.",
+  "reported_behavior": "The policy model rejects the declaration as specifying two selectors and asks to remove tool_id, confusing field presence with a nonempty selector value. The program cannot reach its preview step.",
+  "expected_behavior": "Deterministic validation accepts the canonical dynamic shape and rejects two nonempty or two empty selectors. Policy receives a copy with empty selectors omitted and evaluates action authorization. The executable plan is unchanged; dynamic tools still undergo concrete preflight authorization.",
+  "remaining_validation": "Executable checks cover selector validation, nonmutating policy projection, policy input in the file/preview workflow and concrete dynamic write preflight. Tests and live LLM reproduction have not been run. Local installation recorded below.",
+  "local_installation": {
+    "version": "0.8.62+dev.20261108193630",
+    "artifact": "AI-Secretary-0.8.62+dev.20261108193630-mac-universal.dmg",
+    "sha256": "235dbf165c7a905ef460428f54dfec430848ddc5e221091e3a82a243d52d7bbb",
+    "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and database, embedding, parser, API and worker running. New execution-plan and result-log implementation markers present in installed runtime; desktop window ready. Tests and a new live LLM scenario were not run."
+  }
+}

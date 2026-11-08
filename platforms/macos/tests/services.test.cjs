@@ -193,3 +193,21 @@ for (const skillName of ['mts-presentation', 'merge-request-review', 'mts-arch-c
  installed=[];await fs.writeFile(path.join(dir,item.file),'corrupt');
  await assert.rejects(()=>s.installBundledSkills('http://127.0.0.1:18000'),/checksum/);assert.equal(uploads,2);
 });
+
+test('legacy chat mode settings cannot configure api or worker execution', { skip: process.platform === 'win32' }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'services-chat-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const s = new Services({ payload: '/tmp/payload', data: dir });
+  s.runtime = '/tmp/runtime';
+  const file = path.join(dir, 'connection.json');
+  const first = await s.connection();
+  assert.equal(Object.hasOwn(first, 'chatProgramMode'), false);
+  for (const mode of ['off', 'read', 'full', 'stepwise']) {
+    await fs.writeFile(file, JSON.stringify({ ...first, chatProgramMode: mode }));
+    const persisted = await s.connection();
+    assert.equal(Object.hasOwn(s.environment(persisted), 'AI_CHAT_PROGRAM_MODE'), false);
+    for (const name of ['api', 'worker']) {
+      assert.equal(Object.hasOwn(s.definition(name, persisted).EnvironmentVariables, 'AI_CHAT_PROGRAM_MODE'), false);
+    }
+  }
+});

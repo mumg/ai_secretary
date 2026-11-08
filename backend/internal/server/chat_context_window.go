@@ -48,7 +48,7 @@ func chatHistoryTokenIndex(history any, budget int) []M {
 
 func chatEssentialContextTool(id string) bool {
 	switch id {
-	case "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.list", "core.chat_context.read", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_preview", "core.chat_context.read_source", "core.tools.search", "core.execution.result", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh":
+	case "core.files.list", "core.files.read_text", "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.list", "core.chat_context.read", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_preview", "core.chat_context.read_source", "core.tools.search", "core.execution.result", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh":
 		return true
 	}
 	return false
@@ -254,15 +254,6 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 	if _, present := input["working_context"]; !present {
 		input["working_context"] = q.chatContextIndex(row)
 	}
-	if !boolean(input, "policy_check") && !boolean(input, "completion_review") && !boolean(input, "delivery_checkpoint") && !boolean(input, "goal_review") {
-		query := str(row, "query")
-		if query != "" && len([]rune(query)) <= 2000 && validUUID(str(row, "session_id")) {
-			recalled := q.chatSearchContext(row, M{"query": query, "limit": 3})
-			if len(workflowRecords(recalled["items"])) > 0 {
-				input["recalled_context"] = recalled
-			}
-		}
-	}
 	if _, present := input["available_skills"]; present {
 		selection := workflowClone(input)
 		selection["session_id"] = row["session_id"]
@@ -272,6 +263,9 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 		agent := M{"skills": input["active_skills"]}
 		q.chatApplySkillPreferences(row, agent)
 		input["active_skills"] = q.chatActiveSkills(agent)
+	}
+	if _, present := input["skill_resource_refs"]; present {
+		input["skill_resources"] = q.chatSkillResourceContext(input["skill_resource_refs"], workflowRecords(input["active_skills"]))
 	}
 
 	if boolean(input, "classification_only") {
@@ -322,7 +316,7 @@ func (q *request) chatRecordContext(call AnalysisRequest, user any) {
 		return
 	}
 	ranges := []M{}
-	if call.Schema == "ChatToolStart" || call.Schema == "ChatToolDecision" || call.Schema == "ChatDeliveryCheck" {
+	if call.Schema == "ChatToolStart" || call.Schema == "ChatToolDecision" || call.Schema == "ChatProgramPlan" || call.Schema == "ChatProgramFinal" || call.Schema == "ChatDeliveryCheck" {
 		ranges = chatDeliveredRanges(input)
 	}
 	details := copyMap(obj(input, "context_window"))

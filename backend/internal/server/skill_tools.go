@@ -134,6 +134,7 @@ func (q *request) chatActiveSkills(agent M) []M {
 		}
 		delete(skill, "enabled")
 		skill["status"] = "active"
+		skill["files"] = q.rows("SELECT id,path,media_type,size_bytes FROM skill_files WHERE skill_id=$1 ORDER BY path", skill["id"])
 		if pin["working_context_id"] != nil {
 			skill["working_context_id"] = pin["working_context_id"]
 		}

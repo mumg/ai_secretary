@@ -1,0 +1,13 @@
+{
+  "id": "chat-program-policy-artifact-regeneration",
+  "kind": "chat_program_policy_artifact_regeneration",
+  "status": "implemented",
+  "condition": "A synthetic request asks for a draw.io diagram and preview. The generated batch embeds XML in JavaScript and declares creation, tool search, a dynamic preview step, and working-memory saving at the end.",
+  "reported_behavior": "The policy reviewer receives the entire program but only static side-effect declarations. Search and dynamic preview declarations are omitted, so the reviewer rejects those declared steps as undeclared before execution. Correction generates the diagram program again. The source program is stored in chat memory as plan.program, but XML is not stored as a separately addressable payload; no context read occurs and the explicit save at the end is never reached. One correction replaces XML with nodes and edges rather than reusing the original artifact.",
+  "expected_behavior": "The policy reviewer sees all declarations, including read-only search and dynamic tool_query steps, while authorization checks still apply to concrete side effects. Generated diagram data is saved once as an addressable artifact and later programs read it by id/revision. A correction unrelated to diagram content reuses that data and does not regenerate it or repeat successful external calls.",
+  "remaining_validation": "Implemented with synthetic checks for the wire contract, persistence before code rejection, immutable deduplicated payloads, and the complete file-to-dynamic-preview path after a pre-execution policy rejection and worker restart. Registered in TestReportedProcessingRegressions together with the existing dynamic write preflight check. Tests have not been executed; live model validation remains unperformed.",
+  "local_installation": {
+    "version": "0.8.62+dev.20261108182002",
+    "verification": "Local universal ad-hoc build installed. Upgrade complete, API live/ready and database, embedding, parser, API and worker services running. Generated-artifact implementation marker verified in installed runtime. Tests and a new live LLM reproduction were not run."
+  }
+}

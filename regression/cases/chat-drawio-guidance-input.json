@@ -1,0 +1,9 @@
+{
+  "id": "chat-drawio-guidance-input",
+  "kind": "chat_drawio_guidance_input",
+  "condition": "The assistant reads a synthetic Markdown skill reference containing XML examples, then passes its file_id to inspect_drawio. A catalog search occurs between repeated calls.",
+  "reported_behavior": "The XML parser reports unclosed tags from documentation examples. The same read is retried unchanged, and the public activity contains a null result without the failure reason.",
+  "expected_behavior": "Explain that the resource is guidance rather than diagram XML, retain the error in activity and model context, and reject an unchanged retry after invalid tool input. Accept corrected arguments and preserve retries for temporary read failures.",
+  "automated_check": "TestChatInvalidToolInputDoesNotRepeatAfterCatalogSearch; plugins/drawio/engine.test.mjs: Markdown skill guidance is not a drawio document and explains how to recover",
+  "validation": "Targeted TestReportedProcessingRegressions case and all 10 drawio engine tests passed. Original input yields actionable format guidance. Installed locally with drawio 1.0.6; API and worker ready. The failed user request was not rerun."
+}

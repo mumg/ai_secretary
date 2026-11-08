@@ -1,6 +1,33 @@
 package server
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
+
+// Local matching only selects contracts; it never executes or authorizes them.
+// Keep explicit tool/package names ahead of incidental mentions in instructions.
+func chatRelevantTools(catalog []M, query string, limit int) []M {
+	type match struct {
+		tool  M
+		score float64
+	}
+	matches := []match{}
+	for _, tool := range catalog {
+		if score := toolLexicalScore(query, tool); score >= 4 {
+			matches = append(matches, match{tool, score})
+		}
+	}
+	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
+	items := []M{}
+	for _, m := range matches {
+		if len(items) >= limit {
+			break
+		}
+		items = append(items, m.tool)
+	}
+	return items
+}
 
 // Match only plugin-owned URL rules and executable read-only contracts. This
 // selects capabilities, not an action or permission from the linked content.
@@ -29,14 +56,31 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 	if llmTokenSize(catalog) <= limit {
 		return catalog
 	}
-	essential := []M{}
-	for _, tool := range catalog {
-		switch tool["id"] {
-		case "core.application.capabilities", "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.read", "core.chat_context.list", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_preview", "core.chat_context.read_source", "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget", "core.memory.clear", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.skills.preview", "core.skills.save", "core.tools.search", "core.review", "core.execution.result", "core.context.refresh", "core.archive.search", "core.links.search", "core.links.list", "core.knowledge.list", "core.knowledge.read":
-			essential = append(essential, tool)
+	// Keep a small execution/memory kernel. The old 32 essential tools
+	// consumed the entire budget before any discovered plugin contracts.
+	items, seen := []M{}, stringSet{}
+	for _, id := range []string{"core.tools.search", "core.chat_context.read", "core.chat_context.save", "core.chat_context.list", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file"} {
+		if tool := chatProgramTool(catalog, id); tool != nil {
+			items = append(items, tool)
+			seen[id] = true
 		}
 	}
-	return chatMergeTools(essential, loaded, len(essential)+8)
+	// Discovery gets its own allowance; the kernel cannot starve it.
+	used := 0
+	for _, old := range loaded {
+		id := str(old, "id")
+		tool := chatProgramTool(catalog, id)
+		if tool == nil || seen[id] {
+			continue
+		}
+		size := llmTokenSize(tool)
+		if used+size > limit {
+			continue // tools.search remains available inside the script.
+		}
+		items, used = append(items, tool), used+size
+		seen[id] = true
+	}
+	return items
 }
 
 func chatMergeTools(first, second []M, limit int) []M {

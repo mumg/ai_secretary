@@ -76,6 +76,9 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 	if n.Type == "builtin.chat.answer" {
 		return q.workflowChatAnswer(n, env, step, run)
 	}
+	if n.Type == "core.chat_program" {
+		return q.workflowChatProgram(n, env, step, run)
+	}
 	if n.Type == "core.workflow.save" {
 		return q.workflowSaveFunction(n, env, step, run)
 	}

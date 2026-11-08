@@ -135,3 +135,131 @@ test('live reasoning appears before the answer and stays separate, including a v
   d.querySelector('#debug-clear').click();
   assert.equal(d.querySelector('.debug-call'), null);
 });
+
+test('request and script filters act independently and keep hidden data flowing', t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), { url: 'http://localhost/app/chat-debug', runScripts: 'outside-only' });
+  const w = dom.window, d = w.document;
+  t.after(() => w.close());
+  let stream;
+  w.EventSource = class {
+    constructor() { stream = this; }
+    close() {}
+    message(value) { this.onmessage({ data: JSON.stringify(value) }); }
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  const showRequests = d.getElementById('debug-show-requests'), showScripts = d.getElementById('debug-show-scripts');
+  assert.equal(showRequests.checked, true, 'requests filter is on by default');
+  assert.equal(showScripts.checked, true, 'scripts filter is on by default');
+  const send = (id, event, extra = {}) => stream.message({ type: 'llm_debug', event, call: { id, ...extra } });
+  send('with-program', 'delta', { text: '{"program":"const result = 1;"}' });
+  send('plain', 'delta', { text: '{"reference_ids":[]}' });
+  const withProgram = d.querySelector('[data-call-id="with-program"]'), plain = d.querySelector('[data-call-id="plain"]');
+  assert.ok(withProgram.querySelector('.debug-program'));
+  assert.equal(plain.querySelector('.debug-program'), null);
+  assert.equal(withProgram.hidden, false);
+  assert.equal(plain.hidden, false);
+  showRequests.checked = false; showRequests.dispatchEvent(new w.Event('change'));
+  assert.equal(withProgram.hidden, false, 'a program-only view keeps calls with scripts');
+  assert.equal(withProgram.querySelector('.debug-exchange').hidden, true);
+  assert.equal(withProgram.querySelector('.debug-program').hidden, false);
+  assert.equal(plain.hidden, true, 'scripts-only mode hides calls without programs');
+  showScripts.checked = false; showScripts.dispatchEvent(new w.Event('change'));
+  assert.equal(withProgram.hidden, true, 'both filters off hide everything');
+  send('plain', 'delta', { text: ' tail' });
+  assert.equal(plain.querySelector('.debug-response').textContent, '{"reference_ids":[]} tail', 'hidden calls keep receiving data');
+  showRequests.checked = true; showRequests.dispatchEvent(new w.Event('change'));
+  assert.equal(plain.hidden, false, 're-enabling requests restores the hidden call');
+  assert.equal(plain.querySelector('.debug-exchange').hidden, false);
+  assert.equal(withProgram.hidden, false);
+  assert.equal(withProgram.querySelector('.debug-exchange').hidden, false, 'requests only: exchanges are visible');
+  assert.equal(withProgram.querySelector('.debug-program').hidden, true, 'requests only: script blocks stay hidden');
+  showScripts.checked = true; showScripts.dispatchEvent(new w.Event('change'));
+  assert.equal(withProgram.querySelector('.debug-program').hidden, false);
+  assert.equal(withProgram.querySelector('.debug-program-code').textContent, 'const result = 1;');
+});
+
+test('a completed model answer renders the JavaScript block with copy control while streaming stays untouched', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), { url: 'http://localhost/app/chat-debug', runScripts: 'outside-only' });
+  const w = dom.window, d = w.document;
+  t.after(() => w.close());
+  let stream;
+  w.EventSource = class {
+    constructor() { stream = this; }
+    close() {}
+    message(value) { this.onmessage({ data: JSON.stringify(value) }); }
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  const send = (event, extra = {}) => stream.message({ type: 'llm_debug', event, call: { id: 'program-call', ...extra } });
+  send('delta', { text: '{"program":"const a = 1;' });
+  assert.equal(d.querySelector('.debug-program'), null, 'incomplete JSON must not create the block');
+  send('delta', { text: '\\nconst b = 2;"}' });
+  const section = d.querySelector('.debug-program');
+  assert.ok(section, 'the block appears once the answer JSON is complete');
+  assert.equal(section.querySelector('h3').textContent, 'Сгенерированный скрипт · JavaScript');
+  assert.match(section.querySelector('.debug-meta').textContent, /не означает, что скрипт прошёл проверку/);
+  assert.equal(section.querySelector('.debug-program-code').textContent, 'const a = 1;\nconst b = 2;');
+  assert.equal(d.querySelector('.debug-response').textContent, '{"program":"const a = 1;\\nconst b = 2;"}', 'the raw answer stays available');
+  send('finished', { status: 'COMPLETED' });
+  assert.equal(section.querySelector('.debug-program-code').textContent, 'const a = 1;\nconst b = 2;');
+  const copy = section.querySelector('button');
+  assert.equal(copy.textContent, 'Копировать скрипт');
+  copy.click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(copy.textContent, 'Не удалось скопировать — выделите код');
+});
+
+test('script returns show full JSON separately from model output and follow the scripts filter', t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), { url: 'http://localhost/app/chat-debug', runScripts: 'outside-only' });
+  const w = dom.window, d = w.document, scrolls = [];
+  t.after(() => w.close());
+  w.HTMLElement.prototype.scrollIntoView = function() { scrolls.push(this); };
+  let stream;
+  w.EventSource = class {
+    constructor() { stream = this; }
+    close() {}
+    message(value) { this.onmessage({data: JSON.stringify(value)}); }
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  const result = {xml: '<script>unsafe()</script>', rows: [1, null], model_output: {summary: 'Краткий результат'}};
+  const send = value => stream.message({type: 'llm_debug', event: 'program_result', call: {
+    id: 'program:synthetic:revision', request_id: 'synthetic', revision: 'revision', program: 'return input.result;', result: value,
+  }});
+  send(result);
+  assert.deepEqual(JSON.parse(d.querySelector('.debug-program-result').textContent), result);
+  assert.deepEqual(JSON.parse(d.querySelector('.debug-program-model-output').textContent), result.model_output);
+  assert.equal(d.querySelector('.debug-program-result script'), null, 'return must be rendered as text');
+  assert.equal(d.querySelector('.debug-exchange'), null, 'execution is not an LLM call');
+  assert.equal(d.querySelector('.debug-program-code').textContent, 'return input.result;');
+  assert.match(d.querySelector('.debug-meta').textContent, /synthetic.*revision/);
+  assert.equal(scrolls.at(-1), d.querySelector('.debug-program-model-output'));
+  const toggle = (id, value) => { const node = d.getElementById(id); node.checked = value; node.dispatchEvent(new w.Event('change')); };
+  toggle('debug-show-scripts', false);
+  assert.equal(d.querySelector('.debug-call').hidden, true);
+  toggle('debug-show-requests', false);
+  toggle('debug-show-scripts', true);
+  assert.equal(d.querySelector('.debug-call').hidden, false);
+  for (const value of [null, [false, 0, 'строка'], false, 0, 'текст']) {
+    send(value);
+    assert.equal(d.querySelectorAll('.debug-call').length, 1, 'same execution updates the existing entry');
+    assert.deepEqual(JSON.parse(d.querySelector('.debug-program-result').textContent), value);
+    assert.equal(d.querySelector('.debug-program-model-output').textContent, 'Не задано');
+  }
+  d.getElementById('debug-clear').click();
+  assert.equal(d.querySelector('.debug-call'), null);
+});
+
+test('saved error exchanges render the program block from the stored generation text', async t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), { url: 'http://localhost/app/chat-debug?errors=1', runScripts: 'outside-only' });
+  const w = dom.window, d = w.document;
+  t.after(() => w.close());
+  w.EventSource = class { constructor() { throw Error('error history must not subscribe to live traffic'); } };
+  w.fetch = async url => ({ ok: true, json: async () => String(url).includes('/llm-errors/7')
+    ? { id: 7, exchange: { request_sent: true, request: { messages: [{ content: 'Synthetic source' }] }, response: '', output: '{"program":"const saved = true;"}', http_status: 200, http_attempt: 1, app_version: '0.0.0-test' } }
+    : { items: [{ id: 7, model: 'synthetic-model', request_type: 'chat_program_plan', created_at: '2026-01-01T00:00:00Z', error: 'Synthetic format error' }], has_more: false } });
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  [...d.querySelectorAll('button')].find(b => b.textContent === 'Открыть запрос и ответ').click();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(d.querySelector('.debug-program-code').textContent, 'const saved = true;');
+  assert.match(d.querySelector('.debug-program .debug-meta').textContent, /не означает, что скрипт прошёл проверку/);
+});

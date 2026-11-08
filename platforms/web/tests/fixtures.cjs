@@ -386,6 +386,10 @@ function createAPI(data = fixtures()) {
     if (p === "/system/status") return ok(data.system);
     if (p === "/system/processing/force" && method === "POST") return ok({released: 3, queues: {events: 3}});
     if (/^\/system\/llm-requests\/\d+\/retry$/.test(p) && method === "POST") return ok({ queued: true });
+    if (p === "/context-links") {
+      const kind = u.searchParams.get("kind") || "task", id = u.searchParams.get("id") || "";
+      return ok({ kind, id, requested_id: id, items: [], next_offset: null, instruction: "" });
+    }
     if (p === "/plans/today")
       return ok({ meetings: data.meetings.slice(0, 2), items: [] });
     if (p === "/tasks" && method === "POST") {
@@ -461,7 +465,27 @@ function createAPI(data = fixtures()) {
           }[seg[2]];
         return ok(t);
       }
-      return ok({ task: t, source: t.source_event_id ? data.source : null });
+      return ok({
+        task: t,
+        source: t.source_event_id ? data.source : null,
+        // Action-source tasks list every cited message as a compact card,
+        // mirroring server taskSourceCards over conversation_action_sources.
+        ...(t.source_messages
+          ? {
+              sources: t.source_messages.map((m) => ({
+                id: m.event_id,
+                subject: "Исходное сообщение",
+                author: m.author,
+                occurred_at: m.occurred_at,
+                source_label: "Рабочая почта",
+                source_url: "",
+                thread_id: null,
+                summary: m.evidence,
+                summary_kind: "excerpt",
+              })),
+            }
+          : {}),
+      });
     }
     if (seg[0] === "meetings" && seg[2] === "context") {
       const c = data.contexts[id];

@@ -117,7 +117,7 @@ func generationSchema(name string, user any) json.RawMessage {
 		}
 		return workflowJSON(wire)
 	}
-	if name == "ChatToolStart" || name == "ChatToolDecision" {
+	if name == "ChatToolStart" || name == "ChatToolDecision" || name == "ChatProgramPlan" || name == "ChatProgramFinal" {
 		if input, ok := user.(M); ok {
 			ids, seen := []string{}, map[string]bool{}
 			for _, tool := range workflowRecords(input["tools"]) {
@@ -126,11 +126,18 @@ func generationSchema(name string, user any) json.RawMessage {
 				}
 			}
 			if len(ids) > 0 {
+				if name == "ChatProgramPlan" || name == "ChatProgramFinal" {
+					return chatProgramGenerationSchema(base, ids, name != "ChatProgramFinal" && boolean(input, "program_in_progress"), chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0)
+				}
 				property := must(json.Marshal(M{"type": "string", "enum": ids}))
 				base = chatToolIDProperty.ReplaceAllLiteral(base, append([]byte(`"tool_id":`), property...))
 
 				return base
 			}
+		}
+		if name == "ChatProgramPlan" || name == "ChatProgramFinal" {
+			input := obj(M{"input": user}, "input")
+			return chatProgramGenerationSchema(base, nil, name != "ChatProgramFinal" && boolean(input, "program_in_progress"), chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0)
 		}
 		return base
 	}
@@ -540,9 +547,15 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		messages = append([]M{{"role": "system", "content": system}}, messages...)
 	}
 	var wireSchema json.RawMessage
+	openAIWrapped := false
 	if schema != "" && sections == nil {
 		wireSchema = generationSchema(schema, schemaUser)
-		if !openAICompatible(str(cfg, "provider")) {
+		if str(cfg, "provider") == "openai" {
+			wireSchema, openAIWrapped = openAIResponseSchema(wireSchema)
+			if openAIWrapped {
+				messages = append([]M{{"role": "system", "content": `Transport format: return one JSON object with exactly one field "response". Put the entire requested decision inside "response", preserving all its fields and constraints. This wrapper is transport metadata, not an additional task.`}}, messages...)
+			}
+		} else if !openAICompatible(str(cfg, "provider")) {
 			wireSchema = ollamaGrammarSchema(wireSchema)
 		}
 	}
@@ -742,6 +755,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		scanner := bufio.NewScanner(response.Body)
 		scanner.Buffer(make([]byte, 64<<10), 2<<20)
 		var answer strings.Builder
+		emittedBytes := 0
 		completed := false
 		truncatedResponse := false
 		checkedBytes := 0
@@ -813,7 +827,15 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 					break
 				}
 			} else if delta != "" && emit != nil {
-				emit(delta)
+				if openAIWrapped {
+					progress := openAIResponseProgress(answer.String())
+					if len(progress) > emittedBytes {
+						emit(progress[emittedBytes:])
+						emittedBytes = len(progress)
+					}
+				} else {
+					emit(delta)
+				}
 			}
 			if truncated {
 				truncatedResponse = true
@@ -911,6 +933,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			return nil, &llmFailure{message: "Модель не завершила корректный ответ", terminal: true}
 		}
 		return result, nil
+	}
+	if openAIWrapped {
+		return parseOpenAIResponse(content, schema)
 	}
 	return parseLLMContent(content, schema)
 }
