@@ -1,0 +1,42 @@
+package server
+
+// The processor schema describes its raw transport response, before storage.
+// Model-facing contracts describe the final result returned by tools.call.
+// Validate raw constraints in pluginBinaryOutput; they must not reject metadata
+// added by the host (e.g. additionalProperties:false or raw-only alternatives).
+func toolCatalogResultSchema(component M) M {
+	if str(component, "preview_format") != "" {
+		return M{"type": "object", "required": []string{"id", "preview_id", "status", "pages"}, "properties": M{
+			"id":          M{"type": "string", "format": "uuid", "description": "Идентификатор предпросмотра, не исходного файла."},
+			"preview_id":  M{"type": "string", "format": "uuid", "description": "Идентификатор показанного в чате предпросмотра."},
+			"status":      M{"type": "string", "const": "rendered"},
+			"title":       M{"type": "string"},
+			"instruction": M{"type": "string"},
+			"source_file": M{"type": "object", "description": "Метаданные исходного файла, если предпросмотр связан с редактором."},
+			"pages": M{"type": "array", "items": M{"type": "object", "properties": M{
+				"page_key": M{"type": "string"}, "position": M{"type": "integer"}, "title": M{"type": "string"},
+				"file_id":   M{"type": "string", "format": "uuid", "description": "Файл изображения страницы, не исходник документа."},
+				"image_url": M{"type": "string"}, "download_url": M{"type": "string"}, "media_type": M{"type": "string", "const": "image/png"},
+			}}},
+		}}
+	}
+	if !boolean(component, "binary_output") {
+		return obj(component, "output_schema")
+	}
+	raw := obj(component, "output_schema")
+	properties := workflowClone(obj(raw, "properties"))
+	if properties == nil {
+		properties = M{}
+	}
+	hostProperties := M{
+		"id":       M{"type": "string", "format": "uuid", "description": "Идентификатор сохранённого файла. Для следующего инструмента с входным file_id передай result.id. Поле result.file_id не предоставляется файловым контрактом."},
+		"status":   M{"type": "string", "const": "saved"},
+		"filename": M{"type": "string"}, "download_url": M{"type": "string"},
+		"media_type": M{"type": "string"}, "size_bytes": M{"type": "integer"}, "sha256": M{"type": "string"},
+		"editor": M{"type": "object", "description": "Данные редактора и ревизии, если файл поддерживает редактирование."},
+	}
+	for key, value := range hostProperties {
+		properties[key] = value
+	}
+	return M{"type": "object", "properties": properties, "required": []string{"id", "status", "filename", "download_url"}}
+}

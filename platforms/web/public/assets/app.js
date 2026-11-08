@@ -1078,7 +1078,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (['task','delegation','result','thread'].includes(state.selected?.kind)) {
       const selection={...state.selected}, title=$("detail").querySelector('h2')?.textContent || tr("Чат по объекту");
       const button=document.createElement('button');
-      button.type='button';button.className='object-chat-launch';button.dataset.objectChatLaunch='';
+      button.type='button';button.className='primary object-chat-launch';button.dataset.objectChatLaunch='';
       button.textContent=tr("Чат с AI");button.setAttribute('aria-label',tr("Чат с AI")+': '+title);
       const explain=['task','delegation'].includes(selection.kind)?document.createElement('button'):null;
       if(explain){explain.type='button';explain.dataset.assignmentExplain='';explain.textContent=tr("Почему назначено");explain.setAttribute('aria-label',tr("Почему назначено")+': '+title);}

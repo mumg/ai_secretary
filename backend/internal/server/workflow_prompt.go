@@ -125,7 +125,7 @@ func (q *request) workflowPromptInput(b M, before workflowGraph) (M, []M) {
 	}
 	catalog := []M{}
 	confluence := []M{}
-	for _, c := range q.workflowCatalog() {
+	for _, c := range q.workflowAvailableCatalog() {
 		catalog = append(catalog, pick(c, "id", "name", "version", "outputs", "parameters_schema", "package_id", "plugin_id", "source_id", "source_label", "hidden", "description", "llm_instructions", "reads", "writes", "context_schema", "side_effects", "idempotent", "simulation_safe"))
 		if c["package_id"] == "confluence_resources" && strings.HasSuffix(str(c, "id"), ":publish_page") {
 			confluence = append(confluence, pick(c, "plugin_id", "source_id", "source_label"))

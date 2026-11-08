@@ -47,7 +47,7 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		// Existing workflow fixtures focus on execution rather than interpretation.
 		// Supply generic model output for the new fields unless a test provides its
 		// own interpretation (the intent tests always provide explicit values).
-		if decision, ok := answer.(M); ok && (input["phase"] == "interpret" || input["phase"] == "revise" || input["phase"] == "execute") {
+		if decision, ok := answer.(M); ok && decision["action"] != "prepare_skills" && decision["action"] != "plan" && (input["phase"] == "interpret" || input["phase"] == "revise" || input["phase"] == "execute") {
 			if input["phase"] != "execute" {
 				if decision["understanding"] == nil {
 					decision["understanding"] = M{"goal": input["user_request"], "completion_criteria": []string{"Return the synthetic requested result"}, "scope": []string{"Only the synthetic user request"}}

@@ -12,7 +12,13 @@
   <script src="/app/assets/chat-debug.js" defer></script>
 </head>
 <body>
-  <header><h1>Отладка LLM</h1><span id="debug-status" role="status">Подключение…</span><label class="debug-auto-scroll"><input id="debug-auto-scroll" type="checkbox" checked autocomplete="off">Автоскроллинг</label><button id="debug-clear" type="button">Очистить</button><button id="debug-close" type="button">Закрыть окно</button></header>
+  <header>
+    <h1>Отладка LLM</h1><span id="debug-status" role="status">Подключение…</span>
+    <label class="debug-toggle debug-filter" title="Запросы, рассуждения, ответы и ошибки модели"><input id="debug-show-requests" type="checkbox" checked autocomplete="off">Запросы к LLM</label>
+    <label class="debug-toggle debug-filter"><input id="debug-show-scripts" type="checkbox" checked autocomplete="off">Скрипты</label>
+    <label class="debug-toggle debug-auto-scroll"><input id="debug-auto-scroll" type="checkbox" checked autocomplete="off">Автоскроллинг</label>
+    <button id="debug-clear" type="button">Очистить</button><button id="debug-close" type="button">Закрыть окно</button>
+  </header>
   <main><p id="debug-error" role="alert" hidden></p><div id="debug-calls"></div></main>
 </body>
 </html>

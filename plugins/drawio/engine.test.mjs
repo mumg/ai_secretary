@@ -20,6 +20,13 @@ const cells = (xml, page = 0) =>
   new Map(engine.inspect(xml, { page }).cells.map((c) => [c.id, c]));
 const compressed = (xml) =>
   Buffer.from(deflateRaw(encodeURIComponent(xml))).toString("base64");
+test("Markdown skill guidance is not a drawio document and explains how to recover", async () => {
+  const guidance = '# Diagram guidance\nUse <font> labels.\nExample: <mxfile><diagram><mxGraphModel><root><object><UserObject>';
+  await assert.rejects(handlers(async request => engine.inspect(Buffer.from(request.arguments.data_base64, 'base64').toString()))
+    .inspect_drawio({file_id:'synthetic-guidance'}, {workspace:{read:async()=>Buffer.from(guidance)}}),
+    /Expected a draw\.io XML document.*core\.skills\.read_file/);
+  assert.equal(engine.inspect(simple).cells.length, 7);
+});
 test("AI edit automatically lays out only the edited page and preserves semantic changes", async () => {
   const xml = `<mxfile><diagram id="first">${simple}</diagram><diagram id="second">${simple}</diagram></mxfile>`;
   const result = await engine.editAndLayout(xml, { page: 1, operations: [{ op: "update", id: "b", label: "Учебный сервис обновлён" }] });

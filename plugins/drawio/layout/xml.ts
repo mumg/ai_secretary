@@ -42,6 +42,8 @@ function inflate(raw: string): string {
   return decodeURIComponent(result);
 }
 export function parseMxXml(xml: string) {
+  if (typeof xml === "string" && !xml.trimStart().startsWith("<"))
+    throw Error("Expected a draw.io XML document (.drawio or .xml), not a text/reference resource. Read skill guidance with core.skills.read_file; use the file_id of an actual diagram or create one with create_drawio.");
   const doc = parseXml(xml);
   if (doc.documentElement.tagName === "mxGraphModel") {
     const wrapped = parseXml(

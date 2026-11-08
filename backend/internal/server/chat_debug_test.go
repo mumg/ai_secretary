@@ -135,6 +135,16 @@ func TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t *testing.T) {
 	if requests != 2 || deltas != 2 || failures != 1 {
 		t.Fatal("live calls or invalid response missing", requests, deltas, failures)
 	}
+	// Execution output crosses the same worker/API boundary, preserving the
+	// full return independently of the small projection selected for the model.
+	result := M{"xml": strings.Repeat("<synthetic>данные</synthetic>", 1000), "model_output": M{"summary": "Synthetic diagram"}}
+	program := M{"revision": "synthetic-revision", "plan": M{"program": "return input.result;"}}
+	worker.llmDebug.programResult(turn, program, result)
+	event := read()
+	data := obj(event, "call")
+	if event["event"] != "program_result" || hash(data["result"]) != hash(result) || data["request_id"] != turn["id"] || data["revision"] != program["revision"] || data["program"] != "return input.result;" {
+		t.Fatal("script return or execution identity missing from live debugger", event["event"])
+	}
 	response.Body.Close()
 	deadline := time.Now().Add(time.Second)
 	for {
@@ -149,6 +159,7 @@ func TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	analyze() // This call occurs while no window is open and must disappear.
+	worker.llmDebug.programResult(turn, program, M{"must_not_replay": true})
 	response2 := must(client.Get(frontend.URL + "/api/v1/chat/debug/live"))
 	defer response2.Body.Close()
 	scanner = bufio.NewScanner(response2.Body)

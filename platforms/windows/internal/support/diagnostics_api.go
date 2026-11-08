@@ -17,6 +17,11 @@ func DiagnosticQueries(name string) map[string]string {
 
 func DiagnosticSchemaRange() (int64, int64)                  { return diagnosticMinRevision, diagnosticMaxRevision }
 func ValidateDiagnosticResult(tool Tool, result Result) bool { return validResult(tool, result) }
+
+// DiagnosticQueryMinRevision reports the schema revision a metric requires;
+// zero means the whole supported range. Hosts must skip younger metrics
+// instead of executing their SQL against an older installation.
+func DiagnosticQueryMinRevision(tool, metric string) int64 { return aggregateSQLMinRevision[tool][metric] }
 func ValidateDiagnosticLogPage(entries []LogEntry) bool      { return validLogPage(entries) }
 func (h *LocalHost) SyntheticLLM(ctx context.Context, provider, base, model, key string, contextLength, parallel int) Result {
 	return h.syntheticLLM(ctx, provider, base, model, key, contextLength, parallel)

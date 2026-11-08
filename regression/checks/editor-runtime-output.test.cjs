@@ -20,7 +20,9 @@ test('desktop editor delivers complete large JSON before closing its last window
       try {
         const assets = path.join(directory, 'assets');
         await fs.mkdir(assets);
-        await fs.writeFile(path.join(assets, 'editor.html'), '<script>window.SecretaryEditor={execute:(_op,args)=>({data_base64:"x".repeat(args.size),marker:"Конец ответа"})};</script>');
+        // Real plugin editors declare their charset; without it Chromium sniffs
+        // the file locale and the non-ASCII marker arrives already mangled.
+        await fs.writeFile(path.join(assets, 'editor.html'), '<!doctype html><meta charset="utf-8"><script>window.SecretaryEditor={execute:(_op,args)=>({data_base64:"x".repeat(args.size),marker:"Конец ответа"})};</script>');
         const job = { root: assets, profile_directory: path.join(directory, 'profile'),
           entrypoint: 'editor.html', operation: 'preview', arguments: { size } };
         const promise = run(electron, [path.join(root, 'platforms/macos/editor-worker.cjs')],

@@ -54,6 +54,17 @@ func TestChatContextSkillActivationAndWithdrawal(t *testing.T) {
 		if len(active) != 1 || str(active[0], "instructions") == "" || active[0]["status"] != "active" {
 			t.Fatal("matched method not loaded", active)
 		}
+		q.skillDependencyCatalog = map[string][]M{"synthetic:read": {{"id": "synthetic:read"}}}
+		q.exec("UPDATE installed_skills SET requirements=$2 WHERE id=$1", p.Name, workflowJSON(M{"tools": []M{{"package_id": "synthetic", "tool_id": "read"}}}))
+		q.chatActivateContextSkills(original, agent)
+		if len(workflowRecords(agent["loaded"])) == 0 || len(workflowRecords(agent["skills"])) == 0 {
+			t.Fatal("fixture did not activate the tool dependency")
+		}
+		agent["loaded"] = chatMergeTools([]M{{"id": "synthetic:newly_discovered"}}, workflowRecords(agent["loaded"]), 24)
+		q.chatActivateContextSkills(original, agent)
+		if workflowRecords(agent["loaded"])[0]["id"] != "synthetic:newly_discovered" {
+			t.Fatal("automatic skill refresh displaced the latest discovery")
+		}
 		q.exec("UPDATE installed_skills SET enabled=false WHERE id=$1", p.Name)
 		q.chatActivateContextSkills(original, agent)
 		if len(workflowRecords(agent["skills"])) != 0 {

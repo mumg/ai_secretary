@@ -102,6 +102,117 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestContextLinksManualCreationAndRemoval(t)
 				return
 			}
+			if tc.Kind == "chat_drawio_guidance_input" {
+				TestChatInvalidToolInputDoesNotRepeatAfterCatalogSearch(t)
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Markdown skill guidance", "../../../plugins/drawio/engine.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("drawio guidance regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_tool_preparation_overhead" {
+				TestDynamicChatNoProgressPausesAcrossRestart(t)
+				TestChatContextSkillActivationAndWithdrawal(t)
+				TestChatProgramResumesAfterPreparation(t)
+				TestChatDiscoveryKeepsNamedPackageAndFileTools(t)
+				TestChatDiscoveryRetainsSmallLoadedContractsBeyondEight(t)
+				TestChatGoalReviewReusesOnlyUnchangedEvidence(t)
+				TestToolSearchIndexesIncrementallyAndReusesContractVectors(t)
+				TestChatProgramDiscoveryRequiresHostReceiptAndCurrentContract(t)
+				TestChatProgramDiscoveryContinuesAfterRestartWithoutReplanning(t)
+				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
+				return
+			}
+			if tc.Kind == "chat_batch_memory_pipeline" {
+				TestChatProgramCannotBeDisabledByLegacyEnvironment(t)
+				TestChatProgramPauseNeverEnablesStepwiseFallback(t)
+				TestChatProgramArtifactLockAllowsPlanStatePersistence(t)
+				TestChatProgramWireRequiresBatchAndAllowsDiscovery(t)
+				TestChatProgramMemoryProjectionDoesNotCarryArtifacts(t)
+				TestChatProgramMemoryPipelineAfterRestart(t)
+				TestChatProgramFullRejectsStepwiseExecution(t)
+				TestChatProgramErrorReplansWithoutStepwiseFallback(t)
+				return
+			}
+			if tc.Kind == "chat_program_discovery_and_output_contract" {
+				TestChatProgramFileContractAndPreviewAfterCorrection(t)
+				TestChatProgramDiscoveryDiagnostic(t)
+				TestChatProgramDiscoveryRequiresHostReceiptAndCurrentContract(t)
+				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
+				return
+			}
+			if tc.Kind == "chat_program_policy_artifact_regeneration" {
+				TestChatProgramPolicySelectorsPreserveExecutionContract(t)
+				TestChatProgramGeneratedArtifactWire(t)
+				TestChatProgramGeneratedArtifactsPersistBeforeInvalidCode(t)
+				TestChatProgramGeneratedArtifactsSurvivePolicyCorrectionAndRestart(t)
+				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
+				return
+			}
+			if tc.Kind == "chat_program_policy_empty_selector" {
+				TestChatProgramPolicySelectorsPreserveExecutionContract(t)
+				TestChatProgramGeneratedArtifactsSurvivePolicyCorrectionAndRestart(t)
+				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
+				return
+			}
+			if tc.Kind == "chat_program_research_only_final" {
+				TestChatProgramIncompleteFinalContinuesAfterRestart(t)
+				TestChatProgramIncompleteFinalRecoveryIsBounded(t)
+				return
+			}
+			if tc.Kind == "chat_execution_plan_enrichment" {
+				TestChatExecutionPlanEnrichmentAndOrdering(t)
+				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
+				TestChatExecutionPlanScriptFailureKeepsPriorWrites(t)
+				TestChatExecutionPlanFinalEnrichmentDoesNotConsumeRetries(t)
+				TestChatExecutionPlanFinalWire(t)
+				return
+			}
+			if tc.Kind == "chat_initial_goal_assessment" {
+				TestChatInitialGoalAssessmentContract(t)
+				TestChatInitialPlanGuardAndStoredProgramCompatibility(t)
+				TestChatInitialAssessmentEnrichesThenPlansAndExecutes(t)
+				TestChatInitialAssessmentCanFinishWithoutPlan(t)
+				return
+			}
+			if tc.Kind == "chat_openai_root_schema" {
+				TestOpenAIProgramSchemaEnvelope(t)
+				TestOpenAIProgramEnvelopeTransport(t)
+				return
+			}
+			if tc.Kind == "chat_program_display_step" {
+				TestProgramDecisionWithoutDisplayStep(t)
+				TestChatInitialPlanGuardAndStoredProgramCompatibility(t)
+				return
+			}
+			if tc.Kind == "chat_program_nested_jira_result" {
+				TestJiraReadContractDescribesNestedIssue(t)
+				TestChatProgramStructureDescribesNestedResultsWithoutBodies(t)
+				TestChatProgramNestedResultCorrectionReusesStoredRead(t)
+				TestChatProgramReservedBindingsExplainCorrections(t)
+				return
+			}
+			if tc.Kind == "chat_program_false_achieved" {
+				TestChatProgramIncompleteFinalContinuesAfterRestart(t)
+				return
+			}
+			if tc.Kind == "chat_skill_preparation" {
+				TestChatSkillPreparationWireAndProgramGuards(t)
+				TestChatSkillPreparationBeforeCodeAndBetweenBatches(t)
+				TestChatSkillPreparationRejectsWritesAndInvalidatesResources(t)
+				TestChatSkillPreparationAfterForbiddenDynamicCall(t)
+				return
+			}
+			if tc.Kind == "chat_goal_narrowed_at_preview" {
+				TestChatDeliveryKeepsWholeGoalAcrossRestart(t)
+				TestDynamicChatCorrectionRevisesModelUnderstanding(t)
+				TestDynamicChatRejectsExpandedGoalBeforeExecuting(t)
+				TestDynamicChatChecksActionScopeWithoutOwnerRules(t)
+				TestChatGoalReviewDeferredUntilFirstExternalAction(t)
+				return
+			}
 			if tc.Kind == "editor_response_truncated" {
 				ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 				defer cancel()
@@ -898,6 +1009,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "confluence_permanent_workflow_palette" {
 				TestWorkflowConfluencePermanentPaletteAndConnection(t)
+				return
+			}
+			if tc.Kind == "tool_catalog_source_availability" {
+				TestWorkflowConfluencePermanentPaletteAndConnection(t)
+				TestToolCatalogRequiresConnectedSources(t)
+				TestToolCatalogStandaloneAndFunctionDependencies(t)
 				return
 			}
 			if tc.Kind == "meeting_result_workflow_action_visibility" {

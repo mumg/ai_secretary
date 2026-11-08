@@ -3,9 +3,37 @@
   const $ = id => document.getElementById(id);
   const labels = { RUNNING: "Выполняется", COMPLETED: "Завершено", FAILED: "Ошибка" };
   const root = $("debug-calls");
+  function showProgram(article, output) {
+    let plan;
+    try {
+      plan = JSON.parse(output.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```\s*$/i, "$1"));
+    } catch { return null; } // Keep streaming JSON untouched until it is complete.
+    if (!plan || typeof plan.program !== "string" || !plan.program.trim()) return null;
+    let section = article.querySelector(".debug-program");
+    if (!section) {
+      section = document.createElement("section"); section.className = "debug-program";
+      const heading = document.createElement("h3"); heading.textContent = "Сгенерированный скрипт · JavaScript";
+      const note = document.createElement("p"); note.className = "debug-meta";
+      note.textContent = "Код из ответа модели. Генерация не означает, что скрипт прошёл проверку или был выполнен.";
+      const code = document.createElement("pre"); code.className = "debug-program-code";
+      const copy = document.createElement("button"); copy.type = "button"; copy.textContent = "Копировать скрипт";
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(code.textContent);
+          copy.textContent = "Скопировано";
+        } catch { copy.textContent = "Не удалось скопировать — выделите код"; }
+      };
+      section.append(heading, note, copy, code);
+      article.append(section);
+    }
+    const code = section.querySelector(".debug-program-code");
+    code.textContent = plan.program;
+    return code;
+  }
 	const parameters = new URLSearchParams(location.search);
 	if (parameters.get("errors") === "1") {
 	  $("debug-auto-scroll").closest("label").hidden = true;
+	  document.querySelectorAll(".debug-filter").forEach(node => { node.hidden = true; });
 	  const requestID = parameters.get("request_id");
 	  document.title = "Ошибки LLM";
 	  document.querySelector("h1").textContent = "Ошибки LLM";
@@ -45,6 +73,7 @@
 	          const details=document.createElement("p");
 	          details.textContent=`${x.app_version || ""} · HTTP ${x.http_status || "—"} · Попытка ${x.http_attempt || "—"}${x.response_truncated ? " · Ответ сохранён частично: превышен предел 16 МиБ" : ""}${(!x.response_complete || (x.http_status===200 && !x.generation_complete)) && x.response ? " · Получен фрагмент ответа" : ""}`;
 	          article.append(details);
+	          showProgram(article, x.output || "");
 	          const download=document.createElement("button");download.type="button";download.textContent="Скачать JSON";
 	          download.onclick=()=>{
 	            const url=URL.createObjectURL(new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));
@@ -70,23 +99,71 @@
   // This preference belongs only to this window; never persist it in storage.
   const autoScroll = $("debug-auto-scroll");
   autoScroll.checked = true;
+  const showRequests = $("debug-show-requests"), showScripts = $("debug-show-scripts");
+  showRequests.checked = showScripts.checked = true;
+  function applyFilters(article) {
+    const exchange = article.querySelector(".debug-exchange");
+    const program = article.querySelector(".debug-program");
+    if (exchange) exchange.hidden = !showRequests.checked;
+    if (program) program.hidden = !showScripts.checked;
+    article.hidden = !(showRequests.checked && exchange) && !(showScripts.checked && program);
+  }
+  showRequests.onchange = showScripts.onchange = () => {
+    for (const article of root.children) applyFilters(article);
+  };
   let latestText = null;
   const followLatestText = () => {
-    if (autoScroll.checked && latestText?.isConnected) latestText.scrollIntoView?.({block:"end",behavior:"instant"});
+    if (autoScroll.checked && latestText?.isConnected && !latestText.closest("[hidden]")) latestText.scrollIntoView?.({block:"end",behavior:"instant"});
   };
   autoScroll.onchange = followLatestText;
   const stream = new EventSource("/api/v1/chat/debug/live");
   function render(event) {
     const call = event.call;
     if (!call?.id) return;
+    if (event.event === "program_result") {
+      let article = [...root.children].find(item => item.dataset.callId === call.id);
+      if (!article) {
+        article = document.createElement("article"); article.className = "debug-call"; article.dataset.callId = call.id;
+        root.append(article);
+      }
+      article.replaceChildren();
+      const title = document.createElement("h2"); title.textContent = "Результат выполнения скрипта";
+      const meta = document.createElement("p"); meta.className = "debug-meta";
+      meta.textContent = `Скрипт вернул результат · Запрос ${call.request_id || "—"} · Ревизия ${call.revision || "—"}`;
+      article.append(title, meta);
+      showProgram(article, JSON.stringify({program: call.program}));
+      let section = article.querySelector(".debug-program");
+      if (!section) {
+        section = document.createElement("section"); section.className = "debug-program"; article.append(section);
+      } else {
+        section.querySelector("h3").textContent = "Исполненный скрипт · JavaScript";
+        section.querySelector(".debug-meta").textContent = "Фактический return скрипта. Достижение цели проверяется отдельно; это не ответ модели.";
+      }
+      for (const [heading, value, className] of [
+        ["Возвращённое значение · return", call.result, "debug-program-result"],
+        ["Часть результата для модели · model_output", call.result?.model_output, "debug-program-model-output"],
+      ]) {
+        const h = document.createElement("h3"); h.textContent = heading;
+        const pre = document.createElement("pre"); pre.className = className;
+        pre.textContent = value === undefined ? "Не задано" : JSON.stringify(value, null, 2);
+        section.append(h, pre);
+        latestText = pre;
+      }
+      applyFilters(article);
+      followLatestText();
+      return;
+    }
     let article = [...root.children].find(item => item.dataset.callId === call.id);
     if (!article) {
       article = document.createElement("article"); article.className = "debug-call"; article.dataset.callId = call.id;
+      const exchange = document.createElement("section"); exchange.className = "debug-exchange";
       for (const [tag, className, text] of [["h2", "debug-title", `${root.children.length + 1}. ${call.purpose || call.schema || "Вызов модели"}`], ["p", "debug-meta", ""], ["h3", "", "Запрос к модели"], ["pre", "debug-request", "Запрос отправлен до открытия окна."], ["h3", "debug-reasoning-title", "Рассуждения модели"], ["pre", "debug-reasoning", ""], ["h3", "", "Ответ модели"], ["pre", "debug-response", ""], ["p", "debug-error", ""]]) {
         const node = document.createElement(tag); node.className = className; node.textContent = text;
         node.hidden = className === "debug-reasoning-title" || className === "debug-reasoning";
-        article.append(node);
+        if (className === "debug-title" || className === "debug-meta") article.append(node);
+        else exchange.append(node);
       }
+      article.append(exchange);
       root.append(article);
     }
     article.querySelector(".debug-meta").textContent = [call.model, call.schema, labels[call.status] || "Выполняется"].filter(Boolean).join(" · ");
@@ -105,12 +182,17 @@
     if (event.event === "delta") {
       latestText = article.querySelector(".debug-response");
       latestText.textContent += call.text || "";
+      latestText = showProgram(article, latestText.textContent) || latestText;
     }
     if (event.event === "finished") {
       article.querySelector(".debug-error").textContent = call.error || "";
       article.querySelector(".debug-error").hidden = !call.error;
       latestText = call.error ? article.querySelector(".debug-error") :
-        [".debug-response", ".debug-reasoning", ".debug-request"].map(selector=>article.querySelector(selector)).find(node=>!node.hidden&&node.textContent) || latestText;
+        [".debug-program-code", ".debug-response", ".debug-reasoning", ".debug-request"].map(selector=>article.querySelector(selector)).find(node=>node&&!node.hidden&&node.textContent) || latestText;
+    }
+    applyFilters(article);
+    if (latestText?.closest("[hidden]") && !article.hidden) {
+      latestText = [".debug-program-code", ".debug-response", ".debug-meta"].map(selector => article.querySelector(selector)).find(node => node && !node.closest("[hidden]"));
     }
     followLatestText();
   }

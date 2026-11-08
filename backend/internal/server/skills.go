@@ -141,6 +141,7 @@ func (q *request) skillReadFile(id string, offset, limit int) M {
 		file["usage"] = "Передайте id как file_id в поддерживающий этот формат инструмент плагина"
 		return file
 	}
+	file["usage"] = "Это текстовый ресурс: используй text как содержимое. Передавай id в файловый инструмент только при совпадении формата ресурса с контрактом инструмента; Markdown-инструкция не является диаграммой или документом-шаблоном."
 	runes := []rune(string(data))
 	if offset > len(runes) {
 		offset = len(runes)

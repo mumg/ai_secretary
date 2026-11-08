@@ -73,12 +73,26 @@ func (a *chatDebugAttempt) emit(kind string, fields M) {
 	}
 	event := M{"type": "llm_debug", "event": kind, "call": row}
 	if a.hub.server != nil {
-		a.hub.send(event, kind == "started" || kind == "request")
+		a.hub.send(event, kind == "started" || kind == "request" || kind == "program_result")
 		return
 	}
 	a.hub.publish(event)
 }
 func (a *chatDebugAttempt) request(payload M) { a.emit("request", M{"request": payload}) }
+
+// A returned value is diagnostic execution data, not another model call or a
+// claim that all delivery checks passed. Keep the complete JSON (including null
+// and arrays) in the live stream only; model context projection stays separate.
+func (h *llmDebugHub) programResult(original, program M, value any) {
+	a := &chatDebugAttempt{hub: h, row: M{
+		"id":         "program:" + str(original, "id") + ":" + str(program, "revision"),
+		"request_id": original["id"], "revision": program["revision"],
+		"purpose": "chat_program_execution", "status": "RETURNED",
+		"completed_at": time.Now().UTC().Format(time.RFC3339Nano),
+	}}
+	a.emit("program_result", M{"program": obj(program, "plan")["program"], "result": value})
+}
+
 func (a *chatDebugAttempt) append(text string) {
 	if text != "" {
 		a.emit("delta", M{"text": text})

@@ -32,7 +32,10 @@ func TestDynamicChatDiscoversAddressBookOutsideToolSubset(t *testing.T) {
 		}
 		switch n {
 		case 1:
-			if !boolean(input, "catalog_partial") || !has("core.tools.search") || has("core.address_book.search") {
+			// Locally preselected contracts (chatRelevantTools) may already
+			// include the address book; core.tools.search must stay available
+			// for everything the preselection did not name.
+			if !boolean(input, "catalog_partial") || !has("core.tools.search") {
 				t.Error("partial catalog cannot be searched")
 			}
 			return M{"understanding": M{"goal": "Найти адрес вымышленного человека", "completion_criteria": []string{"Адрес получен из адресной книги"}, "scope": []string{"Поиск контакта"}}, "plan": []string{"Найти инструмент", "Найти контакт", "Сообщить адрес"}, "current_step": "Найти инструмент адресной книги", "action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "адресная книга контакты", "limit": 12}}

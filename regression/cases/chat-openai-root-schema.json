@@ -1,0 +1,15 @@
+{
+  "id": "chat-openai-root-schema",
+  "kind": "chat_openai_root_schema",
+  "status": "implemented",
+  "condition": "The hosted OpenAI API receives a program planner response schema with an anyOf at its root.",
+  "reported_behavior": "The API returns HTTP 400 for an invalid response_format root; the application incorrectly describes the failure as lack of model support.",
+  "expected_behavior": "Hosted OpenAI receives an object envelope containing the complete decision schema. The transport unwraps replies and public streaming progress before delivery, preserves phase restrictions and local schema validation, and distinguishes an invalid schema from unsupported model capability. Other providers and ordinary object schemas keep their wire format.",
+  "remaining_validation": "Executable checks cover planner phases, preserved schema branches, local references, invalid responses, chunk boundaries and streaming/non-streaming transport. Tests have not run.",
+  "local_installation": {
+    "version": "0.8.62+dev.20261108204929",
+    "artifact": "AI-Secretary-0.8.62+dev.20261108204929-mac-universal.dmg",
+    "sha256": "8ca98d90d0ad75fc7357da37fad261bbbada4b6af37c9dcbb53005079b860d2d",
+    "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and all five services running on the new runtime. Installed server hash matches the built payload; desktop server-ready and window-ready. Tests have not run. The user-generated OpenAI request on the preceding build returned HTTP 200; its captured response passes the corrected schema after making current_step optional. No new hosted request was sent by the agent."
+  }
+}

@@ -502,11 +502,15 @@ func TestToolSearchIndexesIncrementallyAndReusesContractVectors(t *testing.T) {
 		}
 		before := calls.Load()
 		result := q.searchTools("core.review", 3)
-		if result["mode"] != "hybrid" || workflowRecords(result["items"])[0]["id"] != "core.review" {
-			t.Fatal("exact tool ID lost in hybrid search", result["mode"])
+		if result["mode"] != "lexical" || workflowRecords(result["items"])[0]["id"] != "core.review" {
+			t.Fatal("exact tool ID lost in local search", result["mode"])
 		}
-		if calls.Load() != before+1 {
-			t.Fatal("search rebuilt stable tool definitions")
+		if calls.Load() != before {
+			t.Fatal("exact lookup called embedding service")
+		}
+		result = q.searchTools("подтверждение действия", 3)
+		if result["mode"] != "hybrid" || calls.Load() != before+1 {
+			t.Fatal("semantic discovery no longer uses cached contract vectors", result["mode"], calls.Load())
 		}
 	})
 }

@@ -1,0 +1,15 @@
+{
+  "id": "chat-initial-goal-assessment",
+  "kind": "chat_initial_goal_assessment",
+  "status": "implemented",
+  "condition": "A synthetic request enters the program pipeline with no accepted plan. Existing evidence may satisfy the goal, or the model may need a skill reference before planning.",
+  "reported_behavior": "The first prompt asks to select the next executable action, allowing a script before a complete task plan.",
+  "expected_behavior": "The first prompt assesses the whole goal. If achieved, it returns a supported final answer; otherwise it returns the full remaining plan in the same response. Skill enrichment preserves this phase. A script cannot execute before plan acceptance. Stored programs retain compatibility.",
+  "remaining_validation": "Executable checks cover prompt and schema, runtime rejection, skill enrichment across restart, plan-before-script ordering and an already achieved goal. Compiled only; tests have not run.",
+  "local_installation": {
+    "version": "0.8.62+dev.20261108204929",
+    "artifact": "AI-Secretary-0.8.62+dev.20261108204929-mac-universal.dmg",
+    "sha256": "8ca98d90d0ad75fc7357da37fad261bbbada4b6af37c9dcbb53005079b860d2d",
+    "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and all five services running on the new runtime. Installed server hash matches the built payload; desktop server-ready and window-ready. Tests have not run. The user-generated OpenAI request on the preceding build returned HTTP 200; its captured response passes the corrected schema after making current_step optional. No new hosted request was sent by the agent."
+  }
+}

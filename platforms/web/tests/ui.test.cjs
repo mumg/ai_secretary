@@ -101,7 +101,7 @@ test("initial plan, task action, same reading pane and API-confirmed completion"
   click(d, '[data-open-id="task1"]');
   await settle();
   assert.match(d.querySelector("#detail").textContent, /Основание назначения/);
-  assert.match(d.querySelector("#detail").textContent, /orlov@example.test/);
+  assert.match(d.querySelector("#detail").textContent, /anna@example\.test/);
   assert.equal(d.querySelector(".list-pane").hidden, false);
   click(d, '[data-action="complete"]');
   await settle();
@@ -120,6 +120,10 @@ test("task source renders linked document conclusions as safe Markdown", async (
   const { d } = setup(t, api);
   await settle();
   click(d, '[data-open-id="task1"]');
+  await settle();
+  // Linked conclusions render in the source message view; the task itself
+  // lists compact source cards.
+  click(d, 'button[data-open-id="event1"]');
   await settle();
   const detail = d.querySelector("#detail");
   assert.equal(detail.querySelectorAll(".source .markdown strong").length, 2);
@@ -1736,7 +1740,7 @@ test('chat action sources expose every cited message without rendering source HT
  ];
  const {d}=setup(t,api,'#tab=tasks&kind=task&id=task1');await settle();
  const detail=d.querySelector('#detail');
- assert.match(detail.textContent,/Исходные сообщения/);assert.match(detail.textContent,/Первая вымышленная цитата/);assert.match(detail.textContent,/Вторая вымышленная цитата/);
+ assert.match(detail.textContent,/Первоисточники/);assert.match(detail.textContent,/Первая вымышленная цитата/);assert.match(detail.textContent,/Вторая вымышленная цитата/);
  assert.equal(detail.querySelector('.source img'),null);
  const links=[...detail.querySelectorAll('button[data-open-id]')].filter(button=>button.textContent==='Открыть сообщение');
  assert.deepEqual(links.map(button=>button.dataset.openId),['event1','event2']);links[0].click();await settle();

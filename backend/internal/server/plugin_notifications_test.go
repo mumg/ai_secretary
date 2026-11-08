@@ -23,7 +23,7 @@ func TestPluginNotificationsAreIdempotentAndDoNotStartLLM(t *testing.T) {
 	}
 	b["body"] = "Changed payload"
 	signedPluginPathCall(t, s, str(p, "id"), str(p, "secret"), "notice_nonce_00003", "notifications:publish", b, 409)
-	call(t, s, "DELETE", "/api/v1/chat/sessions/"+str(first, "session_id"), nil, 200)
+	call(t, s, "DELETE", "/api/v1/chat/sessions/"+str(first, "session_id"), nil, 204)
 	b["body"] = "A synthetic field changed."
 	deleted := signedPluginPathCall(t, s, str(p, "id"), str(p, "secret"), "notice_nonce_00004", "notifications:publish", b, 200)
 	if deleted["request_id"] != nil || deleted["duplicate"] != true {

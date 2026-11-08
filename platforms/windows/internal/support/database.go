@@ -63,16 +63,25 @@ var aggregateSQL = map[string]map[string]string{
 		"transcripts_without_calendar": "SELECT count(*) FROM meeting_results WHERE calendar_meeting_id IS NULL",
 	},
 	"llm": {
-		"connections":     "SELECT count(*) FROM llm_connections",
-		"enabled":         "SELECT count(*) FROM llm_connections WHERE enabled",
-		"running":         "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND phase='running'",
-		"waiting":         "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND phase='waiting'",
-		"timeouts":        "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='timeout'",
-		"context_errors":  "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='context_limit'",
-		"format_errors":   "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='invalid_response'",
-		"provider_errors": "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='provider_error'",
-		"completed":       "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='success'",
+		// chat_batch_* metrics read chat_activity, created at schema 99; hosts
+		// skip them on older revisions via aggregateSQLMinRevision below.
+		"chat_batch_completed":     "SELECT count(*) FROM chat_activity WHERE kind='program_completed' AND created_at>now()-interval '1 day'",
+		"chat_batch_first_attempt": "SELECT count(*) FROM chat_activity WHERE kind='program_completed' AND coalesce((details->>'corrections')::int,0)=0 AND created_at>now()-interval '1 day'",
+		"chat_batch_fallback":      "SELECT count(*) FROM chat_activity WHERE kind='program_fallback' AND created_at>now()-interval '1 day'",
+		"chat_batch_errors":        "SELECT count(*) FROM chat_activity WHERE kind='program_error' AND created_at>now()-interval '1 day'",
+		"chat_batch_paused":        "SELECT count(*) FROM chat_activity WHERE kind='pause' AND details->>'outcome'='paused' AND created_at>now()-interval '1 day'",
+		"chat_batch_cancelled":     "SELECT count(*) FROM chat_activity WHERE kind='program_cancelled' AND created_at>now()-interval '1 day'",
+		"connections":              "SELECT count(*) FROM llm_connections",
+		"enabled":                  "SELECT count(*) FROM llm_connections WHERE enabled",
+		"running":                  "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND phase='running'",
+		"waiting":                  "SELECT count(*) FROM llm_recent_requests WHERE outcome='pending' AND phase='waiting'",
+		"timeouts":                 "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='timeout'",
+		"context_errors":           "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='context_limit'",
+		"format_errors":            "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='invalid_response'",
+		"provider_errors":          "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='provider_error'",
+		"completed":                "SELECT count(*) FROM llm_recent_requests WHERE started_at>now()-interval '1 day' AND outcome='success'",
 	},
+
 	"sources": {
 		"sources":       "SELECT count(*) FROM communication_sources",
 		"enabled":       "SELECT count(*) FROM communication_sources WHERE enabled",
@@ -87,6 +96,21 @@ var aggregateSQL = map[string]map[string]string{
 		"failed":           "SELECT count(*) FROM component_statuses WHERE component_type='plugin' AND status='ERROR'",
 		"workflow_failed":  "SELECT count(*) FROM wf_runs WHERE state='FAILED'",
 		"workflow_pending": "SELECT count(*) FROM wf_runs WHERE state='PENDING'",
+	},
+}
+
+// aggregateSQLMinRevision lists metrics whose relations appeared after the
+// supported range floor. Hosts skip them on older installations instead of
+// failing the whole tool: a plain query cannot reference a missing relation,
+// not even inside an untaken CASE branch (the planner resolves every table).
+var aggregateSQLMinRevision = map[string]map[string]int64{
+	"llm": {
+		"chat_batch_completed":     99,
+		"chat_batch_first_attempt": 99,
+		"chat_batch_fallback":      99,
+		"chat_batch_errors":        99,
+		"chat_batch_paused":        99,
+		"chat_batch_cancelled":     99,
 	},
 }
 
@@ -110,6 +134,9 @@ func (h *LocalHost) databaseProbe(ctx context.Context, name string) Result {
 		return Result{Status: "unsupported"}
 	}
 	for key, sql := range aggregateSQL[name] {
+		if revision := aggregateSQLMinRevision[name][key]; revision > 0 && rev < revision {
+			continue
+		}
 		var n int64
 		if conn.QueryRow(ctx, sql).Scan(&n) != nil {
 			return Result{Status: "failed", Metrics: m}

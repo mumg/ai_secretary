@@ -116,7 +116,14 @@ func (s *Server) workflowPluginRoutes() {
 		if len(ports) == 0 {
 			ports = []int{0}
 		}
-		workflowValidateComponentOutput(workflowEffectiveComponent(node), obj(step, "input"), output, ports)
+		component := workflowEffectiveComponent(node)
+		if pluginBinary(p) && (boolean(component, "binary_output") || str(component, "preview_format") != "") {
+			// Raw plugin output was checked before storage. The final envelope
+			// includes host-owned file or preview metadata, with its own schema.
+			component = workflowClone(component)
+			obj(obj(component, "context_schema"), "properties")["tool_result"] = toolCatalogResultSchema(component)
+		}
+		workflowValidateComponentOutput(component, obj(step, "input"), output, ports)
 		if cancelled {
 			q.wfExec(`UPDATE wf_steps SET output=$2,updated_at=now() WHERE id=$1`, step["id"], workflowJSON(output))
 			if string(workflowJSON(step["output"])) != string(workflowJSON(output)) {

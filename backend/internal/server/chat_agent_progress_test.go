@@ -9,7 +9,7 @@ import (
 )
 
 func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
-	for _, mode := range []string{"same_plan", "changing_plan", "repeated_search", "invalid_calls"} {
+	for _, mode := range []string{"same_plan", "changing_plan", "repeated_search", "repeated_tool_search", "parallel_tool_search", "invalid_calls"} {
 		t.Run(mode, func(t *testing.T) {
 			s := testServer(t)
 			var calls atomic.Int64
@@ -36,6 +36,15 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 				}
 				if mode == "repeated_search" {
 					return M{"action": "search", "query": "адресная книга"}
+				}
+				if mode == "repeated_tool_search" || mode == "parallel_tool_search" {
+					// Changing wording must not turn rediscovery into progress.
+					search := M{"action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "core.files.list " + fmt.Sprint(n), "limit": 1}}
+					if mode == "parallel_tool_search" {
+						delete(search, "action")
+						return M{"action": "parallel", "calls": []M{search, {"tool_id": "core.tools.search", "arguments": M{"query": "core.files.read_text " + fmt.Sprint(n), "limit": 1}}}}
+					}
+					return search
 				}
 				plan := "Read the synthetic object"
 				if mode == "changing_plan" {

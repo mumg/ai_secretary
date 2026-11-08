@@ -56,9 +56,11 @@ async function finish(result, error) {
   const value = JSON.stringify(error ? { error } : { result });
   // stdout is a pipe to the host. Exiting before its write callback drops
   // the tail of large PNG/JSON responses even when the operation succeeded.
-  const frame = "SECRETARY_EDITOR_RESULT:" + value + "\n";
+  // Electron's GUI stdout encodes plain strings as latin1 and mangles
+  // non-ASCII markers, so the frame always goes out as a UTF-8 buffer.
+  const frame = Buffer.from("SECRETARY_EDITOR_RESULT:" + value + "\n", "utf8");
   let delivered = false;
-  if (Buffer.byteLength(frame) <= 24 * 1024 * 1024)
+  if (frame.length <= 24 * 1024 * 1024)
     delivered = await new Promise((resolve) => {
       process.stdout.once("error", () => resolve(false));
       process.stdout.write(frame, (error) => resolve(!error));

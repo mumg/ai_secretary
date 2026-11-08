@@ -108,15 +108,12 @@ func pluginToolComponents(manifest M) []M {
 }
 func (q *request) toolCatalog() []M {
 	items := []M{}
-	hasCalendars := len(q.calendarSources()) > 0
-	for _, c := range q.workflowCatalog() {
-		if !hasCalendars && (c["id"] == "core.calendar.availability" || c["id"] == "core.calendar.event_create") {
-			continue
-		}
+	for _, c := range q.workflowAvailableCatalog() {
 		if !boolean(c, "tool") {
 			continue
 		}
 		items = append(items, M{"id": c["id"], "name": c["name"], "description": c["description"], "instructions": c["llm_instructions"], "version": c["version"], "input_schema": c["parameters_schema"], "output_schema": c["output_schema"], "examples": c["examples"], "side_effects": boolean(c, "side_effects"), "idempotent": boolean(c, "idempotent"), "source_id": c["source_id"], "source_label": c["source_label"]})
+		items[len(items)-1]["output_schema"] = toolCatalogResultSchema(c)
 		if str(c, "preview_format") != "" {
 			items[len(items)-1]["preview_format"] = c["preview_format"]
 			items[len(items)-1]["preview_export_tool"] = c["preview_export_tool"]
@@ -140,6 +137,42 @@ func toolStopWord(word string) bool {
 
 func toolWords(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+func toolLexicalScore(query string, item M) float64 {
+	words := toolWords(query)
+	phrase := " " + strings.Join(words, " ") + " "
+	mentions := func(value string) bool {
+		needle := strings.Join(toolWords(value), " ")
+		return needle != "" && strings.Contains(phrase, " "+needle+" ")
+	}
+	id := str(item, "id")
+	owner, local, plugin := strings.Cut(id, ":")
+	score := 0.0
+	if mentions(id) {
+		score += 100
+	}
+	if plugin && mentions(local) {
+		score += 80
+	}
+	if plugin && (mentions(owner) || mentions(str(item, "source_label"))) {
+		score += 24
+	}
+	name := strings.ToLower(id + " " + str(item, "name"))
+	hay := strings.ToLower(str(item, "description") + " " + str(item, "instructions"))
+	seen := stringSet{}
+	for _, word := range words {
+		if seen[word] || toolStopWord(word) {
+			continue
+		}
+		seen[word] = true
+		if strings.Contains(name, word) {
+			score += 4
+		} else if strings.Contains(hay, word) {
+			score += 1
+		}
+	}
+	return score
 }
 func toolCosine(a, b []float32) float64 {
 	if len(a) == 0 || len(a) != len(b) {
@@ -166,27 +199,17 @@ func (q *request) searchTools(query string, limit int) M {
 		fail(422, "Tool search query too long")
 	}
 	scores := make([]float64, len(items))
-	texts := make([]string, len(items))
+	exact := false
 	for i, item := range items {
-		texts[i] = str(item, "id") + " " + str(item, "name") + " " + str(item, "description") + " " + str(item, "instructions")
-		hay := strings.ToLower(texts[i])
-		if strings.EqualFold(strings.TrimSpace(query), str(item, "id")) {
-			scores[i] += 100
-		}
-		for _, word := range toolWords(query) {
-			if toolStopWord(word) {
-				continue
-			}
-			if strings.Contains(hay, word) {
-				scores[i] += 1
-			}
-		}
+		scores[i] = toolLexicalScore(query, item)
+		_, local, plugin := strings.Cut(str(item, "id"), ":")
+		exact = exact || strings.EqualFold(strings.TrimSpace(query), str(item, "id")) || plugin && strings.EqualFold(strings.TrimSpace(query), local)
 	}
 	mode := "lexical"
 	// Cache only public tool definitions, never queries or contact/calendar data.
 	ctx, cancel := context.WithTimeout(withEmbeddingTrace(q.ragContext(), "tool_catalog_search", ""), 4*time.Second)
 	defer cancel()
-	if len(items) > 0 {
+	if len(items) > 0 && !exact {
 		if profile, err := ragCurrentProfile(ctx); err == nil {
 
 			// Interactive discovery uses completed background work. Building tool
