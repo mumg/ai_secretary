@@ -135,3 +135,18 @@ func TestDynamicChatProgressWarningRecoversWithTool(t *testing.T) {
 		t.Fatal("model did not recover through a real tool result", row["status"], calls.Load())
 	}
 }
+
+func TestAcceptedDecisionResolvesEarlierRejections(t *testing.T) {
+	result := M{"run_id": newID(), "tool_id": "synthetic.read", "status": "COMPLETED"}
+	agent := M{"observations": []M{
+		{"status": "invalid_program_response", "error": "Ответ модели не является JSON"},
+		result,
+		{"status": "invalid_program", "error": "undeclared tool"},
+		{"status": "invalid_plan", "error": "duplicate step id"},
+	}}
+	chatResolveRejectedDecisions(agent)
+	rows := workflowRecords(agent["observations"])
+	if len(rows) != 1 || rows[0]["run_id"] != result["run_id"] || num(agent, "resolved_rejections") != 3 {
+		t.Fatal("accepted decision kept stale rejections or dropped a tool result", rows)
+	}
+}

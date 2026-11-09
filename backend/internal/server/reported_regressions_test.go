@@ -183,6 +183,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestEmptyProviderCompletionIsNotSchemaError(t)
 				return
 			}
+			if tc.Kind == "chat_resolved_rejections_and_prompt_modules" {
+				TestAcceptedDecisionResolvesEarlierRejections(t)
+				TestChatPromptModulesMatchExactlyOneRule(t)
+				TestChatPromptSendsOnlyRelevantScenarioRules(t)
+				return
+			}
 			if tc.Kind == "chat_model_outage_and_context_priority" {
 				TestChatModelWaitBacksOffOnlyForConsecutiveOutages(t)
 				TestChatPlannerOutageKeepsTaskInsteadOfFailing(t)

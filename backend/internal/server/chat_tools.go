@@ -307,7 +307,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		c["tool_result"] = obj(agent, "program")["result"]
 		return "COMPLETED", []int{0}
 	}
-	prompt, purpose := chatPipelinePrompt(str(decisionInput, "pipeline_phase")), AnalysisPurpose("chat_program_plan")
+	prompt, purpose := chatPipelinePrompt(str(decisionInput, "pipeline_phase"), decisionInput), AnalysisPurpose("chat_program_plan")
 	if len(obj(agent, "execution_plan")) > 0 {
 		purpose = "chat_program_step"
 	}
