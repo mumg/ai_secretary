@@ -86,7 +86,7 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 	// Keep a small execution/memory kernel. The old 32 essential tools
 	// consumed the entire budget before any discovered plugin contracts.
 	items, seen := []M{}, stringSet{}
-	for _, id := range []string{"core.tools.search", "core.chat_context.read", "core.chat_context.save", "core.chat_context.list", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file"} {
+	for _, id := range []string{"core.tools.search", "core.chat_context.read", "core.chat_context.read_message", "core.chat_context.list_messages", "core.chat_context.save", "core.chat_context.list", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file"} {
 		if tool := chatProgramTool(catalog, id); tool != nil {
 			items = append(items, tool)
 			seen[id] = true
@@ -101,7 +101,10 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 			continue
 		}
 		size := llmTokenSize(tool)
-		if used+size > limit {
+		// Never replace the primary contract for the accepted step with an
+		// unrelated smaller tool just because its schema exceeds the share.
+		// The request-wide token budget still checks the complete prompt.
+		if used > 0 && used+size > limit {
 			continue // tools.search remains available inside the script.
 		}
 		items, used = append(items, tool), used+size

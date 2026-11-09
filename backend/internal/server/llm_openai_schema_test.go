@@ -29,8 +29,9 @@ func TestOpenAIProgramSchemaEnvelope(t *testing.T) {
 		}
 		var original M
 		check(json.Unmarshal(raw, &original))
-		if hash(obj(obj(schema, "properties"), "response")) != hash(original) {
-			t.Fatal("wrapping weakened the program contract", phase)
+		nested := obj(obj(schema, "properties"), "response")
+		if len(workflowRecords(nested["anyOf"])) != len(workflowRecords(original["anyOf"])) || strings.Contains(string(wire), `"uniqueItems":true`) {
+			t.Fatal("wrapping lost decision branches or retained unsupported generation constraints", phase)
 		}
 	}
 	raw := json.RawMessage(`{"type":"object","properties":{"answer":{"type":"string"}}}`)
@@ -62,6 +63,23 @@ func TestOpenAIProgramSchemaEnvelope(t *testing.T) {
 	}
 }
 
+func TestOpenAIUniqueItemsIsValidatedLocally(t *testing.T) {
+	raw := json.RawMessage(`{"type":"object","properties":{"uniqueItems":{"type":"array","uniqueItems":true,"items":{"enum":[{"uniqueItems":true,"$ref":"#literal"}]}}},"required":["uniqueItems"]}`)
+	wire, wrapped := openAIResponseSchema(raw)
+	var schema M
+	check(json.Unmarshal(wire, &schema))
+	property := obj(obj(schema, "properties"), "uniqueItems")
+	literal := workflowRecords(obj(property, "items")["enum"])[0]
+	if wrapped || property["type"] != "array" || property["uniqueItems"] != nil || literal["uniqueItems"] != true || literal["$ref"] != "#literal" {
+		t.Fatal("wire adaptation altered a property name or literal value", string(wire))
+	}
+	p := syntheticChatProgram()
+	obj(p, "understanding")["scope"] = []string{"Synthetic scope", "Synthetic scope"}
+	if _, err := parseLLMContent(string(workflowJSON(p)), "ChatProgramPlan"); err == nil || !strings.Contains(err.Error(), "uniqueItems") {
+		t.Fatal("removing a generation constraint weakened local validation", err)
+	}
+}
+
 func TestOpenAIProgramEnvelopeTransport(t *testing.T) {
 	for _, streaming := range []bool{true, false} {
 		t.Run(fmt.Sprint(streaming), func(t *testing.T) {
@@ -74,8 +92,20 @@ func TestOpenAIProgramEnvelopeTransport(t *testing.T) {
 				}
 				var body M
 				check(json.NewDecoder(r.Body).Decode(&body))
+				messages := workflowRecords(body["messages"])
+				if len(messages) != 2 || str(messages[0], "role") != "system" || str(messages[1], "role") != "user" || !strings.Contains(str(messages[0], "content"), "Transport format:") || !strings.Contains(str(messages[0], "content"), "Assess the goal and plan if needed") {
+					t.Error("provider requires one leading system message with both instructions")
+					writeJSON(w, 400, M{"description": "MODEL_VALIDATION_FAILED", "message": "system role must be first element of messages array required for this model"})
+					return
+				}
 				wire := obj(obj(body, "response_format"), "json_schema")
 				schema := obj(wire, "schema")
+				if strings.Contains(string(workflowJSON(schema)), `"uniqueItems":true`) {
+					t.Error("unsupported generation constraint sent to provider")
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprint(w, "data: {\"choices\":[]}\n\ndata: [DONE]\n\n")
+					return
+				}
 				if schema["type"] != "object" || schema["anyOf"] != nil || obj(obj(schema, "properties"), "response")["anyOf"] == nil {
 					t.Error("transport sent a root union or lost the decision branches")
 					w.WriteHeader(400)

@@ -49,6 +49,14 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		}
 		c["tool_agent"] = agent
 	}
+	if q.chatRestoreContinuation(original, agent) {
+		q.chatActivity(original["id"], "continuation-context", "continuation_context", "Контекст выбранного поручения восстановлен", M{"request_id": agent["continuation_restored_from"], "skills": agent["skills"], "artifact_count": len(obj(agent, "step_artifacts"))})
+		// Preserve the inherited checkpoint even if the very first model call
+		// fails: a later continuation must not lose this task's method again.
+		if validUUID(str(step, "id")) {
+			q.wfExec("UPDATE wf_steps SET input=$2 WHERE id=$1", step["id"], workflowJSON(env))
+		}
+	}
 	decided, progressed := false, false
 	wait := func() (string, []int) {
 		if decided && len(obj(agent, "discovery_batch")) == 0 {
@@ -275,6 +283,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	}
 	decisionInput := q.chatTimeInput(M{"phase": phase, "application_info": q.chatApplicationInfo(), "search_scope": chatSearchScope(original, q.projectSubtree(stringsArray(original["tag_ids"]))), "understanding": agent["understanding"], "current_step": agent["current_step"], "user_request": original["query"], "attached_files": original["attachments"], "user_identity": original["user_identity"], "object_context": q.chatModelObjectContext(original["object_context"]), "history": chatHistoryContext(original["history"]), "tools": available, "preferred_tool_ids": preferred, "catalog_size": len(catalog), "catalog_partial": len(available) < len(catalog), "discovery_tool_id": "core.tools.search", "available_skills": q.chatSkillCandidates(original, str(original, "query"), 8), "active_skills": q.chatActiveSkills(agent), "current_previews": q.chatPreviewContext(original), "working_context": q.chatContextIndex(original), "observations": q.chatSkillObservations(observations), "plan": planInput, "execution_progress": M{"turn": turn, "last_action": agent["last_action"], "consecutive_no_progress": int(num(agent, "stalled_turns")), "warning": agent["progress_warning"], "remaining_work": agent["delivery_remaining"]}, "user_updates": current["user_updates"]})
 	decisionInput["task_context"], decisionInput["conversation_memory"] = q.chatTaskSnapshot(original), q.chatDecisionContext(original)
+	decisionInput["continuation"] = agent["continuation"]
 	decisionInput["skill_preparation"], decisionInput["skill_resource_refs"] = agent["skill_preparation"], agent["skill_resource_refs"]
 	decisionInput["skill_resources"] = q.chatSkillResourceContext(agent["skill_resource_refs"], workflowRecords(decisionInput["active_skills"]))
 	chatModelExecutionTimeline(decisionInput, original)
@@ -617,7 +626,7 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 func toolCatalogSummary(items []M) []M {
 	out := []M{}
 	for _, t := range items {
-		out = append(out, pick(t, "id", "name", "description"))
+		out = append(out, pick(t, "id", "name", "description", "preview_format", "preview_export_tool"))
 		if len(out) >= 64 {
 			break
 		}

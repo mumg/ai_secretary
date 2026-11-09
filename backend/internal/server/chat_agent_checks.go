@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 var (
@@ -32,12 +36,28 @@ func workflowSchemaProblem(definition, value M) string {
 		return bounded(err.Error(), 600)
 	}
 	problems := []string{}
+	printer := message.NewPrinter(language.English)
 	var collect func(*jsonschema.ValidationError)
 	collect = func(e *jsonschema.ValidationError) {
 		if len(e.Causes) == 0 {
 			path := "/" + strings.Join(e.InstanceLocation, "/")
-			problems = append(problems, fmt.Sprintf("%s: %v", path, e.ErrorKind))
+			problems = append(problems, fmt.Sprintf("%s: %s", path, e.ErrorKind.LocalizedString(printer)))
 			return
+		}
+		// A discriminated union describes different block types, not multiple
+		// faults in the same block. Report the matching type's actual failure.
+		switch e.ErrorKind.(type) {
+		case *kind.AnyOf, *kind.OneOf:
+			matching := []*jsonschema.ValidationError{}
+			for _, cause := range e.Causes {
+				if !workflowSchemaDiscriminatorMismatch(cause, e.InstanceLocation) {
+					matching = append(matching, cause)
+				}
+			}
+			if len(matching) == 1 {
+				collect(matching[0])
+				return
+			}
 		}
 		for _, cause := range e.Causes {
 			collect(cause)
@@ -51,6 +71,21 @@ func workflowSchemaProblem(definition, value M) string {
 		problems = append(problems[:6], fmt.Sprintf("ещё %d", len(problems)-6))
 	}
 	return bounded(strings.Join(problems, "; "), 900)
+}
+
+func workflowSchemaDiscriminatorMismatch(e *jsonschema.ValidationError, location []string) bool {
+	if _, ok := e.ErrorKind.(*kind.Const); ok && len(e.InstanceLocation) == len(location)+1 && slices.Equal(e.InstanceLocation[:len(location)], location) {
+		switch e.InstanceLocation[len(location)] {
+		case "type", "kind", "action":
+			return true
+		}
+	}
+	for _, cause := range e.Causes {
+		if workflowSchemaDiscriminatorMismatch(cause, location) {
+			return true
+		}
+	}
+	return false
 }
 
 // The goal review guards authority and task scope. A standalone read-only

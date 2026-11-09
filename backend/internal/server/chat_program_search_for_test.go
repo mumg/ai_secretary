@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,37 @@ func TestChatProgramSingleDynamicSearchUsesDeclaration(t *testing.T) {
 	calls := workflowRecords(batch["calls"])
 	if len(calls) != 1 || str(obj(calls[0], "arguments"), "query") != "synthetic declared query" || str(obj(calls[0], "options"), "step_id") != "search" {
 		t.Fatal("single dynamic search drifted from declaration", out)
+	}
+}
+
+func TestChatProgramRepeatedDynamicQuerySharesSearch(t *testing.T) {
+	queries := M{}
+	for i := 0; i < 10; i++ {
+		queries[fmt.Sprintf("preview_%d", i)] = "synthetic preview"
+	}
+	for _, code := range []string{
+		`const found=await tools.searchFor("find_preview",{step_id:"find_preview"});return found;`,
+		`const found=await tools.search("different query",{step_id:"find_preview"});return found;`,
+	} {
+		out, err := chatProgramRun(context.Background(), code, M{"tool_queries": queries}, M{"version": 2, "history": []M{}}, nil, "fixed", time.Second)
+		if err != nil {
+			t.Fatal("identical dynamic queries were treated as ambiguous", err)
+		}
+		calls := workflowRecords(obj(out, "value")["calls"])
+		if len(calls) != 1 || str(obj(calls[0], "arguments"), "query") != "synthetic preview" || str(obj(calls[0], "options"), "step_id") != "find_preview" {
+			t.Fatal("shared search changed query or declaration", out)
+		}
+	}
+	input := M{"tool_queries": M{"preview": "synthetic preview", "export": "synthetic export"}}
+	if _, err := chatProgramRun(context.Background(), `return await tools.searchFor("search",{step_id:"search"});`, input, M{}, nil, "fixed", time.Second); err == nil {
+		t.Fatal("distinct dynamic queries were silently guessed")
+	}
+	out, err := chatProgramRun(context.Background(), `return await tools.searchFor("preview",{step_id:"search"});`, input, M{}, nil, "fixed", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if str(obj(workflowRecords(obj(out, "value")["calls"])[0], "arguments"), "query") != "synthetic preview" {
+		t.Fatal("explicit dynamic selector failed", out)
 	}
 }
 

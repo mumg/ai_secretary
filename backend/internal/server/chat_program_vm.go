@@ -17,6 +17,7 @@ import (
 const (
 	chatProgramMaxSourceBytes   = 8 << 20
 	chatProgramMaxArgumentBytes = 8 << 20
+	chatProgramParallelLimit    = 8
 )
 
 // Goja executes the original program, including its lexical scopes and async
@@ -146,7 +147,7 @@ func chatProgramPrivateNames(node ast.Node) error {
 const chatProgramPrelude = `
 const __programData=JSON.parse(__inputJSON);delete globalThis.__inputJSON;
 let __programQueue=[],__programLogs=[],__programSkipped=Object.create(null);
-let __programDone=false,__programFailure="",__programValue=null,__programVerify=()=>{},__programVerifying=false,__programCalls=0;
+let __programDone=false,__programFailure="",__programValue=null,__programVerify=()=>{},__programVerifying=false;
 const __programFail=error=>{if(!__programFailure)__programFailure=String(error&&error.message||error).slice(0,900)};
 const __programError=message=>{__programFail(message);throw Error(message)};
 const __programAssert=(condition,message)=>{if(!condition)__programError('Assertion: '+String(message||'failed'))};
@@ -190,16 +191,29 @@ const __programSkip=(id,reason)=>{
 };
 const __programInvoke=batch=>{
  if(__programVerifying||__programDone)__programError('Tools cannot run after the program returns');
- if(__programQueue.length>=8)__programError('At most 8 outstanding tool groups');
- if(++__programCalls>32)__programError('Tool group budget exceeded');
  const copy=JSON.parse(__programEncode(batch));
  return new Promise(resolve=>{__programQueue.push({batch:copy,resolve})});
 };
+const __programSearchQuery=step=>{
+ const declared=__programData.input.tool_queries||{};
+ const queries=[...new Set(Object.values(declared))];
+ const query=declared[step]||(queries.length===1?queries[0]:undefined);
+ if(typeof query!=='string'||!query.trim())__programError('searchFor requires a dynamic step_id from input.tool_queries when multiple distinct queries are declared');
+ return query;
+};
 const __programTools=Object.freeze({
  call:(tool_id,args,options={})=>__programInvoke({parallel:false,calls:[{tool_id,arguments:args,options}]}),
- parallel:calls=>__programInvoke({parallel:true,calls:calls.map(x=>({tool_id:x.tool,arguments:x.arguments,options:x.options||{}}))}),
- searchFor:(step,options={})=>{const declared=__programData.input.tool_queries||{};const values=Object.values(declared);const query=declared[step]||(values.length===1?values[0]:undefined);if(typeof query!=='string'||!query.trim())__programError('searchFor requires a declared dynamic step_id');return __programInvoke({parallel:false,calls:[{tool_id:'core.tools.search',arguments:{query},options}]})},
- search:(query,options={})=>{const declared=Object.values(__programData.input.tool_queries||{});if(declared.length===1)query=declared[0];return __programInvoke({parallel:false,calls:[{tool_id:'core.tools.search',arguments:{query},options}]})}
+ parallel:async calls=>{
+  const planned=JSON.parse(__programEncode(calls.map(x=>({tool_id:x.tool,arguments:x.arguments,options:x.options||{}}))));
+  const results=[];
+  for(let offset=0;offset<planned.length;offset+=__programData.parallel_limit){
+   const values=await __programInvoke({parallel:true,calls:planned.slice(offset,offset+__programData.parallel_limit)});
+   results.push(...values);
+  }
+  return results;
+ },
+ searchFor:(step,options={})=>__programInvoke({parallel:false,calls:[{tool_id:'core.tools.search',arguments:{query:__programSearchQuery(step)},options}]}),
+ search:(query,options={})=>{const declared=[...new Set(Object.values(__programData.input.tool_queries||{}))];if(declared.length===1)query=declared[0];return __programInvoke({parallel:false,calls:[{tool_id:'core.tools.search',arguments:{query},options}]})}
 });
 const __programPoll=()=>{
  if(__programFailure)throw Error(__programFailure);
@@ -304,9 +318,6 @@ func chatProgramRun(ctx context.Context, code string, input, state M, resume any
 		return nil, fmt.Errorf("program or input changed: replan with the retained ledger")
 	}
 	history := workflowRecords(state["history"])
-	if len(history) > 32 {
-		return nil, fmt.Errorf("replay history exceeds tool budget")
-	}
 	pending := obj(state, "pending")
 	if len(history) > 0 && len(pending) == 0 {
 		return nil, fmt.Errorf("replay checkpoint has no pending call")
@@ -359,7 +370,7 @@ func chatProgramRun(ctx context.Context, code string, input, state M, resume any
 	defer stop()
 	start := time.Now()
 	if !cached {
-		data := workflowJSON(M{"input": input, "now": now})
+		data := workflowJSON(M{"input": input, "now": now, "parallel_limit": chatProgramParallelLimit})
 		if len(data) > 16<<20 {
 			return nil, fmt.Errorf("program input exceeds 16 MiB")
 		}

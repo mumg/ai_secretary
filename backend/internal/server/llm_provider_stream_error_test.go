@@ -78,3 +78,31 @@ func TestLMStudioBackendFailureIsNotFormatError(t *testing.T) {
 		t.Fatal("raw engine trace leaked")
 	}
 }
+
+func TestEmptyProviderCompletionIsNotSchemaError(t *testing.T) {
+	for _, streaming := range []bool{true, false} {
+		t.Run(fmt.Sprint(streaming), func(t *testing.T) {
+			s := testServer(t)
+			calls := 0
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if streaming {
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprint(w, "data: {\"choices\":[]}\n\ndata: [DONE]\n\n")
+				} else {
+					writeJSON(w, 200, M{"choices": []M{}})
+				}
+			}))
+			defer upstream.Close()
+			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL, "model": "synthetic"}}}, 200)
+			_, err := s.job(t.Context(), func(q *request) bool {
+				must(q.llm("Plan a synthetic protocol probe", M{"pipeline_phase": "planning"}, "ChatProgramPlan", nil))
+				return true
+			})
+			var failure *llmFailure
+			if !errors.As(err, &failure) || !failure.providerError || !failure.terminal || llmOutcome(err) != "provider_error" || calls != 1 || !strings.Contains(err.Error(), "без текста") {
+				t.Fatal("empty provider result treated as a bad model decision or retried", calls, err)
+			}
+		})
+	}
+}
