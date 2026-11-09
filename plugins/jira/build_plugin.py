@@ -20,7 +20,7 @@ STATUS_METRICS = [{'key': 'assigned_tasks', 'label': 'Назначенных з�
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.20"
+VERSION = "1.2.21"
 RULE = {
     "url_setting": "base_url",
     "pattern": r"(?:browse/[A-Za-z][A-Za-z0-9_]*-[0-9]+|jira/software/projects/[^/]+/issues/[A-Za-z][A-Za-z0-9_]*-[0-9]+)\b",

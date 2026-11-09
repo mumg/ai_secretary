@@ -12,7 +12,7 @@ import (
 // Rewrite declarations structurally: an empty ID is the dynamic discovery
 // contract, not an undeclared static tool. Never apply the ordinary call enum
 // to that branch. Runtime validation additionally requires a nonempty query.
-func chatProgramGenerationSchema(base json.RawMessage, ids []string, inProgress bool, phase string, hasPlan bool) json.RawMessage {
+func chatProgramGenerationSchema(base json.RawMessage, ids []string, inProgress bool, phase string, hasPlan bool, artifactInputs ...M) json.RawMessage {
 	var schema M
 	check(json.Unmarshal(base, &schema))
 	branches := []M{}
@@ -31,7 +31,44 @@ func chatProgramGenerationSchema(base json.RawMessage, ids []string, inProgress 
 		if phase == "planning" && action == "answer" {
 			obj(obj(obj(properties, "completion"), "properties"), "status")["enum"] = []string{"achieved"}
 		}
+		if action == "plan" && hasPlan {
+			required := stringsArray(branch["required"])
+			if !slices.Contains(required, "replan_reason") {
+				branch["required"] = append(required, "replan_reason")
+			}
+		}
 		if action == "program" {
+			if hasPlan && phase == "execution" {
+				delete(properties, "execution_plan")
+				delete(properties, "replan_reason")
+			}
+			if len(artifactInputs) > 0 {
+				refs := []M{}
+				for key, raw := range artifactInputs[0] {
+					ref := obj(M{"ref": raw}, "ref")
+					refs = append(refs, M{"key": key, "path": ref["path"], "structure": ref["structure"]})
+				}
+				sort.Slice(refs, func(i, j int) bool { return str(refs[i], "key") < str(refs[j], "key") })
+				files := []M{}
+				if len(artifactInputs) > 1 {
+					for _, file := range workflowRecords(artifactInputs[1]["files"]) {
+						files = append(files, pick(file, "id", "filename", "media_type"))
+					}
+				}
+				description := "Async JavaScript body. "
+				if len(files) > 0 {
+					description += "Готовые реальные файлы input.files: " + bounded(string(workflowJSON(files)), 1500) + ". Для показа уже созданного файла используй input.files напрямую: "
+					description += fmt.Sprintf(`const file=input.files.find(f=>f.filename===%q); assert(file,"Saved file missing"); /* передай file.id в file_id инструмента показа */. `, str(files[0], "filename"))
+					description += "Не ищи file_id в model_output.artifacts: id там обозначает запись памяти. Для существующего файла не нужны чтение памяти и повторное создание. "
+				} else {
+					description += "Реальных файлов во входе пока нет. Для нового документа сначала создай файл и используй result.id инструмента создания. "
+				}
+				description += "Загруженные input.skill_resources имеют path/text и result.path/text. Ссылки памяти input.artifacts: " + bounded(string(workflowJSON(refs)), 2500) + ". "
+				if len(refs) > 0 && len(files) == 0 {
+					description += fmt.Sprintf(`Данные для скрипта уже загружены из памяти: const ref=input.artifacts[%q]; const value=ref.value; дополнительные поля ref.nodes/ref.artifacts совместимы с выбранным значением. Тела доступны только скрипту, не планировщику. Для иного path используй core.chat_context.read. `, str(refs[0], "key"))
+				}
+				obj(properties, "program")["description"] = description
+			}
 			required := stringsArray(branch["required"])
 			if !slices.Contains(required, "execution_step_id") {
 				required = append(required, "execution_step_id")
@@ -57,6 +94,39 @@ func chatProgramGenerationSchema(base json.RawMessage, ids []string, inProgress 
 			case "parallel":
 				obj(obj(obj(properties, "calls"), "items"), "properties")["tool_id"] = M{"type": "string", "enum": ids}
 			}
+		}
+
+		if action == "program" {
+			declarations := obj(properties, "declarations")
+			item := obj(declarations, "items")
+			fixed, dynamic := workflowClone(item), workflowClone(item)
+			fixedProps, dynamicProps := obj(fixed, "properties"), obj(dynamic, "properties")
+			delete(fixedProps, "tool_query")
+			required := []string{}
+			for _, key := range stringsArray(fixed["required"]) {
+				if key != "tool_query" {
+					required = append(required, key)
+				}
+			}
+			fixed["required"] = required
+			fixedIDs := []string{}
+			for _, id := range ids {
+				if id != "" && !chatSkillPreparationTool(id) {
+					fixedIDs = append(fixedIDs, id)
+				}
+			}
+			fixedProps["tool_id"] = M{"type": "string", "minLength": 1}
+			if len(fixedIDs) > 0 {
+				obj(fixedProps, "tool_id")["enum"] = fixedIDs
+			}
+			dynamicProps["tool_id"] = M{"type": "string", "const": ""}
+			dynamicProps["tool_query"] = M{"type": "string", "minLength": 1, "maxLength": 2000, "description": "Exact query used by the declared search step; mandatory for a dynamic tool."}
+			dynamicRequired := stringsArray(dynamic["required"])
+			if !slices.Contains(dynamicRequired, "tool_query") {
+				dynamicRequired = append(dynamicRequired, "tool_query")
+			}
+			dynamic["required"] = dynamicRequired
+			declarations["items"] = M{"anyOf": []M{fixed, dynamic}}
 		}
 		branches = append(branches, branch)
 	}
@@ -125,6 +195,7 @@ func (q *request) chatProgramSaveGeneratedArtifacts(plan, agent, original M) (M,
 		}
 		ref := q.chatProgramStoreArtifact(original, "", str(artifact, "title"), M{"kind": chatProgramArtifactKind, "result": artifact["value"]})
 		ref["path"] = "/result"
+		ref["structure"] = chatProgramResultStructure(artifact["value"])
 		obj(obj(ref, "reader"), "arguments")["path"] = "/result"
 		ref["sha256"], ref["bytes"], ref["summary"] = hash(artifact["value"]), len(workflowJSON(artifact["value"])), str(artifact, "summary")
 		refs[key] = ref

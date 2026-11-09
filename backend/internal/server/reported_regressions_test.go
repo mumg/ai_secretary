@@ -194,6 +194,77 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatProgramReservedBindingsExplainCorrections(t)
 				return
 			}
+			if tc.Kind == "chat_program_search_for" {
+				TestChatProgramSearchForUsesDeclaration(t)
+				TestChatProgramGenerationRejectsMissingDynamicQuery(t)
+				TestChatProgramRedundantSelectorsKeepTrustedContracts(t)
+				TestChatProgramSingleDynamicSearchUsesDeclaration(t)
+				TestChatProgramDiscoveryRequiresHostReceiptAndCurrentContract(t)
+				return
+			}
+			if tc.Kind == "chat_program_structure" {
+				TestChatProgramMemoryPipelineAfterRestart(t)
+				TestChatProgramInvalidResponsePreservesArtifacts(t)
+				return
+			}
+			if tc.Kind == "chat_program_file_inputs" {
+				TestProgramFileMutationsNeedActualInput(t)
+				TestProgramMemoryIdDoesNotBecomeFileInput(t)
+				TestTemporaryFileDestinationIgnoresProjectHint(t)
+				TestChatProgramFileContractAndPreviewAfterCorrection(t)
+				return
+			}
+			if tc.Kind == "chat_program_step_contracts" {
+				TestProgramStepContractsOutrankUnrelatedSkillDependencies(t)
+				TestProgramInitialMethodReaderSurvivesGenericMatches(t)
+				TestProgramPreviewSelectionRetainsRequestedFormat(t)
+				TestChatProgramSearchContractsCarryToNextProgram(t)
+				return
+			}
+			if tc.Kind == "chat_program_named_steps" {
+				TestChatProgramNamedStepResultSurvivesRestart(t)
+				TestChatExecutionWireDoesNotInvitePlanReplacement(t)
+				TestProgramArtifactValuesStayInVMAndSession(t)
+				return
+			}
+			if tc.Kind == "chat_program_static_effects" {
+				TestChatProgramStaticEffectsUseActualContract(t)
+				return
+			}
+			if tc.Kind == "chat_program_final_assertions" {
+				TestChatProgramAssertionsRejectUnknownBeforeEffects(t)
+				return
+			}
+			if tc.Kind == "chat_required_skill_resources" {
+				TestChatRequiredSkillResourcesLoadedBeforePlanning(t)
+				TestChatProgramLoadedResourceAliases(t)
+				return
+			}
+			if tc.Kind == "chat_program_implicit_memory" {
+				TestChatProgramInfersSessionMemoryCalls(t)
+				TestChatProgramMemoryInferenceDoesNotGrantExternalTools(t)
+				return
+			}
+			if tc.Kind == "jira_epic_reference" {
+				cmd := exec.CommandContext(t.Context(), "node", "--test", "--test-name-pattern=epic reference normalizes", "../../../plugins/jira/management.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("epic reference: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_program_large_projection" {
+				TestChatProgramLargeProjectionPreservesReturn(t)
+				return
+			}
+			if tc.Kind == "chat_program_invalid_response_recovery" {
+				TestChatProgramInvalidResponseReportsConstraints(t)
+				TestChatProgramPlanningAcceptsPresentationFields(t)
+				TestChatProgramUsesAcceptedGoalWithoutDuplicateFields(t)
+				TestChatProgramInvalidResponsePreservesArtifacts(t)
+				TestChatProgramInvalidResponseRecoversAcrossRestart(t)
+				TestChatProgramInvalidResponseRetriesAreBounded(t)
+				return
+			}
 			if tc.Kind == "chat_program_false_achieved" {
 				TestChatProgramIncompleteFinalContinuesAfterRestart(t)
 				return

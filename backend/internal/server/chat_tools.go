@@ -197,6 +197,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		original["object_context"] = q.chatScopedObjectPage("task", id, original, 0, 30)
 	}
 	q.chatActivateContextSkills(original, agent)
+	if problem := q.chatPrepareRequiredSkillResources(agent, original); problem != "" {
+		q.chatProgramPause(agent, original, problem)
+		return wait()
+	}
 	if revision := hash(current["user_updates"]); agent["progress_updates"] != revision {
 		agent["progress_updates"], agent["stalled_turns"] = revision, 0
 		delete(agent, "discovery_batch")
@@ -223,15 +227,21 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		q.chatActivity(original["id"], newID(), "pause", "Достигнут лимит этапов: проверьте процесс и продолжите", M{})
 		return wait()
 	}
-	catalog := q.toolCatalog()
+	files := chatProgramFileInputs(agent, original)
+	catalog := chatProgramFileTools(q.toolCatalog(), files)
 	linked := q.chatLinkedResourceTools(resolveSearch(str(original, "query"), original["history"]), catalog)
 	loaded := chatMergeTools(linked, workflowRecords(agent["loaded"]), len(catalog))
 	query := str(original, "query")
 	for _, update := range workflowRecords(current["user_updates"]) {
 		query += "\n" + str(update, "text")
 	}
-	loaded = chatMergeTools(loaded, chatRelevantTools(catalog, query, 8), len(catalog))
-	available := chatAvailableTools(catalog, loaded, q.chatCompactionWindow(q.llmRoute("chat_tools")))
+	loaded = chatProgramStepTools(catalog, loaded, chatExecutionPlanCurrent(obj(agent, "execution_plan")), obj(agent, "understanding"), query)
+	loaded = chatMergeTools(q.chatInitialSkillReaders(agent, catalog, files), loaded, len(catalog))
+	routePurpose := "chat_program_step"
+	if chatPipelinePhase(agent) == "planning" {
+		routePurpose = "chat_program_plan"
+	}
+	available := chatAvailableTools(catalog, loaded, q.chatCompactionWindow(q.llmRoute(routePurpose)))
 	phase, schema := "execute", "ChatProgramPlan"
 	if len(obj(agent, "understanding")) == 0 {
 		phase = "interpret"
@@ -269,15 +279,19 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	decisionInput["skill_resources"] = q.chatSkillResourceContext(agent["skill_resource_refs"], workflowRecords(decisionInput["active_skills"]))
 	chatModelExecutionTimeline(decisionInput, original)
 	decisionInput["program_mode"] = "program"
+	decisionInput["files"] = files
 	if len(obj(agent, "program")) > 0 {
 		agent["program_in_progress"] = true
 	}
 	decisionInput["program_in_progress"] = boolean(agent, "program_in_progress")
 	decisionInput["program_artifacts"] = agent["program_artifacts"]
+	decisionInput["step_artifacts"] = agent["step_artifacts"]
+	decisionInput["artifacts"] = chatProgramInputArtifacts(agent)
 	decisionInput["execution_plan"] = agent["execution_plan"]
 	decisionInput["execution_step"] = chatExecutionPlanCurrent(obj(agent, "execution_plan"))
 	decisionInput["execution_plan_history"] = agent["execution_plan_history"]
 	decisionInput["pipeline_phase"] = chatPipelinePhase(agent)
+	decisionInput["decision_error"] = agent["decision_error"]
 	decisionInput["successful_programs"] = q.chatSuccessfulPrograms(original)
 	decisionInput["program_statistics"] = q.chatProgramStatistics()
 	if boolean(agent, "program_function") && boolean(obj(agent, "program"), "verified") {
@@ -297,13 +311,26 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		}
 	}
 	if decision == nil {
-		decision = must(q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: schema, Prompt: prompt, Reasoning: true, Input: decisionInput, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+		var decisionErr error
+		decision, decisionErr = q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: schema, Prompt: prompt, Reasoning: true, Input: decisionInput, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 			if progress := chatPublicDecisionProgress(text); progress != "" && progress != lastPublicProgress {
 				lastPublicProgress = progress
 				savePublicProgress(progress)
 				live.publish(chatUpdate{Stage: "decision_preview", Message: q.contactText("Готовлю действие: ", "Preparing action: ", "正在准备操作：") + progress})
 			}
-		}}}))
+		}}})
+		if decisionErr != nil {
+			if !q.chatProgramRecordInvalidResponse(decisionErr, agent, original) {
+				must(decision, decisionErr)
+			}
+			agent["turn"], agent["last_action"] = turn+1, "invalid_program_response"
+			agent["program_static_attempts"] = num(agent, "program_static_attempts") + 1
+			if num(agent, "program_static_attempts") >= 3 {
+				q.chatProgramPause(agent, original, "Не удалось исправить схему решения после трёх попыток: "+decisionErr.Error())
+			}
+			decided = true
+			return wait()
+		}
 	}
 	if decision["action"] == "prepare_skills" {
 		q.chatPrepareSkills(decision, agent, original)
@@ -315,6 +342,9 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		problem := q.chatExecutionPlanAccept(decision, agent, original, current)
 		if problem != "" {
 			agent["observations"] = append(workflowRecords(agent["observations"]), M{"status": "invalid_plan", "error": problem})
+		} else {
+			delete(agent, "decision_error")
+			agent["program_static_attempts"] = 0
 		}
 		decided, progressed = true, problem == ""
 		return wait()
@@ -339,12 +369,15 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		problem := q.chatProgramAccept(decision, decisionInput, agent, original, current, available)
 		if problem != "" {
 			agent["program_static_attempts"] = num(agent, "program_static_attempts") + 1
+			ref := q.chatProgramStoreArtifact(original, "", "Отклонённый исходник программы", M{"decision": pick(decision, "program", "declarations", "assertions", "call_budget", "execution_step_id", "execution_plan", "replan_reason", "understanding", "mode")})
+			q.chatActivity(original["id"], newID(), "program_static_rejected", "Программа отклонена до исполнения", M{"error": problem, "source_artifact": ref})
 			agent["observations"] = append(observations, M{"status": "invalid_program", "error": problem})
 			if num(agent, "program_static_attempts") >= 2 {
 				q.chatProgramPause(agent, original, "Не удалось подготовить корректную пакетную программу: "+problem)
 			}
 		} else {
 			agent["program_static_attempts"] = 0
+			delete(agent, "decision_error")
 		}
 		progressed = problem == ""
 		return wait()

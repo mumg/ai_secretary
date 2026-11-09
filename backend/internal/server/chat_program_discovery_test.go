@@ -208,3 +208,12 @@ func TestChatProgramDiscoveryCannotBypassWritePreflight(t *testing.T) {
 		})
 	}
 }
+
+func TestChatProgramSearchContractsCarryToNextProgram(t *testing.T) {
+	p, agent := M{}, M{}
+	tool := M{"id": "synthetic:preview", "input_schema": M{"type": "object", "required": []string{"file_id"}}}
+	chatProgramRememberSearch(p, "core.tools.search", M{"query": "synthetic preview"}, M{"items": []M{tool}}, agent)
+	if chatProgramTool(workflowRecords(agent["loaded"]), "synthetic:preview") == nil {
+		t.Fatal("discovered contract did not survive program boundary")
+	}
+}

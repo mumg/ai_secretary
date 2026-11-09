@@ -89,3 +89,12 @@ test('subscriptions retain checkpoint after delivery failure, deduplicate retrie
  assert.equal((await pollSubscriptions(p,client,notify,{now:()=>clock})).failed,0);assert.equal(ids.size,1);
  await h.jira_issue_watch({issue:'TEAM-42',action:'stop'});const before=queries;await pollSubscriptions(p,client,notify,{now:()=>clock});assert.equal(queries,before);
 });
+
+test('epic reference normalizes localized names and schema without field IDs',async()=>{
+ for(const [name,schema] of [['Ссылка на эпик',{}],['Epic Link',{}],['Configured label',{custom:'com.pyxis.greenhopper.jira:gh-epic-link'}]]){
+  const sample={...issue,names:{customfield_35791:name},schema:{customfield_35791:schema},fields:{...issue.fields,customfield_35791:'TEAM-7'}};
+  const h=managementHandlers(async()=>config,{fetchImpl:async()=>response(sample)});
+  const result=await h.jira_issue_get({issue:'TEAM-42'});
+  assert.deepEqual(result.issue.epic,{key:'TEAM-7',url:'https://jira.example.test/jira/browse/TEAM-7',field_id:'customfield_35791'});
+ }
+});

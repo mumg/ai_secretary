@@ -60,7 +60,11 @@ func (q *request) chatCompletionReview(original, current, agent, decision M, obs
 	if obj(decision, "completion")["status"] == "blocked" {
 		mode, prompt = "blocked", chatBlockedCompletionReviewPrompt
 	}
-	return must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatCompletionReview", Prompt: prompt, Reasoning: true, Input: q.chatTimeInput(M{
+	purpose := AnalysisPurpose("chat_tools")
+	if len(obj(agent, "execution_plan")) > 0 {
+		purpose = "chat_program_final"
+	}
+	return must(q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: "ChatCompletionReview", Prompt: prompt, Reasoning: true, Input: q.chatTimeInput(M{
 		"completion_review":    true,
 		"review_mode":          mode,
 		"achievement_required": mode == "achieved",

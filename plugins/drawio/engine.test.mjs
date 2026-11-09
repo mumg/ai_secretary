@@ -178,3 +178,16 @@ test("tool forwards source and lease to isolated editor and returns file transpo
   assert.deepEqual(output.binary_output, { data_base64: "c291cmNl" });
   assert.equal(output.xml, undefined);
 });
+
+test("structured C4 nodes preserve escaped metadata and editable native objects", () => {
+ const {xml}=engine.create({nodes:[{id:"shop",label:"<b>Учебный магазин — BI_SAMPLE</b>",kind:"system",metadata:{c4Name:'Магазин "учебный"',product_id:"BI_SAMPLE",in_current_project:true,mts_affiliation:"unknown",basis:"Учебные требования",source:"synthetic",evidence_quote:"передаёт признак",alias:"shop",source_url:"https://example.test/?a=1&b=2"}}]});
+ assert.match(xml,/product_id="BI_SAMPLE"/);
+ assert.match(xml,/in_current_project="true"/);
+ assert.match(xml,/basis="Учебные требования"/);
+ assert.match(xml,/alias="shop"/);
+ assert.match(xml,/source_url="https:\/\/example\.test\/\?a=1&amp;b=2"/);
+ assert.match(xml,/evidence_quote="передаёт признак"/);
+ assert.match(xml,/c4Name="Магазин &quot;учебный&quot;"/);
+ assert.match(xml,/<object /);
+ assert.throws(()=>engine.create({nodes:[{id:"bad",label:"Учебный",metadata:{onclick:"x"}}]}),/Invalid node metadata/);
+});

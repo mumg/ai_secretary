@@ -127,7 +127,7 @@ func generationSchema(name string, user any) json.RawMessage {
 			}
 			if len(ids) > 0 {
 				if name == "ChatProgramPlan" || name == "ChatProgramFinal" {
-					return chatProgramGenerationSchema(base, ids, name != "ChatProgramFinal" && boolean(input, "program_in_progress"), chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0)
+					return chatProgramGenerationSchema(base, ids, name != "ChatProgramFinal" && boolean(input, "program_in_progress"), chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0, obj(input, "artifacts"), M{"files": input["files"]})
 				}
 				property := must(json.Marshal(M{"type": "string", "enum": ids}))
 				base = chatToolIDProperty.ReplaceAllLiteral(base, append([]byte(`"tool_id":`), property...))
@@ -137,7 +137,7 @@ func generationSchema(name string, user any) json.RawMessage {
 		}
 		if name == "ChatProgramPlan" || name == "ChatProgramFinal" {
 			input := obj(M{"input": user}, "input")
-			return chatProgramGenerationSchema(base, nil, name != "ChatProgramFinal" && boolean(input, "program_in_progress"), chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0)
+			return chatProgramGenerationSchema(base, nil, name != "ChatProgramFinal" && boolean(input, "program_in_progress"), chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0, obj(input, "artifacts"), M{"files": input["files"]})
 		}
 		return base
 	}
@@ -257,6 +257,7 @@ type llmFailure struct {
 	thinkingUnsupported bool
 	unexpectedToolCall  bool
 	invalidChatSections bool
+	invalidDecision     M // Parsed program response rejected before execution.
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -1035,6 +1036,13 @@ func parseLLMContent(content, schema string) (M, error) {
 	}
 	if validator := llmSchemas[schema]; validator != nil {
 		if validator.Validate(map[string]any(result)) != nil {
+			if schema == "ChatProgramPlan" || schema == "ChatProgramFinal" {
+				message := "Ответ модели не соответствует схеме"
+				if problem := chatProgramResponseProblem(schema, result); problem != "" {
+					message += ": " + problem
+				}
+				return nil, &llmFailure{message: message, invalidDecision: result}
+			}
 			return nil, &llmFailure{message: "Ответ модели не соответствует схеме"}
 		}
 	}

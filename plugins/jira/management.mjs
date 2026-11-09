@@ -27,9 +27,21 @@ export function failure(reply){return {ok:false,error:{code:reply.status,http_st
 export function adf(value){return {type:'doc',version:1,content:value.split(/\r?\n/).map(line=>({type:'paragraph',content:line?[{type:'text',text:line}]:[]}))};}
 export const bodyText=(p,value)=>p.api==='3'?adf(value):value;
 export function person(v){return v?{id:clip(v.accountId||v.name||v.key,320),name:clip(v.displayName,512)}:null;}
+export function epicReference(p,issue){
+ const fields=issue.fields||{};
+ for(const [id,raw] of Object.entries(fields)){
+  const name=String(issue.names?.[id]||'').toLowerCase();
+  const type=String(issue.schema?.[id]?.custom||'').toLowerCase();
+  if(!/gh-epic-link/.test(type)&&!/epic.*link|ссылка.*эпик|^эпик$/i.test(name))continue;
+  const value=typeof raw==='string'?raw:raw?.key;
+  const key=typeof value==='string'?(KEY.test(value.toUpperCase())?value.toUpperCase():issueKey(value,p.base)):null;
+  if(key)return {key,url:issueURL(p,key),field_id:id};
+ }
+ return null;
+}
 export function publicIssue(p,issue){
  const f=issue.fields||{},custom=businessCustomFields(issue,p.base);
- return {id:String(issue.id||''),key:issue.key,url:issueURL(p,issue.key),summary:clip(f.summary,500),description:clip(documentText(f.description),32768),
+ return {id:String(issue.id||''),key:issue.key,epic:epicReference(p,issue),url:issueURL(p,issue.key),summary:clip(f.summary,500),description:clip(documentText(f.description),32768),
   description_truncated:documentText(f.description).length>32768,
   status:f.status?{id:String(f.status.id||''),name:clip(f.status.name)}:null,assignee:person(f.assignee),creator:person(f.creator),reporter:person(f.reporter),
   project:f.project?{key:f.project.key,name:clip(f.project.name)}:null,issue_type:f.issuetype?{id:String(f.issuetype.id||''),name:clip(f.issuetype.name)}:null,

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -160,4 +161,59 @@ func TestChatGoalReviewDeferredUntilFirstExternalAction(t *testing.T) {
 	if reviews.Load() != 2 || !corrected.Load() {
 		t.Fatal("goal review was not deferred to the external action", reviews.Load(), corrected.Load())
 	}
+}
+
+func TestProgramStepContractsOutrankUnrelatedSkillDependencies(t *testing.T) {
+	catalog, loaded := []M{}, []M{}
+	for i := 0; i < 20; i++ {
+		tool := M{"id": fmt.Sprintf("jira:unrelated_%d", i), "name": "Jira method", "instructions": strings.Repeat("Synthetic Jira field metadata ", 1500)}
+		catalog = append(catalog, tool)
+		loaded = append(loaded, tool)
+	}
+	preview := M{"id": "drawio:preview_drawio", "name": "Показать draw.io", "description": "Предпросмотр диаграммы", "input_schema": M{"type": "object", "required": []string{"file_id"}, "properties": M{"file_id": M{"type": "string"}}}}
+	catalog = append(catalog, preview)
+	ranked := chatProgramStepTools(catalog, loaded, M{"title": "Показать draw.io", "expected_result": "Диаграмма показана в чате"}, M{}, "исследуй связанные данные")
+	available := chatAvailableTools(catalog, ranked)
+	tool := chatProgramTool(available, str(preview, "id"))
+	if tool == nil || len(stringsArray(obj(tool, "input_schema")["required"])) != 1 {
+		t.Fatal("step lost the preview contract behind Jira dependencies")
+	}
+}
+
+func TestProgramPreviewSelectionRetainsRequestedFormat(t *testing.T) {
+	drawio := M{"id": "drawio:preview_drawio", "name": "Показать draw.io", "description": "Локальный PNG-предпросмотр текущей сохранённой диаграммы"}
+	mermaid := M{"id": "mermaid:preview_mermaid", "name": "Предпросмотр схемы Mermaid", "description": "Показать актуальную схему и пояснения"}
+	plantuml := M{"id": "plantuml:preview_plantuml", "name": "Предпросмотр схемы PlantUML", "description": "Показать актуальную схему и пояснения"}
+	ranked := chatProgramStepTools([]M{mermaid, plantuml, drawio}, nil, M{"title": "Показать предпросмотр схемы и пояснения", "expected_result": "В чате показан предпросмотр актуальной схемы"}, M{"scope": []string{"Схема сохранена как example.drawio"}}, "исследуй связанные данные и покажи архитектуру")
+	if len(ranked) == 0 || ranked[0]["id"] != drawio["id"] {
+		t.Fatal("another renderer displaced the requested format", ranked)
+	}
+}
+
+func TestProgramInitialMethodReaderSurvivesGenericMatches(t *testing.T) {
+	s := testServer(t)
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-entry")}), "", 201)
+	policyJob(t, s, func(q *request) {
+		read := M{"id": "synthetic:read", "input_schema": toolObject(M{}), "side_effects": false}
+		write := M{"id": "synthetic:write", "input_schema": toolObject(M{}), "side_effects": true}
+		q.skillDependencyCatalog = map[string][]M{"synthetic:read": {read}, "synthetic:write": {write}}
+		q.exec("UPDATE installed_skills SET requirements=$2 WHERE id=$1", "synthetic-entry", workflowJSON(M{"tools": []M{{"package_id": "synthetic", "tool_id": "write"}, {"package_id": "synthetic", "tool_id": "read"}}}))
+		row := q.one("SELECT id,digest FROM installed_skills WHERE id=$1", "synthetic-entry")
+		agent := M{"skills": []M{row}, "execution_plan": M{"cursor": 0}}
+		readers := q.chatInitialSkillReaders(agent, []M{write, read}, nil)
+		if len(readers) != 1 || readers[0]["id"] != read["id"] {
+			t.Fatal("method entry reader missing", readers)
+		}
+		if len(q.chatInitialSkillReaders(agent, []M{write}, nil)) != 0 {
+			t.Fatal("unavailable contract exposed")
+		}
+		active := q.chatActiveSkills(agent)
+		if !strings.Contains(string(workflowJSON(active)), "tool_ids") {
+			t.Fatal("method dependencies cannot be discovered", active)
+		}
+		obj(agent, "execution_plan")["cursor"] = 1
+		if len(q.chatInitialSkillReaders(agent, []M{write, read}, nil)) != 0 {
+			t.Fatal("entry reader displaced a later step")
+		}
+	})
 }

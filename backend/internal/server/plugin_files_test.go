@@ -331,3 +331,17 @@ func TestPluginConnectorReadsOnlyExplicitForeignInput(t *testing.T) {
 	policySQL(t, s, "UPDATE wf_steps SET lease_until=now()-interval '1 second' WHERE id=$1", lease["id"])
 	signedPluginPathCall(t, s, str(reader, "id"), str(reader, "secret"), "explicit_file_stale_nonce", "files:read", read, 409)
 }
+
+func TestTemporaryFileDestinationIgnoresProjectHint(t *testing.T) {
+	s := testServer(t)
+	policyJob(t, s, func(q *request) {
+		file := q.saveToolFile(M{}, M{"filename": "synthetic.drawio", "destination": "temporary", "project_id": newID()}, []byte("<mxfile/>"), nil, true)
+		if str(file, "storage_kind") != "temporary" || str(file, "project_id") != "" {
+			t.Fatal("temporary output inherited a project", file)
+		}
+		row := q.one("SELECT storage_kind,project_id FROM plugin_files WHERE id=$1", file["id"])
+		if str(row, "storage_kind") != "temporary" || row["project_id"] != nil {
+			t.Fatal("project hint persisted", row)
+		}
+	})
+}
