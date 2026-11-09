@@ -217,23 +217,6 @@ func (q *request) chatProgramSaveGeneratedArtifacts(plan, agent, original M) (M,
 }
 
 func chatContextArtifactOverview(value M) M {
-	if str(value, "kind") != chatProgramArtifactKind {
-		// User documents need a compact page index for scope/completion checks.
-		// Program records retain only their generic structural metadata below.
-		overview := chatContextOverview(value)
-		fields := workflowRecords(overview["fields"])
-		for _, field := range fields {
-			delete(field, "excerpt")
-		}
-		overview["fields"] = fields
-		pages := workflowRecords(overview["pages"])
-		for _, page := range pages {
-			delete(page, "excerpt")
-		}
-		overview["pages"] = pages
-		overview["bytes"] = len(workflowJSON(value))
-		return overview
-	}
 	keys := []string{}
 	for key := range value {
 		keys = append(keys, key)
@@ -245,6 +228,19 @@ func chatContextArtifactOverview(value M) M {
 			break
 		}
 		fields = append(fields, M{"path": "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1"), "bytes": len(workflowJSON(value[key]))})
+	}
+	if str(value, "kind") != chatProgramArtifactKind {
+		// Keep all structural paths, including collections, alongside page
+		// titles/counts. Bodies remain behind explicit readers.
+		overview := chatContextOverview(value)
+		overview["fields"] = fields
+		pages := workflowRecords(overview["pages"])
+		for _, page := range pages {
+			delete(page, "excerpt")
+		}
+		overview["pages"] = pages
+		overview["bytes"], overview["field_count"] = len(workflowJSON(value)), len(keys)
+		return overview
 	}
 	return M{"fields": fields, "bytes": len(workflowJSON(value)), "field_count": len(keys)}
 }
