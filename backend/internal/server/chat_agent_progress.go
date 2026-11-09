@@ -53,3 +53,24 @@ func chatAgentFoundNewTools(agent M, found []M) bool {
 	agent["discovered_tools"] = ids
 	return changed
 }
+
+// Rejections of earlier decisions stay in the activity history, but once a
+// corrected plan or program is accepted they no longer describe the current
+// state. Keeping them would let the model "fix" errors that are already gone.
+var chatRejectedDecisionStatuses = map[string]bool{"invalid_program": true, "invalid_program_response": true, "invalid_plan": true, "invalid_initial_assessment": true}
+
+func chatResolveRejectedDecisions(agent M) {
+	kept := []M{}
+	resolved := 0
+	for _, observation := range workflowRecords(agent["observations"]) {
+		if chatRejectedDecisionStatuses[str(observation, "status")] {
+			resolved++
+			continue
+		}
+		kept = append(kept, observation)
+	}
+	if resolved > 0 {
+		agent["observations"] = kept
+		agent["resolved_rejections"] = int(num(agent, "resolved_rejections")) + resolved
+	}
+}

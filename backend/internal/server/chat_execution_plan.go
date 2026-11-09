@@ -118,6 +118,7 @@ func (q *request) chatExecutionPlanAccept(decision, agent, original, current M) 
 	q.chatSaveTaskUnderstanding(original, understanding)
 	q.chatExecutionPlanCommit(state, agent, original)
 	delete(agent, "decision_error")
+	chatResolveRejectedDecisions(agent)
 	return ""
 }
 
