@@ -322,16 +322,9 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		language = q.responseLanguage()
 	}
 	system = languagePrompt(system, language)
-	// Legacy connection settings do not cap ordinary generation. Only an
-	// explicit per-call repair budget limits output independently of source size.
+	// Generation limits belong to the provider, including program repairs.
+	// A context estimate must not become an arbitrary cap on valid JavaScript.
 	tokens := 0
-	outputBudget := call.OutputTokens
-	if outputBudget <= 0 && chatProgramResponseSchema(call.Schema) && len(obj(obj(M{"input": call.Input}, "input"), "decision_error")) > 0 {
-		outputBudget = 8192
-	}
-	if outputBudget > 0 {
-		tokens = min(outputBudget, max(1024, sharedLLMContext(cfg)/4))
-	}
 	var chunks []string
 	var draft strings.Builder
 	var collect func(string)
@@ -639,17 +632,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			payload["response_format"] = M{"type": "json_schema", "json_schema": M{"name": "response", "schema": wireSchema}}
 		}
 	}
-	if outputTokens > 0 {
-		if openai {
-			key := "max_tokens"
-			if str(cfg, "provider") == "openai" {
-				key = "max_completion_tokens"
-			}
-			payload[key] = outputTokens
-		} else {
-			obj(payload, "options")["num_predict"] = outputTokens
-		}
-	}
+
 	encoded, e := json.Marshal(payload)
 	if e != nil {
 		return nil, e
