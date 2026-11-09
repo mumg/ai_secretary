@@ -256,6 +256,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatProgramLargeProjectionPreservesReturn(t)
 				return
 			}
+			if tc.Kind == "chat_program_large_presentation" {
+				TestChatProgramLargeSourceAndUTF8Limit(t)
+				TestChatProgramLargePresentationReachesPlugin(t)
+				return
+			}
+			if tc.Kind == "chat_program_presentation_context_reference" {
+				TestChatProgramPresentationMetadataGuidance(t)
+				TestChatProgramPresentationMetadataResolvesForPlugin(t)
+				return
+			}
 			if tc.Kind == "chat_program_invalid_response_recovery" {
 				TestChatProgramInvalidResponseReportsConstraints(t)
 				TestChatProgramPlanningAcceptsPresentationFields(t)

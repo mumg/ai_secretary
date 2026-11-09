@@ -515,7 +515,7 @@ func (q *request) chatDecisionAnswer(decision M) string {
 	return answer
 }
 
-func (q *request) chatStartTool(call, env, step, run M, observations []M, key string, current M) (M, string) {
+func (q *request) chatStartTool(call, env, step, run M, observations []M, key string, current M, programCallVerified bool) (M, string) {
 	id, args := str(call, "tool_id"), obj(call, "arguments")
 	if id == "" {
 		return nil, "У action=call обязателен tool_id из tools. Для поиска полного каталога: tool_id=core.tools.search, arguments={query: нужная функция}."
@@ -535,8 +535,11 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 		return nil, "Контракт найденного инструмента изменился перед запуском; повтори tools.search"
 	}
 	argumentLimit := 65536
-	if id == "core.chat_context.save" && str(call, "program_authorization") != "" && q.chatProgramAuthorized(call, env, current, tool, args) {
-		argumentLimit = 8 << 20
+	// This flag is supplied by the program controller after declaration,
+	// discovery and budget checks, never by the model. It grants only a larger
+	// payload; static authorization and concrete dynamic policy still run below.
+	if programCallVerified {
+		argumentLimit = chatProgramMaxArgumentBytes
 	}
 	if len(workflowJSON(args)) > argumentLimit {
 		return nil, fmt.Sprintf("Аргументы превышают %d КиБ; передай большие данные ссылкой (context_id, file_id или source_run_id)", argumentLimit/1024)

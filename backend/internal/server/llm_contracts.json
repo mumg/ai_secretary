@@ -3064,7 +3064,7 @@
             "program": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 65536
+              "maxLength": 8388608
             },
             "declarations": {
               "type": "array",
@@ -3556,7 +3556,7 @@
             "program": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 65536
+              "maxLength": 8388608
             },
             "declarations": {
               "type": "array",
