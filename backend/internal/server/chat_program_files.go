@@ -32,7 +32,10 @@ func chatProgramFileTools(catalog []M, files []M) []M {
 	for _, tool := range catalog {
 		requiresFile := slices.Contains(stringsArray(obj(tool, "input_schema")["required"]), "file_id")
 		returnsFile := str(obj(obj(obj(tool, "output_schema"), "properties"), "status"), "const") == "saved"
-		if requiresFile && returnsFile {
+		// File-only readers cannot consume a saved layout or a context UUID.
+		// Keep renderers for scripts that create and preview a file together.
+		reader := !boolean(tool, "side_effects") && str(tool, "preview_format") == ""
+		if requiresFile && (returnsFile || reader) {
 			continue
 		}
 		result = append(result, tool)

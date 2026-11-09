@@ -68,6 +68,7 @@ func (q *request) chatSessionSkills(session M) M {
 	if len(rows) > 0 {
 		agent = obj(rows[0], "agent")
 	}
+	q.chatRestoreContinuation(original, agent)
 	q.chatActivateContextSkills(original, agent)
 	active := map[string]bool{}
 	for _, skill := range q.chatActiveSkills(agent) {

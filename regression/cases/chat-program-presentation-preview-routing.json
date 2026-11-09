@@ -1,0 +1,9 @@
+{
+  "id": "chat-program-presentation-preview-routing",
+  "kind": "chat_program_presentation_preview_routing",
+  "status": "implemented",
+  "condition": "A synthetic presentation layout is saved in chat memory without a PPTX file. Ten preview declarations share one identical discovery query.",
+  "reported_behavior": "The planner chooses a file-only reader for a memory layout, and searchFor rejects a shared search because repeated identical query values are treated as ambiguity. The chat exhausts corrections before showing any slide. A large renderer contract is omitted from the declaration enum, so generated code calls the presentation renderer while its declaration names another renderer.",
+  "expected_behavior": "Offer the actual layout preview contract, distinguish reading from rendering and show all requested pages in one supported call. Identical discovery queries share one search; distinct queries remain explicit, and host receipt and policy checks still apply. Retain the primary step contract even when its schema exceeds the catalog share, and reject literal target/declaration mismatches before policy review.",
+  "remaining_validation": "Executable checks added but not run. Local build 0.8.62+dev.20261109083527 installed and healthy. The assisted live chat is paused and contains operator hints; no clean autonomous live recovery has been verified."
+}

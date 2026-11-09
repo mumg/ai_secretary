@@ -177,6 +177,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatInitialAssessmentCanFinishWithoutPlan(t)
 				return
 			}
+			if tc.Kind == "chat_openai_unsupported_unique_items" {
+				TestOpenAIUniqueItemsIsValidatedLocally(t)
+				TestOpenAIProgramEnvelopeTransport(t)
+				TestEmptyProviderCompletionIsNotSchemaError(t)
+				return
+			}
+			if tc.Kind == "chat_openai_single_system_message" {
+				TestOpenAIProgramEnvelopeTransport(t)
+				return
+			}
 			if tc.Kind == "chat_openai_root_schema" {
 				TestOpenAIProgramSchemaEnvelope(t)
 				TestOpenAIProgramEnvelopeTransport(t)
@@ -254,6 +264,35 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_program_large_projection" {
 				TestChatProgramLargeProjectionPreservesReturn(t)
+				return
+			}
+			if tc.Kind == "chat_failed_task_continuation" {
+				TestContinuationRestoresMethodBeforeWorkingArtifact(t)
+				TestRepeatedContinuationRetainsOriginalSourceAndPlan(t)
+				TestContinuationRespectsSelectionAndMethodLifecycle(t)
+				TestContinuationProvidesSourceReadersWithoutDiscovery(t)
+				TestContinuationMessageIdCannotMasqueradeAsArtifact(t)
+				TestContinuationUsesInheritedMethodWithoutUserHints(t)
+				return
+			}
+			if tc.Kind == "chat_program_autonomous_tool_repair" {
+				TestChatProgramCorrectionRetainsActionableToolError(t)
+				TestChatSchemaDiagnosticSelectsActualBlockType(t)
+				TestChatProgramRepairsToolInputWithoutUserHints(t)
+				return
+			}
+			if tc.Kind == "chat_program_presentation_preview_routing" {
+				TestProgramLargePreviewContractSurvivesBudget(t)
+				TestProgramLiteralTargetMustMatchDeclaration(t)
+				TestProgramLayoutPreviewDoesNotSelectFileOnlyReader(t)
+				TestChatProgramRepeatedDynamicQuerySharesSearch(t)
+				return
+			}
+			if tc.Kind == "chat_program_automatic_batching" {
+				TestChatProgramCallCountsAreIndependentOfPoolSize(t)
+				TestChatProgramParallelBatchesPreserveOrderAndReplay(t)
+				TestChatProgramManyToolGroupsSurviveRestart(t)
+				TestChatProgramBatchesEffectsWithoutReplanning(t)
 				return
 			}
 			if tc.Kind == "chat_program_large_presentation" {

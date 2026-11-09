@@ -554,7 +554,14 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		if str(cfg, "provider") == "openai" {
 			wireSchema, openAIWrapped = openAIResponseSchema(wireSchema)
 			if openAIWrapped {
-				messages = append([]M{{"role": "system", "content": `Transport format: return one JSON object with exactly one field "response". Put the entire requested decision inside "response", preserving all its fields and constraints. This wrapper is transport metadata, not an additional task.`}}, messages...)
+				instruction := `Transport format: return one JSON object with exactly one field "response". Put the entire requested decision inside "response", preserving all its fields and constraints. This wrapper is transport metadata, not an additional task.`
+				// Some compatible providers require exactly one leading system
+				// message. Preserve both instructions in that same message.
+				if str(messages[0], "role") == "system" {
+					messages[0]["content"] = instruction + "\n\n" + str(messages[0], "content")
+				} else {
+					messages = append([]M{{"role": "system", "content": instruction}}, messages...)
+				}
 			}
 		} else if !openAICompatible(str(cfg, "provider")) {
 			wireSchema = ollamaGrammarSchema(wireSchema)
@@ -919,6 +926,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	capture.generationComplete = true
 	if nativeToolCall && chatPlannerSchema(schema) {
 		return nil, unexpectedPlannerToolCall()
+	}
+	if strings.TrimSpace(content) == "" {
+		return nil, &llmFailure{message: "Провайдер завершил запрос без текста ответа", providerError: true, terminal: true}
 	}
 	if repeatingLLMOutput(content) {
 		return nil, &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}

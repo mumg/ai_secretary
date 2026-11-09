@@ -54,7 +54,7 @@ func (q *request) previewSession(original M) string {
 }
 func (q *request) chatContextRecord(id, session string, lock bool) M {
 	if !validUUID(id) {
-		fail(404, "Рабочий контекст не найден")
+		fail(404, "Некорректный id рабочего контекста: используй id и revision готовой ссылки инструмента без изменений")
 	}
 	suffix := ""
 	if lock {
@@ -62,6 +62,9 @@ func (q *request) chatContextRecord(id, session string, lock bool) M {
 	}
 	rows := q.rows("SELECT * FROM chat_context_items WHERE id=$1 AND session_id=$2"+suffix, id, session)
 	if len(rows) != 1 {
+		if !lock && len(q.rows("SELECT id FROM chat_requests WHERE id=$1 AND session_id=$2", id, session)) > 0 {
+			fail(404, "Передан request_id сообщения, а не id рабочего контекста. Для исходного текста используй core.chat_context.read_message с request_id и field=query из source; для артефакта — id и revision его готовой ссылки")
+		}
 		fail(404, "Рабочий контекст не найден в этой сессии")
 	}
 	return rows[0]

@@ -3069,7 +3069,6 @@
             "declarations": {
               "type": "array",
               "minItems": 1,
-              "maxItems": 32,
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -3102,8 +3101,7 @@
                   },
                   "max_calls": {
                     "type": "integer",
-                    "minimum": 1,
-                    "maximum": 32
+                    "minimum": 1
                   },
                   "require_review": {
                     "type": "boolean"
@@ -3129,8 +3127,7 @@
             },
             "call_budget": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 32
+              "minimum": 1
             },
             "deterministic_answer": {
               "type": "boolean"
@@ -3561,7 +3558,6 @@
             "declarations": {
               "type": "array",
               "minItems": 1,
-              "maxItems": 32,
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -3594,8 +3590,7 @@
                   },
                   "max_calls": {
                     "type": "integer",
-                    "minimum": 1,
-                    "maximum": 32
+                    "minimum": 1
                   },
                   "require_review": {
                     "type": "boolean"
@@ -3621,8 +3616,7 @@
             },
             "call_budget": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 32
+              "minimum": 1
             },
             "deterministic_answer": {
               "type": "boolean"

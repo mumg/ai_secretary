@@ -1,0 +1,9 @@
+{
+  "id": "chat-openai-unsupported-unique-items",
+  "kind": "chat_openai_unsupported_unique_items",
+  "status": "implemented",
+  "condition": "A synthetic OpenAI-compatible provider silently completes a schema-constrained request with choices=[] and DONE when its generation schema contains uniqueItems.",
+  "reported_behavior": "The application reports an OpenAI envelope error although the provider generated no content. A small request with the same schema reproduces the empty completion.",
+  "expected_behavior": "Omit uniqueItems only from generation schemas, preserve the original local uniqueness check and decision branches, leave literal data and property names intact, and classify empty completions as provider errors rather than schema errors.",
+  "remaining_validation": "Automated checks added but not run. Independent provider probes isolated uniqueItems; a neutral probe with reasoning disabled returned JSON containing response and finish_reason=stop. Local build 0.8.62+dev.20261109090031 installed and healthy. No test chat was replayed or changed; clean autonomous execution is not verified."
+}

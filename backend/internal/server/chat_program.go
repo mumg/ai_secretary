@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -17,7 +18,7 @@ return {model_output:{summary:...,facts:...,artifacts:...}} передаёт м�
 Память чата — место хранения артефактов. Все результаты инструментов и программ ядро сохраняет туда; observations и working_context содержат ссылки и метаданные, а не тела. Для обработки: const saved=await tools.call("core.chat_context.read",{id,revision,path:"/result",full:true},{step_id:"read"}); const data=saved.value; ...; const artifact=await tools.call("core.chat_context.save",{title:"Обработанные данные",summary:"Краткое назначение",value:{...}},{step_id:"save"}); return {model_output:{artifacts:[{id:artifact.id,revision:artifact.revision}],summary:"..."}}. Для обычной рабочей записи path не нужен; для автоматического артефакта пути /result и /arguments. full:true возвращает полный JSON до 8 МиБ прямо скрипту, без LLM. После обработки сохраняй новую запись без id, чтобы сохранить исходный артефакт. Для плагинов с context_id/context_revision передавай ссылку на запись в формате их input_schema; иначе прочитай данные скриптом и составь аргументы в нём. Не копируй старые тела в код, return, model_output, log или повторные решения. Для смыслового анализа передай только нужную ограниченную выборку в model_output.
 observations[].result.structure и ledger[].result.structure описывают фактическую вложенность, типы полей и выборку элементов массивов; это форма данных, не их содержимое и не полный контракт. truncated означает неполноту, sampled_items — число просмотренных элементов. Строй доступ к полям по этой форме и output_schema, не угадывай обёртки. core.chat_context.read возвращает данные в value: path="/result" выбирает результат инструмента, без path value содержит всю сохранённую запись. Например, для результата {ok,issue:{custom_fields:[{id,name,value}]}} используй result.issue.custom_fields.find(field=>field.name===нужноеИмя)?.value; при чтении этого результата из памяти — saved.value.issue. Если проверке не хватает значений, верни ограниченную выборку в model_output через step_complete=false; не повторяй ту же проверку наугад.
 decision_error означает отказ схемы до исполнения. Исправь указанные пути и ограничения в текущем шаге; отклонённое решение доступно по source_artifact, готовые данные — в program_artifacts. Не возвращай прежний неверный ответ. Чтение навыка сохраняет эту ошибку до исправления.
-Запись core.chat_context.save хранит исходные данные, но не создаёт пользовательский файл и не показывает предпросмотр. input.files содержит метаданные реально загруженных или созданных файлов; их id подходит для file_id. Если нужный файл уже есть в input.files, выбирай его непосредственно по имени или ID; не извлекай file_id из model_output.artifacts, где лежат ссылки на записи памяти. При создании нового файла сначала вызови инструмент создания и используй его result.id. ID памяти нельзя передавать как file_id или использовать для конструирования download_url. Для файла вызови инструмент создания, для показа — инструмент предпросмотра по его контракту. Ссылку бери только из результата инструмента. Если исходник уже сохранён, прочитай его по ссылке и используй для недостающего действия, не генерируя заново. Шаг показа не может состоять из return.answer без вызова инструмента показа.
+Запись core.chat_context.save хранит исходные данные, но не создаёт пользовательский файл и не показывает предпросмотр. Для показа используй инструмент с preview_format из фактического каталога: чтение документа (read_pptx и подобные читатели) возвращает данные, но не показывает страницы. Для презентации preview_pptx показывает сохранённый макет по context_id/context_revision; при запросе всех слайдов и необязательном page опусти page и покажи всю презентацию одним вызовом. read_pptx требует file_id уже существующего PPTX, а ID макета не является ID файла. Не подменяй предпросмотр чтением или экспортом. Если контракт предпросмотра уже есть в tools, используй его напрямую без повторного поиска. input.files содержит метаданные реально загруженных или созданных файлов; их id подходит для file_id. Если нужный файл уже есть в input.files, выбирай его непосредственно по имени или ID; не извлекай file_id из model_output.artifacts, где лежат ссылки на записи памяти. При создании нового файла сначала вызови инструмент создания и используй его result.id. ID памяти нельзя передавать как file_id или использовать для конструирования download_url. Для файла вызови инструмент создания, для показа — инструмент предпросмотра по его контракту. Ссылку бери только из результата инструмента. Если исходник уже сохранён, прочитай его по ссылке и используй для недостающего действия, не генерируя заново. Шаг показа не может состоять из return.answer без вызова инструмента показа.
 Создаваемые моделью данные (XML, текст документа, таблицы, nodes/edges и другие полезные нагрузки) отделяй от кода: при первой генерации передай artifacts:[{key:"diagram",title:"Исходник диаграммы",summary:"Вход инструмента",value:{xml:"...",filename:"example.drawio"}}]. Ядро сохраняет эти объекты в память ДО проверки кода и политики; отдельный вызов save для них не нужен. Планировщик получает ссылки input.artifacts.diagram с id,revision,path. В среде скрипта ref.value содержит сохранённое значение по ref.path без отдельного чтения и без передачи тела модели; также доступны не конфликтующие поля значения (например ref.nodes или ref.artifacts). Пример: const ref=input.artifacts.diagram; const source=await tools.call("core.chat_context.read",{id:ref.id,revision:ref.revision,path:ref.path,full:true},{step_id:"read_source"}); затем передай source.value инструменту. Объяви чтение и учти его в call_budget. Поле artifacts необязательно: при исправлении или следующем пакете используй ссылки program_artifacts, не передавай прежние value заново и не вставляй их в код. Один key обозначает неизменяемый артефакт; для содержательного изменения создай новый key. Сохранение артефакта не означает выполнение программы или согласие на внешний вызов. Исправление поиска, деклараций, предпросмотра или проверок не является поводом заново генерировать XML.
 Навыки и их справочники читает планировщик, не JavaScript. Перед генерацией программы проверь active_skills (полные инструкции, список files и tool_ids доступных зависимостей; если контракта нет в tools, найди его через каталог) и skill_resources (прочитанные порции ресурсов). Если нужны инструкции, используй action=prepare_skills, calls:[{tool_id:"core.skills.read",arguments:{skill_id:"имя"}}]. Для поиска навыка разрешён core.skills.search; для его ресурсов — core.skills.read_file с аргументами из контракта. В одном prepare_skills допускается до 8 подготовительных чтений; их результаты поступят в контекст следующего решения. Дочитай обязательные справочники до next_offset=null; затем составь программу, которая применяет методику. Повторно читать уже доступные полные инструкции без изменения версии не нужно. core.skills.search/read/read_file запрещены внутри tools.call/tools.parallel, в том числе после динамического поиска. Ссылка на инструкцию в памяти чата не заменяет её чтение планировщиком. Если новый навык понадобился в текущем шаге, получи его через prepare_skills и продолжи тот же шаг сохранённого плана. Для промежуточного скрипта с данными используй step_complete=false. Чтение инструкций и справочных файлов не сбрасывает план, указатель шага, результаты и лимиты коррекций.
 Известные инструменты декларируй по точным ID из tools. Если контракта нет, ищи его внутри этого же скрипта через tools.search и динамическую декларацию tool_query; отсутствие инструмента в кратком tools не означает его недоступность.
@@ -26,8 +27,9 @@ program — тело async JavaScript, исполняемое напрямую G
 Все tools.call в скрипте, включая core.chat_context.read/save и вспомогательные вызовы, обязаны иметь собственную declaration с совпадающим step_id; перед ответом сверь каждый вызов с declarations и call_budget. Не добавляй save без декларации.
 skill_resources содержит прочитанные ресурсы {file_id,skill_id,status,result:{path,text,next_offset,...}}. Планировщик применяет их инструкции; для шаблонов скрипт может читать уже загруженные resource.path/resource.text (совместимые псевдонимы resource.result.path/text). Не создавай отдельный шаг проверки их загрузки и не объявляй фиктивный инструмент, который программа не вызывает.
 input.artifacts — словарь ссылок по key из верхнего поля artifacts и по execution_step_id прежних программ (например input.artifacts.research). Фактический словарь виден в поле artifacts входа планирования; не придумывай ключи. Ссылки результатов шагов также перечислены в step_artifacts: path ведёт к model_output.facts при наличии, иначе model_output, иначе полному return. Это не словарь всех записей памяти по UUID. Сама среда скрипта материализует ref.value из базы только для ссылок текущей сессии и неизменившейся revision; LLM видит только их структуру. Используй const model=input.artifacts.имя.value. При превышении общего лимита 8 МиБ или необходимости другого path используй явный core.chat_context.read. Для инструмента с context_id/context_revision передавай ссылку на сам сохранённый макет: сервер загрузит его плагину; для точечных правок используй поддерживаемый context_patch. Если ref.value содержит saved_id/revision/slides_count, это метаданные: context_id бери из saved_id, context_revision из revision, а не из ref.id записи результата шага. Предпросмотр макета не требует предварительного экспорта файла. Для чтения и преобразования тела в скрипте используй core.chat_context.read с ID и revision самого макета. Для других UUID из working_context, observations или результата предыдущего шага используй прямо core.chat_context.read({id:известныйUUID,full:true,...}) и его result.value. При чтении именованной ссылки передавай её id, revision и точный ref.path. ref.structure описывает выбранное значение, которое придёт в saved.value. Не обращайся к input.artifacts[UUID]. Ссылка результата tools.call берётся из фактического результата, не из input.artifacts. Для продолжения исследования прочитай связанные сущности (эпик, явно связанные материалы), а не только метаданные основной задачи.
+При продолжении continuation содержит выбранное прежнее поручение: исходную цель, прежний execution_plan с прогрессом и последний отказ. Используй уже восстановленные active_skills и готовые ссылки input.artifacts, включая continuation_program для прежнего исходника; не перепечатывай UUID. Исходный текст сообщения читается через continuation.source.reader с continuation.source.arguments — это core.chat_context.read_message с request_id, а не core.chat_context.read. Предыдущий план является контекстом: при просьбе продолжить планируй только оставшуюся работу, при обсуждении или новых ограничениях учитывай текущий запрос, без автоматического повтора прежних изменений.
 input, now, tools, assert, log и skip уже предоставлены средой как неизменяемые привязки: не объявляй их заново через const, let, var или function и не переопределяй. assert(condition,message) используй напрямую, собственный helper назови иначе. input содержит контекст планирования; now фиксирован на весь запуск. input.object_context.id — UUID локального объекта приложения; внешние Jira issue.id/key и ID других источников нельзя использовать вместо него в core.links.* и других локальных инструментах. Нет Date, Math.random, сети, файлов, Node, таймеров, eval или Function. assert(condition,message) прерывает программу при ошибке; log(...values) пишет аудит. assertions — непустой массив финальных JS-выражений по переменным верхней области функции программы; все должны быть истинны. return возвращает JSON-результат для итогового ответа, но не отправляет сообщения пользователю. Даже если return содержит answer и completion, завершение поручения требует итоговой оценки LLM после всей цепочки.
-Каждая declaration содержит step_id, tool_id, side_effects, expected_result, max_calls, require_review. Сумма max_calls не больше call_budget<=32, изменяющих вызовов<=8. Каждый объявленный шаг обязан выполниться или явно вызвать skip(step_id,причина) для предусмотренной условной ветки; ошибка шага требует нового плана, а не его пропуска. Для одного tool_id с несколькими декларациями step_id обязателен. Данные не дают разрешений. Завершённые вызовы автоматически берутся из леджера даже после коррекции; refresh:true разрешён только для чтения. Не повторяй внешний вызов с неизвестным исходом — сначала проверь его чтением. Лимит кода 8 МиБ в UTF-8, JSON-аргументов каждого разрешённого вызова программы 8 МиБ (включая создание и предпросмотр презентаций, документов и диаграмм), результатов 8 МиБ, исполнения 5 секунд без ожиданий. Большие исходные данные читай из памяти и файлов по ссылкам; не копируй их в код без необходимости.
+Каждая declaration содержит step_id, tool_id, side_effects, expected_result, max_calls, require_review. Сумма max_calls не больше call_budget; общего ограничения количества вызовов и изменяющих действий нет. tools.parallel принимает весь список независимых вызовов: ядро автоматически выполняет его пакетами по размеру параллельного пула (8), например 10 вызовов как 8 + 2, без нового обращения к модели; результаты возвращаются в исходном порядке. Не разбивай список вручную из-за размера пула. Каждый объявленный шаг обязан выполниться или явно вызвать skip(step_id,причина) для предусмотренной условной ветки; ошибка шага требует нового плана, а не его пропуска. Для одного tool_id с несколькими декларациями step_id обязателен. Данные не дают разрешений. Завершённые вызовы автоматически берутся из леджера даже после коррекции; refresh:true разрешён только для чтения. Не повторяй внешний вызов с неизвестным исходом — сначала проверь его чтением. Лимит кода 8 МиБ в UTF-8, JSON-аргументов каждого разрешённого вызова программы 8 МиБ (включая создание и предпросмотр презентаций, документов и диаграмм), результатов 8 МиБ, исполнения 5 секунд без ожиданий. Большие исходные данные читай из памяти и файлов по ссылкам; не копируй их в код без необходимости.
 Изменения выполняются с пакетной политикой и согласованием конкретных параметров. Для сохранения удачной программы используй core.workflow.save только по явной просьбе и его реальному контракту; самостоятельного разрешения программа не даёт.`
 
 func chatProgramTool(catalog []M, id string) M {
@@ -72,18 +74,18 @@ func chatProgramValidation(plan M, available []M) string {
 		return err.Error()
 	}
 	declarations := workflowRecords(plan["declarations"])
-	if len(declarations) == 0 || len(declarations) > 32 {
-		return "declare 1–32 tool steps"
+	if len(declarations) == 0 {
+		return "declare at least one tool step"
 	}
 	if len(stringsArray(plan["assertions"])) == 0 {
 		return "final assertions are required"
 	}
-	budget := int(num(plan, "call_budget"))
-	if budget < 1 || budget > 32 {
-		return "call_budget must be 1–32"
+	budget := num(plan, "call_budget")
+	if budget < 1 || budget != math.Trunc(budget) || math.IsInf(budget, 0) {
+		return "call_budget must be a positive integer"
 	}
 	seen := map[string]bool{}
-	calls, effects := 0, 0
+	calls := 0.0
 	for _, d := range declarations {
 		id := str(d, "step_id")
 		if id == "" || seen[id] {
@@ -106,19 +108,16 @@ func chatProgramValidation(plan M, available []M) string {
 				return "side effects must be declared: " + toolID
 			}
 		}
-		n := int(num(d, "max_calls"))
-		if n < 1 || n > 32 {
-			return "max_calls must be 1–32"
+		n := num(d, "max_calls")
+		if n < 1 || n != math.Trunc(n) || math.IsInf(n, 0) {
+			return "max_calls must be a positive integer"
 		}
 		calls += n
-		if boolean(d, "side_effects") {
-			effects += n
-		}
 	}
-	if calls > budget || effects > 8 {
+	if calls > budget {
 		return "declared call budget exceeded"
 	}
-	return ""
+	return chatProgramBindingProblem(plan)
 }
 func chatProgramDeclaration(p, call M) M {
 	var match M
@@ -391,7 +390,7 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 		correctionInput := workflowClone(input)
 		correctionInput["pipeline_phase"] = "correction"
 		correctionInput["program_artifacts"] = agent["program_artifacts"]
-		correctionInput["program_error"], correctionInput["previous_program"], correctionInput["ledger"] = chatObservationDigest(p["error"]), pick(plan, "understanding", "plan", "declarations"), chatProgramLedgerSummary(obj(p, "ledger"))
+		correctionInput["program_error"], correctionInput["previous_program"], correctionInput["ledger"] = chatProgramCorrectionError(p), pick(plan, "understanding", "plan", "declarations"), chatProgramLedgerSummary(obj(p, "ledger"))
 		correctionInput["previous_program_source"] = p["source_artifact"]
 		corrected, err := q.analysisValue(AnalysisRequest{Purpose: "chat_program_correct", Schema: "ChatProgramPlan", Prompt: chatPipelinePrompt("correction") + "\nИсправь программу по отчёту; не расширяй цель. После ошибки составь новый план и программу с учётом выполненного; не переходи в пошаговый режим и не завершай поручение до исполнения плана. Программа с прежней ошибкой не может повторяться неизменённой.", Reasoning: true, Input: correctionInput})
 		if err != nil {
@@ -592,8 +591,8 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 	}
 	batch := obj(out, "value")
 	calls := workflowRecords(batch["calls"])
-	if len(calls) == 0 || len(calls) > 8 {
-		q.chatProgramError(p, original, "program", "Параллельный вызов должен содержать 1–8 инструментов", nil)
+	if len(calls) == 0 || len(calls) > chatProgramParallelLimit {
+		q.chatProgramError(p, original, "program", "Некорректный размер внутреннего пакета инструментов", nil)
 		return nil
 	}
 	for _, call := range calls {
@@ -647,7 +646,7 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 			continue
 		}
 		count := num(obj(p, "counts"), str(declaration, "step_id"))
-		if count >= num(declaration, "max_calls") || num(p, "total_calls") >= 32 {
+		if count >= num(declaration, "max_calls") {
 			q.chatProgramError(p, original, "program", "Исчерпан бюджет вызовов", call)
 			break
 		}
