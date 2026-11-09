@@ -263,3 +263,45 @@ test('saved error exchanges render the program block from the stored generation 
   assert.equal(d.querySelector('.debug-program-code').textContent, 'const saved = true;');
   assert.match(d.querySelector('.debug-program .debug-meta').textContent, /не означает, что скрипт прошёл проверку/);
 });
+
+
+test('script and tool errors have red outcome, returned results green, and remain under the scripts filter', t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), {url: 'http://localhost/app/chat-debug', runScripts: 'outside-only'});
+  const w = dom.window, d = w.document;
+  t.after(() => w.close());
+  let stream;
+  w.EventSource = class { constructor() { stream = this; } close() {} };
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  const send = (id, event, extra) => stream.onmessage({data: JSON.stringify({type: 'llm_debug', event, call: {id, request_id: 'synthetic', revision: 'unit', ...extra}})});
+  send('return', 'program_result', {program: 'return null;', result: null});
+  assert.equal(d.querySelector('[data-call-id="return"]').dataset.outcome, 'success');
+  send('failure', 'program_error', {phase: 'execution', status: 'FAILED', program: "throw Error('Synthetic failure');", error: {class: 'program', message: '<script>unsafe()</script>'}});
+  const failure = d.querySelector('[data-call-id="failure"]');
+  assert.equal(failure.dataset.outcome, 'error');
+  assert.match(failure.querySelector('.debug-program-error').textContent, /unsafe/);
+  assert.equal(failure.querySelector('script'), null);
+  send('rejected', 'program_error', {phase: 'validation', status: 'REJECTED', error: {message: 'Incomplete synthetic response'}});
+  const rejected = d.querySelector('[data-call-id="rejected"]');
+  assert.match(rejected.querySelector('h2').textContent, /до запуска/);
+  assert.equal(rejected.querySelector('.debug-exchange'), null);
+  assert.equal(rejected.dataset.outcome, 'error');
+  send('tool', 'program_tool_result', {status: 'COMPLETED', tool_id: 'synthetic:read', result: [false, 0, null]});
+  const tool = d.querySelector('[data-call-id="tool"]');
+  assert.equal(tool.dataset.outcome, 'success');
+  assert.deepEqual(JSON.parse(tool.querySelector('.debug-program-result').textContent), [false, 0, null]);
+  send('tool', 'program_tool_result', {status: 'FAILED', tool_id: 'synthetic:read', error: [{error: 'Synthetic tool failure'}], result: false});
+  assert.equal(tool.dataset.outcome, 'error');
+  assert.equal(tool.querySelectorAll('.debug-program-result').length, 1);
+  assert.match(tool.querySelector('.debug-program-error').textContent, /Synthetic tool failure/);
+  assert.equal(d.querySelectorAll('.debug-call').length, 4, 'error must not replace a returned value');
+  const scripts = d.getElementById('debug-show-scripts');
+  scripts.checked = false; scripts.dispatchEvent(new w.Event('change'));
+  assert.ok([...d.querySelectorAll('.debug-call')].every(article => article.hidden));
+  scripts.checked = true; scripts.dispatchEvent(new w.Event('change'));
+  assert.ok([...d.querySelectorAll('.debug-call')].every(article => !article.hidden));
+  const css = fs.readFileSync(path.join(root, 'assets/chat-debug.css'), 'utf8');
+  assert.match(css, /data-outcome="success"[^}]+background:[^}]+#22a55a/);
+  assert.match(css, /data-outcome="error"[^}]+background:[^}]+#e5484d/);
+  send('model', 'finished', {status: 'FAILED', error: 'Synthetic model error'});
+  assert.equal(d.querySelector('[data-call-id="model"]').dataset.outcome, 'error');
+});

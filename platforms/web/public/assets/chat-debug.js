@@ -120,29 +120,39 @@
   function render(event) {
     const call = event.call;
     if (!call?.id) return;
-    if (event.event === "program_result") {
+    if (["program_result", "program_error", "program_tool_result"].includes(event.event)) {
+      const failed = event.event === "program_error" || event.event === "program_tool_result" && call.status !== "COMPLETED";
+      const tool = event.event === "program_tool_result";
+      const rejected = call.phase === "validation";
       let article = [...root.children].find(item => item.dataset.callId === call.id);
       if (!article) {
         article = document.createElement("article"); article.className = "debug-call"; article.dataset.callId = call.id;
         root.append(article);
       }
       article.replaceChildren();
-      const title = document.createElement("h2"); title.textContent = "Результат выполнения скрипта";
+      article.dataset.outcome = failed ? "error" : "success";
+      const title = document.createElement("h2");
+      title.textContent = tool ? `Результат инструмента · ${call.tool_id || "—"}` :
+        rejected ? "Скрипт отклонён до запуска" : failed ? "Ошибка выполнения скрипта" : "Результат выполнения скрипта";
       const meta = document.createElement("p"); meta.className = "debug-meta";
-      meta.textContent = `Скрипт вернул результат · Запрос ${call.request_id || "—"} · Ревизия ${call.revision || "—"}`;
+      const status = failed ? "Ошибка" : tool ? "Успешно" : "Скрипт вернул результат";
+      meta.textContent = `${status} · Запрос ${call.request_id || "—"} · Ревизия ${call.revision || "—"}${call.execution_step_id ? ` · Шаг ${call.execution_step_id}` : ""}`;
       article.append(title, meta);
       showProgram(article, JSON.stringify({program: call.program}));
       let section = article.querySelector(".debug-program");
       if (!section) {
         section = document.createElement("section"); section.className = "debug-program"; article.append(section);
       } else {
-        section.querySelector("h3").textContent = "Исполненный скрипт · JavaScript";
-        section.querySelector(".debug-meta").textContent = "Фактический return скрипта. Достижение цели проверяется отдельно; это не ответ модели.";
+        section.querySelector("h3").textContent = rejected ? "Отклонённый скрипт · JavaScript" : failed ? "Скрипт с ошибкой · JavaScript" : "Исполненный скрипт · JavaScript";
+        section.querySelector(".debug-meta").textContent = rejected ? "Скрипт не исполнялся: ошибка проверки перед запуском." :
+          failed ? "Ошибка фактического исполнения. Успешные вызовы до ошибки могли уже выполниться." :
+          "Фактический return скрипта. Достижение цели проверяется отдельно; это не ответ модели.";
       }
-      for (const [heading, value, className] of [
-        ["Возвращённое значение · return", call.result, "debug-program-result"],
-        ["Часть результата для модели · model_output", call.result?.model_output, "debug-program-model-output"],
-      ]) {
+      const fields = failed ? [["Ошибка", call.error ?? {status: call.status}, "debug-program-error"]] : [];
+      if (!failed) fields.push([tool ? "Результат вызова" : "Возвращённое значение · return", call.result, "debug-program-result"]);
+      if (!tool && !failed) fields.push(["Часть результата для модели · model_output", call.result?.model_output, "debug-program-model-output"]);
+      if (tool && failed && call.result !== undefined) fields.push(["Полученные данные", call.result, "debug-program-result"]);
+      for (const [heading, value, className] of fields) {
         const h = document.createElement("h3"); h.textContent = heading;
         const pre = document.createElement("pre"); pre.className = className;
         pre.textContent = value === undefined ? "Не задано" : JSON.stringify(value, null, 2);
@@ -185,6 +195,7 @@
       latestText = showProgram(article, latestText.textContent) || latestText;
     }
     if (event.event === "finished") {
+      article.dataset.outcome = call.error || call.status === "FAILED" ? "error" : "success";
       article.querySelector(".debug-error").textContent = call.error || "";
       article.querySelector(".debug-error").hidden = !call.error;
       latestText = call.error ? article.querySelector(".debug-error") :

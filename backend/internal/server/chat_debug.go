@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 )
@@ -73,7 +74,7 @@ func (a *chatDebugAttempt) emit(kind string, fields M) {
 	}
 	event := M{"type": "llm_debug", "event": kind, "call": row}
 	if a.hub.server != nil {
-		a.hub.send(event, kind == "started" || kind == "request" || kind == "program_result")
+		a.hub.send(event, kind == "started" || kind == "request" || strings.HasPrefix(kind, "program_"))
 		return
 	}
 	a.hub.publish(event)
@@ -84,13 +85,36 @@ func (a *chatDebugAttempt) request(payload M) { a.emit("request", M{"request": p
 // claim that all delivery checks passed. Keep the complete JSON (including null
 // and arrays) in the live stream only; model context projection stays separate.
 func (h *llmDebugHub) programResult(original, program M, value any) {
+	h.programEvent("program_result", original, program, "", M{"status": "RETURNED", "program": obj(program, "plan")["program"], "result": value})
+}
+
+func (h *llmDebugHub) programEvent(kind string, original, program M, suffix string, fields M) {
 	a := &chatDebugAttempt{hub: h, row: M{
-		"id":         "program:" + str(original, "id") + ":" + str(program, "revision"),
+		"id":         "program:" + str(original, "id") + ":" + str(program, "revision") + suffix,
 		"request_id": original["id"], "revision": program["revision"],
-		"purpose": "chat_program_execution", "status": "RETURNED",
-		"completed_at": time.Now().UTC().Format(time.RFC3339Nano),
+		"execution_step_id": obj(program, "plan")["execution_step_id"],
+		"purpose":           "chat_program_execution",
+		"completed_at":      time.Now().UTC().Format(time.RFC3339Nano),
 	}}
-	a.emit("program_result", M{"program": obj(program, "plan")["program"], "result": value})
+	a.emit(kind, fields)
+}
+
+func (h *llmDebugHub) programError(original, program M) {
+	h.programEvent("program_error", original, program, ":error", M{
+		"status": "FAILED", "phase": "execution", "program": obj(program, "plan")["program"],
+		"error": chatProgramCorrectionError(program), "source_artifact": program["source_artifact"],
+	})
+}
+
+func (h *llmDebugHub) programRejected(original, decision, source M, problem string) {
+	h.programEvent("program_error", original, M{"revision": source["id"], "plan": decision}, ":rejected", M{
+		"status": "REJECTED", "phase": "validation", "program": decision["program"],
+		"assertions": decision["assertions"], "error": M{"message": problem}, "source_artifact": source,
+	})
+}
+
+func (h *llmDebugHub) programToolResult(original, program, entry M) {
+	h.programEvent("program_tool_result", original, program, ":tool:"+str(entry, "run_id"), pick(entry, "status", "tool_id", "run_id", "result", "error", "artifact"))
 }
 
 func (a *chatDebugAttempt) append(text string) {

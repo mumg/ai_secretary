@@ -145,6 +145,16 @@ func TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t *testing.T) {
 	if event["event"] != "program_result" || hash(data["result"]) != hash(result) || data["request_id"] != turn["id"] || data["revision"] != program["revision"] || data["program"] != "return input.result;" {
 		t.Fatal("script return or execution identity missing from live debugger", event["event"])
 	}
+	worker.llmDebug.programError(turn, M{"revision": "synthetic-failed", "plan": M{"program": "throw Error('Synthetic failure');"}, "error": M{"class": "program", "message": "Synthetic runtime failure"}})
+	failed := read()
+	if failed["event"] != "program_error" || obj(obj(failed, "call"), "error")["message"] != "Synthetic runtime failure" || obj(failed, "call")["status"] != "FAILED" {
+		t.Fatal("runtime failure did not cross worker/API debug transport")
+	}
+	worker.llmDebug.programToolResult(turn, program, M{"run_id": "synthetic-run", "tool_id": "synthetic:read", "status": "COMPLETED", "result": result})
+	returned := read()
+	if returned["event"] != "program_tool_result" || hash(obj(returned, "call")["result"]) != hash(result) {
+		t.Fatal("tool output did not cross worker/API debug transport")
+	}
 	response.Body.Close()
 	deadline := time.Now().Add(time.Second)
 	for {
