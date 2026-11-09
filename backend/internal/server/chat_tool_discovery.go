@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -27,6 +28,32 @@ func chatRelevantTools(catalog []M, query string, limit int) []M {
 		items = append(items, m.tool)
 	}
 	return items
+}
+
+// The accepted domain step outranks incidental dependencies of other skills.
+func chatProgramStepTools(catalog, loaded []M, step, understanding M, query string) []M {
+	phase := str(step, "title") + " " + str(step, "expected_result")
+	query += " " + str(understanding, "goal") + " " + strings.Join(stringsArray(understanding["completion_criteria"]), " ") + " " + strings.Join(stringsArray(understanding["scope"]), " ")
+	type scored struct {
+		tool  M
+		score float64
+	}
+	matches := []scored{}
+	for _, tool := range catalog {
+		if score := toolLexicalScore(phase, tool); score >= 4 {
+			matches = append(matches, scored{tool, score*2 + toolLexicalScore(query, tool)})
+		}
+	}
+	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
+	selected := []M{}
+	for _, match := range matches {
+		if len(selected) >= 6 {
+			break
+		}
+		selected = append(selected, match.tool)
+	}
+	fallback := chatMergeTools(chatRelevantTools(catalog, query, 8), loaded, len(catalog))
+	return chatMergeTools(selected, fallback, len(catalog))
 }
 
 // Match only plugin-owned URL rules and executable read-only contracts. This
@@ -105,4 +132,42 @@ func chatUserMessages(history any) []M {
 		}
 	}
 	return messages
+}
+
+// A method's entry reader must not be starved by generic lexical matches on
+// the first domain step. Later steps retain their own format-specific priority.
+func (q *request) chatInitialSkillReaders(agent M, catalog, files []M) []M {
+	if num(obj(agent, "execution_plan"), "cursor") > 0 {
+		return nil
+	}
+	readers := []M{}
+	for _, pin := range workflowRecords(agent["skills"]) {
+		rows := q.rows("SELECT digest,enabled,requirements FROM installed_skills WHERE id=$1", pin["id"])
+		if len(rows) == 0 || !boolean(rows[0], "enabled") || rows[0]["digest"] != pin["digest"] {
+			continue
+		}
+		dependencies := workflowRecords(obj(rows[0], "requirements")["tools"])
+		for _, needed := range dependencies {
+			if boolean(needed, "optional") {
+				continue
+			}
+			resolved := q.skillDependencies(M{"tools": []M{needed}})
+			found := false
+			for _, candidate := range workflowRecords(resolved["tools"]) {
+				tool := chatProgramTool(catalog, str(candidate, "id"))
+				if tool == nil || boolean(tool, "side_effects") {
+					continue
+				}
+				if len(files) == 0 && slices.Contains(stringsArray(obj(tool, "input_schema")["required"]), "file_id") {
+					continue
+				}
+				readers = chatMergeTools(readers, []M{tool}, 3)
+				found = true
+			}
+			if found {
+				break
+			}
+		}
+	}
+	return readers
 }

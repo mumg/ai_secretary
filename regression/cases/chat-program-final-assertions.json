@@ -1,0 +1,9 @@
+{
+  "id": "chat-program-final-assertions",
+  "kind": "chat_program_final_assertions",
+  "status": "implemented",
+  "condition": "A synthetic script stores the preview in a declared variable but a final assertion uses an undeclared result name.",
+  "reported_behavior": "The script renders the preview and then fails in its final verifier.",
+  "expected_behavior": "Reject undeclared assertion names before the first tool call; accept actual top-level names, callback parameters and destructuring.",
+  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation."
+}

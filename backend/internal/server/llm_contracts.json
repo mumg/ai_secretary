@@ -2988,8 +2988,6 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "understanding",
-            "plan",
             "action",
             "mode",
             "program",
@@ -3126,7 +3124,8 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 2000
-              }
+              },
+              "description": "Final JavaScript expressions using variables actually declared in the top-level program scope. There is no implicit result binding. If the tool result is const preview=await tools.call(...), check preview.status === \"rendered\" and preview.pages.length > 0."
             },
             "call_budget": {
               "type": "integer",
@@ -3348,6 +3347,25 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 4000
+            },
+            "plan": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "description": "Optional human-readable summary only; execution_plan is authoritative."
+            },
+            "current_step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "Optional human-readable current step; runtime uses execution_plan step IDs."
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 1000
             }
           }
         }
@@ -3459,8 +3477,6 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "understanding",
-            "plan",
             "action",
             "mode",
             "program",
@@ -3600,7 +3616,8 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 2000
-              }
+              },
+              "description": "Final JavaScript expressions using variables actually declared in the top-level program scope. There is no implicit result binding. If the tool result is const preview=await tools.call(...), check preview.status === \"rendered\" and preview.pages.length > 0."
             },
             "call_budget": {
               "type": "integer",
@@ -3784,6 +3801,25 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 4000
+            },
+            "plan": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "description": "Optional human-readable summary only; execution_plan is authoritative."
+            },
+            "current_step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "Optional human-readable current step; runtime uses execution_plan step IDs."
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 1000
             }
           }
         },

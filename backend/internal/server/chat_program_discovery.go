@@ -8,13 +8,16 @@ import (
 
 // Search receipts are created only from a completed host tool result, never
 // from values returned or modified by the JavaScript program.
-func chatProgramRememberSearch(p M, toolID string, args M, result any) {
+func chatProgramRememberSearch(p M, toolID string, args M, result any, agents ...M) {
 	if toolID != "core.tools.search" {
 		return
 	}
 	query := strings.TrimSpace(str(args, "query"))
 	if query == "" {
 		return
+	}
+	if len(agents) > 0 {
+		agents[0]["loaded"] = chatMergeTools(workflowRecords(obj(M{"result": result}, "result")["items"]), workflowRecords(agents[0]["loaded"]), 24)
 	}
 	contracts := M{}
 	for _, tool := range workflowRecords(obj(M{"result": result}, "result")["items"]) {

@@ -1,0 +1,38 @@
+package server
+
+import "sort"
+
+// Resolve only host-issued references belonging to this chat. Bodies are added
+// to the ephemeral VM input, never to the planner input or durable program state.
+func (q *request) chatProgramMaterializedInput(input, original M) M {
+	result := workflowClone(input)
+	values := M{}
+	session := q.previewSession(original)
+	remaining := 8 << 20
+	refs := obj(input, "artifacts")
+	keys := []string{}
+	for key := range refs {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		raw := refs[key]
+		ref := obj(M{"ref": raw}, "ref")
+		if !validUUID(str(ref, "id")) || num(ref, "revision") <= 0 {
+			continue
+		}
+		rows := q.rows("SELECT value,revision FROM chat_context_items WHERE id=$1 AND session_id=$2", ref["id"], session)
+		if len(rows) != 1 || num(rows[0], "revision") != num(ref, "revision") {
+			continue
+		}
+		value := chatContextPointer(obj(rows[0], "value"), str(ref, "path"), nil, false)
+		size := len(workflowJSON(value))
+		if size > remaining {
+			continue
+		}
+		remaining -= size
+		values[key] = value
+	}
+	result["_runtime_artifact_values"] = values
+	return result
+}

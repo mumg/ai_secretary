@@ -55,6 +55,9 @@ func chatProgramCompile(code string, assertions ...[]string) (*goja.Program, err
 			if e = chatProgramPrivateNames(parsed.Body[0]); e != nil {
 				return nil, e
 			}
+			if e = chatProgramAssertionNames(fn, parsed.Body[0]); e != nil {
+				return nil, e
+			}
 			checks = append(checks, fmt.Sprintf("__programAssert((%s\n),%q);", expr, expr))
 		}
 	}
@@ -152,6 +155,25 @@ const __programEncode=value=>{
  return text;
 };
 const __programFreeze=x=>{if(x&&typeof x==='object'){Object.values(x).forEach(__programFreeze);Object.freeze(x)}return x};
+// Artifact bodies exist only in this VM. Accessors stay out of JSON/log indexes.
+const __programArtifactValues=__programData.input._runtime_artifact_values||{};
+delete __programData.input._runtime_artifact_values;
+for(const [key,raw] of Object.entries(__programArtifactValues)){
+ const ref=(__programData.input.artifacts||{})[key];
+ if(!ref||typeof ref!=='object')continue;
+ const value=__programFreeze(raw);
+ if(!('value' in ref))Object.defineProperty(ref,'value',{value,enumerable:false,writable:false,configurable:false});
+ if(value&&typeof value==='object'&&!Array.isArray(value))for(const name of Object.keys(value)){
+  if(!(name in ref))Object.defineProperty(ref,name,{value:value[name],enumerable:false,writable:false,configurable:false});
+ }
+}
+// Compatibility accessors expose loaded resource content without duplicating it in JSON.
+for(const resource of (__programData.input.skill_resources||[])){
+ if(resource&&typeof resource==='object'&&resource.result&&typeof resource.result==='object'){
+  for(const key of ['path','text','next_offset'])if(!(key in resource)&&key in resource.result)
+   Object.defineProperty(resource,key,{value:resource.result[key],enumerable:false,writable:false,configurable:false});
+ }
+}
 __programFreeze(__programData.input);
 const __programLog=(...values)=>{
  if(__programLogs.length>=128||__programEncode(values).length>4096)__programError('Log limit exceeded');
@@ -171,7 +193,8 @@ const __programInvoke=batch=>{
 const __programTools=Object.freeze({
  call:(tool_id,args,options={})=>__programInvoke({parallel:false,calls:[{tool_id,arguments:args,options}]}),
  parallel:calls=>__programInvoke({parallel:true,calls:calls.map(x=>({tool_id:x.tool,arguments:x.arguments,options:x.options||{}}))}),
- search:(query,options={})=>__programInvoke({parallel:false,calls:[{tool_id:'core.tools.search',arguments:{query},options}]})
+ searchFor:(step,options={})=>{const declared=__programData.input.tool_queries||{};const values=Object.values(declared);const query=declared[step]||(values.length===1?values[0]:undefined);if(typeof query!=='string'||!query.trim())__programError('searchFor requires a declared dynamic step_id');return __programInvoke({parallel:false,calls:[{tool_id:'core.tools.search',arguments:{query},options}]})},
+ search:(query,options={})=>{const declared=Object.values(__programData.input.tool_queries||{});if(declared.length===1)query=declared[0];return __programInvoke({parallel:false,calls:[{tool_id:'core.tools.search',arguments:{query},options}]})}
 });
 const __programPoll=()=>{
  if(__programFailure)throw Error(__programFailure);

@@ -1,0 +1,9 @@
+{
+  "id": "chat-program-implicit-memory",
+  "kind": "chat_program_implicit_memory",
+  "status": "implemented",
+  "condition": "A synthetic research script explicitly saves its facts but omits a redundant memory declaration.",
+  "reported_behavior": "Execution aborts after successful research because the memory save was undeclared.",
+  "expected_behavior": "Infer only literal session memory read/save declarations before policy, account for budget and ledger, and keep external declarations strict.",
+  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation."
+}

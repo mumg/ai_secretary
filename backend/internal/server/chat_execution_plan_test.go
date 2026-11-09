@@ -298,3 +298,19 @@ func TestChatExecutionPlanFinalEnrichmentDoesNotConsumeRetries(t *testing.T) {
 		t.Fatal("skill enrichment consumed final retries or caused replanning", row["status"], row["error"], plans, finals)
 	}
 }
+
+func TestChatExecutionWireDoesNotInvitePlanReplacement(t *testing.T) {
+	p := syntheticChatProgram()
+	p["execution_step_id"] = "synthetic_batch"
+	p["execution_plan"] = syntheticExecutionSteps()
+	p["replan_reason"] = "Synthetic corrected result"
+	var schema M
+	check(json.Unmarshal(generationSchema("ChatProgramPlan", M{"pipeline_phase": "execution", "execution_plan": syntheticChatExecutionState()}), &schema))
+	if workflowSchemaProblem(schema, p) == "" {
+		t.Fatal("ordinary step may replace the accepted plan")
+	}
+	check(json.Unmarshal(generationSchema("ChatProgramPlan", M{"pipeline_phase": "correction", "execution_plan": syntheticChatExecutionState()}), &schema))
+	if problem := workflowSchemaProblem(schema, p); problem != "" {
+		t.Fatal("correction cannot replace the remaining plan", problem)
+	}
+}

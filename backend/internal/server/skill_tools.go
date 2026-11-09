@@ -122,7 +122,7 @@ func (q *request) chatWorkingSkills(original M) []M {
 func (q *request) chatActiveSkills(agent M) []M {
 	result := []M{}
 	for _, pin := range workflowRecords(agent["skills"]) {
-		rows := q.rows("SELECT id,description,instructions,digest,enabled FROM installed_skills WHERE id=$1", pin["id"])
+		rows := q.rows("SELECT id,description,instructions,digest,enabled,requirements FROM installed_skills WHERE id=$1", pin["id"])
 		if len(rows) == 0 || !boolean(rows[0], "enabled") {
 			result = append(result, M{"id": pin["id"], "status": "unavailable"})
 			continue
@@ -132,6 +132,13 @@ func (q *request) chatActiveSkills(agent M) []M {
 			result = append(result, M{"id": pin["id"], "status": "changed", "message": "Навык обновлён; прочитайте его заново через core.skills.read"})
 			continue
 		}
+		dependencies := q.skillDependencies(obj(skill, "requirements"))
+		toolIDs := []string{}
+		for _, tool := range workflowRecords(dependencies["tools"]) {
+			toolIDs = append(toolIDs, str(tool, "id"))
+		}
+		delete(skill, "requirements")
+		skill["tool_ids"] = toolIDs
 		delete(skill, "enabled")
 		skill["status"] = "active"
 		skill["files"] = q.rows("SELECT id,path,media_type,size_bytes FROM skill_files WHERE skill_id=$1 ORDER BY path", skill["id"])

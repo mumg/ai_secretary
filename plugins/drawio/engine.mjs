@@ -324,7 +324,14 @@ function nodeXML(n, i = 0) {
     type = kind === "boundary" ? "systemBoundary" : kind;
   if (!styles[kind] || typeof (n.label ?? "") !== "string")
     throw Error("Invalid node kind or label");
-  return `<object id="${escape(n.id)}" label="${escape(n.label || "")}" type="${type}" c4Type="${kind}"${kind === "external" ? ' is_external="true"' : ""}><mxCell vertex="1" parent="${escape(n.parent || "1")}" style="${escape(n.style || styles[kind])}"><mxGeometry x="${n.x ?? (i % 4) * 260}" y="${n.y ?? Math.floor(i / 4) * 160}" width="${n.width ?? 200}" height="${n.height ?? 100}" as="geometry"/></mxCell></object>`;
+  const reserved = new Set(['id','label','type','is_external','xmlns','__proto__','constructor','prototype']);
+  const metadata = { c4Type: kind, ...(n.metadata || {}) };
+  if (Object.keys(metadata).length > 33) throw Error('Too many node metadata attributes');
+  const attributes = Object.entries(metadata).map(([key, value]) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(key) || reserved.has(key) || /^(on|xmlns)/i.test(key) || !['string','boolean','number'].includes(typeof value) || typeof value === 'number' && !Number.isFinite(value) || typeof value === 'string' && value.length > 4000) throw Error('Invalid node metadata');
+    return ` ${key}="${escape(String(value))}"`;
+  }).join('');
+  return `<object id="${escape(n.id)}" label="${escape(n.label || "")}" type="${type}"${attributes}${kind === "external" ? ' is_external="true"' : ""}><mxCell vertex="1" parent="${escape(n.parent || "1")}" style="${escape(n.style || styles[kind])}"><mxGeometry x="${n.x ?? (i % 4) * 260}" y="${n.y ?? Math.floor(i / 4) * 160}" width="${n.width ?? 200}" height="${n.height ?? 100}" as="geometry"/></mxCell></object>`;
 }
 function edgeXML(e) {
   if (

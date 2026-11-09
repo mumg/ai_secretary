@@ -117,6 +117,7 @@ func (q *request) chatExecutionPlanAccept(decision, agent, original, current M) 
 	agent["understanding"], agent["understanding_updates"] = understanding, hash(current["user_updates"])
 	q.chatSaveTaskUnderstanding(original, understanding)
 	q.chatExecutionPlanCommit(state, agent, original)
+	delete(agent, "decision_error")
 	return ""
 }
 

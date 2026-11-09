@@ -2,9 +2,9 @@
   {
     "id": "create_drawio",
     "name": "Создать draw.io",
-    "version": 1,
+    "version": 5,
     "description": "Создание редактируемой диаграммы или импорт XML.",
-    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Передай nodes и edges с устойчивыми ID или xml mxfile. Для любой диаграммы можешь явно включить auto_layout; C4-атрибуты необязательны. Для показа вызови preview_drawio с сохранённым file_id. Для презентации отдельно экспортируй PNG и передай его file_id инструменту Office.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Передай nodes и edges с устойчивыми ID или xml mxfile. Для любой диаграммы можешь явно включить auto_layout; C4-атрибуты необязательны. Для показа вызови preview_drawio с сохранённым file_id. Для презентации отдельно экспортируй PNG и передай его file_id инструменту Office. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента. Для новой C4 предпочитай nodes/edges: XML сформирует инструмент один раз. C4-атрибуты передавай в node.metadata, оформление в node.style, видимую HTML-подпись в node.label.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -82,6 +82,108 @@
                 "type": "number",
                 "minimum": -100000,
                 "maximum": 100000
+              },
+              "metadata": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "boolean",
+                    "number"
+                  ],
+                  "maxLength": 4000
+                },
+                "properties": {
+                  "c4Name": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "c4Type": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "c4Description": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "c4Technology": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "custom_id": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "product_id": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "affiliation_basis": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "project_membership_basis": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "visual_class": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "mts_affiliation": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "const": "unknown"
+                      }
+                    ]
+                  },
+                  "in_current_project": {
+                    "type": "boolean"
+                  },
+                  "basis": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "evidence_quote": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                },
+                "maxProperties": 32,
+                "description": "C4 and provenance attributes. Additional named scalar attributes are preserved as escaped XML metadata; do not pass nested objects or arrays.",
+                "propertyNames": {
+                  "allOf": [
+                    {
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"
+                    },
+                    {
+                      "not": {
+                        "enum": [
+                          "id",
+                          "label",
+                          "type",
+                          "is_external",
+                          "xmlns",
+                          "__proto__",
+                          "constructor",
+                          "prototype"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "pattern": "^[oO][nN]|^[xX][mM][lL][nN][sS]"
+                      }
+                    }
+                  ]
+                }
               }
             },
             "required": [
@@ -273,9 +375,9 @@
   {
     "id": "edit_drawio",
     "name": "Изменить draw.io",
-    "version": 1,
+    "version": 5,
     "description": "Изменение диаграммы с обязательной автоматической C4-раскладкой изменённой страницы.",
-    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Используй add_node/add_edge/update/remove по ID. В update передавай только изменяемые поля. При удалении узла явно удали связанные рёбра и детей в том же вызове. Не вызывай автолейаут без просьбы пользователя. После каждой правки автоматически выполняется C4-раскладка изменённой страницы, в том числе для диаграмм без C4-атрибутов. Отдельный вызов layout_drawio не нужен. Результат сохраняется только после успешной раскладки; используй возвращённый id сохранённого файла как входной file_id для предпросмотра и экспорта. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Используй add_node/add_edge/update/remove по ID. В update передавай только изменяемые поля. При удалении узла явно удали связанные рёбра и детей в том же вызове. Не вызывай автолейаут без просьбы пользователя. После каждой правки автоматически выполняется C4-раскладка изменённой страницы, в том числе для диаграмм без C4-атрибутов. Отдельный вызов layout_drawio не нужен. Результат сохраняется только после успешной раскладки; используй возвращённый id сохранённого файла как входной file_id для предпросмотра и экспорта. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -374,6 +476,108 @@
                   "update",
                   "remove"
                 ]
+              },
+              "metadata": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "boolean",
+                    "number"
+                  ],
+                  "maxLength": 4000
+                },
+                "properties": {
+                  "c4Name": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "c4Type": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "c4Description": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "c4Technology": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "custom_id": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "product_id": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "affiliation_basis": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "project_membership_basis": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "visual_class": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "mts_affiliation": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "const": "unknown"
+                      }
+                    ]
+                  },
+                  "in_current_project": {
+                    "type": "boolean"
+                  },
+                  "basis": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "evidence_quote": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                },
+                "maxProperties": 32,
+                "description": "C4 and provenance attributes. Additional named scalar attributes are preserved as escaped XML metadata; do not pass nested objects or arrays.",
+                "propertyNames": {
+                  "allOf": [
+                    {
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"
+                    },
+                    {
+                      "not": {
+                        "enum": [
+                          "id",
+                          "label",
+                          "type",
+                          "is_external",
+                          "xmlns",
+                          "__proto__",
+                          "constructor",
+                          "prototype"
+                        ]
+                      }
+                    },
+                    {
+                      "not": {
+                        "pattern": "^[oO][nN]|^[xX][mM][lL][nN][sS]"
+                      }
+                    }
+                  ]
+                }
               }
             },
             "required": [
@@ -461,9 +665,9 @@
   {
     "id": "layout_drawio",
     "name": "Автораскладка draw.io",
-    "version": 1,
+    "version": 2,
     "description": "Семантические полосы, ортогональные маршруты, жгуты и метрики.",
-    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Применяй к любой диаграмме draw.io по просьбе пользователя о раскладке. C4-разметка необязательна: для обычных графов полосы определяются по связям, циклы сохраняются. page=all обрабатывает все страницы, целое число — одну. Сохраняет ID и подписи; меняет геометрию и служебные стили маршрутов. Покажи результат через preview_drawio, сообщи предупреждения из reports. Не обещай минимум площади или отсутствие пересечений на любом графе. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Применяй к любой диаграмме draw.io по просьбе пользователя о раскладке. C4-разметка необязательна: для обычных графов полосы определяются по связям, циклы сохраняются. page=all обрабатывает все страницы, целое число — одну. Сохраняет ID и подписи; меняет геометрию и служебные стили маршрутов. Покажи результат через preview_drawio, сообщи предупреждения из reports. Не обещай минимум площади или отсутствие пересечений на любом графе. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -629,9 +833,9 @@
   {
     "id": "export_png",
     "name": "Экспортировать draw.io в PNG",
-    "version": 1,
+    "version": 2,
     "description": "PNG для скачивания и вставки в Office по file_id.",
-    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Экспортирует одну выбранную страницу. Для всех страниц сделай отдельный вызов на каждую. Полученный id файла PNG передай как входной file_id в create_pptx плагина Microsoft Office; не передавай XML вместо картинки. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Экспортирует одну выбранную страницу. Для всех страниц сделай отдельный вызов на каждую. Полученный id файла PNG передай как входной file_id в create_pptx плагина Microsoft Office; не передавай XML вместо картинки. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

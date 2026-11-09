@@ -182,7 +182,10 @@ func (q *request) saveToolFileStream(plugin M, body M, input io.Reader, size int
 			fail(403, "Project folder is not granted to this plugin")
 		}
 		q.memoryProject(project)
-	} else if destination != "temporary" || project != "" {
+	} else if destination == "temporary" {
+		// Explicit temporary output never inherits or uses a project hint.
+		project = ""
+	} else {
 		fail(422, "Invalid file destination")
 	}
 	if operation != nil {

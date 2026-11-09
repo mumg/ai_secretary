@@ -23,6 +23,14 @@ func (q *request) chatHasSelectedSkills(original M) bool {
 
 func (q *request) chatApplySkillPreferences(original, agent M) {
 	preferences := q.chatSkillPreferences(original)
+	loaded := workflowRecords(agent["loaded"])
+	revision := hash(preferences)
+	defer func() {
+		if agent["skill_preferences_revision"] == revision {
+			agent["loaded"] = chatMergeTools(loaded, workflowRecords(agent["loaded"]), 24)
+		}
+		agent["skill_preferences_revision"] = revision
+	}()
 	kept := []M{}
 	for _, pin := range workflowRecords(agent["skills"]) {
 		if _, chosen := preferences[str(pin, "id")]; !chosen {

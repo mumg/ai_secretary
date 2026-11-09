@@ -44,6 +44,9 @@ func TestChatProgramFileContractAndPreviewAfterCorrection(t *testing.T) {
 					return M{"category": "tools"}
 				}
 				if boolean(input, "program_verified") {
+					if !slicesContainsFile(workflowRecords(input["files"]), str(obj(obj(input, "program_result"), "model_output"), "file_id")) {
+						t.Error("actual saved file absent from program inputs")
+					}
 					final++
 					return M{"action": "answer", "answer": "Учебная диаграмма показана.", "completion": M{"status": "achieved", "basis": "File saved and preview rendered"}}
 				}

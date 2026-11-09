@@ -1,0 +1,15 @@
+{
+  "id": "chat-program-invalid-response-recovery",
+  "kind": "chat_program_invalid_response_recovery",
+  "status": "implemented",
+  "condition": "A synthetic diagram task reaches its preview step. The model returns action=program with declarations=[] and call_budget=0, constructing a download URL from a working-memory artifact ID instead of invoking file creation or preview tools.",
+  "reported_behavior": "Local schema validation aborts with a generic schema error. The current plan does not receive exact violations to repair, even though earlier results and generated data are available.",
+  "expected_behavior": "The invalid program never executes. Missing declarations and zero budget stay invalid. The current step receives bounded paths and violated keywords for correction; valid generated artifacts and the rejected source are saved and reused. Repeated invalid replies pause within a bounded budget. Memory IDs are not file IDs, invented download URLs are not tool results, and returning answer text does not render a preview.",
+  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation.",
+  "installation": {
+    "version": "0.8.62+dev.20261108211747",
+    "artifact": "AI-Secretary-0.8.62+dev.20261108211747-mac-universal.dmg",
+    "sha256": "195e0a3571bf8f600165193e5e586022f7466653f34e5172de9f55a879ac024e",
+    "verification": "Local macOS installation verified: upgrade complete, API live/ready, five services running, desktop ready, server hash matches build. This does not verify the regression scenario."
+  }
+}
