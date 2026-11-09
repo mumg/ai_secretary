@@ -84,6 +84,23 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 			user[key] = chatHistoryTokenIndex(rows, contextTokens/16)
 		}
 	}
+	// The request is the goal of this execution: shorten it only when no
+	// optional or addressable section can shrink further, and only by the
+	// actual excess instead of the halving share of optional material.
+	cutRequest := func() bool {
+		changed := false
+		for _, key := range []string{"user_request", "query"} {
+			excess := measure() - limit
+			if excess <= 0 {
+				break
+			}
+			if text, cut := chatTokenExcerpt(str(user, key), max(1, llmTokenSize(str(user, key))-excess-64)); cut {
+				user[key], user[key+"_truncated"] = text, true
+				changed = true
+			}
+		}
+		return changed
+	}
 	// Allocate a variable fraction of the actual runner context, then reduce
 	// optional material until the complete prompt, schema and reply reserve fit.
 	for share := max(64, contextTokens/4); measure() > limit && share >= 1; share /= 2 {
@@ -104,51 +121,9 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 				state[field] = entries
 			}
 		}
-		for _, key := range []string{"history", "referenced_context", "dialogue"} {
-			rows := workflowRecords(user[key])
-			if len(rows) == 0 {
-				continue
-			}
-			per := max(1, share/len(rows))
-			for _, row := range rows {
-				if text, cut := chatTokenExcerpt(str(row, "content"), per); cut {
-					row["content"], row["content_truncated"] = text, true
-					changed = true
-				}
-			}
-			user[key] = rows
-		}
-		for _, key := range []string{"user_request", "query"} {
-			if text, cut := chatTokenExcerpt(str(user, key), share); cut {
-				user[key], user[key+"_truncated"] = text, true
-				changed = true
-			}
-		}
-		if state := obj(user, "task_context"); len(state) > 0 {
-			ids := stringsArray(state["source_requests"])
-			if llmTokenSize(ids) > share && len(ids) > 2 {
-				state["source_requests"] = []string{ids[0], ids[len(ids)-1]}
-				state["source_index_truncated"] = true
-				changed = true
-			}
-		}
-		tasks := workflowRecords(user["previous_tasks"])
-		for _, task := range tasks {
-			if llmTokenSize(task) > max(1, share/max(1, len(tasks))) {
-				delete(task, "plan")
-				delete(task, "understanding")
-				ids := stringsArray(task["source_requests"])
-				if len(ids) > 2 {
-					task["source_requests"] = []string{ids[0], ids[len(ids)-1]}
-					task["source_index_truncated"] = true
-				}
-				changed = true
-			}
-		}
-		if len(tasks) > 0 {
-			user["previous_tasks"] = tasks
-		}
-		// Keep the newest observation intact, especially a freshly read source page.
+		// Addressable material goes first: stored results, optional tool
+		// contracts and the source object can be read again by reference. Keep
+		// the newest observation intact, especially a freshly read source page.
 		rows := workflowRecords(user["observations"])
 		for i := 0; i < len(rows)-1; i++ {
 			row := rows[i]
@@ -190,9 +165,52 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 				changed = true
 			}
 		}
+		if state := obj(user, "task_context"); len(state) > 0 {
+			ids := stringsArray(state["source_requests"])
+			if llmTokenSize(ids) > share && len(ids) > 2 {
+				state["source_requests"] = []string{ids[0], ids[len(ids)-1]}
+				state["source_index_truncated"] = true
+				changed = true
+			}
+		}
+		tasks := workflowRecords(user["previous_tasks"])
+		for _, task := range tasks {
+			if llmTokenSize(task) > max(1, share/max(1, len(tasks))) {
+				delete(task, "plan")
+				delete(task, "understanding")
+				ids := stringsArray(task["source_requests"])
+				if len(ids) > 2 {
+					task["source_requests"] = []string{ids[0], ids[len(ids)-1]}
+					task["source_index_truncated"] = true
+				}
+				changed = true
+			}
+		}
+		if len(tasks) > 0 {
+			user["previous_tasks"] = tasks
+		}
+		for _, key := range []string{"history", "referenced_context", "dialogue"} {
+			rows := workflowRecords(user[key])
+			if len(rows) == 0 || measure() <= limit {
+				continue
+			}
+			per := max(1, share/len(rows))
+			for _, row := range rows {
+				if text, cut := chatTokenExcerpt(str(row, "content"), per); cut {
+					row["content"], row["content_truncated"] = text, true
+					changed = true
+				}
+			}
+			user[key] = rows
+		}
+		if !changed {
+			changed = cutRequest()
+		}
 		if !changed {
 			break
 		}
+	}
+	for attempt := 0; attempt < 3 && measure() > limit && cutRequest(); attempt++ {
 	}
 	window["input_tokens_estimated"] = measure()
 	window["compacted"] = num(window, "input_tokens_before") > num(window, "input_tokens_estimated")

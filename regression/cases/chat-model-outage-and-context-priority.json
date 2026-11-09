@@ -1,0 +1,9 @@
+{
+  "id": "chat-model-outage-and-context-priority",
+  "kind": "chat_model_outage_and_context_priority",
+  "status": "implemented",
+  "condition": "A synthetic chat task meets a model that answers HTTP 429 for five consecutive planner calls, a planner response wrapped in a reasoning block or cut mid-object, and a long request together with large optional tool contracts in a small context window.",
+  "reported_behavior": "After three retries spaced by ten seconds the task becomes FAILED and loses its execution state. Unparsable planner output is repeated with the identical input and no reason. The request is shortened before optional tool contracts are dropped.",
+  "expected_behavior": "An unavailable model keeps the live task waiting with growing delays up to fifteen minutes and pauses it after two hours with the plan retained; outages do not spend correction attempts. A single wrapped JSON object is recovered, two objects or a broken object return a planner decision_error with the reason. Optional and addressable sections shrink first; the request is shortened only by the remaining excess.",
+  "remaining_validation": "Automated checks added and run locally against a temporary PostgreSQL. No live model outage or installed build was verified."
+}

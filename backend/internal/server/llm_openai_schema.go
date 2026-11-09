@@ -81,7 +81,15 @@ func openAIResponseProgress(content string) string {
 
 func parseOpenAIResponse(content, schema string) (M, error) {
 	var envelope map[string]json.RawMessage
-	if json.Unmarshal([]byte(content), &envelope) != nil || len(envelope) != 1 || envelope["response"] == nil {
+	if json.Unmarshal([]byte(content), &envelope) != nil {
+		if extracted, problem := llmJSONObject(content); problem == "" {
+			_ = json.Unmarshal([]byte(extracted), &envelope)
+		}
+	}
+	if len(envelope) != 1 || envelope["response"] == nil {
+		if chatProgramResponseSchema(schema) {
+			return nil, &llmFailure{message: "Ответ модели не соответствует объектной оболочке OpenAI: верни один JSON-объект с единственным полем response", invalidDecision: M{"unparsed_response": bounded(content, 65536)}}
+		}
 		return nil, &llmFailure{message: "Ответ модели не соответствует объектной оболочке OpenAI"}
 	}
 	return parseLLMContent(string(envelope["response"]), schema)
