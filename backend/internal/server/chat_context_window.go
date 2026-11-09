@@ -58,6 +58,9 @@ func chatEssentialContextTool(id string) bool {
 // workflow observations stay durable and addressable through their readers.
 func packChatInput(input M, system string, schema json.RawMessage, contextTokens, outputTokens int, observedRatios ...float64) (M, error) {
 	user := workflowClone(input)
+	if str(user, "pipeline_phase") == "correction" || len(obj(user, "decision_error")) > 0 {
+		chatNarrowCorrectionResources(user)
+	}
 	preferred := stringSet{}
 	for _, id := range stringsArray(user["preferred_tool_ids"]) {
 		preferred[id] = true

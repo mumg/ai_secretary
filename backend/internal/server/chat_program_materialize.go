@@ -6,6 +6,18 @@ import "sort"
 // to the ephemeral VM input, never to the planner input or durable program state.
 func (q *request) chatProgramMaterializedInput(input, original M) M {
 	result := workflowClone(input)
+	files := M{}
+	for _, skill := range workflowRecords(input["active_skills"]) {
+		if str(skill, "status") != "active" {
+			continue
+		}
+		items := []M{}
+		for _, file := range workflowRecords(skill["files"]) {
+			items = append(items, pick(file, "id", "path", "media_type", "size_bytes"))
+		}
+		files[str(skill, "id")] = items
+	}
+	result["skill_files"] = files
 	values := M{}
 	session := q.previewSession(original)
 	remaining := 8 << 20

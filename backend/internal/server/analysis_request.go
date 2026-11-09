@@ -31,6 +31,7 @@ type AnalysisScope struct {
 }
 
 type AnalysisRequest struct {
+	OutputTokens    int    // Explicit per-call cap; zero preserves provider defaults.
 	Language        string // Resolved once; retries and checkpoints keep the same language.
 	Purpose         AnalysisPurpose
 	Prompt          string

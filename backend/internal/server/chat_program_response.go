@@ -9,6 +9,30 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
+const chatProgramStaticAttemptLimit = 3
+
+// The repair model needs the answer that failed, including its program and
+// declarations. Generated document bodies are already saved separately and
+// remain available through program_artifacts instead of being copied again.
+func chatProgramRepairResponse(decision M) M {
+	response := workflowClone(decision)
+	delete(response, "artifacts")
+	return response
+}
+
+// Syntax and declaration rejections have not executed any tools. Keep their
+// source addressable and their repair feedback in the persisted decision input,
+// just like schema rejections, including across a worker restart or continuation.
+func (q *request) chatProgramRecordStaticRejection(decision, agent, original M, problem string) {
+	ref := q.chatProgramStoreArtifact(original, "", "Отклонённый исходник программы", M{"kind": chatProgramArtifactKind, "decision": pick(decision, "program", "declarations", "assertions", "call_budget", "execution_step_id", "execution_plan", "replan_reason", "understanding", "mode")})
+	feedback := M{"class": "static_program", "message": problem, "source_artifact": ref, "previous_response": chatProgramRepairResponse(decision),
+		"decision":    pick(decision, "action", "mode", "execution_step_id", "call_budget"),
+		"instruction": "Программа отклонена до исполнения: разбери previous_response вместе с message и исправь синтаксис, декларации и проверки текущего шага. Каждый step_id должен быть уникальным и совпадать с вызовом. Исходное решение доступно по source_artifact, path=/decision. Чтение навыков и справочников выполняй через action=prepare_skills, включая запросы, ошибочно помещённые в tools.parallel. Сохрани принятый план, готовые артефакты и успешные вызовы; отклонённая программа ничего не выполнила."}
+	agent["decision_error"], agent["last_problem"] = feedback, problem
+	agent["observations"] = append(workflowRecords(agent["observations"]), M{"status": "invalid_program", "error": problem, "artifact": ref})
+	q.chatActivity(original["id"], newID(), "program_static_rejected", "Программа отклонена до исполнения", M{"error": problem, "source_artifact": ref, "class": feedback["class"]})
+}
+
 // Report only instance paths and violated keywords, never echoed data values.
 // Selecting the action branch avoids irrelevant errors from every alternative.
 func chatProgramResponseProblem(schema string, decision M) string {
@@ -75,12 +99,12 @@ func (q *request) chatProgramRecordInvalidResponse(err error, agent, original M)
 		delete(decision, "artifacts")
 	}
 	ref := q.chatProgramStoreArtifact(original, "", "Отклонённое решение программы", M{"kind": chatProgramArtifactKind, "decision": decision})
-	feedback := M{"message": message, "source_artifact": ref,
+	feedback := M{"message": message, "source_artifact": ref, "previous_response": chatProgramRepairResponse(decision),
 		"decision":    pick(decision, "action", "mode", "execution_step_id", "call_budget"),
-		"instruction": "Исправь нарушение схемы в текущем шаге. Отклонённая программа не выполнялась. Сохрани принятый план и готовые артефакты; не генерируй их повторно. Источник решения доступен в source_artifact по пути /decision."}
+		"instruction": "Разбери previous_response вместе с message и исправь нарушение схемы в текущем шаге. Отклонённая программа не выполнялась. Сохрани принятый план и готовые артефакты; не генерируй их повторно. Источник решения доступен в source_artifact по пути /decision."}
 	agent["decision_error"], agent["last_problem"] = feedback, message
 	agent["observations"] = append(workflowRecords(agent["observations"]), M{"status": "invalid_program_response", "error": message, "artifact": ref})
-	q.chatActivity(original["id"], newID(), "program_response_rejected", "Ответ программы требует коррекции", feedback)
+	q.chatActivity(original["id"], newID(), "program_response_rejected", "Ответ программы требует коррекции", pick(feedback, "message", "source_artifact", "decision", "instruction"))
 	return true
 }
 

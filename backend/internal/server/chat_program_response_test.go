@@ -13,6 +13,21 @@ func syntheticInvalidProgramDecision() M {
 	return p
 }
 
+func TestChatProgramRepairRetainsUnparsedResponse(t *testing.T) {
+	content := `{"action":"program","program":"` + strings.Repeat("synthetic ", 9000) + "UNPARSED_TAIL"
+	for _, parse := range []func(string, string) (M, error){parseLLMContent, parseOpenAIResponse} {
+		_, err := parse(content, "ChatProgramPlan")
+		var failure *llmFailure
+		if !errors.As(err, &failure) || str(failure.invalidDecision, "unparsed_response") != content {
+			t.Fatal("parse repair lost part of the previous response", err)
+		}
+		previous := chatProgramRepairResponse(failure.invalidDecision)
+		if str(previous, "unparsed_response") != content {
+			t.Fatal("unparsed answer did not reach repair intact")
+		}
+	}
+}
+
 func TestChatProgramInvalidResponseReportsConstraints(t *testing.T) {
 	p := syntheticInvalidProgramDecision()
 	_, err := parseLLMContent(string(workflowJSON(p)), "ChatProgramPlan")
@@ -48,6 +63,10 @@ func TestChatProgramInvalidResponsePreservesArtifacts(t *testing.T) {
 		}
 		if strings.Contains(string(workflowJSON(agent["decision_error"])), "SYNTHETIC_XML_BODY") {
 			t.Fatal("correction context repeats artifact body")
+		}
+		previous := obj(obj(agent, "decision_error"), "previous_response")
+		if str(previous, "program") != str(p, "program") || previous["artifacts"] != nil {
+			t.Fatal("repair lost the rejected code or repeated generated document bodies")
 		}
 		id := str(ref, "id")
 		if !q.chatProgramRecordInvalidResponse(err, agent, original) || str(obj(obj(agent, "program_artifacts"), "diagram"), "id") != id {

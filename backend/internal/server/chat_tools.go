@@ -334,7 +334,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			}
 			agent["turn"], agent["last_action"] = turn+1, "invalid_program_response"
 			agent["program_static_attempts"] = num(agent, "program_static_attempts") + 1
-			if num(agent, "program_static_attempts") >= 3 {
+			if num(agent, "program_static_attempts") >= chatProgramStaticAttemptLimit {
 				q.chatProgramPause(agent, original, "Не удалось исправить схему решения после трёх попыток: "+decisionErr.Error())
 			}
 			decided = true
@@ -377,12 +377,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	if decision["action"] == "program" {
 		problem := q.chatProgramAccept(decision, decisionInput, agent, original, current, available)
 		if problem != "" {
+			q.chatProgramRecordStaticRejection(decision, agent, original, problem)
 			agent["program_static_attempts"] = num(agent, "program_static_attempts") + 1
-			ref := q.chatProgramStoreArtifact(original, "", "Отклонённый исходник программы", M{"decision": pick(decision, "program", "declarations", "assertions", "call_budget", "execution_step_id", "execution_plan", "replan_reason", "understanding", "mode")})
-			q.chatActivity(original["id"], newID(), "program_static_rejected", "Программа отклонена до исполнения", M{"error": problem, "source_artifact": ref})
-			agent["observations"] = append(observations, M{"status": "invalid_program", "error": problem})
-			if num(agent, "program_static_attempts") >= 2 {
-				q.chatProgramPause(agent, original, "Не удалось подготовить корректную пакетную программу: "+problem)
+			if num(agent, "program_static_attempts") >= chatProgramStaticAttemptLimit {
+				q.chatProgramPause(agent, original, "Не удалось подготовить корректную пакетную программу после трёх попыток: "+problem)
 			}
 		} else {
 			agent["program_static_attempts"] = 0

@@ -327,6 +327,28 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatProgramInvalidResponseRetriesAreBounded(t)
 				return
 			}
+			if tc.Kind == "chat_program_static_repair" {
+				TestChatCorrectionPairsLatestRejectedAttempt(t)
+				TestChatCorrectionResourcesUseRuntimeIDs(t)
+				TestLLMExplicitCorrectionBudgetReachesProvider(t)
+				TestLLMRepeatedRenamedResourceCatalog(t)
+				TestChatProgramRepairRetainsUnparsedResponse(t)
+				TestChatProgramStaticRejectionKeepsRepairSource(t)
+				TestChatProgramStaticRepairSurvivesTwoDifferentErrors(t)
+				TestChatProgramStaticRepairBudgetIsBounded(t)
+				TestChatProgramParallelSkillReadsRequirePreparation(t)
+				return
+			}
+			if tc.Kind == "chat_presentation_theme_content_and_stale_error" {
+				TestChatReplanKeepsCompletedPrefix(t)
+				TestChatResolvedRuntimeErrorsLeaveCurrentContext(t)
+				TestChatContextPreservationRejectsLostContent(t)
+				TestChatContextValidatesBeforeSaving(t)
+				TestChatContextGuardedSaveIsAtomicAndScoped(t)
+				TestChatStepMetadataExposesSavedModelShape(t)
+				TestChatProgramPresentationMetadataResolvesForPlugin(t)
+				return
+			}
 			if tc.Kind == "chat_program_false_achieved" {
 				TestChatProgramIncompleteFinalContinuesAfterRestart(t)
 				return

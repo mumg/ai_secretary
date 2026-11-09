@@ -33,6 +33,7 @@ type llmErrorCapture struct {
 	eof                bool
 	length             int64
 	generationComplete bool
+	finishReason       string
 }
 
 func (c *llmErrorCapture) start(attempt int) {
@@ -40,6 +41,7 @@ func (c *llmErrorCapture) start(attempt int) {
 	c.body.Reset()
 	c.bytes, c.length, c.eof = 0, -1, false
 	c.generationComplete = false
+	c.finishReason = ""
 	c.digest = sha256.New()
 }
 
@@ -133,6 +135,7 @@ func (c *llmErrorCapture) save(outcome, message, output string) {
 	valid := utf8.ValidString(raw)
 	data := M{"request": safeRequest, "request_sent": c.sent, "response": strings.ToValidUTF8(strings.ReplaceAll(raw, "\x00", "�"), "�"),
 		"generation_complete": c.generationComplete,
+		"finish_reason":       c.finishReason,
 		"response_bytes":      c.bytes, "response_truncated": c.bytes > int64(c.body.Len()),
 		"response_complete": c.eof || (c.length >= 0 && c.bytes >= c.length), "response_utf8_valid": valid,
 		"output": strings.ReplaceAll(c.scrub(output), "\x00", "�"), "error": message, "http_attempt": c.attempt, "http_status": c.status,

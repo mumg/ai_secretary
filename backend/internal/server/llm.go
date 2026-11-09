@@ -322,9 +322,16 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		language = q.responseLanguage()
 	}
 	system = languagePrompt(system, language)
-	// Legacy max_output_tokens settings are accepted for compatibility but do not
-	// impose a generation cap. The provider owns the actual context limit.
+	// Legacy connection settings do not cap ordinary generation. Only an
+	// explicit per-call repair budget limits output independently of source size.
 	tokens := 0
+	outputBudget := call.OutputTokens
+	if outputBudget <= 0 && chatProgramResponseSchema(call.Schema) && len(obj(obj(M{"input": call.Input}, "input"), "decision_error")) > 0 {
+		outputBudget = 8192
+	}
+	if outputBudget > 0 {
+		tokens = min(outputBudget, max(1024, sharedLLMContext(cfg)/4))
+	}
 	var chunks []string
 	var draft strings.Builder
 	var collect func(string)
@@ -632,6 +639,17 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			payload["response_format"] = M{"type": "json_schema", "json_schema": M{"name": "response", "schema": wireSchema}}
 		}
 	}
+	if outputTokens > 0 {
+		if openai {
+			key := "max_tokens"
+			if str(cfg, "provider") == "openai" {
+				key = "max_completion_tokens"
+			}
+			payload[key] = outputTokens
+		} else {
+			obj(payload, "options")["num_predict"] = outputTokens
+		}
+	}
 	encoded, e := json.Marshal(payload)
 	if e != nil {
 		return nil, e
@@ -752,6 +770,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		if err != nil {
 			capturedOutput = measurement.generated.String()
 		}
+		slog.Info("LLM generation finished", "llm_request_id", recentID, "schema", schema, "purpose", purpose, "finish_reason", capture.finishReason, "generation_complete", capture.generationComplete, "generated_bytes", measurement.generated.Len(), "failed", err != nil)
 		measurement.finish()
 	}()
 	// Streaming envelopes can be much larger than their token content.
@@ -788,6 +807,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			q.server.observeLLMTokens(cfg, messages, wireSchema, item)
 			measurement.observe(item)
+			if reason := str(item, "done_reason"); reason != "" {
+				capture.finishReason = reason
+			}
 			truncated := !openai && str(item, "done_reason") == "length"
 			finished := !openai && boolean(item, "done")
 			delta := str(obj(item, "message"), "content")
@@ -801,6 +823,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 						thinking = str(obj(choice, "delta"), "reasoning_content")
 						if thinking == "" {
 							thinking = str(obj(choice, "delta"), "reasoning")
+						}
+						if reason := str(choice, "finish_reason"); reason != "" {
+							capture.finishReason = reason
 						}
 						truncated = str(choice, "finish_reason") == "length"
 						finished = str(choice, "finish_reason") != ""
@@ -818,7 +843,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			if measurement.generated.Len()-checkedBytes >= 256 {
 				checkedBytes = measurement.generated.Len()
 				if repeatingLLMOutput(measurement.generated.String()) {
-					return nil, &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}
+					return nil, llmRepetitionFailure(schema, answer.String()+delta)
 				}
 			}
 			publishTokens(&measurement.llmTokenCount)
@@ -862,7 +887,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			return nil, &llmFailure{message: "Поток модели оборвался до завершения", unavailable: true}
 		}
 		if truncatedResponse {
-			return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
+			return nil, llmTruncatedProgramFailure(schema, answer.String())
 		}
 		if !completed && sections != nil && sections.ended() {
 			completed = true
@@ -884,6 +909,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		q.server.observeLLMTokens(cfg, messages, wireSchema, result)
 		measurement.observe(result)
+		capture.finishReason = str(result, "done_reason")
 		message := obj(result, "message")
 		if openai {
 			if choices, ok := result["choices"].([]any); ok && len(choices) > 0 {
@@ -906,14 +932,15 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		measurement.generated.WriteString(thinking)
 		measurement.generated.WriteString(str(message, "content"))
 		if !openai && str(result, "done_reason") == "length" {
-			return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
+			return nil, llmTruncatedProgramFailure(schema, str(message, "content"))
 		}
 		content = str(obj(result, "message"), "content")
 		if openai {
 			if choices, ok := result["choices"].([]any); ok && len(choices) > 0 {
 				if choice, ok := choices[0].(map[string]any); ok {
+					capture.finishReason = str(choice, "finish_reason")
 					if str(choice, "finish_reason") == "length" {
-						return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
+						return nil, llmTruncatedProgramFailure(schema, str(message, "content"))
 					}
 					content = str(obj(choice, "message"), "content")
 				}
@@ -931,7 +958,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		return nil, &llmFailure{message: "Провайдер завершил запрос без текста ответа", providerError: true, terminal: true}
 	}
 	if repeatingLLMOutput(content) {
-		return nil, &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}
+		return nil, llmRepetitionFailure(schema, content)
 	}
 	if sections != nil {
 		if !streamResponse {
@@ -1047,7 +1074,7 @@ func parseLLMContent(content, schema string) (M, error) {
 			if chatProgramResponseSchema(schema) {
 				// Feed the parse problem back to the planner instead of repeating
 				// the identical request without any explanation.
-				return nil, &llmFailure{message: "Ответ модели не является JSON: " + problem, invalidDecision: M{"unparsed_response": bounded(content, 65536)}}
+				return nil, &llmFailure{message: "Ответ модели не является JSON: " + problem, invalidDecision: M{"unparsed_response": content}}
 			}
 			return nil, &llmFailure{message: "Ответ модели не является JSON"}
 		}

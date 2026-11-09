@@ -28,21 +28,23 @@ func (q *request) chatProgramBindStepResult(agent, plan, artifact M, value any, 
 		case M, map[string]any:
 			path += "/facts"
 			payload = facts
-		default:
-			// A sole saved working model is the useful step output, not an
-			// extra wrapper around its reference. Resolve only this session.
-			artifacts := workflowRecords(obj(M{"output": output}, "output")["artifacts"])
-			if len(artifacts) == 1 && validUUID(str(artifacts[0], "id")) && num(artifacts[0], "revision") > 0 {
-				target := artifacts[0]
-				rows := q.rows("SELECT id,title,revision,value FROM chat_context_items WHERE id=$1 AND session_id=$2", target["id"], q.previewSession(original))
-				if len(rows) == 1 && num(rows[0], "revision") == num(target, "revision") {
-					path = str(target, "path")
-					payload = chatContextPointer(obj(rows[0], "value"), path, nil, false)
-					ref["id"], ref["revision"], ref["title"] = rows[0]["id"], rows[0]["revision"], rows[0]["title"]
-					args := obj(obj(ref, "reader"), "arguments")
-					args["id"], args["revision"] = ref["id"], ref["revision"]
-				}
+		}
+		// The model needs the actual saved value's shape, even when the return
+		// includes a factual summary alongside its sole working-model reference.
+		out := obj(M{"output": output}, "output")
+		artifacts := workflowRecords(out["artifacts"])
+		target := M{}
+		if len(artifacts) == 1 {
+			target = artifacts[0]
+		} else if len(artifacts) == 0 {
+			metadata := obj(out, "facts")
+			if len(metadata) == 0 {
+				metadata = out
 			}
+			target = M{"id": metadata["saved_id"], "revision": metadata["revision"]}
+		}
+		if selected, body, ok := q.chatProgramSavedModelReference(target, original); ok {
+			ref, payload, path = selected, body, str(selected, "path")
 		}
 	}
 	ref["path"], ref["step_id"] = path, step
@@ -54,4 +56,29 @@ func (q *request) chatProgramBindStepResult(agent, plan, artifact M, value any, 
 	}
 	refs[step] = ref
 	agent["step_artifacts"] = refs
+}
+
+func (q *request) chatProgramSavedModelReference(target, original M) (ref M, value any, ok bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, yes := p.(apiError); yes && e.Status < 500 {
+				ref, value, ok = nil, nil, false
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	if !validUUID(str(target, "id")) || num(target, "revision") <= 0 {
+		return nil, nil, false
+	}
+	rows := q.rows("SELECT id,title,revision,value FROM chat_context_items WHERE id=$1 AND session_id=$2", target["id"], q.previewSession(original))
+	if len(rows) != 1 || num(rows[0], "revision") != num(target, "revision") {
+		return nil, nil, false
+	}
+	path := str(target, "path")
+	value = chatContextPointer(obj(rows[0], "value"), path, nil, false)
+	ref = pick(rows[0], "id", "revision", "title")
+	ref["path"] = path
+	ref["reader"] = M{"tool_id": "core.chat_context.read", "arguments": M{"id": ref["id"], "revision": ref["revision"], "path": path, "full": true}}
+	return ref, value, true
 }
