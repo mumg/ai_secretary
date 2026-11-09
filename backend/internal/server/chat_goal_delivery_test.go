@@ -75,7 +75,7 @@ func TestChatDeliveryKeepsWholeGoalAcrossRestart(t *testing.T) {
 	ragReaderInvoke(t, restarted, plugin, "workflow:component-complete", previewBody(step), 200)
 	pumpToolWorkflow(t, restarted, 20)
 	row := M(call(t, restarted, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || final != 1 || planning != 2 || reviews != 0 {
+	if row["status"] != "COMPLETED" || final != 1 || planning != 2 || reviews != 1 {
 		t.Fatal("delivery repeated planning/review or failed", row["status"], planning, final, reviews)
 	}
 	policyJob(t, restarted, func(q *request) {

@@ -41,13 +41,14 @@ func TestAllChatCallsReceiveSavedWorkingIndex(t *testing.T) {
 			if len(index) != 1 || strings.Contains(string(workflowJSON(index)), "FOREIGN-117") {
 				t.Fatal("Saved state missing or crossed chat scope", purpose, index)
 			}
-			// The index carries the current revision and paths, not page bodies;
-			// a script reads the selected part by this reference.
+			// Titles and collection paths identify the current pages; full bodies
+			// stay behind the versioned reader, including non-title notes.
 			paths := []string{}
 			for _, field := range workflowRecords(obj(index[0], "overview")["fields"]) {
 				paths = append(paths, str(field, "path"))
 			}
-			if num(index[0], "revision") != 1 || !validUUID(str(index[0], "id")) || !strings.Contains(strings.Join(paths, ","), "/slides") || strings.Contains(string(workflowJSON(index)), "Среда выполнения") {
+			pages := workflowRecords(obj(index[0], "overview")["pages"])
+			if num(index[0], "revision") != 1 || !validUUID(str(index[0], "id")) || !strings.Contains(strings.Join(paths, ","), "/slides") || len(pages) != 4 || pages[3]["title"] != "Среда выполнения" || strings.Contains(string(workflowJSON(index)), "Учебное содержание") {
 				t.Fatal("Working index lost the current reference or repeated page bodies", purpose, index[0])
 			}
 		}
