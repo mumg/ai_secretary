@@ -24,7 +24,7 @@ func syntheticFollowupMeeting() (M, M, []M) {
 func TestChatFollowupReviewContextsRetainGroundingWithoutTranscript(t *testing.T) {
 	s := testServer(t)
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"automation": M{"outgoing_mail_to_drafts": true}}}, 200)
-	original, args, observations := syntheticFollowupMeeting()
+	original, _, observations := syntheticFollowupMeeting()
 	var stages atomic.Int32
 	inspect := func(input M) {
 		stages.Add(1)
@@ -41,10 +41,7 @@ func TestChatFollowupReviewContextsRetainGroundingWithoutTranscript(t *testing.T
 			t.Error("reviewer lost effective delivery rules or timezone")
 		}
 	}
-	chatWorkflowModel(t, s, func(M) any { t.Error("unexpected planner call"); return M{} }, func(input M) any {
-		inspect(input)
-		return M{"allowed": true, "require_review": false, "reason": "Разрешено сохранить событие без отправки"}
-	}, func(input M) any {
+	chatWorkflowModel(t, s, func(M) any { t.Error("unexpected planner call"); return M{} }, nil, func(input M) any {
 		inspect(input)
 		return M{"faithful": true, "issues": []string{}}
 	}, func(input M) any {
@@ -69,7 +66,6 @@ func TestChatFollowupReviewContextsRetainGroundingWithoutTranscript(t *testing.T
 		t.Logf("model object context bytes: %d -> %d", fullSize, compactSize)
 		understanding := M{"goal": original["query"], "completion_criteria": []string{"Сохранено продолжение встречи с результатами и существующей ссылкой"}, "scope": []string{"Без отправки приглашений"}}
 		q.chatGoalReview(original, M{}, understanding, nil)
-		q.chatToolPolicy(original, M{}, M{"id": "core.calendar.event_create"}, args, nil)
 		q.chatCompletionReview(original, M{}, M{"understanding": understanding}, M{"answer": "Встреча сохранена в календаре, приглашения не отправлены.", "completion": M{"status": "achieved", "basis": "Сохранён календарный черновик"}}, observations, nil)
 		if string(workflowJSON(original)) != before {
 			t.Error("model context projection mutated execution evidence")
@@ -80,8 +76,8 @@ func TestChatFollowupReviewContextsRetainGroundingWithoutTranscript(t *testing.T
 			t.Error("unsummarized source was silently removed")
 		}
 	})
-	if stages.Load() != 3 {
-		t.Fatal("goal, policy and completion reviewers were not all checked", stages.Load())
+	if stages.Load() != 2 {
+		t.Fatal("goal and completion reviewers were not both checked", stages.Load())
 	}
 }
 

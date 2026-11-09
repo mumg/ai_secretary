@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestPolicyKeepsUserEvidenceWithoutSkillResourceBodies(t *testing.T) {
+func TestReviewEvidenceKeepsUserSourceWithoutSkillResourceBodies(t *testing.T) {
 	s := testServer(t)
 	method := strings.Repeat("INTERNAL-METHOD-AND-ASSETS ", 2000)
 	source := "Группа предложила обсудить защиту оборудования. Исполнитель и срок не назначены."
@@ -15,34 +15,21 @@ func TestPolicyKeepsUserEvidenceWithoutSkillResourceBodies(t *testing.T) {
 		{"tool_id": "core.files.read_text", "status": "COMPLETED", "result": M{"text": source, "offset": 0, "next_offset": nil}},
 	}
 	before := hash(rows)
-	checked := false
-	chatWorkflowModel(t, s, nil, func(input M) any {
-		checked = true
-		if strings.Contains(string(workflowJSON(input)), "INTERNAL-METHOD-AND-ASSETS") || strings.Contains(string(workflowJSON(input)), "REPEATED-GRAMMAR") {
-			t.Error("Policy received methods or argument grammar instead of concise provenance")
-		}
-		observations := workflowRecords(input["observations"])
-		if str(obj(observations[2], "result"), "text") != source || obj(input, "arguments")["body"] != source {
-			t.Error("Policy lost the primary source or actual proposed document")
-		}
-		if obj(input, "tool")["instructions"] != "Preserve facts and permission" || str(obj(observations[1], "result"), "sha256") != "resource-digest" {
-			t.Error("Action rules or resource provenance were lost")
-		}
-		return M{"allowed": true, "require_review": false, "reason": "Проверено по исходнику"}
-	}, nil, nil)
 	policyJob(t, s, func(q *request) {
-		tool := M{"id": "synthetic.write", "binary_output": true, "instructions": "Preserve facts and permission", "input_schema": M{"description": strings.Repeat("REPEATED-GRAMMAR", 1000)}, "output_schema": M{"description": "REPEATED-GRAMMAR"}}
-		q.chatToolPolicy(M{"query": "Подготовь документ по приложенному источнику"}, M{}, tool, M{"body": source}, rows)
-		if hash(rows) != before || obj(tool, "input_schema")["description"] == nil {
-			t.Fatal("Model projection changed durable evidence or the execution contract")
+		observations := q.chatPolicyObservations(rows)
+		if strings.Contains(string(workflowJSON(observations)), "INTERNAL-METHOD-AND-ASSETS") {
+			t.Error("Review evidence received method bodies instead of concise provenance")
 		}
-		if len(workflowJSON(q.chatPolicyObservations(rows)))*10 >= len(workflowJSON(rows)) {
-			t.Fatal("Large methods and inventories still dominate policy context")
+		if str(obj(observations[2], "result"), "text") != source || str(obj(observations[1], "result"), "sha256") != "resource-digest" {
+			t.Error("Review evidence lost the primary source or resource provenance")
+		}
+		if hash(rows) != before {
+			t.Fatal("Model projection changed durable evidence")
+		}
+		if len(workflowJSON(observations))*10 >= len(workflowJSON(rows)) {
+			t.Fatal("Large methods and inventories still dominate review context")
 		}
 	})
-	if !checked {
-		t.Fatal("Policy was not checked")
-	}
 }
 
 // The model is a controlled verifier here: this checks the evidence and draft
@@ -63,21 +50,17 @@ func TestDocumentReviewsRetainPrimarySourceDespiteLossySummary(t *testing.T) {
 		}
 		return !strings.Contains(string(workflowJSON(input)), `"text":"`+bad+`"`)
 	}
-	chatWorkflowModel(t, s, func(M) any { return M{} }, func(input M) any {
-		return M{"allowed": verify(input), "require_review": false, "reason": "Сохранить рекомендацию без назначения ответственного."}
-	}, nil, func(input M) any {
+	chatWorkflowModel(t, s, func(M) any { return M{} }, nil, nil, func(input M) any {
 		return M{"valid": verify(input), "issues": []string{"Проверить статус рекомендации."}}
 	})
 	policyJob(t, s, func(q *request) {
-		if boolean(q.chatToolPolicy(original, M{}, tool, args, nil), "allowed") {
-			t.Error("Unfounded assignment passed preflight")
+		decision := M{"answer": "Презентация подготовлена.", "completion": M{"status": "achieved", "basis": "Файл сохранён."}}
+		bad := []M{{"tool_id": tool["id"], "arguments": args, "status": "COMPLETED", "result": M{"download_url": "/api/v1/files/11111111-2222-4333-8444-555555555555/download"}}}
+		if boolean(q.chatCompletionReview(original, M{}, M{}, decision, bad, []M{tool}), "valid") {
+			t.Error("Unfounded assignment passed the completion review")
 		}
 		args = M{"slides": []M{{"blocks": []M{{"type": "text", "text": good}}}}}
-		if !boolean(q.chatToolPolicy(original, M{}, tool, args, nil), "allowed") {
-			t.Error("Corrected recommendation was not accepted")
-		}
 		obs := []M{{"tool_id": tool["id"], "arguments": args, "status": "COMPLETED", "result": M{"download_url": "/api/v1/files/11111111-2222-4333-8444-555555555555/download"}}}
-		decision := M{"answer": "Презентация подготовлена.", "completion": M{"status": "achieved", "basis": "Файл сохранён."}}
 		if !boolean(q.chatCompletionReview(original, M{}, M{}, decision, obs, []M{tool}), "valid") {
 			t.Error("Corrected artifact lost its evidence at completion")
 		}
@@ -85,7 +68,7 @@ func TestDocumentReviewsRetainPrimarySourceDespiteLossySummary(t *testing.T) {
 			t.Error("Ordinary planning unnecessarily repeats the transcript")
 		}
 	})
-	if checks != 3 {
+	if checks != 2 {
 		t.Fatal("Missing document reviews", checks)
 	}
 }

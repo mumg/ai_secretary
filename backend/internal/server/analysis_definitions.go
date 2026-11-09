@@ -30,7 +30,6 @@ var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
 	"chat_program_step":                 {Label: "Выполнение и донасыщение шага плана чата"},
 	"chat_program_correct":              {Label: "Коррекция пакетной программы чата"},
 	"chat_program_final":                {Label: "Итог пакетной программы чата"},
-	"chat_program_policy":               {Label: "Пакетная проверка политики чата"},
 	"chat_tools":                        {Label: "Выбор и выполнение инструментов"},
 	"chat_address_book":                 {Label: "Поиск адресатов в адресной книге"},
 	"archive_reference_selection":       {Label: "Выбор источников архива"},

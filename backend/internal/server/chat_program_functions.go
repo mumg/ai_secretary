@@ -16,6 +16,9 @@ func (q *request) workflowChatProgram(n workflowNode, env, step, run M) (string,
 		original := q.get("chat_requests", str(run, "object_id"))
 		input := q.chatTimeInput(M{"parameters": workflowClone(obj(c, "_program_arguments")), "user_request": original["query"], "object_context": original["object_context"], "attached_files": q.chatFileContext(original), "user_updates": original["user_updates"]})
 		agent := M{"turn": 0, "observations": []M{}, "skills": q.chatWorkingSkills(original), "program_function": true}
+		if state := obj(c, "_chat_permissions"); len(state) > 0 {
+			agent["permissions"] = workflowClone(state)
+		}
 		c["tool_agent"] = agent
 		env["original"] = original
 		if problem := q.chatProgramAccept(obj(n.Parameters, "plan"), input, agent, original, original, q.toolCatalog()); problem != "" {

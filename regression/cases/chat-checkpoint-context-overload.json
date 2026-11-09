@@ -9,7 +9,7 @@
     "TestPolicyKeepsUserEvidenceWithoutSkillResourceBodies",
     "TestChatPolicyDirectVerdictHonorsExplicitReasoning",
     "TestDocumentReviewsRetainPrimarySourceDespiteLossySummary",
-    "TestLiveChatPolicyPreservesSourceMeaning",
+    "TestLiveChatCompletionPreservesSourceMeaning",
     "TestLiveMWSPresentationSimulatedUser"
   ]
 }

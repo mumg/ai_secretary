@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 
 	"github.com/dop251/goja"
@@ -81,11 +82,66 @@ func chatProgramAssertionNames(fn *ast.FunctionLiteral, expression ast.Node) err
 	var problem error
 	chatProgramAssertionWalk(expression, func(node any) bool {
 		if id, ok := node.(*ast.Identifier); ok && !known[id.Name.String()] && problem == nil {
-			problem = fmt.Errorf("assertions reference undeclared variable %q; use a variable declared in the program's top-level scope (for example preview.status), not an implicit result", id.Name.String())
+			name := id.Name.String()
+			if owner := chatProgramNestedOwner(fn, name); owner != "" {
+				problem = fmt.Errorf("assertions reference %q, which is declared inside function %s, not at the program's top level. The program is already the body of an async function: write its statements at top level without a wrapper function such as async function main()", name, owner)
+			} else {
+				problem = fmt.Errorf("assertions reference undeclared variable %q; use a variable declared in the program's top-level scope (for example preview.status), not an implicit result", name)
+			}
 		}
 		return problem == nil
 	})
 	return problem
+}
+
+// The name of a top-level function whose body declares name, or "".
+func chatProgramNestedOwner(fn *ast.FunctionLiteral, name string) string {
+	for _, statement := range fn.Body.List {
+		declaration, ok := statement.(*ast.FunctionDeclaration)
+		if !ok || declaration.Function == nil {
+			continue
+		}
+		found := false
+		chatProgramAssertionWalk(declaration.Function.Body, func(node any) bool {
+			if b, ok := node.(*ast.Binding); ok {
+				chatProgramAssertionWalk(b.Target, func(target any) bool {
+					if id, ok := target.(*ast.Identifier); ok && id.Name.String() == name {
+						found = true
+					}
+					return !found
+				})
+			}
+			return !found
+		})
+		if found {
+			if declaration.Function.Name != nil {
+				return declaration.Function.Name.Name.String() + "()"
+			}
+			return "(anonymous)"
+		}
+	}
+	return ""
+}
+
+// A body made only of function declarations runs nothing: the model wrapped
+// the program in a function it never calls.
+func chatProgramUncalledWrapper(fn *ast.FunctionLiteral) error {
+	names := []string{}
+	for _, statement := range fn.Body.List {
+		switch s := statement.(type) {
+		case *ast.FunctionDeclaration:
+			if s.Function != nil && s.Function.Name != nil {
+				names = append(names, s.Function.Name.Name.String()+"()")
+			}
+		case *ast.EmptyStatement:
+		default:
+			return nil
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return fmt.Errorf("program only declares %s and never calls it, so nothing would run. The program is already the body of an async function: write its statements at top level without a wrapper function", strings.Join(names, ", "))
 }
 
 // Property names such as preview.status are not variable references. Computed

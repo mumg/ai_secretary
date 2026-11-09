@@ -1,0 +1,8 @@
+{
+  "id": "chat-context-direct-reading",
+  "condition": "Планировщик должен осмыслить учебный объект в контексте или запись памяти, а затем изменить объект контекста.",
+  "incorrect": "Чтение для осмысления выполняется JavaScript-программой, а модель получает лишь описание структуры результата.",
+  "expected": "Память и контекст для осмысления читаются прямыми инструментами prepare_context. Скрипт может читать объект контекста с purpose=transform при объявленном сохранении; область доступа сохраняется.",
+  "checks": ["TestChatContextReadsRequireDirectPreparation", "TestChatContextPreparationUsesScopedReadHandlers"],
+  "status": "implemented_not_run"
+}

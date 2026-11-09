@@ -1,0 +1,12 @@
+{
+  "id": "chat-program-uncalled-wrapper",
+  "kind": "chat_program_uncalled_wrapper",
+  "status": "implemented",
+  "condition": "A synthetic presentation batch checks a saved layout and then builds the file. The planner writes the whole program as async function main() { ... } and never calls main; its assertions name variables declared inside main.",
+  "reported_behavior": "Static validation rejects the program only with \"assertions reference undeclared variable\", naming the variable but not the cause. The correction does not learn that the wrapper hides the variables and would also run nothing.",
+  "expected_behavior": "Validation states that the program only declares main() and never calls it, and that the program is already an async function body to be written at top level. When the wrapper is called, an assertion on its local variable names the function that declares it. The planner rules forbid wrapping the program in a function.",
+  "checks": [
+    "TestChatProgramRejectsUncalledWrapperFunction"
+  ],
+  "remaining_validation": "Executable anonymized check added; the test suite and a live model scenario have not been run."
+}

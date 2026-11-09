@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {configureRasterResources,createTextMeasurer} from './raster-runtime.mjs';
-import {renderPresentationPreview,presentationLayout,preparePresentationLayout,drawChart} from './presentation-preview.mjs';
+import {renderPresentationPreview,presentationLayout,preparePresentationLayout,drawChart,inspectPresentation} from './presentation-preview.mjs';
 import {createPptx,readPptx,unpack} from './engine.mjs';
 import {handlers} from './plugin.mjs';
 configureRasterResources({wasm:(await readFile(new URL('./node_modules/@resvg/resvg-wasm/index_bg.wasm',import.meta.url))).toString('base64'),font:(await readFile(new URL('./assets/fonts/Arimo.ttf',import.meta.url))).toString('base64')});
@@ -212,4 +212,63 @@ test('Office owns source page validation for generic raster delivery',async()=>{
  await assert.rejects(renderPresentationPreview({slides:[{id:'repeat',blocks:[]},{id:'repeat',blocks:[]}]}),/unique/);
  const result=await renderPresentationPreview({page:2,slides:[{blocks:[]},{blocks:[]}]});
  assert.equal(result.format,'pages');assert.equal(result.pages[0].position,1);assert.equal(result.pages[0].key,'slide-2');
+});
+test('layout errors name the caller block path, including after an automatic title',async()=>{
+ const slide=blocks=>({spec:{slides:[{id:'neutral',title:'Учебный раздел',blocks}]}});
+ await assert.rejects(createPptx(slide([{type:'text',text:'Первый',x:1,y:2,w:4,h:1},{type:'text',text:'Второй',x:12,y:2,w:4,h:1}]).spec),/\/slides\/0\/blocks\/1: block exceeds the 13\.333 x 7\.5 in canvas: x\+w=16\.000/);
+ await assert.rejects(createPptx(slide([{type:'text',role:'page_number',text:'Страница 3',x:12,y:7,w:.6,h:.3}]).spec),/\/slides\/0\/blocks\/0: role page_number requires/);
+ await assert.rejects(createPptx({slides:[{id:'same',blocks:[]},{id:'same',blocks:[]}]}),/\/slides\/1\/id: slide ids must be unique; same is repeated/);
+ await assert.rejects(createPptx({slides:[{blocks:[{type:'chart',chart_type:'bar',x:1,y:1,w:6,h:4,series:[{name:'Ряд',labels:['А','Б'],values:[1]}]}]}]}),/\/slides\/0\/blocks\/0: each chart series/);
+});
+test('PPTX geometry accepts the full schema canvas and reports reduced font sizes',async()=>{
+ const report={};
+ const text=Array.from({length:6},(_,i)=>`Учебная строка номер ${i+1}`).join('\n');
+ await createPptx({theme:{min_font_size:12},slides:[{id:'edge',blocks:[{type:'text',text:'7',role:'page_number',x:13.1,y:7.2,w:.2,h:.3,font_size:9},{type:'text',text,x:1,y:1,w:8,h:1.6,font_size:28}]}]},undefined,report);
+ assert.equal(report.font_adjustments.length,1);
+ assert.equal(report.font_adjustments[0].path,'/slides/0/blocks/1');
+ assert.equal(report.font_adjustments[0].requested_font_size,28);
+ assert.ok(report.font_adjustments[0].font_size<28&&report.font_adjustments[0].font_size>=12);
+});
+test('null table cells render empty instead of the word null',async()=>{
+ for(const theme of [{},{min_font_size:14}]){
+  const file=await createPptx({theme,slides:[{id:'cells',blocks:[{type:'table',rows:[['Поле','Значение'],['Пусто',null]],x:1,y:1,w:8,h:2}]}]});
+  assert.deepEqual(readPptx(file).items[0].blocks.find(b=>b.type==='table').rows[1],['Пусто','']);
+ }
+});
+test('create tools explain a missing output extension instead of concealing it',async()=>{
+ await assert.rejects(handlers().create_pptx({slides:[{blocks:[]}]}),error=>error.name==='ToolInputError'&&/\/filename: a file name ending with \.pptx/.test(error.message));
+});
+test('inspection reports every layout problem with its correction without rendering',async()=>{
+ const text=Array.from({length:12},(_,i)=>`Учебный пункт ${i+1}`).join('\n');
+ const input={theme:{min_font_size:18},slides:[
+  {id:'first',title:'Учебный раздел',blocks:[{type:'text',text:'Подзаголовок',x:.6,y:.4,w:8,h:.6,font_size:24},{type:'text',text,x:.6,y:1.6,w:6,h:1},{type:'text',text:'Выход',x:12,y:2,w:4,h:1}]},
+  {id:'second',blocks:[{type:'bullets',items:['Первый','Второй'],x:1,y:1,w:6,h:3},{type:'text',text:'Поверх',x:3,y:2,w:5,h:1},{type:'text',role:'page_number',text:'стр. 2',x:12.5,y:7,w:.5,h:.3},{type:'text',text:'Без координат'}]},
+ ]};
+ const result=await inspectPresentation(input);
+ assert.equal(result.ok,false);assert.equal(result.slides_count,2);
+ const paths=result.errors.map(item=>item.path);
+ assert.deepEqual(paths,['/slides/0/blocks/1','/slides/0/blocks/2','/slides/1/blocks/2']);
+ assert.ok(result.errors[0].required_h>1);assert.equal(typeof result.errors[0].fits_canvas,'boolean');
+ assert.match(result.errors[1].message,/x\+w=16\.000/);
+ assert.ok(result.warnings.some(item=>item.path==='/slides/0/title'&&/blocks\/0/.test(item.message)));
+ assert.ok(result.warnings.some(item=>item.path==='/slides/1/blocks/0'&&item.other_path==='/slides/1/blocks/1'&&/overlap/.test(item.message)));
+ assert.ok(result.warnings.some(item=>item.path==='/slides/1/blocks/3'&&/x, y, w, h omitted/.test(item.message)));
+ const page=await inspectPresentation({...input,page:2});
+ assert.equal(page.page,2);assert.ok(page.errors.every(item=>item.path.startsWith('/slides/1/')));
+ await assert.rejects(renderPresentationPreview(input),/\/slides\/0\/blocks\/1/);
+});
+test('inspection passes a corrected layout and reports a reduced font with the height that keeps it',async()=>{
+ const text=Array.from({length:4},(_,i)=>`Учебная строка ${i+1}`).join('\n');
+ const input={theme:{min_font_size:18},slides:[{id:'only',blocks:[{type:'text',text,x:.6,y:1,w:8,h:1.4,font_size:24}]}]};
+ const result=await inspectPresentation(input);
+ assert.equal(result.ok,true);assert.deepEqual(result.errors,[]);
+ const reduced=result.warnings.find(item=>item.path==='/slides/0/blocks/0'&&item.requested_font_size===24);
+ assert.ok(reduced&&reduced.font_size<24&&reduced.suggested_h>1.4&&reduced.fits_canvas===true);
+ input.slides[0].blocks[0].h=reduced.suggested_h;
+ const fixed=await inspectPresentation(input);
+ assert.equal(fixed.ok,true);assert.deepEqual(fixed.warnings,[]);
+});
+test('inspect_pptx handler returns a plain result without preview or file output',async()=>{
+ const result=await handlers().inspect_pptx({slides:[{id:'only',blocks:[{type:'text',text:'Учебный текст',x:1,y:1,w:6,h:1}]}]});
+ assert.equal(result.ok,true);assert.equal(result.preview_output,undefined);assert.equal(result.binary_output,undefined);
 });

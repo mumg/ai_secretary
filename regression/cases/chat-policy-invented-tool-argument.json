@@ -1,0 +1,17 @@
+{
+  "id": "chat-policy-invented-tool-argument",
+  "kind": "chat_policy_invented_tool_argument",
+  "status": "implemented",
+  "condition": "A synthetic presentation task uses an active design skill whose instructions mention a destination folder next to saving the working layout. The batch program saves the layout through the core working-context save tool, whose input schema has no destination argument; the folder belongs to the layout data for the export tool.",
+  "reported_behavior": "The batch policy review rejects the whole program with allowed=false, class tool and no tool_id, citing the skill methodology. Its reason tells the correction step to add destination: temporary to the save-tool arguments, an argument the save schema does not declare, so following the instruction would fail schema validation.",
+  "expected_behavior": "No model reviews argument formats before execution. The goal review of the whole batch sets chat context permission flags only from the user's own quoted words; each tool declares the flag it needs and the common tool start checks it, so internal working-context saves need none. A missing flag fails the call with the tool and flag named. Whether the goal was reached is decided after the batch. Replanning sets the flags again at the goal review.",
+  "checks": [
+    "TestChatInternalSaveNeedsNoPermissionOrPolicyArgument",
+    "TestChatToolPermissionDefaults",
+    "TestChatPermissionsComeOnlyFromUserWords",
+    "TestChatPermissionProblemChecksTheChatContextFlag",
+    "TestChatGoalReviewContractListsEveryPermissionFlag",
+    "TestChatProgramDiscoveryCannotBypassWritePreflight"
+  ],
+  "remaining_validation": "The LLM policy is removed and replaced by chat context permission flags. Executable anonymized checks added; the test suite and a live model scenario have not been run."
+}

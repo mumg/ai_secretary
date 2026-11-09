@@ -332,24 +332,6 @@ func (a *chatLegacyAdapter) observation(actual, input M) M {
 
 // Batch policy carries declarations; old fixtures inspect one concrete tool.
 // Populate their view from the exact call that this adapter generated.
-func (a *chatLegacyAdapter) policyInput(input M) M {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	task := a.tasks[hash(input["user_request"])]
-	if task == nil || len(obj(input, "tool")) > 0 || len(workflowRecords(input["static_effects"])) != 1 {
-		return input
-	}
-	id := str(workflowRecords(input["static_effects"])[0], "tool_id")
-	for _, call := range task.calls {
-		if call["tool_id"] == id {
-			input = workflowClone(input)
-			input["tool"], input["arguments"] = M{"id": id}, call["arguments"]
-			break
-		}
-	}
-	return input
-}
-
 func (a *chatLegacyAdapter) plan(task *chatLegacyTask, input, decision M) M {
 	task.steps++
 	task.calls = chatLegacyCalls(decision)

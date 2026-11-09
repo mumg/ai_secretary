@@ -71,7 +71,7 @@ func TestChatProgramDiscoveryContinuesAfterRestartWithoutReplanning(t *testing.T
 	for _, write := range []bool{false, true} {
 		t.Run(fmt.Sprint("write=", write), func(t *testing.T) {
 			s := testServer(t)
-			planning, final, policies := 0, 0, 0
+			planning, final := 0, 0
 			plan := syntheticDiscoveredProgram(write)
 			chatWorkflowProgramModel(t, s, func(input M) any {
 				if boolean(input, "classification_only") {
@@ -91,12 +91,11 @@ func TestChatProgramDiscoveryContinuesAfterRestartWithoutReplanning(t *testing.T
 					t.Errorf("unexpected replanning: %v", input["program_error"])
 				}
 				return workflowClone(plan)
-			}, func(input M) any {
-				policies++
-				if !write || obj(input, "tool")["id"] != "core.create_task" || obj(input, "arguments")["title"] != "Synthetic discovered task" {
-					t.Error("policy did not receive discovered action and concrete arguments")
+			}, nil, func(input M) any {
+				if !write {
+					return M{"faithful": true, "issues": []string{}, "permissions": []M{}}
 				}
-				return M{"allowed": true, "require_review": true, "reason": "Synthetic task requires approval"}
+				return M{"faithful": true, "issues": []string{}, "permissions": []M{{"flag": "task_write", "quote": "Создай учебную задачу", "require_review": true}}}
 			})
 			query := "Покажи возможности приложения"
 			if write {
@@ -137,12 +136,8 @@ func TestChatProgramDiscoveryContinuesAfterRestartWithoutReplanning(t *testing.T
 				pumpToolWorkflow(t, restarted, 40)
 			}
 			row := M(call(t, restarted, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-			expectedPolicies := 0
-			if write {
-				expectedPolicies = 1
-			}
-			if row["status"] != "COMPLETED" || planning != 1 || final != 1 || policies != expectedPolicies {
-				t.Fatal("search caused extra planning or bypassed policy", row["status"], row["error"], planning, final, policies)
+			if row["status"] != "COMPLETED" || planning != 1 || final != 1 {
+				t.Fatal("search caused extra planning or bypassed the permission gate", row["status"], row["error"], planning, final)
 			}
 			policyJob(t, restarted, func(q *request) {
 				tools := q.rows(`SELECT details->>'tool_id' AS tool FROM chat_activity WHERE request_id=$1 AND kind='tool'`, turn["id"])
@@ -158,7 +153,7 @@ func TestChatProgramDiscoveryContinuesAfterRestartWithoutReplanning(t *testing.T
 }
 
 func TestChatProgramDiscoveryCannotBypassWritePreflight(t *testing.T) {
-	for _, scenario := range []string{"undeclared_effect", "invalid_arguments", "policy_denied"} {
+	for _, scenario := range []string{"undeclared_effect", "invalid_arguments", "permission_denied"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := testServer(t)
 			plan := syntheticDiscoveredProgram(true)
@@ -170,15 +165,16 @@ func TestChatProgramDiscoveryCannotBypassWritePreflight(t *testing.T) {
 			if scenario == "invalid_arguments" {
 				plan["program"] = strings.Replace(str(plan, "program"), `{title:"Synthetic discovered task"}`, `{title:[]}`, 1)
 			}
-			policies := 0
 			chatWorkflowProgramModel(t, s, func(input M) any {
 				if boolean(input, "classification_only") {
 					return M{"category": "tools"}
 				}
 				return workflowClone(plan)
-			}, func(M) any {
-				policies++
-				return M{"allowed": false, "require_review": false, "reason": "Synthetic policy denial"}
+			}, nil, func(M) any {
+				if scenario == "permission_denied" {
+					return M{"faithful": true, "issues": []string{}, "permissions": []M{}}
+				}
+				return M{"faithful": true, "issues": []string{}, "permissions": []M{{"flag": "task_write", "quote": "Создай учебную задачу", "require_review": false}}}
 			})
 			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Создай учебную задачу"}, 202).(map[string]any))
 			s.processChat(context.Background())
@@ -192,12 +188,12 @@ func TestChatProgramDiscoveryCannotBypassWritePreflight(t *testing.T) {
 			if !failed {
 				t.Fatal("invalid dynamic write was not rejected")
 			}
-			wantPolicies := 0
-			if scenario == "policy_denied" {
-				wantPolicies = 1
-			}
-			if policies != wantPolicies {
-				t.Fatal("unexpected policy calls", policies)
+			if scenario == "permission_denied" {
+				policyJob(t, s, func(q *request) {
+					if num(q.one(`SELECT count(*) AS n FROM chat_activity WHERE request_id=$1 AND kind='program_error' AND details::text LIKE '%task_write%'`, turn["id"]), "n") == 0 {
+						t.Fatal("missing flag did not name the denied tool permission")
+					}
+				})
 			}
 			policyJob(t, s, func(q *request) {
 				if num(q.one(`SELECT count(*) AS n FROM tasks WHERE title='Synthetic discovered task'`), "n") != 0 {

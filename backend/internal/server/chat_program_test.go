@@ -177,7 +177,7 @@ func TestChatProgramCorrectionAndRestartNeverRepeatApprovedWrite(t *testing.T) {
 	plan["program"] = `const task=await tools.call("core.create_task",{title:"Synthetic batch task"}); assert(false,"synthetic failure after write");return task;`
 	plan["assertions"] = []string{"typeof task.id==='string'"}
 	plan["declarations"] = []M{{"step_id": "write", "tool_id": "core.create_task", "side_effects": true, "expected_result": "Учебная задача", "max_calls": 1, "require_review": true}}
-	planning, corrections, policies, final := 0, 0, 0, 0
+	planning, corrections, final := 0, 0, 0
 	chatWorkflowProgramModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}
@@ -194,9 +194,6 @@ func TestChatProgramCorrectionAndRestartNeverRepeatApprovedWrite(t *testing.T) {
 		}
 		planning++
 		return workflowClone(plan)
-	}, func(M) any {
-		policies++
-		return M{"allowed": true, "require_review": true, "reason": "Учебное действие разрешено после согласования"}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Создай учебную задачу после моего подтверждения"}, 202).(map[string]any))
 	s.processChat(context.Background())
@@ -215,8 +212,8 @@ func TestChatProgramCorrectionAndRestartNeverRepeatApprovedWrite(t *testing.T) {
 	restarted := New(s.Pool, s.Config, s.Version)
 	pumpToolWorkflow(t, restarted, 60)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || planning != 1 || corrections != 1 || policies != 1 || final != 1 {
-		t.Fatal(row["status"], row["error"], planning, corrections, policies, final)
+	if row["status"] != "COMPLETED" || planning != 1 || corrections != 1 || final != 1 {
+		t.Fatal(row["status"], row["error"], planning, corrections, final)
 	}
 	policyJob(t, s, func(q *request) {
 		if num(q.one(`SELECT count(*) AS n FROM tasks WHERE title='Synthetic batch task'`), "n") != 1 {

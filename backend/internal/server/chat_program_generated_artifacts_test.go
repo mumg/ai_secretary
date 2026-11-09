@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestChatProgramGeneratedArtifactsSurvivePolicyCorrectionAndRestart(t *testing.T) {
+func TestChatProgramGeneratedArtifactsSurviveGoalCorrectionAndRestart(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	xml := `<mxfile><diagram name="Synthetic"><mxGraphModel><root><mxCell id="0"/></root></mxGraphModel></diagram></mxfile>`
@@ -24,7 +24,7 @@ func TestChatProgramGeneratedArtifactsSurvivePolicyCorrectionAndRestart(t *testi
 	})
 	plugin := uploadSourcePluginPackage(t, s, raw, 201)
 	createID, previewID := str(plugin, "id")+":create", str(plugin, "id")+":preview"
-	planning, policies := 0, 0
+	planning, reviews := 0, 0
 	var artifactID string
 	chatWorkflowProgramModel(t, s, func(input M) any {
 		if strings.Contains(string(workflowJSON(input)), "<mxfile>") {
@@ -39,15 +39,14 @@ func TestChatProgramGeneratedArtifactsSurvivePolicyCorrectionAndRestart(t *testi
 		planning++
 		p := syntheticChatProgram()
 		p["understanding"] = M{"goal": "Create and show a synthetic diagram", "scope": []string{"Synthetic diagram"}, "completion_criteria": []string{"File saved", "Preview shown"}}
-		p["plan"], p["call_budget"] = []string{"Read saved XML", "Create file", "Find preview", "Show preview"}, 4
+		p["plan"], p["call_budget"] = []string{"Use saved XML", "Create file", "Find preview", "Show preview"}, 3
 		p["declarations"] = []M{
-			{"step_id": "read", "tool_id": "core.chat_context.read", "side_effects": false, "expected_result": "Original XML", "max_calls": 1, "require_review": false},
 			{"step_id": "create", "tool_id": createID, "side_effects": true, "expected_result": "Saved file", "max_calls": 1, "require_review": false},
 			{"step_id": "search", "tool_id": "core.tools.search", "side_effects": false, "expected_result": "Preview contract", "max_calls": 1, "require_review": false},
 			{"step_id": "preview", "tool_id": "", "tool_query": previewID, "side_effects": true, "expected_result": "Preview shown", "max_calls": 1, "require_review": false},
 		}
 		p["program"] = fmt.Sprintf(`const ref=input.artifacts.diagram;
-const data=await tools.call("core.chat_context.read",{id:ref.id,revision:ref.revision,path:ref.path,full:true},{step_id:"read"});
+const data={value:ref.value};assert(data.value,"materialized source");
 const file=await tools.call(%q,data.value,{step_id:"create"});
 const found=await tools.search(%q,{step_id:"search"});
 const tool=found.items.find(t=>t.id===%q); assert(tool,"preview contract");
@@ -62,41 +61,29 @@ return {model_output:{file_id:file.id,preview_id:preview.preview_id}};`, createI
 				t.Error("correction lost the persisted artifact", ref)
 			}
 			artifactID = str(ref, "id")
-			p["program"] = "assert(true,\"synthetic policy correction\");\n" + str(p, "program")
+			p["program"] = "assert(true,\"synthetic goal correction\");\n" + str(p, "program")
 		}
 		return p
-	}, func(input M) any {
+	}, nil, func(input M) any {
 		if strings.Contains(string(workflowJSON(input)), "<mxfile>") {
-			t.Error("policy received a duplicate XML body")
+			t.Error("goal review received a duplicate XML body")
 		}
-		if input["program"] != nil {
-			policies++
-			if len(workflowRecords(input["declarations"])) != 4 {
-				t.Error("policy lost read/search/dynamic declarations")
-			}
-			for _, d := range workflowRecords(input["declarations"]) {
-				if str(d, "step_id") == "preview" {
-					if _, exists := d["tool_id"]; exists || d["tool_query"] != previewID {
-						t.Error("policy received an ambiguous discovery selector", d)
-					}
-				}
-			}
-			if policies == 1 {
-				return M{"allowed": false, "require_review": false, "reason": "Synthetic policy correction"}
-			}
+		reviews++
+		if reviews == 1 {
+			return M{"faithful": false, "issues": []string{"Synthetic goal correction"}}
 		}
-		return M{"allowed": true, "require_review": false, "reason": "Requested synthetic diagram"}
+		return M{"faithful": true, "issues": []string{}}
 	})
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Создай учебную диаграмму через " + createID + " и покажи через " + previewID}, 202).(map[string]any))
 	s.processChat(t.Context())
-	for i := 0; i < 40 && policies == 0; i++ {
+	for i := 0; i < 40 && reviews == 0; i++ {
 		pumpToolWorkflow(t, s, 1)
 	}
 	// The rejection may be corrected and rechecked within the same step; the
 	// restart below must still reuse the generated data without new planning.
-	if policies < 1 || planning < 1 || planning > 2 || planning < policies {
-		t.Fatal("did not stop at the pre-execution policy rejection", policies, planning)
+	if reviews < 1 || planning < 1 || planning > 2 {
+		t.Fatal("did not stop at the pre-execution goal rejection", reviews, planning)
 	}
 	chatProgramVMs.Lock()
 	clear(chatProgramVMs.items)
@@ -116,8 +103,8 @@ return {model_output:{file_id:file.id,preview_id:preview.preview_id}};`, createI
 	ragReaderInvoke(t, restarted, plugin, "workflow:component-complete", M{"step_id": step["id"], "lease_token": step["lease_token"], "result": M{}, "preview_output": M{"format": "pages", "pages": []M{{"key": "page-1", "position": 0, "title": "Synthetic", "media_type": "image/png", "data_base64": base64.StdEncoding.EncodeToString(previewPNG("synthetic"))}}}}, 200)
 	pumpToolWorkflow(t, restarted, 30)
 	row := M(call(t, restarted, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || planning != 2 || policies != 2 {
-		t.Fatal("correction did not reuse generated data", row["status"], row["error"], planning, policies)
+	if row["status"] != "COMPLETED" || planning != 2 || reviews < 2 {
+		t.Fatal("correction did not reuse generated data", row["status"], row["error"], planning, reviews)
 	}
 	policyJob(t, restarted, func(q *request) {
 		if str(obj(obj(q.chatContextRecord(artifactID, q.previewSession(turn), false), "value"), "result"), "xml") != xml {
@@ -134,19 +121,11 @@ return {model_output:{file_id:file.id,preview_id:preview.preview_id}};`, createI
 	})
 }
 
-func TestChatProgramPolicySelectorsPreserveExecutionContract(t *testing.T) {
+func TestChatProgramDynamicSelectorsPreserveExecutionContract(t *testing.T) {
 	plan := syntheticChatProgram()
 	plan["declarations"] = []M{{"step_id": "preview", "tool_id": "", "tool_query": "synthetic diagram preview", "side_effects": true, "expected_result": "Preview shown", "max_calls": 1, "require_review": false}}
 	if problem := chatProgramValidation(plan, nil); problem != "" {
 		t.Fatal("canonical dynamic declaration rejected", problem)
-	}
-	before := hash(plan)
-	declarations := chatProgramPolicyDeclarations(plan)
-	if _, exists := declarations[0]["tool_id"]; exists || str(declarations[0], "tool_query") != "synthetic diagram preview" {
-		t.Fatal("policy must see only the active selector", declarations)
-	}
-	if hash(plan) != before {
-		t.Fatal("policy projection changed the executable plan")
 	}
 	for _, d := range []M{
 		{"step_id": "preview", "tool_id": "synthetic.preview", "tool_query": "synthetic preview"},
@@ -157,10 +136,6 @@ func TestChatProgramPolicySelectorsPreserveExecutionContract(t *testing.T) {
 		if problem := chatProgramValidation(plan, nil); !strings.Contains(problem, "nonempty value") {
 			t.Fatal("invalid selectors bypassed deterministic validation", d, problem)
 		}
-	}
-	plan["declarations"] = []M{{"step_id": "static", "tool_id": "synthetic.preview", "tool_query": ""}}
-	if _, exists := chatProgramPolicyDeclarations(plan)[0]["tool_query"]; exists {
-		t.Fatal("static policy view retained an empty query")
 	}
 }
 

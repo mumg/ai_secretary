@@ -5,6 +5,9 @@ func chatSkillPreparationTool(id string) bool {
 }
 
 func chatProgramSkillProblem(id string) string {
+	if chatPlannerContextRead(id) && id != "core.chat_context.read" {
+		return chatContextReadInstruction()
+	}
 	if chatSkillPreparationTool(id) {
 		return "Чтение и поиск навыков внутри программы запрещены. Используй action=prepare_skills вне скрипта: получи инструкции и нужные ресурсы в контекст планировщика, затем составь программу. Инструмент: " + id
 	}

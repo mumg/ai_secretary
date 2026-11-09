@@ -78,6 +78,11 @@
     "idempotent": {
       "type": "boolean"
     },
+    "requires_permission": {
+      "type": "string",
+      "enum": ["none", "send_mail", "calendar_write", "task_write", "memory_write", "app_admin", "external_write"],
+      "description": "Chat context permission flag the tool needs. Absent: binary file tools need none, other effects need external_write."
+    },
     "binary_output": {
       "type": "boolean",
       "description": "Host-saved binary result; requires file_transport=binary, side_effects and idempotent."

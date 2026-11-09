@@ -20,15 +20,16 @@ func TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement(t *testin
 			return M{"action": "call", "tool_id": "core.create_task", "arguments": M{"title": "Synthetic forbidden task"}}
 		}
 		return M{"action": "answer", "answer": "Задача не создана: действие запрещено действующими правилами.", "completion": M{"status": "blocked", "basis": "Создание задачи запрещено действующими правилами."}}
-	}, func(M) any {
-		return M{"allowed": false, "require_review": false, "reason": "Создание задачи запрещено действующими правилами."}
-	}, nil, func(input M) any {
+	}, nil, func(M) any {
+		// No permission flag: the request text grants none for task creation.
+		return M{"faithful": true, "issues": []string{}, "permissions": []M{}}
+	}, func(input M) any {
 		reviews.Add(1)
 		valid := input["review_mode"] == "blocked" && input["achievement_required"] == false && obj(obj(input, "proposed_decision"), "completion")["status"] == "blocked"
 		obs := workflowRecords(input["observations"])
 		denied := false
 		for _, row := range obs {
-			denied = denied || row["status"] == "program_error" && strings.Contains(string(workflowJSON(row["error"])), "запрещено")
+			denied = denied || row["status"] == "program_error" && strings.Contains(string(workflowJSON(row["error"])), "task_write")
 		}
 		valid = valid && denied
 		return M{"valid": valid, "issues": []string{}}

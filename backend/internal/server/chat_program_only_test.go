@@ -18,7 +18,7 @@ func TestChatProgramCannotBeDisabledByLegacyEnvironment(t *testing.T) {
 				check(json.Unmarshal(generationSchema("ChatProgramPlan", input), &schema))
 				for _, branch := range workflowRecords(schema["anyOf"]) {
 					action := str(obj(obj(branch, "properties"), "action"), "const")
-					if action != "program" && action != "prepare_skills" && action != "plan" && (action != "answer" || inProgress) {
+					if action != "program" && action != "prepare_skills" && action != "prepare_context" && action != "plan" && (action != "answer" || inProgress) {
 						t.Fatal("legacy setting enabled a non-program action", action)
 					}
 				}

@@ -212,30 +212,6 @@ func TestArchiveSearchToolReturnsGroundedExcerpts(t *testing.T) {
 	})
 }
 
-func TestChatPolicyDirectVerdictHonorsExplicitReasoning(t *testing.T) {
-	s := testServer(t)
-	thinking := make(chan bool, 3)
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body M
-		check(json.NewDecoder(r.Body).Decode(&body))
-		thinking <- body["think"] == true
-		json.NewEncoder(w).Encode(M{"message": M{"content": `{"allowed":true,"require_review":false,"reason":"Authorized"}`}, "done": true, "done_reason": "stop"})
-	}))
-	defer model.Close()
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "synthetic-policy"}}}, 200)
-	for _, mode := range []int{-1, 1, 0} {
-		if mode >= 0 {
-			call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/chat_tools", M{"connection_id": "default", "settings": M{"thinking": mode}}, 200)
-		}
-		policyJob(t, s, func(q *request) {
-			q.chatToolPolicy(M{"query": "Сохрани учебный документ"}, M{}, M{"id": "synthetic.write"}, M{"body": "Учебный текст"}, nil)
-		})
-		if got := <-thinking; got != (mode == 1) {
-			t.Fatalf("Policy reasoning=%v for explicit setting %d", got, mode)
-		}
-	}
-}
-
 func TestChatDecisionCallsRequestReasoningAndFallBackWhenUnsupported(t *testing.T) {
 	s := testServer(t)
 	var refused atomic.Int32
@@ -250,7 +226,7 @@ func TestChatDecisionCallsRequestReasoningAndFallBackWhenUnsupported(t *testing.
 			writeJSON(w, http.StatusBadRequest, M{"error": "synthetic-model does not support thinking"})
 			return
 		}
-		json.NewEncoder(w).Encode(M{"message": M{"content": `{"faithful":true,"issues":[]}`}, "done": true, "done_reason": "stop"})
+		json.NewEncoder(w).Encode(M{"message": M{"content": `{"faithful":true,"issues":[],"permissions":[]}`}, "done": true, "done_reason": "stop"})
 	}))
 	defer model.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "synthetic-model"}}}, 200)
@@ -296,7 +272,7 @@ func TestCompatibleServerRejectingReasoningEffortKeepsTemplateSwitch(t *testing.
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": `{"faithful":true,"issues":[]}`}}}}))
+		fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": `{"faithful":true,"issues":[],"permissions":[]}`}}}}))
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer model.Close()

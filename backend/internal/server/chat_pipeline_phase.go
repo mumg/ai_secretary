@@ -1,6 +1,9 @@
 package server
 
 func chatPipelinePhase(agent M) string {
+	if len(obj(agent, "replan_request")) > 0 {
+		return "planning"
+	}
 	if len(obj(obj(agent, "program"), "error")) > 0 {
 		return "correction"
 	}

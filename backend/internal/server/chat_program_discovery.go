@@ -38,6 +38,9 @@ func chatProgramRememberSearch(p M, toolID string, args M, result any, agents ..
 // Diagnose declaration failures without granting authorization. Matching the
 // step alone is never enough to execute a dynamically discovered tool.
 func chatProgramCallProblem(p, call, tool M) string {
+	if problem := chatProgramContextReadProblem(p, call); problem != "" {
+		return problem
+	}
 	id, step := str(call, "tool_id"), str(obj(call, "options"), "step_id")
 	if problem := chatProgramSkillProblem(id); problem != "" {
 		return problem

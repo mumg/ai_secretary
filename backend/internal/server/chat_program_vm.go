@@ -45,6 +45,9 @@ func chatProgramCompile(code string, assertions ...[]string) (*goja.Program, err
 	if err = chatProgramPrivateNames(fn); err != nil {
 		return nil, err
 	}
+	if err = chatProgramUncalledWrapper(fn); err != nil {
+		return nil, err
+	}
 	checks := []string{}
 	if len(assertions) > 0 {
 		for _, expr := range assertions[0] {

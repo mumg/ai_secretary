@@ -73,6 +73,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	chatRefreshCompletionReview(agent)
 	observations := workflowRecords(agent["observations"])
 	if q.chatRestoreReviewResults(observations) {
+		agent["chat_replan_reason"] = "Получен ответ пользователя на вопрос в чате"
 		agent["stalled_turns"] = 0
 		delete(agent, "last_problem")
 		delete(agent, "progress_warning")
@@ -131,6 +132,9 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		switch str(frame, "tool_id") {
 		case "core.review":
 			value = q.chatReviewResult(childID, result["review_answer"])
+			if state == "COMPLETED" {
+				agent["chat_replan_reason"] = "Получен ответ пользователя на вопрос в чате"
+			}
 			if obj(M{"value": value}, "value")["status"] == "REJECTED" {
 				state = "REJECTED"
 			}
@@ -175,7 +179,9 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		}
 	}
 	agent["children"], agent["observations"] = pending, observations
-	if len(pending) > 0 {
+	current := q.one(`SELECT user_updates,agent_plan,attachments FROM chat_requests WHERE id=$1`, original["id"])
+	replanning := q.chatReplanForUserInput(agent, original, current)
+	if len(pending) > 0 && !replanning {
 		details := []string{}
 		for _, frame := range pending {
 			if progress := str(frame, "progress"); progress != "" {
@@ -192,7 +198,6 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	for _, observation := range observations {
 		q.chatProgramStoreObservation(original, observation)
 	}
-	current := q.one(`SELECT user_updates,agent_plan,attachments FROM chat_requests WHERE id=$1`, original["id"])
 	fileContext := workflowClone(original)
 	fileContext["attachments"] = current["attachments"]
 	original["attachments"] = q.chatFileContext(fileContext)
@@ -284,6 +289,9 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	decisionInput := q.chatTimeInput(M{"phase": phase, "application_info": q.chatApplicationInfo(), "search_scope": chatSearchScope(original, q.projectSubtree(stringsArray(original["tag_ids"]))), "understanding": agent["understanding"], "current_step": agent["current_step"], "user_request": original["query"], "attached_files": original["attachments"], "user_identity": original["user_identity"], "object_context": q.chatModelObjectContext(original["object_context"]), "history": chatHistoryContext(original["history"]), "tools": available, "preferred_tool_ids": preferred, "catalog_size": len(catalog), "catalog_partial": len(available) < len(catalog), "discovery_tool_id": "core.tools.search", "available_skills": q.chatSkillCandidates(original, str(original, "query"), 8), "active_skills": q.chatActiveSkills(agent), "current_previews": q.chatPreviewContext(original), "working_context": q.chatContextIndex(original), "observations": q.chatSkillObservations(observations), "plan": planInput, "execution_progress": M{"turn": turn, "last_action": agent["last_action"], "consecutive_no_progress": int(num(agent, "stalled_turns")), "warning": agent["progress_warning"], "remaining_work": agent["delivery_remaining"]}, "user_updates": current["user_updates"]})
 	decisionInput["task_context"], decisionInput["conversation_memory"] = q.chatTaskSnapshot(original), q.chatDecisionContext(original)
 	decisionInput["continuation"] = agent["continuation"]
+	decisionInput["replan_request"] = agent["replan_request"]
+	decisionInput["context_preparation"] = agent["context_preparation"]
+	decisionInput["user_review_answers"] = chatUserReviewAnswers(agent)
 	decisionInput["skill_preparation"], decisionInput["skill_resource_refs"] = agent["skill_preparation"], agent["skill_resource_refs"]
 	decisionInput["skill_resources"] = q.chatSkillResourceContext(agent["skill_resource_refs"], workflowRecords(decisionInput["active_skills"]))
 	chatModelExecutionTimeline(decisionInput, original)
@@ -310,6 +318,9 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	prompt, purpose := chatPipelinePrompt(str(decisionInput, "pipeline_phase"), decisionInput), AnalysisPurpose("chat_program_plan")
 	if len(obj(agent, "execution_plan")) > 0 {
 		purpose = "chat_program_step"
+	}
+	if len(obj(agent, "replan_request")) > 0 {
+		prompt += "\nПолучены новые ответы или данные через чат. Сначала верни action=plan с пересмотренным планом. Учитывай user_review_answers и выполненные действия; прежний скрипт и его очередь не продолжаются."
 	}
 	var decision M
 	if len(obj(agent, "program")) > 0 {
@@ -341,9 +352,20 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			return wait()
 		}
 	}
+	if decision["action"] == "prepare_context" {
+		q.chatPrepareContext(decision, agent, original)
+		decided, progressed = true, true
+		return wait()
+	}
 	if decision["action"] == "prepare_skills" {
 		q.chatPrepareSkills(decision, agent, original)
 		decided, progressed = true, true
+		return wait()
+	}
+	if len(obj(agent, "replan_request")) > 0 && decision["action"] != "plan" {
+		q.chatProgramRecordStaticRejection(decision, agent, original, "Новые данные пользователя требуют перепланирования: сначала верни action=plan, учитывая новые ответы и уже полученные результаты. Старое исполнение остановлено.")
+		decided = true
+		q.chatAgentProgress(original["id"], step["id"], agent, false, live)
 		return wait()
 	}
 	if decision["action"] == "plan" {
@@ -415,6 +437,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		}
 		agent["goal_reviewed"] = reviewed
 		understandingChanged := hash(agent["understanding"]) != hash(understanding) || agent["understanding_updates"] != hash(current["user_updates"])
+		if understandingChanged && !reviewed {
+			// Flags belong to a reviewed understanding; an unreviewed one has none.
+			delete(agent, "permissions")
+		}
 		agent["understanding"], agent["understanding_updates"] = understanding, hash(current["user_updates"])
 		if understandingChanged {
 			q.chatSaveTaskUnderstanding(original, understanding)
@@ -591,18 +617,14 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 	}
 	requireReview := boolean(call, "require_review")
 	rules := str(q.settings(), "ai_instructions")
+	// Permission is a flag of the chat context set by the goal review; the
+	// tool only declares which flag it needs. Internal effects need none.
 	if chatToolHasSideEffects(tool, args) {
-		policy := M{"allowed": true}
-		if !q.chatProgramAuthorized(call, env, current, tool, args) {
-			if str(call, "program_contract_hash") != "" {
-				chatProgramCountLLM(obj(obj(obj(env, "context"), "tool_agent"), "program"), "chat_tools")
-			}
-			policy = q.chatToolPolicy(original, current, tool, args, observations, obj(obj(env, "context"), "tool_agent"))
+		problem, review := chatPermissionProblem(obj(obj(env, "context"), "tool_agent"), current, tool)
+		if problem != "" {
+			return nil, problem
 		}
-		if !boolean(policy, "allowed") {
-			return nil, str(policy, "reason")
-		}
-		requireReview = requireReview || boolean(policy, "require_review")
+		requireReview = requireReview || review
 	}
 	g := workflowLinear([]string{"core.trigger", id, "core.finish"})
 	g.Nodes[0].Parameters = M{"object_type": "chat"}
@@ -612,6 +634,10 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 	g.Nodes[1].Settings = M{"require_review": requireReview}
 	childEnv := workflowClone(env)
 	childEnv["context"] = M{"_ai_rules_revision": hash(rules), "_ai_updates_revision": hash(current["user_updates"])}
+	if state := obj(obj(obj(env, "context"), "tool_agent"), "permissions"); len(state) > 0 {
+		// Saved functions run with the caller's flags, never their own.
+		obj(childEnv, "context")["_chat_permissions"] = workflowClone(state)
+	}
 	if id == "core.chat_context.save" || id == "core.chat_context.patch" || args["context_patch"] != nil {
 		obj(childEnv, "context")["_active_skills"] = obj(obj(env, "context"), "tool_agent")["skills"]
 	}
@@ -625,6 +651,9 @@ func toolCatalogSummary(items []M) []M {
 	out := []M{}
 	for _, t := range items {
 		out = append(out, pick(t, "id", "name", "description", "preview_format", "preview_export_tool"))
+		if flag := str(t, "requires_permission"); flag != "" && flag != chatPermissionNone {
+			out[len(out)-1]["requires_permission"] = flag
+		}
 		if len(out) >= 64 {
 			break
 		}

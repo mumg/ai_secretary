@@ -118,7 +118,7 @@ func chatProgramModelProjection(value any, artifact M) any {
 	ref := workflowClone(artifact)
 	ref["path"] = "/result/model_output"
 	obj(obj(ref, "reader"), "arguments")["path"] = "/result/model_output"
-	out := M{"truncated": true, "bytes": len(workflowJSON(value)), "artifact": ref, "structure": chatProgramResultStructure(value), "instruction": "Полный model_output сохранён. При необходимости прочитай нужные поля через core.chat_context.read с id, revision и path ссылки; верни ограниченную выборку для донасыщения текущего шага."}
+	out := M{"truncated": true, "bytes": len(workflowJSON(value)), "artifact": ref, "structure": chatProgramResultStructure(value), "instruction": "Полный model_output сохранён. Для осмысления прочитай нужные поля прямым core.chat_context.read через prepare_context с id, revision и path ссылки; не запускай скрипт для чтения."}
 	if m, ok := value.(map[string]any); ok {
 		out["summary"] = bounded(str(M(m), "summary"), 250)
 	}

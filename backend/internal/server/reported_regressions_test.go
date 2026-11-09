@@ -144,16 +144,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_program_policy_artifact_regeneration" {
-				TestChatProgramPolicySelectorsPreserveExecutionContract(t)
+				TestChatProgramDynamicSelectorsPreserveExecutionContract(t)
 				TestChatProgramGeneratedArtifactWire(t)
 				TestChatProgramGeneratedArtifactsPersistBeforeInvalidCode(t)
-				TestChatProgramGeneratedArtifactsSurvivePolicyCorrectionAndRestart(t)
+				TestChatProgramGeneratedArtifactsSurviveGoalCorrectionAndRestart(t)
 				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
 				return
 			}
 			if tc.Kind == "chat_program_policy_empty_selector" {
-				TestChatProgramPolicySelectorsPreserveExecutionContract(t)
-				TestChatProgramGeneratedArtifactsSurvivePolicyCorrectionAndRestart(t)
+				TestChatProgramDynamicSelectorsPreserveExecutionContract(t)
+				TestChatProgramGeneratedArtifactsSurviveGoalCorrectionAndRestart(t)
 				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
 				return
 			}
@@ -258,6 +258,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatProgramAssertionsRejectUnknownBeforeEffects(t)
 				return
 			}
+			if tc.Kind == "chat_skill_style_guide_reading" {
+				TestPresentationDeclaresMandatoryStyleReading(t)
+				TestSkillInstructionsStayWithPlannerOutsideVM(t)
+				return
+			}
+			if tc.Kind == "chat_reply_replans_before_resume" {
+				TestChatUserInputReplansBeforeResumingVM(t)
+				TestChatFilesAndReviewAnswersRequireNewPlan(t)
+				return
+			}
 			if tc.Kind == "chat_required_skill_resources" {
 				TestChatRequiredSkillResourcesLoadedBeforePlanning(t)
 				TestChatProgramLoadedResourceAliases(t)
@@ -329,6 +339,19 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "chat_program_correction_output_limit" {
 				TestLLMCorrectionsPreserveProviderOutputDefaults(t)
+				return
+			}
+			if tc.Kind == "chat_program_uncalled_wrapper" {
+				TestChatProgramRejectsUncalledWrapperFunction(t)
+				return
+			}
+			if tc.Kind == "chat_policy_invented_tool_argument" {
+				TestChatInternalSaveNeedsNoPermissionOrPolicyArgument(t)
+				TestChatToolPermissionDefaults(t)
+				TestChatPermissionsComeOnlyFromUserWords(t)
+				TestChatPermissionProblemChecksTheChatContextFlag(t)
+				TestChatGoalReviewContractListsEveryPermissionFlag(t)
+				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
 				return
 			}
 			if tc.Kind == "chat_program_static_repair" {

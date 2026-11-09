@@ -1,0 +1,9 @@
+{
+  "id": "chat-skill-style-guide-reading",
+  "kind": "chat_skill_style_guide_reading",
+  "status": "implemented",
+  "condition": "A synthetic presentation method links a required style guide.",
+  "reported_behavior": "The root instructions were loaded but the guide was never read; the layout omitted font resources and graphics.",
+  "expected_behavior": "Directly read the mandatory guide before planning, retain it for reviews, and exclude instruction text from the VM while keeping structured template data.",
+  "remaining_validation": "Executable checks added; test suites not executed at user request."
+}

@@ -3,7 +3,8 @@ import {Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, Headin
 // streaming ZIP extractors and legacy Promise code that this plugin never uses.
 import Workbook from 'exceljs/lib/doc/workbook.js';
 import PptxGenJS from 'pptxgenjs';
-import {preparePresentationLayout} from './presentation-preview.mjs';
+import {preparePresentationLayout,cellText} from './presentation-preview.mjs';
+import {ToolInputError} from '../../plugin-sdk/tools.mjs';
 import {unzipSync} from 'fflate';
 import {XMLParser, XMLValidator} from 'fast-xml-parser';
 import path from 'node:path';
@@ -12,7 +13,8 @@ export const styles = {
   business: {name:'Деловой',font:'Arial',foreground:'202B3C',background:'FFFFFF',accent:'2058A5',muted:'E7EEF8'},
   dark: {name:'Тёмный',font:'Arial',foreground:'F2F5FA',background:'182234',accent:'73B4FF',muted:'293C58'},
 };
-const limit=(ok,message)=>{if(!ok) throw new Error(message);};
+// Validation messages are constant and safe to return to the caller.
+const limit=(ok,message)=>{if(!ok) throw new ToolInputError(message);};
 const string=(v,max=20000)=>{limit(typeof v==='string'&&v.length<=max,'Invalid or oversized text');return v;};
 const items=(v,max)=>{limit(Array.isArray(v)&&v.length<=max,'Invalid or oversized collection');return v;};
 const number=(v,fallback,min,max)=>{v=v??fallback;limit(Number.isFinite(v)&&v>=min&&v<=max,'Invalid geometry or size');return v;};
@@ -189,7 +191,7 @@ export async function createDocx(spec,loadAsset) {
     } else if(b.type==='image') {
       const image=await imageData(b.file_id,loadAsset);
       children.push(new Paragraph({children:[new ImageRun({data:image.bytes,type:image.type,transformation:{width:number(b.width,400,10,1200),height:number(b.height,240,10,1200)},altText:{title:b.alt||'',description:b.alt||'',name:'Image'}})]}));
-    } else throw new Error('Unsupported Word block');
+    } else throw new ToolInputError('Unsupported Word block');
   }
   const doc=new Document({creator:'AI Secretary',title:spec.title||'',background:{color:t.background},styles:{default:{document:{run:{font:t.font,size:22,color:t.foreground},paragraph:{spacing:{after:160}}},heading1:{run:{font:t.font,color:t.accent,size:36,bold:true}},heading2:{run:{font:t.font,color:t.accent,size:28,bold:true}}}},sections:[{children}]});
   return Buffer.from(await Packer.toBuffer(doc));
@@ -217,21 +219,22 @@ export async function createXlsx(spec) {
   }
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
-export async function createPptx(spec,loadAsset) {
+export async function createPptx(spec,loadAsset,report={}) {
   const prepared=await preparePresentationLayout(spec,loadAsset);spec=prepared.layout;loadAsset=prepared.loadAsset;
+  if(spec.font_adjustments)report.font_adjustments=spec.font_adjustments;
   const t=theme(spec),pptx=new PptxGenJS();pptx.layout='LAYOUT_WIDE';pptx.author='AI Secretary';pptx.subject=spec.title||'';pptx.title=spec.title||'';
   pptx.theme={headFontFace:t.font,bodyFontFace:t.font,lang:'ru-RU'};
-  for(const input of items(spec.slides,100)) {
+  for(const [slideIndex,input] of items(spec.slides,100).entries()) {
     const slide=pptx.addSlide();slide.background={color:t.background};
     const blocks=items(input.blocks||[],100);
     // The shared layout has already resolved automatic and explicit headings.
-    for(const b of blocks) {
-      const geom={x:number(b.x,.6,0,13),y:number(b.y,1.35,0,7.4),w:number(b.w,12.1,.1,13.333),h:number(b.h,4.8,.1,7.5)};
+    for(const [blockIndex,b] of blocks.entries()) try {
+      const geom={x:number(b.x,.6,0,13.333),y:number(b.y,1.35,0,7.5),w:number(b.w,12.1,.1,13.333),h:number(b.h,4.8,.1,7.5)};
       limit(geom.x+geom.w<=13.334&&geom.y+geom.h<=7.501,'Slide block exceeds canvas');
       if(b.type==='text')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:b._title?t.accent:t.foreground,bold:!!b.bold,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,breakLine:false,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
       else if(b.type==='bullets')slide.addText(string(b.text),{...geom,fontFace:t.font,fontSize:number(b.font_size,20,8,80),color:t.foreground,margin:b.padding*72,fill:b.fill?{color:b.fill}:undefined,valign:'top',fit:spec.theme?.min_font_size?undefined:'shrink',lineSpacing:b.line_spacing});
       else if(b.type==='image'){const image=await imageData(b.file_id,loadAsset);slide.addImage({...geom,data:image.data,altText:b.alt||''});}
-      else if(b.type==='table')slide.addTable(items(b.rows,50).map(r=>items(r,20).map(v=>string(String(v),4000))),{...geom,fontFace:t.font,fontSize:number(b.font_size,14,8,40),color:t.foreground,fill:t.background,border:{color:t.accent,pt:1},margin:.08,autoPage:false});
+      else if(b.type==='table')slide.addTable(items(b.rows,50).map(r=>items(r,20).map(v=>string(cellText(v),4000))),{...geom,fontFace:t.font,fontSize:number(b.font_size,14,8,40),color:t.foreground,fill:t.background,border:{color:t.accent,pt:1},margin:.08,autoPage:false});
       else if(b.type==='chart'){
         limit(['bar','line','pie'].includes(b.chart_type),'Unsupported chart type');
         const data=items(b.series,10).map(s=>({name:string(s.name,100),labels:items(s.labels,100).map(v=>string(v,100)),values:items(s.values,100).map(v=>number(v,0,-1e12,1e12))}));
@@ -241,7 +244,10 @@ export async function createPptx(spec,loadAsset) {
           catGridLine:{color:t.muted},valGridLine:{color:t.muted},serGridLine:{color:t.muted},
           catAxisLabelFontFace:t.font,valAxisLabelFontFace:t.font,legendFontFace:t.font,dataLabelFormatCode:'0',
           catAxisLabelFontSize:Math.max(18,spec.theme?.min_font_size||0),valAxisLabelFontSize:Math.max(18,spec.theme?.min_font_size||0),legendFontSize:Math.max(18,spec.theme?.min_font_size||0),dataLabelFontSize:Math.max(18,spec.theme?.min_font_size||0)});
-      } else throw new Error('Unsupported slide block');
+      } else throw new ToolInputError('Unsupported slide block type');
+    } catch(error) {
+      if(error instanceof ToolInputError&&!/^\/slides\//.test(error.message))throw new ToolInputError(`${b._title?`/slides/${slideIndex}/title`:`/slides/${slideIndex}/blocks/${blockIndex-(blocks[0]?._title?1:0)}`}: ${error.message}`);
+      throw error;
     }
     if(input.notes)slide.addNotes(string(input.notes,10000));
   }
@@ -263,7 +269,7 @@ export async function extractText(bytes) {
   format='xlsx';const workbook=new Workbook();await workbook.xlsx.load(Buffer.from(bytes));
   const cellText=cell=>{const v=cell.value;if(v==null)return '';if(cell.formula)return cell.result==null?'='+cell.formula:String(cell.result);if(v instanceof Date)return v.toISOString();if(v.richText)return v.richText.map(r=>r.text).join('');return String(v.text??v.error??v);};
   outer:for(const sheet of workbook.worksheets){if(!append('## '+sheet.name))break;let stop=false;sheet.eachRow(row=>{if(stop)return;const values=[];row.eachCell(cell=>values.push(cell.address+': '+cellText(cell)));if(!append(values.join(' | ')))stop=true;});if(stop)break outer;}
- }else throw new Error('Unsupported Office package');
+ }else throw new ToolInputError('Unsupported Office package');
  let text=parts.join('').trimEnd();if(/[\uD800-\uDBFF]$/.test(text))text=text.slice(0,-1);
  return {text,truncated,format};
 }
