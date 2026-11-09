@@ -1042,11 +1042,19 @@ func parseLLMContent(content, schema string) (M, error) {
 	}
 	var result M
 	if err := json.Unmarshal([]byte(content), &result); err != nil {
-		return nil, &llmFailure{message: "Ответ модели не является JSON"}
+		extracted, problem := llmJSONObject(content)
+		if problem != "" || json.Unmarshal([]byte(extracted), &result) != nil {
+			if chatProgramResponseSchema(schema) {
+				// Feed the parse problem back to the planner instead of repeating
+				// the identical request without any explanation.
+				return nil, &llmFailure{message: "Ответ модели не является JSON: " + problem, invalidDecision: M{"unparsed_response": bounded(content, 65536)}}
+			}
+			return nil, &llmFailure{message: "Ответ модели не является JSON"}
+		}
 	}
 	if validator := llmSchemas[schema]; validator != nil {
 		if validator.Validate(map[string]any(result)) != nil {
-			if schema == "ChatProgramPlan" || schema == "ChatProgramFinal" {
+			if chatProgramResponseSchema(schema) {
 				message := "Ответ модели не соответствует схеме"
 				if problem := chatProgramResponseProblem(schema, result); problem != "" {
 					message += ": " + problem
@@ -1651,4 +1659,45 @@ func (q *request) fileLLMKey() string {
 		return ""
 	}
 	return q.server.Config.Preconfiguration.LLMAPIKey
+}
+
+func chatProgramResponseSchema(schema string) bool {
+	return schema == "ChatProgramPlan" || schema == "ChatProgramFinal"
+}
+
+// llmJSONObject recovers the single JSON object of a response wrapped in a
+// reasoning block, a fence or a short remark. Two objects stay ambiguous and
+// are rejected; the caller still validates the complete schema.
+func llmJSONObject(content string) (string, string) {
+	if end := strings.LastIndex(content, "</think>"); end >= 0 {
+		content = content[end+len("</think>"):]
+	}
+	start := strings.IndexByte(content, '{')
+	if start < 0 {
+		return "", "в ответе нет JSON-объекта; верни один объект по схеме без текста вокруг"
+	}
+	depth, quoted, escaped := 0, false, false
+	for i := start; i < len(content); i++ {
+		c := content[i]
+		switch {
+		case escaped:
+			escaped = false
+		case quoted && c == '\\':
+			escaped = true
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '{':
+			depth++
+		case c == '}':
+			depth--
+			if depth == 0 {
+				if strings.ContainsRune(content[i+1:], '{') {
+					return "", "в ответе несколько JSON-объектов; верни ровно один объект по схеме"
+				}
+				return content[start : i+1], ""
+			}
+		}
+	}
+	return "", "JSON-объект не завершён: ответ оборвался или содержит незакрытые строки и скобки; верни полный объект по схеме"
 }

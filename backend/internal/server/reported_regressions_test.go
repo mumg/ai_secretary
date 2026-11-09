@@ -183,6 +183,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestEmptyProviderCompletionIsNotSchemaError(t)
 				return
 			}
+			if tc.Kind == "chat_model_outage_and_context_priority" {
+				TestChatModelWaitBacksOffOnlyForConsecutiveOutages(t)
+				TestChatPlannerOutageKeepsTaskInsteadOfFailing(t)
+				TestPlannerResponseRecoversWrappedJSONAndExplainsBrokenJSON(t)
+				TestChatContextShortensRequestOnlyAfterOptionalTools(t)
+				return
+			}
 			if tc.Kind == "chat_openai_single_system_message" {
 				TestOpenAIProgramEnvelopeTransport(t)
 				return

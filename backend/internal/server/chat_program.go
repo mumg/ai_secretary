@@ -394,6 +394,11 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 		correctionInput["previous_program_source"] = p["source_artifact"]
 		corrected, err := q.analysisValue(AnalysisRequest{Purpose: "chat_program_correct", Schema: "ChatProgramPlan", Prompt: chatPipelinePrompt("correction") + "\nИсправь программу по отчёту; не расширяй цель. После ошибки составь новый план и программу с учётом выполненного; не переходи в пошаговый режим и не завершай поручение до исполнения плана. Программа с прежней ошибкой не может повторяться неизменённой.", Reasoning: true, Input: correctionInput})
 		if err != nil {
+			// An outage is not a defect of the program: wait for the model
+			// without spending the bounded correction budget.
+			if chatModelUnavailable(q.workflowRun, err) {
+				panic(err)
+			}
 			q.chatProgramRecordInvalidResponse(err, agent, original)
 			p["corrections"] = num(p, "corrections") + 1
 			q.chatProgramError(p, original, "program", err.Error(), nil)
@@ -480,6 +485,9 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 		finalInput["program_result"], finalInput["program_plan"], finalInput["program_verified"] = M{"artifact": p["result_artifact"], "model_output": p["model_output"]}, pick(plan, "understanding", "plan", "declarations"), true
 		decision, err := q.analysisValue(AnalysisRequest{Purpose: "chat_program_final", Schema: "ChatProgramFinal", Prompt: chatToolPrompt + "\n" + chatProgramPrompt + "\nЦепочка шагов завершена. Сопоставь фактические результаты с исходной целью, understanding и всеми критериями. При достижении цели верни action=answer, completion.status=achieved и итог по фактам, совместив delivery. Если цель не достигнута, в ЭТОМ ЖЕ ответе верни action=plan с новым execution_plan и replan_reason, либо action=program с новым execution_plan, replan_reason и программой первого шага. Не возвращай только указание продолжить и не требуй отдельного запроса на планирование. Сохраняй готовые результаты и ссылки; не повторяй уже выполненные изменения. Если для оценки нужно прочитать навык или справочный файл, верни prepare_skills: это донасыщение, без нового плана. Если нужны дополнительные данные, новый план должен получить их через скрипт или core.review. Ядро проверяет каждую новую программу и политику до исполнения. Не выдавай сохранённую программу за выполненные действия.", Input: finalInput})
 		if err != nil {
+			if chatModelUnavailable(q.workflowRun, err) {
+				panic(err)
+			}
 			q.chatProgramRecordInvalidResponse(err, agent, original)
 			p["final_error"] = err.Error()
 			return nil

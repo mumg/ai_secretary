@@ -406,6 +406,21 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 			if v := num(workflowNodeOptions(node), "max_attempts"); v >= 1 && v <= 8 {
 				limit = int(v)
 			}
+			if !terminal && chatModelUnavailable(run, err) {
+				attempt := int(num(step, "attempts")) + 1
+				wait, delay, expired := chatModelWaitNext(obj(step, "operation"), attempt, time.Now())
+				// The wait does not consume the failure budget of the turn.
+				patch := M{"retry_base": attempt, "model_wait": wait}
+				if expired {
+					// Paused steps are not claimed; resume must run immediately.
+					patch, delay = M{"retry_base": attempt}, 0
+				}
+				q.wfExec(`UPDATE wf_steps SET state=$2,error=$3,lease_token=NULL,lease_until=NULL,next_at=now()+$5::int*interval '1 second',operation=(COALESCE(operation,'{}'::jsonb)-'model_wait')||$6::jsonb,updated_at=now() WHERE id=$1 AND lease_token=$4`, step["id"], "RETRY", detail, token, int(delay/time.Second), workflowJSON(patch))
+				q.wfHistory(run["id"], step["id"], str(step, "node_id"), "error", M{"message": detail, "state": "RETRY", "model_wait": wait, "paused": expired})
+				q.workflowRunState(run)
+				q.chatModelWaitNotice(run, detail, delay, expired)
+				return true
+			}
 			state := "RETRY"
 			if terminal || int(num(step, "attempts"))+1 >= limit+int(num(obj(step, "operation"), "retry_base")) {
 				state = "FAILED"
