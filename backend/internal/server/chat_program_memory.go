@@ -61,11 +61,21 @@ func chatProgramGenerationSchema(base json.RawMessage, ids []string, inProgress 
 					description += fmt.Sprintf(`const file=input.files.find(f=>f.filename===%q); assert(file,"Saved file missing"); /* передай file.id в file_id инструмента показа */. `, str(files[0], "filename"))
 					description += "Не ищи file_id в model_output.artifacts: id там обозначает запись памяти. Для существующего файла не нужны чтение памяти и повторное создание. "
 				} else {
-					description += "Реальных файлов во входе пока нет. Для нового документа сначала создай файл и используй result.id инструмента создания. "
+					description += "Готовых файлов во входе пока нет; макет может быть сохранён в рабочей памяти. Для предпросмотра макета используй поддерживаемую инструментом ссылку context_id/context_revision. Создание итогового файла выполняй, когда оно требуется текущим шагом; после создания используй result.id инструмента. "
 				}
 				description += "Загруженные input.skill_resources имеют path/text и result.path/text. Ссылки памяти input.artifacts: " + bounded(string(workflowJSON(refs)), 2500) + ". "
-				if len(refs) > 0 && len(files) == 0 {
-					description += fmt.Sprintf(`Данные для скрипта уже загружены из памяти: const ref=input.artifacts[%q]; const value=ref.value; дополнительные поля ref.nodes/ref.artifacts совместимы с выбранным значением. Тела доступны только скрипту, не планировщику. Для иного path используй core.chat_context.read. `, str(refs[0], "key"))
+				if len(refs) > 0 {
+					description += "ref.value содержит только значение по указанному path с описанной structure; это могут быть метаданные, а не тело макета. Материализация доступна только скрипту, зависит от revision и общего лимита 8 МиБ; если ref.value===undefined, прочитай ref.id/ref.revision/ref.path через core.chat_context.read. Для другого path также нужно явное чтение. "
+					description += "Если инструмент принимает context_id/context_revision, передавай ссылку на сам сохранённый макет: сервер загрузит данные для плагина. Метаданные saved_id/revision указывают на макет; ref.id при path=/result/model_output/facts указывает на запись результата шага. Для точечных правок используй context_patch, если он поддерживается контрактом. Полный макет читай в скрипт, когда его содержимое нужно для анализа или преобразования. "
+					if len(files) == 0 {
+						for _, ref := range refs {
+							fields := obj(obj(ref, "structure"), "properties")
+							if fields["saved_id"] != nil && fields["revision"] != nil {
+								description += fmt.Sprintf(`Пример аргументов из метаданных: const meta=input.artifacts[%q].value; assert(meta,"Read metadata by ref.id/revision/path first"); const args={context_id:meta.saved_id,context_revision:meta.revision}; добавь только параметры реального контракта инструмента. `, str(ref, "key"))
+								break
+							}
+						}
+					}
 				}
 				obj(properties, "program")["description"] = description
 			}

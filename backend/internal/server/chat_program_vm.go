@@ -14,12 +14,17 @@ import (
 	"github.com/dop251/goja/parser"
 )
 
+const (
+	chatProgramMaxSourceBytes   = 8 << 20
+	chatProgramMaxArgumentBytes = 8 << 20
+)
+
 // Goja executes the original program, including its lexical scopes and async
 // functions. The only lowering here is the enclosing function and its verifier;
 // neither user statements nor control flow are rewritten.
 func chatProgramCompile(code string, assertions ...[]string) (*goja.Program, error) {
-	if len(code) == 0 || len(code) > 65536 {
-		return nil, fmt.Errorf("program must contain 1–65536 bytes")
+	if len(code) == 0 || len(code) > chatProgramMaxSourceBytes {
+		return nil, fmt.Errorf("program must contain 1–%d UTF-8 bytes (up to %d MiB)", chatProgramMaxSourceBytes, chatProgramMaxSourceBytes>>20)
 	}
 	tree, err := parser.ParseFile(nil, "chat-program.js", "(async function(){\n"+code+"\n})", 0)
 	if err != nil {
