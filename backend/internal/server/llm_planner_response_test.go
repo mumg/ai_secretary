@@ -21,7 +21,7 @@ func TestOllamaPlannerRecoversUnexpectedNativeCalls(t *testing.T) {
 		{name: "invalid-recovery", second: "invalid", wantError: "не соответствует схеме", wantCalls: 2},
 		{name: "bounded-recovery", second: "native", wantError: "нативный вызов", wantCalls: 2},
 		{name: "explicit-no-thinking", thinkingOff: true, wantError: "нативный вызов", wantCalls: 1},
-		{name: "genuinely-empty", response: "empty", wantError: "пустой ответ", wantCalls: 1},
+		{name: "genuinely-empty", response: "empty", wantError: "без текста ответа", wantCalls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := testServer(t)

@@ -41,7 +41,7 @@ func seedFailedContinuationCheckpoint(q *request, parent, snapshot M) {
 	q.workflowSeed()
 	graph := workflowLinear([]string{"core.trigger", "core.finish"})
 	graph.Nodes[0].Parameters = M{"object_type": "chat"}
-	env := M{"original": parent, "context": M{"tool_agent": snapshot}}
+	env := M{"date": nil, "source": M{"id": nil, "kind": "chat.requested", "object_id": parent["id"], "revision": ""}, "sender": nil, "participants": []any{}, "title": "", "original": parent, "context": M{"tool_agent": snapshot}}
 	run := q.workflowStart(q.workflowDefinition("builtin.chat"), graph, graph.Nodes[0].ID, env, newID(), "live", "chat", str(parent, "id"), "", nil)
 	q.wfExec("UPDATE wf_steps SET state='CANCELLED' WHERE run_id=$1", run["id"])
 	q.wfExec("UPDATE wf_runs SET state='FAILED' WHERE id=$1", run["id"])

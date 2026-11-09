@@ -12,6 +12,7 @@ import (
 
 func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ...func(M) any) {
 	t.Helper()
+	legacy := &chatLegacyAdapter{server: s}
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			writeJSON(w, 200, M{"data": []M{{"id": "synthetic-chat-manager"}}})
@@ -42,7 +43,7 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		} else if boolean(input, "policy_check") && str(input, "owner_rules") == "" {
 			answer = M{"allowed": true, "require_review": false, "reason": "Synthetic authorized action"}
 		} else {
-			answer = respond(input)
+			answer = legacy.respond(input, respond)
 		}
 		// Existing workflow fixtures focus on execution rather than interpretation.
 		// Supply generic model output for the new fields unless a test provides its

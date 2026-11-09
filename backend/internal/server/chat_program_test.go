@@ -108,7 +108,7 @@ func TestChatProgramWorkflowAvoidsIntermediateLLMReviews(t *testing.T) {
 		if !boolean(input, "completion_review") {
 			t.Error("read-only script triggered an intermediate review")
 		}
-		return M{"allowed": true, "valid": true, "faithful": true, "require_review": false, "reason": "Synthetic", "issues": []string{}}
+		return M{"valid": true, "issues": []string{}}
 	}
 	chatWorkflowProgramModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
@@ -144,7 +144,7 @@ func TestChatProgramResumesAfterPreparation(t *testing.T) {
 		if !boolean(input, "completion_review") {
 			t.Error("read-only preparation triggered an unrelated review")
 		}
-		return M{"allowed": true, "faithful": true, "valid": true, "require_review": false, "issues": []string{}}
+		return M{"valid": true, "issues": []string{}}
 	}
 	chatWorkflowProgramModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {

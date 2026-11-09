@@ -26,7 +26,9 @@ func TestJiraReadContractDescribesNestedIssue(t *testing.T) {
 	issue["id"], issue["url"], issue["summary"] = "42", "https://jira.example.test/browse/DEMO-42", "Synthetic task"
 	issue["description_truncated"], issue["custom_fields_truncated"], issue["attachments_truncated"] = false, false, false
 	issue["attachments"] = []M{}
-	workflowRecords(issue["custom_fields"])[0]["value_truncated"] = false
+	customFields := workflowRecords(issue["custom_fields"])
+	customFields[0]["value_truncated"] = false
+	issue["custom_fields"] = customFields
 	if problem := workflowSchemaProblem(schema, response); problem != "" {
 		t.Fatal(problem)
 	}
@@ -126,7 +128,8 @@ func TestChatProgramNestedResultCorrectionReusesStoredRead(t *testing.T) {
 		p["declarations"] = []M{{"step_id": "read", "tool_id": "core.chat_context.read", "side_effects": false, "expected_result": "Stored source returned", "max_calls": 1, "require_review": false}}
 		return p
 	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Прочитай вид деятельности из учебного сохранённого результата"}, 202).(map[string]any))
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Прочитай вид деятельности из учебного сохранённого результата"}, 202).(map[string]any))
 	policyJob(t, s, func(q *request) {
 		q.chatProgramStoreArtifact(turn, seedID, "Synthetic source", M{"kind": chatProgramArtifactKind, "result": syntheticNestedIssue()})
 	})

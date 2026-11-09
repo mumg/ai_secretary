@@ -27,7 +27,8 @@ func TestChatDiscoveryKeepsNamedPackageAndFileTools(t *testing.T) {
 	for _, tool := range available {
 		seen[str(tool, "id")] = true
 	}
-	for _, id := range []string{"diagram:create_diagram", "diagram:inspect_diagram", "diagram:preview_diagram", "core.files.list", "core.files.read_text"} {
+	// File tools are added for attached files or found by the script itself.
+	for _, id := range []string{"diagram:create_diagram", "diagram:inspect_diagram", "diagram:preview_diagram"} {
 		if !seen[id] {
 			t.Fatal("requires another discovery call for", id)
 		}

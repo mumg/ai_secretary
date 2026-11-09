@@ -254,6 +254,9 @@ func TestWorkflowNotificationDeliversSavedChatWithoutIdlePolling(t *testing.T) {
 
 func TestChatReadyAgentContinuationDoesNotWaitTwoSeconds(t *testing.T) {
 	s := testServer(t)
+	// TODO(program mode): rewrite with a plan and program; the legacy search
+	// is rejected synchronously, which still exercises the immediate wake.
+	chatWorkflowRejectLegacy(s)
 	var firstDecision atomic.Int64
 	chatWorkflowModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {

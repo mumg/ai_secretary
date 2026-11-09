@@ -69,7 +69,8 @@ func TestChatProgramRepairsToolInputWithoutUserHints(t *testing.T) {
 		p["call_budget"] = 2
 		return p
 	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Сохрани учебное состояние и прочитай каталог возможностей"}, 202).(map[string]any))
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Сохрани учебное состояние и прочитай каталог возможностей"}, 202).(map[string]any))
 	s.processChat(t.Context())
 	pumpToolWorkflow(t, s, 100)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))

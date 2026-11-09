@@ -74,7 +74,7 @@ func TestOpenAIUniqueItemsIsValidatedLocally(t *testing.T) {
 		t.Fatal("wire adaptation altered a property name or literal value", string(wire))
 	}
 	p := syntheticChatProgram()
-	obj(p, "understanding")["scope"] = []string{"Synthetic scope", "Synthetic scope"}
+	obj(p, "understanding")["context_message_indexes"] = []int{0, 0}
 	if _, err := parseLLMContent(string(workflowJSON(p)), "ChatProgramPlan"); err == nil || !strings.Contains(err.Error(), "uniqueItems") {
 		t.Fatal("removing a generation constraint weakened local validation", err)
 	}
@@ -146,7 +146,13 @@ func TestProgramDecisionWithoutDisplayStep(t *testing.T) {
 	decision := syntheticChatProgram()
 	decision["execution_step_id"] = "synthetic_batch"
 	delete(decision, "current_step")
+	base := decision
 	for _, name := range []string{"ChatProgramPlan", "ChatProgramFinal"} {
+		decision := base
+		if name == "ChatProgramFinal" {
+			decision = syntheticFinalReplan(base)
+			delete(decision, "current_step")
+		}
 		var schema M
 		check(json.Unmarshal(generationSchema(name, M{"pipeline_phase": "execution", "execution_plan": syntheticChatExecutionState()}), &schema))
 		if problem := workflowSchemaProblem(schema, decision); problem != "" {

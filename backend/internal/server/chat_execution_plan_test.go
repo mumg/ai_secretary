@@ -72,7 +72,7 @@ func TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t *testing.T) {
 				return p
 			}
 			verify := func() M {
-				return program("verify", "core.chat_context.read", fmt.Sprintf(`const r=await tools.call("core.chat_context.read",{id:%q,full:true});return {model_output:{checked:r.value.marker}};`, resultID), []string{`r.value.marker==="result"`}, true)
+				return program("verify", "core.chat_context.read", fmt.Sprintf(`const r=await tools.call("core.chat_context.read",{id:%q,revision:1,full:true});return {model_output:{checked:r.value.marker}};`, resultID), []string{`r.value.marker==="result"`}, true)
 			}
 			chatWorkflowProgramModel(t, s, func(input M) any {
 				if boolean(input, "classification_only") {
@@ -127,7 +127,7 @@ func TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t *testing.T) {
 					if !validUUID(sourceID) || len(workflowRecords(input["skill_resources"])) != 2 {
 						t.Error("restart or enrichment lost source or skill pages")
 					}
-					return program("learn", "core.chat_context.read", fmt.Sprintf(`const r=await tools.call("core.chat_context.read",{id:%q,full:true});return {model_output:{source_checked:true}};`, sourceID), []string{`r.value.marker==="source"`}, true)
+					return program("learn", "core.chat_context.read", fmt.Sprintf(`const r=await tools.call("core.chat_context.read",{id:%q,revision:1,full:true});return {model_output:{source_checked:true}};`, sourceID), []string{`r.value.marker==="source"`}, true)
 				case 7:
 					return program("deliver", "core.chat_context.save", `const r=await tools.call("core.chat_context.save",{title:"Synthetic pipeline result",value:{marker:"result"}});return {model_output:{id:r.id}};`, []string{`typeof r.id==="string"`}, true)
 				case 8:
@@ -139,7 +139,8 @@ func TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t *testing.T) {
 				t.Errorf("unexpected model turn %d", stage)
 				return syntheticChatProgram()
 			})
-			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Prepare and verify a synthetic result"}, 202).(map[string]any))
+			session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Prepare and verify a synthetic result"}, 202).(map[string]any))
 			s.processChat(t.Context())
 			enriched := false
 			for i := 0; i < 80 && !enriched; i++ {

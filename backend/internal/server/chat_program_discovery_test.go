@@ -78,8 +78,10 @@ func TestChatProgramDiscoveryContinuesAfterRestartWithoutReplanning(t *testing.T
 					return M{"category": "tools"}
 				}
 				if boolean(input, "program_verified") {
-					if input["tools"] != nil || obj(input, "program_plan")["program"] != nil {
-						t.Error("final answer still carries unused tool schemas or code")
+					// The final assessment may replan with a new program, so it
+					// keeps tool contracts but not the executed source code.
+					if obj(input, "program_plan")["program"] != nil {
+						t.Error("final answer still carries executed program code")
 					}
 					final++
 					return M{"action": "answer", "answer": "Готово.", "completion": M{"status": "achieved", "basis": "Result verified"}}

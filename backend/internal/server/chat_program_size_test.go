@@ -12,7 +12,12 @@ func syntheticLargePresentation() M {
 	value := previewSpec()
 	pages := []M{}
 	for i := 0; i < 50; i++ {
-		pages = append(pages, M{"id": fmt.Sprintf("unit-%d", i+1), "title": fmt.Sprintf("Учебный раздел %d", i+1), "notes": strings.Repeat("Нейтральный материал для презентации. ", 100), "blocks": []M{}})
+		// Distinct sentences: identical repeated text is a generation loop.
+		notes := strings.Builder{}
+		for j := 0; j < 100; j++ {
+			fmt.Fprintf(&notes, "Нейтральный материал %d.%d для презентации. ", i+1, j+1)
+		}
+		pages = append(pages, M{"id": fmt.Sprintf("unit-%d", i+1), "title": fmt.Sprintf("Учебный раздел %d", i+1), "notes": notes.String(), "blocks": []M{}})
 	}
 	value["slides"], value["page"] = pages, 2
 	return value
@@ -27,7 +32,11 @@ func TestChatProgramLargeSourceAndUTF8Limit(t *testing.T) {
 	p := syntheticChatProgram()
 	p["program"] = code
 	for _, name := range []string{"ChatProgramPlan", "ChatProgramFinal"} {
-		if _, err := parseLLMContent(string(workflowJSON(p)), name); err != nil {
+		wire := p
+		if name == "ChatProgramFinal" {
+			wire = syntheticFinalReplan(p)
+		}
+		if _, err := parseLLMContent(string(workflowJSON(wire)), name); err != nil {
 			t.Fatal("large program rejected by response schema", name, err)
 		}
 	}
@@ -125,7 +134,7 @@ func testChatProgramLargePresentationReachesPlugin(t *testing.T, dynamic bool) {
 	}
 	previewGet(t, restarted, session)
 	policyJob(t, restarted, func(q *request) {
-		if num(q.one(`SELECT count(*) n FROM chat_activity WHERE request_id=$1 AND kind='tool' AND details->>'tool_id'=$2`, turn["id"], toolID), "n") != 1 {
+		if num(q.one(`SELECT count(*) n FROM chat_activity WHERE request_id=$1 AND kind='result' AND details->>'tool_id'=$2`, turn["id"], toolID), "n") != 1 {
 			t.Fatal("renderer repeated after restart")
 		}
 	})

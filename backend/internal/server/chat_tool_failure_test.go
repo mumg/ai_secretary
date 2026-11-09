@@ -17,10 +17,11 @@ func TestChatInvalidToolInputDoesNotRepeatAfterCatalogSearch(t *testing.T) {
 	if !strings.Contains(string(workflowJSON(model)), "received Markdown") {
 		t.Fatal("failure cause missing from model context")
 	}
-	if problem := chatToolRepeatProblem(str(tool, "id"), args, tool, model); !strings.Contains(problem, "Markdown") {
+	// The executor checks the durable observations, not the planner projection.
+	if problem := chatToolRepeatProblem(str(tool, "id"), args, tool, observations); !strings.Contains(problem, "Markdown") {
 		t.Fatal("same invalid input may run again after rediscovery:", problem)
 	}
-	if problem := chatToolRepeatProblem(str(tool, "id"), M{"file_id": "synthetic-diagram", "page": 0}, tool, model); problem != "" {
+	if problem := chatToolRepeatProblem(str(tool, "id"), M{"file_id": "synthetic-diagram", "page": 0}, tool, observations); problem != "" {
 		t.Fatal("corrected input blocked:", problem)
 	}
 	observations[0]["errors"] = []M{{"error": "Temporary provider unavailable"}}

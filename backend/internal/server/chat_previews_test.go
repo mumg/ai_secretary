@@ -381,9 +381,10 @@ func TestChatContextIndexRemainsBoundedAndKeepsLargeDraftReference(t *testing.T)
 		if index[0]["value"] != nil {
 			t.Fatal("Entire draft leaked into prompt")
 		}
-		pages := workflowRecords(obj(index[0], "overview")["pages"])
-		if len(pages) == 0 || len([]rune(str(pages[0], "excerpt"))) > 300 {
-			t.Fatal("Bounded page excerpt missing")
+		// Program mode indexes paths and sizes; page text is read by scripts.
+		fields := workflowRecords(obj(index[0], "overview")["fields"])
+		if len(fields) == 0 || str(fields[0], "path") != "/slides" || strings.Contains(string(workflowJSON(index)), "Содержимое страницы") {
+			t.Fatal("Index lost the draft path or repeated page text", index[0])
 		}
 	})
 }
@@ -399,9 +400,10 @@ func TestChatContextIndexIncludesGraphicsAndKeepsParallelReads(t *testing.T) {
 	for n := 0; n < 8; n++ {
 		rows = append(rows, M{"tool_id": "core.chat_context.read", "status": "COMPLETED", "arguments": M{"id": id, "path": fmt.Sprintf("/slides/%d", n)}, "result": M{"id": id, "revision": 1, "path": fmt.Sprintf("/slides/%d", n), "value": M{"title": fmt.Sprintf("Page %d", n)}}})
 	}
+	// Parallel reads stay addressable by page; scripts read their bodies.
 	for n, row := range chatModelObservations(rows, 65536) {
-		if obj(row, "result")["value"] == nil {
-			t.Fatalf("Parallel page %d was hidden before the model could use it", n)
+		if result := obj(row, "result"); result["value"] != nil || result["id"] != id || num(obj(row, "arguments"), "bytes") <= 0 {
+			t.Fatalf("Parallel page %d lost its reference or repeated its body", n)
 		}
 	}
 }

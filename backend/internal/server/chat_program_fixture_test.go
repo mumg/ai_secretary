@@ -57,3 +57,13 @@ func chatWorkflowProgramModel(t *testing.T, s *Server, respond func(M) any, poli
 		return p
 	}, policies...)
 }
+
+// A program returned by the final assessment replaces the remaining plan, so
+// its contract also requires the new plan, its first step and the reason.
+func syntheticFinalReplan(decision M) M {
+	decision = workflowClone(decision)
+	decision["execution_plan"] = workflowRecords(syntheticChatExecutionState()["steps"])
+	decision["execution_step_id"] = "synthetic_batch"
+	decision["replan_reason"] = "Synthetic result requires one more step"
+	return decision
+}

@@ -41,20 +41,16 @@ func TestChatCapabilitiesInventoryIsFreshPagedAndPublic(t *testing.T) {
 				t.Errorf("capability inventory exposed private data: %s", forbidden)
 			}
 		}
-		// The reader remains callable even when the agent has a reduced catalog.
+		// A reduced catalog keeps discovery; the reader itself stays read-only
+		// and is found by core.tools.search inside the program.
 		catalog := q.toolCatalog()
-		catalog = append(catalog, M{"id": "synthetic.large", "description": strings.Repeat("Synthetic unrelated text. ", 5000)})
-		found := false
-		for _, tool := range chatAvailableTools(catalog, nil) {
-			if tool["id"] == "core.application.capabilities" {
-				found = true
-				if boolean(tool, "side_effects") || !boolean(tool, "idempotent") {
-					t.Fatal("capability reader is not read-only", tool)
-				}
-			}
+		reader := chatProgramTool(catalog, "core.application.capabilities")
+		if reader == nil || boolean(reader, "side_effects") || !boolean(reader, "idempotent") {
+			t.Fatal("capability reader is missing or not read-only", reader)
 		}
-		if !found {
-			t.Fatal("capability reader hidden by catalog reduction")
+		catalog = append(catalog, M{"id": "synthetic.large", "description": strings.Repeat("Synthetic unrelated text. ", 5000)})
+		if chatProgramTool(chatAvailableTools(catalog, nil), "core.tools.search") == nil {
+			t.Fatal("capability reader cannot be discovered from a reduced catalog")
 		}
 	})
 	call(t, s, "POST", "/api/v1/admin/plugins/synthetic_capabilities/disable", M{}, 200)
