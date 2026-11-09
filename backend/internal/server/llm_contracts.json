@@ -3458,7 +3458,8 @@
                 "status": {
                   "type": "string",
                   "enum": [
-                    "achieved"
+                    "achieved",
+                    "blocked"
                   ]
                 },
                 "basis": {

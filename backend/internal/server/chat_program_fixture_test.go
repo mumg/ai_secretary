@@ -49,7 +49,7 @@ func chatWorkflowProgramModel(t *testing.T, s *Server, respond func(M) any, poli
 		if str(p, "execution_step_id") == "" {
 			p["execution_step_id"] = obj(input, "execution_step")["id"]
 		}
-		if str(p, "execution_step_id") == "synthetic_batch" {
+		if str(p, "execution_step_id") == "synthetic_batch" && p["step_complete"] == nil {
 			// continue_execution in the old fixture means its one logical step
 			// still needs more data/scripts, not that the whole goal is complete.
 			p["step_complete"] = !boolean(p, "continue_execution")

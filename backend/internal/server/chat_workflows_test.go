@@ -25,6 +25,9 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		}
 		messages := workflowRecords(body["messages"])
 		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
+		if boolean(input, "policy_check") {
+			input = legacy.policyInput(input)
+		}
 		var answer any
 		if boolean(input, "delivery_checkpoint") && len(policies) > 3 && policies[3] != nil {
 			answer = policies[3](input)

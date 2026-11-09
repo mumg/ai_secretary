@@ -327,13 +327,13 @@ func TestDynamicChatLoadsSkillAndResourceOnDemand(t *testing.T) {
 			if len(workflowRecords(input["active_skills"])) != 0 {
 				t.Error("Instructions eagerly loaded")
 			}
-			return M{"understanding": M{"goal": "Read the synthetic skill theme", "completion_criteria": []string{"Theme read from skill resource"}, "scope": []string{"Read only"}}, "plan": []string{"Load skill", "Read theme"}, "current_step": "Load skill", "action": "call", "tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-style"}}
+			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-style"}}}}
 		case 2:
 			active := workflowRecords(input["active_skills"])
 			if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") {
 				t.Error("Read skill not activated", active)
 			}
-			observations := workflowRecords(input["observations"])
+			observations := workflowRecords(input["skill_preparation"])
 			if len(observations) != 1 {
 				t.Fatal("Missing skill result", observations)
 			}
@@ -343,13 +343,13 @@ func TestDynamicChatLoadsSkillAndResourceOnDemand(t *testing.T) {
 			}
 			for _, file := range workflowRecords(result["files"]) {
 				if file["path"] == "assets/theme.json" {
-					return M{"action": "call", "tool_id": "core.skills.read_file", "arguments": M{"file_id": file["id"]}}
+					return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": file["id"]}}}}
 				}
 			}
 			t.Fatal("Theme resource absent")
 		default:
-			obs := workflowRecords(input["observations"])
-			if len(obs) != 2 || !strings.Contains(str(obj(obs[1], "result"), "text"), "112233") {
+			obs := workflowRecords(input["skill_resources"])
+			if len(obs) != 1 || !strings.Contains(str(obj(obs[0], "result"), "text"), "112233") {
 				t.Error("Resource did not reach model", obs)
 			}
 			return M{"action": "answer", "answer": "112233", "completion": M{"status": "achieved", "basis": "Read theme from installed skill"}}
@@ -424,18 +424,24 @@ func TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t *testing.T) {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}
 		}
-		obs := workflowRecords(input["observations"])
+		obs := workflowRecords(input["skill_preparation"])
 		if len(obs) == 0 {
-			return M{"action": "call", "tool_id": "core.skills.read", "arguments": M{"skill_id": "paged-style"}}
+			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "paged-style"}}}}
 		}
-		if len(obs) == 1 {
+		if obs[0]["tool_id"] == "core.skills.read" {
 			for _, f := range workflowRecords(obj(obs[0], "result")["files"]) {
 				if f["path"] == "references/style.md" {
 					fileID = str(f, "id")
 				}
 			}
 		} else {
-			result := obj(obs[len(obs)-1], "result")
+			metadata := obj(obs[len(obs)-1], "result")
+			result := M{}
+			for _, resource := range workflowRecords(input["skill_resources"]) {
+				if resource["file_id"] == metadata["id"] && num(resource, "offset") == num(metadata, "offset") {
+					result = obj(resource, "result")
+				}
+			}
 			page := str(result, "text")
 			if page == "" || result["stored_result_run_id"] != nil {
 				t.Fatal("bounded resource hidden from model", result)
@@ -452,7 +458,7 @@ func TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t *testing.T) {
 				return M{"action": "answer", "answer": "Оформление прочитано полностью.", "completion": M{"status": "achieved", "basis": "Все порции прочитаны без повторов"}}
 			}
 		}
-		return M{"action": "call", "tool_id": "core.skills.read_file", "arguments": M{"file_id": fileID, "offset": len([]rune(received)), "limit": 8000}}
+		return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": fileID, "offset": len([]rune(received)), "limit": 8000}}}}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Прочитай правила $paged-style целиком"}, 202).(map[string]any))
 	s.processChat(context.Background())

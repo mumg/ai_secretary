@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -16,13 +15,14 @@ func TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot(t *
 			return M{"category": "tools"}
 		}
 		obs := workflowRecords(input["observations"])
-		approved, created, repeated := false, false, false
+		approved, created := false, 0
 		for _, ob := range obs {
 			approved = approved || ob["tool_id"] == "core.review" && obj(ob, "result")["status"] == "APPROVED"
-			created = created || ob["tool_id"] == "core.create_task" && ob["status"] == "COMPLETED"
-			repeated = repeated || strings.Contains(str(ob, "error"), "Повтор идентичного действия запрещён")
+			if ob["tool_id"] == "core.create_task" && ob["status"] == "COMPLETED" {
+				created++
+			}
 		}
-		if created && repeated {
+		if created >= 2 {
 			return M{"action": "answer", "answer": "Создана одна синтетическая задача."}
 		}
 		if len(obs) > 0 && !approved {
@@ -52,7 +52,7 @@ func TestDynamicChatDeniedActionCanRetryAfterApprovalButExecutedActionCannot(t *
 	restarted := New(s.Pool, s.Config, s.Version)
 	pumpToolWorkflow(t, restarted, 30)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || row["control_state"] == "PAUSED" || policies.Load() != 2 {
+	if row["status"] != "COMPLETED" || row["control_state"] == "PAUSED" || policies.Load() != 3 {
 		t.Fatal("rejected preflight blocked an authorized retry", row["status"], row["error"], policies.Load())
 	}
 	policyJob(t, s, func(q *request) {

@@ -26,7 +26,11 @@ func TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement(t *testin
 		reviews.Add(1)
 		valid := input["review_mode"] == "blocked" && input["achievement_required"] == false && obj(obj(input, "proposed_decision"), "completion")["status"] == "blocked"
 		obs := workflowRecords(input["observations"])
-		valid = valid && len(obs) == 1 && obs[0]["status"] == "invalid_call" && strings.Contains(str(obs[0], "error"), "запрещено")
+		denied := false
+		for _, row := range obs {
+			denied = denied || row["status"] == "program_error" && strings.Contains(string(workflowJSON(row["error"])), "запрещено")
+		}
+		valid = valid && denied
 		return M{"valid": valid, "issues": []string{}}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Создай синтетическую задачу"}, 202).(map[string]any))
@@ -133,9 +137,10 @@ func TestDynamicChatCompletionReviewChecksCurrentSlotFacts(t *testing.T) {
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"server": M{"timezone": "Europe/Moscow"}}}, 200)
 	id := newID()
 	policyJob(t, s, func(q *request) {
+		q.insert("communication_sources", M{"id": "synthetic_slot_calendar", "label": "Synthetic calendar", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": "https://calendar.example.test/ews", "primary_smtp_address": "synthetic@example.test"}})
 		person := syntheticWorkingPerson("synthetic@example.test", syntheticWorkingHours(-180, "Weekday", 540, 1080))
 		person["intervals"] = []M{{"start": "2026-10-30T12:30:00Z", "end": "2026-10-30T13:30:00Z", "status": "tentative"}}
-		availability := M{"start": "2026-10-30T12:30:00Z", "end": "2026-10-30T13:30:00Z", "complete": true, "participants": []M{person}}
+		availability := M{"start": "2026-10-30T12:30:00Z", "end": "2026-10-30T13:30:00Z", "checked_at": time.Now().Format(time.RFC3339), "complete": true, "participants": []M{person}}
 		q.wfExec(`INSERT INTO wf_sessions(id,view) VALUES($1,$2)`, "calendar-availability:"+id, workflowJSON(availability))
 	})
 	var calls, reviews atomic.Int32
@@ -166,7 +171,12 @@ func TestDynamicChatCompletionReviewChecksCurrentSlotFacts(t *testing.T) {
 			}
 		}
 		if !labelFound || slot["start"] != "2026-10-30T15:30:00+03:00" || slot["status"] != "tentative" {
-			t.Error("reviewer has no server-computed date, local time or status")
+			for _, row := range workflowRecords(input["observations"]) {
+				if row["status"] == "program_error" {
+					t.Log(row["error"])
+				}
+			}
+			t.Errorf("reviewer has no server-computed date, local time or status: slot=%v labels_found=%t", slot, labelFound)
 		}
 		if strings.Contains(str(obj(input, "proposed_decision"), "answer"), "UTC") {
 			return M{"valid": false, "issues": []string{"Сервер вернул пятницу и 15:30–16:30 Europe/Moscow, а не четверг и UTC. Статус tentative не означает полностью свободно."}}

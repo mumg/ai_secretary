@@ -48,8 +48,9 @@ func TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart(t *testing.T) {
 					}
 					return M{"understanding": understanding, "plan": []string{"Прочитать актуальный объект", "Ответить пользователю"}, "current_step": "Прочитать объект", "action": "call", "tool_id": "core.context.refresh", "arguments": M{}}
 				}
-				if input["phase"] != "execute" || hash(input["understanding"]) != hash(understanding) || input["current_step"] != "Прочитать объект" {
-					t.Error("model-derived interpretation did not survive restart")
+				steps := workflowRecords(obj(input, "execution_plan")["steps"])
+				if input["phase"] != "execute" || hash(input["understanding"]) != hash(understanding) || len(steps) != 1 || steps[0]["title"] != "Прочитать объект" {
+					t.Errorf("model-derived interpretation did not survive restart: phase=%v understanding=%v step=%v", input["phase"], input["understanding"], input["current_step"])
 				}
 				observations := workflowRecords(input["observations"])
 				if len(observations) != 1 || !strings.Contains(string(workflowJSON(observations[0]["result"])), tc.result) {

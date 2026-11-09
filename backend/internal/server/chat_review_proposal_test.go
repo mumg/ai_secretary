@@ -27,7 +27,7 @@ func TestChatConfirmationProposalIsRequiredAndVisible(t *testing.T) {
 		}
 		args := M{"title": "Подтвердить учебный вариант", "description": "Найдено лучшее время.", "answer_mode": "confirmation"}
 		if len(observations) > 0 {
-			if observations[0]["status"] != "invalid_call" || !strings.Contains(str(observations[0], "error"), "proposal") {
+			if observations[0]["status"] != "FAILED" || !strings.Contains(str(observations[0], "error"), "proposal") {
 				t.Error("empty confirmation was not returned for correction")
 			}
 			args["proposal"] = syntheticReviewProposal()
@@ -118,11 +118,17 @@ func testChatOldEmptyConfirmation(t *testing.T, reply bool) {
 		children := workflowRecords(agent["children"])
 		for _, frame := range children {
 			delete(obj(frame, "arguments"), "proposal")
+			delete(frame, "program_key")
+		}
+		// Seed the old direct-tool worker format, without a modern script or
+		// its ledger claiming that the missing proposal was already supplied.
+		for _, key := range []string{"program", "program_ledger", "execution_plan", "program_in_progress"} {
+			delete(agent, key)
 		}
 		agent["children"] = children
 		q.wfExec(`UPDATE wf_steps SET input=$2,next_at=now() WHERE id=$1`, parent["id"], workflowJSON(env))
 		q.wfExec(`UPDATE wf_reviews SET envelope=envelope #- '{context,review_proposal}' WHERE id=$1`, oldID)
-		q.wfExec(`UPDATE wf_runs SET graph=graph #- '{nodes,1,parameters,proposal}' WHERE id=$1`, review["run_id"])
+		q.wfExec(`UPDATE wf_runs SET graph=graph #- '{nodes,1,parameters,proposal}',event_key=$2 WHERE id=$1`, review["run_id"], "legacy-empty:"+oldID)
 	})
 	call(t, s, "POST", "/api/v1/review/"+oldID+"/decision", M{"status": "APPROVED", "revision": 1}, 409)
 	if reply {
@@ -140,6 +146,8 @@ func testChatOldEmptyConfirmation(t *testing.T, reply bool) {
 		}
 		pending := q.wfRows(`SELECT * FROM wf_reviews WHERE state='PENDING'`)
 		if len(pending) != 1 || pending[0]["id"] == oldID || len(workflowRecords(q.workflowReview(str(pending[0], "id"))["fields"])) != 3 {
+			t.Log(q.rows(`SELECT details->>'class' AS class,details->>'message' AS message FROM chat_activity WHERE request_id=$1 AND kind='program_error' ORDER BY id`, turn["id"]))
+			t.Log(q.wfRows(`SELECT s.input#>'{context,tool_agent,program,error}' AS program_error FROM wf_steps s JOIN wf_runs w ON w.id=s.run_id WHERE w.object_id=$1 AND w.parent_id IS NULL AND s.input#>'{context,tool_agent,program,error}' IS NOT NULL ORDER BY s.updated_at DESC LIMIT 1`, turn["id"]))
 			t.Fatal("planner did not replace the empty question with a visible proposal")
 		}
 	})

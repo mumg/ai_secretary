@@ -45,7 +45,8 @@ func TestDynamicChatToolTimezoneNeedsNoModelConversion(t *testing.T) {
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"server": M{"timezone": "Europe/Moscow"}}}, 200)
 	id := newID()
 	policyJob(t, s, func(q *request) {
-		availability := M{"start": "2026-11-05T12:30:00Z", "end": "2026-11-05T13:30:00Z", "complete": true, "participants": []M{syntheticWorkingPerson("owner@example.test", syntheticWorkingHours(-180, "Weekday", 540, 1080))}}
+		q.insert("communication_sources", M{"id": "synthetic_timezone_calendar", "label": "Synthetic calendar", "source_type": "exchange", "enabled": true, "settings": M{"ews_url": "https://calendar.example.test/ews", "primary_smtp_address": "owner@example.test"}})
+		availability := M{"start": "2026-11-05T12:30:00Z", "end": "2026-11-05T13:30:00Z", "checked_at": time.Now().Format(time.RFC3339), "complete": true, "participants": []M{syntheticWorkingPerson("owner@example.test", syntheticWorkingHours(-180, "Weekday", 540, 1080))}}
 		q.wfExec(`INSERT INTO wf_sessions(id,view) VALUES($1,$2)`, "calendar-availability:"+id, workflowJSON(availability))
 	})
 	chatWorkflowModel(t, s, func(input M) any {

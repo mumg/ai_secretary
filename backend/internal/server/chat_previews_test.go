@@ -288,7 +288,11 @@ func TestChatLLMChoosesPreviewThenFinalToolFromConversation(t *testing.T) {
 		obs := workflowRecords(input["observations"])
 		if len(obs) == 0 {
 			index := workflowRecords(input["working_context"])
-			if len(index) != 1 || index[0]["id"] != saved["id"] || index[0]["value"] != nil {
+			found := false
+			for _, item := range index {
+				found = found || item["id"] == saved["id"] && item["value"] == nil
+			}
+			if !found {
 				t.Error("Expected compact working context index", index)
 			}
 			args := M{"context_id": saved["id"], "context_revision": 1}
@@ -434,7 +438,7 @@ func TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing(t *testing
 		case 3:
 			obs := workflowRecords(input["observations"])
 			last := obs[len(obs)-1]
-			if last["status"] != "invalid_call" || !strings.Contains(str(last, "error"), "path") {
+			if last["status"] != "COMPLETED" || !strings.Contains(str(obj(last, "result"), "instruction"), "path") {
 				t.Fatal("Repeated overview lacked actionable guidance", last)
 			}
 			obj(call, "arguments")["path"] = "/slides/1"

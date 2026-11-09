@@ -196,6 +196,9 @@ func (q *request) chatProgramAccept(plan, input, agent, original, current M, ava
 		}
 	}
 	previous := obj(agent, "program")
+	if len(obj(previous, "error")) > 0 {
+		agent["observations"] = append(workflowRecords(agent["observations"]), M{"status": "program_error", "error": chatProgramCorrectionError(previous), "artifact": previous["source_artifact"]})
+	}
 	ledger := obj(previous, "ledger")
 	if len(previous) == 0 {
 		ledger = obj(agent, "program_ledger")
@@ -317,11 +320,23 @@ func (q *request) chatProgramPause(agent, original M, reason string) {
 	}
 	p := obj(agent, "program")
 	paused := q.chatProgramMetrics(p, "paused")
+	problem := str(obj(p, "error"), "message")
+	if problem == "" {
+		problem = str(obj(agent, "decision_error"), "message")
+	}
+	if problem != "" && !strings.Contains(reason, problem) {
+		reason += "\n\n" + q.contactText("Последняя ошибка: ", "Latest error: ", "最近的错误：") + bounded(problem, 2000)
+	}
+	message := q.contactText("Пакетное выполнение приостановлено: ", "Program execution paused: ", "程序执行已暂停：") + reason
 	q.exec(`UPDATE chat_requests SET control_state='PAUSED',updated_at=now() WHERE id=$1`, original["id"])
 	p["corrections"], p["final_attempts"] = 0, 0
 	agent["program_static_attempts"], agent["program_completion_retries"] = 0, 0
 	agent["last_problem"] = reason
-	q.chatActivity(original["id"], newID(), "pause", "Пакетное выполнение приостановлено: "+reason, paused)
+	agent["progress_warning"] = message
+	q.chatActivity(original["id"], newID(), "pause", message, paused)
+	// This path may have no further model decision or live-writer flush.
+	// Commit the visible pause with its durable control state.
+	q.exec(`UPDATE chat_request_live SET revision=revision+1,stage='tools',message=$2,updated_at=now() WHERE request_id=$1`, original["id"], message)
 }
 
 // A completed script is only a completed batch. Keep its evidence and ledger
@@ -355,7 +370,7 @@ func (q *request) chatProgramContinue(agent, original M, remaining string, recov
 }
 
 func (q *request) chatProgramFinalDecision(decision, agent, original M) M {
-	if decision["action"] == "continue" || str(obj(decision, "completion"), "status") == "blocked" {
+	if decision["action"] == "continue" {
 		remaining := str(decision, "remaining")
 		if remaining == "" {
 			remaining = str(obj(decision, "completion"), "basis")
@@ -658,6 +673,9 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 			q.chatProgramError(p, original, "program", "Исчерпан бюджет вызовов", call)
 			break
 		}
+		if effect && !q.chatProgramReviewGoal(p, original, current, agent, true) {
+			break
+		}
 		if effect && !dynamic && boolean(p, "policy_recheck") && !q.chatProgramPolicy(p, original, current, agent, observations) {
 			break
 		}
@@ -805,7 +823,7 @@ func (q *request) chatProgramReconcile(agent M) {
 	p := obj(agent, "program")
 	for key, raw := range obj(p, "ledger") {
 		entry := obj(M{"entry": raw}, "entry")
-		if entry["status"] != "UNKNOWN" {
+		if entry["status"] != "UNKNOWN" && entry["status"] != "STARTED" {
 			continue
 		}
 		child := q.wfOne(`SELECT * FROM wf_runs WHERE id=$1`, entry["run_id"])
@@ -815,6 +833,8 @@ func (q *request) chatProgramReconcile(agent M) {
 		result := obj(obj(child, "output"), "context")
 		value := result["tool_result"]
 		switch str(entry, "tool_id") {
+		case "core.review":
+			value = q.chatReviewResult(str(entry, "run_id"), result["review_answer"])
 		case "core.create_task":
 			value = result["created_task"]
 		case "core.create_assignment":
@@ -822,7 +842,7 @@ func (q *request) chatProgramReconcile(agent M) {
 		case "core.address_book.search":
 			value = result["address_book"]
 		}
-		observation := M{"run_id": entry["run_id"], "tool_id": entry["tool_id"], "arguments": entry["arguments"], "status": "COMPLETED", "result": q.toolTimeOutput(value)}
+		observation := M{"run_id": entry["run_id"], "tool_id": entry["tool_id"], "arguments": entry["arguments"], "status": "COMPLETED", "result": q.toolTimeOutput(value), "execution": chatExecutionEvent(child)}
 		frame := M{"id": entry["run_id"], "tool_id": entry["tool_id"], "arguments": entry["arguments"], "program_key": key, "program_effect": entry["side_effects"], "output_schema": entry["output_schema"]}
 		q.chatProgramObserve(agent, frame, observation)
 		agent["observations"] = append(workflowRecords(agent["observations"]), observation)
@@ -851,9 +871,12 @@ func (q *request) chatProgramPolicy(p, original, current, agent M, observations 
 
 	effects := []M{}
 	for _, d := range declarations {
-		if boolean(d, "side_effects") && str(d, "tool_query") == "" {
+		if boolean(d, "side_effects") && str(d, "tool_query") == "" && d["tool_id"] != "core.review" {
 			effects = append(effects, d)
 		}
+	}
+	if !q.chatProgramReviewGoal(p, original, current, agent, len(effects) > 0) {
+		return false
 	}
 	policy := M{"allowed": true, "require_review": false}
 	if len(effects) > 0 {

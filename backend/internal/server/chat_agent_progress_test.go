@@ -14,6 +14,7 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			s := testServer(t)
 			var calls atomic.Int64
 			var recover atomic.Bool
+			var resumed atomic.Int64
 			chatWorkflowModel(t, s, func(input M) any {
 				if boolean(input, "classification_only") {
 					return M{"category": "tools"}
@@ -26,8 +27,16 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 					t.Error("previous decision absent from next model input")
 				}
 				if recover.Load() {
-					if str(obj(input, "execution_progress"), "warning") == "" {
+					if resumed.Add(1) == 1 && str(obj(input, "execution_progress"), "warning") == "" {
 						t.Error("resuming forgot the progress warning")
+					}
+					if !boolean(input, "program_verified") {
+						// Repair the failed program before requesting its final
+						// assessment; an answer cannot bypass an unfinished step.
+						p := syntheticChatProgram()
+						p["understanding"] = input["understanding"]
+						p["execution_step_id"] = obj(input, "execution_step")["id"]
+						return p
 					}
 					return M{"action": "answer", "answer": "Проверка завершена без внешних действий."}
 				}
@@ -63,7 +72,9 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			restarted := New(s.Pool, s.Config, s.Version)
 			pumpToolWorkflow(t, restarted, 30)
 			row := M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
-			if row["control_state"] != "PAUSED" || row["status"] != "PROCESSING" || calls.Load() > 4 {
+			// Plan-first execution includes the initial decision, discovery of
+			// a new contract, then at most three unsuccessful reassessments.
+			if row["control_state"] != "PAUSED" || row["status"] != "PROCESSING" || calls.Load() > 5 {
 				t.Fatalf("no-progress execution was not bounded: state=%v status=%v calls=%d", row["control_state"], row["status"], calls.Load())
 			}
 			messages := workflowRecords(row["messages"])
@@ -72,9 +83,11 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 				pause = str(messages[len(messages)-1], "content")
 			}
 			if !strings.Contains(pause, "приостановлено") || !strings.Contains(str(obj(row, "live"), "message"), "приостановлено") {
-				t.Fatal("pause is not visible in the ordinary dialogue and compact progress")
+				t.Fatalf("pause is not visible in the ordinary dialogue and compact progress: dialogue=%q live=%q", pause, str(obj(row, "live"), "message"))
 			}
-			if mode == "invalid_calls" && (!strings.Contains(pause, "Инструмент недоступен") || !strings.Contains(str(obj(row, "live"), "message"), "Инструмент недоступен")) {
+			// Repeating the same failed discovery program is rejected during
+			// correction. Its latest diagnostic must survive the pause.
+			if mode == "invalid_calls" && (!strings.Contains(pause, "Новый план должен исправлять") || !strings.Contains(str(obj(row, "live"), "message"), "Новый план должен исправлять")) {
 				t.Fatal("protective pause hides the actual tool error")
 			}
 			before := calls.Load()
@@ -84,7 +97,7 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			}
 			if mode == "same_plan" {
 				policyJob(t, s, func(q *request) {
-					if num(q.one(`SELECT count(*) AS n FROM chat_activity WHERE request_id=$1 AND kind='plan'`, id), "n") != 1 {
+					if num(q.one(`SELECT count(*) AS n FROM chat_activity WHERE request_id=$1 AND kind IN ('execution_plan_created','execution_plan_revised')`, id), "n") != 1 {
 						t.Error("identical plans filled the activity history")
 					}
 				})
@@ -96,7 +109,9 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			}
 			pumpToolWorkflow(t, restarted, 12)
 			row = M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
-			if row["status"] != "COMPLETED" || calls.Load() != before+1 {
+			// A failed program needs a correction plus assessment; a verified
+			// program paused at assessment only needs the final answer.
+			if row["status"] != "COMPLETED" || calls.Load() < before+1 || calls.Load() > before+2 {
 				t.Fatal("bounded execution could not resume and finish", row["status"], calls.Load())
 			}
 		})

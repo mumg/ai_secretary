@@ -33,7 +33,7 @@ func (q *request) chatPublicDialogue(id any) []M {
 }
 
 func (q *request) chatDialogueView(id any, public bool) []M {
-	rows := q.rows(`SELECT id,kind,title,details,created_at FROM chat_activity WHERE request_id=$1 AND kind IN ('user','assistant','decision','tool','result') ORDER BY id`, id)
+	rows := q.rows(`SELECT id,kind,title,details,created_at FROM chat_activity WHERE request_id=$1 AND kind IN ('user','assistant','decision','tool','result','pause') ORDER BY id`, id)
 	messages := []M{}
 	for _, row := range rows {
 		role, text := "assistant", str(row, "title")

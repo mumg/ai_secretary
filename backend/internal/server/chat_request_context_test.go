@@ -37,8 +37,13 @@ func TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t *testing.T) {
 	execution := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id")+"/execution", nil, 200).(map[string]any))
 	accepted := false
 	for _, activity := range workflowRecords(execution["activity"]) {
-		accepted = accepted || activity["kind"] == "interpretation" && obj(activity, "details")["goal"] == goal
+		accepted = accepted || activity["kind"] == "execution_plan_created"
 	}
+	policyJob(t, s, func(q *request) {
+		if str(q.chatTaskSnapshot(q.get("chat_requests", turn["id"])), "goal") != goal {
+			t.Error("accepted task state lost the model-derived goal")
+		}
+	})
 	// A read-only start of a standalone request defers the separate goal review
 	// until the first external action; the obsolete participants never enter it.
 	if reviews.Load() != 0 || row["control_state"] != "RUNNING" || !accepted {

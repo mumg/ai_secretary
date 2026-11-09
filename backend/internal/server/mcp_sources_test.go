@@ -231,6 +231,12 @@ func TestMCPAvailableToLLMChatThroughToolDiscovery(t *testing.T) {
 	s.processChat(context.Background())
 	for i := 0; i < 8; i++ {
 		pumpToolWorkflow(t, s, 12)
+		// MCP actions require the concrete host-owned approval even when the
+		// remote catalog describes a lookup as read-only.
+		execution := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id")+"/execution", nil, 200).(map[string]any))
+		for _, review := range workflowRecords(execution["reviews"]) {
+			call(t, s, "POST", "/api/v1/review/"+str(review, "id")+"/decision", M{"status": "APPROVED", "revision": review["revision"]}, 200)
+		}
 		s.dispatchMCPTools(context.Background())
 	}
 	result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))

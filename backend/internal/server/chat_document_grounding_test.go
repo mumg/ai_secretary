@@ -112,7 +112,7 @@ func TestPreviewCompletionReviewUsesSavedDraftScope(t *testing.T) {
 		complete := num(obj(index[0], "overview"), "pages_count") == 3
 		return M{"valid": complete, "issues": []string{"Cover all three requested topics in the saved draft before declaring preparation complete."}}
 	})
-	original := M{"id": turn["id"], "query": "Подготовь всю презентацию из трёх слайдов: цель, масштаб и срок. Сначала покажи только титульный слайд, файл пока не создавай."}
+	original := M{"id": turn["id"], "session_id": turn["session_id"], "query": "Подготовь всю презентацию из трёх слайдов: цель, масштаб и срок. Сначала покажи только титульный слайд, файл пока не создавай."}
 	decision := M{"answer": "Титульный слайд показан. Остальные можно добавить позже.", "completion": M{"status": "achieved", "basis": "First page rendered"}}
 	observations := []M{{"tool_id": "synthetic:preview", "status": "COMPLETED", "result": M{"status": "rendered", "pages": []M{{"position": 0}}}}}
 	policyJob(t, s, func(q *request) {
