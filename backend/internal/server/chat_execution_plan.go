@@ -1,6 +1,9 @@
 package server
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // The task plan survives individual scripts, context enrichment and worker
 // restarts. A script can complete only the current step, never an arbitrary one.
@@ -27,15 +30,40 @@ func chatExecutionPlanCandidate(decision, agent M) (M, string) {
 	}
 	reason := strings.TrimSpace(str(decision, "replan_reason"))
 	if len(previous) > 0 {
-		if hash(previous["steps"]) == hash(steps) && reason == "" {
+		if hash(previous["steps"]) == hash(steps) && (reason == "" || chatExecutionPlanCurrent(previous) != nil) {
 			return workflowClone(previous), ""
 		}
 		if reason == "" {
 			return nil, "changing the accepted execution_plan requires replan_reason; reading data or skills alone is enrichment, not replanning"
 		}
 	}
+	cursor, completed := 0, []M{}
+	// A revised unfinished plan may retain its completed prefix or omit it.
+	// Completed IDs cannot become new work simply by renaming their titles.
+	if chatExecutionPlanCurrent(previous) != nil {
+		finished := map[string]M{}
+		for index, step := range workflowRecords(previous["steps"]) {
+			if index < int(num(previous, "cursor")) {
+				finished[str(step, "id")] = step
+			}
+		}
+		for index, step := range steps {
+			id := str(step, "id")
+			if old := finished[id]; old != nil {
+				if hash(old) != hash(step) || index != cursor {
+					return nil, fmt.Sprintf("execution_plan step %q is already completed; omit it or retain the unchanged completed prefix. For a necessary repair use a new step ID and replan_reason", id)
+				}
+				cursor++
+				for _, result := range workflowRecords(previous["completed"]) {
+					if str(result, "step_id") == id {
+						completed = append(completed, workflowClone(result))
+					}
+				}
+			}
+		}
+	}
 	generation := num(previous, "generation") + 1
-	return M{"steps": steps, "cursor": 0, "completed": []M{}, "generation": generation, "revision": hash(M{"steps": steps, "generation": generation}), "reason": reason}, ""
+	return M{"steps": steps, "cursor": cursor, "completed": completed, "generation": generation, "revision": hash(M{"steps": steps, "generation": generation}), "reason": reason}, ""
 }
 
 func chatExecutionPlanCurrent(state M) M {
@@ -56,7 +84,7 @@ func chatExecutionPlanProgramProblem(plan, state M) string {
 		return "execution_plan is exhausted: assess the goal and supply a new plan with replan_reason if work remains"
 	}
 	if plan["execution_step_id"] != step["id"] {
-		return "execute only the current execution_step_id: " + str(step, "id")
+		return fmt.Sprintf("execute only the current execution_step_id: %s; received %q. Keep the accepted cursor; do not restart completed steps. For a necessary repair supply a revised remaining plan with replan_reason", str(step, "id"), str(plan, "execution_step_id"))
 	}
 	return ""
 }

@@ -106,12 +106,23 @@ func chatProgramPrivateNames(node ast.Node) error {
 				}
 			case ast.CallExpression:
 				// Catch literal forbidden calls before any part of the script runs.
-				// Computed IDs and parallel calls are checked at the host boundary.
-				if method, ok := id.Callee.(*ast.DotExpression); ok && method.Identifier.Name.String() == "call" && len(id.ArgumentList) > 0 {
+				// Computed IDs are still checked at the host boundary.
+				if method, ok := id.Callee.(*ast.DotExpression); ok && len(id.ArgumentList) > 0 {
 					if receiver, ok := method.Left.(*ast.Identifier); ok && receiver.Name.String() == "tools" {
-						if literal, ok := id.ArgumentList[0].(*ast.StringLiteral); ok {
-							if problem := chatProgramSkillProblem(literal.Value.String()); problem != "" {
-								return fmt.Errorf("%s", problem)
+						switch method.Identifier.Name.String() {
+						case "call":
+							if literal, ok := id.ArgumentList[0].(*ast.StringLiteral); ok {
+								if problem := chatProgramSkillProblem(literal.Value.String()); problem != "" {
+									return fmt.Errorf("%s", problem)
+								}
+							}
+						case "parallel":
+							if calls, ok := id.ArgumentList[0].(*ast.ArrayLiteral); ok {
+								for _, call := range calls.Value {
+									if problem := chatProgramSkillProblem(chatProgramLiteralProperty(call, "tool")); problem != "" {
+										return fmt.Errorf("%s", problem)
+									}
+								}
 							}
 						}
 					}
@@ -202,6 +213,11 @@ const __programSearchQuery=step=>{
  return query;
 };
 const __programTools=Object.freeze({
+ resource:(skill,path)=>{
+  const matches=(__programData.input.skill_files?.[skill]||[]).filter(file=>file.path===path);
+  if(matches.length!==1)__programError('Resource path must match exactly one active skill file: '+String(skill)+'/'+String(path));
+  return matches[0].id;
+ },
  call:(tool_id,args,options={})=>__programInvoke({parallel:false,calls:[{tool_id,arguments:args,options}]}),
  parallel:async calls=>{
   const planned=JSON.parse(__programEncode(calls.map(x=>({tool_id:x.tool,arguments:x.arguments,options:x.options||{}}))));

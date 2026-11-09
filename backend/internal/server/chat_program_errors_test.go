@@ -27,7 +27,7 @@ func TestChatSchemaDiagnosticSelectsActualBlockType(t *testing.T) {
 		toolObject(M{"type": M{"const": "bullets"}, "items": M{"type": "array"}}, "type", "items"),
 	}}}}, "blocks")
 	problem := workflowSchemaProblem(schema, M{"blocks": []M{{"type": "text", "text": "SYNTHETIC_PRIVATE_SOURCE", "color": "FF0000"}}})
-	if !strings.Contains(problem, "color") || !strings.Contains(problem, "/blocks/0") || !strings.Contains(problem, "not allowed") {
+	if !strings.Contains(problem, "color") || !strings.Contains(problem, "/blocks/0") || !strings.Contains(problem, "not allowed") || !strings.Contains(problem, `type="text"`) {
 		t.Fatal("missing actionable schema error", problem)
 	}
 	for _, irrelevant := range []string{"file_id", "items", "bullets", "SYNTHETIC_PRIVATE_SOURCE", "&{"} {
@@ -56,6 +56,10 @@ func TestChatProgramRepairsToolInputWithoutUserHints(t *testing.T) {
 			feedback := string(workflowJSON(input["program_error"]))
 			if !strings.Contains(feedback, "unexpected") || str(obj(input, "execution_step"), "id") != "synthetic_batch" {
 				t.Error("tool failure did not carry the actionable cause and current step", feedback)
+			}
+			previous := obj(input, "previous_program")
+			if !strings.Contains(str(previous, "program"), "unexpected:true") || len(stringsArray(previous["assertions"])) == 0 || num(previous, "call_budget") != 2 {
+				t.Error("runtime repair lost the previous source, assertions or budget")
 			}
 			extra = ""
 		}

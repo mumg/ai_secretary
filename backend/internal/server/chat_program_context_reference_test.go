@@ -60,9 +60,9 @@ func TestChatProgramPresentationMetadataResolvesForPlugin(t *testing.T) {
 		agent := M{}
 		q.chatProgramBindStepResult(agent, M{"execution_step_id": "design_slides"}, outer, output, turn)
 		input := M{"artifacts": chatProgramInputArtifacts(agent)}
-		code := `const meta=input.artifacts.design_slides.value;
-assert(meta && meta.saved_id && !meta.slides,"Step exposes metadata, not slides");
-return {context_id:meta.saved_id,context_revision:meta.revision,page:1,
+		code := `const ref=input.artifacts.design_slides;
+assert(ref.value && ref.value.slides.length===2,"Saved layout is selected directly");
+return {context_id:ref.id,context_revision:ref.revision,page:1,
 context_patch:[{op:"replace",path:"/slides/0/title",value:"Уточнённый учебный слайд"}]};`
 		out, err := chatProgramRun(context.Background(), code, q.chatProgramMaterializedInput(input, turn), M{"version": 2, "history": []M{}}, nil, "fixed", time.Second)
 		if err != nil || out["kind"] != "done" {

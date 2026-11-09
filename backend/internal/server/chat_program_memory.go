@@ -63,6 +63,7 @@ func chatProgramGenerationSchema(base json.RawMessage, ids []string, inProgress 
 				} else {
 					description += "Готовых файлов во входе пока нет; макет может быть сохранён в рабочей памяти. Для предпросмотра макета используй поддерживаемую инструментом ссылку context_id/context_revision. Создание итогового файла выполняй, когда оно требуется текущим шагом; после создания используй result.id инструмента. "
 				}
+				description += "Для UUID ресурсов навыка используй tools.resource(skill_id, exact_path) по путям active_skills.files; полный каталог ID подставляет рантайм. Не копируй каталог в программу. "
 				description += "Загруженные input.skill_resources имеют path/text и result.path/text. Ссылки памяти input.artifacts: " + bounded(string(workflowJSON(refs)), 2500) + ". "
 				if len(refs) > 0 {
 					description += "ref.value содержит только значение по указанному path с описанной structure; это могут быть метаданные, а не тело макета. Материализация доступна только скрипту, зависит от revision и общего лимита 8 МиБ; если ref.value===undefined, прочитай ref.id/ref.revision/ref.path через core.chat_context.read. Для другого path также нужно явное чтение. "

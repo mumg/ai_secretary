@@ -1,0 +1,9 @@
+{
+  "id": "chat-program-static-repair",
+  "kind": "chat_program_static_repair",
+  "status": "implemented",
+  "condition": "A synthetic preparation step first repeats a declaration step_id, then generates an extra closing brace in tools.parallel. A related variant tries to read skill references inside a parallel program. Another repair rejects an assertion referring to a variable absent from that candidate; a renamed resource catalog repeats across the generated program.",
+  "reported_behavior": "Execution pauses after two rejected programs. The error is logged without a persisted decision_error source reference; literal parallel skill reads are not rejected until dispatch.",
+  "expected_behavior": "Pass the complete previous program response with code, declarations and assertions alongside the exact error and source reference. Allow a third candidate after two different errors, pause after three consecutive rejected candidates, preserve prior results across restart, and direct parallel skill reads to prepare_skills before any tool is executed. Pair each rejection with its exact candidate, keep earlier execution errors separately, resolve resource IDs by exact path at runtime, cap correction generation independently of program size and stop repeated UUID bindings before execution.",
+  "remaining_validation": "The saved extra-brace syntax error was reproduced with a parse-only check, and removing the extra brace made that check pass. Executable anonymized regression checks added; test suite not run."
+}
