@@ -159,7 +159,7 @@ func chatSetPermissions(agent, review, original, current, understanding M) []str
 func chatResetPermissions(agent M) {
 	delete(agent, "permissions")
 	delete(agent, "goal_review_cache")
-	delete(agent, "program_goal_review_key")
+	delete(agent, "goal_review_key")
 }
 
 // Checked by the common tool start for every builtin, plugin and MCP tool.

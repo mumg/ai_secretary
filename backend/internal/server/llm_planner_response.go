@@ -1,7 +1,7 @@
 package server
 
 func chatPlannerSchema(schema string) bool {
-	return schema == "ChatToolStart" || schema == "ChatToolDecision" || schema == "ChatProgramPlan" || schema == "ChatProgramFinal"
+	return schema == "ChatToolStart" || schema == "ChatToolDecision" || schema == "ChatStepPlan" || schema == "ChatStepFinal"
 }
 
 func unexpectedPlannerToolCall() error {

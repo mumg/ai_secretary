@@ -117,7 +117,7 @@ func generationSchema(name string, user any) json.RawMessage {
 		}
 		return workflowJSON(wire)
 	}
-	if name == "ChatToolStart" || name == "ChatToolDecision" || name == "ChatProgramPlan" || name == "ChatProgramFinal" {
+	if name == "ChatToolStart" || name == "ChatToolDecision" || name == "ChatStepPlan" || name == "ChatStepFinal" {
 		if input, ok := user.(M); ok {
 			ids, seen := []string{}, map[string]bool{}
 			for _, tool := range workflowRecords(input["tools"]) {
@@ -126,8 +126,8 @@ func generationSchema(name string, user any) json.RawMessage {
 				}
 			}
 			if len(ids) > 0 {
-				if name == "ChatProgramPlan" || name == "ChatProgramFinal" {
-					return chatProgramGenerationSchema(base, ids, name != "ChatProgramFinal" && boolean(input, "program_in_progress"), chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0, obj(input, "artifacts"), M{"files": input["files"]})
+				if name == "ChatStepPlan" || name == "ChatStepFinal" {
+					return chatStepGenerationSchema(base, ids, chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0, len(obj(input, "replan_request")) > 0)
 				}
 				property := must(json.Marshal(M{"type": "string", "enum": ids}))
 				base = chatToolIDProperty.ReplaceAllLiteral(base, append([]byte(`"tool_id":`), property...))
@@ -135,9 +135,9 @@ func generationSchema(name string, user any) json.RawMessage {
 				return base
 			}
 		}
-		if name == "ChatProgramPlan" || name == "ChatProgramFinal" {
+		if name == "ChatStepPlan" || name == "ChatStepFinal" {
 			input := obj(M{"input": user}, "input")
-			return chatProgramGenerationSchema(base, nil, name != "ChatProgramFinal" && boolean(input, "program_in_progress"), chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0, obj(input, "artifacts"), M{"files": input["files"]})
+			return chatStepGenerationSchema(base, nil, chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0, len(obj(input, "replan_request")) > 0)
 		}
 		return base
 	}
@@ -257,7 +257,7 @@ type llmFailure struct {
 	thinkingUnsupported bool
 	unexpectedToolCall  bool
 	invalidChatSections bool
-	invalidDecision     M // Parsed program response rejected before execution.
+	invalidDecision     M // Parsed chat decision rejected before execution.
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -322,7 +322,7 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		language = q.responseLanguage()
 	}
 	system = languagePrompt(system, language)
-	// Generation limits belong to the provider, including program repairs.
+	// Generation limits belong to the provider.
 	// A context estimate must not become an arbitrary cap on valid JavaScript.
 	tokens := 0
 	var chunks []string
@@ -870,7 +870,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			return nil, &llmFailure{message: "Поток модели оборвался до завершения", unavailable: true}
 		}
 		if truncatedResponse {
-			return nil, llmTruncatedProgramFailure(schema, answer.String())
+			return nil, llmTruncatedDecisionFailure(schema, answer.String())
 		}
 		if !completed && sections != nil && sections.ended() {
 			completed = true
@@ -915,7 +915,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		measurement.generated.WriteString(thinking)
 		measurement.generated.WriteString(str(message, "content"))
 		if !openai && str(result, "done_reason") == "length" {
-			return nil, llmTruncatedProgramFailure(schema, str(message, "content"))
+			return nil, llmTruncatedDecisionFailure(schema, str(message, "content"))
 		}
 		content = str(obj(result, "message"), "content")
 		if openai {
@@ -923,7 +923,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 				if choice, ok := choices[0].(map[string]any); ok {
 					capture.finishReason = str(choice, "finish_reason")
 					if str(choice, "finish_reason") == "length" {
-						return nil, llmTruncatedProgramFailure(schema, str(message, "content"))
+						return nil, llmTruncatedDecisionFailure(schema, str(message, "content"))
 					}
 					content = str(obj(choice, "message"), "content")
 				}
@@ -1054,7 +1054,7 @@ func parseLLMContent(content, schema string) (M, error) {
 	if err := json.Unmarshal([]byte(content), &result); err != nil {
 		extracted, problem := llmJSONObject(content)
 		if problem != "" || json.Unmarshal([]byte(extracted), &result) != nil {
-			if chatProgramResponseSchema(schema) {
+			if chatStepResponseSchema(schema) {
 				// Feed the parse problem back to the planner instead of repeating
 				// the identical request without any explanation.
 				return nil, &llmFailure{message: "Ответ модели не является JSON: " + problem, invalidDecision: M{"unparsed_response": content}}
@@ -1064,9 +1064,9 @@ func parseLLMContent(content, schema string) (M, error) {
 	}
 	if validator := llmSchemas[schema]; validator != nil {
 		if validator.Validate(map[string]any(result)) != nil {
-			if chatProgramResponseSchema(schema) {
+			if chatStepResponseSchema(schema) {
 				message := "Ответ модели не соответствует схеме"
-				if problem := chatProgramResponseProblem(schema, result); problem != "" {
+				if problem := chatDecisionResponseProblem(schema, result); problem != "" {
 					message += ": " + problem
 				}
 				return nil, &llmFailure{message: message, invalidDecision: result}
@@ -1671,8 +1671,8 @@ func (q *request) fileLLMKey() string {
 	return q.server.Config.Preconfiguration.LLMAPIKey
 }
 
-func chatProgramResponseSchema(schema string) bool {
-	return schema == "ChatProgramPlan" || schema == "ChatProgramFinal"
+func chatStepResponseSchema(schema string) bool {
+	return schema == "ChatStepPlan" || schema == "ChatStepFinal"
 }
 
 // llmJSONObject recovers the single JSON object of a response wrapped in a

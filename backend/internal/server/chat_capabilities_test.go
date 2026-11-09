@@ -44,12 +44,12 @@ func TestChatCapabilitiesInventoryIsFreshPagedAndPublic(t *testing.T) {
 		// A reduced catalog keeps discovery; the reader itself stays read-only
 		// and is found by core.tools.search inside the program.
 		catalog := q.toolCatalog()
-		reader := chatProgramTool(catalog, "core.application.capabilities")
+		reader := chatCatalogTool(catalog, "core.application.capabilities")
 		if reader == nil || boolean(reader, "side_effects") || !boolean(reader, "idempotent") {
 			t.Fatal("capability reader is missing or not read-only", reader)
 		}
 		catalog = append(catalog, M{"id": "synthetic.large", "description": strings.Repeat("Synthetic unrelated text. ", 5000)})
-		if chatProgramTool(chatAvailableTools(catalog, nil), "core.tools.search") == nil {
+		if chatCatalogTool(chatAvailableTools(catalog, nil), "core.tools.search") == nil {
 			t.Fatal("capability reader cannot be discovered from a reduced catalog")
 		}
 	})

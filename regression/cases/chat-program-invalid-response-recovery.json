@@ -11,5 +11,9 @@
     "artifact": "AI-Secretary-0.8.62+dev.20261108211747-mac-universal.dmg",
     "sha256": "195e0a3571bf8f600165193e5e586022f7466653f34e5172de9f55a879ac024e",
     "verification": "Local macOS installation verified: upgrade complete, API live/ready, five services running, desktop ready, server hash matches build. This does not verify the regression scenario."
-  }
+  },
+  "checks": [
+    "TestChatStepPlanningAcceptsPresentationFields",
+    "TestPlannerResponseRecoversWrappedJSONAndExplainsBrokenJSON"
+  ]
 }

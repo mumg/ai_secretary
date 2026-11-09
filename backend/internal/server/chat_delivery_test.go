@@ -47,7 +47,7 @@ func TestChatDeliveryCheckpointCompletesSavedEditWithoutPreview(t *testing.T) {
 		if len(workflowRecords(input["observations"])) == 0 {
 			return M{"action": "call", "tool_id": "core.chat_context.patch", "arguments": M{"id": saved["id"], "revision": 1, "operations": []M{{"op": "replace", "path": "/slides/1/title", "value": "Уточнённый раздел"}}}}
 		}
-		if !boolean(input, "program_verified") {
+		if !(input["pipeline_phase"] == "assessment") {
 			t.Error("Open planner resumed after the requested edit was completed")
 		}
 		assessments++
@@ -91,7 +91,7 @@ func TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview(t *testing
 				if len(workflowRecords(input["observations"])) == 0 {
 					return M{"action": "call", "tool_id": str(plugin, "id") + ":preview", "arguments": M{"context_id": saved["id"], "context_revision": 1, "page": 2}}
 				}
-				if !boolean(input, "program_verified") {
+				if !(input["pipeline_phase"] == "assessment") {
 					t.Error("Open planner resumed after a complete public delivery")
 				}
 				assessments++

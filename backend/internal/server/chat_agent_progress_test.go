@@ -30,11 +30,10 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 					if resumed.Add(1) == 1 && str(obj(input, "execution_progress"), "warning") == "" {
 						t.Error("resuming forgot the progress warning")
 					}
-					if !boolean(input, "program_verified") {
-						// Repair the failed program before requesting its final
+					if !(input["pipeline_phase"] == "assessment") {
+						// Complete the unfinished step before its final
 						// assessment; an answer cannot bypass an unfinished step.
-						p := syntheticChatProgram()
-						p["understanding"] = input["understanding"]
+						p := syntheticChatBatch()
 						p["execution_step_id"] = obj(input, "execution_step")["id"]
 						return p
 					}
@@ -85,9 +84,9 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			if !strings.Contains(pause, "приостановлено") || !strings.Contains(str(obj(row, "live"), "message"), "приостановлено") {
 				t.Fatalf("pause is not visible in the ordinary dialogue and compact progress: dialogue=%q live=%q", pause, str(obj(row, "live"), "message"))
 			}
-			// Repeating the same failed discovery program is rejected during
-			// correction. Its latest diagnostic must survive the pause.
-			if mode == "invalid_calls" && (!strings.Contains(pause, "Новый план должен исправлять") || !strings.Contains(str(obj(row, "live"), "message"), "Новый план должен исправлять")) {
+			// Repeated rejected calls pause execution; their latest diagnostic
+			// must survive the pause.
+			if mode == "invalid_calls" && (!strings.Contains(pause, "Инструмент недоступен") || !strings.Contains(str(obj(row, "live"), "message"), "Инструмент недоступен")) {
 				t.Fatal("protective pause hides the actual tool error")
 			}
 			before := calls.Load()
@@ -109,10 +108,12 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			}
 			pumpToolWorkflow(t, restarted, 12)
 			row = M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
-			// A failed program needs a correction plus assessment; a verified
-			// program paused at assessment only needs the final answer.
+			// The resumed step needs one batch plus the final assessment.
 			if row["status"] != "COMPLETED" || calls.Load() < before+1 || calls.Load() > before+2 {
-				t.Fatal("bounded execution could not resume and finish", row["status"], calls.Load())
+				policyJob(t, s, func(q *request) {
+					t.Log(q.rows(`SELECT kind,title,left(details::text,300) AS details FROM chat_activity WHERE request_id=$1 ORDER BY id DESC LIMIT 12`, id))
+				})
+				t.Fatal("bounded execution could not resume and finish", row["status"], before, calls.Load())
 			}
 		})
 	}

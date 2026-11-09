@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func failedContinuationFixture(t *testing.T, uncertain ...bool) (*Server, M, M) {
+func failedContinuationFixture(t *testing.T) (*Server, M, M) {
 	t.Helper()
 	s := testServer(t)
 	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-continuation"), "references/guide.md": []byte("SYNTHETIC_METHOD_GUIDE")}), "", 201)
@@ -22,16 +22,14 @@ func failedContinuationFixture(t *testing.T, uncertain ...bool) (*Server, M, M) 
 		if _, problem := q.chatPrepareSkillCall(M{"tool_id": "core.skills.read_file", "arguments": M{"file_id": file["id"], "limit": 1000}}, snapshot, parent); problem != "" {
 			t.Fatal(problem)
 		}
-		ref := q.chatProgramStoreArtifact(parent, "", "Rejected synthetic program", M{"decision": M{"program": "SYNTHETIC_PRIVATE_PROGRAM"}})
-		foreignRef := q.chatProgramStoreArtifact(foreign, "", "Independent artifact", M{"body": "FOREIGN_PRIVATE_BODY"})
+		ref := q.chatStoreArtifact(parent, "", "Rejected synthetic decision", M{"decision": M{"step_result": "SYNTHETIC_PRIVATE_DECISION"}})
+		step := q.chatStoreArtifact(parent, "", "Synthetic step result", M{"result": M{"step_result": "Synthetic facts"}})
+		step["path"] = "/result"
+		foreignRef := q.chatStoreArtifact(foreign, "", "Independent artifact", M{"body": "FOREIGN_PRIVATE_BODY"})
 		snapshot["decision_error"] = M{"error": "Synthetic rejection", "source_artifact": ref}
-		snapshot["program_artifacts"] = M{"foreign": foreignRef}
+		snapshot["step_artifacts"] = M{"research": step, "foreign": foreignRef}
 		snapshot["understanding"] = M{"goal": parent["query"], "scope": []string{"Read only"}, "completion_criteria": []string{"Original text read"}}
 		snapshot["execution_plan"] = syntheticChatExecutionState()
-		snapshot["program_ledger"] = M{"saved": M{"status": "COMPLETED", "side_effects": true, "result": M{"id": newID()}}}
-		if len(uncertain) > 0 && uncertain[0] {
-			obj(snapshot, "program_ledger")["uncertain"] = M{"status": "STARTED", "side_effects": true, "run_id": newID()}
-		}
 		seedFailedContinuationCheckpoint(q, parent, snapshot)
 	})
 	return s, parent, snapshot
@@ -78,7 +76,7 @@ func TestRepeatedContinuationRetainsOriginalSourceAndPlan(t *testing.T) {
 }
 
 func TestContinuationRestoresMethodBeforeWorkingArtifact(t *testing.T) {
-	s, parent, previous := failedContinuationFixture(t, true)
+	s, parent, previous := failedContinuationFixture(t)
 	current := chatContextFixture(t, s, str(parent, "session_id"), "Продолжи", false)
 	policyJob(t, s, func(q *request) {
 		q.chatRememberTaskSelection(current, M{"continuation_request_id": parent["id"]})
@@ -99,17 +97,16 @@ func TestContinuationRestoresMethodBeforeWorkingArtifact(t *testing.T) {
 		if source["reader"] != "core.chat_context.read_message" || obj(source, "arguments")["request_id"] != parent["id"] {
 			t.Fatal("message source became an untyped context id", source)
 		}
-		refs := chatProgramInputArtifacts(agent)
-		program := obj(refs, "continuation_program")
-		if program["id"] != obj(obj(previous, "decision_error"), "source_artifact")["id"] || program["path"] != "/decision" || refs["foreign"] != nil {
+		refs := chatStepArtifacts(agent)
+		research := obj(refs, "research")
+		if research["id"] != obj(obj(previous, "step_artifacts"), "research")["id"] || research["path"] != "/result" || refs["foreign"] != nil {
 			t.Fatal("artifact pointer lost or cross-session data admitted", refs)
 		}
-		if strings.Contains(string(workflowJSON(continuation)), "SYNTHETIC_PRIVATE_PROGRAM") || strings.Contains(string(workflowJSON(agent)), "FOREIGN_PRIVATE_BODY") {
-			t.Fatal("source bodies copied into continuation metadata")
+		if obj(continuation, "last_error")["source_artifact"] == nil {
+			t.Fatal("last rejected decision is not referenced")
 		}
-		ledger := obj(agent, "program_ledger")
-		if obj(ledger, "saved")["status"] != "COMPLETED" || obj(ledger, "uncertain")["status"] != "UNKNOWN" {
-			t.Fatal("completed or unconfirmed effects were not preserved safely")
+		if strings.Contains(string(workflowJSON(continuation)), "SYNTHETIC_PRIVATE_DECISION") || strings.Contains(string(workflowJSON(agent)), "FOREIGN_PRIVATE_BODY") {
+			t.Fatal("source bodies copied into continuation metadata")
 		}
 		before := hash(agent)
 		if q.chatRestoreContinuation(current, agent) || hash(agent) != before {
@@ -165,7 +162,7 @@ func TestContinuationProvidesSourceReadersWithoutDiscovery(t *testing.T) {
 	catalog := []M{{"id": "core.chat_context.read"}, {"id": "core.chat_context.read_message"}, {"id": "core.chat_context.list_messages"}, {"id": "synthetic:large", "instructions": strings.Repeat("unrelated ", 30000)}}
 	available := chatAvailableTools(catalog, nil, 16384)
 	for _, id := range []string{"core.chat_context.read_message", "core.chat_context.list_messages"} {
-		if chatProgramTool(available, id) == nil {
+		if chatCatalogTool(available, id) == nil {
 			t.Fatal("typed source reader hidden by the catalog budget", id)
 		}
 	}
@@ -189,11 +186,11 @@ func TestContinuationMessageIdCannotMasqueradeAsArtifact(t *testing.T) {
 func TestContinuationUsesInheritedMethodWithoutUserHints(t *testing.T) {
 	s, parent, _ := failedContinuationFixture(t)
 	plans := 0
-	chatWorkflowProgramModel(t, s, func(input M) any {
+	chatWorkflowStepModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools", "continuation_request_id": parent["id"]}
 		}
-		if boolean(input, "program_verified") {
+		if input["pipeline_phase"] == "assessment" {
 			return M{"action": "answer", "answer": "Исходник прочитан с учебной методикой.", "completion": M{"status": "achieved", "basis": "Original source read with the inherited method"}}
 		}
 		plans++
@@ -201,12 +198,8 @@ func TestContinuationUsesInheritedMethodWithoutUserHints(t *testing.T) {
 		if len(active) != 1 || active[0]["id"] != "synthetic-continuation" || len(workflowRecords(input["user_updates"])) != 0 {
 			t.Error("continuation lost its method or required operator hints", active)
 		}
-		p := syntheticChatProgram()
-		p["understanding"] = M{"goal": "Прочитать исходник с учебной методикой", "scope": []string{"Только чтение"}, "completion_criteria": []string{"Исходный текст прочитан"}}
-		p["program"] = `const ref=input.continuation.source;const source=await tools.call(ref.reader,ref.arguments,{step_id:"source"});return {model_output:{found:source.text.includes("SYNTHETIC_ORIGINAL")}};`
-		p["declarations"] = []M{{"step_id": "source", "tool_id": "core.chat_context.read_message", "side_effects": false, "expected_result": "Original source text", "max_calls": 1, "require_review": false}}
-		p["assertions"] = []string{`source.text.includes("SYNTHETIC_ORIGINAL")`}
-		return p
+		source := obj(obj(input, "continuation"), "source")
+		return M{"action": "batch", "understanding": M{"goal": "Прочитать исходник с учебной методикой", "scope": []string{"Только чтение"}, "completion_criteria": []string{"Исходный текст прочитан"}}, "calls": []M{{"tool_id": source["reader"], "arguments": source["arguments"]}}, "step_complete": true, "step_result": "Исходный текст прочитан"}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": parent["session_id"], "query": "Продолжи"}, 202).(map[string]any))
 	s.processChat(t.Context())

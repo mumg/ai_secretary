@@ -5,5 +5,9 @@
   "condition": "A user reply, review answer or new attachment arrives while a script is suspended.",
   "reported_behavior": "The controller tried to resume or correct the old script before replanning.",
   "expected_behavior": "Retire the old VM and queued future calls, preserve completed and in-flight outcomes, require a new plan before execution, and do not replan on ordinary tool results.",
-  "remaining_validation": "Executable checks added; test suites not executed at user request."
+  "remaining_validation": "Executable checks added; test suites not executed at user request.",
+  "checks": [
+    "TestChatUserInputReplansBeforeResumingBatch",
+    "TestChatFilesAndReviewAnswersRequireNewPlan"
+  ]
 }

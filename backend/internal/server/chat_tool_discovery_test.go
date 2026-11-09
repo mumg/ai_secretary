@@ -169,9 +169,9 @@ func TestProgramStepContractsOutrankUnrelatedSkillDependencies(t *testing.T) {
 	}
 	preview := M{"id": "drawio:preview_drawio", "name": "Показать draw.io", "description": "Предпросмотр диаграммы", "input_schema": M{"type": "object", "required": []string{"file_id"}, "properties": M{"file_id": M{"type": "string"}}}}
 	catalog = append(catalog, preview)
-	ranked := chatProgramStepTools(catalog, loaded, M{"title": "Показать draw.io", "expected_result": "Диаграмма показана в чате"}, M{}, "исследуй связанные данные")
+	ranked := chatStepTools(catalog, loaded, M{"title": "Показать draw.io", "expected_result": "Диаграмма показана в чате"}, M{}, "исследуй связанные данные")
 	available := chatAvailableTools(catalog, ranked)
-	tool := chatProgramTool(available, str(preview, "id"))
+	tool := chatCatalogTool(available, str(preview, "id"))
 	if tool == nil || len(stringsArray(obj(tool, "input_schema")["required"])) != 1 {
 		t.Fatal("step lost the preview contract behind Jira dependencies")
 	}
@@ -181,7 +181,7 @@ func TestProgramPreviewSelectionRetainsRequestedFormat(t *testing.T) {
 	drawio := M{"id": "drawio:preview_drawio", "name": "Показать draw.io", "description": "Локальный PNG-предпросмотр текущей сохранённой диаграммы"}
 	mermaid := M{"id": "mermaid:preview_mermaid", "name": "Предпросмотр схемы Mermaid", "description": "Показать актуальную схему и пояснения"}
 	plantuml := M{"id": "plantuml:preview_plantuml", "name": "Предпросмотр схемы PlantUML", "description": "Показать актуальную схему и пояснения"}
-	ranked := chatProgramStepTools([]M{mermaid, plantuml, drawio}, nil, M{"title": "Показать предпросмотр схемы и пояснения", "expected_result": "В чате показан предпросмотр актуальной схемы"}, M{"scope": []string{"Схема сохранена как example.drawio"}}, "исследуй связанные данные и покажи архитектуру")
+	ranked := chatStepTools([]M{mermaid, plantuml, drawio}, nil, M{"title": "Показать предпросмотр схемы и пояснения", "expected_result": "В чате показан предпросмотр актуальной схемы"}, M{"scope": []string{"Схема сохранена как example.drawio"}}, "исследуй связанные данные и покажи архитектуру")
 	if len(ranked) == 0 || ranked[0]["id"] != drawio["id"] {
 		t.Fatal("another renderer displaced the requested format", ranked)
 	}

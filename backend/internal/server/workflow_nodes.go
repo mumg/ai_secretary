@@ -77,7 +77,7 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowChatAnswer(n, env, step, run)
 	}
 	if n.Type == "core.chat_program" {
-		return q.workflowChatProgram(n, env, step, run)
+		fail(422, "Сохранённые программы чата больше не поддерживаются: шаги поручения выполняет модель. Пересоздайте функцию из инструментов каталога")
 	}
 	if n.Type == "core.workflow.save" {
 		return q.workflowSaveFunction(n, env, step, run)

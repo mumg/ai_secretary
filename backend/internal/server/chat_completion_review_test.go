@@ -29,7 +29,7 @@ func TestDynamicChatBlockedCompletionChecksBlockerInsteadOfAchievement(t *testin
 		obs := workflowRecords(input["observations"])
 		denied := false
 		for _, row := range obs {
-			denied = denied || row["status"] == "program_error" && strings.Contains(string(workflowJSON(row["error"])), "task_write")
+			denied = denied || (row["status"] == "invalid_call" || row["status"] == "program_error") && strings.Contains(string(workflowJSON(row["error"])), "task_write")
 		}
 		valid = valid && denied
 		return M{"valid": valid, "issues": []string{}}

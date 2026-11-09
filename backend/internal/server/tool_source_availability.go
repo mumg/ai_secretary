@@ -81,11 +81,7 @@ func workflowGraphSourcesAvailable(graph workflowGraph, available map[string]M, 
 			}
 		}
 		if node.Type == "core.chat_program" {
-			for _, d := range workflowRecords(obj(node.Parameters, "plan")["declarations"]) {
-				if id := str(d, "tool_id"); id != "" && available[id] == nil {
-					return false
-				}
-			}
+			return false // Removed script executor; such a function cannot run.
 		}
 	}
 	return true

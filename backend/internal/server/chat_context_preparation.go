@@ -10,32 +10,8 @@ func chatPlannerContextRead(id string) bool {
 	return false
 }
 
-func chatContextReadInstruction() string {
-	return "Для осмысления читай память и контекст прямыми инструментами через action=prepare_context, calls:[{tool_id,arguments}], вне JavaScript. core.chat_context.read внутри скрипта допустим только для изменения объекта: options.purpose=transform и объявленное сохранение core.chat_context.save/patch."
-}
-
-func chatProgramTransformsContext(plan M) bool {
-	for _, d := range workflowRecords(plan["declarations"]) {
-		if d["tool_id"] == "core.chat_context.save" || d["tool_id"] == "core.chat_context.patch" {
-			return true
-		}
-	}
-	return false
-}
-
-func chatProgramContextReadProblem(p, call M) string {
-	id := str(call, "tool_id")
-	if !chatPlannerContextRead(id) {
-		return ""
-	}
-	if id == "core.chat_context.read" && obj(call, "options")["purpose"] == "transform" && chatProgramTransformsContext(obj(p, "plan")) {
-		return ""
-	}
-	return chatContextReadInstruction()
-}
-
-// Dispatch the existing scoped read handlers directly. No JavaScript VM or
-// child program is created, and write handlers cannot enter this channel.
+// Dispatch the existing scoped read handlers directly. No child workflow is
+// created, and write handlers cannot enter this channel.
 func (q *request) chatPrepareContext(decision, agent, original M) {
 	previous := workflowRecords(agent["context_preparation"])
 	defer func() {
@@ -47,7 +23,7 @@ func (q *request) chatPrepareContext(decision, agent, original M) {
 		}
 		agent["context_preparation_fingerprint"] = fingerprint
 		if num(agent, "context_preparation_repeats") >= 2 {
-			q.chatProgramPause(agent, original, "Чтение контекста повторяется без новых данных")
+			q.chatPause(agent, original, "Чтение контекста повторяется без новых данных")
 		}
 		// Keep earlier pages for understanding, replacing refreshed reads of
 		// exactly the same arguments. A new user input clears this preparation.
@@ -75,7 +51,7 @@ func (q *request) chatPrepareContext(decision, agent, original M) {
 		return
 	}
 	for _, call := range calls {
-		tool := chatProgramTool(q.toolCatalog(), str(call, "tool_id"))
+		tool := chatCatalogTool(q.toolCatalog(), str(call, "tool_id"))
 		if !chatPlannerContextRead(str(call, "tool_id")) || tool == nil || boolean(tool, "side_effects") {
 			agent["context_preparation"] = []M{{"error": "Подготовка контекста разрешает только прямые инструменты чтения памяти и контекста"}}
 			return

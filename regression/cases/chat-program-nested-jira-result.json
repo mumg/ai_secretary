@@ -12,5 +12,8 @@
     "artifact": "AI-Secretary-0.8.62+dev.20261108210444-mac-universal.dmg",
     "sha256": "cdc2fdc66c2cd06caee3e14e81b28130c3eae4591e491480a62377a99308b22a",
     "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and all five services running. Installed server hash matches the built payload; desktop server-ready and window-ready. Live tool catalog exposes Jira read contract version 2 with issue.custom_fields array and string field values. Tests were not run; the paused chat was not resumed."
-  }
+  },
+  "checks": [
+    "TestJiraReadContractDescribesNestedIssue"
+  ]
 }

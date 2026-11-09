@@ -6,7 +6,7 @@ import (
 )
 
 func TestChatPromptModulesMatchExactlyOneRule(t *testing.T) {
-	lines := strings.Split(chatToolPrompt+"\n"+chatProgramPrompt, "\n")
+	lines := strings.Split(chatToolPrompt+"\n"+chatStepPrompt, "\n")
 	for _, module := range chatPromptModules {
 		matches := 0
 		for _, line := range lines {
@@ -29,7 +29,7 @@ func TestChatPromptSendsOnlyRelevantScenarioRules(t *testing.T) {
 	if len(plain) >= len(full)*85/100 {
 		t.Fatal("a plain request still receives most scenario rules", len(plain), len(full))
 	}
-	for _, rule := range []string{"Цель и разрешения:", "Безопасность исполнения:", "program — тело async JavaScript", "core.memory.*", "core.system.diagnose"} {
+	for _, rule := range []string{"Цель и разрешения:", "Безопасность исполнения:", "action=batch", "core.memory.*", "core.system.diagnose"} {
 		if !strings.Contains(plain, rule) {
 			t.Fatal("core rule or capability routing missing", rule)
 		}

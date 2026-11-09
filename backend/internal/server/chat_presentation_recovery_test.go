@@ -160,38 +160,3 @@ func TestChatContextGuardedSaveIsAtomicAndScoped(t *testing.T) {
 		t.Fatal("valid guarded copy was not saved intact")
 	}
 }
-
-func TestChatStepMetadataExposesSavedModelShape(t *testing.T) {
-	s := testServer(t)
-	turn := chatContextFixture(t, s, "", "Учебный макет", false)
-	other := chatContextFixture(t, s, "", "Другая учебная сессия", false)
-	policyJob(t, s, func(q *request) {
-		source, _ := syntheticProtectedPresentation()
-		model := q.chatProgramStoreArtifact(turn, "", "Synthetic saved layout", source)
-		foreign := q.chatProgramStoreArtifact(other, "", "Foreign synthetic layout", source)
-		for _, variant := range []string{"facts", "facts_and_reference", "stale", "foreign"} {
-			target := workflowClone(model)
-			if variant == "stale" {
-				target["revision"] = 2
-			}
-			if variant == "foreign" {
-				target = foreign
-			}
-			output := M{"model_output": M{"facts": M{"saved_id": target["id"], "revision": target["revision"], "slides_count": 10}}}
-			if variant == "facts_and_reference" {
-				obj(output, "model_output")["artifacts"] = []M{target}
-			}
-			outer := q.chatProgramStoreArtifact(turn, "", "Synthetic metadata wrapper", M{"result": output})
-			agent := M{}
-			q.chatProgramBindStepResult(agent, M{"execution_step_id": "content"}, outer, output, turn)
-			ref := obj(obj(agent, "step_artifacts"), "content")
-			if variant == "stale" || variant == "foreign" {
-				if ref["id"] != outer["id"] {
-					t.Fatal("stale or foreign reference was selected", variant)
-				}
-			} else if ref["id"] != model["id"] || str(ref, "path") != "" || structureProperty(obj(ref, "structure"), "slides", "*", "id")["type"] != "string" {
-				t.Fatal("saved model shape is hidden behind factual metadata", variant)
-			}
-		}
-	})
-}

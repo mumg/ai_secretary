@@ -2892,15 +2892,13 @@
         }
       }
     },
-    "ChatProgramPlan": {
+    "ChatStepPlan": {
       "type": "object",
       "anyOf": [
         {
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "understanding",
-            "plan",
             "action",
             "answer",
             "completion"
@@ -3003,229 +3001,63 @@
           "additionalProperties": false,
           "required": [
             "action",
-            "mode",
-            "program",
-            "declarations",
-            "assertions",
-            "call_budget"
+            "execution_step_id",
+            "calls",
+            "step_complete"
           ],
           "properties": {
-            "understanding": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "goal",
-                "completion_criteria",
-                "scope"
-              ],
-              "properties": {
-                "goal": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4000
-                },
-                "completion_criteria": {
-                  "type": "array",
-                  "minItems": 1,
-                  "maxItems": 30,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2000
-                  }
-                },
-                "scope": {
-                  "type": "array",
-                  "maxItems": 30,
-                  "items": {
-                    "type": "string",
-                    "maxLength": 2000
-                  }
-                },
-                "context_message_indexes": {
-                  "type": "array",
-                  "maxItems": 20,
-                  "uniqueItems": true,
-                  "items": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 19
-                  }
-                }
-              }
-            },
-            "plan": {
-              "type": "array",
-              "maxItems": 100,
-              "items": {
-                "type": "string",
-                "maxLength": 500
-              }
-            },
             "current_step": {
               "type": "string",
               "minLength": 1,
               "maxLength": 2000
             },
+            "summary": {
+              "type": "string",
+              "maxLength": 1000
+            },
             "action": {
               "type": "string",
-              "const": "program"
-            },
-            "mode": {
-              "type": "string",
               "const": "batch"
-            },
-            "program": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 8388608
-            },
-            "declarations": {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "step_id",
-                  "tool_id",
-                  "side_effects",
-                  "expected_result",
-                  "max_calls",
-                  "require_review"
-                ],
-                "properties": {
-                  "step_id": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
-                  },
-                  "tool_id": {
-                    "type": "string",
-                    "minLength": 0,
-                    "maxLength": 300
-                  },
-                  "side_effects": {
-                    "type": "boolean"
-                  },
-                  "expected_result": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1000
-                  },
-                  "max_calls": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "require_review": {
-                    "type": "boolean"
-                  },
-                  "tool_query": {
-                    "type": "string",
-                    "maxLength": 2000,
-                    "description": "For discovery inside the program: leave tool_id empty, use this exact tools.search query (the server enforces a hard 2000-byte limit) and explicit step_id for the call."
-                  }
-                }
-              }
-            },
-            "assertions": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 30,
-              "items": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 2000
-              },
-              "description": "Final JavaScript expressions using variables actually declared in the top-level program scope. There is no implicit result binding. If the tool result is const preview=await tools.call(...), check preview.status === \"rendered\" and preview.pages.length > 0."
-            },
-            "call_budget": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "deterministic_answer": {
-              "type": "boolean"
-            },
-            "continue_execution": {
-              "type": "boolean",
-              "description": "True: complete this batch, persist its result and plan the next batch using a bounded model_output. False: prepare the final answer."
-            },
-            "artifacts": {
-              "type": "array",
-              "maxItems": 8,
-              "description": "Generated data saved in chat memory before code/policy validation. Emit each payload once; later programs read input.artifacts[key] by id/revision/path. Omit already saved payloads during correction.",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "key",
-                  "title",
-                  "summary",
-                  "value"
-                ],
-                "properties": {
-                  "key": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
-                  },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "summary": {
-                    "type": "string",
-                    "maxLength": 800
-                  },
-                  "value": {
-                    "type": "object"
-                  }
-                }
-              }
-            },
-            "execution_plan": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 100,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "id",
-                  "title",
-                  "expected_result"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
-                  },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  "expected_result": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2000
-                  }
-                }
-              }
             },
             "execution_step_id": {
               "type": "string",
               "minLength": 1,
               "maxLength": 64
             },
+            "calls": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "tool_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "arguments": {
+                    "type": "object"
+                  },
+                  "require_review": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "description": "Независимые вызовы инструментов текущего шага: до 8, выполняются параллельно. Зависимые вызовы — в следующем батче после получения результатов."
+            },
             "step_complete": {
               "type": "boolean",
-              "description": "False for context enrichment within the current step; true only when its expected_result is satisfied."
+              "description": "true — после успешного выполнения всех вызовов батча expected_result текущего шага достигнут и ядро переходит к следующему шагу. false — нужны результаты этих вызовов для следующего решения в этом же шаге."
             },
-            "replan_reason": {
+            "step_result": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 4000
+              "maxLength": 8000,
+              "description": "При step_complete=true: факты, выводы и ссылки, полученные этим шагом, для следующих шагов и итоговой оценки. Только по фактическим результатам observations, без выдуманных данных."
             }
           }
         },
@@ -3429,7 +3261,7 @@
         }
       ]
     },
-    "ChatProgramFinal": {
+    "ChatStepFinal": {
       "anyOf": [
         {
           "type": "object",
@@ -3529,240 +3361,6 @@
                   "maxLength": 4000
                 }
               }
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "action",
-            "mode",
-            "program",
-            "declarations",
-            "assertions",
-            "call_budget",
-            "execution_plan",
-            "execution_step_id",
-            "replan_reason"
-          ],
-          "properties": {
-            "understanding": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "goal",
-                "completion_criteria",
-                "scope"
-              ],
-              "properties": {
-                "goal": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4000
-                },
-                "completion_criteria": {
-                  "type": "array",
-                  "minItems": 1,
-                  "maxItems": 30,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2000
-                  }
-                },
-                "scope": {
-                  "type": "array",
-                  "maxItems": 30,
-                  "items": {
-                    "type": "string",
-                    "maxLength": 2000
-                  }
-                },
-                "context_message_indexes": {
-                  "type": "array",
-                  "maxItems": 20,
-                  "uniqueItems": true,
-                  "items": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 19
-                  }
-                }
-              }
-            },
-            "plan": {
-              "type": "array",
-              "maxItems": 100,
-              "items": {
-                "type": "string",
-                "maxLength": 500
-              }
-            },
-            "current_step": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2000
-            },
-            "action": {
-              "type": "string",
-              "const": "program"
-            },
-            "mode": {
-              "type": "string",
-              "const": "batch"
-            },
-            "program": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 8388608
-            },
-            "declarations": {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "step_id",
-                  "tool_id",
-                  "side_effects",
-                  "expected_result",
-                  "max_calls",
-                  "require_review"
-                ],
-                "properties": {
-                  "step_id": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
-                  },
-                  "tool_id": {
-                    "type": "string",
-                    "minLength": 0,
-                    "maxLength": 300
-                  },
-                  "side_effects": {
-                    "type": "boolean"
-                  },
-                  "expected_result": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1000
-                  },
-                  "max_calls": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "require_review": {
-                    "type": "boolean"
-                  },
-                  "tool_query": {
-                    "type": "string",
-                    "maxLength": 2000,
-                    "description": "For discovery inside the program: leave tool_id empty, use this exact tools.search query (the server enforces a hard 2000-byte limit) and explicit step_id for the call."
-                  }
-                }
-              }
-            },
-            "assertions": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 30,
-              "items": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 2000
-              },
-              "description": "Final JavaScript expressions using variables actually declared in the top-level program scope. There is no implicit result binding. If the tool result is const preview=await tools.call(...), check preview.status === \"rendered\" and preview.pages.length > 0."
-            },
-            "call_budget": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "deterministic_answer": {
-              "type": "boolean"
-            },
-            "continue_execution": {
-              "type": "boolean",
-              "description": "True: complete this batch, persist its result and plan the next batch using a bounded model_output. False: prepare the final answer."
-            },
-            "artifacts": {
-              "type": "array",
-              "maxItems": 8,
-              "description": "Generated data saved in chat memory before code/policy validation. Emit each payload once; later programs read input.artifacts[key] by id/revision/path. Omit already saved payloads during correction.",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "key",
-                  "title",
-                  "summary",
-                  "value"
-                ],
-                "properties": {
-                  "key": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
-                  },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "summary": {
-                    "type": "string",
-                    "maxLength": 800
-                  },
-                  "value": {
-                    "type": "object"
-                  }
-                }
-              }
-            },
-            "execution_plan": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 100,
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "id",
-                  "title",
-                  "expected_result"
-                ],
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
-                  },
-                  "title": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 500
-                  },
-                  "expected_result": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2000
-                  }
-                }
-              }
-            },
-            "execution_step_id": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 64
-            },
-            "step_complete": {
-              "type": "boolean",
-              "description": "False for context enrichment within the current step; true only when its expected_result is satisfied."
-            },
-            "replan_reason": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 4000
             }
           }
         },

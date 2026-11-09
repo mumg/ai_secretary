@@ -1,9 +1,9 @@
 {
   "id": "chat-program-memory-reference-access",
   "kind": "chat_program_structure",
-  "status": "implemented",
+  "status": "retired",
   "condition": "A synthetic architecture task saves research facts and continues in a later program step.",
   "reported_behavior": "The program calls an undeclared context save, then looks up a memory UUID in input.artifacts and treats its reference as inline data.",
   "expected_behavior": "Every helper call is declared; named artifact references and memory UUIDs are distinguished; saved data is read through core.chat_context.read. Both selected skills are loaded before diagram creation.",
-  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation."
+  "retired_reason": "Script executor (Program Mode) removed: plan steps are executed by the model through batches of tool calls, so this failure class no longer exists."
 }

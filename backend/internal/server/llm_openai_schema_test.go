@@ -12,13 +12,13 @@ import (
 
 func TestOpenAIProgramSchemaEnvelope(t *testing.T) {
 	for _, phase := range []string{"planning", "execution", "assessment"} {
-		name := "ChatProgramPlan"
+		name := "ChatStepPlan"
 		input := M{"pipeline_phase": phase}
 		if phase != "planning" {
 			input["execution_plan"] = syntheticChatExecutionState()
 		}
 		if phase == "assessment" {
-			name = "ChatProgramFinal"
+			name = "ChatStepFinal"
 		}
 		raw := generationSchema(name, input)
 		wire, wrapped := openAIResponseSchema(raw)
@@ -44,7 +44,7 @@ func TestOpenAIProgramSchemaEnvelope(t *testing.T) {
 		t.Fatal("local reference was not relocated")
 	}
 	for _, bad := range []string{`{}`, `{"response":null}`, `{"response":{"action":"program"}}`, `{"response":{"action":"answer"},"extra":true}`} {
-		if _, err := parseOpenAIResponse(bad, "ChatProgramPlan"); err == nil {
+		if _, err := parseOpenAIResponse(bad, "ChatStepPlan"); err == nil {
 			t.Fatal("invalid envelope or inner contract accepted", bad)
 		}
 	}
@@ -73,9 +73,9 @@ func TestOpenAIUniqueItemsIsValidatedLocally(t *testing.T) {
 	if wrapped || property["type"] != "array" || property["uniqueItems"] != nil || literal["uniqueItems"] != true || literal["$ref"] != "#literal" {
 		t.Fatal("wire adaptation altered a property name or literal value", string(wire))
 	}
-	p := syntheticChatProgram()
+	p := M{"action": "plan", "understanding": syntheticChatUnderstanding(), "execution_plan": syntheticChatExecutionState()["steps"]}
 	obj(p, "understanding")["context_message_indexes"] = []int{0, 0}
-	if _, err := parseLLMContent(string(workflowJSON(p)), "ChatProgramPlan"); err == nil || !strings.Contains(err.Error(), "uniqueItems") {
+	if _, err := parseLLMContent(string(workflowJSON(p)), "ChatStepPlan"); err == nil || !strings.Contains(err.Error(), "uniqueItems") {
 		t.Fatal("removing a generation constraint weakened local validation", err)
 	}
 }
@@ -84,7 +84,7 @@ func TestOpenAIProgramEnvelopeTransport(t *testing.T) {
 	for _, streaming := range []bool{true, false} {
 		t.Run(fmt.Sprint(streaming), func(t *testing.T) {
 			s := testServer(t)
-			decision := M{"action": "plan", "understanding": syntheticChatProgram()["understanding"], "execution_plan": syntheticChatExecutionState()["steps"]}
+			decision := M{"action": "plan", "understanding": syntheticChatUnderstanding(), "execution_plan": syntheticChatExecutionState()["steps"]}
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == "GET" {
 					writeJSON(w, 200, M{"data": []M{{"id": "synthetic-openai"}}})
@@ -126,7 +126,7 @@ func TestOpenAIProgramEnvelopeTransport(t *testing.T) {
 			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL, "model": "synthetic-openai"}}, "llm_api_key": "synthetic-test-key"}, 200)
 			_, err := s.job(context.Background(), func(q *request) bool {
 				var progress strings.Builder
-				result, err := q.llm("Assess the goal and plan if needed", M{"pipeline_phase": "planning"}, "ChatProgramPlan", func(part string) { progress.WriteString(part) })
+				result, err := q.llm("Assess the goal and plan if needed", M{"pipeline_phase": "planning"}, "ChatStepPlan", func(part string) { progress.WriteString(part) })
 				if err != nil || hash(result) != hash(decision) {
 					t.Error("wrapped decision failed to reach the executor", err)
 				}
@@ -142,28 +142,28 @@ func TestOpenAIProgramEnvelopeTransport(t *testing.T) {
 	}
 }
 
-func TestProgramDecisionWithoutDisplayStep(t *testing.T) {
-	decision := syntheticChatProgram()
+func TestBatchDecisionWithoutDisplayStep(t *testing.T) {
+	decision := syntheticChatBatch()
 	decision["execution_step_id"] = "synthetic_batch"
 	delete(decision, "current_step")
 	base := decision
-	for _, name := range []string{"ChatProgramPlan", "ChatProgramFinal"} {
+	for _, name := range []string{"ChatStepPlan", "ChatStepFinal"} {
 		decision := base
-		if name == "ChatProgramFinal" {
-			decision = syntheticFinalReplan(base)
-			delete(decision, "current_step")
+		if name == "ChatStepFinal" {
+			decision = syntheticFinalReplan(syntheticChatUnderstanding())
 		}
 		var schema M
 		check(json.Unmarshal(generationSchema(name, M{"pipeline_phase": "execution", "execution_plan": syntheticChatExecutionState()}), &schema))
 		if problem := workflowSchemaProblem(schema, decision); problem != "" {
-			t.Fatal("display-only field blocks a program bound to the accepted step", name, problem)
+			t.Fatal("display-only field blocks a decision bound to the accepted step", name, problem)
 		}
 		wrapped := string(workflowJSON(M{"response": decision}))
 		if _, err := parseOpenAIResponse(wrapped, name); err != nil {
-			t.Fatal("transport rejects the program without a redundant step title", name, err)
+			t.Fatal("transport rejects the decision without a redundant step title", name, err)
 		}
 		invalid := workflowClone(decision)
-		delete(invalid, "assertions")
+		delete(invalid, "calls")
+		delete(invalid, "execution_plan")
 		if _, err := parseOpenAIResponse(string(workflowJSON(M{"response": invalid})), name); err == nil {
 			t.Fatal("required execution checks were weakened", name)
 		}

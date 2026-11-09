@@ -50,7 +50,7 @@ var chatPromptModules = []chatPromptModule{
 		return false
 	}},
 	{"input.artifacts — словарь", func(input M, _ string) bool {
-		return chatPromptPresent(input["artifacts"]) || chatPromptPresent(input["step_artifacts"]) || chatPromptPresent(input["program_artifacts"])
+		return chatPromptPresent(input["artifacts"]) || chatPromptPresent(input["step_artifacts"])
 	}},
 	{"При продолжении continuation", func(input M, _ string) bool {
 		return chatPromptPresent(input["continuation"])
@@ -145,5 +145,5 @@ func chatPlannerRules(input M) string {
 	if input != nil {
 		tool += "\n" + chatPromptRouting
 	}
-	return tool + "\n" + chatSelectPromptLines(chatProgramPrompt, input)
+	return tool + "\n" + chatSkillPreparationPrompt + "\n" + chatSelectPromptLines(chatStepPrompt, input)
 }

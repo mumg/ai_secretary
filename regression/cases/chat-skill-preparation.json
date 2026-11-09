@@ -4,5 +4,11 @@
   "condition": "A synthetic task uses a method with a paginated reference, then needs another method between batches. A separate attempt uses a computed skill-reading call after saving an intermediate model.",
   "reported_behavior": "The generated script reads the method after its code has already been written. Instructions stay inside JavaScript, references are skipped, and correcting the script can repeat preparation instead of applying the method.",
   "expected_behavior": "The planner receives current instructions and requested resource pages outside the script before writing dependent code. Programs cannot read skills through literal, declared, computed or dynamically discovered calls. A rejected call returns to preparation and a corrected plan, preserving completed actions and full mode. Preparation cannot perform unrelated writes; disabled or changed resource text is not reused.",
-  "validation": "Executable coverage: TestChatSkillPreparationWireAndProgramGuards, TestChatSkillPreparationBeforeCodeAndBetweenBatches, TestChatSkillPreparationRejectsWritesAndInvalidatesResources, TestChatSkillPreparationAfterForbiddenDynamicCall. Targeted ChatSkillPreparation and ChatProgram tests passed; registered regression passed (7.933s), related context and discovery checks passed (5.828s)."
+  "validation": "Executable coverage: TestChatSkillPreparationWireAndProgramGuards, TestChatSkillPreparationBeforeCodeAndBetweenBatches, TestChatSkillPreparationRejectsWritesAndInvalidatesResources, TestChatSkillPreparationAfterForbiddenDynamicCall. Targeted ChatSkillPreparation and ChatProgram tests passed; registered regression passed (7.933s), related context and discovery checks passed (5.828s).",
+  "checks": [
+    "TestChatSkillPreparationWireAndBatchGuards",
+    "TestChatSkillPreparationBeforeCodeAndBetweenBatches",
+    "TestChatSkillPreparationRejectsWritesAndInvalidatesResources",
+    "TestChatSkillPreparationAfterRejectedSkillCall"
+  ]
 }

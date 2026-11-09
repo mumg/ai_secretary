@@ -8,7 +8,7 @@ import (
 // Describe observed field paths and types without copying strings, XML, rows
 // or source values into the model context. This is a bounded sample, not a
 // complete schema: truncation and array sampling are always explicit.
-func chatProgramResultStructure(value any) M {
+func chatResultStructure(value any) M {
 	// Tool values can contain M, []M or JSON-decoded maps. Normalize once.
 	var normalized any
 	if json.Unmarshal(workflowJSON(value), &normalized) != nil {
@@ -16,7 +16,7 @@ func chatProgramResultStructure(value any) M {
 	}
 	for depth := 6; depth >= 0; depth-- {
 		nodes := 128
-		shape := chatProgramStructureNode(normalized, depth, &nodes)
+		shape := chatStructureNode(normalized, depth, &nodes)
 		if len(workflowJSON(shape)) <= 6000 {
 			return shape
 		}
@@ -24,7 +24,7 @@ func chatProgramResultStructure(value any) M {
 	return M{"type": "unknown", "truncated": true}
 }
 
-func chatProgramStructureNode(value any, depth int, nodes *int) M {
+func chatStructureNode(value any, depth int, nodes *int) M {
 	if *nodes <= 0 {
 		return M{"type": "unknown", "truncated": true}
 	}
@@ -51,7 +51,7 @@ func chatProgramStructureNode(value any, depth int, nodes *int) M {
 				out["truncated"] = true
 				continue
 			}
-			props[key] = chatProgramStructureNode(v[key], depth-1, nodes)
+			props[key] = chatStructureNode(v[key], depth-1, nodes)
 		}
 		out["properties"] = props
 		return out
@@ -67,7 +67,7 @@ func chatProgramStructureNode(value any, depth int, nodes *int) M {
 			if *nodes <= 0 {
 				break
 			}
-			shape := chatProgramStructureNode(item, depth-1, nodes)
+			shape := chatStructureNode(item, depth-1, nodes)
 			sampled++
 			key := hash(shape)
 			if !seen[key] {
@@ -96,10 +96,4 @@ func chatProgramStructureNode(value any, depth int, nodes *int) M {
 	default:
 		return M{"type": "unknown"}
 	}
-}
-
-func chatProgramResultMetadata(value any) M {
-	metadata := chatProgramDataMetadata(value)
-	metadata["structure"] = chatProgramResultStructure(value)
-	return metadata
 }

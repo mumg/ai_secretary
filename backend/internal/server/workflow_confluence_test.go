@@ -37,7 +37,7 @@ func TestWorkflowConfluencePermanentPaletteAndConnection(t *testing.T) {
 		}
 		policyJob(t, s, func(q *request) {
 			input, providers := q.workflowPromptInput(M{"prompt": "Prepare a synthetic workflow"}, workflowLinear([]string{"core.trigger", "core.finish"}))
-			visible := chatProgramTool(workflowRecords(input["components"]), "core.confluence.publish") != nil
+			visible := chatCatalogTool(workflowRecords(input["components"]), "core.confluence.publish") != nil
 			if visible != (wantConnections > 0) || len(providers) != wantConnections {
 				t.Fatalf("LLM catalog: publication=%v connections=%d, want %d", visible, len(providers), wantConnections)
 			}

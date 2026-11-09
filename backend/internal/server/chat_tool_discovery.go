@@ -31,7 +31,7 @@ func chatRelevantTools(catalog []M, query string, limit int) []M {
 }
 
 // The accepted domain step outranks incidental dependencies of other skills.
-func chatProgramStepTools(catalog, loaded []M, step, understanding M, query string) []M {
+func chatStepTools(catalog, loaded []M, step, understanding M, query string) []M {
 	phase := str(step, "title") + " " + str(step, "expected_result")
 	query += " " + str(understanding, "goal") + " " + strings.Join(stringsArray(understanding["completion_criteria"]), " ") + " " + strings.Join(stringsArray(understanding["scope"]), " ")
 	type scored struct {
@@ -89,7 +89,7 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 	// The server itself points compacted objects and observations to
 	// core.context.refresh and core.execution.result, so their contracts stay.
 	for _, id := range []string{"core.tools.search", "core.chat_context.read", "core.chat_context.read_message", "core.chat_context.list_messages", "core.chat_context.save", "core.chat_context.list", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh", "core.execution.result"} {
-		if tool := chatProgramTool(catalog, id); tool != nil {
+		if tool := chatCatalogTool(catalog, id); tool != nil {
 			items = append(items, tool)
 			seen[id] = true
 		}
@@ -98,7 +98,7 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 	used := 0
 	for _, old := range loaded {
 		id := str(old, "id")
-		tool := chatProgramTool(catalog, id)
+		tool := chatCatalogTool(catalog, id)
 		if tool == nil || seen[id] {
 			continue
 		}
@@ -159,7 +159,7 @@ func (q *request) chatInitialSkillReaders(agent M, catalog, files []M) []M {
 			resolved := q.skillDependencies(M{"tools": []M{needed}})
 			found := false
 			for _, candidate := range workflowRecords(resolved["tools"]) {
-				tool := chatProgramTool(catalog, str(candidate, "id"))
+				tool := chatCatalogTool(catalog, str(candidate, "id"))
 				if tool == nil || boolean(tool, "side_effects") {
 					continue
 				}

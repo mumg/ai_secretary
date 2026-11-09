@@ -295,14 +295,18 @@ func TestCompatibleServerRejectingReasoningEffortKeepsTemplateSwitch(t *testing.
 
 // Program mode passes tool results to the planner by reference: the stored
 // body is read by a script and only selected facts reach model_output.
-func TestLargeToolResultReachesModelByReference(t *testing.T) {
+func TestToolResultReachesStepModelWithinBudget(t *testing.T) {
 	rows := []M{{"run_id": newID(), "tool_id": "synthetic.list", "result": M{"id": "result-1", "text": strings.Repeat("Синтетический результат инструмента. ", 600)}}}
-	for _, window := range []int{131072, 16384} {
-		row := chatModelObservations(rows, window)[0]
-		result := obj(row, "result")
-		if result["text"] != nil || result["id"] != "result-1" || num(result, "bytes") <= 0 || obj(obj(row, "reader"), "arguments")["run_id"] != rows[0]["run_id"] {
-			t.Fatal("result body reached the planner or lost its reader", window, row)
-		}
+	// A large window shows the factual result to the step decision.
+	row := chatModelObservations(rows, 131072)[0]
+	if str(obj(row, "result"), "text") == "" {
+		t.Fatal("tool result did not reach the step model", row)
+	}
+	// A small window replaces the oversized body with a digest and its reader.
+	row = chatModelObservations(rows, 16384)[0]
+	result := obj(row, "result")
+	if result["text"] != nil || result["stored_result_run_id"] != rows[0]["run_id"] || result["digest"] == nil {
+		t.Fatal("oversized result reached the model or lost its reader", row)
 	}
 	if str(obj(rows[0], "result"), "text") == "" {
 		t.Fatal("projection mutated the stored result")

@@ -131,7 +131,7 @@ func TestPlannerResponseRecoversWrappedJSONAndExplainsBrokenJSON(t *testing.T) {
 	if extracted, problem := llmJSONObject(`{"text":"скобка } и кавычка \" внутри"}`); problem != "" || !json.Valid([]byte(extracted)) {
 		t.Fatal("string content broke object boundaries", problem)
 	}
-	_, err := parseLLMContent(`{"action":"program","program":"await tools.call(`, "ChatProgramPlan")
+	_, err := parseLLMContent(`{"action":"batch","calls":[{"tool_id":"core.chat_context.save","arguments":{"title":"`, "ChatStepPlan")
 	var failure *llmFailure
 	if !errors.As(err, &failure) || failure.invalidDecision == nil || !strings.Contains(failure.message, "не завершён") {
 		t.Fatal("broken planner JSON was not returned to the planner with its reason", err)

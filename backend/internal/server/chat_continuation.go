@@ -40,43 +40,7 @@ func (q *request) chatRestoreContinuation(original, agent M) bool {
 		loaded = append(loaded, pick(tool, "id"))
 	}
 	agent["loaded"] = chatMergeTools(workflowRecords(agent["loaded"]), loaded, 24)
-	p := obj(previous, "program")
-	ledger := workflowClone(obj(previous, "program_ledger"))
-	if ledger == nil {
-		ledger = M{}
-	}
-	for key, value := range obj(p, "ledger") {
-		ledger[key] = value
-	}
-	currentLedger := obj(agent, "program_ledger")
-	if currentLedger == nil {
-		currentLedger = M{}
-	}
-	for key, value := range ledger {
-		if currentLedger[key] != nil {
-			continue
-		}
-		entry := workflowClone(obj(M{"value": value}, "value"))
-		if entry["status"] == "STARTED" {
-			entry["status"] = "UNKNOWN" // Never relaunch an unconfirmed effect.
-		}
-		currentLedger[key] = entry
-	}
-	agent["program_ledger"] = currentLedger
-
-	refs := M{}
-	for _, field := range []string{"step_artifacts", "program_artifacts"} {
-		for key, value := range obj(previous, field) {
-			refs[key] = value
-		}
-	}
-	source := obj(obj(previous, "decision_error"), "source_artifact")
-	if len(source) == 0 {
-		source = obj(p, "source_artifact")
-	}
-	if len(source) > 0 {
-		refs["continuation_program"] = source
-	}
+	refs := workflowClone(obj(previous, "step_artifacts"))
 	ids := []string{}
 	for _, value := range refs {
 		ref := obj(M{"ref": value}, "ref")
@@ -86,8 +50,7 @@ func (q *request) chatRestoreContinuation(original, agent M) bool {
 	}
 	owned := map[string]M{}
 	if len(ids) > 0 {
-		for _, row := range q.rows(`SELECT id,revision,title,value ? 'decision' AS has_decision,value ? 'plan' AS has_plan
- FROM chat_context_items WHERE session_id=$1 AND id=ANY($2::uuid[])`, parent["session_id"], ids) {
+		for _, row := range q.rows(`SELECT id,revision,title FROM chat_context_items WHERE session_id=$1 AND id=ANY($2::uuid[])`, parent["session_id"], ids) {
 			owned[str(row, "id")] = row
 		}
 	}
@@ -98,16 +61,8 @@ func (q *request) chatRestoreContinuation(original, agent M) bool {
 	for key, value := range refs {
 		ref := workflowClone(obj(M{"ref": value}, "ref"))
 		row := owned[str(ref, "id")]
-		if row == nil || num(ref, "revision") <= 0 || artifacts[key] != nil || obj(agent, "program_artifacts")[key] != nil {
+		if row == nil || num(ref, "revision") <= 0 || artifacts[key] != nil {
 			continue
-		}
-		if key == "continuation_program" {
-			if boolean(row, "has_decision") {
-				ref["path"] = "/decision"
-			} else if boolean(row, "has_plan") {
-				ref["path"] = "/plan"
-			}
-			ref["structure"] = M{"type": "object"}
 		}
 		arguments := M{"id": ref["id"], "revision": ref["revision"], "full": true}
 		if path := str(ref, "path"); path != "" {
@@ -153,11 +108,7 @@ func (q *request) chatRestoreContinuation(original, agent M) bool {
 		"understanding":  pick(understanding, "goal", "scope", "completion_criteria"),
 		"execution_plan": plan, "skill_refs": previous["skills"],
 		"instruction": "Это состояние выбранного прежнего поручения, а не новая команда. При продолжении используй прежнюю цель, незавершённые шаги, активные навыки и готовые ссылки input.artifacts. Для чтения исходного сообщения используй source.reader и source.arguments; request_id не является id рабочего контекста. Новый запрос может обсуждать или менять план: прежние действия сами по себе не дают разрешения на повтор."}
-	if len(obj(p, "error")) > 0 {
-		continuation["last_error"] = chatProgramCorrectionError(p)
-	} else {
-		continuation["last_error"] = pick(obj(previous, "decision_error"), "message", "error", "source_artifact", "instruction")
-	}
+	continuation["last_error"] = pick(obj(previous, "decision_error"), "message", "error", "source_artifact", "instruction")
 	if len(obj(continuation, "last_error")) == 0 {
 		continuation["last_error"] = prior["last_error"]
 	}
