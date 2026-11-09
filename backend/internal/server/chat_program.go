@@ -421,7 +421,7 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 		}
 		chatProgramCountLLM(p, "chat_program_correct")
 		correctionInput := chatProgramCorrectionInput(input, p, agent)
-		corrected, err := q.analysisValue(AnalysisRequest{Purpose: "chat_program_correct", OutputTokens: 8192, Schema: "ChatProgramPlan", Prompt: chatPipelinePrompt("correction", correctionInput) + "\nИсправь программу по отчёту; не расширяй цель. После ошибки составь новый план и программу с учётом выполненного; не переходи в пошаговый режим и не завершай поручение до исполнения плана. Программа с прежней ошибкой не может повторяться неизменённой.", Reasoning: true, Input: correctionInput})
+		corrected, err := q.analysisValue(AnalysisRequest{Purpose: "chat_program_correct", Schema: "ChatProgramPlan", Prompt: chatPipelinePrompt("correction", correctionInput) + "\nИсправь программу по отчёту; не расширяй цель. После ошибки составь новый план и программу с учётом выполненного; не переходи в пошаговый режим и не завершай поручение до исполнения плана. Программа с прежней ошибкой не может повторяться неизменённой.", Reasoning: true, Input: correctionInput})
 		if err != nil {
 			// An outage is not a defect of the program: wait for the model
 			// without spending the bounded correction budget.

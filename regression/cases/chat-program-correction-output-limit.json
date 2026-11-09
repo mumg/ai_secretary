@@ -1,0 +1,10 @@
+{
+  "id": "chat-program-correction-output-limit",
+  "kind": "chat_program_correction_output_limit",
+  "status": "implemented",
+  "condition": "A synthetic valid correction is longer than the former 4096/8192-token cap, both after a runtime error and after a static rejection. The configured model context is 16384.",
+  "reported_behavior": "The application sent max_completion_tokens=4096 by taking one quarter of the configured context, truncating large valid JavaScript before the JSON response could finish.",
+  "expected_behavior": "Both correction paths keep the provider generation defaults. Do not send positive max_tokens, max_completion_tokens, max_output_tokens or num_predict limits. Preserve the complete generated program; continue detecting repetition and rejecting incomplete JSON before execution.",
+  "automated_check": "TestLLMCorrectionsPreserveProviderOutputDefaults",
+  "remaining_validation": "Executable checks added; test suites not run at user request."
+}

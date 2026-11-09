@@ -327,10 +327,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatProgramInvalidResponseRetriesAreBounded(t)
 				return
 			}
+			if tc.Kind == "chat_program_correction_output_limit" {
+				TestLLMCorrectionsPreserveProviderOutputDefaults(t)
+				return
+			}
 			if tc.Kind == "chat_program_static_repair" {
 				TestChatCorrectionPairsLatestRejectedAttempt(t)
 				TestChatCorrectionResourcesUseRuntimeIDs(t)
-				TestLLMExplicitCorrectionBudgetReachesProvider(t)
 				TestLLMRepeatedRenamedResourceCatalog(t)
 				TestChatProgramRepairRetainsUnparsedResponse(t)
 				TestChatProgramStaticRejectionKeepsRepairSource(t)
