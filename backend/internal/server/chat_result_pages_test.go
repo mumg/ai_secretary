@@ -3,9 +3,9 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 func TestDynamicChatReadsLargeUnicodeResultPages(t *testing.T) {
@@ -13,49 +13,54 @@ func TestDynamicChatReadsLargeUnicodeResultPages(t *testing.T) {
 	description := strings.Repeat("Нейтральные тестовые данные. ", 900) + "Конечная контрольная метка."
 	task := M(call(t, s, "POST", "/api/v1/tasks", M{"title": "Synthetic paged task", "description": description}, 201).(map[string]any))
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{"context_type": "task", "context_id": task["id"]}, 201).(map[string]any))
-	var sourceID, text string
-	pages, offset := 0, 0
-	chatWorkflowModel(t, s, func(input M) any {
-		observations := workflowRecords(input["observations"])
-		if len(observations) == 0 {
-			return M{"action": "call", "tool_id": "core.context.refresh", "arguments": M{}}
+	programs, pages := 0, 0
+	chatWorkflowProgramModel(t, s, func(input M) any {
+		if boolean(input, "program_verified") {
+			output := obj(obj(input, "program_result"), "model_output")
+			pages = int(num(output, "pages"))
+			if !boolean(output, "found") {
+				t.Error("paged program did not reconstruct the original source")
+			}
+			return M{"action": "answer", "answer": "Все страницы прочитаны, конечная метка найдена.", "completion": M{"status": "achieved", "basis": "Complete original source reconstructed and checked"}}
 		}
-		if len(observations) == 1 {
-			sourceID = str(observations[0], "run_id")
-			if obj(observations[0], "result")["stored_result_run_id"] != sourceID {
-				t.Error("large result is not available by its original run")
-			}
-		} else {
-			page := observations[len(observations)-1]
-			result := obj(page, "result")
-			if page["tool_id"] != "core.execution.result" || str(result, "text") == "" || result["stored_result_run_id"] != nil || !utf8.ValidString(str(result, "text")) {
-				t.Error("bounded Unicode page was hidden behind another pointer")
-				return M{"action": "answer", "answer": "Page missing"}
-			}
-			if obj(page, "arguments")["run_id"] != sourceID || int(num(obj(page, "arguments"), "offset")) != offset {
-				t.Error("page lost its source or cursor")
-			}
-			pages++
-			text += str(result, "text")
-			if result["next_offset"] == nil {
-				var actual M
-				if err := json.Unmarshal([]byte(text), &actual); err != nil || !strings.Contains(text, description) {
-					t.Error("paged result did not reconstruct the original context", err)
-				}
-				return M{"action": "answer", "answer": "Все страницы прочитаны, конечная метка найдена."}
-			}
-			offset = int(num(result, "next_offset"))
+		programs++
+		p := syntheticChatProgram()
+		p["understanding"] = M{"goal": "Прочитать полное описание учебной задачи", "scope": []string{"Только чтение текущей задачи"}, "completion_criteria": []string{"Весь исходник восстановлен через страницы, конечная метка проверена"}}
+		if programs == 1 {
+			p["program"] = `const source=await tools.call("core.context.refresh",{});return {model_output:{fetched:true}};`
+			p["declarations"] = []M{{"step_id": "fetch", "tool_id": "core.context.refresh", "side_effects": false, "expected_result": "Original source stored", "max_calls": 1, "require_review": false}}
+			p["assertions"] = []string{"source !== null"}
+			p["step_complete"] = false
+			return p
 		}
-		return M{"action": "call", "tool_id": "core.execution.result", "arguments": M{"run_id": sourceID, "offset": offset}}
+		sourceID := ""
+		for _, row := range workflowRecords(input["observations"]) {
+			if row["tool_id"] == "core.context.refresh" {
+				sourceID = str(row, "run_id")
+			}
+		}
+		if !validUUID(sourceID) {
+			t.Error("original run reader is missing")
+		}
+		p["program"] = fmt.Sprintf(`let offset=0,text="",pages=0;while(true){const page=await tools.call("core.execution.result",{run_id:%q,offset});text+=page.text;pages++;if(page.next_offset===null)break;assert(page.next_offset>offset,"cursor must advance");offset=page.next_offset;}const source=JSON.parse(text);return {text,model_output:{pages,found:text.includes("Конечная контрольная метка.")}};`, sourceID)
+		p["declarations"] = []M{{"step_id": "page", "tool_id": "core.execution.result", "side_effects": false, "expected_result": "Original Unicode pages", "max_calls": 20, "require_review": false}}
+		p["call_budget"] = 20
+		p["assertions"] = []string{`pages>=3 && text.includes("Конечная контрольная метка.")`}
+		return p
 	})
-	// A result is replaced by its reader only above a quarter of the window.
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"context_length": 16384}}}, 200)
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Прочитай актуальное описание задачи целиком и проверь конечную метку."}, 202).(map[string]any))
 	s.processChat(context.Background())
-	pumpToolWorkflow(t, s, 50)
+	pumpToolWorkflow(t, s, 120)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || pages < 3 || !strings.Contains(str(row, "answer"), "конечная метка найдена") {
-		t.Fatal("result paging did not finish", row["status"], pages, row["error"])
+	policyJob(t, s, func(q *request) {
+		saved := q.rows(`SELECT value#>>'{result,text}' AS text FROM chat_context_items WHERE session_id=$1 AND value#>'{result,model_output,pages}' IS NOT NULL`, turn["session_id"])
+		if len(saved) != 1 || !json.Valid([]byte(str(saved[0], "text"))) || !strings.Contains(str(saved[0], "text"), description) {
+			t.Error("paged result did not preserve the full original Unicode source")
+		}
+	})
+	if row["status"] != "COMPLETED" || programs != 2 || pages < 3 || !strings.Contains(str(row, "answer"), "конечная метка найдена") {
+		t.Fatal("result paging did not finish", row["status"], programs, pages, row["error"])
 	}
 }
 

@@ -40,6 +40,9 @@ func TestChatReviewsReceiveTheActiveMethod(t *testing.T) {
 	})
 	call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Заверши текущую задачу"}, 202)
 	s.processChat(context.Background())
+	for i := 0; i < 10 && !goalSeen; i++ {
+		pumpToolWorkflow(t, s, 1)
+	}
 	if !goalSeen {
 		t.Fatal("actual planning path bypassed the goal review")
 	}

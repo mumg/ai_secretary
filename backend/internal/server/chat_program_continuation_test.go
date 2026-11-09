@@ -140,7 +140,7 @@ func TestChatProgramIncompleteFinalRecoveryIsBounded(t *testing.T) {
 		agent := M{}
 		for i := 0; i < 4; i++ {
 			agent["program"] = M{"verified": true, "ledger": ledger, "model_output": M{"summary": "Source saved"}}
-			decision := q.chatProgramFinalDecision(M{"action": "answer", "answer": "Not finished", "completion": M{"status": "blocked", "basis": "Preview not executed"}}, agent, original)
+			decision := q.chatProgramFinalDecision(M{"action": "continue", "remaining": "Preview not executed"}, agent, original)
 			if decision != nil {
 				t.Fatal("incomplete result became a terminal answer")
 			}

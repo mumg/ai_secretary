@@ -59,7 +59,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	}
 	decided, progressed := false, false
 	wait := func() (string, []int) {
-		if decided && len(obj(agent, "discovery_batch")) == 0 {
+		if decided && len(obj(agent, "discovery_batch")) == 0 && q.one(`SELECT control_state FROM chat_requests WHERE id=$1`, original["id"])["control_state"] != "PAUSED" {
 			q.chatAgentProgress(original["id"], step["id"], agent, progressed, live)
 		}
 		state, delay := "WAITING_CHILDREN", 30

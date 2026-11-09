@@ -78,7 +78,7 @@ func (q *request) chatCompletionReview(original, current, agent, decision M, obs
 		"program_result":     pick(obj(agent, "program"), "result_artifact", "model_output"),
 		"execution_plan":     agent["execution_plan"],
 		"active_skills":      q.chatActiveSkills(agent),
-		"observations":       q.chatSkillObservations(observations),
+		"observations":       q.chatPolicyObservations(observations),
 		"tool_catalog":       toolCatalogSummary(catalog),
 		"used_tool_rules":    chatUsedToolRules(observations, catalog),
 		"proposed_decision":  pick(decision, "answer", "completion"),

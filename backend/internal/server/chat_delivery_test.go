@@ -39,7 +39,7 @@ func TestChatDeliveryCheckpointCompletesSavedEditWithoutPreview(t *testing.T) {
 	s, _, session, turn := previewFixture(t)
 	policySQL(t, s, "UPDATE chat_requests SET query='Измени название второй части без показа и файла' WHERE id=$1", turn["id"])
 	saved := contextSave(t, s, turn, M{"title": "Учебный объект", "value": previewSpec()})
-	checkpoints, reviews := 0, 0
+	checkpoints, reviews, assessments := 0, 0, 0
 	chatWorkflowModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}
@@ -47,7 +47,10 @@ func TestChatDeliveryCheckpointCompletesSavedEditWithoutPreview(t *testing.T) {
 		if len(workflowRecords(input["observations"])) == 0 {
 			return M{"action": "call", "tool_id": "core.chat_context.patch", "arguments": M{"id": saved["id"], "revision": 1, "operations": []M{{"op": "replace", "path": "/slides/1/title", "value": "Уточнённый раздел"}}}}
 		}
-		t.Error("Open planner resumed after the requested edit was completed")
+		if !boolean(input, "program_verified") {
+			t.Error("Open planner resumed after the requested edit was completed")
+		}
+		assessments++
 		return M{"action": "answer", "answer": "Название изменено."}
 	}, nil, nil, func(input M) any { reviews++; return M{"valid": true, "issues": []string{}} }, func(input M) any {
 		checkpoints++
@@ -60,7 +63,7 @@ func TestChatDeliveryCheckpointCompletesSavedEditWithoutPreview(t *testing.T) {
 	s.processChat(t.Context())
 	pumpToolWorkflow(t, s, 25)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || checkpoints != 1 || reviews != 1 {
+	if row["status"] != "COMPLETED" || checkpoints != 0 || assessments != 1 || reviews != 1 {
 		t.Fatal("Saved edit did not complete through independent review", row["status"], checkpoints, reviews)
 	}
 	policyJob(t, s, func(q *request) {
@@ -69,7 +72,7 @@ func TestChatDeliveryCheckpointCompletesSavedEditWithoutPreview(t *testing.T) {
 		}
 		agent := obj(q.wfOne("SELECT output#>'{context,tool_agent}' AS agent FROM wf_runs WHERE object_id=$1 AND output#>'{context,tool_agent}' IS NOT NULL ORDER BY updated_at DESC LIMIT 1", turn["id"]), "agent")
 		fresh := M{"user_updates": []M{{"text": "Теперь измени другую часть", "at": "2026-01-01T10:00:00Z"}}}
-		if q.chatDeliveryDecision(turn, fresh, M{"understanding": agent["understanding"]}, workflowRecords(agent["observations"])) != nil || checkpoints != 1 {
+		if q.chatDeliveryDecision(turn, fresh, M{"understanding": agent["understanding"]}, workflowRecords(agent["observations"])) != nil || checkpoints != 0 {
 			t.Fatal("A newer correction reused the old completion")
 		}
 	})
@@ -80,7 +83,7 @@ func TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview(t *testing
 		t.Run(map[bool]string{false: "delivered", true: "review-rejects-description"}[rejectFirst], func(t *testing.T) {
 			s, plugin, session, turn := previewFixture(t)
 			saved := contextSave(t, s, turn, M{"title": "Учебный макет", "value": previewSpec()})
-			checkpoints, reviews := 0, 0
+			checkpoints, reviews, assessments := 0, 0, 0
 			chatWorkflowModel(t, s, func(input M) any {
 				if boolean(input, "classification_only") {
 					return M{"category": "tools"}
@@ -88,9 +91,10 @@ func TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview(t *testing
 				if len(workflowRecords(input["observations"])) == 0 {
 					return M{"action": "call", "tool_id": str(plugin, "id") + ":preview", "arguments": M{"context_id": saved["id"], "context_revision": 1, "page": 2}}
 				}
-				if !rejectFirst {
+				if !boolean(input, "program_verified") {
 					t.Error("Open planner resumed after a complete public delivery")
 				}
+				assessments++
 				return M{"action": "answer", "answer": "Показана только вторая страница, файл не собран."}
 			}, nil, nil, func(input M) any {
 				reviews++
@@ -111,7 +115,7 @@ func TestChatDeliveryCheckpointEndsPreviewAndRetainsIndependentReview(t *testing
 			ragReaderInvoke(t, s, plugin, "workflow:component-complete", previewBody(step), 200)
 			pumpToolWorkflow(t, s, 25)
 			row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-			if row["status"] != "COMPLETED" || checkpoints != 1 || reviews != map[bool]int{false: 1, true: 2}[rejectFirst] {
+			if row["status"] != "COMPLETED" || checkpoints != 0 || assessments != map[bool]int{false: 1, true: 2}[rejectFirst] || reviews != map[bool]int{false: 1, true: 2}[rejectFirst] {
 				t.Fatal("Delivery did not complete through the independent review", row["status"], checkpoints, reviews)
 			}
 			previewGet(t, s, session)
