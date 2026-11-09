@@ -29,7 +29,7 @@
 | Адресная книга Exchange и плагинов | [address-book.md](address-book.md) |
 | Склонение имён и фамилий для заголовков | [person-name-formatting.md](person-name-formatting.md) |
 | Чат объектов и динамические процессы AI | [dynamic-object-chat.md](dynamic-object-chat.md) |
-| Оценка цели, план, донасыщение и программное исполнение поручений AI-чата | [ai_chat_rework.md](ai_chat_rework.md) |
+| Оценка цели, план, донасыщение и исполнение шагов поручений AI-чата моделью | [ai_chat_rework.md](ai_chat_rework.md) |
 | Автоматизация исходящей почты и правило сохранения в черновики | [outgoing-mail-automation.md](outgoing-mail-automation.md) |
 | Очерёдность цепочек после первичного backfill | [message-processing-order.md](message-processing-order.md) |
 | Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |

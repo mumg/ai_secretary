@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// The task plan survives individual scripts, context enrichment and worker
-// restarts. A script can complete only the current step, never an arbitrary one.
+// The task plan survives individual batches, context enrichment and worker
+// restarts. A batch can complete only the current step, never an arbitrary one.
 func chatExecutionPlanCandidate(decision, agent M) (M, string) {
 	previous := obj(agent, "execution_plan")
 	raw, supplied := decision["execution_plan"]
@@ -20,7 +20,7 @@ func chatExecutionPlanCandidate(decision, agent M) (M, string) {
 	seen := map[string]bool{}
 	for _, step := range steps {
 		id := str(step, "id")
-		if !chatProgramArtifactKey.MatchString(id) || seen[id] {
+		if !chatStepIDPattern.MatchString(id) || seen[id] {
 			return nil, "execution_plan step IDs must be unique identifiers"
 		}
 		seen[id] = true
@@ -75,16 +75,13 @@ func chatExecutionPlanCurrent(state M) M {
 	return steps[i]
 }
 
-func chatExecutionPlanProgramProblem(plan, state M) string {
-	if len(state) == 0 { // Compatibility with previously accepted batch programs.
-		return ""
-	}
+func chatExecutionPlanStepProblem(decision, state M) string {
 	step := chatExecutionPlanCurrent(state)
 	if step == nil {
 		return "execution_plan is exhausted: assess the goal and supply a new plan with replan_reason if work remains"
 	}
-	if plan["execution_step_id"] != step["id"] {
-		return fmt.Sprintf("execute only the current execution_step_id: %s; received %q. Keep the accepted cursor; do not restart completed steps. For a necessary repair supply a revised remaining plan with replan_reason", str(step, "id"), str(plan, "execution_step_id"))
+	if decision["execution_step_id"] != step["id"] {
+		return fmt.Sprintf("execute only the current execution_step_id: %s; received %q. Keep the accepted cursor; do not restart completed steps. For a necessary repair supply a revised remaining plan with replan_reason", str(step, "id"), str(decision, "execution_step_id"))
 	}
 	return ""
 }
@@ -108,7 +105,8 @@ func (q *request) chatExecutionPlanCommit(state, agent, original M) {
 	}
 	agent["execution_plan"] = state
 	delete(agent, "replan_request")
-	agent["program_in_progress"] = true
+	delete(agent, "step_batch")
+	delete(agent, "step_problem")
 	if step := chatExecutionPlanCurrent(state); step != nil {
 		agent["current_step"] = step["title"]
 	}
@@ -134,55 +132,12 @@ func (q *request) chatExecutionPlanAccept(decision, agent, original, current M) 
 	if _, problem := chatReferencedContext(original["history"], understanding); problem != "" {
 		return problem
 	}
-	// A plan may replace an errored or completed script, never one still running.
-	p := obj(agent, "program")
-	if len(p) > 0 && !boolean(p, "verified") && len(obj(p, "error")) == 0 {
-		return "cannot replace an executing script with a plan"
-	}
-	if len(p) > 0 {
-		if len(obj(p, "error")) > 0 {
-			agent["program_pending_corrections"] = p["corrections"]
-		}
-		q.chatProgramContinue(agent, original, str(decision, "replan_reason"), false)
-	}
+	// Calls of an unfinished batch keep running; their results become
+	// observations and no longer complete a step of the replaced plan.
 	agent["understanding"], agent["understanding_updates"] = understanding, hash(current["user_updates"])
 	q.chatSaveTaskUnderstanding(original, understanding)
 	q.chatExecutionPlanCommit(state, agent, original)
 	delete(agent, "decision_error")
 	chatResolveRejectedDecisions(agent)
 	return ""
-}
-
-// Called only after runtime assertions, contracts and declared calls passed.
-// Enrichment keeps the cursor; completing the last step enables goal review.
-func (q *request) chatExecutionPlanAdvance(agent, original M) bool {
-	state, p := obj(agent, "execution_plan"), obj(agent, "program")
-	if len(state) == 0 {
-		return false
-	}
-	if !boolean(p, "execution_step_recorded") {
-		step := chatExecutionPlanCurrent(state)
-		if step == nil || obj(p, "plan")["execution_step_id"] != step["id"] {
-			q.chatProgramError(p, original, "program", "Программа не соответствует текущему шагу сохранённого плана", nil)
-			return true
-		}
-		complete := true
-		if value, exists := obj(p, "plan")["step_complete"]; exists {
-			complete, _ = value.(bool)
-		}
-		p["execution_step_recorded"] = true
-		if complete {
-			state["completed"] = append(workflowRecords(state["completed"]), M{"step_id": step["id"], "artifact": p["result_artifact"], "model_output": p["model_output"]})
-			state["cursor"] = num(state, "cursor") + 1
-			q.chatActivity(original["id"], newID(), "execution_step_completed", "Шаг плана выполнен", M{"plan_revision": state["revision"], "step_id": step["id"], "artifact": p["result_artifact"]})
-		} else {
-			q.chatActivity(original["id"], newID(), "execution_step_enriched", "Данные текущего шага дополнены", M{"plan_revision": state["revision"], "step_id": step["id"], "artifact": p["result_artifact"]})
-		}
-	}
-	if step := chatExecutionPlanCurrent(state); step != nil {
-		q.chatProgramContinue(agent, original, "", false)
-		agent["current_step"] = step["title"]
-		return true
-	}
-	return false
 }

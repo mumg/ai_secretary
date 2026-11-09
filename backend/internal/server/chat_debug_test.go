@@ -136,24 +136,18 @@ func TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t *testing.T) {
 		t.Fatal("live calls or invalid response missing", requests, deltas, failures)
 	}
 	// Execution output crosses the same worker/API boundary, preserving the
-	// full return independently of the small projection selected for the model.
-	result := M{"xml": strings.Repeat("<synthetic>данные</synthetic>", 1000), "model_output": M{"summary": "Synthetic diagram"}}
-	program := M{"revision": "synthetic-revision", "plan": M{"program": "return input.result;"}}
-	worker.llmDebug.programResult(turn, program, result)
-	event := read()
-	data := obj(event, "call")
-	if event["event"] != "program_result" || hash(data["result"]) != hash(result) || data["request_id"] != turn["id"] || data["revision"] != program["revision"] || data["program"] != "return input.result;" {
-		t.Fatal("script return or execution identity missing from live debugger", event["event"])
-	}
-	worker.llmDebug.programError(turn, M{"revision": "synthetic-failed", "plan": M{"program": "throw Error('Synthetic failure');"}, "error": M{"class": "program", "message": "Synthetic runtime failure"}})
-	failed := read()
-	if failed["event"] != "program_error" || obj(obj(failed, "call"), "error")["message"] != "Synthetic runtime failure" || obj(failed, "call")["status"] != "FAILED" {
-		t.Fatal("runtime failure did not cross worker/API debug transport")
-	}
-	worker.llmDebug.programToolResult(turn, program, M{"run_id": "synthetic-run", "tool_id": "synthetic:read", "status": "COMPLETED", "result": result})
+	// full tool result independently of the bounded model projection.
+	result := M{"xml": strings.Repeat("<synthetic>данные</synthetic>", 1000)}
+	worker.llmDebug.toolResult(turn, M{"run_id": "synthetic-run", "tool_id": "synthetic:read", "status": "COMPLETED", "result": result, "execution_step_id": "synthetic_batch"})
 	returned := read()
-	if returned["event"] != "program_tool_result" || hash(obj(returned, "call")["result"]) != hash(result) {
-		t.Fatal("tool output did not cross worker/API debug transport")
+	data := obj(returned, "call")
+	if returned["event"] != "tool_result" || hash(data["result"]) != hash(result) || data["request_id"] != turn["id"] || data["execution_step_id"] != "synthetic_batch" {
+		t.Fatal("tool output did not cross worker/API debug transport", returned["event"])
+	}
+	worker.llmDebug.decisionRejected(turn, M{"action": "batch", "execution_step_id": "synthetic_batch"}, "Synthetic rejection")
+	rejected := read()
+	if rejected["event"] != "decision_rejected" || obj(obj(rejected, "call"), "error")["message"] != "Synthetic rejection" || obj(rejected, "call")["status"] != "REJECTED" {
+		t.Fatal("rejected decision did not cross worker/API debug transport")
 	}
 	response.Body.Close()
 	deadline := time.Now().Add(time.Second)
@@ -169,7 +163,7 @@ func TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	analyze() // This call occurs while no window is open and must disappear.
-	worker.llmDebug.programResult(turn, program, M{"must_not_replay": true})
+	worker.llmDebug.toolResult(turn, M{"run_id": "synthetic-late", "result": M{"must_not_replay": true}})
 	response2 := must(client.Get(frontend.URL + "/api/v1/chat/debug/live"))
 	defer response2.Body.Close()
 	scanner = bufio.NewScanner(response2.Body)

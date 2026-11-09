@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"strings"
 	"sync"
 	"time"
 )
@@ -74,47 +73,29 @@ func (a *chatDebugAttempt) emit(kind string, fields M) {
 	}
 	event := M{"type": "llm_debug", "event": kind, "call": row}
 	if a.hub.server != nil {
-		a.hub.send(event, kind == "started" || kind == "request" || strings.HasPrefix(kind, "program_"))
+		a.hub.send(event, kind == "started" || kind == "request" || kind == "tool_result" || kind == "decision_rejected")
 		return
 	}
 	a.hub.publish(event)
 }
 func (a *chatDebugAttempt) request(payload M) { a.emit("request", M{"request": payload}) }
 
-// A returned value is diagnostic execution data, not another model call or a
-// claim that all delivery checks passed. Keep the complete JSON (including null
-// and arrays) in the live stream only; model context projection stays separate.
-func (h *llmDebugHub) programResult(original, program M, value any) {
-	h.programEvent("program_result", original, program, "", M{"status": "RETURNED", "program": obj(program, "plan")["program"], "result": value})
-}
-
-func (h *llmDebugHub) programEvent(kind string, original, program M, suffix string, fields M) {
+// Tool results and rejected decisions are diagnostic execution data, not
+// another model call. They travel only in the live stream.
+func (h *llmDebugHub) executionEvent(kind, id string, original M, fields M) {
 	a := &chatDebugAttempt{hub: h, row: M{
-		"id":         "program:" + str(original, "id") + ":" + str(program, "revision") + suffix,
-		"request_id": original["id"], "revision": program["revision"],
-		"execution_step_id": obj(program, "plan")["execution_step_id"],
-		"purpose":           "chat_program_execution",
-		"completed_at":      time.Now().UTC().Format(time.RFC3339Nano),
+		"id": id, "request_id": original["id"], "purpose": "chat_step_execution",
+		"completed_at": time.Now().UTC().Format(time.RFC3339Nano),
 	}}
 	a.emit(kind, fields)
 }
 
-func (h *llmDebugHub) programError(original, program M) {
-	h.programEvent("program_error", original, program, ":error", M{
-		"status": "FAILED", "phase": "execution", "program": obj(program, "plan")["program"],
-		"error": chatProgramCorrectionError(program), "source_artifact": program["source_artifact"],
-	})
+func (h *llmDebugHub) toolResult(original, observation M) {
+	h.executionEvent("tool_result", "tool:"+str(original, "id")+":"+str(observation, "run_id"), original, pick(observation, "status", "tool_id", "run_id", "result", "errors", "error", "artifact", "execution_step_id"))
 }
 
-func (h *llmDebugHub) programRejected(original, decision, source M, problem string) {
-	h.programEvent("program_error", original, M{"revision": source["id"], "plan": decision}, ":rejected", M{
-		"status": "REJECTED", "phase": "validation", "program": decision["program"],
-		"assertions": decision["assertions"], "error": M{"message": problem}, "source_artifact": source,
-	})
-}
-
-func (h *llmDebugHub) programToolResult(original, program, entry M) {
-	h.programEvent("program_tool_result", original, program, ":tool:"+str(entry, "run_id"), pick(entry, "status", "tool_id", "run_id", "result", "error", "artifact"))
+func (h *llmDebugHub) decisionRejected(original, decision M, problem string) {
+	h.executionEvent("decision_rejected", "rejected:"+str(original, "id")+":"+newID(), original, M{"status": "REJECTED", "action": decision["action"], "execution_step_id": decision["execution_step_id"], "decision": decision, "error": M{"message": problem}})
 }
 
 func (a *chatDebugAttempt) append(text string) {

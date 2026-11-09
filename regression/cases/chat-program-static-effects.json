@@ -1,9 +1,9 @@
 {
   "id": "chat-program-static-effects",
   "kind": "chat_program_static_effects",
-  "status": "implemented",
+  "status": "retired",
   "condition": "A synthetic local preview is declared as read-only although its actual contract has a display side effect.",
   "reported_behavior": "The valid preview is rejected before execution because the model declaration disagrees with the contract.",
   "expected_behavior": "Promote effects of known static tools from their real contracts before policy review; retain conservative declarations and keep dynamic calls subject to discovery and policy.",
-  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation."
+  "retired_reason": "Script executor (Program Mode) removed: plan steps are executed by the model through batches of tool calls, so this failure class no longer exists."
 }

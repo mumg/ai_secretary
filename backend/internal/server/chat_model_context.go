@@ -31,9 +31,8 @@ func (q *request) chatPolicyObservations(rows []M) []M {
 	for _, source := range rows {
 		row := workflowClone(source)
 		if strings.HasPrefix(str(row, "tool_id"), "core.chat_context.") {
-			// Working-memory bodies belong to the program data plane. Reviews
-			// use their pointers/index; primary file/source evidence stays below.
-			row = chatProgramModelObservations([]M{row})[0]
+			// Working-memory bodies are bounded like every model observation.
+			row = chatModelObservations([]M{row})[0]
 		}
 		switch row["tool_id"] {
 		case "core.skills.read":

@@ -96,7 +96,7 @@ func TestEmptyProviderCompletionIsNotSchemaError(t *testing.T) {
 			defer upstream.Close()
 			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": upstream.URL, "model": "synthetic"}}}, 200)
 			_, err := s.job(t.Context(), func(q *request) bool {
-				must(q.llm("Plan a synthetic protocol probe", M{"pipeline_phase": "planning"}, "ChatProgramPlan", nil))
+				must(q.llm("Plan a synthetic protocol probe", M{"pipeline_phase": "planning"}, "ChatStepPlan", nil))
 				return true
 			})
 			var failure *llmFailure

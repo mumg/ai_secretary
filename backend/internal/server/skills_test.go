@@ -486,7 +486,7 @@ func TestSkillOldResourcePageRetainsFileCursor(t *testing.T) {
 
 // The path-to-ID inventory reaches the planner through active_skills; tool
 // observations must not repeat it on every decision.
-func TestSkillLargeInventoryIsNotRepeatedInObservations(t *testing.T) {
+func TestSkillInventoryKeepsResourceIDsForStepModel(t *testing.T) {
 	files := []M{}
 	for i := 0; i < 100; i++ {
 		files = append(files, M{"id": newID(), "path": "assets/icons/" + strings.Repeat("icon", 12) + fmt.Sprint(i) + ".png", "media_type": "image/png", "sha256": strings.Repeat("a", 64)})
@@ -495,8 +495,11 @@ func TestSkillLargeInventoryIsNotRepeatedInObservations(t *testing.T) {
 	if len(workflowJSON(row["result"])) <= 8000 {
 		t.Fatal("fixture must exceed ordinary result budget")
 	}
+	// The step model passes resource file_id values to plugin tools directly,
+	// so the bounded path-to-ID inventory stays complete in its observation.
 	actual := obj(chatModelObservations([]M{row})[0], "result")
-	if actual["files"] != nil || actual["id"] != "synthetic-inventory" || num(actual, "bytes") <= 8000 {
-		t.Fatal("skill inventory was repeated in observations or lost its identity", actual)
+	inventory := workflowRecords(actual["files"])
+	if actual["id"] != "synthetic-inventory" || len(inventory) != len(files) || inventory[99]["id"] != files[99]["id"] {
+		t.Fatal("skill inventory lost its identity or file IDs", actual)
 	}
 }

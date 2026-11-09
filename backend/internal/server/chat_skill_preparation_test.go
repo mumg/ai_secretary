@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -11,33 +10,60 @@ func prepareSkillDecision(id string, args M) M {
 	return M{"action": "prepare_skills", "calls": []M{{"tool_id": id, "arguments": args}}}
 }
 
-func TestChatSkillPreparationWireAndProgramGuards(t *testing.T) {
-	for _, inProgress := range []bool{false, true} {
+func TestChatSkillPreparationCoreContractsAlwaysKnown(t *testing.T) {
+	for _, phase := range []string{"planning", "execution", "assessment"} {
+		for _, tools := range [][]M{nil, {{"id": "synthetic.unrelated"}}} {
+			input := M{"pipeline_phase": phase, "tools": tools}
+			prompt := chatPipelinePrompt(phase, input)
+			for _, required := range []string{"Ядерные функции чтения навыков известны всегда", "core.skills.read", "core.skills.read_file", "file_id", "offset", "limit", "Не ищи их через core.tools.search"} {
+				if !strings.Contains(prompt, required) {
+					t.Error("core skill function instructions depend on scenario or catalog", phase, required)
+				}
+			}
+			var schema M
+			check(json.Unmarshal(generationSchema("ChatStepPlan", input), &schema))
+			for _, call := range []M{
+				prepareSkillDecision("core.skills.read", M{"skill_id": "synthetic-method"}),
+				prepareSkillDecision("core.skills.read_file", M{"file_id": "00000000-0000-4000-8000-000000000001", "offset": 0, "limit": 16000}),
+			} {
+				if problem := workflowSchemaProblem(schema, call); problem != "" {
+					t.Error("core function unavailable without discovery", phase, problem)
+				}
+			}
+			for _, call := range []M{
+				prepareSkillDecision("core.skills.read", M{"file_id": "00000000-0000-4000-8000-000000000001"}),
+				prepareSkillDecision("core.skills.read_file", M{"skill_id": "synthetic-method"}),
+				prepareSkillDecision("core.tools.search", M{"skill_id": "synthetic-method"}),
+			} {
+				if workflowValidateSchema(schema, call) {
+					t.Error("core function schema accepts another function's arguments", phase, call)
+				}
+			}
+		}
+	}
+}
+
+func TestChatSkillPreparationWireAndBatchGuards(t *testing.T) {
+	tools := []M{{"id": "core.skills.read"}, {"id": "core.application.capabilities"}}
+	for _, phase := range []string{"planning", "execution"} {
 		var schema M
-		check(json.Unmarshal(generationSchema("ChatProgramPlan", M{"program_in_progress": inProgress, "tools": []M{{"id": "core.skills.read"}, {"id": "core.application.capabilities"}}}), &schema))
+		check(json.Unmarshal(generationSchema("ChatStepPlan", M{"pipeline_phase": phase, "tools": tools}), &schema))
 		decision := prepareSkillDecision("core.skills.read", M{"skill_id": "synthetic-method"})
 		if problem := workflowSchemaProblem(schema, decision); problem != "" {
-			t.Fatal("preparation unavailable", problem)
+			t.Fatal("preparation unavailable", phase, problem)
 		}
-		if _, err := parseLLMContent(string(workflowJSON(decision)), "ChatProgramPlan"); err != nil {
+		if _, err := parseLLMContent(string(workflowJSON(decision)), "ChatStepPlan"); err != nil {
 			t.Fatal("preparation rejected by response validator", err)
 		}
 		if workflowValidateSchema(schema, prepareSkillDecision("core.create_task", M{"title": "Unexpected task"})) {
 			t.Fatal("preparation allows unrelated writes")
 		}
 	}
-	for _, id := range []string{"core.skills.search", "core.skills.read", "core.skills.read_file"} {
-		if _, err := chatProgramCompile(fmt.Sprintf(`return await tools.call(%q,{});`, id)); err == nil || !strings.Contains(err.Error(), "prepare_skills") {
-			t.Fatal("literal reading was not rejected before execution", id, err)
-		}
-		plan := syntheticChatProgram()
-		plan["declarations"] = []M{{"step_id": "read", "tool_id": id, "max_calls": 1}}
-		if problem := chatProgramValidation(plan, []M{{"id": id}}); !strings.Contains(problem, "prepare_skills") {
-			t.Fatal("forbidden declaration accepted", problem)
-		}
-		if problem := chatProgramCallProblem(M{}, M{"tool_id": id}, M{"id": id}); !strings.Contains(problem, "prepare_skills") {
-			t.Fatal("computed or discovered call bypassed prohibition", problem)
-		}
+	var schema M
+	check(json.Unmarshal(generationSchema("ChatStepPlan", M{"pipeline_phase": "execution", "tools": tools}), &schema))
+	batch := M{"action": "batch", "execution_step_id": "synthetic_batch", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-method"}}}, "step_complete": false}
+	if workflowValidateSchema(schema, batch) {
+		t.Fatal("batch schema offers skill reading instead of prepare_skills")
 	}
 }
 
@@ -48,11 +74,11 @@ func TestChatSkillPreparationBeforeCodeAndBetweenBatches(t *testing.T) {
 	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-second")}), "", 201)
 	stage, final := 0, 0
 	fileID := ""
-	chatWorkflowProgramModel(t, s, func(input M) any {
+	chatWorkflowStepModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}
 		}
-		if boolean(input, "program_verified") {
+		if input["pipeline_phase"] == "assessment" {
 			final++
 			return M{"action": "answer", "answer": "Методика применена.", "completion": M{"status": "achieved", "basis": "Prepared references applied"}}
 		}
@@ -86,7 +112,7 @@ func TestChatSkillPreparationBeforeCodeAndBetweenBatches(t *testing.T) {
 			}
 			return prepareSkillDecision("core.skills.read_file", M{"file_id": fileID, "offset": 8000, "limit": 8000})
 		case 6:
-			if !boolean(input, "program_in_progress") {
+			if input["pipeline_phase"] != "execution" {
 				t.Error("batch execution state lost")
 			}
 			return prepareSkillDecision("core.skills.read", M{"skill_id": "synthetic-second"})
@@ -97,16 +123,15 @@ func TestChatSkillPreparationBeforeCodeAndBetweenBatches(t *testing.T) {
 				text += str(obj(resource, "result"), "text")
 			}
 			if len(text) != len(guide) || !strings.Contains(text, "GUIDE_COMPLETE") {
-				t.Error("planner lost full paginated reference before writing code")
+				t.Error("planner lost full paginated reference before calling tools")
 			}
-			plan := syntheticChatProgram()
-			plan["program"] = `const saved=await tools.call("core.chat_context.save",{title:"Prepared model",value:{guide:"GUIDE_COMPLETE"}});return {model_output:{id:saved.id}};`
-			plan["declarations"] = []M{{"step_id": "save", "tool_id": "core.chat_context.save", "side_effects": true, "max_calls": 1, "expected_result": "Prepared model saved", "require_review": false}}
-			plan["assertions"], plan["continue_execution"] = []string{"typeof saved.id==='string'"}, stage == 5
-			return plan
+			if stage == 5 {
+				return M{"action": "batch", "calls": []M{{"tool_id": "core.chat_context.save", "arguments": M{"title": "Prepared model", "value": M{"guide": "GUIDE_COMPLETE"}}}}, "step_complete": false}
+			}
+			return M{"action": "batch", "calls": []M{}, "step_complete": true, "step_result": "Методика применена к сохранённой модели"}
 		default:
 			t.Errorf("unexpected extra planning step %d", stage)
-			return syntheticChatProgram()
+			return syntheticChatBatch()
 		}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Примени учебную методику и сохрани модель."}, 202).(map[string]any))
@@ -122,7 +147,7 @@ func TestChatSkillPreparationBeforeCodeAndBetweenBatches(t *testing.T) {
 	}
 	policyJob(t, restarted, func(q *request) {
 		if num(q.one(`SELECT count(*) n FROM chat_activity WHERE request_id=$1 AND kind='tool'`, turn["id"]), "n") != 1 {
-			t.Error("skill reading entered the program or saved model repeated")
+			t.Error("skill reading entered a batch or saved model repeated")
 		}
 		if num(q.one(`SELECT count(*) n FROM chat_activity WHERE request_id=$1 AND kind='skill_preparation'`, turn["id"]), "n") != 5 {
 			t.Error("preparation activity missing")
@@ -160,57 +185,119 @@ func TestChatSkillPreparationRejectsWritesAndInvalidatesResources(t *testing.T) 
 	})
 }
 
-func TestChatSkillPreparationAfterForbiddenDynamicCall(t *testing.T) {
+func TestChatSkillPreparationAfterRejectedSkillCall(t *testing.T) {
 	s := testServer(t)
 	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-method")}), "", 201)
 	stage, final := 0, 0
-	chatWorkflowProgramModel(t, s, func(input M) any {
+	chatWorkflowStepModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}
 		}
-		if boolean(input, "program_verified") {
+		if input["pipeline_phase"] == "assessment" {
 			final++
-			return M{"action": "answer", "answer": "Готово.", "completion": M{"status": "achieved", "basis": "Corrected program completed"}}
+			return M{"action": "answer", "answer": "Готово.", "completion": M{"status": "achieved", "basis": "Corrected batch completed"}}
 		}
 		stage++
-		if stage == 2 {
-			if !strings.Contains(str(obj(input, "program_error"), "message"), "prepare_skills") {
-				t.Error("forbidden call did not explain the preparation route", input["program_error"])
+		switch stage {
+		case 1:
+			return M{"action": "batch", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-method"}}}, "step_complete": false}
+		case 2:
+			if !strings.Contains(str(obj(input, "decision_error"), "message"), "prepare_skills") {
+				t.Error("rejected call did not explain the preparation route", input["decision_error"])
 			}
 			return prepareSkillDecision("core.skills.read", M{"skill_id": "synthetic-method"})
-		}
-		if stage > 3 {
-			t.Errorf("unexpected replanning stage %d", stage)
-		}
-		p := syntheticChatProgram()
-		p["program"] = `const saved=await tools.call("core.chat_context.save",{title:"Retained model",value:{count:1}},{step_id:"save"});`
-		p["declarations"] = []M{{"step_id": "save", "tool_id": "core.chat_context.save", "side_effects": true, "max_calls": 1, "expected_result": "Model saved", "require_review": false}}
-		if stage == 1 {
-			p["program"] = str(p, "program") + ` const id=["core","skills","read"].join("."); await tools.call(id,{skill_id:"synthetic-method"},{step_id:"method"});`
-			p["declarations"] = append(p["declarations"].([]M), M{"step_id": "method", "tool_id": "", "tool_query": "synthetic method", "max_calls": 1, "side_effects": false, "expected_result": "Method", "require_review": false})
-			p["call_budget"] = 2
-		} else {
+		case 3:
 			if len(workflowRecords(input["active_skills"])) == 0 {
-				t.Error("new program generated without prepared instructions")
+				t.Error("new batch generated without prepared instructions")
 			}
+			return M{"action": "batch", "calls": []M{{"tool_id": "core.chat_context.save", "arguments": M{"title": "Retained model", "value": M{"count": 1}}}}, "step_complete": true, "step_result": "Модель сохранена"}
 		}
-		p["program"] = str(p, "program") + ` return {model_output:{id:saved.id}};`
-		p["assertions"] = []string{"typeof saved.id==='string'"}
-		return p
+		t.Errorf("unexpected replanning stage %d", stage)
+		return syntheticChatBatch()
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Сохрани учебную модель и примени методику."}, 202).(map[string]any))
 	s.processChat(t.Context())
 	pumpToolWorkflow(t, s, 100)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
 	if row["status"] != "COMPLETED" || stage != 3 || final != 1 {
-		t.Fatal("blocked call did not lead through preparation to a new program", row["status"], row["error"], stage, final)
+		t.Fatal("rejected call did not lead through preparation to a new batch", row["status"], row["error"], stage, final)
 	}
 	policyJob(t, s, func(q *request) {
 		if num(q.one(`SELECT count(*) n FROM chat_activity WHERE request_id=$1 AND kind='tool'`, turn["id"]), "n") != 1 {
 			t.Error("completed write repeated or forbidden skill call dispatched")
 		}
-		if q.one(`SELECT details->>'corrections' AS n FROM chat_activity WHERE request_id=$1 AND kind='program_corrected' ORDER BY created_at DESC LIMIT 1`, turn["id"])["n"] != "1" {
-			t.Error("preparation consumed a program correction")
+	})
+}
+
+func TestChatSkillPreparationAfterMistakenToolSearch(t *testing.T) {
+	s := testServer(t)
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-method")}), "", 201)
+	stage, final := 0, 0
+	var revision string
+	chatWorkflowStepModel(t, s, func(input M) any {
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
+		if input["pipeline_phase"] == "assessment" {
+			final++
+			return M{"action": "answer", "answer": "Методика прочитана.", "completion": M{"status": "achieved", "basis": "Instructions were loaded into active_skills"}}
+		}
+		stage++
+		switch stage {
+		case 1:
+			return M{"action": "batch", "calls": []M{{"tool_id": "core.tools.search", "arguments": M{"skill_id": "synthetic-method"}}}, "step_complete": false,
+				"step_result": "Ошибка вызова: использован неверный инструмент core.tools.search вместо core.skills.read. Исправляю вызов на следующий батч."}
+		case 2:
+			state := obj(input, "execution_plan")
+			revision = str(state, "revision")
+			if num(state, "cursor") != 0 || len(workflowRecords(state["completed"])) != 0 || len(obj(input, "artifacts")) != 0 {
+				t.Error("claimed correction completed the step or created evidence")
+			}
+			if len(obj(input, "execution_step_problem")) == 0 {
+				t.Error("an incomplete failed batch was reported as successful enrichment")
+			}
+			found := false
+			for _, observation := range workflowRecords(input["observations"]) {
+				if observation["tool_id"] == "core.tools.search" && observation["status"] == "invalid_call" {
+					found = true
+					for _, required := range []string{"query", "prepare_skills", "core.skills.read"} {
+						if !strings.Contains(str(observation, "error"), required) {
+							t.Error("argument error did not explain how to correct the actual call", required)
+						}
+					}
+				}
+			}
+			if !found {
+				t.Error("wrong discovery arguments were not rejected")
+			}
+			return prepareSkillDecision("core.skills.read", M{"skill_id": "synthetic-method"})
+		case 3:
+			state := obj(input, "execution_plan")
+			if str(state, "revision") != revision || num(state, "cursor") != 0 {
+				t.Error("preparing the skill changed the accepted plan or cursor")
+			}
+			if len(workflowRecords(input["active_skills"])) != 1 {
+				t.Error("corrected decision did not load the method instructions")
+			}
+			return M{"action": "batch", "calls": []M{}, "step_complete": true, "step_result": "Методика доступна в active_skills"}
+		default:
+			t.Errorf("unexpected extra decision %d", stage)
+			return syntheticChatBatch()
+		}
+	})
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Прочитай учебную методику."}, 202).(map[string]any))
+	s.processChat(t.Context())
+	pumpToolWorkflow(t, s, 100)
+	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
+	if row["status"] != "COMPLETED" || stage != 3 || final != 1 {
+		t.Fatal("wrong tool search did not recover through skill preparation", row["status"], row["error"], stage, final)
+	}
+	policyJob(t, s, func(q *request) {
+		if num(q.one(`SELECT count(*) n FROM chat_activity WHERE request_id=$1 AND kind='tool'`, turn["id"]), "n") != 0 {
+			t.Error("wrong discovery call was dispatched as a tool")
+		}
+		if num(q.one(`SELECT count(*) n FROM chat_activity WHERE request_id=$1 AND kind='skill_preparation'`, turn["id"]), "n") != 1 {
+			t.Error("corrected skill read was skipped or repeated")
 		}
 	})
 }

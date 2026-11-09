@@ -1,9 +1,9 @@
 {
   "id": "chat-program-automatic-batching",
   "kind": "chat_program_automatic_batching",
-  "status": "implemented",
+  "status": "retired",
   "condition": "A synthetic ten-slide presentation needs ten independent preview calls marked as side effects, with call_budget=12 and a parallel pool of eight.",
   "reported_behavior": "The executor rejects the valid plan with declared call budget exceeded because it treats the concurrency limit as a total limit on side effects. Parallel groups larger than eight also fail instead of being queued.",
   "expected_behavior": "Execute all calls automatically as batches of eight and two without asking the model to split or replan; preserve result order, declarations, policy checks and durable replay without repeating completed effects. Larger call counts are controlled by the declared budget rather than a fixed total cap.",
-  "remaining_validation": "Executable checks added but not run. Local build 0.8.62+dev.20261109083527 installed and healthy. The assisted live chat is paused and contains operator hints; no clean autonomous live recovery has been verified."
+  "retired_reason": "Script executor (Program Mode) removed: plan steps are executed by the model through batches of tool calls, so this failure class no longer exists."
 }

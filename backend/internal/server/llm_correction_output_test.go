@@ -15,18 +15,14 @@ func TestLLMCorrectionsPreserveProviderOutputDefaults(t *testing.T) {
 		for _, static := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/static=%t", provider, static), func(t *testing.T) {
 				s := testServer(t)
-				decision := syntheticChatProgram()
-				decision["execution_plan"] = syntheticChatExecutionState()["steps"]
-				decision["execution_step_id"] = "synthetic_batch"
 				var source strings.Builder
 				for i := 0; i < 1200; i++ {
-					fmt.Fprintf(&source, "// Synthetic correction line %04d\n", i)
+					fmt.Fprintf(&source, "Synthetic generated document line %04d\n", i)
 				}
-				source.WriteString(str(decision, "program"))
 				if genericTokenCount(source.String()) <= 8192 {
 					t.Fatal("fixture must exceed the former correction cap")
 				}
-				decision["program"] = source.String()
+				decision := M{"action": "batch", "execution_step_id": "synthetic_batch", "calls": []M{{"tool_id": "core.chat_context.save", "arguments": M{"title": "Synthetic document", "value": M{"text": source.String()}}}}, "step_complete": true, "step_result": "Synthetic document saved"}
 				content := string(workflowJSON(decision))
 				if provider == "openai" {
 					content = string(workflowJSON(M{"response": decision}))
@@ -41,11 +37,11 @@ func TestLLMCorrectionsPreserveProviderOutputDefaults(t *testing.T) {
 					check(json.NewDecoder(r.Body).Decode(&payload))
 					for _, key := range []string{"max_tokens", "max_completion_tokens", "max_output_tokens"} {
 						if _, exists := payload[key]; exists {
-							t.Error("application caps correction output", key)
+							t.Error("application caps step output", key)
 						}
 					}
 					if provider == "ollama" && num(obj(payload, "options"), "num_predict") != -1 {
-						t.Error("Ollama correction has an output cap")
+						t.Error("Ollama step decision has an output cap")
 					}
 					calls++
 					if provider == "openai" {
@@ -57,20 +53,19 @@ func TestLLMCorrectionsPreserveProviderOutputDefaults(t *testing.T) {
 				defer upstream.Close()
 				call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": provider, "base_url": upstream.URL, "context_length": 16384}}}, 200)
 				_, err := s.job(context.Background(), func(q *request) bool {
-					purpose := AnalysisPurpose("chat_program_correct")
-					input := M{"pipeline_phase": "correction", "program_error": M{"message": "Synthetic runtime error"}}
+					purpose := AnalysisPurpose("chat_program_step")
+					input := M{"pipeline_phase": "execution", "execution_plan": syntheticChatExecutionState(), "execution_step": chatExecutionPlanCurrent(syntheticChatExecutionState())}
 					if static {
-						purpose = "chat_program_plan"
-						input["decision_error"] = M{"message": "Synthetic static rejection", "previous_response": M{"program": "return missing;"}}
+						input["decision_error"] = M{"message": "Synthetic static rejection", "previous_response": M{"action": "batch"}}
 					}
-					result := must(q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: "ChatProgramPlan", Prompt: "Repair synthetic program", Input: input}))
-					if str(result, "program") != source.String() {
-						t.Error("large valid correction was truncated")
+					result := must(q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: "ChatStepPlan", Prompt: "Execute the synthetic step", Input: input}))
+					if str(obj(obj(workflowRecords(result["calls"])[0], "arguments"), "value"), "text") != source.String() {
+						t.Error("large valid batch was truncated")
 					}
 					return true
 				})
 				if err != nil || calls != 1 {
-					t.Fatal("uncapped correction failed or repeated", err, calls)
+					t.Fatal("uncapped step decision failed or repeated", err, calls)
 				}
 			})
 		}

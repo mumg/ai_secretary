@@ -17,15 +17,15 @@ func TestToolCatalogRequiresConnectedSources(t *testing.T) {
 			}
 			for _, items := range views {
 				for _, id := range []string{"core.calendar.list", "core.calendar.availability", "core.calendar.event_create", "core.calendar.find_time", "core.calendar.common_slots"} {
-					if got := chatProgramTool(items, id) != nil; got != want {
+					if got := chatCatalogTool(items, id) != nil; got != want {
 						t.Errorf("%s available=%v, want %v", id, got, want)
 					}
 				}
 			}
-			if got := chatProgramTool(workflowRecords(input["components"]), "core.send_mail") != nil; got != want {
+			if got := chatCatalogTool(workflowRecords(input["components"]), "core.send_mail") != nil; got != want {
 				t.Error("mail component availability", got, want)
 			}
-			if chatProgramTool(catalog, "core.chat_context.read") == nil || chatProgramTool(catalog, "core.files.read_text") == nil {
+			if chatCatalogTool(catalog, "core.chat_context.read") == nil || chatCatalogTool(catalog, "core.files.read_text") == nil {
 				t.Error("local tools must remain available without external connections")
 			}
 			previous = catalog
@@ -59,11 +59,11 @@ func TestToolCatalogStandaloneAndFunctionDependencies(t *testing.T) {
 		assertAvailable := func(want bool) {
 			t.Helper()
 			catalog := q.toolCatalog()
-			if chatProgramTool(catalog, "synthetic_renderer:render") == nil {
+			if chatCatalogTool(catalog, "synthetic_renderer:render") == nil {
 				t.Fatal("standalone tools incorrectly require an external source")
 			}
 			for _, functionID := range []string{id, nested} {
-				if got := chatProgramTool(catalog, "function:"+functionID) != nil; got != want {
+				if got := chatCatalogTool(catalog, "function:"+functionID) != nil; got != want {
 					t.Error("saved function exposed unavailable calendar dependency", got, want)
 				}
 			}

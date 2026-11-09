@@ -343,6 +343,9 @@ func TestDynamicWaitTimeoutAndUserInterruption(t *testing.T) {
 			pumpToolWorkflow(t, restarted, 20)
 			result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
 			if result["status"] != "COMPLETED" {
+				policyJob(t, s, func(q *request) {
+					t.Log(q.rows(`SELECT kind,title,left(details::text,400) AS details FROM chat_activity WHERE request_id=$1 ORDER BY id DESC LIMIT 14`, turn["id"]))
+				})
 				t.Fatal("wait did not finish", result["status"], result["error"])
 			}
 			if sent.Load() != 1 {

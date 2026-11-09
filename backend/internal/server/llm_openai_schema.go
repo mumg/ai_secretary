@@ -87,7 +87,7 @@ func parseOpenAIResponse(content, schema string) (M, error) {
 		}
 	}
 	if len(envelope) != 1 || envelope["response"] == nil {
-		if chatProgramResponseSchema(schema) {
+		if chatStepResponseSchema(schema) {
 			return nil, &llmFailure{message: "Ответ модели не соответствует объектной оболочке OpenAI: верни один JSON-объект с единственным полем response", invalidDecision: M{"unparsed_response": content}}
 		}
 		return nil, &llmFailure{message: "Ответ модели не соответствует объектной оболочке OpenAI"}

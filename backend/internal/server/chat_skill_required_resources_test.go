@@ -12,11 +12,11 @@ func TestChatRequiredSkillResourcesLoadedBeforePlanning(t *testing.T) {
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 	call(t, s, "PUT", "/api/v1/chat/sessions/"+str(session, "id")+"/skills/synthetic-required", M{"active": true}, 200)
 	sawGuide := false
-	chatWorkflowProgramModel(t, s, func(input M) any {
+	chatWorkflowStepModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}
 		}
-		if boolean(input, "program_verified") {
+		if input["pipeline_phase"] == "assessment" {
 			return M{"action": "answer", "answer": "Учебная методика применена.", "completion": M{"status": "achieved", "basis": "Guide loaded"}}
 		}
 		if !strings.Contains(string(workflowJSON(input["skill_resources"])), "GUIDE_COMPLETE") {
@@ -24,7 +24,7 @@ func TestChatRequiredSkillResourcesLoadedBeforePlanning(t *testing.T) {
 		} else {
 			sawGuide = true
 		}
-		return syntheticChatProgram()
+		return syntheticChatBatch()
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Примени учебную методику"}, 202).(map[string]any))
 	s.processChat(t.Context())

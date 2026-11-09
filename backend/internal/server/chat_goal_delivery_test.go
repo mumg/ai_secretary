@@ -1,23 +1,19 @@
 package server
 
-import (
-	"fmt"
-	"testing"
-)
+import "testing"
 
 // Exercise the real executor boundary between saving a model and rendering it.
-// The model mistakenly reports the remaining step as the whole task goal.
+// The remaining delivery step must not replace the whole task goal.
 func TestChatDeliveryKeepsWholeGoalAcrossRestart(t *testing.T) {
 	s, plugin, _, turn := previewFixture(t)
 	policySQL(t, s, `UPDATE chat_requests SET query=$2 WHERE id=$1`, turn["id"], "Analyze the synthetic inventory source, propose its architecture, show the diagram and explain assumptions using "+str(plugin, "id")+":preview")
 	goal := M{"goal": "Analyze the synthetic material, propose a design and show its diagram", "completion_criteria": []string{"Source analyzed", "Model saved", "Preview shown", "Decisions and assumptions explained"}, "scope": []string{"Synthetic inventory integration"}}
-	narrow := M{"goal": "Show the saved preview", "completion_criteria": []string{"Preview shown"}, "scope": []string{"One saved file"}}
 	planning, reviews, final := 0, 0, 0
-	chatWorkflowProgramModel(t, s, func(input M) any {
+	chatWorkflowStepModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}
 		}
-		if boolean(input, "program_verified") || planning >= 2 {
+		if (input["pipeline_phase"] == "assessment") || planning >= 2 {
 			final++
 			if hash(input["understanding"]) != hash(goal) {
 				t.Error("delivery lost the overall goal and explanation criteria")
@@ -27,30 +23,27 @@ func TestChatDeliveryKeepsWholeGoalAcrossRestart(t *testing.T) {
 		planning++
 		if planning == 1 {
 			args := M{"title": "Synthetic diagram model", "summary": "Synthetic source analyzed", "value": previewSpec()}
-			p := syntheticChatProgram()
-			p["understanding"], p["continue_execution"] = goal, true
-			p["program"] = fmt.Sprintf(`const result=await tools.call("core.chat_context.save",%s);return {model_output:{id:result.id,revision:result.revision}};`, workflowJSON(args))
-			p["assertions"] = []string{"typeof result.id==='string'"}
-			p["declarations"] = []M{{"step_id": "save", "tool_id": "core.chat_context.save", "side_effects": true, "expected_result": "Model saved", "max_calls": 1, "require_review": false}}
-			return p
+			return M{"action": "batch", "understanding": goal, "calls": []M{{"tool_id": "core.chat_context.save", "arguments": args}}, "step_complete": false}
 		}
 
-		observations := workflowRecords(input["observations"])
-		if len(observations) == 0 || observations[0]["status"] != "COMPLETED" {
+		var saved M
+		for _, observation := range workflowRecords(input["observations"]) {
+			if observation["tool_id"] == "core.chat_context.save" && observation["status"] == "COMPLETED" {
+				saved = obj(observation, "result")
+			}
+		}
+		if len(saved) == 0 {
 			t.Fatal("fixture has no saved model before delivery")
 		}
-		saved := obj(observations[0], "result")
 		toolID := str(plugin, "id") + ":preview"
 		args := M{"context_id": saved["id"], "context_revision": saved["revision"]}
-		if chatProgramTool(workflowRecords(input["tools"]), toolID) == nil {
+		if chatCatalogTool(workflowRecords(input["tools"]), toolID) == nil {
 			t.Fatal("fixture preview contract was not available")
 		}
-		p := syntheticChatProgram()
-		p["understanding"], p["current_step"] = narrow, "Show the saved preview"
-		p["program"] = fmt.Sprintf(`const result=await tools.call(%q,%s);return result;`, toolID, workflowJSON(args))
-		p["assertions"] = []string{"typeof result==='object'"}
-		p["declarations"] = []M{{"step_id": "preview", "tool_id": toolID, "side_effects": true, "expected_result": "Preview shown", "max_calls": 1, "require_review": false}}
-		return p
+		if hash(input["understanding"]) != hash(goal) {
+			t.Error("execution narrowed the accepted goal to its remaining step")
+		}
+		return M{"action": "batch", "current_step": "Show the saved preview", "calls": []M{{"tool_id": toolID, "arguments": args}}, "step_complete": true, "step_result": "Model saved and its preview requested"}
 	}, nil, func(input M) any {
 		reviews++
 		faithful := hash(input["proposed_understanding"]) == hash(goal)

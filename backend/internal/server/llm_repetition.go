@@ -31,7 +31,7 @@ func repeatingLLMOutput(text string) bool {
 	return false
 }
 
-// Renaming const aliases does not make a repeated resource catalog useful.
+// Renaming aliases does not make a repeated resource catalog useful.
 // Match declarations only: recurring UUIDs in actual document data are valid.
 var llmResourceBinding = regexp.MustCompile(`(?:const|let|var)\s+[A-Za-z_$][A-Za-z0-9_$]*\s*=\s*\\?["']([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})`)
 
@@ -68,16 +68,16 @@ func repeatingResourceBindings(text string) bool {
 
 func llmRepetitionFailure(schema, content string) *llmFailure {
 	failure := &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}
-	if chatProgramResponseSchema(schema) {
-		failure.message += ". Используй tools.resource(skill_id, exact_path) вместо копирования каталога UUID."
+	if chatStepResponseSchema(schema) {
+		failure.message += ". Не повторяй каталоги идентификаторов: передавай инструменту только нужные file_id."
 		failure.invalidDecision = M{"unparsed_response": content, "generation_error": "repetition"}
 	}
 	return failure
 }
 
-func llmTruncatedProgramFailure(schema, content string) *llmFailure {
+func llmTruncatedDecisionFailure(schema, content string) *llmFailure {
 	failure := &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
-	if chatProgramResponseSchema(schema) {
+	if chatStepResponseSchema(schema) {
 		failure.terminal = true
 		failure.invalidDecision = M{"unparsed_response": content, "generation_error": "output_limit"}
 	}

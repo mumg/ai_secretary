@@ -12,5 +12,9 @@
     "sha256": "235dbf165c7a905ef460428f54dfec430848ddc5e221091e3a82a243d52d7bbb",
     "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and database, embedding, parser, API and worker running. New execution-plan and result-log implementation markers present in installed runtime; desktop window ready. Tests and a new live LLM scenario were not run."
   },
-  "remaining_validation": "Executable coverage now checks replacement plans and executable first steps returned directly by the final assessment, worker restart and single source-save/preview execution. Legacy deterministic_answer does not bypass final LLM assessment. Compatibility recovery limits remain covered. Test binary compiles, but tests have not been executed; local installation is recorded below."
+  "remaining_validation": "Executable coverage now checks replacement plans and executable first steps returned directly by the final assessment, worker restart and single source-save/preview execution. Legacy deterministic_answer does not bypass final LLM assessment. Compatibility recovery limits remain covered. Test binary compiles, but tests have not been executed; local installation is recorded below.",
+  "checks": [
+    "TestChatExecutionPipelineReplansInFinalResponseAfterRestart",
+    "TestChatFailedBatchKeepsStepCurrent"
+  ]
 }

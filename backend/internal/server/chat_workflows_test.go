@@ -532,7 +532,8 @@ func chatSyntheticPermissions(input M, answer any) any {
 		return answer
 	}
 	review["permissions"] = []M{}
-	if quote := strings.TrimSpace(str(input, "user_request")); quote != "" {
+	// A prefix of the request remains an exact quote within the 500-rune limit.
+	if quote := strings.TrimSpace(string([]rune(str(input, "user_request"))[:min(500, len([]rune(str(input, "user_request"))))])); quote != "" {
 		for _, flag := range chatPermissionIDs() {
 			review["permissions"] = append(workflowRecords(review["permissions"]), M{"flag": flag, "quote": quote, "require_review": str(input, "owner_rules") != ""})
 		}

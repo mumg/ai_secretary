@@ -1,9 +1,9 @@
 {
   "id": "chat-program-large-presentation",
   "kind": "chat_program_large_presentation",
-  "status": "implemented",
+  "status": "retired",
   "condition": "A synthetic 50-slide presentation with Cyrillic notes produces a program and renderer arguments larger than 64 KiB but smaller than 8 MiB.",
   "reported_behavior": "The planner is constrained by the 64 KiB source limit; larger presentation data can also be rejected by the generic tool argument limit.",
   "expected_behavior": "Accept UTF-8 program source and authorized program tool arguments up to 8 MiB, preserve all slides and notes through rendering and replay, and keep ordinary or forged calls at 64 KiB.",
-  "remaining_validation": "Executable source, schema, UTF-8 boundary, authorization, plugin handoff and restart checks added; tests not run. Live presentation workflow not yet verified."
+  "retired_reason": "Script executor (Program Mode) removed: plan steps are executed by the model through batches of tool calls, so this failure class no longer exists."
 }

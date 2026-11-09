@@ -385,7 +385,7 @@ func TestChatContextIndexRemainsBoundedAndKeepsLargeDraftReference(t *testing.T)
 		if index[0]["value"] != nil {
 			t.Fatal("Entire draft leaked into prompt")
 		}
-		// Program mode indexes paths and sizes; page text is read by scripts.
+		// The index carries paths and sizes; page text is read on demand.
 		fields := workflowRecords(obj(index[0], "overview")["fields"])
 		if len(fields) == 0 || str(fields[0], "path") != "/slides" || strings.Contains(string(workflowJSON(index)), "Содержимое страницы") {
 			t.Fatal("Index lost the draft path or repeated page text", index[0])
@@ -404,10 +404,10 @@ func TestChatContextIndexIncludesGraphicsAndKeepsParallelReads(t *testing.T) {
 	for n := 0; n < 8; n++ {
 		rows = append(rows, M{"tool_id": "core.chat_context.read", "status": "COMPLETED", "arguments": M{"id": id, "path": fmt.Sprintf("/slides/%d", n)}, "result": M{"id": id, "revision": 1, "path": fmt.Sprintf("/slides/%d", n), "value": M{"title": fmt.Sprintf("Page %d", n)}}})
 	}
-	// Parallel reads stay addressable by page; scripts read their bodies.
+	// Parallel page reads of one batch reach the step model with their bodies.
 	for n, row := range chatModelObservations(rows, 65536) {
-		if result := obj(row, "result"); result["value"] != nil || result["id"] != id || num(obj(row, "arguments"), "bytes") <= 0 {
-			t.Fatalf("Parallel page %d lost its reference or repeated its body", n)
+		if result := obj(row, "result"); obj(result, "value")["title"] != fmt.Sprintf("Page %d", n) || result["id"] != id || obj(row, "arguments")["path"] != fmt.Sprintf("/slides/%d", n) {
+			t.Fatalf("Parallel page %d lost its reference or its body", n)
 		}
 	}
 }
@@ -438,7 +438,10 @@ func TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing(t *testing
 		case 3:
 			obs := workflowRecords(input["observations"])
 			last := obs[len(obs)-1]
-			if last["status"] != "COMPLETED" || !strings.Contains(str(obj(last, "result"), "instruction"), "path") {
+			// The repeated root read is rejected before start with guidance to
+			// select a page path from the index already received.
+			guided := last["status"] == "COMPLETED" && strings.Contains(str(obj(last, "result"), "instruction"), "path") || last["status"] == "invalid_call" && strings.Contains(str(last, "error"), "path")
+			if !guided {
 				t.Fatal("Repeated overview lacked actionable guidance", last)
 			}
 			obj(call, "arguments")["path"] = "/slides/1"

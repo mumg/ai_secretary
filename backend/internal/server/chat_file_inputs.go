@@ -2,7 +2,7 @@ package server
 
 import "slices"
 
-func chatProgramFileInputs(agent, original M) []M {
+func chatFileInputs(agent, original M) []M {
 	files := workflowRecords(original["attachments"])
 	for _, raw := range obj(agent, "file_artifacts") {
 		file := obj(M{"file": raw}, "file")
@@ -24,7 +24,7 @@ func chatProgramFileInputs(agent, original M) []M {
 
 // Existing-file mutations need a real file input. Creation and preview may be
 // combined in one script; dynamically searched tools remain available there.
-func chatProgramFileTools(catalog []M, files []M) []M {
+func chatFileTools(catalog []M, files []M) []M {
 	if len(files) > 0 {
 		return catalog
 	}
@@ -42,7 +42,7 @@ func chatProgramFileTools(catalog []M, files []M) []M {
 	}
 	return result
 }
-func (q *request) chatProgramRememberFile(agent, result M) {
+func (q *request) chatRememberFile(agent, result M) {
 	id := str(result, "id")
 	if str(result, "status") != "saved" || !validUUID(id) || str(result, "media_type") == "" {
 		return

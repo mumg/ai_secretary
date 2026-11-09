@@ -3,7 +3,7 @@ package server
 import "fmt"
 
 // Installed methods may declare mandatory resources. Preparation belongs to
-// the planner; it never advances a domain step or executes program tools.
+// the planner; it never advances a domain step or executes domain tools.
 func (q *request) chatPrepareRequiredSkillResources(agent, original M) string {
 	for _, active := range q.chatActiveSkills(agent) {
 		if active["status"] != "active" {

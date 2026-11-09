@@ -76,6 +76,9 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Status == "retired" {
+				t.Skip("Retired: the reported failure belonged to the removed script executor; plan steps are now executed by the model")
+			}
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
 			}
@@ -115,64 +118,28 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Kind == "chat_tool_preparation_overhead" {
 				TestDynamicChatNoProgressPausesAcrossRestart(t)
 				TestChatContextSkillActivationAndWithdrawal(t)
-				TestChatProgramResumesAfterPreparation(t)
 				TestChatDiscoveryKeepsNamedPackageAndFileTools(t)
 				TestChatDiscoveryRetainsSmallLoadedContractsBeyondEight(t)
 				TestChatGoalReviewReusesOnlyUnchangedEvidence(t)
 				TestToolSearchIndexesIncrementallyAndReusesContractVectors(t)
-				TestChatProgramDiscoveryRequiresHostReceiptAndCurrentContract(t)
-				TestChatProgramDiscoveryContinuesAfterRestartWithoutReplanning(t)
-				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
-				return
-			}
-			if tc.Kind == "chat_batch_memory_pipeline" {
-				TestChatProgramCannotBeDisabledByLegacyEnvironment(t)
-				TestChatProgramPauseNeverEnablesStepwiseFallback(t)
-				TestChatProgramArtifactLockAllowsPlanStatePersistence(t)
-				TestChatProgramWireRequiresBatchAndAllowsDiscovery(t)
-				TestChatProgramMemoryProjectionDoesNotCarryArtifacts(t)
-				TestChatProgramMemoryPipelineAfterRestart(t)
-				TestChatProgramFullRejectsStepwiseExecution(t)
-				TestChatProgramErrorReplansWithoutStepwiseFallback(t)
-				return
-			}
-			if tc.Kind == "chat_program_discovery_and_output_contract" {
-				TestChatProgramFileContractAndPreviewAfterCorrection(t)
-				TestChatProgramDiscoveryDiagnostic(t)
-				TestChatProgramDiscoveryRequiresHostReceiptAndCurrentContract(t)
-				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
-				return
-			}
-			if tc.Kind == "chat_program_policy_artifact_regeneration" {
-				TestChatProgramDynamicSelectorsPreserveExecutionContract(t)
-				TestChatProgramGeneratedArtifactWire(t)
-				TestChatProgramGeneratedArtifactsPersistBeforeInvalidCode(t)
-				TestChatProgramGeneratedArtifactsSurviveGoalCorrectionAndRestart(t)
-				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
-				return
-			}
-			if tc.Kind == "chat_program_policy_empty_selector" {
-				TestChatProgramDynamicSelectorsPreserveExecutionContract(t)
-				TestChatProgramGeneratedArtifactsSurviveGoalCorrectionAndRestart(t)
-				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
 				return
 			}
 			if tc.Kind == "chat_program_research_only_final" {
-				TestChatProgramIncompleteFinalContinuesAfterRestart(t)
-				TestChatProgramIncompleteFinalRecoveryIsBounded(t)
+				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
+				TestChatFailedBatchKeepsStepCurrent(t)
 				return
 			}
 			if tc.Kind == "chat_execution_plan_enrichment" {
 				TestChatExecutionPlanEnrichmentAndOrdering(t)
 				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
-				TestChatExecutionPlanScriptFailureKeepsPriorWrites(t)
+				TestChatExecutionPlanFailedCallKeepsPriorWrites(t)
 				TestChatExecutionPlanFinalEnrichmentDoesNotConsumeRetries(t)
 				TestChatExecutionPlanFinalWire(t)
 				return
 			}
 			if tc.Kind == "chat_initial_goal_assessment" {
 				TestChatInitialGoalAssessmentContract(t)
-				TestChatInitialPlanGuardAndStoredProgramCompatibility(t)
+				TestChatInitialPlanGuardsBatch(t)
 				TestChatInitialAssessmentEnrichesThenPlansAndExecutes(t)
 				TestChatInitialAssessmentCanFinishWithoutPlan(t)
 				return
@@ -206,76 +173,36 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_program_display_step" {
-				TestProgramDecisionWithoutDisplayStep(t)
-				TestChatInitialPlanGuardAndStoredProgramCompatibility(t)
+				TestBatchDecisionWithoutDisplayStep(t)
+				TestChatInitialPlanGuardsBatch(t)
 				return
 			}
 			if tc.Kind == "chat_program_nested_jira_result" {
 				TestJiraReadContractDescribesNestedIssue(t)
-				TestChatProgramStructureDescribesNestedResultsWithoutBodies(t)
-				TestChatProgramNestedResultCorrectionReusesStoredRead(t)
-				TestChatProgramReservedBindingsExplainCorrections(t)
-				return
-			}
-			if tc.Kind == "chat_program_search_for" {
-				TestChatProgramSearchForUsesDeclaration(t)
-				TestChatProgramGenerationRejectsMissingDynamicQuery(t)
-				TestChatProgramRedundantSelectorsKeepTrustedContracts(t)
-				TestChatProgramSingleDynamicSearchUsesDeclaration(t)
-				TestChatProgramDiscoveryRequiresHostReceiptAndCurrentContract(t)
-				return
-			}
-			if tc.Kind == "chat_program_structure" {
-				TestChatProgramMemoryPipelineAfterRestart(t)
-				TestChatProgramInvalidResponsePreservesArtifacts(t)
 				return
 			}
 			if tc.Kind == "chat_program_file_inputs" {
-				TestProgramFileMutationsNeedActualInput(t)
-				TestProgramMemoryIdDoesNotBecomeFileInput(t)
 				TestTemporaryFileDestinationIgnoresProjectHint(t)
-				TestChatProgramFileContractAndPreviewAfterCorrection(t)
 				return
 			}
 			if tc.Kind == "chat_program_step_contracts" {
 				TestProgramStepContractsOutrankUnrelatedSkillDependencies(t)
 				TestProgramInitialMethodReaderSurvivesGenericMatches(t)
 				TestProgramPreviewSelectionRetainsRequestedFormat(t)
-				TestChatProgramSearchContractsCarryToNextProgram(t)
-				return
-			}
-			if tc.Kind == "chat_program_named_steps" {
-				TestChatProgramNamedStepResultSurvivesRestart(t)
-				TestChatExecutionWireDoesNotInvitePlanReplacement(t)
-				TestProgramArtifactValuesStayInVMAndSession(t)
-				return
-			}
-			if tc.Kind == "chat_program_static_effects" {
-				TestChatProgramStaticEffectsUseActualContract(t)
-				return
-			}
-			if tc.Kind == "chat_program_final_assertions" {
-				TestChatProgramAssertionsRejectUnknownBeforeEffects(t)
 				return
 			}
 			if tc.Kind == "chat_skill_style_guide_reading" {
 				TestPresentationDeclaresMandatoryStyleReading(t)
-				TestSkillInstructionsStayWithPlannerOutsideVM(t)
+				TestChatRequiredSkillResourcesLoadedBeforePlanning(t)
 				return
 			}
 			if tc.Kind == "chat_reply_replans_before_resume" {
-				TestChatUserInputReplansBeforeResumingVM(t)
+				TestChatUserInputReplansBeforeResumingBatch(t)
 				TestChatFilesAndReviewAnswersRequireNewPlan(t)
 				return
 			}
 			if tc.Kind == "chat_required_skill_resources" {
 				TestChatRequiredSkillResourcesLoadedBeforePlanning(t)
-				TestChatProgramLoadedResourceAliases(t)
-				return
-			}
-			if tc.Kind == "chat_program_implicit_memory" {
-				TestChatProgramInfersSessionMemoryCalls(t)
-				TestChatProgramMemoryInferenceDoesNotGrantExternalTools(t)
 				return
 			}
 			if tc.Kind == "jira_epic_reference" {
@@ -283,10 +210,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				if output, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("epic reference: %v\n%s", err, output)
 				}
-				return
-			}
-			if tc.Kind == "chat_program_large_projection" {
-				TestChatProgramLargeProjectionPreservesReturn(t)
 				return
 			}
 			if tc.Kind == "chat_failed_task_continuation" {
@@ -299,50 +222,17 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_program_autonomous_tool_repair" {
-				TestChatProgramCorrectionRetainsActionableToolError(t)
 				TestChatSchemaDiagnosticSelectsActualBlockType(t)
-				TestChatProgramRepairsToolInputWithoutUserHints(t)
-				return
-			}
-			if tc.Kind == "chat_program_presentation_preview_routing" {
-				TestProgramLargePreviewContractSurvivesBudget(t)
-				TestProgramLiteralTargetMustMatchDeclaration(t)
-				TestProgramLayoutPreviewDoesNotSelectFileOnlyReader(t)
-				TestChatProgramRepeatedDynamicQuerySharesSearch(t)
-				return
-			}
-			if tc.Kind == "chat_program_automatic_batching" {
-				TestChatProgramCallCountsAreIndependentOfPoolSize(t)
-				TestChatProgramParallelBatchesPreserveOrderAndReplay(t)
-				TestChatProgramManyToolGroupsSurviveRestart(t)
-				TestChatProgramBatchesEffectsWithoutReplanning(t)
-				return
-			}
-			if tc.Kind == "chat_program_large_presentation" {
-				TestChatProgramLargeSourceAndUTF8Limit(t)
-				TestChatProgramLargePresentationReachesPlugin(t)
-				return
-			}
-			if tc.Kind == "chat_program_presentation_context_reference" {
-				TestChatProgramPresentationMetadataGuidance(t)
-				TestChatProgramPresentationMetadataResolvesForPlugin(t)
+				TestChatExecutionPlanFailedCallKeepsPriorWrites(t)
 				return
 			}
 			if tc.Kind == "chat_program_invalid_response_recovery" {
-				TestChatProgramInvalidResponseReportsConstraints(t)
-				TestChatProgramPlanningAcceptsPresentationFields(t)
-				TestChatProgramUsesAcceptedGoalWithoutDuplicateFields(t)
-				TestChatProgramInvalidResponsePreservesArtifacts(t)
-				TestChatProgramInvalidResponseRecoversAcrossRestart(t)
-				TestChatProgramInvalidResponseRetriesAreBounded(t)
+				TestChatStepPlanningAcceptsPresentationFields(t)
+				TestPlannerResponseRecoversWrappedJSONAndExplainsBrokenJSON(t)
 				return
 			}
 			if tc.Kind == "chat_program_correction_output_limit" {
 				TestLLMCorrectionsPreserveProviderOutputDefaults(t)
-				return
-			}
-			if tc.Kind == "chat_program_uncalled_wrapper" {
-				TestChatProgramRejectsUncalledWrapperFunction(t)
 				return
 			}
 			if tc.Kind == "chat_policy_invented_tool_argument" {
@@ -351,18 +241,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatPermissionsComeOnlyFromUserWords(t)
 				TestChatPermissionProblemChecksTheChatContextFlag(t)
 				TestChatGoalReviewContractListsEveryPermissionFlag(t)
-				TestChatProgramDiscoveryCannotBypassWritePreflight(t)
 				return
 			}
 			if tc.Kind == "chat_program_static_repair" {
-				TestChatCorrectionPairsLatestRejectedAttempt(t)
-				TestChatCorrectionResourcesUseRuntimeIDs(t)
 				TestLLMRepeatedRenamedResourceCatalog(t)
-				TestChatProgramRepairRetainsUnparsedResponse(t)
-				TestChatProgramStaticRejectionKeepsRepairSource(t)
-				TestChatProgramStaticRepairSurvivesTwoDifferentErrors(t)
-				TestChatProgramStaticRepairBudgetIsBounded(t)
-				TestChatProgramParallelSkillReadsRequirePreparation(t)
+				TestChatSkillPreparationAfterRejectedSkillCall(t)
 				return
 			}
 			if tc.Kind == "chat_presentation_theme_content_and_stale_error" {
@@ -371,19 +254,23 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatContextPreservationRejectsLostContent(t)
 				TestChatContextValidatesBeforeSaving(t)
 				TestChatContextGuardedSaveIsAtomicAndScoped(t)
-				TestChatStepMetadataExposesSavedModelShape(t)
-				TestChatProgramPresentationMetadataResolvesForPlugin(t)
 				return
 			}
 			if tc.Kind == "chat_program_false_achieved" {
-				TestChatProgramIncompleteFinalContinuesAfterRestart(t)
+				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
+				TestChatFailedBatchKeepsStepCurrent(t)
 				return
 			}
 			if tc.Kind == "chat_skill_preparation" {
-				TestChatSkillPreparationWireAndProgramGuards(t)
+				TestChatSkillPreparationWireAndBatchGuards(t)
 				TestChatSkillPreparationBeforeCodeAndBetweenBatches(t)
 				TestChatSkillPreparationRejectsWritesAndInvalidatesResources(t)
-				TestChatSkillPreparationAfterForbiddenDynamicCall(t)
+				TestChatSkillPreparationAfterRejectedSkillCall(t)
+				return
+			}
+			if tc.Kind == "chat_skill_core_functions" {
+				TestChatSkillPreparationCoreContractsAlwaysKnown(t)
+				TestChatSkillPreparationAfterMistakenToolSearch(t)
 				return
 			}
 			if tc.Kind == "chat_goal_narrowed_at_preview" {
@@ -589,8 +476,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_checkpoint_context_overload" {
-				TestChatPolicyDirectVerdictHonorsExplicitReasoning(t)
-				TestPolicyKeepsUserEvidenceWithoutSkillResourceBodies(t)
 				TestDocumentReviewsRetainPrimarySourceDespiteLossySummary(t)
 				return
 			}
@@ -905,7 +790,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "skill_resource_read_loop" {
-				TestSkillLargeInventoryIsNotRepeatedInObservations(t)
+				TestSkillInventoryKeepsResourceIDsForStepModel(t)
 				TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t)
 				TestSkillOldResourcePageRetainsFileCursor(t)
 				return
@@ -1232,7 +1117,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "llm_live_debug" {
-				TestChatProgramDebugIncludesControllerOutcomes(t)
 				TestLLMDebugHubHasNoHistoryAndNeverBlocksModel(t)
 				TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t)
 				return
