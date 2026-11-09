@@ -98,6 +98,8 @@ func (q *request) chatExecutionPlanCommit(state, agent, original M) {
 		kind, title := "execution_plan_created", "План выполнения принят"
 		if len(previous) > 0 {
 			kind, title = "execution_plan_revised", "План выполнения пересмотрен"
+			// Replanning sets the permission flags again at the goal review.
+			chatResetPermissions(agent)
 			// Retain compact evidence of old plans, not source bodies.
 			history := append(workflowRecords(agent["execution_plan_history"]), workflowClone(previous))
 			agent["execution_plan_history"] = history[max(0, len(history)-16):]
@@ -105,6 +107,7 @@ func (q *request) chatExecutionPlanCommit(state, agent, original M) {
 		q.chatActivity(original["id"], newID(), kind, title, state)
 	}
 	agent["execution_plan"] = state
+	delete(agent, "replan_request")
 	agent["program_in_progress"] = true
 	if step := chatExecutionPlanCurrent(state); step != nil {
 		agent["current_step"] = step["title"]

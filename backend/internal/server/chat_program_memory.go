@@ -19,7 +19,7 @@ func chatProgramGenerationSchema(base json.RawMessage, ids []string, inProgress 
 	for _, branch := range workflowRecords(schema["anyOf"]) {
 		properties := obj(branch, "properties")
 		action := str(obj(properties, "action"), "const")
-		if action != "program" && action != "answer" && action != "prepare_skills" && action != "plan" {
+		if action != "program" && action != "answer" && action != "prepare_skills" && action != "prepare_context" && action != "plan" {
 			continue
 		}
 		if inProgress && phase != "planning" && action == "answer" {
@@ -64,15 +64,15 @@ func chatProgramGenerationSchema(base json.RawMessage, ids []string, inProgress 
 					description += "Готовых файлов во входе пока нет; макет может быть сохранён в рабочей памяти. Для предпросмотра макета используй поддерживаемую инструментом ссылку context_id/context_revision. Создание итогового файла выполняй, когда оно требуется текущим шагом; после создания используй result.id инструмента. "
 				}
 				description += "Для UUID ресурсов навыка используй tools.resource(skill_id, exact_path) по путям active_skills.files; полный каталог ID подставляет рантайм. Не копируй каталог в программу. "
-				description += "Загруженные input.skill_resources имеют path/text и result.path/text. Ссылки памяти input.artifacts: " + bounded(string(workflowJSON(refs)), 2500) + ". "
+				description += "В input.skill_resources доступны данные прочитанных структурированных шаблонов (path/text и result.path/text). SKILL.md и Markdown-рекомендации читает планировщик прямыми tool calls; их текста в input скрипта нет. Ссылки памяти input.artifacts: " + bounded(string(workflowJSON(refs)), 2500) + ". "
 				if len(refs) > 0 {
-					description += "ref.value содержит только значение по указанному path с описанной structure; это могут быть метаданные, а не тело макета. Материализация доступна только скрипту, зависит от revision и общего лимита 8 МиБ; если ref.value===undefined, прочитай ref.id/ref.revision/ref.path через core.chat_context.read. Для другого path также нужно явное чтение. "
-					description += "Если инструмент принимает context_id/context_revision, передавай ссылку на сам сохранённый макет: сервер загрузит данные для плагина. Метаданные saved_id/revision указывают на макет; ref.id при path=/result/model_output/facts указывает на запись результата шага. Для точечных правок используй context_patch, если он поддерживается контрактом. Полный макет читай в скрипт, когда его содержимое нужно для анализа или преобразования. "
+					description += "ref.value содержит только значение по указанному path с описанной structure; это могут быть метаданные, а не тело макета. Материализация доступна только скрипту, зависит от revision и общего лимита 8 МиБ; для осмысления прочитай нужный path прямым core.chat_context.read через action=prepare_context. При изменении объекта, если ref.value===undefined, чтение в скрипте разрешено с options.purpose=transform и последующим core.chat_context.save/patch. "
+					description += "Если инструмент принимает context_id/context_revision, передавай ссылку на сам сохранённый макет: сервер загрузит данные для плагина. Метаданные saved_id/revision указывают на макет; ref.id при path=/result/model_output/facts указывает на запись результата шага. Для точечных правок используй context_patch, если он поддерживается контрактом. Для анализа полный макет читай прямым инструментом через prepare_context; в скрипт он загружается только для преобразования и сохранения. "
 					if len(files) == 0 {
 						for _, ref := range refs {
 							fields := obj(obj(ref, "structure"), "properties")
 							if fields["saved_id"] != nil && fields["revision"] != nil {
-								description += fmt.Sprintf(`Пример аргументов из метаданных: const meta=input.artifacts[%q].value; assert(meta,"Read metadata by ref.id/revision/path first"); const args={context_id:meta.saved_id,context_revision:meta.revision}; добавь только параметры реального контракта инструмента. `, str(ref, "key"))
+								description += fmt.Sprintf(`Пример аргументов из метаданных: const meta=input.artifacts[%q].value; assert(meta,"Read metadata directly through prepare_context first"); const args={context_id:meta.saved_id,context_revision:meta.revision}; добавь только параметры реального контракта инструмента. `, str(ref, "key"))
 								break
 							}
 						}
@@ -95,7 +95,7 @@ func chatProgramGenerationSchema(base json.RawMessage, ids []string, inProgress 
 				declaration := obj(obj(obj(properties, "declarations"), "items"), "properties")
 				programIDs := []string{""}
 				for _, id := range ids {
-					if !chatSkillPreparationTool(id) {
+					if !chatSkillPreparationTool(id) && (!chatPlannerContextRead(id) || id == "core.chat_context.read") {
 						programIDs = append(programIDs, id)
 					}
 				}

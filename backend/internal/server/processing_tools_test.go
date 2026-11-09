@@ -423,7 +423,7 @@ func TestChatProcessingClearUsesPreviewAndMutationPolicy(t *testing.T) {
 			s := testServer(t)
 			queueToolSource(t, s, "synthetic-queue")
 			var id string
-			policyChecks := 0
+			goalChecks := 0
 			policyJob(t, s, func(q *request) { id = str(queueToolEvent(q, "chat-clear", "PENDING", "synthetic-queue", ""), "id") })
 			chatWorkflowModel(t, s, func(input M) any {
 				if boolean(input, "classification_only") {
@@ -446,20 +446,21 @@ func TestChatProcessingClearUsesPreviewAndMutationPolicy(t *testing.T) {
 					}
 					return M{"action": "answer", "answer": "Очистка отклонена правилами.", "completion": M{"status": "blocked", "basis": "Действие отклонено проверкой разрешений."}}
 				}
-			}, func(input M) any {
-				policyChecks++
-				if obj(input, "tool")["id"] != "core.processing.clear" {
-					t.Error("read-only queue action required mutation permission")
+			}, nil, func(input M) any {
+				goalChecks++
+				permissions := []M{}
+				if allowed {
+					permissions = append(permissions, M{"flag": "app_admin", "quote": "Очисти ожидающую очередь", "require_review": false})
 				}
-				return M{"allowed": allowed, "require_review": false, "reason": "Synthetic permission decision"}
+				return M{"faithful": true, "issues": []string{}, "permissions": permissions}
 			})
 			session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
 			turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Очисти ожидающую очередь анализа писем."}, 202).(map[string]any))
 			s.processChat(context.Background())
 			pumpToolWorkflow(t, s, 50)
 			result := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-			if policyChecks != 1 || result["status"] != "COMPLETED" {
-				t.Fatal("chat queue tool did not complete through policy", policyChecks, result["status"], result["error"])
+			if goalChecks < 1 || result["status"] != "COMPLETED" {
+				t.Fatal("chat queue tool did not complete through the permission flag", goalChecks, result["status"], result["error"])
 			}
 			policyJob(t, s, func(q *request) {
 				expected := "PENDING"

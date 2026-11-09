@@ -29,6 +29,9 @@ type pluginTool struct {
 	Examples          []M    `json:"examples,omitempty"`
 	SideEffects       bool   `json:"side_effects"`
 	Idempotent        bool   `json:"idempotent"`
+	// Chat context flag required to run the tool; "none" for an effect that
+	// needs no user permission. Absent means the host default.
+	RequiresPermission string `json:"requires_permission,omitempty"`
 }
 
 func (t *pluginTool) UnmarshalJSON(raw []byte) error {
@@ -62,6 +65,9 @@ func validPluginTools(items []pluginTool, components []workflowPluginComponent, 
 		if t.BinaryOutput && (!t.SideEffects || !t.Idempotent) {
 			return false
 		}
+		if t.RequiresPermission != "" && t.RequiresPermission != chatPermissionNone && !chatPermissionKnown(t.RequiresPermission) {
+			return false
+		}
 		if !pluginMetricName.MatchString(t.ID) || seen[t.ID] || clean(t.Name) == "" || len(t.Name) > 500 || clean(t.Instructions) == "" || len(t.Instructions) > 16000 || len(t.Description) > 4000 || t.Version < 1 || t.Version > 1000 || len(workflowJSON(t.Examples)) > 16384 {
 			return false
 		}
@@ -89,7 +95,7 @@ func pluginToolComponents(manifest M) []M {
 		readers[str(reader, "tool_id")] = reader
 	}
 	for _, raw := range workflowRecords(manifest["tools"]) {
-		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"], "binary_output": raw["binary_output"], "preview_format": raw["preview_format"], "preview_export_tool": raw["preview_export_tool"], "file_transport": manifest["file_transport"]})
+		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"], "binary_output": raw["binary_output"], "preview_format": raw["preview_format"], "preview_export_tool": raw["preview_export_tool"], "file_transport": manifest["file_transport"], "requires_permission": raw["requires_permission"]})
 		item := items[len(items)-1]
 		if str(raw, "preview_format") != "" {
 			// The plugin declares its own metadata schema. The persisted result
@@ -114,6 +120,7 @@ func (q *request) toolCatalog() []M {
 		}
 		items = append(items, M{"id": c["id"], "name": c["name"], "description": c["description"], "instructions": c["llm_instructions"], "version": c["version"], "input_schema": c["parameters_schema"], "output_schema": c["output_schema"], "examples": c["examples"], "side_effects": boolean(c, "side_effects"), "idempotent": boolean(c, "idempotent"), "source_id": c["source_id"], "source_label": c["source_label"]})
 		items[len(items)-1]["output_schema"] = toolCatalogResultSchema(c)
+		items[len(items)-1]["requires_permission"] = chatToolPermission(c)
 		if str(c, "preview_format") != "" {
 			items[len(items)-1]["preview_format"] = c["preview_format"]
 			items[len(items)-1]["preview_export_tool"] = c["preview_export_tool"]

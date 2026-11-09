@@ -1,6 +1,10 @@
 package server
 
-import "sort"
+import (
+	"path"
+	"sort"
+	"strings"
+)
 
 // Resolve only host-issued references belonging to this chat. Bodies are added
 // to the ephemeral VM input, never to the planner input or durable program state.
@@ -18,6 +22,32 @@ func (q *request) chatProgramMaterializedInput(input, original M) M {
 		files[str(skill, "id")] = items
 	}
 	result["skill_files"] = files
+	// Instructions belong to the planner that generated the code. Preserve
+	// resource IDs and structured templates, but never ask the VM to read guides.
+	active := workflowRecords(result["active_skills"])
+	for _, skill := range active {
+		delete(skill, "instructions")
+	}
+	if _, present := result["active_skills"]; present {
+		result["active_skills"] = active
+	}
+	resources := workflowRecords(result["skill_resources"])
+	for _, resource := range resources {
+		value := obj(resource, "result")
+		name := str(value, "path")
+		if name == "" {
+			name = str(resource, "path")
+		}
+		switch strings.ToLower(path.Ext(name)) {
+		case ".md", ".markdown", ".mdx", ".rst", ".txt":
+			delete(resource, "text")
+			delete(value, "text")
+			resource["instructions_location"] = "planner_only"
+		}
+	}
+	if _, present := result["skill_resources"]; present {
+		result["skill_resources"] = resources
+	}
 	values := M{}
 	session := q.previewSession(original)
 	remaining := 8 << 20

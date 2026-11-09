@@ -31,6 +31,14 @@ A configured source publishes each tool as `<plugin_instance_id>:<tool_id>`.
 when to use the tool, required evidence, ambiguity, error recovery, and effects.
 `examples` contain an `arguments` object validated against `input_schema`.
 `side_effects` and `idempotent` are execution properties, not authorization.
+Authorization is a chat context flag: `requires_permission` names the flag a
+tool needs (`send_mail`, `calendar_write`, `task_write`, `memory_write`,
+`app_admin`, `external_write`) or `none`. The flag is set only by the goal
+review from the user's own words; the host checks it before every call and
+refuses the call, naming the tool and flag, when it is missing. Without the
+field a binary file tool needs none and any other effect needs
+`external_write`. Requirements:
+[ai_chat_rework.md](../requirements/ai_chat_rework.md).
 
 A tool is automatically a workflow component with the same ID and version.
 Its arguments are node parameters, its result is `context.tool_result`, and it

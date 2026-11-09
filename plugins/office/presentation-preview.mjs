@@ -6,6 +6,7 @@ const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
 const W=1280,H=720,S=96;
 const color=(value,fallback)=>/^[0-9a-f]{6}$/i.test(value||'')?value:fallback;
 const numeric=(v,fallback)=>Number.isFinite(v)?v:fallback;
+export const cellText=value=>value==null?'':String(value);
 const widthOf=text=>[...text].reduce((n,c)=>n+(/[il.,:;!'|\s]/.test(c)?.27:/[MWЖШЩЮФ@]/.test(c)?.85:.55),0);
 class TextHeightError extends ToolInputError {
  constructor(message,requiredHeight){super(message);this.requiredHeight=requiredHeight;}
@@ -48,30 +49,59 @@ export function fitPreviewText(text,{w,h,font_size=20,bold=false,min_font_size=8
  return {text:lines.join('\n'),lines,font_size:size,line_spacing:size*1.22};
 }
 // Both SVG and PPTX receive these resolved coordinates and explicit line breaks.
-export function presentationLayout(spec,measure){
- const input=structuredClone(spec);
- if(!Array.isArray(input.slides)||input.slides.length<1||input.slides.length>100)throw new ToolInputError('A PowerPoint layout requires 1 to 100 slides');
- if(input.page!=null&&(!Number.isInteger(input.page)||input.page<1||input.page>input.slides.length))throw new ToolInputError('No such page in the layout');
- const keys=new Set();
+// Error paths and adjustments refer to the caller's original block indexes.
+// Height that keeps the requested size for text the fitter had to shrink.
+function requiredHeight(text,box,padding,size,bullets,measure){
+ try{
+  const fit=fitPreviewText(text,{w:box.w-2*padding,h:100,font_size:size,min_font_size:size},bullets,measure);
+  const h=Math.ceil(((fit.lines.length*size*1.22+(bullets?12:0)+1)/72+2*padding)*100)/100;
+  return {suggested_h:h,fits_canvas:box.y+h<=7.5};
+ }catch{return {};}
+}
+// Resolved blocks keep their caller path and omitted geometry for inspection.
+export const blockInfo=new WeakMap();
+const slideInfo=new WeakMap();
+// With options.issues every independent problem is collected instead of
+// stopping at the first one; rendering and export always use the throwing mode.
+export function presentationLayout(spec,measure,options={}){
+ const input=structuredClone(spec),issues=options.issues;
+ const problem=(path,message,extra={})=>{
+  if(!issues)throw new ToolInputError(path?`${path}: ${message}`:message);
+  if(issues.length<200)issues.push({path:path||'/',message,...extra});
+ };
+ if(!Array.isArray(input.slides)||input.slides.length<1||input.slides.length>100){problem('/slides','A PowerPoint layout requires 1 to 100 slides');input.slides=[];return input;}
+ if(input.page!=null&&(!Number.isInteger(input.page)||input.page<1||input.page>input.slides.length))problem('/page','No such page in the layout');
+ let minimum=input.theme?.min_font_size??8;
+ if(!Number.isFinite(minimum)||minimum<8||minimum>80){problem('/theme/min_font_size','theme.min_font_size must be between 8 and 80');minimum=8;}
+ const keys=new Set(),adjustments=[];
+ const adjusted=(path,requested,actual,suggestion)=>{if(actual<requested-1e-9&&adjustments.length<50)adjustments.push({path,requested_font_size:requested,font_size:actual,...suggestion});};
  for(const [slideIndex,slide] of (input.slides||[]).entries()){
   slide.id=slide.id||`slide-${slideIndex+1}`;
-  if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(slide.id)||keys.has(slide.id))throw new ToolInputError('Slide IDs must be valid and unique');
+  if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(slide.id))problem(`/slides/${slideIndex}/id`,'use 1-80 Latin letters, digits, _ or -, starting with a letter or digit');
+  else if(keys.has(slide.id))problem(`/slides/${slideIndex}/id`,`slide ids must be unique; ${slide.id} is repeated`);
   keys.add(slide.id);
   const blocks=slide.blocks||[];
   const titleText=String(slide.title||'').trim().replace(/\s+/gu,' ');
   const explicit=blocks.some(b=>b.type==='text'&&String(b.text||'').trim()&&(String(b.text).trim().replace(/\s+/gu,' ')===titleText||numeric(b.x,.6)<=1.5&&numeric(b.y,1.35)<=1.1&&numeric(b.font_size,20)>=28&&numeric(b.w,12.1)>=4));
-  if(slide.title&&!explicit)blocks.unshift({type:'text',text:slide.title,x:.6,y:.35,w:12.1,h:.7,font_size:30,bold:true,_title:true});
+  const autoTitle=!!(slide.title&&!explicit);
+  if(autoTitle)blocks.unshift({type:'text',text:slide.title,x:.6,y:.35,w:12.1,h:.7,font_size:30,bold:true,_title:true});
   delete slide.title;
-  slide.blocks=blocks.map((b,blockIndex)=>{
-   const box={...b,x:numeric(b.x,.6),y:numeric(b.y,1.35),w:numeric(b.w,12.1),h:numeric(b.h,4.8)};
-   if(box.x<0||box.y<0||box.w<=0||box.h<=0||box.x+box.w>13.334||box.y+box.h>7.501)throw new ToolInputError('Slide block exceeds canvas');
-   const minimum=input.theme?.min_font_size??8;
-   if(!Number.isFinite(minimum)||minimum<8||minimum>80)throw new ToolInputError('theme.min_font_size must be between 8 and 80');
-   const pageNumber=b.type==='text'&&b.role==='page_number';
-   if(pageNumber&&!/^[0-9]{1,3}$/.test(String(b.text).trim()))throw new ToolInputError('page_number requires an integer page label');
-   box.min_font_size=pageNumber?8:minimum;
-   if(b.type!=='image'&&b.font_size!=null&&b.font_size<box.min_font_size)throw new ToolInputError(`/slides/${slideIndex}/blocks/${blockIndex}/font_size: ${b.font_size} is below theme.min_font_size ${minimum}`);
+  slideInfo.set(slide,{autoTitle});
+  slide.blocks=blocks.map((b,index)=>{
+   const path=b._title?`/slides/${slideIndex}/title`:`/slides/${slideIndex}/blocks/${index-(autoTitle?1:0)}`;
+   let box=b;
    try {
+    box={...b,x:numeric(b.x,.6),y:numeric(b.y,1.35),w:numeric(b.w,12.1),h:numeric(b.h,4.8)};
+    blockInfo.set(box,{path,omitted:b._title?[]:['x','y','w','h'].filter(key=>!Number.isFinite(b[key]))});
+    if(box.x<0||box.y<0||box.w<=0||box.h<=0||box.x+box.w>13.334||box.y+box.h>7.501)throw new ToolInputError(`block exceeds the 13.333 x 7.5 in canvas: x+w=${(box.x+box.w).toFixed(3)}, y+h=${(box.y+box.h).toFixed(3)}; omitted x/y/w/h default to 0.6/1.35/12.1/4.8`);
+    const pageNumber=b.type==='text'&&b.role==='page_number';
+    if(pageNumber&&!/^[0-9]{1,3}$/.test(String(b.text).trim()))throw new ToolInputError('role page_number requires text of 1-3 digits only, for example "7"');
+    box.min_font_size=pageNumber?8:minimum;
+    if(b.type!=='image'&&b.font_size!=null&&b.font_size<box.min_font_size)throw new ToolInputError(`font_size ${b.font_size} is below theme.min_font_size ${minimum}`);
+    if(b.type==='chart'){
+     const series=b.series||[];
+     if(!series.every(s=>Array.isArray(s.values)&&Array.isArray(s.labels)&&s.values.length===s.labels.length&&s.values.every(Number.isFinite)))throw new ToolInputError('each chart series needs labels and finite values of equal length');
+    }
     if(b.type==='text'||b.type==='bullets'){
      if(b.fill!==undefined&&(typeof b.fill!=='string'||!/^[0-9a-f]{6}$/i.test(b.fill)))throw new ToolInputError('fill must be a six-digit HEX color without #');
      const padding=b.padding??0;
@@ -80,6 +110,7 @@ export function presentationLayout(spec,measure){
      box.padding=padding;
      if(b.fill!==undefined)box.fill=b.fill.toUpperCase();
      box.font_size=numeric(b.font_size,Math.max(20,box.min_font_size));
+     const requested=box.font_size;
      try{
       Object.assign(box,fitPreviewText(b.type==='text'?b.text:(b.items||[]).map(t=>'• '+t).join('\n'),{...box,w:box.w-2*padding,h:box.h-2*padding},b.type==='bullets',measure));
      }catch(error){
@@ -89,47 +120,58 @@ export function presentationLayout(spec,measure){
       }
       throw error;
      }
+     adjusted(path,requested,box.font_size,requiredHeight(b.type==='text'?b.text:(b.items||[]).map(t=>'• '+t).join('\n'),box,padding,requested,b.type==='bullets',measure));
     }
     if(b.type==='table'&&input.theme?.min_font_size!=null){
      const rows=b.rows||[],cols=Math.max(1,...rows.map(row=>row.length));
      const cell={w:box.w/cols-.16,h:box.h/Math.max(1,rows.length)-.16,min_font_size:minimum};
      if(cell.w<=0)throw new ToolInputError('Table w leaves no content width after cell padding; increase w');
      let size=numeric(b.font_size,Math.max(14,minimum));
-     const heightErrors=[];
+     const requested=size,heightErrors=[];
      const fits=rows.flatMap(row=>row.map(value=>{
-      try{return fitPreviewText(String(value),{...cell,font_size:size},false,measure);}
+      try{return fitPreviewText(cellText(value),{...cell,font_size:size},false,measure);}
       catch(error){if(!(error instanceof TextHeightError))throw error;heightErrors.push(error);return {font_size:minimum};}
      }));
      if(heightErrors.length){
       const height=Math.ceil((Math.max(...heightErrors.map(error=>error.requiredHeight))+.16)*Math.max(1,rows.length)*100)/100;
-      throw new ToolInputError(`Table text does not fit at minimum ${minimum}pt; table h=${box.h.toFixed(2)} in is too small. Use h >= ${height.toFixed(2)} in for ${rows.length} uniform rows including cell padding at table w=${box.w.toFixed(2)} in. Enlarge this table's h within the canvas or split the rows; preserve all cells.`);
+      throw new TextHeightError(`Table text does not fit at minimum ${minimum}pt; table h=${box.h.toFixed(2)} in is too small. Use h >= ${height.toFixed(2)} in for ${rows.length} uniform rows including cell padding at table w=${box.w.toFixed(2)} in. Enlarge this table's h within the canvas or split the rows; preserve all cells.`,height);
      }
      size=Math.min(size,...fits.map(fit=>fit.font_size));
      box.font_size=size;
-     box.rows=rows.map(row=>row.map(value=>fitPreviewText(String(value),{...cell,font_size:size},false,measure).text));
+     box.rows=rows.map(row=>row.map(value=>fitPreviewText(cellText(value),{...cell,font_size:size},false,measure).text));
+     adjusted(path,requested,size);
     }
+    return box;
    }catch(error){
-    if(error instanceof ToolInputError)throw new ToolInputError(`/slides/${slideIndex}/blocks/${blockIndex}: ${error.message}`);
-    throw error;
+    if(!(error instanceof ToolInputError))throw error;
+    const required=Number.isFinite(error.requiredHeight)?{required_h:error.requiredHeight,fits_canvas:numeric(b.y,1.35)+error.requiredHeight<=7.5}:{};
+    problem(path,error.message,required);
+    if(!blockInfo.has(box))blockInfo.set(box,{path,omitted:[]});
+    return box;
    }
-
-   return box;
   });
  }
+ if(adjustments.length)Object.defineProperty(input,'font_adjustments',{value:adjustments,enumerable:false});
  return input;
 }
-export async function preparePresentationLayout(spec,loadAsset){
+export async function preparePresentationLayout(spec,loadAsset,options={}){
+ const issues=options.issues;
+ const problem=(path,error)=>{
+  if(!(error instanceof ToolInputError))throw error;
+  if(!issues)throw new ToolInputError(`${path}: ${error.message}`);
+  if(issues.length<200)issues.push({path,message:error.message});
+ };
  const cache=new Map();
  const load=async id=>{if(!cache.has(id)){if(!loadAsset)throw new ToolInputError('Asset loader required');cache.set(id,Promise.resolve(loadAsset(id)));}return cache.get(id);};
  const fontBuffers=[];
- for(const resource of spec.theme?.fonts||[]){
+ for(const [index,resource] of (spec.theme?.fonts||[]).entries())try{
   const input=await load(resource.file_id);const data=input.bytes||Buffer.from(input.data_base64,'base64');
   if(!["00010000","4f54544f","74746366"].includes(data.subarray(0,4).toString('hex')))throw new ToolInputError('Expected TTF/OTF font bytes');
   fontBuffers.push(data);
- }
+ }catch(error){problem(`/theme/fonts/${index}`,error);}
  const measure=await createTextMeasurer(spec.theme?.font||'Arial',fontBuffers);
- const layout=presentationLayout(spec,measure);
- for(const slide of layout.slides)for(const block of slide.blocks){
+ const layout=presentationLayout(spec,measure,options);
+ for(const slide of layout.slides)for(const block of slide.blocks)try{
   if(block.type!=='image')continue;
   const fit=block.fit||spec.theme?.image_fit||'stretch';
   if(!['contain','stretch'].includes(fit))throw new ToolInputError('Unknown image fit');
@@ -141,8 +183,36 @@ export async function preparePresentationLayout(spec,loadAsset){
    const scale=Math.min(block.w/dimensions.width,block.h/dimensions.height),w=dimensions.width*scale,h=dimensions.height*scale;
    block.x+=(block.w-w)/2;block.y+=(block.h-h)/2;block.w=w;block.h=h;
   }
- }
+ }catch(error){problem(blockInfo.get(block)?.path||'/slides',error);}
  return {layout,fontBuffers,measure,loadAsset:load};
+}
+// Full layout check without rendering: every error with its path and the
+// correction it needs, plus warnings the renderer would silently accept.
+export async function inspectPresentation(spec,loadAsset){
+ const errors=[],warnings=[];
+ const warn=item=>{if(warnings.length<200)warnings.push(item);};
+ const {layout}=await preparePresentationLayout(spec,loadAsset,{issues:errors});
+ for(const [slideIndex,slide] of layout.slides.entries()){
+  const blocks=slide.blocks||[],info=blocks.map(block=>blockInfo.get(block)||{path:`/slides/${slideIndex}`,omitted:[]});
+  if(slideInfo.get(slide)?.autoTitle){
+   const top=blocks.findIndex(block=>!block._title&&(block.type==='text'||block.type==='bullets')&&block.y<1.1);
+   if(top>=0)warn({path:`/slides/${slideIndex}/title`,message:`automatic title is added above ${info[top].path}; if that block is the heading, give it x <= 1.5, y <= 1.1, w >= 4 and font_size >= 28 or the same text as title, otherwise remove title or move the block`});
+  }
+  for(const [index,block] of blocks.entries()){
+   if(info[index].omitted.length)warn({path:info[index].path,message:`${info[index].omitted.join(', ')} omitted; defaults x=0.6, y=1.35, w=12.1, h=4.8 are used`});
+   for(let other=index+1;other<blocks.length;other++){
+    const a=block,b=blocks[other];
+    const w=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x),h=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);
+    if(w>.02&&h>.02)warn({path:info[index].path,other_path:info[other].path,message:`blocks overlap by ${w.toFixed(2)} x ${h.toFixed(2)} in; move or resize one of them unless the overlap is intended`});
+   }
+  }
+ }
+ for(const item of layout.font_adjustments||[])warn({path:item.path,message:`font_size ${item.requested_font_size} is reduced to ${item.font_size} to fit`+(item.suggested_h?`; use h >= ${item.suggested_h} in to keep ${item.requested_font_size}pt`+(item.fits_canvas?'':' (exceeds the canvas: split the content)'):''),...item});
+ const page=Number.isInteger(spec.page)&&spec.page>=1&&spec.page<=layout.slides.length?spec.page:null;
+ const scoped=list=>page?list.filter(item=>!item.path.startsWith('/slides/')||item.path.startsWith(`/slides/${page-1}/`)||item.path===`/slides/${page-1}`):list;
+ const scopedErrors=scoped(errors),scopedWarnings=scoped(warnings);
+ return {ok:scopedErrors.length===0,slides_count:layout.slides.length,...(page?{page}:{}),errors:scopedErrors.slice(0,100),warnings:scopedWarnings.slice(0,100),
+  ...(scopedErrors.length>100||scopedWarnings.length>100||errors.length>=200||warnings.length>=200?{truncated:true}:{})};
 }
 export function drawChart(b,t){
  const series=b.series||[];if(!series.length)return '';
@@ -187,7 +257,7 @@ export async function renderPresentationPreview(spec,loadAsset){
     const rows=b.rows||[];if(rows.length>50||rows.some(r=>r.length>20))throw new ToolInputError('Table exceeds supported dimensions');const cols=Math.max(1,...rows.map(r=>r.length));const rh=h/Math.max(1,rows.length),cw=w/cols;
     rows.forEach((row,r)=>row.forEach((cell,c)=>{
      body+=`<rect x="${x+c*cw}" y="${y+r*rh}" width="${cw}" height="${rh}" fill="#${t.background}" stroke="#${t.accent}"/>`;
-     const fit=fitPreviewText(String(cell),{w:cw/S-.16,h:rh/S-.08,font_size:numeric(b.font_size,14),min_font_size:b.min_font_size??8},false,measure);
+     const fit=fitPreviewText(cellText(cell),{w:cw/S-.16,h:rh/S-.08,font_size:numeric(b.font_size,14),min_font_size:b.min_font_size??8},false,measure);
      body+=`<text font-family="${escape(t.font)}" font-size="${fit.font_size*4/3}" fill="#${t.foreground}">`+fit.lines.map((line,i)=>`<tspan x="${x+c*cw+8}" y="${y+r*rh+fit.font_size*4/3*(i*1.22+1)}">${escape(line)}</tspan>`).join('')+'</text>';
     }));
    }else if(b.type==='chart'){body+=drawChart(b,t);}else throw new ToolInputError('Unsupported preview block');

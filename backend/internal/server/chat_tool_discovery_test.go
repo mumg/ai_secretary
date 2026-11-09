@@ -62,7 +62,7 @@ func TestDynamicChatRejectsExpandedGoalBeforeExecuting(t *testing.T) {
 	s := testServer(t)
 	task := M(call(t, s, "POST", "/api/v1/tasks", M{"title": "Synthetic requested title"}, 201).(map[string]any))
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{"context_type": "task", "context_id": task["id"]}, 201).(map[string]any))
-	var calls, reviews, effects atomic.Int32
+	var calls, reviews atomic.Int32
 	chatWorkflowModel(t, s, func(input M) any {
 		n := calls.Add(1)
 		if input["phase"] == "interpret" && len(stringsArray(input["plan"])) != 0 {
@@ -81,10 +81,7 @@ func TestDynamicChatRejectsExpandedGoalBeforeExecuting(t *testing.T) {
 			return M{"understanding": M{"goal": goal, "completion_criteria": []string{goal}, "scope": []string{goal}}, "plan": []string{goal}, "current_step": "Read title", "action": "call", "tool_id": "core.context.refresh", "arguments": M{}}
 		}
 		return M{"action": "answer", "answer": "Synthetic requested title", "completion": M{"status": "achieved", "basis": "Title was read from the actual object"}}
-	}, func(input M) any {
-		effects.Add(1)
-		return M{"allowed": false, "require_review": false, "reason": "Unexpected external action"}
-	}, func(input M) any {
+	}, nil, func(input M) any {
 		reviews.Add(1)
 		faithful := !strings.Contains(str(obj(input, "proposed_understanding"), "goal"), "unrequested")
 		issues := []string{}
@@ -108,7 +105,7 @@ func TestDynamicChatRejectsExpandedGoalBeforeExecuting(t *testing.T) {
 			t.Error("expanded goal was accepted as the task understanding")
 		}
 	}
-	if row["status"] != "COMPLETED" || calls.Load() != 3 || reviews.Load() != 2 || effects.Load() != 0 || tools != 1 {
+	if row["status"] != "COMPLETED" || calls.Load() != 3 || reviews.Load() != 2 || tools != 1 {
 		t.Fatal("goal expansion reached execution", row["status"], calls.Load(), reviews.Load(), tools)
 	}
 }

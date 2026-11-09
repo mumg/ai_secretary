@@ -48,7 +48,7 @@ func TestChatProgramWireRequiresBatchAndAllowsDiscovery(t *testing.T) {
 	}
 	for _, branch := range workflowRecords(schema["anyOf"]) {
 		action := str(obj(obj(branch, "properties"), "action"), "const")
-		if action != "program" && action != "answer" && action != "prepare_skills" && action != "plan" {
+		if action != "program" && action != "answer" && action != "prepare_skills" && action != "prepare_context" && action != "plan" {
 			t.Fatal("full mode permits stepwise tools", action)
 		}
 	}
@@ -59,7 +59,7 @@ func TestChatProgramWireRequiresBatchAndAllowsDiscovery(t *testing.T) {
 	check(json.Unmarshal(generationSchema("ChatProgramPlan", M{"pipeline_phase": "execution", "execution_plan": syntheticChatExecutionState(), "tools": []M{{"id": "core.tools.search"}}, "program_in_progress": true}), &schema))
 	for _, branch := range workflowRecords(schema["anyOf"]) {
 		action := str(obj(obj(branch, "properties"), "action"), "const")
-		if action != "program" && action != "prepare_skills" && action != "plan" {
+		if action != "program" && action != "prepare_skills" && action != "prepare_context" && action != "plan" {
 			t.Fatal("unfinished plan allows premature final or stepwise execution")
 		}
 	}
@@ -137,7 +137,7 @@ func TestChatProgramMemoryPipelineAfterRestart(t *testing.T) {
 		plan := syntheticChatProgram()
 		plan["understanding"] = M{"goal": "Process and verify synthetic data", "completion_criteria": []string{"Processed artifact saved", "Verified artifact saved"}, "scope": []string{"Current session"}}
 		plan["continue_execution"] = planning == 1
-		plan["program"] = fmt.Sprintf(`const data=await tools.call("core.chat_context.read",{id:%q,revision:1,path:%q,full:true},{step_id:"read"}); assert(data.value.payload.length>100000,"complete source"); const saved=await tools.call("core.chat_context.save",{title:%q,summary:"Synthetic processed artifact",value:{...data.value,%s:true}},{step_id:"save"}); return {model_output:{id:saved.id,revision:saved.revision,summary:"Stage completed"}};`, id, path, "Synthetic "+field, field)
+		plan["program"] = fmt.Sprintf(`const data=await tools.call("core.chat_context.read",{id:%q,revision:1,path:%q,full:true},{step_id:"read",purpose:"transform"}); assert(data.value.payload.length>100000,"complete source"); const saved=await tools.call("core.chat_context.save",{title:%q,summary:"Synthetic processed artifact",value:{...data.value,%s:true}},{step_id:"save"}); return {model_output:{id:saved.id,revision:saved.revision,summary:"Stage completed"}};`, id, path, "Synthetic "+field, field)
 		plan["declarations"] = []M{
 			{"step_id": "read", "tool_id": "core.chat_context.read", "side_effects": false, "expected_result": "Complete artifact", "max_calls": 1, "require_review": false},
 			{"step_id": "save", "tool_id": "core.chat_context.save", "side_effects": true, "expected_result": "New artifact", "max_calls": 1, "require_review": false},

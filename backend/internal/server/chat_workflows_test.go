@@ -25,9 +25,6 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		}
 		messages := workflowRecords(body["messages"])
 		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
-		if boolean(input, "policy_check") {
-			input = legacy.policyInput(input)
-		}
 		var answer any
 		if boolean(input, "delivery_checkpoint") && len(policies) > 3 && policies[3] != nil {
 			answer = policies[3](input)
@@ -38,13 +35,9 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		} else if boolean(input, "completion_review") {
 			answer = M{"valid": true, "issues": []string{}}
 		} else if boolean(input, "goal_review") && len(policies) > 1 && policies[1] != nil {
-			answer = policies[1](input)
+			answer = chatSyntheticPermissions(input, policies[1](input))
 		} else if boolean(input, "goal_review") {
-			answer = M{"faithful": true, "issues": []string{}}
-		} else if boolean(input, "policy_check") && len(policies) > 0 && policies[0] != nil {
-			answer = policies[0](input)
-		} else if boolean(input, "policy_check") && str(input, "owner_rules") == "" {
-			answer = M{"allowed": true, "require_review": false, "reason": "Synthetic authorized action"}
+			answer = chatSyntheticPermissions(input, M{"faithful": true, "issues": []string{}})
 		} else {
 			answer = legacy.respond(input, respond)
 		}
@@ -529,4 +522,20 @@ func TestChatWorkflowApplicationChangeDoesNotSearchArchive(t *testing.T) {
 	if categories != 1 || plans != 1 || !strings.Contains(str(turn, "answer"), "изменения кода") || strings.Contains(str(turn, "answer"), "сохранён") {
 		t.Fatal("unsupported change was misrouted or claimed success", turn["answer"])
 	}
+}
+
+// Synthetic goal reviews grant every flag quoted from the request unless a
+// fixture states its own permissions; owner rules in fixtures require review.
+func chatSyntheticPermissions(input M, answer any) any {
+	review, ok := answer.(M)
+	if !ok || review["permissions"] != nil {
+		return answer
+	}
+	review["permissions"] = []M{}
+	if quote := strings.TrimSpace(str(input, "user_request")); quote != "" {
+		for _, flag := range chatPermissionIDs() {
+			review["permissions"] = append(workflowRecords(review["permissions"]), M{"flag": flag, "quote": quote, "require_review": str(input, "owner_rules") != ""})
+		}
+	}
+	return review
 }

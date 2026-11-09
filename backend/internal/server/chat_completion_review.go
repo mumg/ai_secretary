@@ -64,24 +64,27 @@ func (q *request) chatCompletionReview(original, current, agent, decision M, obs
 	if len(obj(agent, "execution_plan")) > 0 {
 		purpose = "chat_program_final"
 	}
-	return must(q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: "ChatCompletionReview", Prompt: prompt, Reasoning: true, Input: q.chatTimeInput(M{
+	return must(q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: "ChatCompletionReview", Prompt: prompt + "\nПрочитанные skill_resources — рекомендации активной методики. Проверь результат по ним и учти новые ответы пользователя из user_review_answers.", Reasoning: true, Input: q.chatTimeInput(M{
 		"completion_review":    true,
 		"review_mode":          mode,
 		"achievement_required": mode == "achieved",
 		"attached_files":       original["attachments"], "user_request": original["query"],
-		"referenced_context": context,
-		"user_updates":       current["user_updates"],
-		"object_context":     objectContext,
-		"understanding":      agent["understanding"],
-		"working_context":    q.chatContextIndex(original),
-		"program_verified":   boolean(obj(agent, "program"), "verified"),
-		"program_result":     pick(obj(agent, "program"), "result_artifact", "model_output"),
-		"execution_plan":     agent["execution_plan"],
-		"active_skills":      q.chatActiveSkills(agent),
-		"observations":       q.chatPolicyObservations(observations),
-		"tool_catalog":       toolCatalogSummary(catalog),
-		"used_tool_rules":    chatUsedToolRules(observations, catalog),
-		"proposed_decision":  pick(decision, "answer", "completion"),
+		"referenced_context":  context,
+		"user_updates":        current["user_updates"],
+		"object_context":      objectContext,
+		"understanding":       agent["understanding"],
+		"working_context":     q.chatContextIndex(original),
+		"program_verified":    boolean(obj(agent, "program"), "verified"),
+		"program_result":      pick(obj(agent, "program"), "result_artifact", "model_output"),
+		"execution_plan":      agent["execution_plan"],
+		"active_skills":       q.chatActiveSkills(agent),
+		"skill_resource_refs": agent["skill_resource_refs"],
+		"context_preparation": agent["context_preparation"],
+		"user_review_answers": chatUserReviewAnswers(agent),
+		"observations":        q.chatPolicyObservations(observations),
+		"tool_catalog":        toolCatalogSummary(catalog),
+		"used_tool_rules":     chatUsedToolRules(observations, catalog),
+		"proposed_decision":   pick(decision, "answer", "completion"),
 	})}))
 }
 

@@ -14,7 +14,7 @@ func TestChatReviewsReceiveTheActiveMethod(t *testing.T) {
 	task := M(call(t, s, "POST", "/api/v1/tasks", M{"title": "Synthetic delivery", "description": "Synthetic source"}, 201).(map[string]any))
 	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{"context_type": "task", "context_id": task["id"]}, 201).(map[string]any))
 	call(t, s, "PUT", "/api/v1/chat/sessions/"+str(session, "id")+"/skills/"+name, M{"active": true}, 200)
-	goalSeen, policySeen, completionSeen := false, false, false
+	goalSeen, completionSeen := false, false
 	assertMethod := func(input M) {
 		t.Helper()
 		methods := workflowRecords(input["active_skills"])
@@ -25,11 +25,7 @@ func TestChatReviewsReceiveTheActiveMethod(t *testing.T) {
 	chatWorkflowModel(t, s, func(input M) any {
 		assertMethod(input)
 		return M{"understanding": M{"goal": "Передать результат на проверку по текущей методике", "completion_criteria": []string{"Два артефакта переданы", "Назначен инициатор", "Статус На проверке"}, "scope": []string{"Текущая синтетическая задача"}}, "plan": []string{"Проверить исходные данные", "Передать результат"}, "current_step": "Прочитать объект", "action": "call", "tool_id": "core.context.refresh", "arguments": M{}}
-	}, func(input M) any {
-		policySeen = true
-		assertMethod(input)
-		return M{"allowed": false, "require_review": false, "reason": "Другое целевое состояние не соответствует методике"}
-	}, func(input M) any {
+	}, nil, func(input M) any {
 		goalSeen = true
 		assertMethod(input)
 		return M{"faithful": true, "issues": []string{}}
@@ -50,16 +46,12 @@ func TestChatReviewsReceiveTheActiveMethod(t *testing.T) {
 		agent := M{}
 		chatRememberSkill(agent, q.skillRead(name))
 		original := M{"query": "Заверши текущую задачу"}
-		policy := q.chatToolPolicy(original, M{}, M{"id": "synthetic.transition"}, M{"status": "Закрыто"}, nil, agent)
-		if boolean(policy, "allowed") {
-			t.Fatal("policy rejection was ignored")
-		}
 		review := q.chatCompletionReview(original, M{}, agent, M{"answer": "Готово, файлы сохранены только локально", "completion": M{"status": "achieved"}}, nil, nil)
 		if boolean(review, "valid") {
 			t.Fatal("partial work incorrectly passed completion")
 		}
 	})
-	if !policySeen || !completionSeen {
+	if !completionSeen {
 		t.Fatal("one of the later review boundaries was not exercised")
 	}
 }
