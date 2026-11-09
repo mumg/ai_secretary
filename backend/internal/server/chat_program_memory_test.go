@@ -192,6 +192,7 @@ func TestChatProgramMemoryPipelineAfterRestart(t *testing.T) {
 
 func TestChatProgramFullRejectsStepwiseExecution(t *testing.T) {
 	s := testServer(t)
+	chatWorkflowRejectLegacy(s)
 	chatWorkflowProgramModel(t, s, func(input M) any {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}

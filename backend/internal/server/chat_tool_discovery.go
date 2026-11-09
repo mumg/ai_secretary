@@ -86,7 +86,9 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 	// Keep a small execution/memory kernel. The old 32 essential tools
 	// consumed the entire budget before any discovered plugin contracts.
 	items, seen := []M{}, stringSet{}
-	for _, id := range []string{"core.tools.search", "core.chat_context.read", "core.chat_context.read_message", "core.chat_context.list_messages", "core.chat_context.save", "core.chat_context.list", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file"} {
+	// The server itself points compacted objects and observations to
+	// core.context.refresh and core.execution.result, so their contracts stay.
+	for _, id := range []string{"core.tools.search", "core.chat_context.read", "core.chat_context.read_message", "core.chat_context.list_messages", "core.chat_context.save", "core.chat_context.list", "core.review", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh", "core.execution.result"} {
 		if tool := chatProgramTool(catalog, id); tool != nil {
 			items = append(items, tool)
 			seen[id] = true

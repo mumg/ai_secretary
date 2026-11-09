@@ -317,16 +317,18 @@ func TestCompatibleServerRejectingReasoningEffortKeepsTemplateSwitch(t *testing.
 	}
 }
 
-func TestLargeToolResultIsKeptWhileItFitsTheModelWindow(t *testing.T) {
+// Program mode passes tool results to the planner by reference: the stored
+// body is read by a script and only selected facts reach model_output.
+func TestLargeToolResultReachesModelByReference(t *testing.T) {
 	rows := []M{{"run_id": newID(), "tool_id": "synthetic.list", "result": M{"id": "result-1", "text": strings.Repeat("Синтетический результат инструмента. ", 600)}}}
-	if size := llmTokenSize(rows[0]["result"]); size <= 4096 || size >= 131072/4 {
-		t.Fatal("fixture size does not separate the windows", size)
+	for _, window := range []int{131072, 16384} {
+		row := chatModelObservations(rows, window)[0]
+		result := obj(row, "result")
+		if result["text"] != nil || result["id"] != "result-1" || num(result, "bytes") <= 0 || obj(obj(row, "reader"), "arguments")["run_id"] != rows[0]["run_id"] {
+			t.Fatal("result body reached the planner or lost its reader", window, row)
+		}
 	}
-	if text := str(obj(chatModelObservations(rows, 131072)[0], "result"), "text"); text == "" {
-		t.Fatal("result fitting a large window was hidden behind a reference")
-	}
-	small := obj(chatModelObservations(rows, 16384)[0], "result")
-	if small["text"] != nil || small["stored_result_run_id"] != rows[0]["run_id"] || obj(small, "digest")["id"] != "result-1" {
-		t.Fatal("oversized result for a small window kept its body or lost its digest", small)
+	if str(obj(rows[0], "result"), "text") == "" {
+		t.Fatal("projection mutated the stored result")
 	}
 }

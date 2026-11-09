@@ -87,12 +87,15 @@ return {model_output:{file_id:file.id,preview_id:preview.preview_id}};`, createI
 		}
 		return M{"allowed": true, "require_review": false, "reason": "Requested synthetic diagram"}
 	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Создай учебную диаграмму через " + createID + " и покажи через " + previewID}, 202).(map[string]any))
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Создай учебную диаграмму через " + createID + " и покажи через " + previewID}, 202).(map[string]any))
 	s.processChat(t.Context())
 	for i := 0; i < 40 && policies == 0; i++ {
 		pumpToolWorkflow(t, s, 1)
 	}
-	if policies != 1 || planning != 1 {
+	// The rejection may be corrected and rechecked within the same step; the
+	// restart below must still reuse the generated data without new planning.
+	if policies < 1 || planning < 1 || planning > 2 || planning < policies {
 		t.Fatal("did not stop at the pre-execution policy rejection", policies, planning)
 	}
 	chatProgramVMs.Lock()
@@ -124,7 +127,7 @@ return {model_output:{file_id:file.id,preview_id:preview.preview_id}};`, createI
 			t.Fatal("generated artifact was duplicated")
 		}
 		for _, id := range []string{createID, previewID} {
-			if num(q.one(`SELECT count(*) AS n FROM chat_activity WHERE request_id=$1 AND kind='tool' AND details->>'tool_id'=$2`, turn["id"], id), "n") != 1 {
+			if num(q.one(`SELECT count(*) AS n FROM chat_activity WHERE request_id=$1 AND kind='result' AND details->>'tool_id'=$2`, turn["id"], id), "n") != 1 {
 				t.Error("external call repeated", id)
 			}
 		}

@@ -553,8 +553,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_latest_saved_state_hidden" {
-				TestChatModelRetainsLatestConfirmedPatchAndMarksOldReads(t)
-				TestChatSavedPatchesShareTokenBudgetAndLargeWritesStayReferenced(t)
+				TestChatModelSeesSavedRevisionsWithoutBodies(t)
 				return
 			}
 			if tc.Kind == "presentation_text_font_metrics" {
@@ -858,7 +857,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "skill_resource_read_loop" {
-				TestSkillLargeInventoryRemainsAvailableToChat(t)
+				TestSkillLargeInventoryIsNotRepeatedInObservations(t)
 				TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t)
 				TestSkillOldResourcePageRetainsFileCursor(t)
 				return

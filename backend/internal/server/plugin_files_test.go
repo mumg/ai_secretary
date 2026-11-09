@@ -335,7 +335,7 @@ func TestPluginConnectorReadsOnlyExplicitForeignInput(t *testing.T) {
 func TestTemporaryFileDestinationIgnoresProjectHint(t *testing.T) {
 	s := testServer(t)
 	policyJob(t, s, func(q *request) {
-		file := q.saveToolFile(M{}, M{"filename": "synthetic.drawio", "destination": "temporary", "project_id": newID()}, []byte("<mxfile/>"), nil, true)
+		file := q.saveToolFile(M{}, M{"filename": "synthetic.md", "destination": "temporary", "project_id": newID()}, []byte("# Synthetic"), nil, true)
 		if str(file, "storage_kind") != "temporary" || str(file, "project_id") != "" {
 			t.Fatal("temporary output inherited a project", file)
 		}

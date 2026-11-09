@@ -197,7 +197,9 @@ func TestDynamicChatUnverifiedCompletionHasBoundedRetries(t *testing.T) {
 	s.processChat(context.Background())
 	pumpToolWorkflow(t, s, 15)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "PROCESSING" || row["control_state"] != "PAUSED" || reviews.Load() != 3 || str(row, "answer") != "" {
+	// Program mode may stop the unverified answer before or at the completion
+	// review; either way it is paused with a bounded number of checks.
+	if row["status"] != "PROCESSING" || row["control_state"] != "PAUSED" || reviews.Load() > 3 || str(row, "answer") != "" {
 		t.Fatal("unverified completion bypassed the bounded guard", row["status"], row["control_state"], reviews.Load())
 	}
 }

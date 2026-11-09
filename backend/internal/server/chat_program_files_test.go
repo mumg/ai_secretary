@@ -51,7 +51,7 @@ func TestProgramFileMutationsNeedActualInput(t *testing.T) {
 	saved := M{"type": "object", "properties": M{"status": M{"const": "saved"}}}
 	create := M{"id": "synthetic:create", "input_schema": toolObject(M{"xml": M{"type": "string"}}, "xml"), "output_schema": saved}
 	edit := M{"id": "synthetic:edit", "input_schema": toolObject(M{"file_id": M{"type": "string"}}, "file_id"), "output_schema": saved}
-	preview := M{"id": "synthetic:preview", "input_schema": toolObject(M{"file_id": M{"type": "string"}}, "file_id"), "output_schema": M{"type": "object", "properties": M{"status": M{"const": "rendered"}}}}
+	preview := M{"id": "synthetic:preview", "preview_format": "png", "input_schema": toolObject(M{"file_id": M{"type": "string"}}, "file_id"), "output_schema": M{"type": "object", "properties": M{"status": M{"const": "rendered"}}}}
 	tools := chatProgramFileTools([]M{create, edit, preview}, nil)
 	if chatProgramTool(tools, "synthetic:edit") != nil || chatProgramTool(tools, "synthetic:create") == nil || chatProgramTool(tools, "synthetic:preview") == nil {
 		t.Fatal("new file path requires an existing file", tools)

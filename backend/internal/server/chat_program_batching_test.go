@@ -66,6 +66,9 @@ func TestChatProgramCallCountsAreIndependentOfPoolSize(t *testing.T) {
 			declarations := workflowRecords(wire["declarations"])
 			declarations[0]["max_calls"] = count
 			wire["declarations"] = declarations
+			if name == "ChatProgramFinal" {
+				wire = syntheticFinalReplan(wire)
+			}
 			if _, err := parseLLMContent(string(workflowJSON(wire)), name); err != nil {
 				t.Fatal("response schema still caps call count", name, count, err)
 			}
@@ -123,7 +126,8 @@ func TestChatProgramBatchesEffectsWithoutReplanning(t *testing.T) {
 		p["call_budget"], p["assertions"] = 12, []string{"results.length===10 && results.every(r=>typeof r.id==='string')"}
 		return p
 	})
-	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Сохрани десять учебных записей"}, 202).(map[string]any))
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": "Сохрани десять учебных записей"}, 202).(map[string]any))
 	s.processChat(t.Context())
 	pumpToolWorkflow(t, s, 120)
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))

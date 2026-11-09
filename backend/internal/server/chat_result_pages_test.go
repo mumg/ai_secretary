@@ -66,8 +66,9 @@ func TestDynamicChatOldPageRetainsOriginalCursor(t *testing.T) {
 		rows = append(rows, M{"tool_id": "core.context.refresh", "run_id": newID(), "result": M{}})
 	}
 	actual := chatModelObservations(rows)[0]
-	if hash(actual["arguments"]) != hash(args) || obj(actual, "result")["stored_result_run_id"] != nil || obj(actual, "result")["next_offset"] != 16000 {
-		t.Fatal("old page points to another read instead of the original cursor", actual)
+	result := obj(actual, "result")
+	if num(obj(actual, "arguments"), "offset") != 8000 || num(result, "next_offset") != 16000 || num(result, "total") != 24000 || result["text"] != nil || result["stored_result_run_id"] != nil {
+		t.Fatal("old page lost its original cursor or repeated its body", actual)
 	}
 	if str(obj(rows[0], "result"), "text") == "" {
 		t.Fatal("presentation compaction mutated the stored result")

@@ -34,6 +34,8 @@ func TestChatInitialGoalAssessmentContract(t *testing.T) {
 		t.Fatal("an unmet goal can end without a plan")
 	}
 	check(json.Unmarshal(generationSchema("ChatProgramPlan", M{"pipeline_phase": "execution", "execution_plan": syntheticChatExecutionState(), "program_in_progress": true}), &schema))
+	// The accepted plan is retained; an ordinary step program binds to it.
+	delete(p, "execution_plan")
 	if problem := workflowSchemaProblem(schema, p); problem != "" {
 		t.Fatal("accepted plan cannot execute a script", problem)
 	}

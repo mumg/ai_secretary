@@ -50,7 +50,9 @@ func TestChatProgramPresentationMetadataGuidance(t *testing.T) {
 func TestChatProgramPresentationMetadataResolvesForPlugin(t *testing.T) {
 	s, plugin, session, turn := previewFixture(t)
 	value := previewSpec()
-	workflowRecords(value["slides"])[0]["notes"] = "SYNTHETIC_PRIVATE_SLIDE_BODY"
+	slides := workflowRecords(value["slides"])
+	slides[0]["notes"] = "SYNTHETIC_PRIVATE_SLIDE_BODY"
+	value["slides"] = slides
 	saved := contextSave(t, s, turn, M{"title": "Учебный макет", "value": value})
 	policyJob(t, s, func(q *request) {
 		output := M{"model_output": M{"facts": M{"saved_id": saved["id"], "revision": saved["revision"], "slides_count": 2}}}

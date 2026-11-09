@@ -470,15 +470,17 @@ func TestSkillOldResourcePageRetainsFileCursor(t *testing.T) {
 		rows = append(rows, M{"tool_id": "core.context.refresh", "result": M{}})
 	}
 	result := obj(chatModelObservations(rows)[0], "result")
-	if result["id"] != args["file_id"] || result["next_offset"] != 24000 || result["stored_result_run_id"] != nil || !strings.Contains(str(result, "instruction"), "file_id") {
-		t.Fatal("old skill page lost original cursor", result)
+	if result["id"] != args["file_id"] || num(result, "next_offset") != 24000 || num(result, "offset") != 8000 || result["text"] != nil {
+		t.Fatal("old skill page lost original cursor or repeated its body", result)
 	}
 	if str(obj(rows[0], "result"), "text") == "" {
 		t.Fatal("compaction mutated stored resource")
 	}
 }
 
-func TestSkillLargeInventoryRemainsAvailableToChat(t *testing.T) {
+// The path-to-ID inventory reaches the planner through active_skills; tool
+// observations must not repeat it on every decision.
+func TestSkillLargeInventoryIsNotRepeatedInObservations(t *testing.T) {
 	files := []M{}
 	for i := 0; i < 100; i++ {
 		files = append(files, M{"id": newID(), "path": "assets/icons/" + strings.Repeat("icon", 12) + fmt.Sprint(i) + ".png", "media_type": "image/png", "sha256": strings.Repeat("a", 64)})
@@ -488,8 +490,7 @@ func TestSkillLargeInventoryRemainsAvailableToChat(t *testing.T) {
 		t.Fatal("fixture must exceed ordinary result budget")
 	}
 	actual := obj(chatModelObservations([]M{row})[0], "result")
-	inventory := workflowRecords(actual["files"])
-	if len(inventory) != 100 || hash(inventory) != hash(files) || actual["stored_result_run_id"] != nil {
-		t.Fatal("skill path-to-ID inventory was hidden")
+	if actual["files"] != nil || actual["id"] != "synthetic-inventory" || num(actual, "bytes") <= 8000 {
+		t.Fatal("skill inventory was repeated in observations or lost its identity", actual)
 	}
 }
