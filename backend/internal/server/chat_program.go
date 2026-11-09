@@ -269,6 +269,13 @@ func (q *request) chatProgramAccept(plan, input, agent, original, current M, ava
 	return ""
 }
 func (q *request) chatProgramError(p, original M, class, problem string, details M) {
+	q.chatProgramRecordError(p, original, class, problem, details)
+	q.server.llmDebug.programError(original, p)
+}
+
+// Rejected correction candidates already emitted diagnostics bound to their own
+// source; recording control state must not attach that error to the old code.
+func (q *request) chatProgramRecordError(p, original M, class, problem string, details M) {
 	// Execution error classes mirror the requirements: program (script,
 	// plan shape, budgets), tool (call validation, execution, unknown
 	// effect, policy) and conditions (stale user updates or owner rules).
@@ -278,7 +285,7 @@ func (q *request) chatProgramError(p, original M, class, problem string, details
 }
 
 // Called by the existing child collector, after durable workflow completion.
-func (q *request) chatProgramObserve(agent, frame, observation M) {
+func (q *request) chatProgramObserve(agent, frame, observation, original M) {
 	p := obj(agent, "program")
 	key := str(frame, "program_key")
 	if len(p) == 0 || key == "" {
@@ -314,6 +321,9 @@ func (q *request) chatProgramObserve(agent, frame, observation M) {
 	if state == "FAILED" {
 		entry["error"] = observation["errors"]
 	}
+	// Publish the actual tool return before the durable ledger replaces large
+	// bodies with references. The live debugger has no result history to replay.
+	q.server.llmDebug.programToolResult(original, p, entry)
 	size := len(workflowJSON(value))
 	p["result_bytes"] = num(p, "result_bytes") + float64(size)
 	if size > 256<<10 && len(obj(entry, "artifact")) > 0 {
@@ -399,7 +409,7 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 		input = workflowClone(input)
 		input["parameters"] = parameters
 	}
-	q.chatProgramReconcile(agent)
+	q.chatProgramReconcile(agent, original)
 	observations := workflowRecords(agent["observations"])
 	if p["updates"] != hash(current["user_updates"]) || p["rules"] != hash(str(q.settings(), "ai_instructions")) {
 		p["error"] = M{"class": "conditions_changed", "message": "Пользователь уточнил поручение или изменились правила. Интегрируй уточнение: новая программа или вопрос через core.review внутри программы. Сохрани завершённые действия."}
@@ -420,7 +430,7 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 			}
 			q.chatProgramRecordInvalidResponse(err, agent, original)
 			p["corrections"] = num(p, "corrections") + 1
-			q.chatProgramError(p, original, "program", err.Error(), nil)
+			q.chatProgramRecordError(p, original, "program", err.Error(), nil)
 			return nil
 		}
 		if corrected["action"] == "prepare_skills" {
@@ -431,23 +441,23 @@ func (q *request) chatProgramAdvance(input, env, step, run, agent, current M, li
 		if corrected["action"] == "plan" {
 			if problem := q.chatExecutionPlanAccept(corrected, agent, original, current); problem != "" {
 				q.chatProgramRecordStaticRejection(corrected, agent, original, problem)
-				q.chatProgramError(p, original, "program", problem, nil)
+				q.chatProgramRecordError(p, original, "program", problem, nil)
 			}
 			return nil
 		}
 		if corrected["action"] != "program" {
 			q.chatProgramRecordStaticRejection(corrected, agent, original, "После ошибки нужен новый пакетный план текущего шага")
-			q.chatProgramError(p, original, "program", "После ошибки нужен новый пакетный план с учётом выполненного; переключение в пошаговый режим недопустимо", nil)
+			q.chatProgramRecordError(p, original, "program", "После ошибки нужен новый пакетный план с учётом выполненного; переключение в пошаговый режим недопустимо", nil)
 			return nil
 		}
 		if hash(pick(corrected, "program", "declarations", "assertions", "call_budget", "continue_execution", "execution_plan", "execution_step_id", "step_complete", "replan_reason")) == hash(pick(plan, "program", "declarations", "assertions", "call_budget", "continue_execution", "execution_plan", "execution_step_id", "step_complete", "replan_reason")) && obj(p, "error")["class"] != "conditions_changed" {
 			q.chatProgramRecordStaticRejection(corrected, agent, original, "Новый план должен исправлять прежнюю ошибку")
-			q.chatProgramError(p, original, "program", "Новый план должен исправлять код, декларации или проверки, вызвавшие ошибку", nil)
+			q.chatProgramRecordError(p, original, "program", "Новый план должен исправлять код, декларации или проверки, вызвавшие ошибку", nil)
 			return nil
 		}
 		if problem := q.chatProgramAccept(corrected, input, agent, original, current, workflowRecords(input["tools"])); problem != "" {
 			q.chatProgramRecordStaticRejection(corrected, agent, original, problem)
-			q.chatProgramError(p, original, "program", problem, nil)
+			q.chatProgramRecordError(p, original, "program", problem, nil)
 		} else {
 			delete(agent, "decision_error")
 		}
@@ -827,7 +837,7 @@ func (q *request) chatProgramStatistics() M {
  FROM chat_activity WHERE created_at>now()-interval '14 days' AND kind IN ('program_completed','program_fallback','program_error','pause','program_cancelled')`)
 }
 
-func (q *request) chatProgramReconcile(agent M) {
+func (q *request) chatProgramReconcile(agent, original M) {
 	p := obj(agent, "program")
 	for key, raw := range obj(p, "ledger") {
 		entry := obj(M{"entry": raw}, "entry")
@@ -852,7 +862,7 @@ func (q *request) chatProgramReconcile(agent M) {
 		}
 		observation := M{"run_id": entry["run_id"], "tool_id": entry["tool_id"], "arguments": entry["arguments"], "status": "COMPLETED", "result": q.toolTimeOutput(value), "execution": chatExecutionEvent(child)}
 		frame := M{"id": entry["run_id"], "tool_id": entry["tool_id"], "arguments": entry["arguments"], "program_key": key, "program_effect": entry["side_effects"], "output_schema": entry["output_schema"]}
-		q.chatProgramObserve(agent, frame, observation)
+		q.chatProgramObserve(agent, frame, observation, original)
 		agent["observations"] = append(workflowRecords(agent["observations"]), observation)
 	}
 }

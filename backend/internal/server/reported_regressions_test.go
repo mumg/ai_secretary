@@ -1206,6 +1206,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "llm_live_debug" {
+				TestChatProgramDebugIncludesControllerOutcomes(t)
 				TestLLMDebugHubHasNoHistoryAndNeverBlocksModel(t)
 				TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t)
 				return

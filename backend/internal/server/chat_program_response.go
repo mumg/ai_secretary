@@ -31,6 +31,7 @@ func (q *request) chatProgramRecordStaticRejection(decision, agent, original M, 
 	agent["decision_error"], agent["last_problem"] = feedback, problem
 	agent["observations"] = append(workflowRecords(agent["observations"]), M{"status": "invalid_program", "error": problem, "artifact": ref})
 	q.chatActivity(original["id"], newID(), "program_static_rejected", "Программа отклонена до исполнения", M{"error": problem, "source_artifact": ref, "class": feedback["class"]})
+	q.server.llmDebug.programRejected(original, decision, ref, problem)
 }
 
 // Report only instance paths and violated keywords, never echoed data values.
@@ -105,6 +106,7 @@ func (q *request) chatProgramRecordInvalidResponse(err error, agent, original M)
 	agent["decision_error"], agent["last_problem"] = feedback, message
 	agent["observations"] = append(workflowRecords(agent["observations"]), M{"status": "invalid_program_response", "error": message, "artifact": ref})
 	q.chatActivity(original["id"], newID(), "program_response_rejected", "Ответ программы требует коррекции", pick(feedback, "message", "source_artifact", "decision", "instruction"))
+	q.server.llmDebug.programRejected(original, decision, ref, message)
 	return true
 }
 

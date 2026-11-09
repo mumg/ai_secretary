@@ -156,7 +156,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 			// does not travel through the planner on the following turn.
 			q.chatRecordSourceRanges(original["id"], chatDeliveredRanges(M{"observations": []M{observation}}))
 		}
-		q.chatProgramObserve(agent, frame, observation)
+		q.chatProgramObserve(agent, frame, observation, original)
 		details := M{"state": state, "tool_id": frame["tool_id"], "result": value, "timezone": observation["timezone"]}
 		if state == "FAILED" {
 			details["errors"] = observation["errors"]
