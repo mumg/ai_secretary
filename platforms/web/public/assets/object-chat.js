@@ -65,7 +65,7 @@
   }
   // Compact stepper of the accepted execution plan: done, current and
   // pending steps followed by the result flag. Titles stay in tooltips.
-  function planProgressHTML(progress) {
+  function planProgressHTML(progress, compact = false) {
     const fmt = (text, ...args) => String(tr(text, ...args)).replace(/\{(\d+)\}/g, (match, index) => args[index] ?? match);
     const steps = Array.isArray(progress?.steps) ? progress.steps : [];
     if (!steps.length) return '';
@@ -83,6 +83,7 @@
     const current = steps.find(step => step.state === 'current' || step.state === 'failed');
     const done = steps.filter(step => step.state === 'done').length;
     const caption = current ? current.title : result === 'done' ? tr('Все шаги выполнены') : result === 'current' ? tr('Проверка результата') : '';
+    if (compact) return `<span class="chat-plan chat-plan-compact" role="group" aria-label="${esc(fmt('Ход плана: выполнено {0} из {1}', done, steps.length))}"><ol class="chat-plan-track">${items.join('')}</ol></span>`;
     return `<div class="chat-plan" role="group" aria-label="${esc(fmt('Ход плана: выполнено {0} из {1}', done, steps.length))}"><ol class="chat-plan-track">${items.join('')}</ol><span class="chat-plan-count">${done}/${steps.length}</span>${caption ? `<span class="chat-plan-caption" title="${esc(caption)}">${esc(caption)}</span>` : ''}</div>`;
   }
   function durationHTML(row) {
@@ -110,6 +111,8 @@
       .replace(/^[\p{L}]+/u, verb => operationVerbs[verb.toLocaleLowerCase('ru')] || verb)
     ).filter(Boolean).join('\n');
   }
+  // The stepper replaces the server's "preparing the step" label.
+  const stepLabel = /^(?:Готовлю шаг|Preparing the step|正在准备步骤)\s*[:：]\s*/u;
   function composerStatusHTML(row) {
     if (!row) return '';
     const live=row.live || {};
@@ -119,8 +122,10 @@
     const sources=Array.isArray(live.sources)?live.sources:[];
     const id=String(row.id || '');
     const details=history.length || sources.length ? `<details class="chat-progress-details" data-chat-progress-id="${esc(id)}"${expandedProgress.has(id)?' open':''}><summary>${esc(tr('Подробности'))}</summary><div class="chat-progress-detail-body"><div class="chat-progress-title">${esc(history.at(-1)||'')}</div>${history.slice(0,-1).map(text=>`<div>${esc(text)}</div>`).join('')}${sources.map(source=>`<div>${esc(source.key||'')} · ${esc(source.source_label||tr('База знаний'))} · ${esc(source.title||tr('Без названия'))}</div>`).join('')}</div></details>` : '';
-    const operation = message ? `<span class="chat-current-operation" title="${esc(message)}">${esc(message.split('\n')[0])}</span>` : '';
-    return `<div class="chat-status-line" data-request-id="${esc(id)}"><div role="status">${workStateHTML(row,true)}${operation}</div>${details}</div>`;
+    const plan = planProgressHTML(live.plan_progress || row.plan_progress, true);
+    const shown = plan ? message.replace(stepLabel, '') : message;
+    const operation = shown ? `<span class="chat-current-operation" title="${esc(shown)}">${esc(shown.split('\n')[0])}</span>` : '';
+    return `<div class="chat-status-line" data-request-id="${esc(id)}"><div role="status">${workStateHTML(row,true)}${plan}${operation}</div>${details}</div>`;
   }
   function tickElapsed() {
     if (document.hidden) return;
@@ -235,7 +240,7 @@
       const box = state.host.querySelector('.object-chat-messages'), key = JSON.stringify(rows);
       if (box.dataset.value !== key) {
         const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80, scroll = box.scrollTop;
-        box.innerHTML = rows.map(row => `<article class="chat-turn"><div class="question markdown">${messageMarkdown(row.query, 'user')}</div>${dialogueHTML(row.messages)}${planProgressHTML(row.live?.plan_progress || row.plan_progress)}${progressHTML(row)}<div class="object-chat-answer markdown">${messageMarkdown(row.answer || row.error || row.live?.partial_answer || '', 'assistant')}</div></article>`).join('');
+        box.innerHTML = rows.map(row => `<article class="chat-turn"><div class="question markdown">${messageMarkdown(row.query, 'user')}</div>${dialogueHTML(row.messages)}${progressHTML(row)}<div class="object-chat-answer markdown">${messageMarkdown(row.answer || row.error || row.live?.partial_answer || '', 'assistant')}</div></article>`).join('');
         box.dataset.value = key;
         box.scrollTop = atBottom ? box.scrollHeight : scroll;
       }
