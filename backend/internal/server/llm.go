@@ -284,6 +284,8 @@ type llmFailure struct {
 	// The model server refused the requested reasoning mode for this model.
 	thinkingUnsupported bool
 	unexpectedToolCall  bool
+	// Reasoning consumed the generation and no answer text followed.
+	reasoningOnly       bool
 	invalidChatSections bool
 	repetition          bool
 	invalidDecision     M // Parsed chat decision rejected before execution.
@@ -400,6 +402,20 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		attemptCall.Prompt += "\nПредыдущая попытка вернула нативный вызов функции вместо запрошенного JSON. Верни полный JSON по схеме, включая обязательные поля; не используй tool_calls, XML-вызовы функций или текст рассуждений."
 		chunks = nil
 		draft.Reset()
+		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+	}
+	if errors.As(err, &failure) && failure.reasoningOnly && boolean(cfg, "thinking_effective") && str(cfg, "provider") != "openai" {
+		// A self-hosted server can end a reasoning-only generation with
+		// finish_reason "stop" when its context fills up. Nothing was decided
+		// or executed; retry once without reasoning and the same schema.
+		cfg = copyMap(cfg)
+		cfg["thinking_effective"] = false
+		attemptCall.Prompt += "\n" + llmReasoningOnlyRecoveryPrompt
+		chunks = nil
+		draft.Reset()
+		if progress != nil {
+			progress("")
+		}
 		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
 	}
 	if call.chatSections && errors.As(err, &failure) && failure.invalidChatSections {
@@ -1028,7 +1044,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		return nil, unexpectedPlannerToolCall()
 	}
 	if strings.TrimSpace(content) == "" {
-		return nil, &llmFailure{message: "Провайдер завершил запрос без текста ответа", providerError: true, terminal: true}
+		return nil, &llmFailure{message: "Провайдер завершил запрос без текста ответа", providerError: true, terminal: true, reasoningOnly: reasoningChars > 0}
 	}
 	if repeatingLLMOutput(content) {
 		return nil, llmRepetitionFailure(schema, content)
