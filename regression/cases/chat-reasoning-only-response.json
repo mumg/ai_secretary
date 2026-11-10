@@ -1,0 +1,10 @@
+{
+  "id": "chat-reasoning-only-response",
+  "kind": "chat_reasoning_only_response",
+  "status": "implemented",
+  "condition": "A self-hosted OpenAI-compatible model with reasoning enabled replans a large synthetic presentation step. Its prompt already fills most of the server context window, and it drafts the whole slide layout inside its reasoning.",
+  "reported_behavior": "The server closes the stream with finish_reason stop after about 15 thousand reasoning tokens and no answer text. The chat request fails at once with 'Провайдер завершил запрос без текста ответа', although nothing was decided or executed.",
+  "expected_behavior": "A reasoning-only response is retried once with the same schema and reasoning disabled, with an instruction to answer directly or hand a smaller part of the work to the next batch. An empty response without reasoning, or one that is still empty after the retry, still fails.",
+  "checks": ["TestOpenAICompatibleReasoningOnlyStreamRetriesWithoutThinking", "TestOllamaPlannerRecoversUnexpectedNativeCalls"],
+  "validation": "Local unit check. Full live chat run after installation is pending."
+}
