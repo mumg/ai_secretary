@@ -34,7 +34,7 @@ func TestChatRequiredSkillResourcesLoadedBeforePlanning(t *testing.T) {
 		t.Fatal("required preparation failed", row["status"], row["error"])
 	}
 	policyJob(t, s, func(q *request) {
-		if num(q.one(`SELECT count(*) n FROM chat_activity WHERE request_id=$1 AND kind='skill_preparation'`, turn["id"]), "n") != 2 {
+		if num(q.one(`SELECT count(*) n FROM chat_activity WHERE request_id=$1 AND kind='skill_preparation' AND details->>'required_by_skill'='synthetic-required'`, turn["id"]), "n") != 2 {
 			t.Fatal("required pages repeated or not fully read")
 		}
 	})

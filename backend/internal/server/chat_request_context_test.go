@@ -131,7 +131,7 @@ func TestChatRetryRoutesWithLongSavedSourceInsteadOfArchiveSearch(t *testing.T) 
 		if boolean(input, "classification_only") {
 			classifications.Add(1)
 			history := workflowRecords(input["history"])
-			if len(history) != 2 || !strings.Contains(str(history[0], "content"), "Создай презентацию") || !validUUID(str(obj(history[0], "source"), "request_id")) {
+			if len(history) != 2 || !strings.Contains(str(history[0], "content"), "Создай презентацию") || !strings.HasPrefix(str(obj(history[0], "source"), "request_id"), "ref_") {
 				t.Error("classification lost the prior user source")
 				return M{"category": "search"}
 			}

@@ -138,6 +138,9 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 	if len([]rune(str(decision, "step_result"))) > chatStepResultLimitInRunes {
 		return fmt.Sprintf("step_result ограничен %d символами; большие данные сохраняй в рабочем контексте", chatStepResultLimitInRunes)
 	}
+	if problem := chatBatchContextDependencyProblem(calls, catalog); problem != "" {
+		return problem
+	}
 	effect := false
 	for _, call := range calls {
 		id := str(call, "tool_id")
@@ -212,6 +215,31 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 		live.publish(chatUpdate{Stage: "tool_execution", Message: q.contactText("Выполняю: ", "Executing: ", "正在执行：") + strings.Join(details, "\n")})
 	}
 	q.chatActivity(original["id"], key+":batch", "execution_batch", "Шаг плана: вызовы инструментов", M{"plan_revision": state["revision"], "step_id": decision["execution_step_id"], "calls": len(calls), "started": len(children), "invalid_calls": invalid, "step_complete": complete, "finish": finish})
+	return ""
+}
+
+// A normalization may change the revision even when the model supplied no
+// patch. Its consumers must use the actual context_ref of a completed batch.
+func chatBatchContextDependencyProblem(calls, catalog []M) string {
+	reads, writes := map[string]int{}, map[string]bool{}
+	for _, call := range calls {
+		args, id := obj(call, "arguments"), str(call, "tool_id")
+		contextID := str(args, "context_id")
+		mutation := args["context_patch"] != nil || str(chatCatalogTool(catalog, id), "context_patch_output") != ""
+		if id == "core.chat_context.save" || id == "core.chat_context.patch" || id == "core.chat_context.read" {
+			contextID = str(args, "id")
+			mutation = id != "core.chat_context.read"
+		}
+		if contextID != "" {
+			reads[contextID]++
+			writes[contextID] = writes[contextID] || mutation
+		}
+	}
+	for id, count := range reads {
+		if count > 1 && writes[id] {
+			return "Зависимые обращения к рабочему контексту нельзя выполнять в одном батче: дождись изменения или инспекции и используй фактическую context_ref в следующем батче"
+		}
+	}
 	return ""
 }
 

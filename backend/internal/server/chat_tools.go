@@ -643,8 +643,7 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 			if component["id"] != id {
 				continue
 			}
-			parameters, ref, mutation := q.chatContextPluginParameters(component, workflowClone(args), env, run)
-			if problem := q.workflowToolInspectionProblem(component, parameters, ref, env, run, mutation != nil); problem != "" {
+			if problem := q.chatToolInspectionProblem(component, args, env, run); problem != "" {
 				return nil, problem
 			}
 			break

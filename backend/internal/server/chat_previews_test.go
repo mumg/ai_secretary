@@ -289,13 +289,16 @@ func TestChatLLMChoosesPreviewThenFinalToolFromConversation(t *testing.T) {
 		if len(obs) == 0 {
 			index := workflowRecords(input["working_context"])
 			found := false
+			contextID := ""
 			for _, item := range index {
-				found = found || item["id"] == saved["id"] && item["value"] == nil
+				if item["title"] == saved["title"] && strings.HasPrefix(str(item, "id"), "ref_") && item["value"] == nil {
+					found, contextID = true, str(item, "id")
+				}
 			}
 			if !found {
 				t.Error("Expected compact working context index", index)
 			}
-			args := M{"context_id": saved["id"], "context_revision": 1}
+			args := M{"context_id": contextID, "context_revision": 1}
 			if strings.Contains(str(input, "user_request"), "собери") {
 				return M{"action": "call", "tool_id": str(p, "id") + ":create", "arguments": args}
 			}

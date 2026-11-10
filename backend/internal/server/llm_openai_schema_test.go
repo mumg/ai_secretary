@@ -146,6 +146,8 @@ func TestBatchDecisionWithoutDisplayStep(t *testing.T) {
 	decision := syntheticChatBatch()
 	decision["execution_step_id"] = "synthetic_batch"
 	delete(decision, "current_step")
+	delete(decision, "step_complete")
+	decision["finish"] = M{"action": "verify", "achievements": []string{"Каталог плагинов прочитан"}}
 	base := decision
 	for _, name := range []string{"ChatStepPlan", "ChatStepFinal"} {
 		decision := base
