@@ -392,7 +392,7 @@ func (q *request) workflowChatContextTool(n workflowNode, env, step, run M) (str
 				fail(422, "Для новой записи не задавайте path и revision")
 			}
 			q.chatContextCheckPreservedFields(args, M(value), session)
-			q.chatContextValidateForTool(args, M(value))
+			q.chatContextValidateForTool(args, M(value), workflowRecords(obj(env, "context")["_active_skills"]))
 			// Serialize quota checks with other writes in this conversation.
 			q.one("SELECT id FROM chat_sessions WHERE id=$1 FOR UPDATE", session)
 			if num(q.one("SELECT count(*) AS n FROM chat_context_items WHERE session_id=$1", session), "n") >= 1000 {
@@ -420,7 +420,12 @@ func (q *request) workflowChatContextTool(n workflowNode, env, step, run M) (str
 			previousValue := workflowClone(obj(row, "value"))
 			updated := chatContextPointer(obj(row, "value"), str(args, "path"), M(value), true)
 			q.chatContextCheckPreservedFields(args, obj(M{"value": updated}, "value"), session)
-			q.chatContextValidateForTool(args, obj(M{"value": updated}, "value"))
+			if candidate, isObject := openAIStrictMap(updated); isObject {
+				q.chatContextValidateForTool(args, candidate, workflowRecords(obj(env, "context")["_active_skills"]))
+				updated = candidate
+			} else {
+				q.chatContextValidateForTool(args, obj(M{"value": updated}, "value"), nil)
+			}
 			if len(workflowJSON(updated)) > 32*1024*1024 {
 				fail(413, "Рабочая запись превышает 32 МиБ; разделите материал на рабочие объекты")
 			}

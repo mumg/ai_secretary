@@ -148,7 +148,7 @@ func generationSchema(name string, user any) json.RawMessage {
 	if name == "ChatToolStart" || name == "ChatToolDecision" || name == "ChatStepPlan" || name == "ChatStepFinal" {
 		if input, ok := user.(M); ok {
 			ids, seen := []string{}, map[string]bool{}
-			for _, tool := range workflowRecords(input["tools"]) {
+			for _, tool := range chatCallableTools(workflowRecords(input["tools"])) {
 				if id := str(tool, "id"); id != "" && !seen[id] {
 					ids, seen[id] = append(ids, id), true
 				}

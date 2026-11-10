@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const chatModelReferenceInstruction = `Ссылки на объекты — короткие непрозрачные идентификаторы ref_… текущего чата. Копируй их точно: они не являются выражениями или порядковыми номерами. Для статических файлов навыка используй выданную прямую ссылку /api/v1/skills/…/files/… как file_id, включая шрифты и изображения внутри сохраняемого макета. Не придумывай UUID и не сокращай ссылки. Сервер разрешает ссылки перед проверкой и вызовом инструмента; права доступа и ревизии проверяются отдельно. Ссылку на скачивание или просмотр копируй из download_url/preview_url, не составляй её из ref_… .`
+const chatModelReferenceInstruction = `Ссылки на объекты — короткие непрозрачные идентификаторы ref_… текущего чата. Копируй их точно: они не являются выражениями или порядковыми номерами. Ресурс навыка из asset_codes (изображение, иконку, шрифт) передавай в file_id его кодом, например icon.cloud, в том числе внутри сохраняемого макета. Остальные файлы навыка адресуй выданной прямой ссылкой /api/v1/skills/…/files/…. Не придумывай UUID и коды, не сокращай ссылки. Сервер разрешает ссылки перед проверкой и вызовом инструмента; права доступа и ревизии проверяются отдельно. Ссылку на скачивание или просмотр копируй из download_url/preview_url, не составляй её из ref_… .`
 
 type chatModelReferences struct {
 	toModel map[string]string
@@ -153,7 +153,30 @@ func (q *request) chatModelReferenceSet(call AnalysisRequest, values ...any) *ch
 		link := skillResourceURL(str(file, "skill_id"), str(file, "path"))
 		refs.toModel[id], refs.toStore[link] = link, id
 	}
+	q.chatRegisterAssetCodes(refs)
 	return refs
+}
+
+// Catalogued skill resources are addressed by their short codes. Earlier
+// direct links of the same files stay resolvable.
+func (q *request) chatRegisterAssetCodes(refs *chatModelReferences) {
+	index, owners := q.skillAssetIndex(), map[string]int{}
+	for _, codes := range index {
+		for code := range codes {
+			owners[code]++
+		}
+	}
+	for skill, codes := range index {
+		for code, asset := range codes {
+			id := str(asset, "id")
+			refs.toStore[skillResourceURL(skill, str(asset, "path"))] = id
+			if owners[code] == 1 {
+				refs.toModel[id], refs.toStore[code] = code, id
+			} else {
+				refs.toModel[id] = skillResourceURL(skill, str(asset, "path"))
+			}
+		}
+	}
 }
 
 func (refs *chatModelReferences) project(value any) any {
@@ -206,6 +229,9 @@ func (refs *chatModelReferences) resolve(value M) (M, error) {
 			}
 			if strings.HasPrefix(s, "ref_") || strings.HasPrefix(s, "/api/v1/skills/") {
 				return "", fmt.Errorf("Неизвестная ссылка %q в поле %s: используй точную ссылку из текущего чата", s, key)
+			}
+			if chatLooksLikeAssetCode(key, s) {
+				return "", fmt.Errorf("Неизвестный код ресурса %q в поле %s: используй код из asset_codes активного навыка", s, key)
 			}
 		}
 		return s, nil

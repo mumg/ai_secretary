@@ -260,8 +260,8 @@ func chatStepGenerationSchema(base json.RawMessage, ids []string, input M, name 
 			if len(batchIDs) > 0 {
 				obj(obj(obj(properties, "calls"), "items"), "properties")["tool_id"] = M{"type": "string", "enum": batchIDs}
 			}
-			if len(workflowRecords(input["tools"])) > 0 {
-				obj(properties, "calls")["items"] = chatBatchCallSchema(workflowRecords(input["tools"]))
+			if callable := chatCallableTools(workflowRecords(input["tools"])); len(callable) > 0 {
+				obj(properties, "calls")["items"] = chatBatchCallSchema(callable)
 			}
 			if !chatBatchEmptyHandoffAllowed(obj(input, "batch_continuation")) {
 				if boolean(input, "batch_verification_due") {

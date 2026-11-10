@@ -418,6 +418,13 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatToolBoundaryPreservesPatternSearchSemantics(t)
 				return
 			}
+			if tc.Kind == "chat_skill_context_budget" {
+				TestSkillAssetsAreAddressedByCodes(t)
+				TestSkillArgumentDefaultsFillOnlyMissingFields(t)
+				TestReviewsGetSkillResourceSummaries(t)
+				TestDecisionToolsMatchPipelinePhase(t)
+				return
+			}
 			if tc.Kind == "chat_reasoning_only_response" {
 				TestOpenAICompatibleReasoningOnlyStreamRetriesWithoutThinking(t)
 				TestOllamaPlannerRecoversUnexpectedNativeCalls(t)

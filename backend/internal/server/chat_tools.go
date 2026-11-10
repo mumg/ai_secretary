@@ -319,6 +319,10 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		}
 	}
 	decisionInput := q.chatTimeInput(M{"phase": phase, "application_info": q.chatApplicationInfo(), "search_scope": chatSearchScope(original, q.projectSubtree(stringsArray(original["tag_ids"]))), "understanding": agent["understanding"], "current_step": agent["current_step"], "user_request": original["query"], "attached_files": original["attachments"], "user_identity": original["user_identity"], "object_context": q.chatModelObjectContext(original["object_context"]), "history": chatHistoryContext(original["history"]), "tools": available, "preferred_tool_ids": preferred, "catalog_size": len(catalog), "catalog_partial": len(available) < len(catalog), "discovery_tool_id": "core.tools.search", "available_skills": q.chatSkillCandidates(original, str(original, "query"), 8), "active_skills": q.chatActiveSkills(agent), "current_previews": q.chatPreviewContext(original), "working_context": q.chatContextIndex(original), "observations": q.chatSkillObservations(observations), "plan": planInput, "execution_progress": M{"turn": turn, "last_action": agent["last_action"], "consecutive_no_progress": int(num(agent, "stalled_turns")), "warning": agent["progress_warning"], "remaining_work": agent["delivery_remaining"]}, "user_updates": current["user_updates"]})
+	decisionInput["tools"] = chatDecisionTools(available, pipeline, agent, current)
+	if pipeline == "planning" {
+		decisionInput["tool_contracts"] = "Планирование: tools содержит краткие описания возможностей. Полные схемы аргументов и инструкции передаются на шагах выполнения; отдельный шаг для чтения контрактов не нужен."
+	}
 	decisionInput["task_context"], decisionInput["conversation_memory"] = q.chatTaskSnapshot(original), q.chatDecisionContext(original)
 	if calendarConsumerAvailable && (calendarSelected || len(calendarIDs) > 0) {
 		decisionInput["calendar_availability_ids"] = calendarIDs
@@ -606,6 +610,9 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 	if tool == nil {
 		return nil, "Инструмент недоступен; выполните поиск"
 	}
+	// Inline arguments get the method's shared defaults, e.g. brand fonts,
+	// before every check, so repeats and inspections compare the same input.
+	q.chatSkillArgumentDefaults(workflowRecords(obj(obj(env, "context"), "tool_agent")["skills"]), obj(tool, "input_schema"), args)
 	argumentLimit := 65536
 	// Batches of the plan step may pass generated documents directly. The flag
 	// is set by the core, never by the model, and grants only a larger payload.

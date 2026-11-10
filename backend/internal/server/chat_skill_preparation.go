@@ -18,7 +18,22 @@ func chatSkillPreparationCallSchema() M {
 
 // Resource bodies are reconstructed from versioned references for each model
 // call. They are instructions for the planner, not tool results.
-func (q *request) chatSkillResourceContext(refs any, active []M) []M {
+// Reviews of achieved evidence need to know which resources were read, not
+// their text: in summary mode only the resources a skill declares mandatory
+// keep their text and the rest are listed with their path and size.
+func (q *request) chatSkillResourceContext(refs any, active []M, summary ...bool) []M {
+	compact := len(summary) > 0 && summary[0]
+	required := map[string]bool{}
+	if compact {
+		for _, skill := range active {
+			row := q.rows("SELECT metadata FROM installed_skills WHERE id=$1", skill["id"])
+			if len(row) > 0 {
+				for _, path := range stringsArray(obj(obj(obj(row[0], "metadata"), "metadata"), "secretary")["required_resources"]) {
+					required[str(skill, "id")+"/"+path] = true
+				}
+			}
+		}
+	}
 	pins := map[string]string{}
 	for _, skill := range active {
 		if skill["status"] == "active" {
@@ -28,10 +43,13 @@ func (q *request) chatSkillResourceContext(refs any, active []M) []M {
 	results := []M{}
 	for _, ref := range workflowRecords(refs) {
 		entry := pick(ref, "file_id", "skill_id", "digest", "offset", "limit")
-		rows := q.rows(`SELECT f.id FROM skill_files f JOIN installed_skills s ON s.id=f.skill_id
+		rows := q.rows(`SELECT f.id,f.path,f.size_bytes FROM skill_files f JOIN installed_skills s ON s.id=f.skill_id
  WHERE f.id=$1 AND f.skill_id=$2 AND s.enabled AND s.digest=$3`, ref["file_id"], ref["skill_id"], ref["digest"])
 		if pins[str(ref, "skill_id")] != str(ref, "digest") || len(rows) == 0 {
 			entry["status"] = "unavailable_or_changed"
+		} else if compact && !required[str(ref, "skill_id")+"/"+str(rows[0], "path")] {
+			entry["status"] = "loaded"
+			entry["result"] = M{"path": rows[0]["path"], "size_bytes": rows[0]["size_bytes"], "text_omitted": "Ресурс прочитан моделью; текст не нужен для этой проверки"}
 		} else {
 			entry["status"] = "loaded"
 			entry["result"] = q.skillReadFile(str(ref, "file_id"), int(num(ref, "offset")), int(num(ref, "limit")))
@@ -71,7 +89,7 @@ func (q *request) chatPrepareSkillCall(call, agent, original M) (result M, probl
 			return nil, "Недоступны обязательные инструменты навыка"
 		}
 		chatRememberSkill(agent, loaded)
-		return M{"id": loaded["id"], "digest": loaded["digest"], "instructions_location": "active_skills", "files": loaded["files"]}, ""
+		return chatSkillModelView(M{"id": loaded["id"], "digest": loaded["digest"], "instructions_location": "active_skills", "files": loaded["files"]}, q.skillAssetIndex(str(loaded, "id"))), ""
 	case "core.skills.read_file":
 		file := q.one(`SELECT f.skill_id,s.digest FROM skill_files f JOIN installed_skills s ON s.id=f.skill_id WHERE f.id=$1 AND s.enabled`, args["file_id"])
 		active := q.chatActiveSkills(agent)

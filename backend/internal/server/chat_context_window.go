@@ -289,7 +289,8 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 		input["active_skills"] = q.chatActiveSkills(agent)
 	}
 	if _, present := input["skill_resource_refs"]; present {
-		input["skill_resources"] = q.chatSkillResourceContext(input["skill_resource_refs"], workflowRecords(input["active_skills"]))
+		review := call.Schema == "ChatBatchAchievementReview" || call.Schema == "ChatCompletionReview"
+		input["skill_resources"] = q.chatSkillResourceContext(input["skill_resource_refs"], workflowRecords(input["active_skills"]), review)
 	}
 
 	if boolean(input, "classification_only") {
