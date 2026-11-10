@@ -349,7 +349,8 @@
     "work_state",
     "attachments",
     "result_revision",
-    "read_revision"
+    "read_revision",
+    "plan_progress"
   ],
   "AdminSettingsWrite": [
     "settings",

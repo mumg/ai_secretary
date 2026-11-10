@@ -147,3 +147,16 @@ test('paused request clock freezes across ticks and rerenders and resumes on con
  row.control_state='RUNNING';host.innerHTML=w.SecretaryObjectChat.workStateHTML(row);assert.equal(host.querySelector('time').textContent,'07:00');
  now+=1000;w.SecretaryObjectChat.tickElapsed();assert.equal(host.querySelector('time').textContent,'07:01');
 });
+
+test('plan stepper shows done, current and pending steps with the result flag',t=>{
+ const w=setup(t,()=>[]),api=w.SecretaryObjectChat,host=w.document.getElementById('detail');
+ assert.equal(api.planProgressHTML(null),'');assert.equal(api.planProgressHTML({steps:[]}),'');
+ host.innerHTML=api.planProgressHTML({steps:[{title:'Collect synthetic data',state:'done'},{title:'Build <b>layout</b>',state:'current'},{title:'Export file',state:'pending'}],result:'pending'});
+ const states=[...host.querySelectorAll('.chat-plan-step')].map(item=>item.dataset.state);
+ assert.deepEqual(states,['done','current','pending','result-pending']);
+ assert.equal(host.querySelector('b'),null);assert.match(host.querySelector('.chat-plan-caption').textContent,/Build <b>layout<\/b>/);
+ assert.equal(host.querySelector('.chat-plan-count').textContent,'1/3');
+ assert.match(host.querySelectorAll('.chat-plan-step')[1].getAttribute('aria-label'),/2.*3.*Build/);
+ host.innerHTML=api.planProgressHTML({steps:[{title:'One',state:'done'}],result:'done'});
+ assert.equal(host.querySelector('[data-state="result-done"]')!==null,true);assert.match(host.querySelector('.chat-plan-caption').textContent,/Все шаги выполнены/);
+});

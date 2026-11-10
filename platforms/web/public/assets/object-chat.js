@@ -63,6 +63,28 @@
     }[state] || '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
     return `<svg class="chat-status-icon${state === 'working' ? ' chat-hourglass' : ''}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
   }
+  // Compact stepper of the accepted execution plan: done, current and
+  // pending steps followed by the result flag. Titles stay in tooltips.
+  function planProgressHTML(progress) {
+    const fmt = (text, ...args) => String(tr(text, ...args)).replace(/\{(\d+)\}/g, (match, index) => args[index] ?? match);
+    const steps = Array.isArray(progress?.steps) ? progress.steps : [];
+    if (!steps.length) return '';
+    const names = {done:tr('выполнен'), current:tr('выполняется'), pending:tr('ожидает'), failed:tr('ошибка')};
+    const icons = {
+      done:'<path d="m4.5 8.2 2.3 2.3 4.7-5"/>',
+      failed:'<path d="M8 4.5v4.2M8 11.2h.01"/>',
+      current:'<circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/>'
+    };
+    const node = (state, label, body) => `<li class="chat-plan-step" data-state="${esc(state)}" title="${esc(label)}" aria-label="${esc(label)}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${body || ''}</svg></li>`;
+    const items = steps.map((step, index) => node(names[step.state] ? step.state : 'pending', fmt('Шаг {0} из {1}: {2} — {3}', index + 1, steps.length, step.title || '', names[step.state] || names.pending), icons[step.state]));
+    const result = ['done', 'current', 'stopped'].includes(progress.result) ? progress.result : 'pending';
+    const resultName = {done:tr('цель достигнута'), current:tr('проверка результата'), stopped:tr('остановлено'), pending:tr('ожидает')}[result];
+    items.push(node(`result-${result}`, fmt('Итог: {0}', resultName), '<path d="M5.5 12.5v-9m0 .6h5.2l-1.2 2 1.2 2H5.5"/>'));
+    const current = steps.find(step => step.state === 'current' || step.state === 'failed');
+    const done = steps.filter(step => step.state === 'done').length;
+    const caption = current ? current.title : result === 'done' ? tr('Все шаги выполнены') : result === 'current' ? tr('Проверка результата') : '';
+    return `<div class="chat-plan" role="group" aria-label="${esc(fmt('Ход плана: выполнено {0} из {1}', done, steps.length))}"><ol class="chat-plan-track">${items.join('')}</ol><span class="chat-plan-count">${done}/${steps.length}</span>${caption ? `<span class="chat-plan-caption" title="${esc(caption)}">${esc(caption)}</span>` : ''}</div>`;
+  }
   function durationHTML(row) {
     if (!['COMPLETED','FAILED'].includes(row.status)) return '';
     const start=Date.parse(row.created_at || ''), end=Date.parse(row.completed_at || row.updated_at || '');
@@ -213,7 +235,7 @@
       const box = state.host.querySelector('.object-chat-messages'), key = JSON.stringify(rows);
       if (box.dataset.value !== key) {
         const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80, scroll = box.scrollTop;
-        box.innerHTML = rows.map(row => `<article class="chat-turn"><div class="question markdown">${messageMarkdown(row.query, 'user')}</div>${dialogueHTML(row.messages)}${progressHTML(row)}<div class="object-chat-answer markdown">${messageMarkdown(row.answer || row.error || row.live?.partial_answer || '', 'assistant')}</div></article>`).join('');
+        box.innerHTML = rows.map(row => `<article class="chat-turn"><div class="question markdown">${messageMarkdown(row.query, 'user')}</div>${dialogueHTML(row.messages)}${planProgressHTML(row.live?.plan_progress || row.plan_progress)}${progressHTML(row)}<div class="object-chat-answer markdown">${messageMarkdown(row.answer || row.error || row.live?.partial_answer || '', 'assistant')}</div></article>`).join('');
         box.dataset.value = key;
         box.scrollTop = atBottom ? box.scrollHeight : scroll;
       }
@@ -225,5 +247,5 @@
   }
   setInterval(() => { if (!document.hidden && current) void refresh(current); }, 3000);
   setInterval(tickElapsed, 1000);
-  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed, progressHTML, composerStatusHTML, durationHTML};
+  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed, progressHTML, composerStatusHTML, durationHTML, planProgressHTML};
 })();

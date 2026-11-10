@@ -126,5 +126,6 @@ func (q *request) chatRequestRead(row M) M {
 		row["live"] = live[0]
 	}
 	row["work_state"] = q.chatWorkState(row)
+	row["plan_progress"] = q.chatRequestPlanProgress(row["id"], str(row, "status"))
 	return project("ChatRequestRead", row)
 }
