@@ -107,6 +107,10 @@ func (q *request) chatExecutionPlanCommit(state, agent, original M) {
 	delete(agent, "replan_request")
 	delete(agent, "step_batch")
 	delete(agent, "step_problem")
+	delete(agent, "batch_continuation")
+	delete(agent, "batch_verification")
+	delete(agent, "batch_checkpoint")
+	delete(agent, "batch_assessment_ready")
 	if step := chatExecutionPlanCurrent(state); step != nil {
 		agent["current_step"] = step["title"]
 	}
@@ -118,6 +122,9 @@ func (q *request) chatExecutionPlanCommit(state, agent, original M) {
 }
 
 func (q *request) chatExecutionPlanAccept(decision, agent, original, current M) string {
+	if problem := q.chatRequiredSkillsProblem(agent); problem != "" {
+		return problem
+	}
 	state, problem := chatExecutionPlanCandidate(decision, agent)
 	if problem != "" {
 		return problem

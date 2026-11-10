@@ -3002,8 +3002,7 @@
           "required": [
             "action",
             "execution_step_id",
-            "calls",
-            "step_complete"
+            "calls"
           ],
           "properties": {
             "current_step": {
@@ -3052,14 +3051,73 @@
             },
             "step_complete": {
               "type": "boolean",
-              "description": "true — после успешного выполнения всех вызовов батча expected_result текущего шага достигнут и ядро переходит к следующему шагу. false — нужны результаты этих вызовов для следующего решения в этом же шаге."
+              "description": "Legacy in-flight decisions only. New batches use finish; this flag is ignored when finish is supplied."
             },
             "step_result": {
               "type": "string",
               "maxLength": 8000,
-              "description": "При step_complete=true: факты, выводы и ссылки, полученные этим шагом, для следующих шагов и итоговой оценки. Только по фактическим результатам observations, без выдуманных данных."
+              "description": "Optional factual notes. New batches complete only after the planned finish verification, not this claim."
+            },
+            "finish": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "achievements"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "verify"
+                    },
+                    "achievements": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "instruction"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "plan_next_batch"
+                    },
+                    "instruction": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  }
+                }
+              ]
             }
-          }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "finish"
+              ]
+            },
+            {
+              "required": [
+                "step_complete"
+              ]
+            }
+          ]
         },
         {
           "type": "object",
@@ -3563,6 +3621,68 @@
             }
           }
         }
+      ]
+    },
+    "ChatBatchAchievementReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checks"
+      ],
+      "properties": {
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 21,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "achievement_id",
+              "status",
+              "evidence"
+            ],
+            "properties": {
+              "achievement_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "met",
+                  "not_met",
+                  "unknown"
+                ]
+              },
+              "evidence": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            }
+          }
+        }
+      }
+    },
+    "ChatSkillSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skill_ids": {
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "required": [
+        "skill_ids"
       ]
     }
   }

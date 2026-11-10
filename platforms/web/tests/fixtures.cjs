@@ -526,6 +526,7 @@ function createAPI(data = fixtures()) {
       data.chatSessions ||= [{id:"session1",title:"Existing chat",tag_ids:[],all_projects:false,created_at:"2025-01-01T00:00:00Z"}];
       if(method==="POST") {const session={id:`session${data.chatSessions.length+1}`,title:"Новый чат",...body};data.chatSessions.unshift(session);return ok(session);}
       const scope=new URL(url,"http://localhost").searchParams.get("scope");
+      if(!scope)return ok(data.chatSessions);
       return ok(data.chatSessions.filter(session=>scope==="all"?session.all_projects:!session.all_projects&&JSON.stringify(session.tag_ids||[])===JSON.stringify(scope&&scope!=="common"?[scope]:[])));
     }
     if(p.startsWith("/chat/sessions/")&&method==="DELETE") {

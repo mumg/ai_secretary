@@ -1,8 +1,9 @@
 package server
 
 const chatSkillPreparationPrompt = `Ядерные функции чтения навыков известны всегда, независимо от выборки tools и наличия совпадений в available_skills. Не ищи их через core.tools.search: он ищет контракты инструментов по arguments.query, а не читает навыки по skill_id.
+Подходящая методика обязательна до плана и итогового ответа; prepare_skills — отдельный ядерный канал чтения, а не запрещённое до плана предметное действие.
 Чтение навыка: {action:"prepare_skills",calls:[{tool_id:"core.skills.read",arguments:{skill_id:"ID навыка"}}]}. Если ID уже есть в available_skills или контексте, читай сразу; иначе найди навык через core.skills.search с arguments:{query:"имя или описание",limit:8} в prepare_skills.
-Чтение файла навыка: {action:"prepare_skills",calls:[{tool_id:"core.skills.read_file",arguments:{file_id:"UUID из files результата чтения навыка",offset:0,limit:16000}}]}. Дочитывай обязательные справочники: next_offset передавай как offset, пока next_offset=null. Инструкции навыка поступают в active_skills, тексты ресурсов — в skill_resources до следующего решения модели.
+Чтение файла навыка: {action:"prepare_skills",calls:[{tool_id:"core.skills.read_file",arguments:{file_id:"точная ссылка из files результата чтения навыка",offset:0,limit:16000}}]}. Дочитывай обязательные справочники: next_offset передавай как offset, пока next_offset=null. Инструкции навыка поступают в active_skills, тексты ресурсов — в skill_resources до следующего решения модели.
 prepare_skills выполняет до 8 независимых вызовов, сохраняет принятый план и текущий шаг; зависимое чтение файла выполняй после получения его file_id. Навыки не читаются внутри batch и не требуют отдельного шага плана. Исправление вызова меняет action, tool_id и arguments в следующем решении; обещание исправить в step_result само ничего не вызывает.`
 
 func chatSkillPreparationTool(id string) bool {
@@ -12,14 +13,7 @@ func chatSkillPreparationTool(id string) bool {
 // These built-in function contracts are available even with an empty or
 // reduced tool catalog. Bind each function ID to its own argument schema.
 func chatSkillPreparationCallSchema() M {
-	variants := []M{}
-	for _, tool := range skillToolComponents() {
-		id := str(tool, "id")
-		if chatSkillPreparationTool(id) {
-			variants = append(variants, toolObject(M{"tool_id": M{"type": "string", "const": id}, "arguments": tool["parameters_schema"]}, "tool_id", "arguments"))
-		}
-	}
-	return M{"anyOf": variants}
+	return chatPreparationCallSchema(skillToolComponents(), chatSkillPreparationTool)
 }
 
 // Resource bodies are reconstructed from versioned references for each model

@@ -9,6 +9,12 @@ func chatModelObservations(rows []M, window ...int) []M {
 	}
 	versions := map[string]float64{}
 	for _, row := range rows {
+		if row["status"] == "COMPLETED" {
+			ref := obj(obj(row, "result"), "context_ref")
+			if id := str(ref, "id"); validUUID(id) && num(ref, "revision") > versions[id] {
+				versions[id] = num(ref, "revision")
+			}
+		}
 		if row["status"] == "COMPLETED" && (row["tool_id"] == "core.chat_context.save" || row["tool_id"] == "core.chat_context.patch" || row["tool_id"] == "core.chat_context.read") {
 			result := obj(row, "result")
 			if id := str(result, "id"); id != "" && num(result, "revision") > versions[id] {
@@ -53,6 +59,8 @@ func chatModelObservations(rows []M, window ...int) []M {
 			}
 			if num(obj(row, "result"), "revision") < versions[str(obj(row, "result"), "id")] {
 				delete(obj(v, "result"), "applied_changes")
+				obj(v, "result")["stale"] = true
+				obj(v, "result")["current_revision"] = versions[str(obj(row, "result"), "id")]
 			}
 			delete(args, "value")
 			if row["tool_id"] == "core.chat_context.patch" {
@@ -121,9 +129,30 @@ func chatModelObservations(rows []M, window ...int) []M {
 			continue
 		}
 		if i < len(rows)-40 || oversized(v["result"]) {
-			v["result"] = M{"stored_result_run_id": row["run_id"], "digest": chatObservationDigest(row["result"]), "instruction": "Большой результат сохранён; digest — его идентификаторы, статусы и размеры. Для точечного вопроса начни с core.execution.result с исходным run_id и query (искомое слово или фраза); не читай все страницы подряд без необходимости. Для полного просмотра используй offset/next_offset."}
+			result := chatResultControlFacts(obj(row, "result"))
+			result["stored_result_run_id"], result["digest"] = row["run_id"], chatObservationDigest(row["result"])
+			result["instruction"] = "Большой результат сохранён. context_ref содержит фактическую сохранённую ревизию после подстроек; используй её для следующих вызовов. Счётчики и ok — фактический итог, digest — размеры и структура. Для деталей начни с core.execution.result с исходным run_id и query; не читай все страницы подряд без необходимости."
+			v["result"] = result
 		}
 		out = append(out, v)
 	}
 	return out
+}
+
+// These bounded control values must survive either result-size or total-window
+// compaction. Losing a committed revision makes an old source look current.
+func chatResultControlFacts(result M) M {
+	control := M{}
+	for _, key := range []string{"id", "revision", "ok", "status", "state", "total_errors", "total_warnings", "slides_count"} {
+		switch value := result[key].(type) {
+		case string:
+			control[key] = bounded(value, 160)
+		case bool, int, int64, float64:
+			control[key] = value
+		}
+	}
+	if ref := obj(result, "context_ref"); validUUID(str(ref, "id")) && num(ref, "revision") > 0 {
+		control["context_ref"] = pick(ref, "id", "revision", "previous_revision")
+	}
+	return control
 }

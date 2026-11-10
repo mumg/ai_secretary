@@ -14,6 +14,8 @@ func TestChatInitialGoalAssessmentContract(t *testing.T) {
 	var schema M
 	check(json.Unmarshal(generationSchema("ChatStepPlan", M{"pipeline_phase": "planning"}), &schema))
 	batch := syntheticChatBatch()
+	batch["finish"] = M{"action": "verify", "achievements": []string{"Каталог плагинов прочитан"}}
+	delete(batch, "step_complete")
 	if workflowSchemaProblem(schema, batch) == "" {
 		t.Fatal("initial response can call tools before accepting the plan")
 	}
@@ -37,6 +39,11 @@ func TestChatInitialGoalAssessmentContract(t *testing.T) {
 	if problem := workflowSchemaProblem(schema, batch); problem != "" {
 		t.Fatal("accepted plan cannot execute a batch", problem)
 	}
+	if workflowSchemaProblem(schema, answer) == "" {
+		t.Fatal("successful execution can be forced into a fabricated blocked answer")
+	}
+	execution["batch_verification"] = M{"verified": false}
+	check(json.Unmarshal(generationSchema("ChatStepPlan", execution), &schema))
 	if workflowSchemaProblem(schema, answer) != "" {
 		t.Fatal("a confirmed obstacle cannot stop execution")
 	}

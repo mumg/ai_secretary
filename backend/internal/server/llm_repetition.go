@@ -67,12 +67,16 @@ func repeatingResourceBindings(text string) bool {
 }
 
 func llmRepetitionFailure(schema, content string) *llmFailure {
-	failure := &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}
+	failure := &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true, repetition: true}
 	if chatStepResponseSchema(schema) {
 		failure.message += ". Не повторяй каталоги идентификаторов: передавай инструменту только нужные file_id."
 		failure.invalidDecision = M{"unparsed_response": content, "generation_error": "repetition"}
 	}
 	return failure
+}
+
+func llmDecisionRecoverySchema(name string) bool {
+	return chatStepResponseSchema(name) || name == "ChatGoalReview" || name == "ChatBatchAchievementReview" || name == "ChatCompletionReview" || name == "ChatSkillSelection"
 }
 
 func llmTruncatedDecisionFailure(schema, content string) *llmFailure {

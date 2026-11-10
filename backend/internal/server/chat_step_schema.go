@@ -5,12 +5,139 @@ import (
 	"slices"
 )
 
+// Preparation uses built-in contracts even when the selectable catalog is
+// empty. Each function ID stays paired with its own exact argument schema.
+func chatPreparationCallSchema(components []M, allowed func(string) bool) M {
+	variants := []M{}
+	for _, tool := range components {
+		id := str(tool, "id")
+		if allowed(id) {
+			variants = append(variants, toolObject(M{"tool_id": M{"type": "string", "const": id}, "arguments": tool["parameters_schema"]}, "tool_id", "arguments"))
+		}
+	}
+	return M{"anyOf": variants}
+}
+
+// Keep the argument boundary beside its tool ID in the generation grammar.
+// Nested document bodies remain in the full catalog contract and are checked
+// exactly at dispatch; duplicating them here can exhaust the model window.
+func chatToolArgumentBoundary(schema M) M {
+	if len(schema) == 0 || schema["$ref"] != nil {
+		return M{"type": "object"}
+	}
+	out := M{}
+	for _, key := range []string{"type", "required", "additionalProperties", "minProperties", "maxProperties"} {
+		if value, exists := schema[key]; exists {
+			if key == "additionalProperties" {
+				if _, scalar := value.(bool); !scalar {
+					value = true
+				}
+			}
+			out[key] = value
+		}
+	}
+	if properties, exists := schema["properties"]; exists {
+		fields := M{}
+		for key, value := range obj(M{"properties": properties}, "properties") {
+			field := obj(M{"field": value}, "field")
+			shallow := M{}
+			for _, constraint := range []string{"type", "enum", "const", "format", "pattern", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"} {
+				if value, exists := field[constraint]; exists {
+					shallow[constraint] = value
+				}
+			}
+			if shallow["type"] == "array" {
+				// Explicit generic items keep the array shape without
+				// duplicating the complete document body in this grammar.
+				shallow["items"] = M{}
+			}
+			if shallow["pattern"] != nil {
+				// JSON Schema pattern searches within the string. Hosted
+				// grammars often require a full match; preserve search semantics
+				// explicitly so a suffix does not force a bare file extension.
+				if pattern, ok := shallow["pattern"].(string); ok {
+					shallow["pattern"] = `^[\s\S]*(?:` + pattern + `)[\s\S]*$`
+				}
+				// Some hosted grammar compilers silently return no choices
+				// when a pattern and length bounds share a string schema.
+				// Exact length limits remain checked before tool dispatch.
+				delete(shallow, "minLength")
+				delete(shallow, "maxLength")
+			}
+			fields[key] = shallow
+		}
+		out["properties"] = fields
+	}
+	for _, key := range []string{"anyOf", "allOf", "oneOf"} {
+		if branches, exists := schema[key]; exists {
+			variants := []M{}
+			for _, branch := range workflowRecords(branches) {
+				variants = append(variants, chatToolArgumentBoundary(branch))
+			}
+			// Relaxing nested branches can make oneOf overlap. anyOf keeps
+			// this boundary a superset of the exact runtime contract.
+			if key == "oneOf" {
+				out["allOf"] = append(workflowRecords(out["allOf"]), M{"anyOf": variants})
+			} else {
+				out[key] = variants
+			}
+		}
+	}
+	return out
+}
+
+func chatBatchCallSchema(tools []M) M {
+	variants := []M{}
+	for _, tool := range tools {
+		id := str(tool, "id")
+		if id == "" || chatSkillPreparationTool(id) {
+			continue
+		}
+		variants = append(variants, toolObject(M{
+			"tool_id":        M{"type": "string", "const": id},
+			"arguments":      chatToolArgumentBoundary(obj(tool, "input_schema")),
+			"require_review": M{"type": "boolean"},
+		}, "tool_id", "arguments"))
+	}
+	return M{"anyOf": variants}
+}
+
+func chatBatchFinishSchema() M {
+	return M{"anyOf": []M{
+		toolObject(M{"action": M{"type": "string", "const": "verify"}, "achievements": M{"type": "array", "minItems": 1, "maxItems": 20, "items": M{"type": "string", "minLength": 1, "maxLength": 2000}}}, "action", "achievements"),
+		toolObject(M{"action": M{"type": "string", "const": "plan_next_batch"}, "instruction": M{"type": "string", "minLength": 1, "maxLength": 2000}}, "action", "instruction"),
+	}}
+}
+
+func chatBatchBlockerKnown(input M) bool {
+	if review := obj(input, "batch_verification"); len(review) > 0 && review["verified"] == false {
+		return true
+	}
+	for _, observation := range workflowRecords(input["observations"]) {
+		switch str(observation, "status") {
+		case "invalid_call", "FAILED", "UNKNOWN", "REJECTED", "CANCELLED":
+			return true
+		}
+	}
+	for _, key := range []string{"skill_preparation", "context_preparation"} {
+		for _, result := range workflowRecords(input[key]) {
+			if str(result, "error") != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // chatStepGenerationSchema narrows the decision schema to the pipeline phase:
 // planning cannot call tools, execution runs batches of the current step and
 // may stop only with a confirmed obstacle, assessment answers or replans.
 // The initial assessment answers only an achieved goal; replanning after new
 // chat input or a rejected interpretation may also report a blocker.
-func chatStepGenerationSchema(base json.RawMessage, ids []string, phase string, hasPlan, replanning bool) json.RawMessage {
+func chatStepGenerationSchema(base json.RawMessage, ids []string, input M, name string) json.RawMessage {
+	phase := chatPipelineSchemaPhase(name, input)
+	hasPlan, replanning := len(obj(input, "execution_plan")) > 0, len(obj(input, "replan_request")) > 0
+	currentStepID := str(obj(input, "execution_step"), "id")
 	var schema M
 	check(json.Unmarshal(base, &schema))
 	branches := []M{}
@@ -22,6 +149,18 @@ func chatStepGenerationSchema(base json.RawMessage, ids []string, phase string, 
 			if phase != "execution" {
 				continue
 			}
+			if currentStepID != "" {
+				properties["execution_step_id"] = M{"type": "string", "const": currentStepID}
+			}
+			// New batches always plan their terminal model request before tools
+			// run. Legacy completion flags remain readable for in-flight tasks.
+			properties["finish"] = chatBatchFinishSchema()
+			if boolean(input, "batch_verification_due") {
+				properties["finish"] = workflowRecords(chatBatchFinishSchema()["anyOf"])[0]
+			}
+			delete(properties, "step_complete")
+			branch["required"] = []string{"action", "execution_step_id", "calls", "finish"}
+			delete(branch, "anyOf")
 			batchIDs := []string{}
 			for _, id := range ids {
 				if !chatSkillPreparationTool(id) {
@@ -31,7 +170,27 @@ func chatStepGenerationSchema(base json.RawMessage, ids []string, phase string, 
 			if len(batchIDs) > 0 {
 				obj(obj(obj(properties, "calls"), "items"), "properties")["tool_id"] = M{"type": "string", "enum": batchIDs}
 			}
+			if len(workflowRecords(input["tools"])) > 0 {
+				obj(properties, "calls")["items"] = chatBatchCallSchema(workflowRecords(input["tools"]))
+			}
+			if !chatBatchEmptyHandoffAllowed(obj(input, "batch_continuation")) {
+				if boolean(input, "batch_verification_due") {
+					branches = append(branches, branch)
+					continue
+				}
+				// Match the executor: no initial empty planning request, no
+				// handoff after only rejected calls, and no second empty handoff.
+				withCalls := workflowClone(branch)
+				obj(obj(withCalls, "properties"), "calls")["minItems"] = 1
+				verification := workflowClone(branch)
+				obj(verification, "properties")["finish"] = workflowRecords(chatBatchFinishSchema()["anyOf"])[0]
+				branches = append(branches, withCalls, verification)
+				continue
+			}
 		case "answer":
+			if phase == "execution" && (boolean(input, "batch_verification_due") || !chatBatchBlockerKnown(input)) {
+				continue
+			}
 			status := obj(obj(obj(properties, "completion"), "properties"), "status")
 			switch phase {
 			case "planning":
@@ -61,6 +220,7 @@ func chatStepGenerationSchema(base json.RawMessage, ids []string, phase string, 
 		case "prepare_skills":
 			obj(properties, "calls")["items"] = chatSkillPreparationCallSchema()
 		case "prepare_context":
+			obj(properties, "calls")["items"] = chatContextPreparationCallSchema()
 		default:
 			continue
 		}

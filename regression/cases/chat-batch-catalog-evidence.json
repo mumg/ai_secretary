@@ -1,0 +1,12 @@
+{
+  "id": "chat-batch-catalog-evidence",
+  "kind": "chat_batch_catalog_evidence",
+  "status": "implemented",
+  "condition": "The execution model already receives creator and preview contracts for a planned discovery step.",
+  "reported_behavior": "The batch reviewer sees no discovery calls and rejects available schemas twice, because its input omits the catalog actually provided to the executor.",
+  "expected_behavior": "Provide versioned evidence of the actual contracts sent after context packing. Validate current tool digest, step and plan revision; capability evidence does not prove execution.",
+  "checks": [
+    "TestBatchVerificationSeesOnlyActuallyOfferedCurrentContracts"
+  ],
+  "validation": "Fresh real run 11 reproduced repeated false rejection. Follow-up local checks and fresh run after installation are pending."
+}

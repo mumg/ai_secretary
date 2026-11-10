@@ -1,0 +1,13 @@
+{
+  "id": "chat-step-generation-repetition",
+  "kind": "chat_step_generation_repetition",
+  "status": "implemented",
+  "condition": "A fresh real-model request prepares a ten-page synthetic visual document using a method with many resource identifiers.",
+  "reported_behavior": "The decision generation repeats in its reasoning before any JSON is emitted. Three corrections with the same reasoning mode repeat and the task pauses before saving the document.",
+  "expected_behavior": "Regenerate the same decision once with the same evidence and schema without reasoning, validate it before execution, preserve completed actions and persistent model settings. Respect hosted API controls and bounded rejection fallback.",
+  "checks": [
+    "TestStepRepetitionRecoversOnceWithoutExecutingActions",
+    "TestRecoveryTemplateControlExcludesHostedOpenAI"
+  ],
+  "validation": "Real run 12 repeated three times and paused; the guard correctly rejected those responses. Focused tests cover successful recovery, repeated failure, temporary control rejection, unchanged schema/evidence/settings and zero tool execution. A fresh installed run is pending. Replaying the captured request with original schema property ordering and the effective reasoning control returned schema-valid JSON with a ten-slide save batch and zero reasoning characters. All selected local regressions passed. Fresh installed run 13 is pending."
+}

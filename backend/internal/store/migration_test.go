@@ -23,7 +23,7 @@ func TestLatestRevisionMatchesEmbeddedMigrations(t *testing.T) {
 }
 
 func TestUpgradeExistingRevisionPreservesData(t *testing.T) {
-	for _, start := range []int{21, 58, 67, 76, 106, 109, 121, 125, 127} {
+	for _, start := range []int{21, 58, 67, 76, 106, 109, 121, 125, 127, 128} {
 		t.Run(fmt.Sprint(start), func(t *testing.T) { testUpgradeExistingRevision(t, start) })
 	}
 }

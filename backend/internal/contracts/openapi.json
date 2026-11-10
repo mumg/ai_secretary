@@ -8637,6 +8637,48 @@
           }
         }
       }
+    },
+    "/api/v1/skills/{skill}/files/{path}": {
+      "get": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "Download an enabled skill resource by its stable path",
+        "parameters": [
+          {
+            "name": "skill",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Original resource bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource or enabled skill not found"
+          }
+        }
+      }
     }
   },
   "components": {

@@ -70,6 +70,7 @@ func (s *Server) workflowPluginRoutes() {
 		if step["state"] == "COMPLETED" {
 			if pluginBinary(p) {
 				b["output"] = q.pluginBinaryOutput(p, step, run, b)
+				q.pluginContextNormalization(step, run, obj(b, "output"), false)
 			}
 			if string(workflowJSON(step["output"])) != string(workflowJSON(b["output"])) {
 				fail(409, "Component result already saved")
@@ -109,6 +110,12 @@ func (s *Server) workflowPluginRoutes() {
 		}
 		if pluginBinary(p) {
 			b["output"] = q.pluginBinaryOutput(p, step, run, b)
+			if problem := q.pluginContextNormalization(step, run, obj(b, "output"), true); problem != "" {
+				q.wfExec(`UPDATE wf_steps SET state='FAILED',error=$2,lease_until=NULL,updated_at=now() WHERE id=$1`, step["id"], problem)
+				q.wfHistory(run["id"], step["id"], str(step, "node_id"), "context_normalization_conflict", M{"message": problem})
+				q.workflowRunState(run)
+				return M{"accepted": true}
+			}
 		}
 		output := obj(b, "output")
 		node, _ := workflowDecode(run["graph"]).node(str(step, "node_id"))
@@ -117,7 +124,7 @@ func (s *Server) workflowPluginRoutes() {
 			ports = []int{0}
 		}
 		component := workflowEffectiveComponent(node)
-		if pluginBinary(p) && (boolean(component, "binary_output") || str(component, "preview_format") != "") {
+		if pluginBinary(p) && (boolean(component, "binary_output") || str(component, "preview_format") != "" || len(obj(operation, "context_ref")) > 0) {
 			// Raw plugin output was checked before storage. The final envelope
 			// includes host-owned file or preview metadata, with its own schema.
 			component = workflowClone(component)

@@ -128,7 +128,7 @@ test('actual bundled font metrics keep Cyrillic text inside its declared box in 
 });
 test('preview rejects external images and overflowing blocks',async()=>{
  await assert.rejects(renderPresentationPreview({slides:[{id:'bad',blocks:[{type:'image',file_id:'outside',x:1,y:1,w:1,h:1}]}]},async()=>({data_base64:Buffer.from('<svg/>').toString('base64')})),/PNG\/JPEG/);
- await assert.rejects(renderPresentationPreview({slides:[{id:'bad',blocks:[{type:'text',text:'Overflow',x:13,y:7,w:2,h:2}]}]}),/exceeds canvas/);
+ await assert.rejects(renderPresentationPreview({slides:[{id:'bad',blocks:[{type:'text',text:'Overflow',x:13,y:7,w:2,h:2}]}]}),/block exceeds .*canvas:/);
 });
 test('worker keeps PNG bytes outside ordinary model output',async()=>{
  const {runToolWorker}=await import('../../plugin-sdk/tools.mjs');const controller=new AbortController();let completion;
@@ -271,4 +271,27 @@ test('inspection passes a corrected layout and reports a reduced font with the h
 test('inspect_pptx handler returns a plain result without preview or file output',async()=>{
  const result=await handlers().inspect_pptx({slides:[{id:'only',blocks:[{type:'text',text:'Учебный текст',x:1,y:1,w:6,h:1}]}]});
  assert.equal(result.ok,true);assert.equal(result.preview_output,undefined);assert.equal(result.binary_output,undefined);
+});
+test('inspection page filter cannot approve errors on another slide',async()=>{
+ const result=await inspectPresentation({page:1,theme:{min_font_size:18},slides:[
+  {id:'first',blocks:[{type:'text',text:'Первый учебный раздел',x:1,y:1,w:8,h:1,font_size:18}]},
+  {id:'second',blocks:[{type:'table',rows:[['A','B'],['1','2']],x:1,y:1,w:8,h:2,font_size:14}]},
+ ]});
+ assert.equal(result.ok,false,'A filtered response must not approve the entire invalid layout');
+ assert.equal(result.total_errors,1);assert.deepEqual(result.errors,[]);assert.equal(result.page,1);
+});
+
+test('inspection returns a canonical presentation and every automatic adjustment for context',async()=>{
+ const spec={theme:{min_font_size:18},slides:[{id:'normalized',title:'Учебный заголовок',notes:'Исходные заметки сохраняются дословно.',blocks:[{type:'text',text:'Учебная строка\nВторая строка\nТретья строка\nЧетвёртая строка',x:.6,y:1.3,w:10,h:1.4,font_size:24}]}]};
+ const original=structuredClone(spec),result=await inspectPresentation(spec);
+ assert.equal(result.ok,true);
+ assert.ok(result.presentation,'inspection must return the presentation actually laid out');
+ assert.ok(result.automatic_adjustments.length>0);
+ assert.ok(result.automatic_patch.length>0);
+ assert.equal(result.presentation.slides[0].notes,spec.slides[0].notes);
+ assert.ok(result.presentation.slides[0].blocks[0].font_size<24);
+ assert.deepEqual(spec,original,'inspection must not mutate the caller');
+ const repeated=await inspectPresentation(result.presentation);
+ assert.equal(repeated.ok,true);
+ assert.deepEqual(repeated.automatic_patch,[],'normalization must not create an endless context revision loop');
 });

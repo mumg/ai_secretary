@@ -156,7 +156,7 @@ func workflowComponent(id, label string, outputs ...string) M {
 		component["tool"] = true
 		component["idempotent"] = true
 		component["output_schema"] = toolResultSchema(id)
-		component["llm_instructions"] = "Используй для поиска адресатов по просьбе пользователя перед подготовкой письма. query — имя, логин или явно заданная почта, допускается =context.recipient_name. Результат в context.address_book: items содержат проверенные email и сведения источников, complete и truncated обозначают полноту. Если задан preferred_person_id и запрос соответствует имени и фамилии, приоритет у этой подтверждённой персоны ближнего круга. Явный email пользователя не заменяй. При нескольких равнозначных адресах, неполном ответе или сомнении запроси выбор через core.review. Не выдумывай email и не отправляй письмо только на основании имени."
+		component["llm_instructions"] = "Используй для поиска контактов и адресатов по поручению пользователя, в том числе перед подбором времени встречи или подготовкой письма. query — имя, логин или явно заданная почта, допускается =context.recipient_name. Исключённые адреса не возвращаются; автоматические имена авторов общего ящика с конфликтующими именами не считаются именами владельца ящика. Результат в context.address_book: items содержат проверенные email и сведения источников, complete и truncated обозначают полноту. Если задан preferred_person_id и запрос соответствует имени и фамилии, приоритет у этой подтверждённой персоны ближнего круга. Явный email пользователя не заменяй. При нескольких равнозначных адресах, неполном ответе или сомнении запроси выбор через core.review. Не выдумывай email и не отправляй письмо только на основании имени."
 		component["writes"] = []string{"context.address_book"}
 		obj(component, "parameters_schema")["required"] = []string{"query"}
 	}
@@ -272,6 +272,10 @@ func (q *request) workflowCatalog() []M {
 			}
 			c["id"] = str(p, "id") + ":" + str(c, "id")
 			c["plugin_id"], c["digest"] = p["id"], p["package_sha256"]
+			if inspection := qualifiedInspection(obj(c, "requires_inspection"), str(p, "id")); inspection != nil {
+				c["requires_inspection"] = inspection
+				c["llm_instructions"] = str(c, "llm_instructions") + " Ядро требует успешную инспекцию через " + str(inspection, "tool_id") + " для того же содержимого и версии перед запуском. Проверка схемы при сохранении её не заменяет."
+			}
 			c["package_id"], c["capability_id"] = p["package_id"], p["capability_id"]
 			c["source_label"], c["source_id"] = p["label"], p["source_id"]
 			c["hidden"] = p["package_id"] == "confluence_resources" && raw["id"] == "publish_page"

@@ -21,6 +21,7 @@
 | Запись и повторное использование знаний в AI-чате | [chat-memory-tools.md](chat-memory-tools.md) |
 | Состояние задачи, автокомпактификация, токенный бюджет и чтение исходников AI-чата | [chat-context-management.md](chat-context-management.md) |
 | Рабочие данные, решения и смысловой поиск внутри AI-чата | [chat-context-memory.md](chat-context-memory.md) |
+| Короткие идентификаторы модели и прямые ссылки статических ресурсов | [chat-model-references.md](chat-model-references.md) |
 | Предпросмотр по запросу и сборка из диалога | [chat-previews.md](chat-previews.md) |
 | Вложения AI-чата: скрепка, drag-and-drop и локальная передача | [chat-files.md](chat-files.md) |
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |

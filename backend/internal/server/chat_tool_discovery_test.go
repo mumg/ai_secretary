@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -174,6 +175,32 @@ func TestProgramStepContractsOutrankUnrelatedSkillDependencies(t *testing.T) {
 	tool := chatCatalogTool(available, str(preview, "id"))
 	if tool == nil || len(stringsArray(obj(tool, "input_schema")["required"])) != 1 {
 		t.Fatal("step lost the preview contract behind Jira dependencies")
+	}
+}
+
+func TestChatDiscoveryKeepsSearchedToolCallableBehindLargeSchemas(t *testing.T) {
+	inspect := M{"id": "synthetic:inspect", "name": "Inspect layout", "instructions": strings.Repeat("Inspect synthetic layout before creating or previewing a presentation. ", 1500), "input_schema": toolObject(M{"context_id": M{"type": "string"}, "context_revision": M{"type": "integer"}}, "context_id", "context_revision")}
+	create := M{"id": "synthetic:create", "name": "Create presentation", "instructions": strings.Repeat("Create synthetic presentation. ", 2000), "input_schema": inspect["input_schema"], "requires_inspection": M{"tool_id": inspect["id"]}}
+	preview := M{"id": "synthetic:preview", "name": "Preview presentation", "instructions": strings.Repeat("Preview synthetic presentation. ", 2000), "input_schema": inspect["input_schema"], "requires_inspection": M{"tool_id": inspect["id"]}}
+	catalog := []M{create, inspect, preview}
+	ranked := []M{create, inspect, preview}
+	// The latest explicit search returned preview first, while the accepted
+	// step and its generic lexical ranking still prefer create and inspect.
+	ranked = chatDiscoveredToolsFirst(catalog, ranked, []M{preview, create, inspect})
+	available := chatInspectionTools(catalog, chatAvailableTools(catalog, ranked, 32768))
+	if chatCatalogTool(available, str(preview, "id")) == nil || chatCatalogTool(available, str(inspect, "id")) == nil {
+		t.Fatal("a searched preview disappears from the model's callable tools", len(available))
+	}
+	input := M{"pipeline_phase": "execution", "execution_step": M{"id": "current"}, "tools": available}
+	var schema M
+	check(json.Unmarshal(generationSchema("ChatStepPlan", input), &schema))
+	decision := M{"action": "batch", "execution_step_id": "current", "calls": []M{{"tool_id": preview["id"], "arguments": M{"context_id": "synthetic-record", "context_revision": 1}}}, "finish": M{"action": "verify", "achievements": []string{"Preview is displayed"}}}
+	if !workflowValidateSchema(schema, decision) {
+		t.Fatal("the searched preview cannot be selected by the generated response grammar")
+	}
+	updated := chatDiscoveredToolsFirst(catalog, ranked, []M{{"id": "removed:tool"}, {"id": preview["id"], "instructions": "Obsolete contract"}})
+	if updated[0]["id"] != preview["id"] || updated[0]["instructions"] != preview["instructions"] {
+		t.Fatal("discovery reused a removed or obsolete contract")
 	}
 }
 

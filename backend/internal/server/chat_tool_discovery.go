@@ -94,25 +94,111 @@ func chatAvailableTools(catalog, loaded []M, window ...int) []M {
 			seen[id] = true
 		}
 	}
+	// Core preparation readers are known without discovery, including memory
+	// and source readers that were not in the small execution kernel above.
+	for _, tool := range catalog {
+		id := str(tool, "id")
+		if chatPlannerContextRead(id) && !seen[id] {
+			items = append(items, tool)
+			seen[id] = true
+		}
+	}
 	// Discovery gets its own allowance; the kernel cannot starve it.
 	used := 0
+	referenceOwner := ""
 	for _, old := range loaded {
 		id := str(old, "id")
 		tool := chatCatalogTool(catalog, id)
 		if tool == nil || seen[id] {
 			continue
 		}
+		if used == 0 && boolean(tool, "supports_context_reference") {
+			referenceOwner, _, _ = strings.Cut(id, ":")
+		}
 		size := llmTokenSize(tool)
 		// Never replace the primary contract for the accepted step with an
 		// unrelated smaller tool just because its schema exceeds the share.
 		// The request-wide token budget still checks the complete prompt.
 		if used > 0 && used+size > limit {
-			continue // tools.search remains available inside the script.
+			owner, _, _ := strings.Cut(id, ":")
+			compact := M(nil)
+			if referenceOwner != "" && owner == referenceOwner {
+				compact = chatReferenceOnlyContract(tool)
+			}
+			if compact != nil {
+				tool, size = compact, llmTokenSize(compact)
+			} else if size > 1500 {
+				continue
+			}
 		}
 		items, used = append(items, tool), used+size
 		seen[id] = true
 	}
 	return items
+}
+
+// A known sibling remains callable through the host's existing context
+// transport without repeating the whole inline document schema. This is a
+// strict subset of the published contract; dispatch still validates it fully.
+func chatReferenceOnlyContract(tool M) M {
+	if !boolean(tool, "supports_context_reference") {
+		return nil
+	}
+	schema := workflowClone(obj(tool, "input_schema"))
+	properties := obj(schema, "properties")
+	for _, keyword := range []string{"$ref", "oneOf", "allOf", "not", "if", "then", "else", "dependentSchemas"} {
+		if schema[keyword] != nil {
+			return nil
+		}
+	}
+	if properties["context_id"] == nil || properties["context_revision"] == nil {
+		return nil
+	}
+	kept := M{}
+	for name, value := range properties {
+		typeName := str(obj(M{"schema": value}, "schema"), "type")
+		if name == "context_patch" || name == "context_id" || name == "context_revision" || typeName == "string" || typeName == "integer" || typeName == "number" || typeName == "boolean" {
+			kept[name] = value
+		}
+	}
+	for _, name := range stringsArray(schema["required"]) {
+		if kept[name] == nil {
+			return nil
+		}
+	}
+	if branches := workflowRecords(schema["anyOf"]); len(branches) > 0 {
+		found := false
+		for _, branch := range branches {
+			required := stringsArray(branch["required"])
+			if !slices.Contains(required, "context_id") || !slices.Contains(required, "context_revision") {
+				continue
+			}
+			valid := true
+			for _, name := range required {
+				valid = valid && kept[name] != nil
+			}
+			if valid {
+				schema["anyOf"] = []M{branch}
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil
+		}
+	}
+	schema["properties"], schema["additionalProperties"] = kept, false
+	required := stringsArray(schema["required"])
+	for _, name := range []string{"context_id", "context_revision"} {
+		if !slices.Contains(required, name) {
+			required = append(required, name)
+		}
+	}
+	schema["required"] = required
+	result := workflowClone(tool)
+	result["input_schema"], result["context_reference_only"] = schema, true
+	result["instructions"] = "Сокращённый контракт: вызывай по context_id/context_revision сохранённого макета. Полная схема данных доступна в результате core.tools.search; для inline-вызова перечитай полный контракт. " + str(tool, "instructions")
+	return result
 }
 
 func chatMergeTools(first, second []M, limit int) []M {
@@ -127,6 +213,19 @@ func chatMergeTools(first, second []M, limit int) []M {
 		}
 	}
 	return items
+}
+
+func chatDiscoveredToolsFirst(catalog, ranked, discovered []M) []M {
+	// The last explicit search is more specific than lexical guesses for an
+	// earlier plan step. Keep its first current contract callable even when
+	// a larger creator/inspector would otherwise consume the whole allowance.
+	// Resolve against today's catalog, never a persisted schema snapshot.
+	for _, candidate := range discovered {
+		if current := chatCatalogTool(catalog, str(candidate, "id")); current != nil {
+			return chatMergeTools([]M{current}, ranked, len(catalog))
+		}
+	}
+	return ranked
 }
 
 func chatUserMessages(history any) []M {

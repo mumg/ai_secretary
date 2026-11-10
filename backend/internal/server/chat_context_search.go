@@ -188,7 +188,7 @@ func (q *request) chatReadContextSource(original, args M) M {
 	current := q.one("SELECT id,session_id,created_at FROM chat_requests WHERE id=$1", original["id"])
 	rows := q.rows(`SELECT s.*`+chatContextScopedSources+` AND s.id::text=$4`, current["session_id"], current["created_at"], current["id"], str(args, "source_id"))
 	if len(rows) != 1 {
-		fail(404, "Источник текущего чата не найден")
+		fail(404, q.chatContextSourceRecovery(current, args))
 	}
 	source := rows[0]
 	result := executionResultPage(M{"text": source["content"]}, args)

@@ -1,0 +1,13 @@
+{
+  "id": "chat-plugin-input-resource-id-typo",
+  "kind": "chat_plugin_input_resource_typo",
+  "status": "implemented",
+  "condition": "A synthetic ten-slide layout includes a font resource UUID with one mistyped hexadecimal character. The current method also contains valid logo and font resources.",
+  "reported_behavior": "The input transport returns Input file is unavailable without the failing parameter path. The model repeats inspection three times without correcting the stored UUID.",
+  "expected_behavior": "Name the exact input path and offer a unique one-character-neighbor resource only from the active same-version method. Never mutate parameters or expose another method or ambiguous candidates. Preserve direct read API not-found behavior.",
+  "checks": [
+    "TestUnavailablePluginInputNamesPathAndOnlyCurrentSkillCandidate",
+    "TestSkillResourcesThroughToolsAndLeases"
+  ],
+  "validation": "Fresh real run 13 saved ten slides including logos and two fonts, but one font UUID had a single-character typo. Focused binary/workspace tests, ambiguity/scope checks and lease-resource checks passed. Fresh run after installation is pending."
+}

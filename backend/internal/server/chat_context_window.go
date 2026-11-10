@@ -47,8 +47,11 @@ func chatHistoryTokenIndex(history any, budget int) []M {
 }
 
 func chatEssentialContextTool(id string) bool {
+	if chatPlannerContextRead(id) || chatSkillPreparationTool(id) {
+		return true
+	}
 	switch id {
-	case "core.files.list", "core.files.read_text", "core.chat_context.list_messages", "core.chat_context.read_message", "core.chat_context.list", "core.chat_context.read", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.remember", "core.chat_context.search", "core.chat_context.read_preview", "core.chat_context.read_source", "core.tools.search", "core.execution.result", "core.skills.search", "core.skills.read", "core.skills.read_file", "core.context.refresh":
+	case "core.files.list", "core.files.read_text", "core.chat_context.save", "core.chat_context.patch", "core.chat_context.remember", "core.tools.search":
 		return true
 	}
 	return false
@@ -137,7 +140,10 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 					page["stored"], page["reader"] = true, "core.chat_context.read_message"
 					row["result"] = page
 				} else {
-					row["result"] = M{"stored": true, "reader": "core.execution.result", "run_id": sourceRun, "instruction": "Результат сохранён; прочитайте нужную часть по исходному run_id."}
+					result := chatResultControlFacts(obj(row, "result"))
+					result["stored"], result["reader"], result["run_id"] = true, "core.execution.result", sourceRun
+					result["instruction"] = "Результат сохранён; context_ref и счётчики остаются фактическими. Детали читайте по исходному run_id."
+					row["result"] = result
 				}
 				row["context_compacted"] = true
 				changed = true
@@ -325,6 +331,7 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 	}
 	window := obj(packed, "context_window")
 	window["budget_source"], window["server_limit_known"] = source, known
+	q.chatRecordOfferedTools(str(row, "id"), packed)
 	return packed, system, nil
 }
 
