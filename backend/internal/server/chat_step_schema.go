@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 )
 
 // Preparation uses built-in contracts even when the selectable catalog is
@@ -56,7 +57,7 @@ func chatToolArgumentBoundary(schema M) M {
 				// grammars often require a full match; preserve search semantics
 				// explicitly so a suffix does not force a bare file extension.
 				if pattern, ok := shallow["pattern"].(string); ok {
-					shallow["pattern"] = `^[\s\S]*(?:` + pattern + `)[\s\S]*$`
+					shallow["pattern"] = chatSearchPattern(pattern)
 				}
 				// Some hosted grammar compilers silently return no choices
 				// when a pattern and length bounds share a string schema.
@@ -317,4 +318,55 @@ func chatStepGenerationSchema(base json.RawMessage, ids []string, input M, name 
 	}
 	schema["anyOf"] = branches
 	return workflowJSON(schema)
+}
+
+// chatSearchPattern rewrites a JSON Schema pattern (search semantics) as an
+// equivalent full-match expression. Anchors stay outside the group: OpenAI
+// strict decoding returns an empty answer for "(?:\\.pptx$)[\\s\\S]*$".
+func chatSearchPattern(pattern string) string {
+	escaped := func(index int) bool {
+		count := 0
+		for i := index - 1; i >= 0 && pattern[i] == '\\'; i-- {
+			count++
+		}
+		return count%2 == 1
+	}
+	depth, class, alternation := 0, false, false
+	for i := 0; i < len(pattern); i++ {
+		if escaped(i) {
+			continue
+		}
+		switch c := pattern[i]; {
+		case class:
+			class = c != ']'
+		case c == '[':
+			class = true
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == '|' && depth == 0:
+			alternation = true
+		}
+	}
+	start := strings.HasPrefix(pattern, "^")
+	end := strings.HasSuffix(pattern, "$") && !escaped(len(pattern)-1)
+	if alternation || pattern == "" {
+		return `^[\s\S]*(?:` + pattern + `)[\s\S]*$`
+	}
+	core := pattern
+	if start {
+		core = core[1:]
+	}
+	if end && len(core) > 0 {
+		core = core[:len(core)-1]
+	}
+	prefix, suffix := `^[\s\S]*`, `[\s\S]*$`
+	if start {
+		prefix = "^"
+	}
+	if end {
+		suffix = "$"
+	}
+	return prefix + "(?:" + core + ")" + suffix
 }

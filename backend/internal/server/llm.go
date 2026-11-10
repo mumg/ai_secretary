@@ -611,10 +611,28 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	}
 	var wireSchema json.RawMessage
 	openAIWrapped := false
+	var strictDecoder *openAIStrictDecoder
+	var strictSchema json.RawMessage
 	if schema != "" && sections == nil {
 		wireSchema = references.schema(generationSchema(schema, schemaUser))
 		if str(cfg, "provider") == "openai" {
+			decisionSchema := wireSchema
 			wireSchema, openAIWrapped = openAIResponseSchema(wireSchema)
+			// Hosted OpenAI ignores the schema unless strict; other hosts
+			// registered as "openai" already constrain without it.
+			if openAIStrictHost(cfg) {
+				if strict, ok := openAIStrictSchema(wireSchema); ok {
+					if decoder, err := newOpenAIStrictDecoder(decisionSchema); err == nil {
+						wireSchema, strictSchema, strictDecoder = strict, strict, decoder
+						instruction := "Strict response schema: a field described as \"" + openAIStrictJSONHint + "\" holds a JSON value encoded as a string; use null for an optional field you omit."
+						if str(messages[0], "role") == "system" {
+							messages[0]["content"] = instruction + "\n\n" + str(messages[0], "content")
+						} else {
+							messages = append([]M{{"role": "system", "content": instruction}}, messages...)
+						}
+					}
+				}
+			}
 			if openAIWrapped {
 				instruction := `Transport format: return one JSON object with exactly one field "response". Put the entire requested decision inside "response", preserving all its fields and constraints. This wrapper is transport metadata, not an additional task.`
 				// Some compatible providers require exactly one leading system
@@ -691,7 +709,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 		}
 		if schema != "" && sections == nil {
-			payload["response_format"] = M{"type": "json_schema", "json_schema": M{"name": "response", "schema": wireSchema}}
+			jsonSchema := M{"name": "response", "schema": wireSchema}
+			if strictDecoder != nil {
+				jsonSchema["strict"] = true
+			}
+			payload["response_format"] = M{"type": "json_schema", "json_schema": jsonSchema}
 		}
 	}
 
@@ -798,6 +820,12 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		// authentication/rate-limit statuses must keep their meaning.
 		contextRefusal := providerDiagnostic == "context_limit" && response.StatusCode != http.StatusUnauthorized && response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusTooManyRequests
 		permanent = permanent || contextRefusal
+		if strictDecoder != nil && response.StatusCode == http.StatusBadRequest && strings.Contains(capture.body.String(), "response_format") {
+			// The next attempt of this decision uses the ordinary format.
+			openAIStrictReject(strictSchema)
+			slog.Warn("OpenAI strict response schema rejected; falling back", "schema", schema, "purpose", purpose)
+			return nil, &llmFailure{message: "Провайдер отклонил строгую схему ответа; следующая попытка использует обычный формат", unavailable: true}
+		}
 		message := fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)
 		if lower := strings.ToLower(capture.body.String()); reasoningSent && permanent && (strings.Contains(lower, "think") || strings.Contains(lower, "reasoning") || strings.Contains(lower, "chat_template_kwargs")) {
 			return nil, &llmFailure{message: message + ": режим рассуждений не поддерживается", thinkingUnsupported: true, terminal: true}
@@ -1017,10 +1045,14 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		return result, nil
 	}
-	if openAIWrapped {
-		return parseOpenAIResponse(content, schema, references.resolve)
+	resolvers := []func(M) (M, error){references.resolve}
+	if strictDecoder != nil {
+		resolvers = append([]func(M) (M, error){strictDecoder.resolve}, resolvers...)
 	}
-	return parseLLMContent(content, schema, references.resolve)
+	if openAIWrapped {
+		return parseOpenAIResponse(content, schema, resolvers...)
+	}
+	return parseLLMContent(content, schema, resolvers...)
 }
 
 // Source text reaches the model as written: escaped &, < and > would cost

@@ -87,12 +87,17 @@ func TestChatToolBoundaryAvoidsPatternLengthGrammarConflict(t *testing.T) {
 }
 
 func TestChatToolBoundaryPreservesPatternSearchSemantics(t *testing.T) {
-	for _, pattern := range []string{`\.[Dd][Oo][Cc][Xx]$`, `^synthetic\.docx$`, `doc|sheet`} {
+	for _, pattern := range []string{`\.[Dd][Oo][Cc][Xx]$`, `^synthetic\.docx$`, `doc|sheet`, `^synthetic`, `docx`, `\$$`} {
 		full := toolObject(M{"filename": M{"type": "string", "pattern": pattern}}, "filename")
 		boundary := chatToolArgumentBoundary(full)
 		generated := str(obj(obj(boundary, "properties"), "filename"), "pattern")
-		if !strings.HasPrefix(generated, `^[\s\S]*(?:`) {
-			t.Fatal("search pattern still compiles as an extension-only full match", generated)
+		if !strings.HasPrefix(generated, "^") || !strings.HasSuffix(generated, "$") {
+			t.Fatal("generated pattern is not an explicit full match", generated)
+		}
+		// OpenAI strict decoding returns an empty answer when an anchor sits
+		// inside a group followed by more pattern.
+		if strings.Contains(strings.ReplaceAll(generated, `\$`, ""), "$)") {
+			t.Fatal("anchor inside a group breaks hosted strict decoding", generated)
 		}
 		for _, name := range []string{"synthetic.docx", "directory\nsynthetic.DOCX", "a-sheet-file.txt", "bad.txt"} {
 			value := M{"filename": name}
