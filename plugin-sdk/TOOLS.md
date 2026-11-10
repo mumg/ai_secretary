@@ -30,6 +30,15 @@ A configured source publishes each tool as `<plugin_instance_id>:<tool_id>`.
 `input_schema` and `output_schema` describe JSON objects. `instructions` explain
 when to use the tool, required evidence, ambiguity, error recovery, and effects.
 `examples` contain an `arguments` object validated against `input_schema`.
+
+`requires_inspection: {tool_id, data_fields}` optionally names a companion
+read-only, idempotent tool returning `ok: boolean`. Before dispatch, the host
+requires a completed positive inspection for the same named input fields,
+package digest and context ID/revision. `tool_id` is local to the package or
+source capability; all `data_fields` must exist in both input schemas. Keep
+presentation-specific fields and inspector names in the plugin declaration.
+Apply `context_patch` through the inspector, then call the consumer with its
+returned revision. See the [behavioral contract](../requirements/tool-catalog.md#предварительная-инспекция-результата).
 `side_effects` and `idempotent` are execution properties, not authorization.
 Authorization is a chat context flag: `requires_permission` names the flag a
 tool needs (`send_mail`, `calendar_write`, `task_write`, `memory_write`,
@@ -237,6 +246,14 @@ content validation can still fail; that failure must not be reported as a
 created file or image. A real export remains an explicit tool call when needed.
 
 Workspace ownership and reference-aware cleanup: [requirements](../requirements/plugins/file-workspaces.md).
+
+A read-only tool with a context-reference input can declare
+`context_patch_output: "automatic_patch"`. That declared output property must
+be an array of JSON Patch operations. The host applies it to the leased working
+record, validates the resulting input, and returns its actual `context_ref`.
+Return the normalized document and an explanation of automatic adjustments as
+ordinary declared output fields so the model can inspect and save inline results.
+Behavior, retries and conflicts: [catalog requirements](../requirements/tool-catalog.md#предварительная-инспекция-результата).
 
 ### Explicit file inputs and connector notifications
 

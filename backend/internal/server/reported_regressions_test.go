@@ -271,6 +271,139 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Kind == "chat_skill_core_functions" {
 				TestChatSkillPreparationCoreContractsAlwaysKnown(t)
 				TestChatSkillPreparationAfterMistakenToolSearch(t)
+				TestChatContextPreparationCoreContractsAlwaysKnown(t)
+				TestChatContextPreparationReadersSurviveCatalogReduction(t)
+				return
+			}
+			if tc.Kind == "chat_read_completion_loop" {
+				TestChatExecutionSchemaPinsCurrentStep(t)
+				TestChatReadOnlyPlanFinishesAfterRejectedBlockedAnswer(t)
+				TestChatVerifiedGoalCanFinishAfterSuccessfulPreview(t)
+				TestChatBatchFinishIsPlannedBeforeExecution(t)
+				TestChatBatchReviewChecksOnlyListedAchievements(t)
+				TestChatBatchContinuationPlansOnlyAfterResults(t)
+				TestChatBatchSuccessDoesNotOfferForcedBlockedAnswer(t)
+				TestChatBatchUpgradeReusesCompletedLegacyCall(t)
+				TestChatBatchRestoresAssessmentWithoutInventingStepCompletion(t)
+				TestChatBatchPartialAchievementStillRequiresRemainingWork(t)
+				return
+			}
+			if tc.Kind == "chat_batch_empty_continuation" {
+				TestChatBatchSchemaRejectsEmptyContinuationWithoutFreshResults(t)
+				TestChatBatchEmptyContinuationConsumesNewResultsOnce(t)
+				TestChatBatchContinuationPlansOnlyAfterResults(t)
+				return
+			}
+			if tc.Kind == "chat_calendar_availability_reference" {
+				TestChatCalendarRejectsContactIDBeforeDispatch(t)
+				TestChatCalendarReferencesRequireFreshSnapshots(t)
+				TestChatCalendarToolSchemaExposesPrerequisite(t)
+				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
+				TestDynamicChatToolTimezoneNeedsNoModelConversion(t)
+				return
+			}
+			if tc.Kind == "address_book_shared_mailbox_ignore_list" {
+				TestAddressBookSharedMailboxNamesAreNotPeople(t)
+				TestAddressBookExcludedLocalContactsBeforeLimit(t)
+				TestAddressBookExcludedExternalContactsAfterCache(t)
+				return
+			}
+			if tc.Kind == "chat_presentation_inspection_bypassed" {
+				TestChatInspectionRequiredBeforeRender(t)
+				TestChatInspectionTracksRevisionAndResolvedData(t)
+				TestChatInspectionRejectsNegativeAndForeignEvidence(t)
+				TestChatBatchCannotDeferVerificationIndefinitely(t)
+				TestChatBatchContinuationReachesRequiredCheckpoint(t)
+				TestChatBatchCheckpointRequiresTheAcceptedExpectation(t)
+				TestChatBatchVerifierSeesActualSavedNotes(t)
+				TestChatScalarSavePointsToPatch(t)
+				TestPluginInspectionContractIsValidated(t)
+				TestOfficeInspectionDeclarationMatchesSchemas(t)
+				ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=inspection", "../../../plugins/office/presentation-preview.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("Office inspection regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_review_repetition_before_preview" {
+				TestLLMReviewRepetitionRetriesOnlyOnce(t)
+				TestLLMRepetitiveStreamStopsBeforeSuccess(t)
+				return
+			}
+			if tc.Kind == "chat_step_generation_repetition" {
+				TestStepRepetitionRecoversOnceWithoutExecutingActions(t)
+				TestRecoveryTemplateControlExcludesHostedOpenAI(t)
+				return
+			}
+			if tc.Kind == "chat_plugin_input_resource_typo" {
+				TestUnavailablePluginInputNamesPathAndOnlyCurrentSkillCandidate(t)
+				TestSkillResourcesThroughToolsAndLeases(t)
+				return
+			}
+			if tc.Kind == "chat_model_short_references" {
+				TestChatModelReferencesRoundTripScopeAndStaticLinks(t)
+				TestChatModelReferencesCrossActualLLMBoundary(t)
+				return
+			}
+			if tc.Kind == "chat_plugin_patch_missing_revision" {
+				TestChatInspectionPatchReturnsActualContextRevision(t)
+				TestChatInspectionNegativeResultStillReturnsCommittedRevision(t)
+				TestChatContextPatchAndPluginShareCommittedVersion(t)
+				return
+			}
+			if tc.Kind == "chat_context_index_reuse" {
+				TestChatBatchVerifiedResultCanReuseContextIndex(t)
+				return
+			}
+			if tc.Kind == "chat_discovered_contract_dropped" {
+				TestChatDiscoveryKeepsSearchedToolCallableBehindLargeSchemas(t)
+				TestProgramStepContractsOutrankUnrelatedSkillDependencies(t)
+				TestChatDiscoveryKeepsSiblingContextContracts(t)
+				return
+			}
+			if tc.Kind == "chat_required_skill_preparation" {
+				TestSkillSearchMatchesInflectionsWithoutStopWordNoise(t)
+				TestApplicableSkillRoutesTextTaskBeforeConversationAnswer(t)
+				TestApplicableSkillIsLoadedAndCannotBeSkippedAtCompletion(t)
+				TestLLMSkillSelectionRepetitionRetriesOnlyOnce(t)
+				return
+			}
+			if tc.Kind == "chat_inspection_normalization" {
+				TestInspectionAutomaticPatchIsSavedAndAuthorizesItsActualRevision(t)
+				TestInspectionConcurrentNormalizationDoesNotOverwriteEdits(t)
+				TestLargeInspectionKeepsActualRevisionAndControlFacts(t)
+				TestCompletionReviewReceivesCurrentSavedBodies(t)
+				return
+			}
+			if tc.Kind == "chat_undeclared_inspection" {
+				TestUndeclaredInspectionIsNotInventedForPlugin(t)
+				TestChatDiscoveryDoesNotPromoteAnotherDocumentFamily(t)
+				TestToolArgumentsIdentifyOnlyUniqueDeclaredSibling(t)
+				return
+			}
+			if tc.Kind == "chat_source_reference_wrong_identifier" {
+				TestChatContextSourceIDsAreNotFileOrRunIDs(t)
+				TestChatContextSourceReferencesRemainScoped(t)
+				return
+			}
+			if tc.Kind == "chat_tool_argument_pairing" {
+				TestChatBatchSchemaPairsToolWithItsArguments(t)
+				TestChatToolArgumentBoundaryRemainsASuperset(t)
+				TestChatToolBoundaryDescribesArrayItems(t)
+				TestChatToolBoundaryAvoidsPatternLengthGrammarConflict(t)
+				TestChatToolBoundaryPreservesPatternSearchSemantics(t)
+				return
+			}
+			if tc.Kind == "chat_batch_catalog_evidence" {
+				TestBatchVerificationSeesOnlyActuallyOfferedCurrentContracts(t)
+				return
+			}
+			if tc.Kind == "chat_batch_checkpoint_answer_bypass" {
+				TestChatBatchMandatoryVerificationDoesNotOfferBlocked(t)
+				TestChatBatchMandatoryVerificationRejectsAnswerAtDispatch(t)
+				TestChatBatchContinuationReachesRequiredCheckpoint(t)
 				return
 			}
 			if tc.Kind == "chat_goal_narrowed_at_preview" {

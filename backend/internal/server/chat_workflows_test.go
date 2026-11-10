@@ -26,7 +26,22 @@ func chatWorkflowModel(t *testing.T, s *Server, respond func(M) any, policies ..
 		messages := workflowRecords(body["messages"])
 		check(json.Unmarshal([]byte(str(messages[len(messages)-1], "content")), &input))
 		var answer any
-		if boolean(input, "delivery_checkpoint") && len(policies) > 3 && policies[3] != nil {
+		if boolean(input, "skill_selection") {
+			answer = M{"skill_ids": []string{}}
+			if len(policies) > 5 && policies[5] != nil {
+				answer = policies[5](input)
+			}
+		} else if boolean(input, "batch_achievement_review") {
+			if len(policies) > 4 && policies[4] != nil {
+				answer = policies[4](input)
+			} else {
+				checks := []M{}
+				for _, achievement := range workflowRecords(input["achievements_to_verify"]) {
+					checks = append(checks, M{"achievement_id": achievement["achievement_id"], "status": "met", "evidence": "Synthetic expected result is available"})
+				}
+				answer = M{"checks": checks}
+			}
+		} else if boolean(input, "delivery_checkpoint") && len(policies) > 3 && policies[3] != nil {
 			answer = policies[3](input)
 		} else if boolean(input, "delivery_checkpoint") {
 			answer = M{"complete": false, "answer": "", "basis": "", "remaining": "Continue the controlled fixture"}

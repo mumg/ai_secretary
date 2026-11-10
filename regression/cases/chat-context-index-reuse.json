@@ -1,0 +1,12 @@
+{
+  "id": "chat-context-index-reuse",
+  "kind": "chat_context_index_reuse",
+  "status": "implemented",
+  "condition": "A synthetic large saved layout has already returned its index at an explicit current revision. A later batch repeats the same read while its listed achievements are independently confirmed from the saved content.",
+  "reported_behavior": "The duplicate read is rejected as an invalid call. Achievement review confirms the layout, but the rejected read prevents step completion. The model repeatedly reads the same index and searches for already known tools until the chat pauses.",
+  "expected_behavior": "An identical completed index read at the same current revision and in the same chat reuses its original result reference without dispatch, a new workflow run or an error. Original run provenance remains visible. Only a positive planned achievement review advances the step; an unknown verdict, changed revision or other operation errors remain blocking. The context-reader contract describes direct model use without obsolete script instructions.",
+  "checks": [
+    "TestChatBatchVerifiedResultCanReuseContextIndex"
+  ],
+  "validation": "Fresh real-model run 7 reproduced a positive layout verdict followed by a pause caused by duplicate index reads. A focused real-executor test failed before the fix. Local checks and a fresh full run after installation are pending."
+}

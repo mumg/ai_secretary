@@ -79,7 +79,7 @@ func openAIResponseProgress(content string) string {
 	return inner
 }
 
-func parseOpenAIResponse(content, schema string) (M, error) {
+func parseOpenAIResponse(content, schema string, resolvers ...func(M) (M, error)) (M, error) {
 	var envelope map[string]json.RawMessage
 	if json.Unmarshal([]byte(content), &envelope) != nil {
 		if extracted, problem := llmJSONObject(content); problem == "" {
@@ -92,5 +92,5 @@ func parseOpenAIResponse(content, schema string) (M, error) {
 		}
 		return nil, &llmFailure{message: "Ответ модели не соответствует объектной оболочке OpenAI"}
 	}
-	return parseLLMContent(string(envelope["response"]), schema)
+	return parseLLMContent(string(envelope["response"]), schema, resolvers...)
 }

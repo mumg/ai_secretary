@@ -342,11 +342,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   let memoryProjectsLoaded = false;
   const memoryStatus = s => tr(({ACTIVE:"Действующие",REVIEW:"Требует проверки",PROPOSED:"Предложения",CANCELLED:"Отменённые",SUPERSEDED:"Заменённые"})[s] || s);
-  function chatScopeQuery() { return encodeURIComponent($("chat-project").value === "*" ? "all" : $("chat-project").value || "common"); }
-  function chatInScope(row) {
-    const project=$("chat-project").value;
-    return project==="*" ? Boolean(row.all_projects) : !row.all_projects && (project ? (row.tag_ids || []).length===1 && row.tag_ids[0]===project : !(row.tag_ids || []).length);
-  }
   async function loadMemoryProjects(force=false) {
     if(memoryProjectsLoaded && !force) return;
     const projects=await api("/admin/tags");
@@ -379,7 +374,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   $("create-memory").onclick=()=>memoryEditor();
   for(const id of ["memory-project","memory-status","memory-kind"]) $(id).onchange=()=>{detailSerial++;detailController?.abort();state.selected=null;state.detail=null;state.detailKey="";view().rows=[];setDetail(`<p>${tr("Выберите запись слева.")}</p>`);void loadList();};
-  $("chat-project").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=null;state.chatScope=$("chat-project").value;state.chatRows=[];state.chatSessions=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
+  $("chat-project").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatScope=$("chat-project").value;restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
   $("detail").addEventListener("click",async ev=>{
     const button=ev.target.closest("button");if(!button)return;
     if(button.hasAttribute("data-knowledge-more")) {
@@ -1554,7 +1549,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     chatBusy=true;const revision=chatRevision;
     try {
       await loadMemoryProjects();if(revision!==chatRevision)return;
-      const sessions=await api(`/chat/sessions?limit=500&include_objects=true&scope=${chatScopeQuery()}`);
+      const sessions=await api('/chat/sessions?limit=500&include_objects=true');
       if(revision!==chatRevision)return;
       state.chatSessions=sessions;
       if(!sessions.some(session=>session.id===state.chatSession)) {
@@ -1567,7 +1562,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const session=state.chatSession;
       if(state.chatRowsSession!==session){state.chatRows=[];state.chatRowsSession=session;restoreChatDraft();}
       if(state.pendingChatDraft?.scope===$("chat-project").value){$("message").value=state.pendingChatDraft.value;state.pendingChatDraft=null;saveChatDraft();}
-      const rows=session ? (await api(`/chat/requests?limit=100&session_id=${encodeURIComponent(session)}&scope=${chatScopeQuery()}`)).filter(chatInScope) : [];
+      const rows=session ? await api(`/chat/requests?limit=100&session_id=${encodeURIComponent(session)}`) : [];
       if(revision!==chatRevision||session!==state.chatSession)return;
       const initial=!state.chatRows.length;
       const byId=new Map(state.chatRows.map(row=>[row.id,row]));rows.forEach(row=>byId.set(row.id,{...row,live:row.status==="COMPLETED"||row.status==="FAILED"?undefined:(byId.get(row.id)?.live||row.live)}));
@@ -2258,14 +2253,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     button.disabled = true;
     try {
       const rows = await api(
-        `/chat/requests?limit=100&session_id=${encodeURIComponent(state.chatSession||"")}&scope=${chatScopeQuery()}&before=${state.chatRows[0].id}`,
+        `/chat/requests?limit=100&session_id=${encodeURIComponent(state.chatSession||"")}&before=${state.chatRows[0].id}`,
       );
       if (revision !== chatRevision) return;
       const scroller = $("chat-scroll"),
         height = scroller.scrollHeight,
         top = scroller.scrollTop;
       state.chatRows = [
-        ...rows.filter(chatInScope).filter((r) => !state.chatRows.some((old) => old.id === r.id)),
+        ...rows.filter((r) => !state.chatRows.some((old) => old.id === r.id)),
         ...state.chatRows,
       ];
       renderChat();

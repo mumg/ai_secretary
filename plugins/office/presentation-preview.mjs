@@ -191,7 +191,27 @@ export async function preparePresentationLayout(spec,loadAsset,options={}){
 export async function inspectPresentation(spec,loadAsset){
  const errors=[],warnings=[];
  const warn=item=>{if(warnings.length<200)warnings.push(item);};
- const {layout}=await preparePresentationLayout(spec,loadAsset,{issues:errors});
+ const {layout,measure}=await preparePresentationLayout(spec,loadAsset,{issues:errors});
+ const presentation=structuredClone(spec),automatic_patch=[],automatic_adjustments=[];
+ for(const key of ['context_id','context_revision','context_patch','page'])delete presentation[key];
+ const cleanNumber=value=>Math.round(value*1e6)/1e6;
+ for(const slide of layout.slides)for(const block of slide.blocks){
+  const path=blockInfo.get(block)?.path,match=path?.match(/^\/slides\/(\d+)\/blocks\/(\d+)$/);
+  if(!match){if(block._title)automatic_adjustments.push({path,kind:'automatic_title',font_size:block.font_size});continue;}
+  const original=presentation.slides[Number(match[1])].blocks[Number(match[2])];
+  for(const field of ['x','y','w','h',...(block.type==='image'?[]:['font_size'])]){
+   if(!Number.isFinite(block[field]))continue;
+   const value=cleanNumber(block[field]);
+   if(original[field]===value)continue;
+   automatic_adjustments.push({path:`${path}/${field}`,kind:field,from:original[field]??null,to:value});
+   automatic_patch.push({op:Object.hasOwn(original,field)?'replace':'add',path:`${path}/${field}`,value});original[field]=value;
+  }
+  if(block.lines&&block.text!==(original.type==='text'?original.text:(original.items||[]).map(t=>'• '+t).join('\n')))automatic_adjustments.push({path,kind:'text_wrapping',lines:block.lines.length});
+  if(block.type==='table')for(const [row,cells]of (original.rows||[]).entries())for(const [column,value]of cells.entries()){
+   const wrapped=block.rows?.[row]?.[column];
+   if(typeof wrapped==='string'&&wrapped!==cellText(value))automatic_adjustments.push({path:`${path}/rows/${row}/${column}`,kind:'table_text_wrapping',lines:wrapped.split('\n').length});
+  }
+ }
  for(const [slideIndex,slide] of layout.slides.entries()){
   const blocks=slide.blocks||[],info=blocks.map(block=>blockInfo.get(block)||{path:`/slides/${slideIndex}`,omitted:[]});
   if(slideInfo.get(slide)?.autoTitle){
@@ -211,7 +231,27 @@ export async function inspectPresentation(spec,loadAsset){
  const page=Number.isInteger(spec.page)&&spec.page>=1&&spec.page<=layout.slides.length?spec.page:null;
  const scoped=list=>page?list.filter(item=>!item.path.startsWith('/slides/')||item.path.startsWith(`/slides/${page-1}/`)||item.path===`/slides/${page-1}`):list;
  const scopedErrors=scoped(errors),scopedWarnings=scoped(warnings);
- return {ok:scopedErrors.length===0,slides_count:layout.slides.length,...(page?{page}:{}),errors:scopedErrors.slice(0,100),warnings:scopedWarnings.slice(0,100),
+ const affected=new Set([...scopedErrors,...scopedWarnings].flatMap(item=>[item.path,item.other_path]).filter(Boolean).map(path=>path.match(/^\/slides\/(\d+)/)?.[1]).filter(index=>index!==undefined));
+ const layout_constraints=[];
+ for(const [slideIndex,slide]of layout.slides.entries()){
+  if(!affected.has(String(slideIndex)))continue;
+  const blocks=[];
+  for(const block of slide.blocks){
+   const path=blockInfo.get(block)?.path,match=path?.match(/^\/slides\/(\d+)\/blocks\/(\d+)$/);if(!match)continue;
+   const source=spec.slides[Number(match[1])].blocks[Number(match[2])],minimum=block.min_font_size??spec.theme?.min_font_size??8;
+   let minimum_h;
+   if(source.type==='text'||source.type==='bullets')minimum_h=requiredHeight(source.type==='text'?source.text:(source.items||[]).map(t=>'• '+t).join('\n'),block,source.padding??0,minimum,source.type==='bullets',measure).suggested_h;
+   if(source.type==='table'&&spec.theme?.min_font_size!=null){
+    const rows=source.rows||[],columns=Math.max(1,...rows.map(row=>row.length)),width=block.w/columns-.16;
+    if(width>0)try{const heights=rows.flatMap(row=>row.map(value=>requiredHeight(cellText(value),{...block,w:width},0,minimum,false,measure).suggested_h));minimum_h=Math.ceil((Math.max(0,...heights.filter(Number.isFinite))+.16)*Math.max(1,rows.length)*100)/100;}catch{}
+   }
+   blocks.push({path,type:source.type,x:block.x,y:block.y,w:block.w,h:block.h,...(minimum_h?{minimum_h,max_y:cleanNumber(7.5-minimum_h),min_font_size:minimum}:{})});
+  }
+  const body=blocks.filter(block=>block.y>=1.1&&block.minimum_h),total=cleanNumber(body.reduce((sum,block)=>sum+block.minimum_h,0));
+  layout_constraints.push({path:`/slides/${slideIndex}`,canvas:{w:13.333,h:7.5},blocks,single_column_minimum_h:total,body_height:5.85,requires_columns_or_condensing:total>5.85});
+ }
+ return {ok:errors.length===0,slides_count:layout.slides.length,total_errors:errors.length,total_warnings:warnings.length,...(page?{page}:{}),errors:scopedErrors.slice(0,100),warnings:scopedWarnings.slice(0,100),presentation,automatic_patch,automatic_adjustments,layout_constraints,
+  repair_guidance:'Use layout_constraints for the entire affected slide. Never shrink h below minimum_h to remove an overlap. Move blocks within max_y, change columns, or condense visible text while keeping original notes and table cells. Another inspection without changed content returns the same warnings.',
   ...(scopedErrors.length>100||scopedWarnings.length>100||errors.length>=200||warnings.length>=200?{truncated:true}:{})};
 }
 export function drawChart(b,t){

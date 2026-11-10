@@ -94,7 +94,7 @@ func (q *request) chatManageWorkflow(m M, publish func(chatUpdate)) M {
 	}
 	// Plan from user-authored conversation before archive retrieval. Archive
 	// candidates never participate in authorization for configuration changes.
-	if q.chatHasSelectedSkills(m) {
+	if q.chatHasSelectedSkills(m) || len(q.chatTaskSkillIDs(m)) > 0 {
 		return M{"tool_agent": true}
 	}
 	publish(chatUpdate{Stage: "intent", Message: "Определяю способ выполнения: " + bounded(str(m, "query"), 180)})

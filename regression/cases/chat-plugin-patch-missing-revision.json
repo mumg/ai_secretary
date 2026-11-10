@@ -1,0 +1,13 @@
+{
+  "id": "chat-plugin-patch-missing-revision",
+  "kind": "chat_plugin_patch_missing_revision",
+  "status": "implemented",
+  "condition": "A synthetic presentation inspector receives context_id, context_revision and context_patch. The host commits the patch as a new working-record revision before running the inspector.",
+  "reported_behavior": "The saved record advances to revision 2, but the tool result only contains inspection fields. The model sees its old input revision and has no authoritative new revision in the result. Later calls can fail with a stale-context error.",
+  "expected_behavior": "Context-capable binary tools return host-owned context_ref with the actual id and revision, including previous_revision after a patch. A negative inspection verdict still reports the committed patch revision. The raw plugin response remains validated against its original schema, including additionalProperties=false; host metadata is described by the model-facing result schema. Inline and file-backed previews remain valid.",
+  "checks": [
+    "TestChatInspectionPatchReturnsActualContextRevision",
+    "TestChatInspectionNegativeResultStillReturnsCommittedRevision"
+  ],
+  "validation": "Fresh real-LLM run 2 exposed a committed revision absent from the inspector result. The focused test failed before the fix with result={ok:true}. Targeted checks and all eight selected registered cases passed locally (registered suite 25.635s), including positive and negative verdicts, strict raw schemas and preview compatibility. A fresh real-LLM run remains pending after installation."
+}

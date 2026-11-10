@@ -15,14 +15,16 @@ const (
 	chatBatchMaxArgumentBytes  = 8 << 20
 	chatAssessmentReplanLimit  = 3
 	chatStepResultLimitInRunes = 8000
+	chatBatchContinuationLimit = 3
 )
 
-const chatStepPrompt = `Исполнение: если execution_plan ещё не принят и цель не достигнута, верни action=plan с understanding и полным execution_plan:[{id:"research",title:"Изучить данные",expected_result:"Достаточные факты и ссылки"},{id:"deliver",title:"Создать результат",expected_result:"Результат сохранён и показан"}]. Каждый шаг имеет проверяемый expected_result; порядок и курсор хранит ядро. Чтение навыков и справочников не включай отдельными шагами: это action=prepare_skills перед предметным шагом. understanding — общая цель и полные критерии поручения, она не сужается до текущего шага.
-При принятом execution_plan выполняй только execution_step: action=batch, execution_step_id=его id, calls — до 8 независимых вызовов инструментов [{tool_id,arguments,require_review?}] с точными tool_id из tools и arguments по input_schema. Зависимые вызовы выполняй в следующем батче, когда результаты предыдущего появятся в observations. Не повторяй уже выполненные вызовы с теми же аргументами и не создавай заново готовые результаты.
-step_complete=true означает: после успешного выполнения всех вызовов этого батча expected_result текущего шага достигнут, ядро перейдёт к следующему шагу. step_result — факты, выводы и ссылки шага для следующих шагов и итоговой оценки; пиши его только по фактическим результатам observations. Если для expected_result нужны результаты вызовов этого батча, укажи step_complete=false и заверши шаг следующим батчем. Шаг анализа без инструментов — calls:[] со step_complete=true и step_result. Батч с ошибкой вызова не завершает шаг: execution_step_problem сообщает причину, ошибку вызова разбери в observations и исправь вызов, а не повторяй его без изменений.
-Не выдумывай ID, адреса, ссылки и результаты: используй только значения из observations, working_context, step_artifacts и контекста поручения. Если инструмента нет в tools, найди его через core.tools.search в батче и вызови в следующем батче. Если данные или методика опровергли предпосылки плана, верни action=plan с исправленным оставшимся execution_plan и конкретным replan_reason; сохрани завершённый префикс неизменным или опусти его, исправление завершённого результата получает новый ID. Сам запрос дополнительных данных или навыка не является перепланированием.
-Донасыщение: action=prepare_skills вызывает известные ядерные функции чтения навыков и их файлов; action=prepare_context читает память и рабочий контекст прямыми инструментами чтения. Оба действия сохраняют план и текущий шаг.
-Если текущий шаг невозможно выполнить из-за подтверждённого препятствия (нет доступа, нет данных у пользователя, отказ), верни action=answer с completion.status=blocked и конкретной причиной. После последнего шага ядро запрашивает оценку достижения общей цели: answer с achieved по фактам либо новый execution_plan с replan_reason для недостающего.
+const chatStepPrompt = `Исполнение: если execution_plan ещё не принят и цель не достигнута, верни action=plan с understanding и известными этапами execution_plan:[{id:"research",title:"Изучить данные",expected_result:"Достаточные факты и ссылки"},{id:"deliver",title:"Создать результат",expected_result:"Результат сохранён и показан"}]. Каждый шаг имеет проверяемый expected_result; порядок и курсор хранит ядро. Не выдумывай неизвестные промежуточные этапы: после получения данных можно явно поручить планирование следующего батча. Чтение навыков и справочников — action=prepare_skills перед предметным шагом. understanding содержит всю цель и перечисленные критерии поручения.
+При принятом плане спланируй батч текущего execution_step: action=batch, execution_step_id=его id, calls — до 8 независимых вызовов [{tool_id,arguments,require_review?}] с точными tool_id из tools и arguments по input_schema. Зависимые вызовы планируй по результатам предыдущего батча. Не повторяй завершённые вызовы и не создавай заново готовые результаты.
+Последний этап каждого батча обязателен и задаётся в finish до запуска вызовов. finish:{action:"verify",achievements:["Точно перечисленное ожидаемое достижение","Другой конкретный результат"]} означает: после вызовов ядро запросит у отдельной модели проверку только перечисленных достижений по фактическим результатам. Не придумывай проверку после выполнения; перечисли ожидаемые результаты заранее и охвати expected_result текущего шага. Проверяющая модель не выбирает, что проверять. Только подтверждение всех перечисленных достижений завершает шаг.
+Если промежуточные этапы пока неизвестны и после вызовов нужно спланировать следующий батч, последний этап — finish:{action:"plan_next_batch",instruction:"Что конкретно спланировать по полученным результатам"}. Это задание следующему запросу модели, а не утверждение о достижении цели. Батч получает данные, затем ядро вызывает планирование следующего батча того же шага с этим заданием и результатами. План и выполненные действия сохраняются.
+Если expected_result уже подтверждён observations, active_skills, skill_resources или context_preparation, спланируй проверку без повторного чтения: action=batch, execution_step_id=execution_step.id, calls:[], finish:{action:"verify",achievements:["Уже полученный ожидаемый результат"]}. Ресурс с status=loaded, offset=0 и next_offset=null прочитан целиком. batch_verification содержит проверки по achievement_id; при not_met/unknown устрани только указанное недостающее, не расширяй список критериев. Не используй step_complete: шаг завершает ядро по проверке finish.
+Не выдумывай ID, адреса, ссылки и результаты. Если инструмента нет в tools, найди его через core.tools.search и задай finish=plan_next_batch, чтобы следующий батч использовал фактический контракт. Если данные опровергли план, верни action=plan с исправленным оставшимся execution_plan и replan_reason, сохранив завершённый префикс или опустив его. Донасыщение само по себе не является перепланированием.
+Донасыщение: prepare_skills вызывает известные ядерные функции чтения навыков и файлов; prepare_context читает память и рабочий контекст. Они сохраняют план и текущий шаг. Если шаг невозможно выполнить из-за подтверждённого препятствия, верни answer с completion.status=blocked и конкретной причиной. После проверки последнего шага ядро запрашивает итог по всей цели: answer с achieved по фактам либо новый execution_plan с replan_reason для недостающего.
 Изменяющий инструмент выполняется, только если требуемый им флаг (requires_permission) установлен в контексте чата проверкой понимания поручения по явной просьбе пользователя; иначе вызов отклоняется с названием инструмента и флага. Внутренние действия (рабочая память, предпросмотр, временные файлы) флага не требуют. Для согласования конкретных параметров используй require_review или core.review.
 decision_error означает отказ схемы или проверки решения до исполнения: разбери previous_response вместе с message и исправь указанное нарушение в текущем шаге.
 Запись core.chat_context.save хранит исходные данные, но не создаёт пользовательский файл и не показывает предпросмотр. Для показа используй инструмент с preview_format из фактического каталога; чтение документа возвращает данные, но не показывает страницы. Инструментам с context_id/context_revision передавай ссылку на сохранённую запись рабочего контекста вместо повторения всего содержимого. files содержит метаданные реально загруженных или созданных файлов; их id подходит для file_id. ID записи памяти нельзя передавать как file_id или использовать для download_url; ссылку бери только из результата инструмента. Шаг показа не может состоять из ответа без вызова инструмента показа.
@@ -32,6 +34,42 @@ skill_resources содержит прочитанные ресурсы {file_id,
 
 func chatStepEffects(tool, args M) bool {
 	return chatToolHasSideEffects(tool, args) || strings.HasPrefix(str(tool, "id"), "mcp.") || strings.HasPrefix(str(tool, "id"), "mcp:")
+}
+
+func chatBatchEmptyHandoffAllowed(next M) bool {
+	if boolean(next, "empty_handoff") {
+		return false
+	}
+	for _, result := range workflowRecords(next["previous_runs"]) {
+		if !boolean(result, "reused") {
+			return true
+		}
+	}
+	return false
+}
+
+// An index already read at an explicit current revision is an available
+// result, not a new operation or a failed attempt to obtain missing data.
+// Never reuse it after mutation, across sessions, or for implicit revisions.
+func (q *request) chatReusableContextIndex(original, call M, observations []M) M {
+	args := obj(call, "arguments")
+	if call["tool_id"] != "core.chat_context.read" || !validUUID(str(args, "id")) || num(args, "revision") <= 0 {
+		return nil
+	}
+	for i := len(observations) - 1; i >= 0; i-- {
+		prior := observations[i]
+		result := obj(prior, "result")
+		if prior["tool_id"] != call["tool_id"] || prior["status"] != "COMPLETED" || hash(prior["arguments"]) != hash(args) || !validUUID(str(prior, "run_id")) || result["value"] != nil || len(obj(result, "overview")) == 0 || str(result, "id") != str(args, "id") || num(result, "revision") != num(args, "revision") {
+			continue
+		}
+		if len(q.rows(`SELECT id FROM chat_context_items WHERE id=$1 AND session_id=$2 AND revision=$3`, args["id"], q.previewSession(original), args["revision"])) == 0 {
+			return nil
+		}
+		ref := pick(prior, "run_id", "tool_id", "status", "artifact")
+		ref["reused"] = true
+		return ref
+	}
+	return nil
 }
 
 // chatStepBatchAccept starts the calls of one batch for the current step.
@@ -47,13 +85,29 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 	}
 	calls := workflowRecords(decision["calls"])
 	complete := boolean(decision, "step_complete")
+	finish := obj(decision, "finish")
+	finish = workflowClone(finish)
+	if _, supplied := decision["finish"]; supplied {
+		if problem := workflowSchemaProblem(chatBatchFinishSchema(), finish); problem != "" {
+			return "Последний этап батча finish: " + problem
+		}
+		complete = finish["action"] == "verify"
+	}
+	if finish["action"] == "plan_next_batch" && chatBatchVerificationDue(agent) {
+		return "Проверка текущего шага уже обязательна: задай finish=verify с expected_result принятого шага; при необходимости включи исправляющие вызовы в этот батч. Дальнейшее plan_next_batch до проверки недопустимо."
+	}
+	if finish["action"] == "verify" {
+		finish["achievements"] = chatBatchStepAchievements(finish["achievements"], chatExecutionPlanCurrent(state))
+	}
 	if len(calls) > chatBatchCallLimit {
 		return fmt.Sprintf("Батч содержит не более %d независимых вызовов; зависимые вызовы выполняй следующим батчем", chatBatchCallLimit)
 	}
-	if len(calls) == 0 && !complete {
-		return "Пустой батч без завершения шага не продвигает работу: добавь вызовы инструментов или заверши шаг с step_result"
+	priorContinuation := obj(agent, "batch_continuation")
+	emptyHandoff := len(calls) == 0 && finish["action"] == "plan_next_batch" && chatBatchEmptyHandoffAllowed(priorContinuation)
+	if len(calls) == 0 && !complete && !emptyHandoff {
+		return "Пустой батч без проверки не продвигает работу: добавь вызовы инструментов или задай finish=verify с перечисленными достижениями"
 	}
-	if complete && len(calls) == 0 && strings.TrimSpace(str(decision, "step_result")) == "" {
+	if len(finish) == 0 && complete && len(calls) == 0 && strings.TrimSpace(str(decision, "step_result")) == "" {
 		return "Шаг без вызовов инструментов завершается только с step_result по фактическим данным"
 	}
 	if len([]rune(str(decision, "step_result"))) > chatStepResultLimitInRunes {
@@ -75,7 +129,13 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 	observations := workflowRecords(agent["observations"])
 	seen := append([]M{}, observations...)
 	children, runs, invalid := []M{}, []string{}, 0
+	reused := []M{}
 	for i, call := range calls {
+		if previous := q.chatReusableContextIndex(original, call, seen); previous != nil {
+			reused = append(reused, previous)
+			q.chatActivity(original["id"], key+fmt.Sprint(":reuse:", i), "result_reused", "Использован ранее полученный индекс рабочего контекста", previous)
+			continue
+		}
 		live.publish(chatUpdate{Stage: "tool_preparation", Message: q.contactText("Готовлю вызов: ", "Preparing call: ", "正在准备调用：") + q.chatCallProgress(call, catalog, observations)})
 		actual := pick(call, "tool_id", "arguments", "require_review")
 		if tool := chatCatalogTool(catalog, str(call, "tool_id")); strings.HasPrefix(str(tool, "id"), "mcp:") || strings.HasPrefix(str(tool, "id"), "mcp.") {
@@ -105,7 +165,12 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 		agent["discovery_batch"] = M{"step_id": decision["execution_step_id"]}
 	}
 	delete(agent, "step_problem")
-	agent["step_batch"] = M{"step_id": decision["execution_step_id"], "plan_revision": state["revision"], "complete": complete, "result": strings.TrimSpace(str(decision, "step_result")), "run_ids": runs, "invalid_calls": invalid}
+	agent["step_batch"] = M{"step_id": decision["execution_step_id"], "plan_revision": state["revision"], "complete": complete, "result": strings.TrimSpace(str(decision, "step_result")), "run_ids": runs, "reused_reads": reused, "invalid_calls": invalid, "finish": workflowClone(finish), "empty_handoff": emptyHandoff}
+	if emptyHandoff {
+		obj(agent, "step_batch")["continuation_runs"] = priorContinuation["previous_runs"]
+	}
+	delete(agent, "batch_continuation")
+	delete(agent, "batch_assessment_ready")
 	if title := str(chatExecutionPlanCurrent(state), "title"); title != "" {
 		agent["current_step"] = title
 	}
@@ -116,21 +181,22 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 		}
 		live.publish(chatUpdate{Stage: "tool_execution", Message: q.contactText("Выполняю: ", "Executing: ", "正在执行：") + strings.Join(details, "\n")})
 	}
-	q.chatActivity(original["id"], key+":batch", "execution_batch", "Шаг плана: вызовы инструментов", M{"plan_revision": state["revision"], "step_id": decision["execution_step_id"], "calls": len(calls), "started": len(children), "invalid_calls": invalid, "step_complete": complete})
+	q.chatActivity(original["id"], key+":batch", "execution_batch", "Шаг плана: вызовы инструментов", M{"plan_revision": state["revision"], "step_id": decision["execution_step_id"], "calls": len(calls), "started": len(children), "invalid_calls": invalid, "step_complete": complete, "finish": finish})
 	return ""
 }
 
 // chatStepBatchSettle runs once all calls of the batch finished. It advances
-// the plan only when the model declared the step complete and nothing failed.
+// the plan only after its planned achievement verification and successful calls.
+// Persisted legacy decisions retain their former completion semantics.
 func (q *request) chatStepBatchSettle(agent, original M) {
 	batch := obj(agent, "step_batch")
 	if len(batch) == 0 {
 		return
 	}
-	delete(agent, "step_batch")
 	state := obj(agent, "execution_plan")
 	step := chatExecutionPlanCurrent(state)
 	if step == nil || str(step, "id") != str(batch, "step_id") || state["revision"] != batch["plan_revision"] {
+		delete(agent, "step_batch")
 		return // The plan was revised while the batch ran; its results stay observations.
 	}
 	wanted := map[string]bool{}
@@ -151,8 +217,42 @@ func (q *request) chatStepBatchSettle(agent, original M) {
 	if len(runs) < len(wanted) {
 		failed = append(failed, "результат части вызовов не получен")
 	}
+	runs = append(runs, workflowRecords(batch["reused_reads"])...)
 	if num(batch, "invalid_calls") > 0 {
 		failed = append(failed, fmt.Sprintf("отклонено вызовов: %d", int(num(batch, "invalid_calls"))))
+	}
+	finish := obj(batch, "finish")
+	if finish["action"] == "plan_next_batch" {
+		checkpoint := obj(agent, "batch_checkpoint")
+		count := 0
+		if checkpoint["step_id"] == step["id"] && checkpoint["plan_revision"] == state["revision"] {
+			count = int(num(checkpoint, "continuations"))
+		}
+		agent["batch_checkpoint"] = M{"step_id": step["id"], "plan_revision": state["revision"], "continuations": count + 1}
+	}
+	if finish["action"] == "verify" {
+		delete(agent, "batch_checkpoint")
+		checks, verified := q.chatVerifyBatchAchievements(agent, original, batch)
+		agent["batch_verification"] = M{"execution_step_id": step["id"], "achievements": finish["achievements"], "checks": checks, "verified": verified}
+		q.chatActivity(original["id"], newID(), "batch_verification", "Проверены запланированные достижения батча", workflowClone(obj(agent, "batch_verification")))
+		if !verified {
+			failed = append(failed, "Перечисленные достижения батча пока не подтверждены; смотри batch_verification.checks")
+		} else {
+			facts := []string{}
+			for _, result := range checks {
+				facts = append(facts, str(result, "achievement")+": "+str(result, "evidence"))
+			}
+			batch["result"] = bounded(strings.Join(facts, "\n"), chatStepResultLimitInRunes)
+		}
+	}
+	delete(agent, "step_batch")
+	if finish["action"] == "plan_next_batch" {
+		priorRuns := runs
+		if boolean(batch, "empty_handoff") {
+			priorRuns = workflowRecords(batch["continuation_runs"])
+		}
+		agent["batch_continuation"] = M{"execution_step_id": step["id"], "instruction": finish["instruction"], "previous_runs": priorRuns, "empty_handoff": boolean(batch, "empty_handoff"), "errors": failed}
+		q.chatActivity(original["id"], newID(), "batch_planning_requested", "Запрошено планирование следующего батча", workflowClone(obj(agent, "batch_continuation")))
 	}
 	if len(failed) > 0 {
 		// Tool errors are already observations; the step state is separate input.
@@ -162,6 +262,11 @@ func (q *request) chatStepBatchSettle(agent, original M) {
 	if !boolean(batch, "complete") {
 		q.chatActivity(original["id"], newID(), "execution_step_enriched", "Данные текущего шага дополнены", M{"plan_revision": state["revision"], "step_id": step["id"], "runs": runs})
 		return
+	}
+	if finish["action"] == "verify" && len(obj(agent, "replan_request")) == 0 {
+		agent["batch_assessment_ready"] = true
+		agent["verified_batch_checkpoint"] = workflowClone(obj(agent, "batch_verification"))
+		agent["assessment_replans"] = 0
 	}
 	artifact := q.chatStoreArtifact(original, "", "Результат шага: "+bounded(str(step, "title"), 180), M{"kind": chatArtifactKind, "step_id": step["id"], "result": M{"step_result": batch["result"], "runs": runs}})
 	ref := workflowClone(artifact)

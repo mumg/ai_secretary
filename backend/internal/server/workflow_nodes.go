@@ -441,6 +441,9 @@ func (q *request) workflowPluginNode(n workflowNode, env, step, run M, component
 			fail(422, "Рабочий контекст не соответствует инструменту: "+problem)
 		}
 	}
+	if problem := q.workflowToolInspectionProblem(component, p, contextRef, env, run, mutation != nil); problem != "" {
+		fail(422, problem)
+	}
 	if str(component, "preview_format") != "" {
 		if str(run, "object_type") != "chat" || run["mode"] != "live" {
 			fail(422, "Предпросмотр доступен в AI-чате")
@@ -461,14 +464,25 @@ func (q *request) workflowPluginNode(n workflowNode, env, step, run M, component
 		return "WAITING_PLUGIN", []int{}
 	}
 	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"plugin_id": component["plugin_id"], "component": component["id"], "digest": component["digest"], "parameters": p, "mode": run["mode"], "side_effects": sideEffects, "idempotent": component["idempotent"]}))
-	if str(component, "preview_format") != "" || contextRef != nil {
+	if str(component, "preview_format") != "" || contextRef != nil || str(component, "context_patch_output") != "" {
 		op := obj(q.wfOne("SELECT operation FROM wf_steps WHERE id=$1", step["id"]), "operation")
+		if field := str(component, "context_patch_output"); field != "" {
+			op["context_patch_output"] = field
+		}
 		if str(component, "preview_format") != "" {
 			op["preview_action"] = "render"
 			op["preview_format"] = component["preview_format"]
 		}
 		if contextRef != nil {
 			op["context_ref"] = contextRef
+			if str(component, "context_patch_output") != "" {
+				row := q.chatContextRecord(str(contextRef, "id"), q.previewSession(obj(env, "original")), false)
+				keys := []string{}
+				for key := range obj(row, "value") {
+					keys = append(keys, key)
+				}
+				op["context_source_keys"] = keys
+			}
 		}
 		q.wfExec("UPDATE wf_steps SET operation=$2 WHERE id=$1", step["id"], workflowJSON(op))
 	}

@@ -1,0 +1,15 @@
+{
+  "id": "chat-inspection-normalization",
+  "kind": "chat_inspection_normalization",
+  "status": "implemented",
+  "condition": "A synthetic presentation inspector automatically adjusts a saved layout.",
+  "reported_behavior": "The returned layout differs from saved context and the next call guesses its revision or overwrites a concurrent edit. In a fresh live run a large result hid the normalized revision, causing one stale call. The final answer claimed full brand compliance and no remaining issues despite missing logo assets and warnings.",
+  "expected_behavior": "Return the normalized document and adjustments, atomically save declared patches and expose actual revision; retries and concurrent edits are safe. Compaction preserves actual context_ref and control counts, invalidates old saved bodies, and the final reviewer receives current document bodies to verify claims.",
+  "checks": [
+    "TestInspectionAutomaticPatchIsSavedAndAuthorizesItsActualRevision",
+    "TestInspectionConcurrentNormalizationDoesNotOverwriteEdits",
+    "TestLargeInspectionKeepsActualRevisionAndControlFacts",
+    "TestCompletionReviewReceivesCurrentSavedBodies"
+  ],
+  "validation": "Run 10 produced all ten preview pages with a real LLM and completed, but exposed stale revision and unsupported compliance claims. Both focused checks failed before the follow-up fix; new verification and a fresh full run are pending. Follow-up focused checks and the expanded completion/result suite plus registered local regressions passed. Fresh run 11 after installation is pending."
+}

@@ -1182,6 +1182,37 @@ test('project scope is selected explicitly and chat omits invalidated context', 
   assert.deepEqual(submitted.tag_ids,['sample-project']);assert.deepEqual(submitted.history,[]);
 });
 
+test('space selection keeps the complete chat list and the open conversation',async t=>{
+  const api=createAPI(),base=api.handle;
+  api.data.chatSessions=[
+    {id:'common-chat',title:'Учебный общий чат',tag_ids:[],all_projects:false},
+    {id:'project-chat',title:'Учебный чат проекта',tag_ids:['sample-space'],all_projects:false},
+    {id:'all-chat',title:'Учебный общий поиск',tag_ids:[],all_projects:true},
+  ];
+  api.data.chat=[
+    {id:'common-row',session_id:'common-chat',query:'Общий разговор',answer:'Общий ответ',status:'COMPLETED',tag_ids:[],all_projects:false,created_at:'2025-01-01T00:00:00Z'},
+    {id:'project-row',session_id:'project-chat',query:'Разговор проекта',answer:'Ответ проекта',status:'COMPLETED',tag_ids:['sample-space'],all_projects:false,created_at:'2025-01-02T00:00:00Z'},
+  ];
+  api.handle=(url,options)=>new URL(url,'http://localhost').pathname==='/api/v1/admin/tags'
+    ? Promise.resolve({ok:true,status:200,json:async()=>[{id:'sample-space',name:'Учебное пространство'}]})
+    : base(url,options);
+  const {d,w}=setup(t,api,'#tab=chat&chat=1&chat_id=common-chat');await settle();
+  const chats=d.getElementById('chat-session'),space=d.getElementById('chat-project');
+  assert.equal(chats.options.length,3);
+  d.getElementById('message').value='Черновик общего разговора';
+  for(const value of ['sample-space','*','']){
+    space.value=value;space.dispatchEvent(new w.Event('change'));await settle();
+    assert.equal(chats.options.length,3);
+    assert.equal(chats.value,'common-chat');
+    assert.match(d.getElementById('chat-scroll').textContent,/Общий разговор/);
+    assert.equal(d.getElementById('message').value,'Черновик общего разговора');
+  }
+  chats.value='project-chat';chats.dispatchEvent(new w.Event('change'));await settle();
+  assert.match(d.getElementById('chat-scroll').textContent,/Разговор проекта/);
+  assert.doesNotMatch(d.getElementById('chat-scroll').textContent,/Общий разговор/);
+  assert.ok(api.calls.filter(call=>['/chat/sessions','/chat/requests'].includes(call.path)).every(call=>!new URLSearchParams(call.query).has('scope')));
+});
+
 test('read-only URL linking preserves punctuation, existing links and editing controls',async t=>{
   const {w,d}=setup(t);await settle();
   const root=d.createElement('section');

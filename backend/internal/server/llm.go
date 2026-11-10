@@ -94,12 +94,40 @@ func acquireLLMSlotAt(ctx context.Context, tx pgx.Tx, capacity int, base int64) 
 var delegationIDProperty = regexp.MustCompile(`"delegation_id"\s*:\s*\{[^{}]*\}`)
 var chatToolIDProperty = regexp.MustCompile(`"tool_id"\s*:\s*\{[^{}]*\}`)
 
-// Tool IDs are constrained to the offered catalog. Argument objects stay
-// generic here: a union independent of tool_id can force another tool's shape
-// (and even suppress an explicitly requested optional field). The executor
-// validates arguments against the selected tool's own contract before use.
+// Tool IDs are constrained to the offered catalog. Each ID is paired with a
+// shallow argument boundary; the executor validates the complete selected
+// contract before use. Independent ID/argument unions would mix tool shapes.
 func generationSchema(name string, user any) json.RawMessage {
 	base := llmWireSchemas[name]
+	if name == "ChatSkillSelection" {
+		var schema M
+		check(json.Unmarshal(base, &schema))
+		input := obj(M{"input": user}, "input")
+		ids := []string{}
+		for _, candidate := range workflowRecords(input["candidates"]) {
+			ids = append(ids, str(candidate, "id"))
+		}
+		if len(ids) > 0 {
+			obj(obj(obj(schema, "properties"), "skill_ids"), "items")["enum"] = ids
+		}
+		return workflowJSON(schema)
+	}
+	if name == "ChatBatchAchievementReview" {
+		var schema M
+		check(json.Unmarshal(base, &schema))
+		input := obj(M{"input": user}, "input")
+		achievements := workflowRecords(input["achievements_to_verify"])
+		ids := []string{}
+		for _, achievement := range achievements {
+			ids = append(ids, str(achievement, "achievement_id"))
+		}
+		checks := obj(obj(schema, "properties"), "checks")
+		if len(ids) > 0 {
+			checks["minItems"], checks["maxItems"] = len(ids), len(ids)
+			obj(obj(checks, "items"), "properties")["achievement_id"] = M{"type": "string", "enum": ids}
+		}
+		return workflowJSON(schema)
+	}
 	if name == "ChatIntent" {
 		var wire M
 		_ = json.Unmarshal(base, &wire)
@@ -127,7 +155,7 @@ func generationSchema(name string, user any) json.RawMessage {
 			}
 			if len(ids) > 0 {
 				if name == "ChatStepPlan" || name == "ChatStepFinal" {
-					return chatStepGenerationSchema(base, ids, chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0, len(obj(input, "replan_request")) > 0)
+					return chatStepGenerationSchema(base, ids, input, name)
 				}
 				property := must(json.Marshal(M{"type": "string", "enum": ids}))
 				base = chatToolIDProperty.ReplaceAllLiteral(base, append([]byte(`"tool_id":`), property...))
@@ -137,7 +165,7 @@ func generationSchema(name string, user any) json.RawMessage {
 		}
 		if name == "ChatStepPlan" || name == "ChatStepFinal" {
 			input := obj(M{"input": user}, "input")
-			return chatStepGenerationSchema(base, nil, chatPipelineSchemaPhase(name, input), len(obj(input, "execution_plan")) > 0, len(obj(input, "replan_request")) > 0)
+			return chatStepGenerationSchema(base, nil, input, name)
 		}
 		return base
 	}
@@ -257,6 +285,7 @@ type llmFailure struct {
 	thinkingUnsupported bool
 	unexpectedToolCall  bool
 	invalidChatSections bool
+	repetition          bool
 	invalidDecision     M // Parsed chat decision rejected before execution.
 }
 
@@ -384,6 +413,33 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		attemptCall.Prompt += "\nПредыдущая попытка нарушила протокол секций. Начни ответ сразу с точного разделителя MESSAGE или INTENT, выданного ниже для этой новой попытки. Не добавляй вступление, Markdown-ограждение или текст до разделителя. Заверши точным END. Для действий сначала верни служебную секцию INTENT; публичное обещание не заменяет её."
 		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
 	}
+	if llmDecisionRecoverySchema(call.Schema) && errors.As(err, &failure) && failure.repetition {
+		// A malformed generated decision has executed nothing. Retry the same
+		// evidence and schema once, without continuing the repetitive draft.
+		// A second failure remains an error; it can never imply approval.
+		cfg = copyMap(cfg)
+		cfg["thinking_effective"] = false
+		cfg["repetition_template_control"] = llmRecoveryTemplateControl(cfg)
+		if chatStepResponseSchema(call.Schema) {
+			attemptCall.Prompt += "\n" + llmStepRepetitionRecoveryPrompt
+		} else {
+			attemptCall.Prompt += "\nПредыдущая попытка зациклилась вместо вердикта. Верни только JSON по той же схеме, начиная сразу с {. Не выводи анализ, вступление или пересказ исходного материала. Проверь только заданные критерии и верни фактический положительный, отрицательный или неизвестный результат; ошибка предыдущей попытки не означает одобрение."
+		}
+		chunks = nil
+		draft.Reset()
+		if progress != nil {
+			progress("")
+		}
+		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+		if boolean(cfg, "repetition_template_control") && errors.As(err, &failure) && failure.thinkingUnsupported {
+			// A rejected control field generated no decision. Fall back once
+			// without it, without changing persistent capability/settings caches.
+			cfg["repetition_template_control"] = false
+			chunks = nil
+			draft.Reset()
+			answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+		}
+	}
 	// Remote windows remain server-owned. Learn a smaller packing target only
 	// after a real context refusal; every retry changes the assembled input.
 	for attempt := 0; chatManaged && !builtinLLMProvider(str(cfg, "provider")) && attempt < 4 && errors.As(err, &failure) && failure.contextLimit && failure.chatContextBudget > 4096; attempt++ {
@@ -444,6 +500,12 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if err != nil {
 		return nil, err
 	}
+	canonicalUser := user
+	references := q.chatModelReferenceSet(call, user, schemaUser)
+	if references != nil {
+		user = references.project(user)
+		system += "\n" + chatModelReferenceInstruction
+	}
 	if sections != nil {
 		packed := obj(M{"input": user}, "input")
 		sections.sourceIncomplete = boolean(packed, "user_request_truncated") || boolean(packed, "query_truncated")
@@ -459,7 +521,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	call.Input, call.Prompt = user, system
 	defer func() {
 		if err == nil {
-			q.chatRecordContext(call, user)
+			q.chatRecordContext(call, canonicalUser)
 		}
 	}()
 
@@ -550,7 +612,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	var wireSchema json.RawMessage
 	openAIWrapped := false
 	if schema != "" && sections == nil {
-		wireSchema = generationSchema(schema, schemaUser)
+		wireSchema = references.schema(generationSchema(schema, schemaUser))
 		if str(cfg, "provider") == "openai" {
 			wireSchema, openAIWrapped = openAIResponseSchema(wireSchema)
 			if openAIWrapped {
@@ -609,13 +671,13 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 					payload[key] = value
 				}
 			}
-		} else if str(cfg, "provider") != "openai" && reasoningLevel < 2 {
+		} else if str(cfg, "provider") != "openai" && reasoningLevel < 2 || boolean(cfg, "repetition_template_control") {
 			// Self-hosted OpenAI-compatible servers read either the template
 			// switch (vLLM, llama.cpp, LM Studio) or reasoning_effort (Ollama).
 			// Many of them reason by default, so "off" is sent explicitly too.
 			// The hosted OpenAI API rejects unknown fields for ordinary models.
 			payload["chat_template_kwargs"] = M{"enable_thinking": thinking}
-			if reasoningLevel == 0 {
+			if reasoningLevel == 0 || boolean(cfg, "repetition_template_control") {
 				payload["reasoning_effort"] = "none"
 				if thinking {
 					payload["reasoning_effort"] = "medium"
@@ -737,7 +799,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		contextRefusal := providerDiagnostic == "context_limit" && response.StatusCode != http.StatusUnauthorized && response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusTooManyRequests
 		permanent = permanent || contextRefusal
 		message := fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)
-		if lower := strings.ToLower(capture.body.String()); reasoningSent && permanent && (strings.Contains(lower, "think") || strings.Contains(lower, "reasoning")) {
+		if lower := strings.ToLower(capture.body.String()); reasoningSent && permanent && (strings.Contains(lower, "think") || strings.Contains(lower, "reasoning") || strings.Contains(lower, "chat_template_kwargs")) {
 			return nil, &llmFailure{message: message + ": режим рассуждений не поддерживается", thinkingUnsupported: true, terminal: true}
 		}
 		if permanent {
@@ -949,16 +1011,16 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 				return nil, &llmFailure{message: "Модель нарушила формат секций ответа", terminal: true, invalidChatSections: sections.kind == ""}
 			}
 		}
-		result, parseErr := sections.finish()
+		result, parseErr := sections.finish(references.resolve)
 		if parseErr != nil {
 			return nil, &llmFailure{message: "Модель не завершила корректный ответ", terminal: true}
 		}
 		return result, nil
 	}
 	if openAIWrapped {
-		return parseOpenAIResponse(content, schema)
+		return parseOpenAIResponse(content, schema, references.resolve)
 	}
-	return parseLLMContent(content, schema)
+	return parseLLMContent(content, schema, references.resolve)
 }
 
 // Source text reaches the model as written: escaped &, < and > would cost
@@ -1037,7 +1099,7 @@ func llmInputKeyRank(key string) int {
 	return 0
 }
 
-func parseLLMContent(content, schema string) (M, error) {
+func parseLLMContent(content, schema string, resolvers ...func(M) (M, error)) (M, error) {
 	if strings.TrimSpace(content) == "" {
 		return nil, &llmFailure{message: "Модель вернула пустой ответ"}
 	}
@@ -1060,6 +1122,13 @@ func parseLLMContent(content, schema string) (M, error) {
 				return nil, &llmFailure{message: "Ответ модели не является JSON: " + problem, invalidDecision: M{"unparsed_response": content}}
 			}
 			return nil, &llmFailure{message: "Ответ модели не является JSON"}
+		}
+	}
+	for _, resolve := range resolvers {
+		var err error
+		result, err = resolve(result)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if validator := llmSchemas[schema]; validator != nil {

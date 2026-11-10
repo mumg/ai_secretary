@@ -1,0 +1,16 @@
+{
+  "id": "chat-calendar-availability-contact-id",
+  "kind": "chat_calendar_availability_reference",
+  "status": "implemented",
+  "condition": "A synthetic read-only meeting-time request finds a participant in the address book. No calendar availability has been read yet, but the planner passes the returned person_id as common_slots.availability_id.",
+  "reported_behavior": "common_slots repeatedly fails with a missing or expired availability message. The model retries the same contact UUID, sometimes changing the requested window, without creating the prerequisite availability snapshot.",
+  "expected_behavior": "Contact IDs cannot be used as availability IDs. The chat rejects an unknown or expired snapshot before dispatch, identifies core.calendar.availability as the prerequisite and exposes valid provider contracts. Only actual saved snapshot IDs are offered for common_slots. Valid calendar reading and slot selection still work; finding a time never creates an event.",
+  "validation": "Pre-dispatch regression failed before the fix by dispatching a contact UUID. Calendar checks passed locally (4.616s), and four registered chat cases passed (12.719s), including valid provider-to-consumer execution without event creation. The cancelled user request is not restarted; live calendar verification remains unperformed.",
+  "checks": [
+    "TestChatCalendarRejectsContactIDBeforeDispatch",
+    "TestChatCalendarReferencesRequireFreshSnapshots",
+    "TestChatCalendarToolSchemaExposesPrerequisite",
+    "TestChatCalendarAvailabilityUsesToolsWithoutInvitations",
+    "TestDynamicChatToolTimezoneNeedsNoModelConversion"
+  ]
+}

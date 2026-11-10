@@ -355,6 +355,9 @@ func (s *Server) pluginFileRoutes() {
 				if workflowHasFileID(obj(obj(step, "operation"), "parameters"), str(b, "file_id")) {
 					inputs, problem := q.pluginBinaryInputs(p, step)
 					if problem != "" {
+						if strings.HasPrefix(problem, "Input file is unavailable") {
+							fail(404, problem)
+						}
 						fail(422, problem)
 					}
 					if input := inputs[str(b, "file_id")]; input != nil {

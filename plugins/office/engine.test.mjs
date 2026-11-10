@@ -71,7 +71,7 @@ test('Office readers reject traversal, duplicate names, XML entities, huge decla
  assert.throws(()=>unpack(new Uint8Array(100)),/ZIP directory missing/);
 });
 test('PPTX rejects blocks outside slide bounds and external images',async()=>{
- await assert.rejects(createPptx({slides:[{blocks:[{type:'text',text:'Overflow',x:13,y:7,w:2,h:2}]}]}),/exceeds canvas/);
+ await assert.rejects(createPptx({slides:[{blocks:[{type:'text',text:'Overflow',x:13,y:7,w:2,h:2}]}]}),/exceeds.*canvas/);
  await assert.rejects(createDocx({blocks:[{type:'image',file_id:'external'}]},async()=>({data_base64:Buffer.from('not an image').toString('base64')})),/PNG\/JPEG/);
 });
 

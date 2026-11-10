@@ -31,6 +31,8 @@ func (q *request) chatSessionObjectTitle(session M) M {
 }
 
 func (q *request) deleteChatSession(id string) {
+	q.exec(`DELETE FROM wf_sessions WHERE id IN(SELECT 'chat-skill-selection:'||id::text FROM chat_requests WHERE session_id=$1)`, id)
+	q.exec(`DELETE FROM wf_sessions WHERE id IN(SELECT 'chat-tools-offered:'||id::text FROM chat_requests WHERE session_id=$1)`, id)
 	for _, run := range q.wfRows(`SELECT r.* FROM wf_runs r WHERE r.object_type='chat' AND r.object_id IN (SELECT id::text FROM chat_requests WHERE session_id=$1) AND r.parent_id IS NULL AND r.state NOT IN ('COMPLETED','FAILED','REJECTED','CANCELLED') ORDER BY r.created_at,r.id FOR UPDATE`, id) {
 		q.workflowCancel(run, true)
 	}

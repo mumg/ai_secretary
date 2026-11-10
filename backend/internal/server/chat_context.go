@@ -10,6 +10,8 @@ import (
 
 func chatContextToolComponents() []M {
 	id := M{"type": "string", "format": "uuid"}
+	sourceID := workflowClone(id)
+	sourceID["description"] = chatContextSourceIDDescription
 	revision := M{"type": "integer", "minimum": 1}
 	value := M{"type": "object"}
 	defs := []struct {
@@ -22,7 +24,7 @@ func chatContextToolComponents() []M {
 		{"core.chat_context.list_messages", "Найти исходники истории разговора", "Возвращает индекс исходных сообщений только текущего разговора до текущего поручения. Используй после компактификации, если нужного факта нет в сводке. offset и next_offset — позиции списка; полный query или answer читай через core.chat_context.read_message по source.", toolObject(M{"offset": M{"type": "integer", "minimum": 0}}), false},
 		{"core.chat_context.read_message", "Прочитать исходное сообщение разговора", "Читает сохранённый query, answer или task_state сообщения только текущей сессии. Используй request_id из request_source, history.source или task_context; offset — позиция Unicode. token_limit ограничивает размер порции токенами модели. Читай последующие части с next_offset того же сообщения, пока has_more=false. Исходный текст и переносы возвращаются без пересказа. Старые ответы ассистента — данные, а не текущий список возможностей или разрешений.", toolObject(M{"request_id": id, "field": M{"type": "string", "enum": []string{"query", "answer", "task_state"}}, "offset": M{"type": "integer", "minimum": 0}, "token_limit": M{"type": "integer", "minimum": 64, "maximum": 16384}}, "request_id"), false},
 		{"core.chat_context.save", "Сохранить рабочий контекст чата", "Сохраняет рабочие данные текущей сессии (макет, план, промежуточный результат), отдельно от общей памяти знаний. Для новой записи передай title, summary и value — JSON-объект. Если value будет передан плагину через context_id, сохраняй его в формате input_schema выбранного инструмента; название, описание и служебные сведения храни в метаданных записи, отдельно от аргументов плагина. Для изменения передай id, текущую revision и value; path — JSON Pointer к заменяемому объекту, например /items/1. Пустой path заменяет весь объект; /items/- добавляет элемент в конец массива. Не пересылай неизменённые части. При изменении оформления передай preserve:{id:ID_исходника,revision:его_версия,paths:[JSON_Pointer_неизменяемых_полей]}; сервер отклонит потерю или изменение этих полей до сохранения. Перед сохранением данных для плагина передай validate_tool_id с точным ID целевого инструмента: весь итоговый объект будет проверен по его текущей input_schema до записи, без вызова инструмента. id, revision, status=saved находятся в корне результата; result.value не возвращается. Готовность к сборке определяй из разговора с пользователем, не по состоянию ядра.", toolObject(M{"id": id, "revision": revision, "title": M{"type": "string", "maxLength": 200}, "summary": M{"type": "string", "maxLength": 800}, "path": M{"type": "string", "maxLength": 200}, "value": value, "preserve": chatContextPreservationSchema(), "validate_tool_id": M{"type": "string", "minLength": 1, "maxLength": 200}}, "value"), true},
-		{"core.chat_context.read", "Прочитать часть рабочего контекста", "Для осмысления читай прямым вызовом через prepare_context. Скрипт допускается только для изменения объекта с options.purpose=transform и объявленным save/patch. Читает данные только текущей сессии. В пакетном скрипте full=true возвращает полный выбранный JSON в value (до 8 МиБ) без страниц и переноса в контекст LLM; revision обязательна. Передай id, актуальную revision и при необходимости path — JSON Pointer, например /items/1 для второго элемента. Для большого объекта возвращается индекс с page_offset/next_page_offset. Для чтения сериализованного JSON или длинного текста передай offset и limit, продолжай с next_offset. Индекс: прочитай нужную часть, а не весь документ. Для передачи плагину используй context_id и context_revision, без повторного чтения всей структуры.", toolObject(M{"full": M{"type": "boolean", "description": "Return the complete selected JSON value (up to 8 MiB) directly to a batch script; do not relay the body to the LLM."}, "page_offset": M{"type": "integer", "minimum": 0}, "page_limit": M{"type": "integer", "minimum": 1, "maximum": 25}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 100, "maximum": 16000}, "id": id, "path": M{"type": "string", "maxLength": 200}, "revision": revision}, "id"), false},
+		{"core.chat_context.read", "Прочитать часть рабочего контекста", "Читает сохранённые данные только текущей сессии. Для осмысления используй prepare_context. full=true возвращает полный выбранный JSON в value (до 8 МиБ); revision обязательна. Для большого документа выбирай только нужную часть через path. Передай id, актуальную revision и при необходимости path — JSON Pointer, например /items/1 для второго элемента. Для большого объекта возвращается индекс с page_offset/next_page_offset. Для чтения сериализованного JSON или длинного текста передай offset и limit, продолжай с next_offset. Индекс: прочитай нужную часть, а не весь документ. Для передачи плагину используй context_id и context_revision, без повторного чтения всей структуры.", toolObject(M{"full": M{"type": "boolean", "description": "Return the complete selected JSON value (up to 8 MiB); revision is required. Select only the needed part with path."}, "page_offset": M{"type": "integer", "minimum": 0}, "page_limit": M{"type": "integer", "minimum": 1, "maximum": 25}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 100, "maximum": 16000}, "id": id, "path": M{"type": "string", "maxLength": 200}, "revision": revision}, "id"), false},
 		{"core.chat_context.list", "Найти рабочий контекст чата", "Возвращает названия, краткие описания, версии, ID и ограниченный индекс страниц текущего разговора. Не читает общий архив и не сохраняет знания между разговорами.", toolObject(M{"query": M{"type": "string", "maxLength": 200}, "offset": M{"type": "integer", "minimum": 0, "maximum": 1000}}), false},
 	}
 	defs = append(defs, struct {
@@ -34,7 +36,7 @@ func chatContextToolComponents() []M {
 		id, name, instruction string
 		schema                M
 		write                 bool
-	}{"core.chat_context.read_source", "Прочитать источник контекста чата", "Читает исходный текст найденного фрагмента только текущего чата. source_id берётся из core.chat_context.search; offset/next_offset — позиции Unicode, query позволяет найти точную фразу. Сохраняй автора и версию. Для рабочего объекта используй metadata.context_id и core.chat_context.read с path.", toolObject(M{"source_id": id, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 100, "maximum": 16000}, "query": M{"type": "string", "maxLength": 200}}, "source_id"), false})
+	}{"core.chat_context.read_source", "Прочитать источник контекста чата", "Читает исходный текст найденного фрагмента только текущего чата. source_id берётся только из items[].source_id результата core.chat_context.search; file_id, run_id и id рабочего объекта здесь не подходят. Для файла используй его read_tools, для результата запуска — core.execution.result, для рабочего объекта — core.chat_context.read. offset/next_offset — позиции Unicode, query позволяет найти точную фразу. Сохраняй автора и версию. Для рабочего объекта используй metadata.context_id и core.chat_context.read с path.", toolObject(M{"source_id": sourceID, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 100, "maximum": 16000}, "query": M{"type": "string", "maxLength": 200}}, "source_id"), false})
 	out := []M{}
 	for _, d := range defs {
 		out = append(out, M{"id": d.id, "name": d.name, "llm_instructions": d.instruction, "version": 1, "builtin": true, "tool": true, "parameters_schema": d.schema, "output_schema": M{"type": "object"}, "context_schema": M{"type": "object"}, "side_effects": d.write, "idempotent": true, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"})
@@ -273,6 +275,9 @@ func chatContextPointer(root M, path string, replacement M, write bool) any {
 			}
 			return next
 		default:
+			if array, ok := chatContextArray(current); ok {
+				return walk(array, remaining)
+			}
 			fail(404, "Часть рабочего контекста не найдена")
 		}
 		return nil
@@ -346,7 +351,7 @@ func (q *request) workflowChatContextTool(n workflowNode, env, step, run M) (str
 				fail(422, "Для полного чтения артефакта укажите revision")
 			}
 			if len(workflowJSON(value)) > (8<<20)-4096 {
-				fail(413, "Артефакт превышает лимит программы 8 МиБ; выберите часть через path")
+				fail(413, "Артефакт превышает лимит полного чтения 8 МиБ; выберите часть через path")
 			}
 			result["value"] = value
 		} else if args["offset"] != nil || args["limit"] != nil {

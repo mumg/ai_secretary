@@ -1,0 +1,15 @@
+{
+  "id": "chat-required-skill-preparation",
+  "kind": "chat_required_skill_preparation",
+  "status": "implemented",
+  "condition": "A textual ADR task has an enabled applicable method but does not mention its ID or request a file.",
+  "reported_behavior": "The conversation route answers directly; inflection-based search misses the method and optional reading allows completion without its rules. A live applicability check repeated its output before the planner.",
+  "expected_behavior": "Check applicability before routing, read current instructions before planning, enforce them at completion, and match Russian inflections without stop word noise. Read-only applicability gets exactly one recovery with the same candidate schema and evidence, without treating an error as no method.",
+  "checks": [
+    "TestSkillSearchMatchesInflectionsWithoutStopWordNoise",
+    "TestApplicableSkillRoutesTextTaskBeforeConversationAnswer",
+    "TestApplicableSkillIsLoadedAndCannotBeSkippedAtCompletion",
+    "TestLLMSkillSelectionRepetitionRetriesOnlyOnce"
+  ],
+  "validation": "Focused server checks and registered local regressions passed. All 52 Office checks and the broader skill/context suite passed. A fresh real-model run after installation is pending."
+}

@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/base64"
-	"sort"
 )
 
 func pluginBinary(plugin M) bool {
@@ -22,38 +21,7 @@ func (q *request) pluginBinaryInputs(plugin, step M) (inputs M, problem string) 
 			}
 		}
 	}()
-	ids := map[string]bool{}
-	var visit func(any)
-	visit = func(value any) {
-		switch v := value.(type) {
-		case M:
-			for key, item := range v {
-				if key == "file_id" {
-					id, ok := item.(string)
-					if !ok || !validUUID(id) {
-						fail(422, "Invalid input file identifier")
-					}
-					ids[id] = true
-				}
-				visit(item)
-			}
-		case map[string]any:
-			visit(M(v))
-		case []any:
-			for _, item := range v {
-				visit(item)
-			}
-		}
-	}
-	visit(obj(obj(step, "operation"), "parameters"))
-	if len(ids) > 20 {
-		fail(413, "Too many binary inputs")
-	}
-	keys := []string{}
-	for id := range ids {
-		keys = append(keys, id)
-	}
-	sort.Strings(keys)
+	keys := q.pluginInputIDs(step)
 	inputs = M{}
 	total := 0
 	for _, id := range keys {
@@ -68,7 +36,11 @@ func (q *request) pluginBinaryInputs(plugin, step M) (inputs M, problem string) 
 			input = q.pluginSkillFileInput(step, id)
 		}
 		if input == nil {
-			file := q.one("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", id)
+			files := q.rows("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", id)
+			if len(files) == 0 {
+				fail(404, q.pluginInputFileProblem(step, id))
+			}
+			file := files[0]
 			input = M{"file": pick(file, "id", "filename", "media_type", "size_bytes", "sha256"), "data_base64": base64.StdEncoding.EncodeToString(q.pluginFileReadBytes(file))}
 		}
 		data, err := base64.StdEncoding.DecodeString(str(input, "data_base64"))
