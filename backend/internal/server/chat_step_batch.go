@@ -72,6 +72,31 @@ func (q *request) chatReusableContextIndex(original, call M, observations []M) M
 	return nil
 }
 
+// An effect that already completed with identical arguments is never
+// started again. Reusing its result lets the step proceed instead of failing
+// the whole batch on a rejected repeat. Failed or uncertain runs are not
+// reused: chatToolRepeatProblem still governs them.
+func chatCompletedEffectResult(call, tool M, observations []M) M {
+	args := obj(call, "arguments")
+	if tool == nil || !chatToolHasSideEffects(tool, args) {
+		return nil
+	}
+	for i := len(observations) - 1; i >= 0; i-- {
+		prior := observations[i]
+		if prior["tool_id"] != call["tool_id"] || hash(prior["arguments"]) != hash(args) || prior["status"] == "invalid_call" {
+			continue
+		}
+		if prior["status"] != "COMPLETED" || !validUUID(str(prior, "run_id")) {
+			return nil
+		}
+		ref := pick(prior, "run_id", "tool_id", "status", "artifact")
+		ref["reused"] = true
+		ref["note"] = "Выполнено ранее с теми же аргументами; повторный запуск не нужен"
+		return ref
+	}
+	return nil
+}
+
 // chatStepBatchAccept starts the calls of one batch for the current step.
 // A returned problem means the decision was rejected before any call started.
 func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M, catalog []M, live *chatLiveWriter, key string) string {
@@ -134,6 +159,11 @@ func (q *request) chatStepBatchAccept(decision, env, step, run, agent, current M
 		if previous := q.chatReusableContextIndex(original, call, seen); previous != nil {
 			reused = append(reused, previous)
 			q.chatActivity(original["id"], key+fmt.Sprint(":reuse:", i), "result_reused", "Использован ранее полученный индекс рабочего контекста", previous)
+			continue
+		}
+		if previous := chatCompletedEffectResult(call, chatCatalogTool(catalog, str(call, "tool_id")), seen); previous != nil {
+			reused = append(reused, previous)
+			q.chatActivity(original["id"], key+fmt.Sprint(":reuse:", i), "result_reused", "Действие уже выполнено с теми же аргументами; использован его результат", previous)
 			continue
 		}
 		live.publish(chatUpdate{Stage: "tool_preparation", Message: q.contactText("Готовлю вызов: ", "Preparing call: ", "正在准备调用：") + q.chatCallProgress(call, catalog, observations)})

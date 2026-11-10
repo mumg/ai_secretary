@@ -396,6 +396,17 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatToolBoundaryPreservesPatternSearchSemantics(t)
 				return
 			}
+			if tc.Kind == "chat_batch_grammar_alternatives" {
+				TestChatToolBoundaryExpandsRequiredOnlyAlternatives(t)
+				TestChatToolBoundaryMergesSingleRequiredFragment(t)
+				TestChatToolBoundaryKeepsTypedAlternatives(t)
+				TestChatBatchSchemaPairsToolWithItsArguments(t)
+				return
+			}
+			if tc.Kind == "chat_batch_completed_effect_reuse" {
+				TestChatBatchReusesCompletedEffectInsteadOfRejectingRepeat(t)
+				return
+			}
 			if tc.Kind == "chat_batch_catalog_evidence" {
 				TestBatchVerificationSeesOnlyActuallyOfferedCurrentContracts(t)
 				return

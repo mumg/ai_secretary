@@ -102,3 +102,82 @@ func TestChatToolBoundaryPreservesPatternSearchSemantics(t *testing.T) {
 		}
 	}
 }
+
+// Hosted grammar compilers stop constraining an object whose anyOf carries
+// only "required" fragments; the model then wrote another tool's arguments
+// under this tool_id. The boundary must use complete object variants.
+func TestChatToolBoundaryExpandsRequiredOnlyAlternatives(t *testing.T) {
+	full := toolObject(M{"slides": M{"type": "array"}, "title": M{"type": "string"}, "context_id": M{"type": "string", "format": "uuid"}, "context_revision": M{"type": "integer", "minimum": 1}})
+	full["anyOf"] = []M{{"required": []string{"slides"}}, {"required": []string{"context_id", "context_revision"}}}
+	boundary := chatToolArgumentBoundary(full)
+	variants := workflowRecords(boundary["anyOf"])
+	if len(variants) != 2 {
+		t.Fatal("alternatives were not expanded into object variants", boundary)
+	}
+	for _, variant := range variants {
+		if variant["type"] != "object" || len(obj(variant, "properties")) != 4 || variant["additionalProperties"] != false || len(stringsArray(variant["required"])) == 0 {
+			t.Fatal("variant is not a complete closed object", variant)
+		}
+	}
+	id := "00000000-0000-4000-8000-000000000001"
+	for _, value := range []M{
+		{"slides": []any{}},
+		{"context_id": id, "context_revision": 1, "title": "Учебный макет"},
+		{"title": "Учебный макет", "summary": "s", "value": M{}, "validate_tool_id": "synthetic:create"},
+		{"blocks": []any{}, "filename": "synthetic.docx"},
+		{"context_id": id},
+		{},
+	} {
+		if workflowValidateSchema(full, value) != workflowValidateSchema(boundary, value) {
+			t.Fatal("expanded boundary changed which arguments are accepted", value)
+		}
+	}
+}
+
+func TestChatToolBoundaryMergesSingleRequiredFragment(t *testing.T) {
+	full := toolObject(M{"context_id": M{"type": "string"}, "context_revision": M{"type": "integer"}, "title": M{"type": "string"}}, "context_id")
+	full["anyOf"] = []M{{"required": []string{"context_id", "context_revision"}}}
+	boundary := chatToolArgumentBoundary(full)
+	if boundary["anyOf"] != nil || len(stringsArray(boundary["required"])) != 2 {
+		t.Fatal("a single required fragment must merge into the object", boundary)
+	}
+	if workflowValidateSchema(boundary, M{"context_id": "x"}) || !workflowValidateSchema(boundary, M{"context_id": "x", "context_revision": 1}) {
+		t.Fatal("merged boundary lost the required pair", boundary)
+	}
+}
+
+func TestChatToolBoundaryKeepsTypedAlternatives(t *testing.T) {
+	full := M{"anyOf": []M{toolObject(M{"a": M{"type": "string"}}, "a"), toolObject(M{"b": M{"type": "integer"}}, "b")}}
+	boundary := chatToolArgumentBoundary(full)
+	if len(workflowRecords(boundary["anyOf"])) != 2 {
+		t.Fatal("independent object alternatives must stay unchanged", boundary)
+	}
+}
+
+func TestChatBatchReusesCompletedEffectInsteadOfRejectingRepeat(t *testing.T) {
+	tool := M{"id": "synthetic:create", "side_effects": true}
+	args := M{"filename": "synthetic.docx", "blocks": []any{"Учебный текст"}}
+	run := "00000000-0000-4000-8000-000000000002"
+	call := M{"tool_id": "synthetic:create", "arguments": args}
+	completed := []M{{"tool_id": "synthetic:create", "arguments": args, "status": "COMPLETED", "run_id": run, "artifact": M{"file_id": "f"}}}
+	ref := chatCompletedEffectResult(call, tool, completed)
+	if ref["run_id"] != run || ref["reused"] != true || ref["status"] != "COMPLETED" {
+		t.Fatal("completed identical effect was not reused", ref)
+	}
+	for _, prior := range []M{
+		{"tool_id": "synthetic:create", "arguments": args, "status": "UNKNOWN", "run_id": run},
+		{"tool_id": "synthetic:create", "arguments": args, "status": "FAILED", "run_id": run},
+		{"tool_id": "synthetic:create", "arguments": M{"filename": "other.docx"}, "status": "COMPLETED", "run_id": run},
+	} {
+		if chatCompletedEffectResult(call, tool, []M{prior}) != nil {
+			t.Fatal("only a completed identical effect may be reused", prior)
+		}
+	}
+	if chatCompletedEffectResult(call, M{"id": "synthetic:create"}, completed) != nil {
+		t.Fatal("read-only tools keep their own repeat rules")
+	}
+	// The latest identical attempt decides: an uncertain retry is not masked.
+	if chatCompletedEffectResult(call, tool, append(completed, M{"tool_id": "synthetic:create", "arguments": args, "status": "UNKNOWN", "run_id": run})) != nil {
+		t.Fatal("an uncertain later run must not be replaced by an older result")
+	}
+}

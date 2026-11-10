@@ -83,7 +83,96 @@ func chatToolArgumentBoundary(schema M) M {
 			}
 		}
 	}
-	return out
+	return chatGrammarObjectVariants(out)
+}
+
+// chatGrammarFragment reports a composition branch that only adds object
+// keywords, such as {"required":["context_id","context_revision"]}.
+func chatGrammarFragment(branch M) bool {
+	if kind, typed := branch["type"]; typed && kind != "object" {
+		return false
+	}
+	for key := range branch {
+		if key != "type" && key != "required" && key != "properties" {
+			return false
+		}
+	}
+	return true
+}
+
+// chatGrammarMerge adds a fragment's required names and new fields to a
+// copy of base. A field already defined by base keeps the base constraint,
+// so the merged object never rejects a value accepted at dispatch.
+func chatGrammarMerge(base, fragment M) M {
+	merged := workflowClone(base)
+	required := stringsArray(merged["required"])
+	for _, name := range stringsArray(fragment["required"]) {
+		if !slices.Contains(required, name) {
+			required = append(required, name)
+		}
+	}
+	if len(required) > 0 || merged["required"] != nil {
+		merged["required"] = required
+	}
+	if extra := obj(fragment, "properties"); len(extra) > 0 {
+		fields := obj(merged, "properties")
+		for name, field := range extra {
+			if _, exists := fields[name]; !exists {
+				fields[name] = field
+			}
+		}
+		merged["properties"] = fields
+	}
+	return merged
+}
+
+// Hosted grammar compilers (MWS, llama.cpp-based servers) silently stop
+// constraining an object whose anyOf branches carry only "required": the
+// model may then put another tool's arguments under this tool_id. Expand
+// such alternatives into complete object variants the compilers enforce.
+// Branches with their own types or nested compositions are left unchanged.
+func chatGrammarObjectVariants(out M) M {
+	if len(obj(out, "properties")) == 0 {
+		return out
+	}
+	base := workflowClone(out)
+	delete(base, "anyOf")
+	delete(base, "allOf")
+	conjunction := []M{}
+	for _, branch := range workflowRecords(out["allOf"]) {
+		if chatGrammarFragment(branch) {
+			base = chatGrammarMerge(base, branch)
+		} else {
+			conjunction = append(conjunction, branch)
+		}
+	}
+	// A wrapped oneOf arrives as allOf:[{anyOf:[...]}]; expand only when it
+	// is the sole remaining condition.
+	alternatives := workflowRecords(out["anyOf"])
+	if len(alternatives) == 0 && len(conjunction) == 1 && len(conjunction[0]) == 1 && conjunction[0]["anyOf"] != nil {
+		alternatives, conjunction = workflowRecords(conjunction[0]["anyOf"]), nil
+	} else if len(alternatives) > 0 && len(conjunction) > 0 {
+		return out
+	}
+	if len(conjunction) > 0 {
+		base["allOf"] = conjunction
+		return base
+	}
+	if len(alternatives) == 0 {
+		return base
+	}
+	variants := []M{}
+	for _, branch := range alternatives {
+		if !chatGrammarFragment(branch) {
+			base["anyOf"] = alternatives
+			return base
+		}
+		variants = append(variants, chatGrammarMerge(base, branch))
+	}
+	if len(variants) == 1 {
+		return variants[0]
+	}
+	return M{"anyOf": variants}
 }
 
 func chatBatchCallSchema(tools []M) M {
