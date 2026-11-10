@@ -142,7 +142,8 @@ func (q *request) chatActiveSkills(agent M) []M {
 		skill["tool_ids"] = toolIDs
 		delete(skill, "enabled")
 		skill["status"] = "active"
-		skill["files"] = q.rows("SELECT id,path,media_type,size_bytes FROM skill_files WHERE skill_id=$1 ORDER BY path", skill["id"])
+		skill["files"] = q.rows("SELECT id,path FROM skill_files WHERE skill_id=$1 ORDER BY path", skill["id"])
+		chatSkillModelView(skill, q.skillAssetIndex(str(skill, "id")))
 		if pin["working_context_id"] != nil {
 			skill["working_context_id"] = pin["working_context_id"]
 		}
@@ -152,6 +153,7 @@ func (q *request) chatActiveSkills(agent M) []M {
 }
 func (q *request) chatSkillObservations(rows []M) []M {
 	compact := make([]M, 0, len(rows))
+	var index map[string]map[string]M
 	for _, row := range rows {
 		if row["tool_id"] == "core.skills.read" && row["status"] == "COMPLETED" {
 			row = workflowClone(row)
@@ -161,11 +163,10 @@ func (q *request) chatSkillObservations(rows []M) []M {
 			delete(obj(result, "dependencies"), "tools")
 			// Preserve the complete path-to-ID inventory without repeating the
 			// package ID and checksum for every asset on every model decision.
-			files := []M{}
-			for _, file := range workflowRecords(result["files"]) {
-				files = append(files, pick(file, "id", "path", "media_type", "size_bytes"))
+			if index == nil {
+				index = q.skillAssetIndex()
 			}
-			result["files"] = files
+			chatSkillModelView(result, index)
 			result["instructions_location"] = "active_skills: инструкции доступны только при совпадении версии и включённом навыке"
 		}
 		compact = append(compact, row)

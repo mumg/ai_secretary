@@ -2,7 +2,8 @@ package server
 
 // Validate the prospective full record before either INSERT or UPDATE. This
 // uses the installed target's contract without executing it or granting access.
-func (q *request) chatContextValidateForTool(args, candidate M) {
+// Defaults declared by the active skills fill missing fields first, in place.
+func (q *request) chatContextValidateForTool(args, candidate M, pins []M) {
 	id := str(args, "validate_tool_id")
 	if id == "" {
 		return
@@ -23,6 +24,7 @@ func (q *request) chatContextValidateForTool(args, candidate M) {
 			fail(422, "Проверяйте полное содержимое записи, без "+name)
 		}
 	}
+	q.chatSkillArgumentDefaults(pins, schema, candidate)
 	if problem := workflowSchemaProblem(schema, candidate); problem != "" {
 		fail(422, "Сохранение отклонено до записи; контракт "+id+": "+problem)
 	}

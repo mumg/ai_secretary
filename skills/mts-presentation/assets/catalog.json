@@ -1138,7 +1138,7 @@
       "sha256": "db1f291d18fabde99140cbd01c916309b77598edda1c53ea974029b1fe0300d1",
       "id": "font.mts-sans-regular",
       "title": "MTS Sans Regular",
-      "instructions": "Для основного текста укажи theme.font: \"MTS Sans\" — точное имя семейства, без слова Regular. Для PNG передай file_id этого TTF в theme.fonts вместе с Bold. Шрифт читается из байтов без установки в ОС. В итоговый PPTX TTF не встраивается."
+      "instructions": "Для основного текста укажи theme.font: \"MTS Sans\" — точное имя семейства, без слова Regular. Для PNG Секретарь сам добавляет этот TTF в theme.fonts вместе с Bold. Шрифт читается из байтов без установки в ОС. В итоговый PPTX TTF не встраивается."
     },
     {
       "path": "assets/fonts/MTSSans-Bold.ttf",
@@ -1147,7 +1147,7 @@
       "sha256": "a8a6a463ac9acabc3caa21d898ec1dcb3127ee02afc6694c3f890a19e52e5f65",
       "id": "font.mts-sans-bold",
       "title": "MTS Sans Bold",
-      "instructions": "Для заголовков используй theme.font: \"MTS Sans\" и bold: true. Для PNG добавь file_id этого TTF в theme.fonts вместе с Regular. Не используй \"MTS Sans Bold\" как имя общей гарнитуры. В PPTX сохраняется имя семейства без встраивания TTF."
+      "instructions": "Для заголовков используй theme.font: \"MTS Sans\" и bold: true. Для PNG Секретарь сам добавляет этот TTF в theme.fonts вместе с Regular. Не используй \"MTS Sans Bold\" как имя общей гарнитуры. В PPTX сохраняется имя семейства без встраивания TTF."
     },
     {
       "path": "assets/fonts/MTSSans-Medium.ttf",
