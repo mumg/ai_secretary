@@ -160,3 +160,15 @@ test('plan stepper shows done, current and pending steps with the result flag',t
  host.innerHTML=api.planProgressHTML({steps:[{title:'One',state:'done'}],result:'done'});
  assert.equal(host.querySelector('[data-state="result-done"]')!==null,true);assert.match(host.querySelector('.chat-plan-caption').textContent,/Все шаги выполнены/);
 });
+
+test('composer status shows the plan stepper instead of the step label',t=>{
+ const w=setup(t,()=>[]),api=w.SecretaryObjectChat,host=w.document.getElementById('detail');
+ const row={id:'turn',status:'PROCESSING',control_state:'RUNNING',work_state:'working',created_at:'2026-11-10T20:25:00+03:00',
+  live:{message:'Готовлю шаг: Найти инструменты презентации',steps:[],plan_progress:{steps:[{title:'Найти инструменты презентации',state:'current'},{title:'Собрать файл',state:'pending'}],result:'pending'}}};
+ host.innerHTML=api.composerStatusHTML(row);
+ assert.equal(host.querySelectorAll('.chat-plan-compact .chat-plan-step').length,3);
+ assert.equal(host.querySelector('.chat-current-operation').textContent,'Найти инструменты презентации');
+ assert.doesNotMatch(host.querySelector('[role="status"]').textContent,/Готовлю шаг/);
+ row.live.plan_progress=null;host.innerHTML=api.composerStatusHTML(row);
+ assert.equal(host.querySelector('.chat-plan'),null);assert.match(host.textContent,/Готовлю шаг: Найти/);
+});

@@ -952,6 +952,15 @@ td button {
   --plan-color: var(--info);
   color: var(--info);
 }
+.chat-plan-compact {
+  display: inline-flex;
+  flex: none;
+  margin: 0;
+}
+.chat-plan-compact .chat-plan-step + .chat-plan-step::before {
+  flex-basis: 12px;
+  width: 12px;
+}
 .chat-plan-count {
   flex: none;
   font-variant-numeric: tabular-nums;
