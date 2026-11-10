@@ -1,8 +1,9 @@
 {
   "id": "chat-context-direct-reading",
+  "kind": "chat_context_direct_reading",
   "condition": "Планировщик должен осмыслить учебный объект в контексте или запись памяти, а затем изменить объект контекста.",
-  "incorrect": "Чтение для осмысления выполняется JavaScript-программой, а модель получает лишь описание структуры результата.",
-  "expected": "Память и контекст для осмысления читаются прямыми инструментами prepare_context. Скрипт может читать объект контекста с purpose=transform при объявленном сохранении; область доступа сохраняется.",
-  "checks": ["TestChatContextReadsRequireDirectPreparation", "TestChatContextPreparationUsesScopedReadHandlers"],
-  "status": "implemented_not_run"
+  "reported_behavior": "Чтение для осмысления требует генерации программы, а модель получает лишь описание структуры результата.",
+  "expected_behavior": "Память и контекст для осмысления читаются прямыми инструментами prepare_context с передачей исходных данных планировщику. Контракты чтения доступны во всех фазах и при сокращении каталога; чтение не запускает дочерний процесс, не выполняет запись и не пересекает границы сессии.",
+  "checks": ["TestChatContextPreparationCoreContractsAlwaysKnown", "TestChatContextPreparationReadersSurviveCatalogReduction", "TestChatContextPreparationUsesScopedReadHandlers"],
+  "status": "implemented"
 }
