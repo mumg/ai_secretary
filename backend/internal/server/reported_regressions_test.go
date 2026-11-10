@@ -403,6 +403,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatBatchSchemaPairsToolWithItsArguments(t)
 				return
 			}
+			if tc.Kind == "chat_openai_strict_schema" {
+				TestOpenAIStrictSchemaClosesObjectsAndEncodesFreeForm(t)
+				TestOpenAIStrictDecoderRestoresOriginalContract(t)
+				TestOpenAIStrictAlternativesKeepExactFieldSets(t)
+				TestOpenAIStrictCoversEveryDecisionSchema(t)
+				TestOpenAIStrictOnlyForHostedOpenAI(t)
+				TestChatToolBoundaryPreservesPatternSearchSemantics(t)
+				return
+			}
 			if tc.Kind == "chat_batch_completed_effect_reuse" {
 				TestChatBatchReusesCompletedEffectInsteadOfRejectingRepeat(t)
 				return

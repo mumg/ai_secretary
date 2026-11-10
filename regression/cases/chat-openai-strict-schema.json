@@ -1,0 +1,17 @@
+{
+  "id": "chat-openai-strict-schema",
+  "kind": "chat_openai_strict_schema",
+  "status": "implemented",
+  "condition": "The chat planner runs on the hosted OpenAI API. A batch step offers a synthetic layout creator, a document creator and the working-context save function; the request pushes the save function's arguments under the layout creator.",
+  "reported_behavior": "Without strict mode the hosted OpenAI API treats the response schema as a hint: the model wrote title, summary, value and validate_tool_id under the layout creator. Strict mode rejected the existing decision schemas (optional properties, open objects, untyped const, untyped array items, unsupported formats). After conversion, filename patterns of the form ^[\\s\\S]*(?:\\.ext$)[\\s\\S]*$ made strict decoding return an empty answer with finish_reason=length.",
+  "expected_behavior": "For the hosted OpenAI API every decision schema is converted to strict mode: closed objects, all properties required with nullable optional fields, typed literals, supported formats only, free-form values exchanged as described JSON strings and restored before validation. Alternatives limited by maxProperties keep their exact field sets. Filename patterns keep anchors outside groups. A strict schema refused by the provider falls back to the ordinary format for later attempts; other hosts keep the ordinary format.",
+  "checks": [
+    "TestOpenAIStrictSchemaClosesObjectsAndEncodesFreeForm",
+    "TestOpenAIStrictDecoderRestoresOriginalContract",
+    "TestOpenAIStrictAlternativesKeepExactFieldSets",
+    "TestOpenAIStrictCoversEveryDecisionSchema",
+    "TestOpenAIStrictOnlyForHostedOpenAI",
+    "TestChatToolBoundaryPreservesPatternSearchSemantics"
+  ],
+  "validation": "All 41 generated decision schemas were accepted by the hosted OpenAI API in strict mode; every non-empty answer decoded to a value valid against the original schema in two runs; the provocation no longer placed foreign arguments under the layout creator. The new pattern form was re-checked on the hosted and local Qwen and GLM hosts. Full live chat run after installation is pending."
+}
