@@ -1,0 +1,15 @@
+{
+  "id": "chat-batch-grammar-alternatives",
+  "kind": "chat_batch_grammar_alternatives",
+  "status": "implemented",
+  "condition": "A batch step offers a synthetic layout creator whose contract accepts either inline slides or a saved context reference (anyOf with required-only branches), next to a document creator and the working-context save function. The model is served by an OpenAI-compatible host that constrains generation by response_format.",
+  "reported_behavior": "The local and hosted Qwen models often fail tool arguments: the layout creator receives the document creator's arguments (blocks, a .docx name) or the save function's arguments (title, summary, value, validate_tool_id). In 14 days 14 of 61 batches had a rejected call. A controlled request showed that both hosts constrain a small schema, but stop constraining an object whose anyOf branches carry only required.",
+  "expected_behavior": "The generation boundary expands required-only alternatives into complete closed object variants and merges a single fragment into the object. Typed alternatives remain unchanged. The boundary accepts exactly the same arguments as the dispatch contract for such alternatives, so the host grammar keeps every tool ID paired with its own arguments.",
+  "checks": [
+    "TestChatToolBoundaryExpandsRequiredOnlyAlternatives",
+    "TestChatToolBoundaryMergesSingleRequiredFragment",
+    "TestChatToolBoundaryKeepsTypedAlternatives",
+    "TestChatBatchSchemaPairsToolWithItsArguments"
+  ],
+  "validation": "Controlled requests with the full batch schema before and after the change: both hosted and local Qwen hosts accepted foreign arguments under the layout creator before, and only contract-valid arguments after. The hosted OpenAI API constrains generation only in strict mode, which rejects the batch schema; there the exact dispatch validation remains the safeguard. Full live chat run after installation is pending."
+}
