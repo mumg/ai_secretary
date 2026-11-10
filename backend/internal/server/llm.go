@@ -516,7 +516,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	// Previous task candidates are added by the server during context assembly;
 	// constrain the wire to that scoped list, never to IDs from caller history.
 	if schema == "ChatIntent" && call.schemaInput == nil {
-		schemaUser = user
+		schemaUser = canonicalUser
 	}
 	call.Input, call.Prompt = user, system
 	defer func() {

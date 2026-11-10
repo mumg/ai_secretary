@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -63,12 +64,12 @@ func TestChatAttachmentsStayInSessionAndReachToolAgent(t *testing.T) {
 	}
 	chatWorkflowModel(t, s, func(input M) any {
 		files := workflowRecords(input["attached_files"])
-		if len(files) != 1 || files[0]["id"] != file["id"] {
+		if len(files) != 1 || !strings.HasPrefix(str(files[0], "id"), "ref_") || files[0]["filename"] != file["filename"] || files[0]["download_url"] != file["download_url"] {
 			t.Error("File metadata missing from model", input["attached_files"])
 		}
 		obs := workflowRecords(input["observations"])
 		if len(obs) == 0 {
-			return M{"action": "call", "tool_id": "core.files.read_text", "arguments": M{"file_id": file["id"]}}
+			return M{"action": "call", "tool_id": "core.files.read_text", "arguments": M{"file_id": files[0]["id"]}}
 		}
 		if str(obj(obs[len(obs)-1], "result"), "text") != "Synthetic source: status is pending." {
 			t.Error("File was not actually read", obs)

@@ -51,3 +51,23 @@ func TestChatBatchRejectsDependentContextCallsBeforeDispatch(t *testing.T) {
 		}
 	})
 }
+
+func TestChatBatchContextDependenciesUseDeclaredMutations(t *testing.T) {
+	catalog := []M{{"id": "synthetic:inspect", "context_patch_output": "automatic_patch"}, {"id": "synthetic:preview"}}
+	for _, sample := range []struct {
+		name  string
+		calls []M
+		block bool
+	}{
+		{"reads", []M{{"tool_id": "core.chat_context.read", "arguments": M{"id": "context-a"}}, {"tool_id": "synthetic:preview", "arguments": M{"context_id": "context-a"}}}, false},
+		{"other records", []M{{"tool_id": "synthetic:inspect", "arguments": M{"context_id": "context-a"}}, {"tool_id": "synthetic:preview", "arguments": M{"context_id": "context-b"}}}, false},
+		{"automatic patch", []M{{"tool_id": "synthetic:inspect", "arguments": M{"context_id": "context-a"}}, {"tool_id": "synthetic:preview", "arguments": M{"context_id": "context-a"}}}, true},
+		{"explicit patch", []M{{"tool_id": "synthetic:preview", "arguments": M{"context_id": "context-a"}}, {"tool_id": "core.chat_context.patch", "arguments": M{"id": "context-a"}}}, true},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			if problem := chatBatchContextDependencyProblem(sample.calls, catalog); (problem != "") != sample.block {
+				t.Fatal("Incorrect context dependency decision", problem)
+			}
+		})
+	}
+}

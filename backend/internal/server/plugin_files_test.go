@@ -161,11 +161,23 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	done := make(chan struct{})
 	go func() { s.supervisePlugins(ctx); close(done) }()
 	defer func() { cancel(); <-done }()
+	turn := chatContextFixture(t, s, "", "Создай и прочитай учебные документы.", false)
 	runTool := func(tool string, args M) M {
 		t.Helper()
 		g := workflowLinear([]string{"core.trigger", id + ":" + tool, "core.finish"})
 		g.Nodes[1].Parameters = args
-		run := startStandaloneToolRun(t, s, g)
+		if tool == "create_pptx" {
+			g = workflowLinear([]string{"core.trigger", id + ":inspect_pptx", id + ":create_pptx", "core.finish"})
+			g.Nodes[1].Parameters, g.Nodes[2].Parameters = args, args
+		}
+		var run string
+		policyJob(t, s, func(q *request) {
+			q.workflowSeed()
+			q.validateWorkflow(g)
+			env := M{"date": time.Now().Format(time.RFC3339), "source": M{"kind": "synthetic"}, "sender": nil, "participants": []any{}, "title": "Synthetic Office request", "original": turn, "context": M{}}
+			started := q.workflowStart(q.workflowDefinition("builtin.chat"), g, g.Nodes[0].ID, env, newID(), "live", "chat", str(turn, "id"), "", nil)
+			run = str(started, "id")
+		})
 		s.drainWorkflow(ctx, run)
 		deadline := time.Now().Add(25 * time.Second)
 		for time.Now().Before(deadline) {
@@ -179,7 +191,9 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 				return obj(obj(envelope, "context"), "tool_result")
 			}
 			if state == "FAILED" {
-				t.Fatalf("Office tool %s failed", tool)
+				var failures []byte
+				check(s.Pool.QueryRow(ctx, "SELECT jsonb_agg(error) FROM wf_steps WHERE run_id=$1", run).Scan(&failures))
+				t.Fatalf("Office tool %s failed: %s", tool, failures)
 			}
 			time.Sleep(100 * time.Millisecond)
 		}

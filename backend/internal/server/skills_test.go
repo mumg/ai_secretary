@@ -310,7 +310,7 @@ func TestSkillMethodUpdateKeepsUnchangedAssetReferences(t *testing.T) {
 	})
 }
 
-func TestDynamicChatLoadsSkillAndResourceOnDemand(t *testing.T) {
+func TestDynamicChatLoadsRequestedSkillBeforePlanningAndResourceOnDemand(t *testing.T) {
 	s := testServer(t)
 	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-style"), "assets/theme.json": []byte(`{"accent":"112233"}`)}), "", 201)
 	var calls atomic.Int32
@@ -324,8 +324,9 @@ func TestDynamicChatLoadsSkillAndResourceOnDemand(t *testing.T) {
 		n := calls.Add(1)
 		switch n {
 		case 1:
-			if len(workflowRecords(input["active_skills"])) != 0 {
-				t.Error("Instructions eagerly loaded")
+			active := workflowRecords(input["active_skills"])
+			if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") || len(workflowRecords(input["skill_resources"])) != 0 {
+				t.Error("Explicit method was not prepared before planning or its resource was loaded eagerly")
 			}
 			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-style"}}}}
 		case 2:

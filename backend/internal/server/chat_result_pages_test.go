@@ -35,7 +35,7 @@ func TestDynamicChatReadsLargeUnicodeResultPages(t *testing.T) {
 				last = obj(row, "result")
 			}
 		}
-		if !validUUID(sourceID) {
+		if !strings.HasPrefix(sourceID, "ref_") {
 			t.Error("original run reader is missing")
 		}
 		if last != nil {

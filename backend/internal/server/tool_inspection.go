@@ -10,6 +10,20 @@ type pluginToolInspection struct {
 	DataFields []string `json:"data_fields"`
 }
 
+func (q *request) chatToolInspectionProblem(component, args, env, run M) (problem string) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if e, ok := recovered.(apiError); ok && e.Status < 500 {
+				problem = e.Detail
+			} else {
+				panic(recovered)
+			}
+		}
+	}()
+	parameters, ref, mutation := q.chatContextPluginParameters(component, workflowClone(args), env, run)
+	return q.workflowToolInspectionProblem(component, parameters, ref, env, run, mutation != nil)
+}
+
 // Evidence comes from completed host operations, never a planner's prose.
 // Plugin-owned field names identify the content that must remain unchanged.
 func (q *request) workflowToolInspectionProblem(component, parameters, contextRef, env, run M, patched bool) string {

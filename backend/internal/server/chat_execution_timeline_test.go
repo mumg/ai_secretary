@@ -1,6 +1,9 @@
 package server
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestChatExecutionTimelineUsesAcceptedInputVersion(t *testing.T) {
 	id := newID()
@@ -59,7 +62,7 @@ func TestChatWorkflowCarriesExecutionInputProvenance(t *testing.T) {
 		}
 		event := obj(observations[0], "execution")
 		timeline := obj(input, "execution_timeline")
-		if event["request_id"] != timeline["request_id"] || !validUUID(str(event, "request_id")) || event["input_relation"] != "result_of_current_input" || event["started_at"] == nil || event["finished_at"] == nil || event["user_updates_revision"] != timeline["current_input_revision"] {
+		if event["request_id"] != timeline["request_id"] || !strings.HasPrefix(str(event, "request_id"), "ref_") || event["input_relation"] != "result_of_current_input" || event["started_at"] == nil || event["finished_at"] == nil || event["user_updates_revision"] != timeline["current_input_revision"] {
 			t.Error("The wire input lost the real action's provenance", event, timeline)
 		}
 		verified = true
