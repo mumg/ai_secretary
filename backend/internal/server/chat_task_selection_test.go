@@ -28,6 +28,17 @@ func TestChatIntentWireUsesServerScopedTaskCandidates(t *testing.T) {
 				if provider == "ollama" {
 					wire = obj(body, "format")
 				}
+				var input M
+				for _, message := range workflowRecords(body["messages"]) {
+					if message["role"] == "user" {
+						check(json.Unmarshal([]byte(str(message, "content")), &input))
+					}
+				}
+				tasks := workflowRecords(input["previous_tasks"])
+				if len(tasks) != 1 || !strings.HasPrefix(str(tasks[0], "request_id"), "ref_") || !strings.Contains(str(tasks[0], "goal"), "учебный документ") {
+					t.Error("Caller-supplied candidates replaced scoped model references", tasks)
+				}
+				parent := str(tasks[0], "request_id")
 				property := obj(obj(wire, "properties"), "continuation_request_id")
 				if len(property["enum"].([]any)) != 2 {
 					t.Error("Wire did not receive the server-scoped candidates", property)
@@ -35,13 +46,13 @@ func TestChatIntentWireUsesServerScopedTaskCandidates(t *testing.T) {
 				for _, tc := range []struct {
 					parent any
 					valid  bool
-				}{{nil, true}, {prior["id"], true}, {foreign["id"], false}, {current["id"], false}, {newID(), false}} {
+				}{{nil, true}, {parent, true}, {prior["id"], false}, {foreign["id"], false}, {current["id"], false}, {newID(), false}, {"ref_unknown", false}} {
 					if workflowValidateSchema(wire, M{"category": "tools", "continuation_request_id": tc.parent}) != tc.valid {
 						t.Error("Invalid continuation wire constraint", tc, property)
 					}
 				}
 				seen = true
-				content := string(workflowJSON(M{"category": "tools", "continuation_request_id": prior["id"]}))
+				content := string(workflowJSON(M{"category": "tools", "continuation_request_id": parent}))
 				if provider == "ollama" {
 					writeJSON(w, 200, M{"message": M{"content": content}, "done": true})
 				} else {

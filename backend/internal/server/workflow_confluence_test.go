@@ -35,6 +35,13 @@ func TestWorkflowConfluencePermanentPaletteAndConnection(t *testing.T) {
 		if nodes != 1 || connections != wantConnections {
 			t.Fatalf("palette: nodes=%d connections=%d", nodes, connections)
 		}
+		policyJob(t, s, func(q *request) {
+			input, providers := q.workflowPromptInput(M{"prompt": "Prepare a synthetic workflow"}, workflowLinear([]string{"core.trigger", "core.finish"}))
+			visible := chatCatalogTool(workflowRecords(input["components"]), "core.confluence.publish") != nil
+			if visible != (wantConnections > 0) || len(providers) != wantConnections {
+				t.Fatalf("LLM catalog: publication=%v connections=%d, want %d", visible, len(providers), wantConnections)
+			}
+		})
 	}
 	assertPalette(0)
 	g := workflowLinear([]string{"core.trigger", "core.set", "core.confluence.publish", "core.finish"})
@@ -51,6 +58,7 @@ func TestWorkflowConfluencePermanentPaletteAndConnection(t *testing.T) {
 	assertPalette(0)
 	adapter := call(t, s, "POST", "/api/v1/admin/plugins/confluence_resources/sources", M{"capability_id": "pages", "label": "Synthetic wiki source"}, 201).(map[string]any)
 	aid := str(adapter, "id")
+	assertPalette(0) // Starting the setup wizard is not a connected source.
 	endpoint := "/api/v1/admin/plugins/" + aid
 	call(t, s, "PUT", endpoint+"/settings", M{"values": M{"base_url": "https://wiki.example.test", "auth_type": "pat", "personal_token": "synthetic-token"}}, 200)
 	call(t, s, "POST", endpoint+"/configure:complete", M{}, 200)

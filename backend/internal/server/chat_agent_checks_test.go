@@ -191,10 +191,12 @@ func TestLLMThinkingIsAnAnalysisTypeSetting(t *testing.T) {
 func TestArchiveSearchToolReturnsGroundedExcerpts(t *testing.T) {
 	s := testServer(t)
 	queueToolSource(t, s, "synthetic-archive")
+	space := M(call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Synthetic archive branch"}, 201).(map[string]any))
 	policyJob(t, s, func(q *request) {
+		q.exec("INSERT INTO communication_source_tags(source_id,tag_id) VALUES($1,$2)", "synthetic-archive", space["id"])
 		q.exec(`INSERT INTO communication_events(id,source_id,source_type,external_id,event_type,direction,subject,body,participants,raw_headers,occurred_at,content_hash,analysis_state)
  VALUES(gen_random_uuid(),'synthetic-archive','imap','synthetic-1','email','INCOMING','Синтетический бюджет','Бюджет проекта KITE-731 утверждён на 30 ячеек.','[]','{}',now(),'synthetic-1','DONE')`)
-		env := M{"original": M{"tag_ids": []any{}, "all_projects": true}, "context": M{}}
+		env := M{"original": M{"tag_ids": []any{}, "all_projects": false}, "context": M{}}
 		state, _ := q.workflowArchiveSearch(workflowNode{Type: "core.archive.search", Parameters: M{"query": "KITE-731", "limit": 5}}, env)
 		result := obj(obj(env, "context"), "tool_result")
 		if state != "COMPLETED" || !strings.Contains(string(workflowJSON(result)), "30 ячеек") {
@@ -208,30 +210,6 @@ func TestArchiveSearchToolReturnsGroundedExcerpts(t *testing.T) {
 			t.Fatal("archive search is not a read-only agent tool")
 		}
 	})
-}
-
-func TestChatPolicyDirectVerdictHonorsExplicitReasoning(t *testing.T) {
-	s := testServer(t)
-	thinking := make(chan bool, 3)
-	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body M
-		check(json.NewDecoder(r.Body).Decode(&body))
-		thinking <- body["think"] == true
-		json.NewEncoder(w).Encode(M{"message": M{"content": `{"allowed":true,"require_review":false,"reason":"Authorized"}`}, "done": true, "done_reason": "stop"})
-	}))
-	defer model.Close()
-	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "synthetic-policy"}}}, 200)
-	for _, mode := range []int{-1, 1, 0} {
-		if mode >= 0 {
-			call(t, s, "PUT", "/api/v1/admin/llm/analysis-types/chat_tools", M{"connection_id": "default", "settings": M{"thinking": mode}}, 200)
-		}
-		policyJob(t, s, func(q *request) {
-			q.chatToolPolicy(M{"query": "Сохрани учебный документ"}, M{}, M{"id": "synthetic.write"}, M{"body": "Учебный текст"}, nil)
-		})
-		if got := <-thinking; got != (mode == 1) {
-			t.Fatalf("Policy reasoning=%v for explicit setting %d", got, mode)
-		}
-	}
 }
 
 func TestChatDecisionCallsRequestReasoningAndFallBackWhenUnsupported(t *testing.T) {
@@ -248,7 +226,7 @@ func TestChatDecisionCallsRequestReasoningAndFallBackWhenUnsupported(t *testing.
 			writeJSON(w, http.StatusBadRequest, M{"error": "synthetic-model does not support thinking"})
 			return
 		}
-		json.NewEncoder(w).Encode(M{"message": M{"content": `{"faithful":true,"issues":[]}`}, "done": true, "done_reason": "stop"})
+		json.NewEncoder(w).Encode(M{"message": M{"content": `{"faithful":true,"issues":[],"permissions":[]}`}, "done": true, "done_reason": "stop"})
 	}))
 	defer model.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "synthetic-model"}}}, 200)
@@ -294,7 +272,7 @@ func TestCompatibleServerRejectingReasoningEffortKeepsTemplateSwitch(t *testing.
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": `{"faithful":true,"issues":[]}`}}}}))
+		fmt.Fprintf(w, "data: %s\n\n", workflowJSON(M{"choices": []M{{"delta": M{"content": `{"faithful":true,"issues":[],"permissions":[]}`}}}}))
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer model.Close()
@@ -315,16 +293,22 @@ func TestCompatibleServerRejectingReasoningEffortKeepsTemplateSwitch(t *testing.
 	}
 }
 
-func TestLargeToolResultIsKeptWhileItFitsTheModelWindow(t *testing.T) {
+// Program mode passes tool results to the planner by reference: the stored
+// body is read by a script and only selected facts reach model_output.
+func TestToolResultReachesStepModelWithinBudget(t *testing.T) {
 	rows := []M{{"run_id": newID(), "tool_id": "synthetic.list", "result": M{"id": "result-1", "text": strings.Repeat("Синтетический результат инструмента. ", 600)}}}
-	if size := llmTokenSize(rows[0]["result"]); size <= 4096 || size >= 131072/4 {
-		t.Fatal("fixture size does not separate the windows", size)
+	// A large window shows the factual result to the step decision.
+	row := chatModelObservations(rows, 131072)[0]
+	if str(obj(row, "result"), "text") == "" {
+		t.Fatal("tool result did not reach the step model", row)
 	}
-	if text := str(obj(chatModelObservations(rows, 131072)[0], "result"), "text"); text == "" {
-		t.Fatal("result fitting a large window was hidden behind a reference")
+	// A small window replaces the oversized body with a digest and its reader.
+	row = chatModelObservations(rows, 16384)[0]
+	result := obj(row, "result")
+	if result["text"] != nil || result["stored_result_run_id"] != rows[0]["run_id"] || result["digest"] == nil {
+		t.Fatal("oversized result reached the model or lost its reader", row)
 	}
-	small := obj(chatModelObservations(rows, 16384)[0], "result")
-	if small["text"] != nil || small["stored_result_run_id"] != rows[0]["run_id"] || obj(small, "digest")["id"] != "result-1" {
-		t.Fatal("oversized result for a small window kept its body or lost its digest", small)
+	if str(obj(rows[0], "result"), "text") == "" {
+		t.Fatal("projection mutated the stored result")
 	}
 }

@@ -346,7 +346,13 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 		}
 		return false
 	}
-	_, err = s.job(ctx, func(q *request) bool {
+	executionCtx := ctx
+	if run["object_type"] == "chat" && run["mode"] == "live" {
+		var stop context.CancelFunc
+		executionCtx, stop = s.chatCancellationContext(ctx, str(run, "object_id"))
+		defer stop()
+	}
+	_, err = s.job(executionCtx, func(q *request) bool {
 		q.workflowRoot = str(run, "root_schema")
 		q.workflowRun = run
 		locked := q.wfOne(`SELECT * FROM wf_runs WHERE id=$1 FOR UPDATE`, run["id"])
@@ -385,15 +391,35 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 			terminal = lf.terminal
 		}
 		_, markErr := s.job(context.WithoutCancel(ctx), func(q *request) bool {
+			if run["object_type"] == "chat" && run["mode"] == "live" && len(q.rows(`SELECT id FROM chat_requests WHERE id=$1 AND control_state='CANCELLED'`, run["object_id"])) > 0 {
+				q.workflowCancel(run, true)
+				return false
+			}
 			// A delayed former claimant may find that recovery already assigned
 			// another token. It must not fail that execution or its domain object.
 			if len(q.wfRows(`SELECT id FROM wf_steps WHERE id=$1 AND lease_token=$2 AND state='RUNNING' FOR UPDATE`, step["id"], token)) == 0 {
 				return false
 			}
+
 			node, _ := workflowDecode(run["graph"]).node(str(step, "node_id"))
 			limit := 3
 			if v := num(workflowNodeOptions(node), "max_attempts"); v >= 1 && v <= 8 {
 				limit = int(v)
+			}
+			if !terminal && chatModelUnavailable(run, err) {
+				attempt := int(num(step, "attempts")) + 1
+				wait, delay, expired := chatModelWaitNext(obj(step, "operation"), attempt, time.Now())
+				// The wait does not consume the failure budget of the turn.
+				patch := M{"retry_base": attempt, "model_wait": wait}
+				if expired {
+					// Paused steps are not claimed; resume must run immediately.
+					patch, delay = M{"retry_base": attempt}, 0
+				}
+				q.wfExec(`UPDATE wf_steps SET state=$2,error=$3,lease_token=NULL,lease_until=NULL,next_at=now()+$5::int*interval '1 second',operation=(COALESCE(operation,'{}'::jsonb)-'model_wait')||$6::jsonb,updated_at=now() WHERE id=$1 AND lease_token=$4`, step["id"], "RETRY", detail, token, int(delay/time.Second), workflowJSON(patch))
+				q.wfHistory(run["id"], step["id"], str(step, "node_id"), "error", M{"message": detail, "state": "RETRY", "model_wait": wait, "paused": expired})
+				q.workflowRunState(run)
+				q.chatModelWaitNotice(run, detail, delay, expired)
+				return true
 			}
 			state := "RETRY"
 			if terminal || int(num(step, "attempts"))+1 >= limit+int(num(obj(step, "operation"), "retry_base")) {
@@ -423,6 +449,10 @@ func (s *Server) processWorkflowStep(ctx context.Context, runID string) bool {
 			q.workflowRunState(run)
 			if !handled {
 				q.workflowDomainFailure(run, state, detail, num(step, "attempts")+1)
+				var knowledgeFailure *documentKnowledgeFailure
+				if errors.As(err, &knowledgeFailure) && run["mode"] == "live" && run["object_type"] == "document_index" {
+					q.exec("UPDATE rag_documents SET metadata=jsonb_set(metadata,'{knowledge_diagnostic}',$2::jsonb) WHERE id=$1 AND version=$3", run["object_id"], workflowJSON(knowledgeFailure.diagnostic), knowledgeFailure.diagnostic["version"])
+				}
 			}
 
 			return true

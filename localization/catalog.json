@@ -5634,5 +5634,37 @@
   "＋ Новая задача": {
     "en": "＋ New task",
     "zh": "＋ 新建任务"
+  },
+  "Прикрепите до 10 файлов: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, YAML, JSON, PNG или JPEG. До 2 ГБ на файл.": {
+    "en": "Attach up to 10 files: DOCX, XLSX, PPTX, PDF, TXT, Markdown, CSV, YAML, JSON, PNG or JPEG. Up to 2 GB per file.",
+    "zh": "最多附加 10 个文件：DOCX、XLSX、PPTX、PDF、TXT、Markdown、CSV、YAML、JSON、PNG 或 JPEG。每个文件最多 2 GB。"
+  },
+  "Автоматически анализировать документы и обновлять память": {
+    "en": "Automatically analyze documents and update memory",
+    "zh": "自动分析文档并更新记忆"
+  },
+  "Навык выбирается по содержимому файла. Анализ включает YAML и JSON; остальные исходники — по отдельной галке.": {
+    "en": "Skills are selected from file content. Analysis includes YAML and JSON; other source code uses the separate checkbox.",
+    "zh": "根据文件内容选择技能。分析包括 YAML 和 JSON；其他源代码由单独的复选框控制。"
+  },
+  "Выбор навыка для документа": {
+    "en": "Document skill selection",
+    "zh": "文档技能选择"
+  },
+  "Знания из документа": {
+    "en": "Knowledge from a document",
+    "zh": "文档知识"
+  },
+  "Материалы базы знаний": {
+    "en": "Knowledge base materials",
+    "zh": "知识库资料"
+  },
+  "Прочитать материал базы знаний": {
+    "en": "Read knowledge base material",
+    "zh": "读取知识库资料"
+  },
+  "Анализ документа и обновление памяти": {
+    "en": "Analyze document and update memory",
+    "zh": "分析文档并更新记忆"
   }
 }

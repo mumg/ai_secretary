@@ -89,39 +89,6 @@ func (q *request) preparePluginWorkspace(plugin, step M) (workspace M, problem s
 	return q.pluginWorkspaceClaim(plugin, step), ""
 }
 
-func pluginInputIDs(value any) []string {
-	ids, seen := []string{}, map[string]bool{}
-	var visit func(any)
-	visit = func(value any) {
-		switch v := value.(type) {
-		case M:
-			for key, item := range v {
-				if key == "file_id" {
-					id, ok := item.(string)
-					if !ok || !validUUID(id) {
-						fail(422, "Invalid input file identifier")
-					}
-					if !seen[id] {
-						ids, seen[id] = append(ids, id), true
-					}
-				}
-				visit(item)
-			}
-		case map[string]any:
-			visit(M(v))
-		case []any:
-			for _, item := range v {
-				visit(item)
-			}
-		}
-	}
-	visit(value)
-	if len(ids) > 20 {
-		fail(413, "Too many file inputs")
-	}
-	return ids
-}
-
 // The core copies snapshots into this installation's directory. No core store
 // paths, credentials or another installation's directory are passed to it.
 func (q *request) pluginWorkspaceClaim(plugin, step M) M {
@@ -132,7 +99,7 @@ func (q *request) pluginWorkspaceClaim(plugin, step M) M {
 	check(root.MkdirAll(prefix+"/inputs", 0700))
 	check(root.MkdirAll(prefix+"/outputs", 0700))
 	inputs := M{}
-	for _, id := range pluginInputIDs(obj(obj(step, "operation"), "parameters")) {
+	for _, id := range q.pluginInputIDs(step) {
 		var reader io.ReadCloser
 		var file M
 		if rows := q.rows("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", id); len(rows) > 0 {
@@ -150,7 +117,7 @@ func (q *request) pluginWorkspaceClaim(plugin, step M) M {
 				input = q.pluginSkillFileInput(step, id)
 			}
 			if input == nil {
-				fail(404, "Input file is unavailable")
+				fail(404, q.pluginInputFileProblem(step, id))
 			}
 			file = obj(input, "file")
 			reader = io.NopCloser(base64.NewDecoder(base64.StdEncoding, strings.NewReader(str(input, "data_base64"))))

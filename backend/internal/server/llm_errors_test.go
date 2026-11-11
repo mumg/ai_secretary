@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestLLMTransmitsAuthoredSchemaOrder(t *testing.T) {
@@ -134,9 +133,14 @@ func TestLLMFailuresRemainSafeAndSpecific(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := testServer(t)
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
 			release := make(chan struct{})
 			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if tc.status == 0 {
+					// Expire the provider request only after it reaches HTTP. A
+					// short wall-clock budget can expire during database setup.
+					cancel(context.DeadlineExceeded)
 					select {
 					case <-r.Context().Done():
 					case <-release:
@@ -148,12 +152,6 @@ func TestLLMFailuresRemainSafeAndSpecific(t *testing.T) {
 			defer model.Close()
 			defer close(release)
 			call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai", "base_url": model.URL, "context_length": 65536}}}, 200)
-			ctx := context.Background()
-			if tc.status == 0 {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
-				defer cancel()
-			}
 			_, err := s.job(ctx, func(q *request) bool { must(q.llm("Test", M{}, "AnalysisResult", nil)); return true })
 			var failure *llmFailure
 			if !errors.As(err, &failure) || !strings.Contains(err.Error(), tc.expected) || strings.Contains(err.Error(), "private") {

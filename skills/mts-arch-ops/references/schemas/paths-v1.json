@@ -1,0 +1,85 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/Paths",
+    "definitions": {
+        "Paths": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "paths": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Path"
+                    }
+                }
+            },
+            "required": [
+                "paths"
+            ],
+            "title": "Paths"
+        },
+        "Path": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "sourceNetwork": {
+                    "type": "string"
+                },
+                "targetNetwork": {
+                    "type": "string"
+                },
+                "pathTemplate": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PathTemplate"
+                    }
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "infrastructure-v1.json#/definitions/Node"
+                    }
+                }
+            },
+            "required": [
+                "id",
+                "name",
+                "pathTemplate",
+                "sourceNetwork",
+                "targetNetwork"
+            ],
+            "title": "Path"
+        },
+        "PathTemplate": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "sourceId": {
+                    "type": "string"
+                },
+                "targetId": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "port",
+                "protocol",
+                "sourceId",
+                "targetId"
+            ],
+            "title": "PathTemplate"
+        }
+    }
+}

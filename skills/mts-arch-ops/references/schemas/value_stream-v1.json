@@ -1,0 +1,97 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/ValueStreams",
+    "definitions": {
+        "ValueStreams": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "schema": {
+                    "type": "string"
+                },
+                "valueStreams": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ValueStream"
+                    }
+                }
+            },
+            "required": [
+                "schema",
+                "valueStreams"
+            ],
+            "title": "Value Streams"
+        },
+        "ValueStream": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]*)*$",
+                    "description": "Value Stream ID."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Value Stream name"
+                },
+                "desc": {
+                    "type": "string",
+                    "description": "Value Stream Description"
+                },
+                "stages": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ValueStreamStage"
+                    }
+                },
+                "value": {
+                    "type": "string",
+                    "description": "Value provided by Value Stream"
+                }
+            },
+            "required": [
+                "id",
+                "name",
+                "stages"
+            ],
+            "title": "Value Stream"
+        },
+        "ValueStreamStage": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/definitions/ValueStreamStageId"
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Value Stream Stage name"
+                },
+                "desc": {
+                    "type": "string",
+                    "description": "Value Stream Stage Description"
+                },
+                "value": {
+                    "type": "string",
+                    "description": "Value provided by Value Stream Stage"
+                },
+                "next": {
+                    "$ref": "#/definitions/ValueStreamStageId",
+                    "description": "Next Value Stream stage ID"
+                }
+             },
+            "required": [
+                "id",
+                "name",
+                "next"
+            ],
+            "title": "Value Stream Stage"
+        },
+        "ValueStreamStageId": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]*)*$",
+            "description": "Value Stream Stage ID."
+        }
+    }
+}

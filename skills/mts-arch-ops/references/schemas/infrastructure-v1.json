@@ -1,0 +1,147 @@
+{
+  "$schema": "http://json-schema.org/draft-06/schema#",
+  "$ref": "#/definitions/InfrastructureSchema",
+  "definitions": {
+    "InfrastructureSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deployments": {
+          "type": "array",
+          "items": {
+            "$ref": "deployment-v2.json#/definitions/Deployment"
+          }
+        }
+      },
+      "required": ["deployments"],
+      "title": "InfrastructureSchema"
+    },
+    "Deployment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "type": "string"
+        },
+        "productId": {
+          "$ref": "product-v2.json#/definitions/ProductId"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Node"
+          }
+        }
+      },
+      "required": ["environment", "nodes"],
+      "title": "Deployment"
+    },
+    "Node": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "network_segment": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "security_zone": {
+          "type": "string"
+        },
+        "containers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "connections": {
+          "$ref": "#/definitions/Connections"
+        },
+        "ip": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "egress_ip": {
+          "type": "string"
+        },
+        "ingress_ip": {
+          "type": "string"
+        },
+        "dn": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        }
+      },
+      "required": ["id"],
+      "title": "Node"
+    },
+    "Connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "targetId": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "flowId": {
+          "type": "string"
+        }
+      },
+      "required": ["flowId", "port", "protocol", "targetId"],
+      "title": "Connection"
+    },
+    "Connections": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Connection"
+          }
+        },
+        {
+          "$ref": "#/definitions/Connection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Connections"
+    }
+  }
+}

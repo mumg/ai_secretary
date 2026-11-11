@@ -93,7 +93,7 @@ func TestPluginFilesScopesLeasesAndIdempotency(t *testing.T) {
 }
 
 func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
-	if _, err := os.Stat("../../../plugins/microsoft_office/dist/plugin.cjs"); os.IsNotExist(err) {
+	if _, err := os.Stat("../../../plugins/office/dist/plugin.cjs"); os.IsNotExist(err) {
 		t.Skip("Build the Office plugin before running its offline integration test")
 	}
 	node, err := exec.LookPath("node")
@@ -104,7 +104,7 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	archive := filepath.Join(t.TempDir(), "office.secretary-plugin")
-	if output, err := exec.Command("python3", "../../../plugins/microsoft_office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
+	if output, err := exec.Command("python3", "../../../plugins/office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
 		t.Fatal(err, string(output))
 	}
 	installed := uploadSourcePluginPackage(t, s, must(os.ReadFile(archive)), 201)
@@ -161,11 +161,23 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 	done := make(chan struct{})
 	go func() { s.supervisePlugins(ctx); close(done) }()
 	defer func() { cancel(); <-done }()
+	turn := chatContextFixture(t, s, "", "Создай и прочитай учебные документы.", false)
 	runTool := func(tool string, args M) M {
 		t.Helper()
 		g := workflowLinear([]string{"core.trigger", id + ":" + tool, "core.finish"})
 		g.Nodes[1].Parameters = args
-		run := startStandaloneToolRun(t, s, g)
+		if tool == "create_pptx" {
+			g = workflowLinear([]string{"core.trigger", id + ":inspect_pptx", id + ":create_pptx", "core.finish"})
+			g.Nodes[1].Parameters, g.Nodes[2].Parameters = args, args
+		}
+		var run string
+		policyJob(t, s, func(q *request) {
+			q.workflowSeed()
+			q.validateWorkflow(g)
+			env := M{"date": time.Now().Format(time.RFC3339), "source": M{"kind": "synthetic"}, "sender": nil, "participants": []any{}, "title": "Synthetic Office request", "original": turn, "context": M{}}
+			started := q.workflowStart(q.workflowDefinition("builtin.chat"), g, g.Nodes[0].ID, env, newID(), "live", "chat", str(turn, "id"), "", nil)
+			run = str(started, "id")
+		})
 		s.drainWorkflow(ctx, run)
 		deadline := time.Now().Add(25 * time.Second)
 		for time.Now().Before(deadline) {
@@ -179,7 +191,9 @@ func TestOfficeBundledRuntimeThroughToolCatalog(t *testing.T) {
 				return obj(obj(envelope, "context"), "tool_result")
 			}
 			if state == "FAILED" {
-				t.Fatalf("Office tool %s failed", tool)
+				var failures []byte
+				check(s.Pool.QueryRow(ctx, "SELECT jsonb_agg(error) FROM wf_steps WHERE run_id=$1", run).Scan(&failures))
+				t.Fatalf("Office tool %s failed: %s", tool, failures)
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
@@ -312,4 +326,36 @@ func TestPluginFilesRollbackRemovesUncommittedOutput(t *testing.T) {
 		}
 		return nil
 	}))
+}
+
+func TestPluginConnectorReadsOnlyExplicitForeignInput(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	owner, step := fileTestPlugin(t, s, "context_file_owner")
+	encoded := base64.StdEncoding.EncodeToString([]byte("Synthetic shared document"))
+	saved := signedPluginPathCall(t, s, str(owner, "id"), str(owner, "secret"), "explicit_file_save_nonce", "files:write", M{"step_id": step["id"], "lease_token": step["lease_token"], "filename": "sample.docx", "data_base64": encoded}, 200)
+	reader, lease := fileTestPlugin(t, s, "context_file_reader")
+	read := M{"step_id": lease["id"], "lease_token": lease["lease_token"], "file_id": saved["id"]}
+	signedPluginPathCall(t, s, str(reader, "id"), str(reader, "secret"), "explicit_file_deny_nonce", "files:read", read, 404)
+	policySQL(t, s, `UPDATE wf_steps SET operation=jsonb_set(operation::jsonb,'{parameters}', $2::jsonb) WHERE id=$1`, lease["id"], workflowJSON(M{"file_id": saved["id"]}))
+	got := signedPluginPathCall(t, s, str(reader, "id"), str(reader, "secret"), "explicit_file_allow_nonce", "files:read", read, 200)
+	if got["data_base64"] != encoded {
+		t.Fatal("explicit input bytes changed", got)
+	}
+	policySQL(t, s, "UPDATE wf_steps SET lease_until=now()-interval '1 second' WHERE id=$1", lease["id"])
+	signedPluginPathCall(t, s, str(reader, "id"), str(reader, "secret"), "explicit_file_stale_nonce", "files:read", read, 409)
+}
+
+func TestTemporaryFileDestinationIgnoresProjectHint(t *testing.T) {
+	s := testServer(t)
+	policyJob(t, s, func(q *request) {
+		file := q.saveToolFile(M{}, M{"filename": "synthetic.md", "destination": "temporary", "project_id": newID()}, []byte("# Synthetic"), nil, true)
+		if str(file, "storage_kind") != "temporary" || str(file, "project_id") != "" {
+			t.Fatal("temporary output inherited a project", file)
+		}
+		row := q.one("SELECT storage_kind,project_id FROM plugin_files WHERE id=$1", file["id"])
+		if str(row, "storage_kind") != "temporary" || row["project_id"] != nil {
+			t.Fatal("project hint persisted", row)
+		}
+	})
 }

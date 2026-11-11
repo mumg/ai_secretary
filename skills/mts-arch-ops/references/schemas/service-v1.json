@@ -1,0 +1,80 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/Service",
+    "definitions": {
+        "Service": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/definitions/ServiceId"
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Service name"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "Business",
+                        "Application",
+                        "Technology",
+                        "Undefined"
+                    ],
+                    "description": "Service type"
+                },
+                "capabilityId": {
+                    "$ref": "capability-v1.json#/definitions/CapabilityId"
+                },
+                "productId": {
+                    "$ref": "product-v2.json#/definitions/ProductId"
+                },
+                "depends": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ServiceId"
+                    },
+                    "description": "Services used by this service"
+                },
+                "duplicates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ServiceId"
+                    },
+                    "description": "Services duplicated by this service"
+                },
+                "owner": {
+                    "type": "string",
+                    "description": "Service Owner login"
+                },
+                "desc": {
+                    "type": "string",
+                    "description": "Service Description"
+                },
+                "criticality": {
+                    "type": "string",
+                    "enum": [
+                        "Mission Critial",
+                        "Business Critical",
+                        "Business Support"
+                    ],
+                    "description": "Service criticality class"
+                },
+                "SLA": {
+                    "description": "SLA (type details - TODO)"
+                }
+            },
+            "required": [
+                "id",
+                "name",
+                "type"
+            ],
+            "title": "Service"
+        },
+        "ServiceId": {
+            "type": "string",
+            "pattern": "(^[a-zA-Z0-9_]*\\.SVC_[0-9]+$)|(^SBS.[0-9]{3,4}$)",
+            "title": "Service ID"
+        }
+    }
+}

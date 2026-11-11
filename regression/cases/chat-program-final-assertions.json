@@ -1,0 +1,9 @@
+{
+  "id": "chat-program-final-assertions",
+  "kind": "chat_program_final_assertions",
+  "status": "retired",
+  "condition": "A synthetic script stores the preview in a declared variable but a final assertion uses an undeclared result name.",
+  "reported_behavior": "The script renders the preview and then fails in its final verifier.",
+  "expected_behavior": "Reject undeclared assertion names before the first tool call; accept actual top-level names, callback parameters and destructuring.",
+  "retired_reason": "Script executor (Program Mode) removed: plan steps are executed by the model through batches of tool calls, so this failure class no longer exists."
+}

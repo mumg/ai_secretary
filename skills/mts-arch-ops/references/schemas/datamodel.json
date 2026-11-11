@@ -1,0 +1,98 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/DataDomain",
+    "definitions": {
+        "DataDomain": {
+            "type": "object",
+            "title": "Data Domain",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "descriptions":"Имя домена"
+                },
+                "domainOwner": {
+                    "$ref": "product-v2.json#/definitions/ProductId",
+                    "description": "REQUEST:types=product;insert:elementId;label:name;description:Код продукта-владельца домена в PPInfo"
+                },
+                "parentDomainName": {
+                    "type": "string",
+                    "description":"REQUEST:types=domain;insert:elementId;label:name;description:описание родительского домена"
+                    },
+                "entities": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Entity"
+                    },
+                    "description": "Сущности"
+                },
+                "relations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Relation"
+                    },
+                    "description": "Связи между сущностями (ассоциации)"
+                }
+            },
+            "required": [
+                "name",
+                "entities",
+                "relations"
+            ]
+        },
+        "Entity": {
+            "type": "object",
+            "title": "Entity",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "descriptions":"Имя сущности"
+                },
+                "parentId":{
+                    "type": "string",
+                    "description": "REQUEST:types=entity;insert:elementId;label:name;description:Имя родительской сущности"
+                },
+                "desc": {
+                    "type": "string",
+                    "descriptions":"Описание сущности"
+                },
+                "owner": {
+                    "$ref": "product-v2.json#/definitions/ProductId",
+                    "description": "REQUEST:types=product;insert:elementId;label:name;description:Код продукта-владельца сущности в PPInfo"
+                },
+                "software": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "systems-v1.json#/definitions/SystemId"
+                    },
+                    "description": "Список ПО, управляющих сущностью"
+                }
+            },
+            "required": [
+                "name",
+                "desc",
+                "owner",
+                "software"
+            ]
+        },
+        "Relation": {
+            "type": "object",
+            "title": "Relation",
+            "properties": {
+                "sourceEntity": {
+                    "type": "string",
+                    "descriptions":"REQUEST:types=entity;insert:elementId;label:name;description:Имя сущности, из которой исходит связь"},
+                "targetEntity": {
+                    "type": "string",
+                    "descriptions":"REQUEST:types=entity;insert:elementId;label:name;description:Имя сущности, в которую входит связь"},
+                "cardinality": {
+                    "enum": [
+                        "one-to-one",
+                        "one-to-many",
+                        "many-to-one"
+                    ],
+                    "description": "Мощность связей между сущностями"
+                }
+            }
+        }
+    }
+}

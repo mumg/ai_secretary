@@ -20,7 +20,7 @@ STATUS_METRICS = [{'key': 'assigned_tasks', 'label': 'Назначенных з�
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.14"
+VERSION = "1.2.21"
 RULE = {
     "url_setting": "base_url",
     "pattern": r"(?:browse/[A-Za-z][A-Za-z0-9_]*-[0-9]+|jira/software/projects/[^/]+/issues/[A-Za-z][A-Za-z0-9_]*-[0-9]+)\b",
@@ -40,7 +40,7 @@ def capability(identifier: str, label: str, fields: list[dict], data_center: boo
         "status_metrics": STATUS_METRICS,
         "id": identifier,
         "label": label,
-        "permissions": ["resources.read", "tasks.write"],
+        "permissions": ["resources.read", "tasks.write", "workflow.execute", "files.read", "notifications.write"],
         "settings_fields": [
             {"id": "base_url", "label": "Адрес Jira (HTTPS)", "required": True},
             {"id": "auth_type", "label": "Тип авторизации", "required": True, "options": methods},
@@ -49,6 +49,7 @@ def capability(identifier: str, label: str, fields: list[dict], data_center: boo
             {"id": "allowed_statuses", "label": "Статусы задач для назначения", "table": True},
         ],
         "resource_rules": [RULE],
+        "tools": json.loads((HERE / "tools.json").read_text()),
         "configuration_steps": [
             {"id": "connection", "label": "Подключение и авторизация", "fields": ["base_url", "auth_type"]},
             {"id": "credentials", "label": "Учётные данные", "fields": [f["id"] for f in fields if not f.get("hidden")], "when": {"field": "auth_type", "equals": method}},
@@ -67,6 +68,10 @@ def build(output: Path) -> None:
         "assets/icon.png": (HERE / "assets/icon.png").read_bytes(),
         "assets/NOTICE.md": (HERE / "assets/NOTICE.md").read_bytes(),
     }
+    for name in ["http.mjs", "management.mjs", "subscriptions.mjs", "tools.json"]:
+        files[name] = (HERE / name).read_bytes()
+    for name in ["tools.mjs", "workspace.mjs"]:
+        files["sdk/" + name] = (ROOT / "plugin-sdk" / name).read_bytes()
     manifest = {
         "id": "jira_resources", "diagnostics": json.loads((ROOT / "plugin-sdk/diagnostics.json").read_text(encoding="utf-8"))["jira_resources"],
         "label": "Jira",
@@ -75,7 +80,7 @@ def build(output: Path) -> None:
         "api_version": "0.1.0",
         "runtime": "nodejs",
         "entrypoint": "plugin.mjs",
-        "permissions": ["resources.read", "tasks.write"],
+        "permissions": ["resources.read", "tasks.write", "workflow.execute", "files.read", "notifications.write"],
         "source_capabilities": [
             capability("cloud", "Jira Cloud", [
                 {"id": "api_email", "label": "Email Atlassian", "required": True},

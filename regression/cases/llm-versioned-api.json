@@ -1,0 +1,8 @@
+{
+  "id": "llm-versioned-api",
+  "kind": "llm_versioned_api",
+  "condition": "An OpenAI-compatible connection uses an explicitly versioned /api/paas/v4 or /api/coding/paas/v4 base URL.",
+  "reported_behavior": "The client appends /v1 and chat, model discovery and health checks fail with HTTP 404.",
+  "expected_behavior": "Preserve the configured API version in all requests, retaining /v1 defaults for unversioned addresses.",
+  "automated_check": "TestVersionedCompatibleAPIEndpoints"
+}

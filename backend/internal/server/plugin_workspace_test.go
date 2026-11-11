@@ -92,7 +92,7 @@ func TestPluginWorkspaceNodeIsolationAndPersistentCache(t *testing.T) {
 	}
 	check(os.Remove(filepath.Join(first, "escape")))
 	check(preparePluginWorkspaceRuntime(packageDir, first))
-	command := exec.CommandContext(t.Context(), node, append(pluginNodeArgs(node, packageDir, "plugin.cjs", "", first), filepath.Join(second, "private.txt"), filepath.Join(first, "escape"))...)
+	command := exec.CommandContext(t.Context(), node, append(pluginNodeArgs(node, packageDir, "plugin.cjs", "", nil, first), filepath.Join(second, "private.txt"), filepath.Join(first, "escape"))...)
 	command.Env = append(os.Environ(), "SECRETARY_PLUGIN_WORKSPACE="+first)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("sandbox did not isolate plugin directories: %v %s", err, output)

@@ -1,0 +1,9 @@
+{
+  "id": "chat-program-presentation-context-reference",
+  "kind": "chat_program_presentation_context_reference",
+  "status": "retired",
+  "condition": "A synthetic presentation step exposes saved_id, revision and slides_count through /result/model_output/facts while no exported file exists.",
+  "reported_behavior": "The schema description promises that the presentation body is already loaded and directs the planner to create a file before previewing it.",
+  "expected_behavior": "Describe ref.value as the value of its selected path, use the saved layout ID and revision as context_id/context_revision for supporting tools, allow context_patch and preview before export, and explain explicit reading when materialization is unavailable.",
+  "retired_reason": "Script executor (Program Mode) removed: plan steps are executed by the model through batches of tool calls, so this failure class no longer exists."
+}

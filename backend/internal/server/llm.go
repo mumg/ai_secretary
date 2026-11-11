@@ -94,12 +94,40 @@ func acquireLLMSlotAt(ctx context.Context, tx pgx.Tx, capacity int, base int64) 
 var delegationIDProperty = regexp.MustCompile(`"delegation_id"\s*:\s*\{[^{}]*\}`)
 var chatToolIDProperty = regexp.MustCompile(`"tool_id"\s*:\s*\{[^{}]*\}`)
 
-// Tool IDs are constrained to the offered catalog. Argument objects stay
-// generic here: a union independent of tool_id can force another tool's shape
-// (and even suppress an explicitly requested optional field). The executor
-// validates arguments against the selected tool's own contract before use.
+// Tool IDs are constrained to the offered catalog. Each ID is paired with a
+// shallow argument boundary; the executor validates the complete selected
+// contract before use. Independent ID/argument unions would mix tool shapes.
 func generationSchema(name string, user any) json.RawMessage {
 	base := llmWireSchemas[name]
+	if name == "ChatSkillSelection" {
+		var schema M
+		check(json.Unmarshal(base, &schema))
+		input := obj(M{"input": user}, "input")
+		ids := []string{}
+		for _, candidate := range workflowRecords(input["candidates"]) {
+			ids = append(ids, str(candidate, "id"))
+		}
+		if len(ids) > 0 {
+			obj(obj(obj(schema, "properties"), "skill_ids"), "items")["enum"] = ids
+		}
+		return workflowJSON(schema)
+	}
+	if name == "ChatBatchAchievementReview" {
+		var schema M
+		check(json.Unmarshal(base, &schema))
+		input := obj(M{"input": user}, "input")
+		achievements := workflowRecords(input["achievements_to_verify"])
+		ids := []string{}
+		for _, achievement := range achievements {
+			ids = append(ids, str(achievement, "achievement_id"))
+		}
+		checks := obj(obj(schema, "properties"), "checks")
+		if len(ids) > 0 {
+			checks["minItems"], checks["maxItems"] = len(ids), len(ids)
+			obj(obj(checks, "items"), "properties")["achievement_id"] = M{"type": "string", "enum": ids}
+		}
+		return workflowJSON(schema)
+	}
 	if name == "ChatIntent" {
 		var wire M
 		_ = json.Unmarshal(base, &wire)
@@ -117,20 +145,27 @@ func generationSchema(name string, user any) json.RawMessage {
 		}
 		return workflowJSON(wire)
 	}
-	if name == "ChatToolStart" || name == "ChatToolDecision" {
+	if name == "ChatToolStart" || name == "ChatToolDecision" || name == "ChatStepPlan" || name == "ChatStepFinal" {
 		if input, ok := user.(M); ok {
 			ids, seen := []string{}, map[string]bool{}
-			for _, tool := range workflowRecords(input["tools"]) {
+			for _, tool := range chatCallableTools(workflowRecords(input["tools"])) {
 				if id := str(tool, "id"); id != "" && !seen[id] {
 					ids, seen[id] = append(ids, id), true
 				}
 			}
 			if len(ids) > 0 {
+				if name == "ChatStepPlan" || name == "ChatStepFinal" {
+					return chatStepGenerationSchema(base, ids, input, name)
+				}
 				property := must(json.Marshal(M{"type": "string", "enum": ids}))
 				base = chatToolIDProperty.ReplaceAllLiteral(base, append([]byte(`"tool_id":`), property...))
 
 				return base
 			}
+		}
+		if name == "ChatStepPlan" || name == "ChatStepFinal" {
+			input := obj(M{"input": user}, "input")
+			return chatStepGenerationSchema(base, nil, input, name)
 		}
 		return base
 	}
@@ -249,7 +284,15 @@ type llmFailure struct {
 	// The model server refused the requested reasoning mode for this model.
 	thinkingUnsupported bool
 	unexpectedToolCall  bool
+	// Reasoning consumed the generation and no answer text followed.
+	reasoningOnly bool
+	// The model produced nothing before the idle deadline for a chat input
+	// packed without a known server window: the prompt itself is too large
+	// to be processed in time, like a silent context overflow.
+	promptTimeout       bool
 	invalidChatSections bool
+	repetition          bool
+	invalidDecision     M // Parsed chat decision rejected before execution.
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -314,8 +357,8 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		language = q.responseLanguage()
 	}
 	system = languagePrompt(system, language)
-	// Legacy max_output_tokens settings are accepted for compatibility but do not
-	// impose a generation cap. The provider owns the actual context limit.
+	// Generation limits belong to the provider.
+	// A context estimate must not become an arbitrary cap on valid JavaScript.
 	tokens := 0
 	var chunks []string
 	var draft strings.Builder
@@ -365,6 +408,20 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		draft.Reset()
 		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
 	}
+	if errors.As(err, &failure) && failure.reasoningOnly && boolean(cfg, "thinking_effective") && str(cfg, "provider") != "openai" {
+		// A self-hosted server can end a reasoning-only generation with
+		// finish_reason "stop" when its context fills up. Nothing was decided
+		// or executed; retry once without reasoning and the same schema.
+		cfg = copyMap(cfg)
+		cfg["thinking_effective"] = false
+		attemptCall.Prompt += "\n" + llmReasoningOnlyRecoveryPrompt
+		chunks = nil
+		draft.Reset()
+		if progress != nil {
+			progress("")
+		}
+		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+	}
 	if call.chatSections && errors.As(err, &failure) && failure.invalidChatSections {
 		// A format refusal must not execute a partial intent or restart the
 		// entire workflow. Correct the protocol once, with a fresh nonce.
@@ -376,9 +433,38 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		attemptCall.Prompt += "\nПредыдущая попытка нарушила протокол секций. Начни ответ сразу с точного разделителя MESSAGE или INTENT, выданного ниже для этой новой попытки. Не добавляй вступление, Markdown-ограждение или текст до разделителя. Заверши точным END. Для действий сначала верни служебную секцию INTENT; публичное обещание не заменяет её."
 		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
 	}
+	if llmDecisionRecoverySchema(call.Schema) && errors.As(err, &failure) && failure.repetition {
+		// A malformed generated decision has executed nothing. Retry the same
+		// evidence and schema once, without continuing the repetitive draft.
+		// A second failure remains an error; it can never imply approval.
+		cfg = copyMap(cfg)
+		cfg["thinking_effective"] = false
+		cfg["repetition_template_control"] = llmRecoveryTemplateControl(cfg)
+		if chatStepResponseSchema(call.Schema) {
+			attemptCall.Prompt += "\n" + llmStepRepetitionRecoveryPrompt
+		} else {
+			attemptCall.Prompt += "\nПредыдущая попытка зациклилась вместо вердикта. Верни только JSON по той же схеме, начиная сразу с {. Не выводи анализ, вступление или пересказ исходного материала. Проверь только заданные критерии и верни фактический положительный, отрицательный или неизвестный результат; ошибка предыдущей попытки не означает одобрение."
+		}
+		chunks = nil
+		draft.Reset()
+		if progress != nil {
+			progress("")
+		}
+		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+		if boolean(cfg, "repetition_template_control") && errors.As(err, &failure) && failure.thinkingUnsupported {
+			// A rejected control field generated no decision. Fall back once
+			// without it, without changing persistent capability/settings caches.
+			cfg["repetition_template_control"] = false
+			chunks = nil
+			draft.Reset()
+			answer, err = q.attemptLLM(attemptCall, cfg, tokens)
+		}
+	}
 	// Remote windows remain server-owned. Learn a smaller packing target only
-	// after a real context refusal; every retry changes the assembled input.
-	for attempt := 0; chatManaged && !builtinLLMProvider(str(cfg, "provider")) && attempt < 4 && errors.As(err, &failure) && failure.contextLimit && failure.chatContextBudget > 4096; attempt++ {
+	// after a real context refusal, or after a prompt packed without a known
+	// window produced nothing before the idle deadline; every retry changes
+	// the assembled input.
+	for attempt := 0; chatManaged && !builtinLLMProvider(str(cfg, "provider")) && attempt < 4 && errors.As(err, &failure) && (failure.contextLimit || failure.promptTimeout) && failure.chatContextBudget > 4096; attempt++ {
 		next := max(4096, failure.chatContextBudget/2)
 		q.server.llmChatBudgets.Store(llmBudgetKey(cfg), M{"budget": next, "source": "provider_refusal", "known": false})
 		cfg = copyMap(cfg)
@@ -436,6 +522,12 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if err != nil {
 		return nil, err
 	}
+	canonicalUser := user
+	references := q.chatModelReferenceSet(call, user, schemaUser)
+	if references != nil {
+		user = references.project(user)
+		system += "\n" + chatModelReferenceInstruction
+	}
 	if sections != nil {
 		packed := obj(M{"input": user}, "input")
 		sections.sourceIncomplete = boolean(packed, "user_request_truncated") || boolean(packed, "query_truncated")
@@ -446,12 +538,12 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	// Previous task candidates are added by the server during context assembly;
 	// constrain the wire to that scoped list, never to IDs from caller history.
 	if schema == "ChatIntent" && call.schemaInput == nil {
-		schemaUser = user
+		schemaUser = canonicalUser
 	}
 	call.Input, call.Prompt = user, system
 	defer func() {
 		if err == nil {
-			q.chatRecordContext(call, user)
+			q.chatRecordContext(call, canonicalUser)
 		}
 	}()
 
@@ -496,15 +588,18 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			if errors.Is(err, context.Canceled) {
 				detail = "Обработка отменена"
 			}
-			if safe != nil {
-				if safe.contextLimit {
-					safe.chatContextBudget = int(num(obj(obj(M{"user": user}, "user"), "context_window"), "context_tokens"))
-				}
-				safe.message = detail
-				err = safe
-			} else {
-				err = &llmFailure{message: detail, unavailable: true}
+			if safe == nil {
+				safe = &llmFailure{message: detail, unavailable: true}
 			}
+			window := obj(obj(M{"user": user}, "user"), "context_window")
+			if errors.Is(err, context.DeadlineExceeded) && measurement.outputBytes == 0 && reasoningChars == 0 && len(window) > 0 && !boolean(window, "server_limit_known") {
+				safe.promptTimeout = true
+			}
+			if safe.contextLimit || safe.promptTimeout {
+				safe.chatContextBudget = int(num(window, "context_tokens"))
+			}
+			safe.message = detail
+			err = safe
 			capture.save(outcome, detail, capturedOutput)
 			fields := []any{"schema", schema, "elapsed_seconds", time.Since(started).Seconds(), "reason", detail}
 			if providerDetail != "" {
@@ -540,10 +635,45 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		messages = append([]M{{"role": "system", "content": system}}, messages...)
 	}
 	var wireSchema json.RawMessage
+	openAIWrapped := false
+	var strictDecoder *openAIStrictDecoder
+	var strictSchema json.RawMessage
 	if schema != "" && sections == nil {
-		wireSchema = generationSchema(schema, schemaUser)
-		if !openAICompatible(str(cfg, "provider")) {
+		wireSchema = references.schema(generationSchema(schema, schemaUser))
+		if str(cfg, "provider") == "openai" {
+			decisionSchema := wireSchema
+			wireSchema, openAIWrapped = openAIResponseSchema(wireSchema)
+			// Hosted OpenAI ignores the schema unless strict; other hosts
+			// registered as "openai" already constrain without it.
+			if openAIStrictHost(cfg) {
+				if strict, ok := openAIStrictSchema(wireSchema); ok {
+					if decoder, err := newOpenAIStrictDecoder(decisionSchema); err == nil {
+						wireSchema, strictSchema, strictDecoder = strict, strict, decoder
+						instruction := "Strict response schema: a field described as \"" + openAIStrictJSONHint + "\" holds a JSON value encoded as a string; use null for an optional field you omit."
+						if str(messages[0], "role") == "system" {
+							messages[0]["content"] = instruction + "\n\n" + str(messages[0], "content")
+						} else {
+							messages = append([]M{{"role": "system", "content": instruction}}, messages...)
+						}
+					}
+				}
+			}
+			if openAIWrapped {
+				instruction := `Transport format: return one JSON object with exactly one field "response". Put the entire requested decision inside "response", preserving all its fields and constraints. This wrapper is transport metadata, not an additional task.`
+				// Some compatible providers require exactly one leading system
+				// message. Preserve both instructions in that same message.
+				if str(messages[0], "role") == "system" {
+					messages[0]["content"] = instruction + "\n\n" + str(messages[0], "content")
+				} else {
+					messages = append([]M{{"role": "system", "content": instruction}}, messages...)
+				}
+			}
+		} else if !openAICompatible(str(cfg, "provider")) {
 			wireSchema = ollamaGrammarSchema(wireSchema)
+		}
+		wireSchema = grammarPropertyOrder(wireSchema)
+		if strictSchema != nil {
+			strictSchema = wireSchema
 		}
 	}
 	effectiveConfig, budgetErr := q.budgetLLM(ctx, cfg, messages, wireSchema, outputTokens)
@@ -576,9 +706,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	endpoint := base + "/api/chat"
 	openai := openAICompatible(str(cfg, "provider"))
 	if openai {
-		if !strings.HasSuffix(base, "/v1") {
-			base += "/v1"
-		}
+		base = openAIBaseURL(base)
 		endpoint = base + "/chat/completions"
 		payload = M{"model": cfg["model"], "messages": messages, "stream": true, "temperature": cfg["temperature"], "stream_options": M{"include_usage": true}}
 		if builtinLLMProvider(str(cfg, "provider")) {
@@ -590,13 +718,13 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 					payload[key] = value
 				}
 			}
-		} else if str(cfg, "provider") != "openai" && reasoningLevel < 2 {
+		} else if str(cfg, "provider") != "openai" && reasoningLevel < 2 || boolean(cfg, "repetition_template_control") {
 			// Self-hosted OpenAI-compatible servers read either the template
 			// switch (vLLM, llama.cpp, LM Studio) or reasoning_effort (Ollama).
 			// Many of them reason by default, so "off" is sent explicitly too.
 			// The hosted OpenAI API rejects unknown fields for ordinary models.
 			payload["chat_template_kwargs"] = M{"enable_thinking": thinking}
-			if reasoningLevel == 0 {
+			if reasoningLevel == 0 || boolean(cfg, "repetition_template_control") {
 				payload["reasoning_effort"] = "none"
 				if thinking {
 					payload["reasoning_effort"] = "medium"
@@ -610,9 +738,14 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 		}
 		if schema != "" && sections == nil {
-			payload["response_format"] = M{"type": "json_schema", "json_schema": M{"name": "response", "schema": wireSchema}}
+			jsonSchema := M{"name": "response", "schema": wireSchema}
+			if strictDecoder != nil {
+				jsonSchema["strict"] = true
+			}
+			payload["response_format"] = M{"type": "json_schema", "json_schema": jsonSchema}
 		}
 	}
+
 	encoded, e := json.Marshal(payload)
 	if e != nil {
 		return nil, e
@@ -716,8 +849,14 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		// authentication/rate-limit statuses must keep their meaning.
 		contextRefusal := providerDiagnostic == "context_limit" && response.StatusCode != http.StatusUnauthorized && response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusTooManyRequests
 		permanent = permanent || contextRefusal
+		if strictDecoder != nil && response.StatusCode == http.StatusBadRequest && strings.Contains(capture.body.String(), "response_format") {
+			// The next attempt of this decision uses the ordinary format.
+			openAIStrictReject(strictSchema)
+			slog.Warn("OpenAI strict response schema rejected; falling back", "schema", schema, "purpose", purpose)
+			return nil, &llmFailure{message: "Провайдер отклонил строгую схему ответа; следующая попытка использует обычный формат", unavailable: true}
+		}
 		message := fmt.Sprintf("Модель вернула HTTP %d", response.StatusCode)
-		if lower := strings.ToLower(capture.body.String()); reasoningSent && permanent && (strings.Contains(lower, "think") || strings.Contains(lower, "reasoning")) {
+		if lower := strings.ToLower(capture.body.String()); reasoningSent && permanent && (strings.Contains(lower, "think") || strings.Contains(lower, "reasoning") || strings.Contains(lower, "chat_template_kwargs")) {
 			return nil, &llmFailure{message: message + ": режим рассуждений не поддерживается", thinkingUnsupported: true, terminal: true}
 		}
 		if permanent {
@@ -733,6 +872,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		if err != nil {
 			capturedOutput = measurement.generated.String()
 		}
+		slog.Info("LLM generation finished", "llm_request_id", recentID, "schema", schema, "purpose", purpose, "finish_reason", capture.finishReason, "generation_complete", capture.generationComplete, "generated_bytes", measurement.generated.Len(), "failed", err != nil)
 		measurement.finish()
 	}()
 	// Streaming envelopes can be much larger than their token content.
@@ -744,6 +884,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		scanner := bufio.NewScanner(response.Body)
 		scanner.Buffer(make([]byte, 64<<10), 2<<20)
 		var answer strings.Builder
+		emittedBytes := 0
 		completed := false
 		truncatedResponse := false
 		checkedBytes := 0
@@ -768,6 +909,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			q.server.observeLLMTokens(cfg, messages, wireSchema, item)
 			measurement.observe(item)
+			if reason := str(item, "done_reason"); reason != "" {
+				capture.finishReason = reason
+			}
 			truncated := !openai && str(item, "done_reason") == "length"
 			finished := !openai && boolean(item, "done")
 			delta := str(obj(item, "message"), "content")
@@ -781,6 +925,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 						thinking = str(obj(choice, "delta"), "reasoning_content")
 						if thinking == "" {
 							thinking = str(obj(choice, "delta"), "reasoning")
+						}
+						if reason := str(choice, "finish_reason"); reason != "" {
+							capture.finishReason = reason
 						}
 						truncated = str(choice, "finish_reason") == "length"
 						finished = str(choice, "finish_reason") != ""
@@ -798,7 +945,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			if measurement.generated.Len()-checkedBytes >= 256 {
 				checkedBytes = measurement.generated.Len()
 				if repeatingLLMOutput(measurement.generated.String()) {
-					return nil, &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}
+					return nil, llmRepetitionFailure(schema, answer.String()+delta)
 				}
 			}
 			publishTokens(&measurement.llmTokenCount)
@@ -815,7 +962,15 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 					break
 				}
 			} else if delta != "" && emit != nil {
-				emit(delta)
+				if openAIWrapped {
+					progress := openAIResponseProgress(answer.String())
+					if len(progress) > emittedBytes {
+						emit(progress[emittedBytes:])
+						emittedBytes = len(progress)
+					}
+				} else {
+					emit(delta)
+				}
 			}
 			if truncated {
 				truncatedResponse = true
@@ -834,7 +989,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			return nil, &llmFailure{message: "Поток модели оборвался до завершения", unavailable: true}
 		}
 		if truncatedResponse {
-			return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
+			return nil, llmTruncatedDecisionFailure(schema, answer.String())
 		}
 		if !completed && sections != nil && sections.ended() {
 			completed = true
@@ -856,6 +1011,7 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		}
 		q.server.observeLLMTokens(cfg, messages, wireSchema, result)
 		measurement.observe(result)
+		capture.finishReason = str(result, "done_reason")
 		message := obj(result, "message")
 		if openai {
 			if choices, ok := result["choices"].([]any); ok && len(choices) > 0 {
@@ -878,14 +1034,15 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		measurement.generated.WriteString(thinking)
 		measurement.generated.WriteString(str(message, "content"))
 		if !openai && str(result, "done_reason") == "length" {
-			return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
+			return nil, llmTruncatedDecisionFailure(schema, str(message, "content"))
 		}
 		content = str(obj(result, "message"), "content")
 		if openai {
 			if choices, ok := result["choices"].([]any); ok && len(choices) > 0 {
 				if choice, ok := choices[0].(map[string]any); ok {
+					capture.finishReason = str(choice, "finish_reason")
 					if str(choice, "finish_reason") == "length" {
-						return nil, &llmFailure{message: "Ответ модели обрезан по лимиту токенов", tokenLimit: true}
+						return nil, llmTruncatedDecisionFailure(schema, str(message, "content"))
 					}
 					content = str(obj(choice, "message"), "content")
 				}
@@ -899,8 +1056,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if nativeToolCall && chatPlannerSchema(schema) {
 		return nil, unexpectedPlannerToolCall()
 	}
+	if strings.TrimSpace(content) == "" {
+		return nil, &llmFailure{message: "Провайдер завершил запрос без текста ответа", providerError: true, terminal: true, reasoningOnly: reasoningChars > 0}
+	}
 	if repeatingLLMOutput(content) {
-		return nil, &llmFailure{message: "Генерация остановлена: модель зациклилась на повторении текста", terminal: true}
+		return nil, llmRepetitionFailure(schema, content)
 	}
 	if sections != nil {
 		if !streamResponse {
@@ -908,13 +1068,20 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 				return nil, &llmFailure{message: "Модель нарушила формат секций ответа", terminal: true, invalidChatSections: sections.kind == ""}
 			}
 		}
-		result, parseErr := sections.finish()
+		result, parseErr := sections.finish(references.resolve)
 		if parseErr != nil {
 			return nil, &llmFailure{message: "Модель не завершила корректный ответ", terminal: true}
 		}
 		return result, nil
 	}
-	return parseLLMContent(content, schema)
+	resolvers := []func(M) (M, error){references.resolve}
+	if strictDecoder != nil {
+		resolvers = append([]func(M) (M, error){strictDecoder.resolve}, resolvers...)
+	}
+	if openAIWrapped {
+		return parseOpenAIResponse(content, schema, resolvers...)
+	}
+	return parseLLMContent(content, schema, resolvers...)
 }
 
 // Source text reaches the model as written: escaped &, < and > would cost
@@ -993,7 +1160,7 @@ func llmInputKeyRank(key string) int {
 	return 0
 }
 
-func parseLLMContent(content, schema string) (M, error) {
+func parseLLMContent(content, schema string, resolvers ...func(M) (M, error)) (M, error) {
 	if strings.TrimSpace(content) == "" {
 		return nil, &llmFailure{message: "Модель вернула пустой ответ"}
 	}
@@ -1008,10 +1175,32 @@ func parseLLMContent(content, schema string) (M, error) {
 	}
 	var result M
 	if err := json.Unmarshal([]byte(content), &result); err != nil {
-		return nil, &llmFailure{message: "Ответ модели не является JSON"}
+		extracted, problem := llmJSONObject(content)
+		if problem != "" || json.Unmarshal([]byte(extracted), &result) != nil {
+			if chatStepResponseSchema(schema) {
+				// Feed the parse problem back to the planner instead of repeating
+				// the identical request without any explanation.
+				return nil, &llmFailure{message: "Ответ модели не является JSON: " + problem, invalidDecision: M{"unparsed_response": content}}
+			}
+			return nil, &llmFailure{message: "Ответ модели не является JSON"}
+		}
+	}
+	for _, resolve := range resolvers {
+		var err error
+		result, err = resolve(result)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if validator := llmSchemas[schema]; validator != nil {
 		if validator.Validate(map[string]any(result)) != nil {
+			if chatStepResponseSchema(schema) {
+				message := "Ответ модели не соответствует схеме"
+				if problem := chatDecisionResponseProblem(schema, result); problem != "" {
+					message += ": " + problem
+				}
+				return nil, &llmFailure{message: message, invalidDecision: result}
+			}
 			return nil, &llmFailure{message: "Ответ модели не соответствует схеме"}
 		}
 	}
@@ -1151,7 +1340,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 		}
 		seenArchive[id] = true
 		references = append(references, M{"key": key, "kind": "event", "id": event["id"], "title": event["subject"], "source_label": event["source_label"], "occurred_at": event["occurred_at"], "snippet": bounded(snippet, 1000), "source_url": event["source_url"]})
-		records = append(records, M{"reference_id": key, "kind": "event", "event_type": event["event_type"], "subject": event["subject"], "body": snippet, "body_truncated": len([]rune(body)) > len([]rune(snippet)), "occurred_at": event["occurred_at"], "semantic_summary": event["semantic_summary"]})
+		records = append(records, M{"reference_id": key, "kind": "event", "event_type": event["event_type"], "subject": event["subject"], "body": snippet, "body_truncated": len([]rune(body)) > len([]rune(snippet)), "occurred_at": event["occurred_at"], "semantic_summary": event["semantic_summary"], "related_context": event["related_context"]})
 	}
 
 	addTask := func(t M) {
@@ -1166,7 +1355,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 		}
 		seenArchive[id] = true
 		references = append(references, M{"key": key, "kind": kind, "id": t["id"], "title": t["title"], "source_label": t["source_label"], "occurred_at": nil, "snippet": bounded(str(t, "description"), 1000), "source_url": t["source_url"]})
-		records = append(records, M{"reference_id": key, "kind": kind, "assignee_name": t["assignee_name"], "assignee_email": t["assignee_email"], "expected_result": t["expected_result"], "evidence": t["evidence"], "source_event_id": t["source_event_id"], "title": t["title"], "description": bounded(str(t, "description"), 2000), "status": t["status"], "due_at": t["due_at"]})
+		records = append(records, M{"reference_id": key, "kind": kind, "assignee_name": t["assignee_name"], "assignee_email": t["assignee_email"], "expected_result": t["expected_result"], "evidence": t["evidence"], "source_event_id": t["source_event_id"], "title": t["title"], "description": bounded(str(t, "description"), 2000), "status": t["status"], "due_at": t["due_at"], "related_context": t["related_context"]})
 	}
 	for _, event := range events {
 		addEvent(event)
@@ -1177,7 +1366,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 	archiveCount := len(records)
 	// Prepared summaries and memory are retrieved without another analysis pass.
 	publish(chatUpdate{Stage: "knowledge", Message: "Ищу в базе знаний по словам и смыслу"})
-	rag := q.ragSearch(resolveSearch(query, m["history"]), stringsArray(m["tag_ids"]), boolean(m, "all_projects"), 10)
+	rag := q.ragSearch(resolveSearch(query, m["history"]), stringsArray(m["tag_ids"]), chatReadsAllProjects(m), 10)
 	searchState := chatRetrievalSearchState{}
 	searchState.observe(rag)
 	publish(chatUpdate{Stage: "knowledge_found", Message: fmt.Sprintf("В базе знаний найдено материалов: %d; режим поиска: %s", len(rag["items"].([]M)), str(rag, "mode"))})
@@ -1200,7 +1389,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 		addKnowledge(row)
 	}
 	publish(chatUpdate{Stage: "memory", Message: "Проверяю память проекта"})
-	for _, memory := range q.ragActiveMemory(stringsArray(m["tag_ids"]), boolean(m, "all_projects")) {
+	for _, memory := range q.ragActiveMemory(stringsArray(m["tag_ids"]), chatReadsAllProjects(m)) {
 		key := fmt.Sprintf("E%d", len(references)+1)
 		references = append(references, M{"key": key, "kind": "memory", "id": memory["id"], "title": memory["title"], "source_label": "Память", "occurred_at": nil, "snippet": bounded(str(memory, "content"), 1000), "source_url": nil})
 		records = append(records, M{"reference_id": key, "kind": "memory", "memory_kind": memory["kind"], "project_id": memory["project_id"], "body": memory["content"]})
@@ -1256,7 +1445,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 			for _, task := range followupTasks {
 				addTask(task)
 			}
-			found := q.ragSearch(followup, stringsArray(m["tag_ids"]), boolean(m, "all_projects"), 10)
+			found := q.ragSearch(followup, stringsArray(m["tag_ids"]), chatReadsAllProjects(m), 10)
 			searchState.observe(found)
 			for _, row := range found["items"].([]M) {
 				addKnowledge(row)
@@ -1406,8 +1595,8 @@ func (s *Server) llmRoutes() {
 		if m["session_id"] != nil {
 			textField(m, "session_id", 36, 36, true)
 			session := q.chatSession(str(m, "session_id"))
-			m["object_context"] = q.chatObject(str(session, "context_type"), str(session, "context_id"))
 			m["tag_ids"], m["all_projects"], m["history"] = session["tag_ids"], session["all_projects"], []any{}
+			m["object_context"] = q.chatScopedObjectPage(str(session, "context_type"), str(session, "context_id"), m, 0, 30)
 			title := str(session, "title")
 			if title == "Новый чат" {
 				title = bounded(str(m, "query"), 80)
@@ -1610,4 +1799,45 @@ func (q *request) fileLLMKey() string {
 		return ""
 	}
 	return q.server.Config.Preconfiguration.LLMAPIKey
+}
+
+func chatStepResponseSchema(schema string) bool {
+	return schema == "ChatStepPlan" || schema == "ChatStepFinal"
+}
+
+// llmJSONObject recovers the single JSON object of a response wrapped in a
+// reasoning block, a fence or a short remark. Two objects stay ambiguous and
+// are rejected; the caller still validates the complete schema.
+func llmJSONObject(content string) (string, string) {
+	if end := strings.LastIndex(content, "</think>"); end >= 0 {
+		content = content[end+len("</think>"):]
+	}
+	start := strings.IndexByte(content, '{')
+	if start < 0 {
+		return "", "в ответе нет JSON-объекта; верни один объект по схеме без текста вокруг"
+	}
+	depth, quoted, escaped := 0, false, false
+	for i := start; i < len(content); i++ {
+		c := content[i]
+		switch {
+		case escaped:
+			escaped = false
+		case quoted && c == '\\':
+			escaped = true
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '{':
+			depth++
+		case c == '}':
+			depth--
+			if depth == 0 {
+				if strings.ContainsRune(content[i+1:], '{') {
+					return "", "в ответе несколько JSON-объектов; верни ровно один объект по схеме"
+				}
+				return content[start : i+1], ""
+			}
+		}
+	}
+	return "", "JSON-объект не завершён: ответ оборвался или содержит незакрытые строки и скобки; верни полный объект по схеме"
 }

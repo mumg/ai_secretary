@@ -167,7 +167,7 @@ func (q *request) pluginRAGFileInput(plugin, step M, fileID string) M {
 	return M{"file": M{"id": fileID, "filename": rows[0]["filename"], "media_type": rows[0]["media_type"], "size_bytes": len(data), "sha256": rows[0]["file_hash"]}, "data_base64": base64.StdEncoding.EncodeToString(data)}
 }
 func ragFileStillCurrent(folder, job M) bool {
-	if ragExcluded(str(job, "path"), stringsArray(folder["excludes"])) || !boolean(folder, "include_code") && ragCodeFile(str(job, "path")) {
+	if ragExcluded(str(job, "path"), stringsArray(folder["excludes"])) || !boolean(folder, "include_code") && ragCodeFile(str(job, "path")) && !ragFolderIndexedFile(str(job, "path"), folder) {
 		return false
 	}
 	root, err := os.OpenRoot(str(folder, "root"))

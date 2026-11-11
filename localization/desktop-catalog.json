@@ -4050,5 +4050,361 @@
   "Выйти из приложения": {
     "en": "Quit app",
     "zh": "退出应用"
+  },
+  "Память пространства": {
+    "en": "Space memory",
+    "zh": "空间记忆"
+  },
+  "Пространство": {
+    "en": "Space",
+    "zh": "空间"
+  },
+  "Пространства": {
+    "en": "Spaces",
+    "zh": "空间"
+  },
+  "Все пространства": {
+    "en": "All spaces",
+    "zh": "所有空间"
+  },
+  "Пространства источников": {
+    "en": "Source spaces",
+    "zh": "来源空间"
+  },
+  "Новое пространство": {
+    "en": "New space",
+    "zh": "新空间"
+  },
+  "Добавить пространство": {
+    "en": "Add space",
+    "zh": "添加空间"
+  },
+  "Загрузка пространств…": {
+    "en": "Loading spaces…",
+    "zh": "正在加载空间…"
+  },
+  "Название пространства": {
+    "en": "Space name",
+    "zh": "空间名称"
+  },
+  "Справочник пуст. Добавьте первое пространство.": {
+    "en": "No spaces yet. Add your first space.",
+    "zh": "尚无空间。请添加第一个空间。"
+  },
+  "Пространство добавлено": {
+    "en": "Space added",
+    "zh": "已添加空间"
+  },
+  "Пространство удалено": {
+    "en": "Space deleted",
+    "zh": "已删除空间"
+  },
+  "Пространство сохранено": {
+    "en": "Space saved",
+    "zh": "已保存空间"
+  },
+  "Название пространства не может быть пустым": {
+    "en": "Space name cannot be empty",
+    "zh": "空间名称不能为空"
+  },
+  "Удалить пространство «{0}»?{1}": {
+    "en": "Delete space “{0}”?{1}",
+    "zh": "删除空间“{0}”？{1}"
+  },
+  "Объединяйте источники по пространствам. Источники без пространства относятся к общему пространству.": {
+    "en": "Group sources by space. Sources without a space belong to the common space.",
+    "zh": "按空间分组来源。未分配空间的来源属于通用空间。"
+  },
+  "Справочник пуст. Сначала добавьте пространство во вкладке «Пространства».": {
+    "en": "First add a space in the Spaces tab.",
+    "zh": "请先在“空间”选项卡中添加空间。"
+  },
+  "Предложить пространство по вопросу": {
+    "en": "Suggest spaces for this question",
+    "zh": "根据问题推荐空间"
+  },
+  "Возможные пространства: выберите подходящее или оставьте текущую область.": {
+    "en": "Possible spaces: choose one or keep the current scope.",
+    "zh": "可能的空间：请选择空间或保留当前范围。"
+  },
+  "Выбрать пространство": {
+    "en": "Select space",
+    "zh": "选择空间"
+  },
+  "Недостаточно данных для предложения пространства.": {
+    "en": "Not enough evidence to suggest a space.",
+    "zh": "没有足够的依据推荐空间。"
+  },
+  "Родительское пространство": {
+    "en": "Parent space",
+    "zh": "父空间"
+  },
+  "Вложенные пространства": {
+    "en": "Nested spaces",
+    "zh": "子空间"
+  },
+  "Добавить вложенное пространство": {
+    "en": "Add nested space",
+    "zh": "添加子空间"
+  },
+  "Создавайте пространства и вложенные пространства любой глубины. Поиск и память выбранного пространства включают все его вложенные пространства. Источники без пространства относятся к общему пространству.": {
+    "en": "Create spaces and nested spaces of any depth. Search and memory include all descendants of the selected space. Sources without a space belong to the common space.",
+    "zh": "创建任意深度的空间和子空间。搜索和记忆包含所选空间的所有子空间。未指定空间的来源属于通用空间。"
+  },
+  "Пространство нельзя поместить в себя или своё вложенное пространство": {
+    "en": "A space cannot be moved into itself or its descendant",
+    "zh": "无法将空间移入自身或其子空间"
+  },
+  "Пространство с таким названием уже существует в этой ветке": {
+    "en": "A space with this name already exists in this branch",
+    "zh": "此分支中已存在同名空间"
+  },
+  "Сначала перенесите или удалите вложенные пространства": {
+    "en": "Move or delete the nested spaces first",
+    "zh": "请先移动或删除子空间"
+  },
+  "Сначала перенесите источники-папки и удалите память пространства": {
+    "en": "Move the folder sources and delete the space memory first",
+    "zh": "请先移动文件夹来源并删除空间记忆"
+  },
+  "Выберите одно пространство для папки": {
+    "en": "Select one space for the folder",
+    "zh": "请为文件夹选择一个空间"
+  },
+  "Для отслеживания чата выберите пространство.": {
+    "en": "Select a space to track a chat.",
+    "zh": "选择空间以跟踪聊天。"
+  },
+  "Обновите список и выберите пространства не более чем для 50 чатов.": {
+    "en": "Refresh the list and select spaces for up to 50 chats.",
+    "zh": "刷新列表并为最多50个聊天选择空间。"
+  },
+  "Пространство недоступно": {
+    "en": "Space unavailable",
+    "zh": "空间不可用"
+  },
+  "Пространство приложения": {
+    "en": "Application space",
+    "zh": "应用空间"
+  },
+  "Папка пространства": {
+    "en": "Space folder",
+    "zh": "空间文件夹"
+  },
+  "Разрешите папки пространств для этого плагина. Новые файлы сохраняются в выбранную папку; существующие файлы не перемещаются.": {
+    "en": "Grant space folders to this plugin. New files are saved to the selected folder; existing files are not moved.",
+    "zh": "为此插件授权空间文件夹。新文件将保存至所选文件夹，现有文件不会移动。"
+  },
+  "Разрешённые папки пространств": {
+    "en": "Allowed space folders",
+    "zh": "已授权的空间文件夹"
+  },
+  "Сначала разрешите выбранную папку пространства": {
+    "en": "Allow the selected space folder first",
+    "zh": "请先授权所选的空间文件夹"
+  },
+  "Один вход для чтения ссылок, индексации страниц и разделов и публикации в Confluence. Области данных и пространства выбираются в мастере.": {
+    "en": "One sign-in for reading links, indexing pages and spaces, and publishing to Confluence. Choose data scopes and spaces in the wizard.",
+    "zh": "一次登录即可读取链接、索引页面和空间并发布到 Confluence。在向导中选择数据范围和空间。"
+  },
+  " Оно будет снято с {0} источник(ов).": {
+    "en": " It will be removed from {0} source(s).",
+    "zh": "将从 {0} 个来源移除。"
+  },
+  "Чаты и пространства": {
+    "en": "Chats and spaces",
+    "zh": "聊天和空间"
+  },
+  "Страницы, разделы и пространства": {
+    "en": "Pages, Confluence spaces and application spaces",
+    "zh": "页面、Confluence 空间和应用空间"
+  },
+  "Верхний уровень": {
+    "en": "Top level",
+    "zh": "顶层"
+  },
+  "Верхний уровень — перетащите пространство сюда": {
+    "en": "Top level — drop a space here",
+    "zh": "顶层 — 将空间拖放到此处"
+  },
+  "Переместить": {
+    "en": "Move",
+    "zh": "移动"
+  },
+  "Переместить пространство": {
+    "en": "Move space",
+    "zh": "移动空间"
+  },
+  "Переместить пространство «{0}»": {
+    "en": "Move space “{0}”",
+    "zh": "移动空间“{0}”"
+  },
+  "Перетащить или выбрать новое место": {
+    "en": "Drag or choose a new location",
+    "zh": "拖动或选择新位置"
+  },
+  "Новое родительское пространство": {
+    "en": "New parent space",
+    "zh": "新的父空间"
+  },
+  "Вложенные пространства, источники и память сохранятся.": {
+    "en": "Nested spaces, sources and memory will be retained.",
+    "zh": "子空间、来源和记忆将予以保留。"
+  },
+  "Сначала сохраните изменения пространств.": {
+    "en": "Save your space edits first.",
+    "zh": "请先保存空间的更改。"
+  },
+  "Пространство перемещено": {
+    "en": "Space moved",
+    "zh": "已移动空间"
+  },
+  "Переносите пространства за ручку или кнопкой «Переместить». Вложенные пространства перемещаются вместе с родителем.": {
+    "en": "Drag a space by its handle or use Move. Nested spaces move with their parent.",
+    "zh": "使用拖动手柄或“移动”按钮移动空间。子空间会随父空间一起移动。"
+  },
+  "Пространство не найдено": {
+    "en": "Space not found",
+    "zh": "未找到空间"
+  },
+  "Слишком много пространств": {
+    "en": "Too many spaces",
+    "zh": "空间过多"
+  },
+  "Выберите пространство для записи памяти или явно укажите общую память": {
+    "en": "Select a space for this memory or explicitly choose common memory",
+    "zh": "请选择记忆所属的空间，或明确选择通用记忆"
+  },
+  "Выберите пространства не более чем для 50 чатов МТС Линк": {
+    "en": "Select spaces for up to 50 MTS Link chats",
+    "zh": "最多为 50 个 MTS Link 聊天选择空间"
+  },
+  "Некорректная привязка чата к пространству": {
+    "en": "Invalid chat-to-space mapping",
+    "zh": "聊天与空间的关联无效"
+  },
+  "Личные чаты не привязываются к пространствам": {
+    "en": "Personal chats are not linked to spaces",
+    "zh": "个人聊天不关联空间"
+  },
+  "Найдите каждую страницу или раздел и выберите пространство": {
+    "en": "Find each page or Confluence space and select an application space",
+    "zh": "查找每个页面或 Confluence 空间，并选择应用空间"
+  },
+  "Название пространства «{0}»": {
+    "en": "Name of space “{0}”",
+    "zh": "空间“{0}”的名称"
+  },
+  "Внутри «{0}»": {
+    "en": "Inside “{0}”",
+    "zh": "位于“{0}”内"
+  },
+  "Перенести на верхний уровень": {
+    "en": "Move to the top level",
+    "zh": "移至顶层"
+  },
+  "Индексация": {
+    "en": "Indexing",
+    "zh": "索引"
+  },
+  "Документы базы знаний · всего": {
+    "en": "Knowledge base documents · total",
+    "zh": "知识库文档 · 总计"
+  },
+  "Проиндексировано {0} из {1}": {
+    "en": "Indexed {0} of {1}",
+    "zh": "已索引 {0} / {1}"
+  },
+  "Очередь индексации пуста": {
+    "en": "The indexing queue is empty",
+    "zh": "索引队列为空"
+  },
+  "Доля проиндексированных документов": {
+    "en": "Share of indexed documents",
+    "zh": "已索引文档比例"
+  },
+  "Ожидают актуального содержимого:": {
+    "en": "Awaiting up-to-date content:",
+    "zh": "等待最新内容："
+  },
+  "Чтение файлов": {
+    "en": "File extraction",
+    "zh": "文件读取"
+  },
+  "Ожидают чтения": {
+    "en": "Awaiting extraction",
+    "zh": "等待读取"
+  },
+  "Читаются": {
+    "en": "Being extracted",
+    "zh": "正在读取"
+  },
+  "Ошибок чтения": {
+    "en": "Extraction errors",
+    "zh": "读取错误"
+  },
+  "Индексация включает анализ документов и обновление памяти, если они включены, и создание эмбеддингов. Чтение файлов учитывается отдельно.": {
+    "en": "Indexing includes document analysis and memory updates when enabled, and embedding generation. File extraction is counted separately.",
+    "zh": "索引包括启用的文档分析和记忆更新，以及嵌入生成。文件读取单独统计。"
+  },
+  "Стоп": {
+    "en": "Stop",
+    "zh": "停止"
+  },
+  "Останавливаю…": {
+    "en": "Stopping…",
+    "zh": "正在停止…"
+  },
+  "Выполнение отменено пользователем": {
+    "en": "Execution cancelled by the user",
+    "zh": "执行已被用户取消"
+  },
+  "Не удалось остановить выполнение: {0}": {
+    "en": "Could not stop execution: {0}",
+    "zh": "无法停止执行：{0}"
+  },
+  "выполнен": {
+    "en": "done",
+    "zh": "已完成"
+  },
+  "выполняется": {
+    "en": "in progress",
+    "zh": "进行中"
+  },
+  "ошибка": {
+    "en": "failed",
+    "zh": "失败"
+  },
+  "Шаг {0} из {1}: {2} — {3}": {
+    "en": "Step {0} of {1}: {2} — {3}",
+    "zh": "第 {0} 步，共 {1} 步：{2} — {3}"
+  },
+  "цель достигнута": {
+    "en": "goal achieved",
+    "zh": "目标已达成"
+  },
+  "проверка результата": {
+    "en": "checking the result",
+    "zh": "正在检查结果"
+  },
+  "остановлено": {
+    "en": "stopped",
+    "zh": "已停止"
+  },
+  "Итог: {0}": {
+    "en": "Result: {0}",
+    "zh": "结果：{0}"
+  },
+  "Все шаги выполнены": {
+    "en": "All steps completed",
+    "zh": "所有步骤已完成"
+  },
+  "Проверка результата": {
+    "en": "Checking the result",
+    "zh": "正在检查结果"
+  },
+  "Ход плана: выполнено {0} из {1}": {
+    "en": "Plan progress: {0} of {1} completed",
+    "zh": "计划进度：已完成 {0}/{1}"
   }
 }

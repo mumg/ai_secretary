@@ -27,10 +27,17 @@ async function finish(result, error) {
   finished = true;
   clearTimeout(timer);
   const encoded = JSON.stringify(error ? { error } : { result });
-  if (Buffer.byteLength(encoded) <= 24 * 1024 * 1024)
-    process.stdout.write("SECRETARY_EDITOR_RESULT:" + encoded + "\n");
+  // stdout is a pipe to the host. Exiting before its write callback drops
+  // the tail of large PNG/JSON responses even when the operation succeeded.
+  const frame = "SECRETARY_EDITOR_RESULT:" + encoded + "\n";
+  let delivered = false;
+  if (Buffer.byteLength(frame) <= 24 * 1024 * 1024)
+    delivered = await new Promise((resolve) => {
+      process.stdout.once("error", () => resolve(false));
+      process.stdout.write(frame, (error) => resolve(!error));
+    });
   await browser?.close().catch(() => {});
-  process.exit(error ? 1 : 0);
+  process.exit(error || !delivered ? 1 : 0);
 }
 const timer = setTimeout(
   () => finish(null, "Editor operation timed out"),

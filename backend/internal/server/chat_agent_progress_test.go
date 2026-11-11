@@ -9,11 +9,12 @@ import (
 )
 
 func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
-	for _, mode := range []string{"same_plan", "changing_plan", "repeated_search", "invalid_calls"} {
+	for _, mode := range []string{"same_plan", "changing_plan", "repeated_search", "repeated_tool_search", "parallel_tool_search", "invalid_calls"} {
 		t.Run(mode, func(t *testing.T) {
 			s := testServer(t)
 			var calls atomic.Int64
 			var recover atomic.Bool
+			var resumed atomic.Int64
 			chatWorkflowModel(t, s, func(input M) any {
 				if boolean(input, "classification_only") {
 					return M{"category": "tools"}
@@ -26,8 +27,15 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 					t.Error("previous decision absent from next model input")
 				}
 				if recover.Load() {
-					if str(obj(input, "execution_progress"), "warning") == "" {
+					if resumed.Add(1) == 1 && str(obj(input, "execution_progress"), "warning") == "" {
 						t.Error("resuming forgot the progress warning")
+					}
+					if !(input["pipeline_phase"] == "assessment") {
+						// Complete the unfinished step before its final
+						// assessment; an answer cannot bypass an unfinished step.
+						p := syntheticChatBatch()
+						p["execution_step_id"] = obj(input, "execution_step")["id"]
+						return p
 					}
 					return M{"action": "answer", "answer": "Проверка завершена без внешних действий."}
 				}
@@ -36,6 +44,15 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 				}
 				if mode == "repeated_search" {
 					return M{"action": "search", "query": "адресная книга"}
+				}
+				if mode == "repeated_tool_search" || mode == "parallel_tool_search" {
+					// Changing wording must not turn rediscovery into progress.
+					search := M{"action": "call", "tool_id": "core.tools.search", "arguments": M{"query": "core.files.list " + fmt.Sprint(n), "limit": 1}}
+					if mode == "parallel_tool_search" {
+						delete(search, "action")
+						return M{"action": "parallel", "calls": []M{search, {"tool_id": "core.tools.search", "arguments": M{"query": "core.files.read_text " + fmt.Sprint(n), "limit": 1}}}}
+					}
+					return search
 				}
 				plan := "Read the synthetic object"
 				if mode == "changing_plan" {
@@ -54,7 +71,9 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			restarted := New(s.Pool, s.Config, s.Version)
 			pumpToolWorkflow(t, restarted, 30)
 			row := M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
-			if row["control_state"] != "PAUSED" || row["status"] != "PROCESSING" || calls.Load() > 4 {
+			// Plan-first execution includes the initial decision, discovery of
+			// a new contract, then at most three unsuccessful reassessments.
+			if row["control_state"] != "PAUSED" || row["status"] != "PROCESSING" || calls.Load() > 5 {
 				t.Fatalf("no-progress execution was not bounded: state=%v status=%v calls=%d", row["control_state"], row["status"], calls.Load())
 			}
 			messages := workflowRecords(row["messages"])
@@ -63,8 +82,10 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 				pause = str(messages[len(messages)-1], "content")
 			}
 			if !strings.Contains(pause, "приостановлено") || !strings.Contains(str(obj(row, "live"), "message"), "приостановлено") {
-				t.Fatal("pause is not visible in the ordinary dialogue and compact progress")
+				t.Fatalf("pause is not visible in the ordinary dialogue and compact progress: dialogue=%q live=%q", pause, str(obj(row, "live"), "message"))
 			}
+			// Repeated rejected calls pause execution; their latest diagnostic
+			// must survive the pause.
 			if mode == "invalid_calls" && (!strings.Contains(pause, "Инструмент недоступен") || !strings.Contains(str(obj(row, "live"), "message"), "Инструмент недоступен")) {
 				t.Fatal("protective pause hides the actual tool error")
 			}
@@ -75,7 +96,7 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			}
 			if mode == "same_plan" {
 				policyJob(t, s, func(q *request) {
-					if num(q.one(`SELECT count(*) AS n FROM chat_activity WHERE request_id=$1 AND kind='plan'`, id), "n") != 1 {
+					if num(q.one(`SELECT count(*) AS n FROM chat_activity WHERE request_id=$1 AND kind IN ('execution_plan_created','execution_plan_revised')`, id), "n") != 1 {
 						t.Error("identical plans filled the activity history")
 					}
 				})
@@ -87,8 +108,12 @@ func TestDynamicChatNoProgressPausesAcrossRestart(t *testing.T) {
 			}
 			pumpToolWorkflow(t, restarted, 12)
 			row = M(call(t, s, "GET", "/api/v1/chat/requests/"+id, nil, 200).(map[string]any))
-			if row["status"] != "COMPLETED" || calls.Load() != before+1 {
-				t.Fatal("bounded execution could not resume and finish", row["status"], calls.Load())
+			// The resumed step needs one batch plus the final assessment.
+			if row["status"] != "COMPLETED" || calls.Load() < before+1 || calls.Load() > before+2 {
+				policyJob(t, s, func(q *request) {
+					t.Log(q.rows(`SELECT kind,title,left(details::text,300) AS details FROM chat_activity WHERE request_id=$1 ORDER BY id DESC LIMIT 12`, id))
+				})
+				t.Fatal("bounded execution could not resume and finish", row["status"], before, calls.Load())
 			}
 		})
 	}
@@ -124,5 +149,20 @@ func TestDynamicChatProgressWarningRecoversWithTool(t *testing.T) {
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
 	if row["status"] != "COMPLETED" || calls.Load() != 4 {
 		t.Fatal("model did not recover through a real tool result", row["status"], calls.Load())
+	}
+}
+
+func TestAcceptedDecisionResolvesEarlierRejections(t *testing.T) {
+	result := M{"run_id": newID(), "tool_id": "synthetic.read", "status": "COMPLETED"}
+	agent := M{"observations": []M{
+		{"status": "invalid_program_response", "error": "Ответ модели не является JSON"},
+		result,
+		{"status": "invalid_program", "error": "undeclared tool"},
+		{"status": "invalid_plan", "error": "duplicate step id"},
+	}}
+	chatResolveRejectedDecisions(agent)
+	rows := workflowRecords(agent["observations"])
+	if len(rows) != 1 || rows[0]["run_id"] != result["run_id"] || num(agent, "resolved_rejections") != 3 {
+		t.Fatal("accepted decision kept stale rejections or dropped a tool result", rows)
 	}
 }

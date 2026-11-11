@@ -1,0 +1,9 @@
+{
+  "id": "jira-epic-reference",
+  "kind": "jira_epic_reference",
+  "status": "implemented",
+  "condition": "A synthetic Jira issue exposes its epic under a localized or schema-defined custom field.",
+  "reported_behavior": "A generated script cannot find the epic by a guessed English field name.",
+  "expected_behavior": "The issue result includes a canonical epic key and URL derived from actual source metadata without fixed field IDs.",
+  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation."
+}

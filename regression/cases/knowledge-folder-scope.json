@@ -1,0 +1,9 @@
+{
+  "id": "knowledge-folder-scope",
+  "kind": "knowledge_folder_scope",
+  "condition": "A synthetic folder DEMO_4000 in a named space has four failed YAML documents with relative titles that do not contain the folder label. The chat uses common space.",
+  "reported_behavior": "The assistant receives an empty diagnostic page, searches document titles and only the first 50 items, then says the folder and its four errors do not exist and searches mail for unrelated mentions. After finding the counters, the assistant incorrectly requires switching away from the common root to see error details.",
+  "expected_behavior": "Find the folder by display label, path or source identifier. The common chat space is the tree root: return all four diagnostics and permit source reading without switching, including existing sessions with empty tag_ids and all_projects=false. Named ancestors include descendants recursively. An unrelated named branch returns only bounded metadata and counters with requires_space_switch=true and no document content. Never equate an empty scoped page with absence throughout the installation.",
+  "automated_check": "TestKnowledgeDiagnosticsFindFolderAndExplainScope",
+  "validation": "Added; not executed during local development."
+}

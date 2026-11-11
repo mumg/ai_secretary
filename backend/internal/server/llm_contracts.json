@@ -2105,27 +2105,6 @@
         }
       ]
     },
-    "ChatToolPolicy": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "allowed",
-        "require_review",
-        "reason"
-      ],
-      "properties": {
-        "allowed": {
-          "type": "boolean"
-        },
-        "require_review": {
-          "type": "boolean"
-        },
-        "reason": {
-          "type": "string",
-          "maxLength": 1000
-        }
-      }
-    },
     "ChatExecutionControl": {
       "type": "object",
       "additionalProperties": false,
@@ -2600,7 +2579,8 @@
       "additionalProperties": false,
       "required": [
         "faithful",
-        "issues"
+        "issues",
+        "permissions"
       ],
       "properties": {
         "faithful": {
@@ -2612,6 +2592,40 @@
           "items": {
             "type": "string",
             "maxLength": 2000
+          }
+        },
+        "permissions": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "flag",
+              "quote",
+              "require_review"
+            ],
+            "properties": {
+              "flag": {
+                "type": "string",
+                "enum": [
+                  "send_mail",
+                  "calendar_write",
+                  "task_write",
+                  "memory_write",
+                  "app_admin",
+                  "external_write"
+                ]
+              },
+              "quote": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "require_review": {
+                "type": "boolean"
+              }
+            }
           }
         }
       }
@@ -2742,6 +2756,933 @@
       },
       "required": [
         "verdicts"
+      ]
+    },
+    "DocumentSkillSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "skill_ids",
+        "reason"
+      ],
+      "properties": {
+        "skill_ids": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "DocumentKnowledge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "resource_ids",
+        "summary",
+        "notes",
+        "limitations"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "read",
+            "finish"
+          ]
+        },
+        "resource_ids": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "maxItems": 32
+        },
+        "notes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "title",
+              "content",
+              "evidence"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "content": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 5000
+              },
+              "evidence": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "source_id",
+                    "version",
+                    "start_line",
+                    "end_line",
+                    "start_column",
+                    "end_column"
+                  ],
+                  "properties": {
+                    "source_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "version": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "start_line": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "end_line": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "start_column": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "end_column": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "maxItems": 32
+              }
+            }
+          }
+        }
+      }
+    },
+    "ChatStepPlan": {
+      "type": "object",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "answer",
+            "completion"
+          ],
+          "properties": {
+            "understanding": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "goal",
+                "completion_criteria",
+                "scope"
+              ],
+              "properties": {
+                "goal": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "completion_criteria": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 30,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "scope": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
+                }
+              }
+            },
+            "plan": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "current_step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "action": {
+              "type": "string",
+              "const": "answer"
+            },
+            "answer": {
+              "type": "string"
+            },
+            "completion": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "status",
+                "basis"
+              ],
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "achieved",
+                    "blocked"
+                  ]
+                },
+                "basis": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "execution_step_id",
+            "calls"
+          ],
+          "properties": {
+            "current_step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "action": {
+              "type": "string",
+              "const": "batch"
+            },
+            "execution_step_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "tool_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "arguments": {
+                    "type": "object"
+                  },
+                  "require_review": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "description": "Независимые вызовы инструментов текущего шага: до 8, выполняются параллельно. Зависимые вызовы — в следующем батче после получения результатов."
+            },
+            "step_complete": {
+              "type": "boolean",
+              "description": "Legacy in-flight decisions only. New batches use finish; this flag is ignored when finish is supplied."
+            },
+            "step_result": {
+              "type": "string",
+              "maxLength": 8000,
+              "description": "Optional factual notes. New batches complete only after the planned finish verification, not this claim."
+            },
+            "finish": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "achievements"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "verify"
+                    },
+                    "achievements": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "instruction"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "plan_next_batch"
+                    },
+                    "instruction": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "finish"
+              ]
+            },
+            {
+              "required": [
+                "step_complete"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "calls"
+          ],
+          "properties": {
+            "action": {
+              "const": "prepare_skills"
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "properties": {
+                  "tool_id": {
+                    "type": "string",
+                    "enum": [
+                      "core.skills.search",
+                      "core.skills.read",
+                      "core.skills.read_file"
+                    ]
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "understanding",
+            "execution_plan"
+          ],
+          "properties": {
+            "action": {
+              "const": "plan"
+            },
+            "understanding": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "goal",
+                "completion_criteria",
+                "scope"
+              ],
+              "properties": {
+                "goal": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "completion_criteria": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 30,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "scope": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
+                }
+              }
+            },
+            "execution_plan": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "title",
+                  "expected_result"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "expected_result": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            },
+            "replan_reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "plan": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "description": "Optional human-readable summary only; execution_plan is authoritative."
+            },
+            "current_step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "Optional human-readable current step; runtime uses execution_plan step IDs."
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "calls"
+          ],
+          "properties": {
+            "action": {
+              "const": "prepare_context"
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "properties": {
+                  "tool_id": {
+                    "type": "string",
+                    "enum": [
+                      "core.chat_context.list",
+                      "core.chat_context.search",
+                      "core.chat_context.read",
+                      "core.chat_context.list_messages",
+                      "core.chat_context.read_message",
+                      "core.chat_context.read_source",
+                      "core.chat_context.read_preview",
+                      "core.memory.search",
+                      "core.memory.read",
+                      "core.context.refresh",
+                      "core.execution.result"
+                    ]
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ChatStepFinal": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "answer",
+            "completion"
+          ],
+          "properties": {
+            "understanding": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "goal",
+                "completion_criteria",
+                "scope"
+              ],
+              "properties": {
+                "goal": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "completion_criteria": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 30,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "scope": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
+                }
+              }
+            },
+            "plan": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "current_step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "action": {
+              "type": "string",
+              "const": "answer"
+            },
+            "answer": {
+              "type": "string"
+            },
+            "completion": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "status",
+                "basis"
+              ],
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "achieved",
+                    "blocked"
+                  ]
+                },
+                "basis": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "understanding",
+            "execution_plan",
+            "replan_reason"
+          ],
+          "properties": {
+            "action": {
+              "const": "plan"
+            },
+            "understanding": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "goal",
+                "completion_criteria",
+                "scope"
+              ],
+              "properties": {
+                "goal": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "completion_criteria": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 30,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "scope": {
+                  "type": "array",
+                  "maxItems": 30,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "context_message_indexes": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 19
+                  }
+                }
+              }
+            },
+            "execution_plan": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "title",
+                  "expected_result"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "expected_result": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            },
+            "replan_reason": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "plan": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "description": "Optional human-readable summary only; execution_plan is authoritative."
+            },
+            "current_step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "description": "Optional human-readable current step; runtime uses execution_plan step IDs."
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "calls"
+          ],
+          "properties": {
+            "action": {
+              "const": "prepare_skills"
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "properties": {
+                  "tool_id": {
+                    "type": "string",
+                    "enum": [
+                      "core.skills.search",
+                      "core.skills.read",
+                      "core.skills.read_file"
+                    ]
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "action",
+            "calls"
+          ],
+          "properties": {
+            "action": {
+              "const": "prepare_context"
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool_id",
+                  "arguments"
+                ],
+                "properties": {
+                  "tool_id": {
+                    "type": "string",
+                    "enum": [
+                      "core.chat_context.list",
+                      "core.chat_context.search",
+                      "core.chat_context.read",
+                      "core.chat_context.list_messages",
+                      "core.chat_context.read_message",
+                      "core.chat_context.read_source",
+                      "core.chat_context.read_preview",
+                      "core.memory.search",
+                      "core.memory.read",
+                      "core.context.refresh",
+                      "core.execution.result"
+                    ]
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ChatBatchAchievementReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checks"
+      ],
+      "properties": {
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 21,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "achievement_id",
+              "status",
+              "evidence"
+            ],
+            "properties": {
+              "achievement_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "met",
+                  "not_met",
+                  "unknown"
+                ]
+              },
+              "evidence": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            }
+          }
+        }
+      }
+    },
+    "ChatSkillSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skill_ids": {
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "required": [
+        "skill_ids"
       ]
     }
   }

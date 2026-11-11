@@ -1,0 +1,9 @@
+{
+  "id": "chat-openai-single-system-message",
+  "kind": "chat_openai_single_system_message",
+  "status": "implemented",
+  "condition": "An OpenAI-compatible provider requires a single leading system message, and the program planner needs a wrapped union response schema.",
+  "reported_behavior": "The transport prepends the envelope instruction as a second system message. The provider returns HTTP 400 MODEL_VALIDATION_FAILED before generating a decision.",
+  "expected_behavior": "Send exactly one first system message containing both the envelope instruction and the original system prompt, followed by the unchanged user content. Preserve schema validation and streamed or complete response unwrapping.",
+  "remaining_validation": "Transport checks cover a single first system message for streamed and complete responses; tests not run. Local build 0.8.62+dev.20261109084359 installed and healthy. No live provider request or test chat was replayed after this update."
+}

@@ -1,0 +1,105 @@
+{
+  "$schema": "http://json-schema.org/draft-06/schema#",
+  "$ref": "#/definitions/Container",
+  "definitions": {
+    "Container": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/ContainerId"
+        },
+        "kind": {
+          "enum": ["service", "db", "ui", "messageBus", "agent"],
+          "description": "Kind of C4 Container"
+        },
+        "systemId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)*$",
+          "description": "REQUEST:types=system;insert:elementId;label:name;description:ID системы, к которой принадлежит контейнер"
+        },
+        "name": {
+          "type": "string",
+          "description": "Имя C4 контейнера"
+        },
+        "k8sName": {
+          "type": "string",
+          "description": "Имя контейнера в Kubernetes"
+        },
+        "desc": {
+          "type": "string",
+          "description": "Описание C4 контейнера"
+        },
+        "dataCategories": {
+          "type": "array",
+          "description": "Data Categories processed by the Container",
+          "items": {
+            "$ref": "dataCategories-v1.json#/definitions/DataCategory"
+          }
+        },
+        "repo": {
+          "type": "string",
+          "description": "Source Code repository of C4 Container"
+        },
+        "tech": {
+          "description": "Used technologies for C4 Container",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "softwareTech.json#/definitions/SoftwareTech"
+              }
+            }
+          ]
+        },
+        "functions": {
+          "type": "array",
+          "description": "List of functions implemented by C4 Container",
+          "deprecated": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "interfaces": {
+          "type": "array",
+          "items": {
+            "$ref": "interface-v1.json#/definitions/Interface"
+          },
+          "description": "List of interfaces, provided by the Software System"
+        },
+        "roles": {
+          "type": "array",
+          "description": "List of human's roles, interacting with C4 Container",
+          "items": {
+            "$ref": "role_interaction-v1.json#/definitions/RoleInteraction"
+          }
+        },
+        "dependencies": {
+          "type": "array",
+          "description": "List of other containers or software systems, the Container depends on",
+          "items": {
+            "$ref": "dependency-v1.json#/definitions/Dependency"
+          }
+        },
+        "deployments": {
+          "type": "array",
+          "description": "List of deployment environments for the Container",
+          "items": {
+            "$ref": "deployment-v2.json#/definitions/Deployment"
+          }
+        }
+      },
+      "required": ["id", "name", "repo", "tech"],
+      "title": "Container",
+      "description": "C4 Container"
+    },
+    "ContainerId": {
+      "pattern": "^([^\\.bB]|([bB][^iI])|([bB][iI][^_]))\\w*(\\.\\w+){1,}$",
+      "description": "Container ID",
+      "type": "string"
+    }
+  }
+}

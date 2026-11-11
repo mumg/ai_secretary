@@ -37,8 +37,13 @@ func TestDynamicChatNewRequestDoesNotInheritPriorParticipants(t *testing.T) {
 	execution := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id")+"/execution", nil, 200).(map[string]any))
 	accepted := false
 	for _, activity := range workflowRecords(execution["activity"]) {
-		accepted = accepted || activity["kind"] == "interpretation" && obj(activity, "details")["goal"] == goal
+		accepted = accepted || activity["kind"] == "execution_plan_created"
 	}
+	policyJob(t, s, func(q *request) {
+		if str(q.chatTaskSnapshot(q.get("chat_requests", turn["id"])), "goal") != goal {
+			t.Error("accepted task state lost the model-derived goal")
+		}
+	})
 	// A read-only start of a standalone request defers the separate goal review
 	// until the first external action; the obsolete participants never enter it.
 	if reviews.Load() != 0 || row["control_state"] != "RUNNING" || !accepted {
@@ -126,7 +131,7 @@ func TestChatRetryRoutesWithLongSavedSourceInsteadOfArchiveSearch(t *testing.T) 
 		if boolean(input, "classification_only") {
 			classifications.Add(1)
 			history := workflowRecords(input["history"])
-			if len(history) != 2 || !strings.Contains(str(history[0], "content"), "Создай презентацию") || !validUUID(str(obj(history[0], "source"), "request_id")) {
+			if len(history) != 2 || !strings.Contains(str(history[0], "content"), "Создай презентацию") || !strings.HasPrefix(str(obj(history[0], "source"), "request_id"), "ref_") {
 				t.Error("classification lost the prior user source")
 				return M{"category": "search"}
 			}

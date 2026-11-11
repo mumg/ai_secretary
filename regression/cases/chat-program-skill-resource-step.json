@@ -1,0 +1,15 @@
+{
+  "id": "chat-program-skill-resource-step",
+  "kind": "chat_skill_preparation",
+  "status": "implemented",
+  "condition": "A synthetic architecture request needs a skill and draw.io reference files.",
+  "reported_behavior": "The model plans a standalone resource-reading step, then emits a program that checks fields on the wrong resource wrapper and declares a tool without calling it.",
+  "expected_behavior": "Read skills and references through prepare_skills while preparing a domain step; the planner applies the loaded instructions without a JavaScript confirmation step.",
+  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation.",
+  "checks": [
+    "TestChatSkillPreparationWireAndBatchGuards",
+    "TestChatSkillPreparationBeforeCodeAndBetweenBatches",
+    "TestChatSkillPreparationRejectsWritesAndInvalidatesResources",
+    "TestChatSkillPreparationAfterRejectedSkillCall"
+  ]
+}

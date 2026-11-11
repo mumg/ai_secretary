@@ -92,7 +92,7 @@ func (q *request) runPluginAuth(id string, row, flow M, settings map[string]stri
 	if info, err := os.Stat(node); err != nil || info.IsDir() {
 		fail(503, "Node.js runtime unavailable")
 	}
-	command := exec.CommandContext(ctx, node, pluginNodeArgs(node, directory, str(flow, "handler"), directory)...)
+	command := exec.CommandContext(ctx, node, pluginNodeArgs(node, directory, str(flow, "handler"), directory, nil)...)
 	command.Dir = directory
 	command.Env = []string{"HOME=" + directory, "TMPDIR=" + directory}
 	if str(input, "action") == "repository_tool" {

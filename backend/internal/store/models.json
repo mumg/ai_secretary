@@ -1133,6 +1133,16 @@
       "nullable": true,
       "type": "DATETIME",
       "primary": false
+    },
+    "merged_into_id": {
+      "nullable": true,
+      "type": "CHAR(32)",
+      "primary": false
+    },
+    "merged_at": {
+      "nullable": true,
+      "type": "DATETIME",
+      "primary": false
     }
   },
   "daily_plan_items": {
@@ -1774,6 +1784,88 @@
       "type": "TIMESTAMP WITH TIME ZONE",
       "primary": false,
       "nullable": false
+    }
+  },
+  "context_links": {
+    "id": {
+      "nullable": false,
+      "type": "CHAR(32)",
+      "primary": true
+    },
+    "left_kind": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false
+    },
+    "left_id": {
+      "nullable": false,
+      "type": "CHAR(32)",
+      "primary": false
+    },
+    "right_kind": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false
+    },
+    "right_id": {
+      "nullable": false,
+      "type": "CHAR(32)",
+      "primary": false
+    },
+    "relation": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false
+    },
+    "state": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false
+    },
+    "origin": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false
+    },
+    "reason": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": false
+    },
+    "created_at": {
+      "nullable": false,
+      "type": "DATETIME",
+      "primary": false,
+      "server_default": true
+    },
+    "updated_at": {
+      "nullable": false,
+      "type": "DATETIME",
+      "primary": false,
+      "server_default": true
+    }
+  },
+  "chat_skill_preferences": {
+    "session_id": {
+      "nullable": false,
+      "type": "CHAR(32)",
+      "primary": true
+    },
+    "skill_id": {
+      "nullable": false,
+      "type": "TEXT",
+      "primary": true
+    },
+    "active": {
+      "nullable": false,
+      "type": "BOOLEAN",
+      "primary": false
+    },
+    "updated_at": {
+      "nullable": false,
+      "type": "DATETIME",
+      "primary": false,
+      "server_default": true
     }
   }
 }

@@ -72,10 +72,10 @@ func livePreviewServer(t *testing.T) *Server {
 	t.Helper()
 	s := liveConnectionServer(t)
 	archive := filepath.Join(t.TempDir(), "office.secretary-plugin")
-	if out, err := exec.CommandContext(t.Context(), "npm", "run", "build", "--prefix", "../../../plugins/microsoft_office").CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), "npm", "run", "build", "--prefix", "../../../plugins/office").CombinedOutput(); err != nil {
 		t.Fatal("Cannot build current Office processor", err, string(out))
 	}
-	if out, err := exec.Command("python3", "../../../plugins/microsoft_office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
+	if out, err := exec.Command("python3", "../../../plugins/office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
 		t.Fatal("Cannot package test plugin", err, string(out))
 	}
 	uploadSourcePluginPackage(t, s, must(os.ReadFile(archive)), 201)

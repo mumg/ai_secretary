@@ -1,0 +1,52 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/Dependency",
+    "definitions": {
+        "Dependency": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)*$",
+                    "description": "REQUEST:types=system,container,externalSystem;insert:elementId;label:name;description:ID другой системы или контейнера, от которой зависит наша система или контейнер"
+                },
+                "desc": {
+                    "type": "string",
+                    "description": "Описание зависимости"
+                },
+                "tech": {
+                    "$ref": "interface-v1.json#/definitions/IntegrationTech"
+                },
+                "dataflow": {
+                    "$ref":"interface-v1.json#/definitions/Dataflow",
+                    "description": "Dataflow direction"
+                },
+                "dataobjects": {
+                    "$ref":"interface-v1.json#/definitions/DataObjects",
+                    "description": "Передаваемые объекты данных"
+                },
+                "interfaceId": {
+                    "$ref":"interface-v1.json#/definitions/InterfaceId",
+                    "description":"REQUEST:types=interface;insert:elementId;label:name;description:Used Interface's ID"
+                },
+                "port": {
+                    "type": "number",
+                    "description": "IP Port"
+                },
+                "protocol": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "desc",
+                "id",
+                "tech"
+            ],
+            "title": "Dependency",
+            "description": "Runtime Dependency. Используется для описания зависимостей системы или контейнера"
+        }
+        
+        
+    }
+}

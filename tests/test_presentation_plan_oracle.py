@@ -1,5 +1,6 @@
 """Check the live plan's independent oracle and portable skill resources."""
 import importlib.util
+import hashlib
 import json
 import tempfile
 from pathlib import Path
@@ -46,8 +47,12 @@ class PresentationPlanOracleTests(unittest.TestCase):
                 self.assertIn(asset['title'],guide)
         theme=json.loads((root/'assets/theme.json').read_text())
         for value in theme.values():self.assertIn(str(value),guide)
-        for name in ('MTSSans-Regular.ttf','MTSSans-Bold.ttf'):
-            self.assertTrue((root/'assets/fonts'/name).is_file())
-            self.assertIn(name,guide)
+        fonts={font['weight']:font for font in catalog['fonts'] if font['family']=='MTS Sans'}
+        for weight in ('Regular','Bold'):
+            font=fonts[weight]
+            path=root/font['path']
+            self.assertTrue(path.is_file())
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),font['sha256'])
+            self.assertIn(font['id'],guide)
 
 if __name__=='__main__':unittest.main()

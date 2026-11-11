@@ -1,0 +1,9 @@
+{
+  "id": "chat-resolved-rejections-and-prompt-modules",
+  "kind": "chat_resolved_rejections_and_prompt_modules",
+  "status": "implemented",
+  "condition": "A synthetic chat task has several rejected planner responses before a corrected program is accepted; a plain archive search request is planned with the full scenario rule set.",
+  "reported_behavior": "Rejected decisions stay in the model observations after the correction succeeds. Every planner call receives memory, diagnostics, URL, continuation and other scenario rules regardless of the request.",
+  "expected_behavior": "Accepting a plan or program removes earlier decision rejections from model observations and counts them. Scenario rules are included only when the request, clarifications, goal, context data or used tools indicate the scenario; a routing line keeps the special tools discoverable, and a call without input keeps all rules.",
+  "remaining_validation": "Unit checks added and run locally. Planner quality with a live model was not measured."
+}

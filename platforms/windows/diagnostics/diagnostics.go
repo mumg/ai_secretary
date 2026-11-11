@@ -14,6 +14,7 @@ var Catalog = support.Catalog
 var NewLocalHost = support.NewLocalHost
 var NewAudit = support.NewAudit
 var Queries = support.DiagnosticQueries
+var QueryMinRevision = support.DiagnosticQueryMinRevision
 var SchemaRange = support.DiagnosticSchemaRange
 var ValidateResult = support.ValidateDiagnosticResult
 var ValidateLogPage = support.ValidateDiagnosticLogPage

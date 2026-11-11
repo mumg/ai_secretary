@@ -407,7 +407,7 @@ func (q *request) chatPrepareCompaction(call AnalysisRequest, cfg M) AnalysisReq
 	content, _ := llmUserContent(input)
 	inputTokens, _ := llmInputEstimate([]M{{"role": "system", "content": call.Prompt}, {"role": "user", "content": content}}, generationSchema(call.Schema, call.Input))
 	pressure := llmTokenSize(input["history"]) > budget/16 || inputTokens+max(512, budget/8) > budget*7/10
-	eligible := call.Schema == "ChatIntent" || call.Schema == "ChatToolStart" || call.Schema == "ChatToolDecision"
+	eligible := call.Schema == "ChatIntent" || call.Schema == "ChatToolStart" || call.Schema == "ChatToolDecision" || call.Schema == "ChatStepPlan" || call.Schema == "ChatStepFinal"
 	endSegments := chatCompactionTarget(&st, pressure)
 	if eligible {
 		q.chatCompactionAdvance(current, &st, endSegments, budget, call.Language, true)

@@ -155,7 +155,7 @@ func TestBinaryToolCannotReadOrWriteHostFilesystem(t *testing.T) {
 	script := `const fs=require('node:fs');for(const action of [()=>fs.readFileSync(process.env.INPUT),()=>fs.writeFileSync('output.docx','x'),()=>fs.readFileSync('runtime-config.json')]){try{action();process.exit(2)}catch(e){if(e.code!=='ERR_ACCESS_DENIED')process.exit(3)}}`
 	check(os.WriteFile(entry, []byte(script), 0600))
 	check(os.WriteFile(filepath.Join(directory, "runtime-config.json"), []byte("{}"), 0600))
-	command := exec.Command(node, pluginNodeArgs(node, directory, "processor.cjs", "")...)
+	command := exec.Command(node, pluginNodeArgs(node, directory, "processor.cjs", "", nil)...)
 	command.Dir = directory
 	command.Env = append(os.Environ(), "INPUT="+secret)
 	if output, err := command.CombinedOutput(); err != nil {

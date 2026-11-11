@@ -23,7 +23,7 @@ func TestLatestRevisionMatchesEmbeddedMigrations(t *testing.T) {
 }
 
 func TestUpgradeExistingRevisionPreservesData(t *testing.T) {
-	for _, start := range []int{21, 58, 67, 76, 106, 109} {
+	for _, start := range []int{21, 58, 67, 76, 106, 109, 121, 125, 127, 128} {
 		t.Run(fmt.Sprint(start), func(t *testing.T) { testUpgradeExistingRevision(t, start) })
 	}
 }
@@ -66,6 +66,27 @@ func testUpgradeExistingRevision(t *testing.T, start int) {
 	task, err := Insert(ctx, pool, "tasks", Record{"title": "Существующая задача", "manually_created": true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if start == 125 {
+		other, insertErr := Insert(ctx, pool, "tasks", Record{"title": "Связанная синтетическая задача", "manually_created": true})
+		if insertErr != nil {
+			t.Fatal(insertErr)
+		}
+		_, err = pool.Exec(ctx, `INSERT INTO context_links(left_kind,left_id,right_kind,right_id,relation,state,origin,reason)
+ SELECT 'task',$1,'task',$2,relation,state,origin,'Synthetic decision'
+ FROM (VALUES ('related','suggested','automatic'),('supports','confirmed','manual'),
+ ('depends_on','confirmed','ai'),('result_of','confirmed','automatic'),('contradicts','rejected','manual')) AS v(relation,state,origin)`, task["id"], other["id"])
+		if err != nil {
+			t.Fatal("prepare context links", err)
+		}
+	}
+	if start == 121 {
+		_, err = pool.Exec(ctx, `INSERT INTO communication_sources(id,label,source_type,settings)
+ VALUES('synthetic-folder','Synthetic folder','folder','{"root":"/sample/documents"}');
+ INSERT INTO rag_folders(label,root,source_id) VALUES('Synthetic folder','/sample/documents','synthetic-folder')`)
+		if err != nil {
+			t.Fatal("prepare existing folder", err)
+		}
 	}
 	if start == 76 {
 		if _, err = pool.Exec(ctx, `INSERT INTO llm_recent_requests(request_type,outcome,input_bytes,output_bytes) VALUES('legacy-token-test','success',1200,300)`); err != nil {
@@ -118,6 +139,40 @@ INSERT INTO llm_temporary_corrections(correction_id,scope,issue_id,request_type,
 	}
 	if err = Migrate(ctx, pool); err != nil {
 		t.Fatal("repeat", err)
+	}
+	if start == 125 {
+		var preserved bool
+		err = pool.QueryRow(ctx, `SELECT
+ (SELECT count(*)=4 FROM context_links WHERE reason='Synthetic decision')
+ AND (SELECT count(*)=3 FROM context_links WHERE state='confirmed')
+ AND (SELECT count(*)=1 FROM context_links WHERE state='rejected')
+ AND NOT EXISTS(SELECT 1 FROM context_links WHERE state='suggested')
+ AND to_regclass('context_match_queue') IS NULL
+ AND to_regclass('context_task_embeddings') IS NULL
+ AND to_regclass('context_match_materials') IS NULL`).Scan(&preserved)
+		if err != nil || !preserved {
+			t.Fatal("context cleanup lost explicit decisions or kept automatic matching", preserved, err)
+		}
+		// Node registration and cascading cleanup must continue after queue removal.
+		if _, err = pool.Exec(ctx, "UPDATE tasks SET description='Changed synthetic context' WHERE id=$1", task["id"]); err != nil {
+			t.Fatal(err)
+		}
+		created, insertErr := Insert(ctx, pool, "tasks", Record{"title": "Новая синтетическая задача", "manually_created": true})
+		if insertErr != nil {
+			t.Fatal(insertErr)
+		}
+		if _, err = pool.Exec(ctx, "DELETE FROM tasks WHERE id=$1", created["id"]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if start == 121 {
+		var analyze bool
+		if err = pool.QueryRow(ctx, "SELECT analyze_documents FROM rag_folders WHERE source_id='synthetic-folder'").Scan(&analyze); err != nil || analyze {
+			t.Fatal("existing folder must retain opt-out after upgrade", analyze, err)
+		}
+		if err = pool.QueryRow(ctx, "UPDATE rag_folders SET analyze_documents=true WHERE source_id='synthetic-folder' RETURNING analyze_documents").Scan(&analyze); err != nil || !analyze {
+			t.Fatal("folder analysis cannot be enabled after upgrade", analyze, err)
+		}
 	}
 	if start == 109 {
 		var preserved bool

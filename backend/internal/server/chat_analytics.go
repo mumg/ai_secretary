@@ -79,7 +79,7 @@ func (q *request) chatAnalyticsExecute(m, plan M) M {
 		return chatWorkflowReply("Не удалось определить тип объектов для подсчёта.")
 	}
 	where := []string{"TRUE"}
-	if !boolean(m, "all_projects") {
+	if !chatReadsAllProjects(m) {
 		projects := add(q.projectSubtree(stringsArray(m["tag_ids"])))
 		where = append(where, "(cardinality(communication_projects(o.source_id,o.thread_external_id))=0 OR communication_projects(o.source_id,o.thread_external_id) && "+projects+"::text[])")
 	}
@@ -142,10 +142,10 @@ func (q *request) chatAnalyticsExecute(m, plan M) M {
 	total := int(num(result, "total"))
 	answer := fmt.Sprintf("%s: **%d**.", label, total)
 	filters := []string{}
-	if !boolean(m, "all_projects") {
-		filters = append(filters, "область текущего чата (выбранные проекты и общее пространство)")
+	if !chatReadsAllProjects(m) {
+		filters = append(filters, "область текущего чата (выбранные пространства, все их подчинённые пространства и общая область)")
 	} else {
-		filters = append(filters, "все проекты")
+		filters = append(filters, "все пространства")
 	}
 	if entity == "meeting_summaries" {
 		filters = append(filters, "готовые непустые резюме, без дополнений")

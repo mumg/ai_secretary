@@ -6,6 +6,7 @@
 	const parameters = new URLSearchParams(location.search);
 	if (parameters.get("errors") === "1") {
 	  $("debug-auto-scroll").closest("label").hidden = true;
+	  document.querySelectorAll(".debug-filter").forEach(node => { node.hidden = true; });
 	  const requestID = parameters.get("request_id");
 	  document.title = "Ошибки LLM";
 	  document.querySelector("h1").textContent = "Ошибки LLM";
@@ -70,23 +71,69 @@
   // This preference belongs only to this window; never persist it in storage.
   const autoScroll = $("debug-auto-scroll");
   autoScroll.checked = true;
+  const showRequests = $("debug-show-requests"), showTools = $("debug-show-tools");
+  showRequests.checked = showTools.checked = true;
+  function applyFilters(article) {
+    const exchange = article.querySelector(".debug-exchange");
+    const execution = article.querySelector(".debug-execution");
+    if (exchange) exchange.hidden = !showRequests.checked;
+    if (execution) execution.hidden = !showTools.checked;
+    article.hidden = !(showRequests.checked && exchange) && !(showTools.checked && execution);
+  }
+  showRequests.onchange = showTools.onchange = () => {
+    for (const article of root.children) applyFilters(article);
+  };
   let latestText = null;
   const followLatestText = () => {
-    if (autoScroll.checked && latestText?.isConnected) latestText.scrollIntoView?.({block:"end",behavior:"instant"});
+    if (autoScroll.checked && latestText?.isConnected && !latestText.closest("[hidden]")) latestText.scrollIntoView?.({block:"end",behavior:"instant"});
   };
   autoScroll.onchange = followLatestText;
   const stream = new EventSource("/api/v1/chat/debug/live");
   function render(event) {
     const call = event.call;
     if (!call?.id) return;
+    if (event.event === "tool_result" || event.event === "decision_rejected") {
+      const rejected = event.event === "decision_rejected";
+      const failed = rejected || call.status !== "COMPLETED";
+      let article = [...root.children].find(item => item.dataset.callId === call.id);
+      if (!article) {
+        article = document.createElement("article"); article.className = "debug-call"; article.dataset.callId = call.id;
+        root.append(article);
+      }
+      article.replaceChildren();
+      article.dataset.outcome = failed ? "error" : "success";
+      const title = document.createElement("h2");
+      title.textContent = rejected ? "Решение модели отклонено до исполнения" : `Результат инструмента · ${call.tool_id || "—"}`;
+      const meta = document.createElement("p"); meta.className = "debug-meta";
+      const status = rejected ? "Отклонено" : failed ? `Ошибка · ${call.status || "—"}` : "Успешно";
+      meta.textContent = `${status} · Запрос ${call.request_id || "—"}${call.execution_step_id ? ` · Шаг ${call.execution_step_id}` : ""}`;
+      const section = document.createElement("section"); section.className = "debug-execution";
+      const fields = rejected ? [["Причина", call.error], ["Решение модели", call.decision]] :
+        failed ? [["Ошибка", call.errors ?? call.error ?? {status: call.status}], ["Полученные данные", call.result]] : [["Результат вызова", call.result]];
+      for (const [heading, value] of fields) {
+        if (value === undefined) continue;
+        const h = document.createElement("h3"); h.textContent = heading;
+        const pre = document.createElement("pre"); pre.className = "debug-execution-data";
+        pre.textContent = JSON.stringify(value, null, 2);
+        section.append(h, pre);
+        latestText = pre;
+      }
+      article.append(title, meta, section);
+      applyFilters(article);
+      followLatestText();
+      return;
+    }
     let article = [...root.children].find(item => item.dataset.callId === call.id);
     if (!article) {
       article = document.createElement("article"); article.className = "debug-call"; article.dataset.callId = call.id;
+      const exchange = document.createElement("section"); exchange.className = "debug-exchange";
       for (const [tag, className, text] of [["h2", "debug-title", `${root.children.length + 1}. ${call.purpose || call.schema || "Вызов модели"}`], ["p", "debug-meta", ""], ["h3", "", "Запрос к модели"], ["pre", "debug-request", "Запрос отправлен до открытия окна."], ["h3", "debug-reasoning-title", "Рассуждения модели"], ["pre", "debug-reasoning", ""], ["h3", "", "Ответ модели"], ["pre", "debug-response", ""], ["p", "debug-error", ""]]) {
         const node = document.createElement(tag); node.className = className; node.textContent = text;
         node.hidden = className === "debug-reasoning-title" || className === "debug-reasoning";
-        article.append(node);
+        if (className === "debug-title" || className === "debug-meta") article.append(node);
+        else exchange.append(node);
       }
+      article.append(exchange);
       root.append(article);
     }
     article.querySelector(".debug-meta").textContent = [call.model, call.schema, labels[call.status] || "Выполняется"].filter(Boolean).join(" · ");
@@ -107,10 +154,15 @@
       latestText.textContent += call.text || "";
     }
     if (event.event === "finished") {
+      article.dataset.outcome = call.error || call.status === "FAILED" ? "error" : "success";
       article.querySelector(".debug-error").textContent = call.error || "";
       article.querySelector(".debug-error").hidden = !call.error;
       latestText = call.error ? article.querySelector(".debug-error") :
-        [".debug-response", ".debug-reasoning", ".debug-request"].map(selector=>article.querySelector(selector)).find(node=>!node.hidden&&node.textContent) || latestText;
+        [".debug-response", ".debug-reasoning", ".debug-request"].map(selector=>article.querySelector(selector)).find(node=>node&&!node.hidden&&node.textContent) || latestText;
+    }
+    applyFilters(article);
+    if (latestText?.closest("[hidden]") && !article.hidden) {
+      latestText = [".debug-response", ".debug-meta"].map(selector => article.querySelector(selector)).find(node => node && !node.closest("[hidden]"));
     }
     followLatestText();
   }

@@ -15,7 +15,7 @@ function filenameAllowed(value, extensions) {
     value === value.trim().replace(/[. ]+$/, '') &&
     !/[\\/:\x00-\x1f\x7f<>"|?*]/.test(value) &&
     !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:[ .]|$)/i.test(value) &&
-    (extensions ? extensions.includes(path.extname(value).toLowerCase()) : /\.(?:docx|xlsx|pptx|png|jpe?g|pdf|txt|md|csv)$/i.test(value));
+    (extensions ? extensions.includes(path.extname(value).toLowerCase()) : /\.(?:docx|xlsx|pptx|png|jpe?g|pdf|txt|md|csv|ya?ml|json)$/i.test(value));
 }
 // Only the host fetches and materializes an immutable generated artifact. The
 // renderer supplies a UUID, never a URL, command or local destination.

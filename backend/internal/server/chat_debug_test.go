@@ -135,6 +135,20 @@ func TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t *testing.T) {
 	if requests != 2 || deltas != 2 || failures != 1 {
 		t.Fatal("live calls or invalid response missing", requests, deltas, failures)
 	}
+	// Execution output crosses the same worker/API boundary, preserving the
+	// full tool result independently of the bounded model projection.
+	result := M{"xml": strings.Repeat("<synthetic>данные</synthetic>", 1000)}
+	worker.llmDebug.toolResult(turn, M{"run_id": "synthetic-run", "tool_id": "synthetic:read", "status": "COMPLETED", "result": result, "execution_step_id": "synthetic_batch"})
+	returned := read()
+	data := obj(returned, "call")
+	if returned["event"] != "tool_result" || hash(data["result"]) != hash(result) || data["request_id"] != turn["id"] || data["execution_step_id"] != "synthetic_batch" {
+		t.Fatal("tool output did not cross worker/API debug transport", returned["event"])
+	}
+	worker.llmDebug.decisionRejected(turn, M{"action": "batch", "execution_step_id": "synthetic_batch"}, "Synthetic rejection")
+	rejected := read()
+	if rejected["event"] != "decision_rejected" || obj(obj(rejected, "call"), "error")["message"] != "Synthetic rejection" || obj(rejected, "call")["status"] != "REJECTED" {
+		t.Fatal("rejected decision did not cross worker/API debug transport")
+	}
 	response.Body.Close()
 	deadline := time.Now().Add(time.Second)
 	for {
@@ -149,6 +163,7 @@ func TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	analyze() // This call occurs while no window is open and must disappear.
+	worker.llmDebug.toolResult(turn, M{"run_id": "synthetic-late", "result": M{"must_not_replay": true}})
 	response2 := must(client.Get(frontend.URL + "/api/v1/chat/debug/live"))
 	defer response2.Body.Close()
 	scanner = bufio.NewScanner(response2.Body)

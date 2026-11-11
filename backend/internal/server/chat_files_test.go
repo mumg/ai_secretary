@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +23,31 @@ func uploadChatFixture(t *testing.T, s *Server, session, name, content string) M
 	check(json.Unmarshal(w.Body.Bytes(), &result))
 	return result
 }
+
+func TestStructuredTextAttachmentsAreReadAsLiteralUTF8(t *testing.T) {
+	s := testServer(t)
+	s.Config.DataDir = t.TempDir()
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	for _, name := range []string{"model.yaml", "model.YML", "schema.json"} {
+		// Tags and invalid document syntax remain literal data, not executable input.
+		text := "имя: !custom значение\nключ: [незавершённый"
+		file := uploadChatFixture(t, s, str(session, "id"), name, text)
+		if readers := stringsArray(file["read_tools"]); len(readers) != 1 || readers[0] != "core.files.read_text" {
+			t.Fatal("Missing text reader", name, readers)
+		}
+		policyJob(t, s, func(q *request) {
+			page := q.hostFileReadText(M{"file_id": file["id"], "limit": 7})
+			if page["text"] != string([]rune(text)[:7]) || page["next_offset"] != 7 {
+				t.Fatal("Incorrect Unicode page", name, page)
+			}
+			rest := q.hostFileReadText(M{"file_id": file["id"], "offset": 7})
+			if str(page, "text")+str(rest, "text") != text || rest["next_offset"] != nil || boolean(rest, "truncated") {
+				t.Fatal("Text changed or truncated", name, rest)
+			}
+		})
+	}
+}
+
 func TestChatAttachmentsStayInSessionAndReachToolAgent(t *testing.T) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
@@ -38,12 +64,12 @@ func TestChatAttachmentsStayInSessionAndReachToolAgent(t *testing.T) {
 	}
 	chatWorkflowModel(t, s, func(input M) any {
 		files := workflowRecords(input["attached_files"])
-		if len(files) != 1 || files[0]["id"] != file["id"] {
+		if len(files) != 1 || !strings.HasPrefix(str(files[0], "id"), "ref_") || files[0]["filename"] != file["filename"] || files[0]["download_url"] != file["download_url"] {
 			t.Error("File metadata missing from model", input["attached_files"])
 		}
 		obs := workflowRecords(input["observations"])
 		if len(obs) == 0 {
-			return M{"action": "call", "tool_id": "core.files.read_text", "arguments": M{"file_id": file["id"]}}
+			return M{"action": "call", "tool_id": "core.files.read_text", "arguments": M{"file_id": files[0]["id"]}}
 		}
 		if str(obj(obs[len(obs)-1], "result"), "text") != "Synthetic source: status is pending." {
 			t.Error("File was not actually read", obs)

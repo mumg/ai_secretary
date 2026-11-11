@@ -1,0 +1,13 @@
+{
+  "id": "chat-review-repetition-before-preview",
+  "kind": "chat_review_repetition_before_preview",
+  "status": "implemented",
+  "condition": "A synthetic presentation chat has a saved layout and a successful inspection. Before the next tool call, an internal goal review streams repeated analysis instead of its structured verdict.",
+  "reported_behavior": "The repetition guard terminates the internal review and the whole chat fails before producing preview images, despite its completed preparation and inspection.",
+  "expected_behavior": "An internal review gets one bounded format-recovery attempt with the exact same evidence and response schema, without continuing the failed draft. A validated negative verdict remains negative. A second repetitive failure remains an error and never grants approval. Model settings and already executed actions are unchanged. After installing a fix, real end-to-end validation starts in a new chat with the complete original request and no reused artifacts.",
+  "checks": [
+    "TestLLMReviewRepetitionRetriesOnlyOnce",
+    "TestLLMRepetitiveStreamStopsBeforeSuccess"
+  ],
+  "validation": "The focused regression failed before the fix with only one call. Targeted checks and all seven selected registered cases passed using a simulated LLM and isolated PostgreSQL. Positive, negative and repeated-failure verdicts are covered. A fresh real-LLM presentation run with the complete original input is pending after installation."
+}

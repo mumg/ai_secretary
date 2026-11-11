@@ -122,7 +122,7 @@ console.log('readonly');`
 	if err := os.WriteFile(config, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	args := append(pluginNodeArgs(node, dir, "probe.mjs", config), forbidden)
+	args := append(pluginNodeArgs(node, dir, "probe.mjs", config, nil), forbidden)
 	output, err := exec.Command(node, args...).CombinedOutput()
 	if err != nil || !strings.Contains(string(output), "readonly") {
 		t.Fatalf("readonly sandbox failed: %v %s", err, output)

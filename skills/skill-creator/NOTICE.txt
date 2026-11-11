@@ -1,0 +1,4 @@
+Adapted from skill-creator in anthropics/skills.
+Copyright Anthropic, PBC. Licensed under Apache License 2.0.
+Source revision: b9e19e6f44773509fbdd7001d77ff41a49a486c1.
+Modified for AI Secretary on 2026-11-07; see references/upstream.md.

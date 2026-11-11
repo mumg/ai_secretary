@@ -1,8 +1,9 @@
 {
   "id": "llm-live-debug",
   "kind": "llm_live_debug",
-  "condition": "The user opens one live LLM debugger window, performs several synthetic calls, closes it, and opens it again.",
-  "reported_behavior": "Debugging required a per-message flag and stored requests and replies as chat history instead of showing a single live-only exchange.",
-  "expected_behavior": "One immediately opened window receives requests, response fragments, statuses and errors from all LLM calls while subscribed. The live viewer has no replay buffer or history fetch. Failed calls are persisted separately under the llm-error-exchanges requirement. Closing unsubscribes; reopening starts with future traffic only. Slow viewers do not block the model; authorization headers are not exposed.",
-  "automated_check": "TestLLMDebugHubHasNoHistoryAndNeverBlocksModel; TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing; platforms/web/tests/chat-debug.test.cjs"
+  "condition": "The user opens one live LLM debugger window, performs several synthetic calls, closes it, and opens it again. A script receives a synthetic tool result, then fails at runtime; another candidate is rejected before execution. Successful and failed outcomes must remain visible under the scripts filter.",
+  "reported_behavior": "Debugging required a per-message flag and stored requests and replies as chat history instead of showing a single live-only exchange. Runtime errors and preflight rejections were not sent to the debugger, and tool results were invisible until a final script return; outcomes had no success/error background.",
+  "expected_behavior": "One immediately opened window receives requests, response fragments, statuses and errors from all LLM calls while subscribed. The live viewer has no replay buffer or history fetch. Failed calls are persisted separately under the llm-error-exchanges requirement. Closing unsubscribes; reopening starts with future traffic only. Slow viewers do not block the model; authorization headers are not exposed. Show full tool returns before ledger compaction, runtime diagnostics, and rejected candidates with explicit non-execution labels, request/revision/step identity. Use green backgrounds for successful outcomes and red backgrounds for failures; keep return and subsequent error distinct.",
+  "automated_check": "TestLLMDebugHubHasNoHistoryAndNeverBlocksModel; TestLLMDebugLiveStreamIncludesAllCallsAndPersistsNothing; platforms/web/tests/chat-debug.test.cjs; TestChatProgramDebugIncludesControllerOutcomes",
+  "remaining_validation": "Checks added and compiled; test suites not executed at the user request."
 }

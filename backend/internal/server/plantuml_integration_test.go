@@ -68,7 +68,7 @@ func testDiagramPreviewComposition(t *testing.T, provider, source string) {
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	plant := installArtifactTestPlugin(t, s, provider)
-	office := installArtifactTestPlugin(t, s, "microsoft_office")
+	office := installArtifactTestPlugin(t, s, "office")
 	endpoint := httptest.NewServer(s)
 	t.Cleanup(endpoint.Close)
 	s.Config.Listen = strings.TrimPrefix(endpoint.URL, "http://")
@@ -99,6 +99,10 @@ func testDiagramPreviewComposition(t *testing.T, provider, source string) {
 		}
 	})
 	args := M{"filename": "diagram-composition.pptx", "slides": []M{{"id": "diagram", "blocks": []M{{"type": "image", "file_id": page["file_id"], "fit": "contain", "x": .5, "y": .5, "w": 12, "h": 6.5}}}}}
+	inspection := previewRun(t, s, turn, str(office, "id")+":inspect_pptx", args)
+	if result := waitArtifactTestRun(t, s, inspection); !boolean(result, "ok") {
+		t.Fatal("Diagram presentation did not pass inspection", result)
+	}
 	run = previewRun(t, s, turn, str(office, "id")+":create_pptx", args)
 	file := waitArtifactTestRun(t, s, run)
 	var deck []byte

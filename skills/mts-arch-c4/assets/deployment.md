@@ -1,8 +1,9 @@
 # Учебная среда развёртывания
 
 Обезличенный пример: названия, технологии и ID вымышлены.
-Все внутренние части учебного продукта принадлежат МТС.
-Подсистема уведомлений без BI_ подтверждена пользователем,
+Текущий проект — учебный портал BI_DEMO_PORTAL. Его система, сервисы,
+компоненты и хранилища сохраняют обычную палитру C4, хотя принадлежат МТС.
+Подсистема уведомлений — вне текущего проекта, МТС подтверждено пользователем;
 внешний поставщик — сторонняя организация.
 
 ```mermaid
@@ -17,8 +18,5 @@ C4Deployment
   }
   Rel(web, api, "Передаёт запрос", "HTTPS")
   Rel(api, db, "Сохраняет данные", "SQL")
-  UpdateElementStyle(web, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
-  UpdateElementStyle(api, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
-  UpdateElementStyle(db, $bgColor="#E51400", $fontColor="#FFFFFF", $borderColor="#E51400")
   UpdateRelStyle(web, api, $offsetX="-25", $offsetY="-85")
 ```

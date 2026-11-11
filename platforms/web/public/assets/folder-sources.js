@@ -40,6 +40,7 @@
     $('folderSourceRoot').textContent=source?.settings.root||'';
     $('folderSourceExcludes').value=(source?.settings.excludes||[]).join('\n');
     $('folderSourceIncludeCode').checked=Boolean(source?.settings.include_code);
+    $('folderSourceAnalyzeDocuments').checked=source ? Boolean(source.settings.analyze_documents) : true;
     $('folderBrowseList').replaceChildren();renderSelected();
     $('folderSourceDialog').showModal();
     const generation=serial;
@@ -67,7 +68,7 @@
     let saved=0;
     try {
       for(const [root,id] of entries){
-        const payload={id,source_type:'folder',label:editing?$('folderSourceLabel').value.trim():root.split(/[\\/]/).filter(Boolean).pop()||root,enabled:editing?$('folderSourceEnabled').checked:true,tag_ids:project?[project]:[],settings:{root,excludes,include_code:$('folderSourceIncludeCode').checked}};
+        const payload={id,source_type:'folder',label:editing?$('folderSourceLabel').value.trim():root.split(/[\\/]/).filter(Boolean).pop()||root,enabled:editing?$('folderSourceEnabled').checked:true,tag_ids:project?[project]:[],settings:{root,excludes,include_code:$('folderSourceIncludeCode').checked,analyze_documents:$('folderSourceAnalyzeDocuments').checked}};
         await api(editing?'/sources/'+encodeURIComponent(id):'/sources',{method:editing?'PUT':'POST',body:JSON.stringify(payload)});
         selected.delete(root);saved++;
       }

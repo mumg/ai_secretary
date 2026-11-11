@@ -82,6 +82,7 @@ function setup(t, api = createAPI(), hash = "", language = "ru", options = {}) {
     "realtime.js",
     "object-chat.js",
     "chat-files.js",
+    "chat-skills.js",
     "chat-unread.js",
     "app.js",
   ])
@@ -100,7 +101,7 @@ test("initial plan, task action, same reading pane and API-confirmed completion"
   click(d, '[data-open-id="task1"]');
   await settle();
   assert.match(d.querySelector("#detail").textContent, /Основание назначения/);
-  assert.match(d.querySelector("#detail").textContent, /orlov@example.test/);
+  assert.match(d.querySelector("#detail").textContent, /anna@example\.test/);
   assert.equal(d.querySelector(".list-pane").hidden, false);
   click(d, '[data-action="complete"]');
   await settle();
@@ -119,6 +120,10 @@ test("task source renders linked document conclusions as safe Markdown", async (
   const { d } = setup(t, api);
   await settle();
   click(d, '[data-open-id="task1"]');
+  await settle();
+  // Linked conclusions render in the source message view; the task itself
+  // lists compact source cards.
+  click(d, 'button[data-open-id="event1"]');
   await settle();
   const detail = d.querySelector("#detail");
   assert.equal(detail.querySelectorAll(".source .markdown strong").length, 2);
@@ -1177,16 +1182,48 @@ test('project scope is selected explicitly and chat omits invalidated context', 
   assert.deepEqual(submitted.tag_ids,['sample-project']);assert.deepEqual(submitted.history,[]);
 });
 
+test('space selection keeps the complete chat list and the open conversation',async t=>{
+  const api=createAPI(),base=api.handle;
+  api.data.chatSessions=[
+    {id:'common-chat',title:'Учебный общий чат',tag_ids:[],all_projects:false},
+    {id:'project-chat',title:'Учебный чат проекта',tag_ids:['sample-space'],all_projects:false},
+    {id:'all-chat',title:'Учебный общий поиск',tag_ids:[],all_projects:true},
+  ];
+  api.data.chat=[
+    {id:'common-row',session_id:'common-chat',query:'Общий разговор',answer:'Общий ответ',status:'COMPLETED',tag_ids:[],all_projects:false,created_at:'2025-01-01T00:00:00Z'},
+    {id:'project-row',session_id:'project-chat',query:'Разговор проекта',answer:'Ответ проекта',status:'COMPLETED',tag_ids:['sample-space'],all_projects:false,created_at:'2025-01-02T00:00:00Z'},
+  ];
+  api.handle=(url,options)=>new URL(url,'http://localhost').pathname==='/api/v1/admin/tags'
+    ? Promise.resolve({ok:true,status:200,json:async()=>[{id:'sample-space',name:'Учебное пространство'}]})
+    : base(url,options);
+  const {d,w}=setup(t,api,'#tab=chat&chat=1&chat_id=common-chat');await settle();
+  const chats=d.getElementById('chat-session'),space=d.getElementById('chat-project');
+  assert.equal(chats.options.length,3);
+  d.getElementById('message').value='Черновик общего разговора';
+  for(const value of ['sample-space','*','']){
+    space.value=value;space.dispatchEvent(new w.Event('change'));await settle();
+    assert.equal(chats.options.length,3);
+    assert.equal(chats.value,'common-chat');
+    assert.match(d.getElementById('chat-scroll').textContent,/Общий разговор/);
+    assert.equal(d.getElementById('message').value,'Черновик общего разговора');
+  }
+  chats.value='project-chat';chats.dispatchEvent(new w.Event('change'));await settle();
+  assert.match(d.getElementById('chat-scroll').textContent,/Разговор проекта/);
+  assert.doesNotMatch(d.getElementById('chat-scroll').textContent,/Общий разговор/);
+  assert.ok(api.calls.filter(call=>['/chat/sessions','/chat/requests'].includes(call.path)).every(call=>!new URLSearchParams(call.query).has('scope')));
+});
+
 test('read-only URL linking preserves punctuation, existing links and editing controls',async t=>{
   const {w,d}=setup(t);await settle();
   const root=d.createElement('section');
   root.innerHTML='<h2></h2><p></p><a href="https://example.test/existing">https://example.test/existing</a><pre><code>https://example.test/code</code></pre><form><textarea>https://example.test/draft</textarea></form><button>https://example.test/action</button>';
   root.querySelector('h2').textContent='Синтетический текст '.repeat(1000)+'https://example.test/title';
-  root.querySelector('p').textContent='(https://example.test/a_(b)). www.example.org/path и synthetic@example.org; javascript:alert(1), file:///tmp/example, <img onerror="alert(1)">';
+  root.querySelector('p').textContent='(https://example.test/a_(b)). www.example.org/path и synthetic@example.org; javascript:alert(1), file:///tmp/example, <img onerror="alert(1)">\nСсылка на эпик: TEAM-10 — https://jira.example.test/jira/browse/TEAM-10';
   const before=root.textContent;w.SecretaryCore.linkifyText(root);w.SecretaryCore.linkifyText(root);
   assert.equal(root.textContent,before);
   assert.ok(root.querySelector('h2 a'));
   assert.equal(root.querySelector('p a').href,'https://example.test/a_(b)');
+  assert.ok(root.querySelector('a[href="https://jira.example.test/jira/browse/TEAM-10"]'));
   assert.ok(root.querySelector('a[href="http://www.example.org/path"]'));
   assert.ok(root.querySelector('a[href="mailto:synthetic@example.org"]'));
   assert.equal(root.querySelectorAll('a[href="https://example.test/existing"]').length,1);
@@ -1734,7 +1771,7 @@ test('chat action sources expose every cited message without rendering source HT
  ];
  const {d}=setup(t,api,'#tab=tasks&kind=task&id=task1');await settle();
  const detail=d.querySelector('#detail');
- assert.match(detail.textContent,/Исходные сообщения/);assert.match(detail.textContent,/Первая вымышленная цитата/);assert.match(detail.textContent,/Вторая вымышленная цитата/);
+ assert.match(detail.textContent,/Первоисточники/);assert.match(detail.textContent,/Первая вымышленная цитата/);assert.match(detail.textContent,/Вторая вымышленная цитата/);
  assert.equal(detail.querySelector('.source img'),null);
  const links=[...detail.querySelectorAll('button[data-open-id]')].filter(button=>button.textContent==='Открыть сообщение');
  assert.deepEqual(links.map(button=>button.dataset.openId),['event1','event2']);links[0].click();await settle();

@@ -288,10 +288,17 @@ func TestChatLLMChoosesPreviewThenFinalToolFromConversation(t *testing.T) {
 		obs := workflowRecords(input["observations"])
 		if len(obs) == 0 {
 			index := workflowRecords(input["working_context"])
-			if len(index) != 1 || index[0]["id"] != saved["id"] || index[0]["value"] != nil {
+			found := false
+			contextID := ""
+			for _, item := range index {
+				if item["title"] == saved["title"] && strings.HasPrefix(str(item, "id"), "ref_") && item["value"] == nil {
+					found, contextID = true, str(item, "id")
+				}
+			}
+			if !found {
 				t.Error("Expected compact working context index", index)
 			}
-			args := M{"context_id": saved["id"], "context_revision": 1}
+			args := M{"context_id": contextID, "context_revision": 1}
 			if strings.Contains(str(input, "user_request"), "собери") {
 				return M{"action": "call", "tool_id": str(p, "id") + ":create", "arguments": args}
 			}
@@ -337,7 +344,7 @@ func TestChatLLMChoosesPreviewThenFinalToolFromConversation(t *testing.T) {
 
 func TestOfficePreviewDoesNotRequireFinalFilename(t *testing.T) {
 	var tools []pluginTool
-	check(json.Unmarshal(must(os.ReadFile("../../../plugins/microsoft_office/tools.json")), &tools))
+	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &tools))
 	for _, tool := range tools {
 		if tool.ID != "preview_pptx" && tool.ID != "create_pptx" {
 			continue
@@ -381,9 +388,10 @@ func TestChatContextIndexRemainsBoundedAndKeepsLargeDraftReference(t *testing.T)
 		if index[0]["value"] != nil {
 			t.Fatal("Entire draft leaked into prompt")
 		}
-		pages := workflowRecords(obj(index[0], "overview")["pages"])
-		if len(pages) == 0 || len([]rune(str(pages[0], "excerpt"))) > 300 {
-			t.Fatal("Bounded page excerpt missing")
+		// The index carries paths and sizes; page text is read on demand.
+		fields := workflowRecords(obj(index[0], "overview")["fields"])
+		if len(fields) == 0 || str(fields[0], "path") != "/slides" || strings.Contains(string(workflowJSON(index)), "Содержимое страницы") {
+			t.Fatal("Index lost the draft path or repeated page text", index[0])
 		}
 	})
 }
@@ -399,9 +407,10 @@ func TestChatContextIndexIncludesGraphicsAndKeepsParallelReads(t *testing.T) {
 	for n := 0; n < 8; n++ {
 		rows = append(rows, M{"tool_id": "core.chat_context.read", "status": "COMPLETED", "arguments": M{"id": id, "path": fmt.Sprintf("/slides/%d", n)}, "result": M{"id": id, "revision": 1, "path": fmt.Sprintf("/slides/%d", n), "value": M{"title": fmt.Sprintf("Page %d", n)}}})
 	}
+	// Parallel page reads of one batch reach the step model with their bodies.
 	for n, row := range chatModelObservations(rows, 65536) {
-		if obj(row, "result")["value"] == nil {
-			t.Fatalf("Parallel page %d was hidden before the model could use it", n)
+		if result := obj(row, "result"); obj(result, "value")["title"] != fmt.Sprintf("Page %d", n) || result["id"] != id || obj(row, "arguments")["path"] != fmt.Sprintf("/slides/%d", n) {
+			t.Fatalf("Parallel page %d lost its reference or its body", n)
 		}
 	}
 }
@@ -432,7 +441,10 @@ func TestRepeatedContextOverviewDirectsTheAgentToPageInsteadOfPausing(t *testing
 		case 3:
 			obs := workflowRecords(input["observations"])
 			last := obs[len(obs)-1]
-			if last["status"] != "invalid_call" || !strings.Contains(str(last, "error"), "path") {
+			// The repeated root read is rejected before start with guidance to
+			// select a page path from the index already received.
+			guided := last["status"] == "COMPLETED" && strings.Contains(str(obj(last, "result"), "instruction"), "path") || last["status"] == "invalid_call" && strings.Contains(str(last, "error"), "path")
+			if !guided {
 				t.Fatal("Repeated overview lacked actionable guidance", last)
 			}
 			obj(call, "arguments")["path"] = "/slides/1"

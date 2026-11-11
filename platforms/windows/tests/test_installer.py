@@ -131,7 +131,7 @@ class InstallerBuildTests(unittest.TestCase):
             self.assertEqual({item['id'] for item in plugins}, {'jira_resources', 'confluence_resources',
                 'mts_link_meetings', 'gitlab_resources', 'microsoft_office', 'plantuml', 'mermaid', 'drawio'})
             skills = json.loads((payload / 'plugins/skills.json').read_text(encoding='utf-8'))
-            self.assertEqual({item['id'] for item in skills}, {'mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr'})
+            self.assertEqual({item['id'] for item in skills}, {'mts-presentation', 'merge-request-review', 'mts-arch-c4', 'mts-arch-adr', 'mts-arch-ops', 'skill-creator'})
             for item in plugins + skills:
                 self.assertTrue((payload / 'plugins' / item['file']).is_file())
             self.assertFalse(list(payload.rglob('*.py')))

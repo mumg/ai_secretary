@@ -1,0 +1,40 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/DataCatalog",
+    "definitions": {
+        "DataCatalog": {
+            "type": "object",
+            "properties": {
+                "DataEntity": {
+                    "markdownDescription": "Тут можно добавить ссылку на [сущность](https://confluence.mts.ru/pages/viewpage.action?pageId=517480916)",
+                    "oneOf": [
+                        {
+                            "const": "Client",
+                            "title": "Клиент",
+                            "description": "Клиент бла бла"
+                        },
+                        {
+                            "const": "Contract",
+                            "title": "Контракт"
+                        },
+                        {
+                            "type": "string"
+                        }
+                    ]
+                }
+            }
+        },
+        "Entity": {
+            "oneOf": [
+                {
+                    "const": "Client",
+                    "title": "Клиент"
+                },
+                {
+                    "const": "Contract",
+                    "title": "Контракт"
+                }
+            ]
+        }
+    }
+}

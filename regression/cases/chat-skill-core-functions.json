@@ -1,0 +1,14 @@
+{
+  "id": "chat-skill-core-functions",
+  "kind": "chat_skill_core_functions",
+  "condition": "The planner needs a synthetic architecture method and returns an incomplete batch calling core.tools.search with skill_id. Its step_result claims that it will correct the call, but the call itself is unchanged.",
+  "reported_behavior": "The planner confuses tool discovery with reading a known core skill. An incomplete failed batch is treated as enrichment without execution_step_problem, and the claimed correction does not load the instructions.",
+  "expected_behavior": "Core skill and resource reading functions, their argument contracts and the prepare_skills action are always known in every phase without discovery. The wrong search call is rejected with actionable feedback and execution_step_problem even when step_complete=false. Only an actual prepare_skills/core.skills.read call activates the method; the accepted plan and cursor stay unchanged until the domain step completes.",
+  "validation": "24 related tests and both registered regression cases passed locally (17.383s and 3.774s). Core skill, resource, memory and message reading were observed in the installed application. Full live completion of the combined read-only query remains unverified because the repeat run was cancelled.",
+  "checks": [
+    "TestChatSkillPreparationCoreContractsAlwaysKnown",
+    "TestChatSkillPreparationAfterMistakenToolSearch",
+    "TestChatContextPreparationCoreContractsAlwaysKnown",
+    "TestChatContextPreparationReadersSurviveCatalogReduction"
+  ]
+}

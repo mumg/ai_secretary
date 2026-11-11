@@ -7,7 +7,7 @@ import (
 
 func runOfficeContract(t *testing.T, pattern string) {
 	t.Helper()
-	command := exec.CommandContext(t.Context(), "node", "--test", "--test-name-pattern="+pattern, "../../../plugins/microsoft_office/engine.test.mjs", "../../../plugins/microsoft_office/presentation-preview.test.mjs")
+	command := exec.CommandContext(t.Context(), "node", "--test", "--test-name-pattern="+pattern, "../../../plugins/office/engine.test.mjs", "../../../plugins/office/presentation-preview.test.mjs")
 	if out, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("Office artifact contract: %v\n%s", err, out)
 	}
@@ -34,7 +34,7 @@ func TestOfficeFilledTextBlocks(t *testing.T) {
 }
 
 func TestOfficePublicInputDiagnostics(t *testing.T) {
-	command := exec.CommandContext(t.Context(), "node", "--test", "--test-name-pattern=worker exposes opted-in|actual Office fit error", "../../../plugins/microsoft_office/plugin.test.mjs")
+	command := exec.CommandContext(t.Context(), "node", "--test", "--test-name-pattern=worker exposes opted-in|actual Office fit error", "../../../plugins/office/plugin.test.mjs")
 	if out, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("Provider input diagnostics: %v\n%s", err, out)
 	}

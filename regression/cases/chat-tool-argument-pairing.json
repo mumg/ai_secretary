@@ -1,0 +1,16 @@
+{
+  "id": "chat-tool-argument-pairing",
+  "kind": "chat_tool_argument_pairing",
+  "status": "implemented",
+  "condition": "A synthetic document layout inspector accepts slides or a saved context reference; a separate reader accepts file_id. The user requests creation and display of the document.",
+  "reported_behavior": "A fresh real-model run repeatedly sends file_id to the layout inspector, although the reader contract was discovered. The generic batch schema permits mixing the selected tool ID with unrelated arguments. The verifier also accepts a corrected layout despite a remaining text-overlap warning. Fresh runs also exposed a hosted grammar compiler returning an empty HTTP 200 stream when a filename string combined a pattern and length bounds.",
+  "expected_behavior": "Generation pairs every selected tool ID with its own top-level argument boundary. Full nested contracts remain authoritative at dispatch. The inspector explicitly distinguishes layout inspection from file reading. Goal and batch reviews require actual requested preview and evidence for resolving or intentionally retaining warnings. Shallow array boundaries explicitly include a generic items schema; nested document constraints are still validated exactly before dispatch. For strings with a pattern, generation omits length bounds while exact dispatch validation retains both.",
+  "checks": [
+    "TestChatBatchSchemaPairsToolWithItsArguments",
+    "TestChatToolArgumentBoundaryRemainsASuperset",
+    "TestChatToolBoundaryDescribesArrayItems",
+    "TestChatToolBoundaryAvoidsPatternLengthGrammarConflict",
+    "TestChatToolBoundaryPreservesPatternSearchSemantics"
+  ],
+  "validation": "A controlled request to the same actual provider returned .docx for a suffix-only pattern and Synthetic.docx for an explicitly search-equivalent full-match pattern. Local boundary checks and a fresh full run are required."
+}

@@ -41,20 +41,16 @@ func TestChatCapabilitiesInventoryIsFreshPagedAndPublic(t *testing.T) {
 				t.Errorf("capability inventory exposed private data: %s", forbidden)
 			}
 		}
-		// The reader remains callable even when the agent has a reduced catalog.
+		// A reduced catalog keeps discovery; the reader itself stays read-only
+		// and is found by core.tools.search inside the program.
 		catalog := q.toolCatalog()
-		catalog = append(catalog, M{"id": "synthetic.large", "description": strings.Repeat("Synthetic unrelated text. ", 5000)})
-		found := false
-		for _, tool := range chatAvailableTools(catalog, nil) {
-			if tool["id"] == "core.application.capabilities" {
-				found = true
-				if boolean(tool, "side_effects") || !boolean(tool, "idempotent") {
-					t.Fatal("capability reader is not read-only", tool)
-				}
-			}
+		reader := chatCatalogTool(catalog, "core.application.capabilities")
+		if reader == nil || boolean(reader, "side_effects") || !boolean(reader, "idempotent") {
+			t.Fatal("capability reader is missing or not read-only", reader)
 		}
-		if !found {
-			t.Fatal("capability reader hidden by catalog reduction")
+		catalog = append(catalog, M{"id": "synthetic.large", "description": strings.Repeat("Synthetic unrelated text. ", 5000)})
+		if chatCatalogTool(chatAvailableTools(catalog, nil), "core.tools.search") == nil {
+			t.Fatal("capability reader cannot be discovered from a reduced catalog")
 		}
 	})
 	call(t, s, "POST", "/api/v1/admin/plugins/synthetic_capabilities/disable", M{}, 200)
@@ -133,4 +129,56 @@ func TestChatClarificationReceivesCapabilitiesAndResumesReview(t *testing.T) {
 			t.Fatal("Clarification was not delivered to the pending action", review)
 		}
 	})
+}
+
+func TestChatCapabilitiesSeparatePackagesFromConnections(t *testing.T) {
+	s := testServer(t)
+	for _, id := range []string{"synthetic_package", "synthetic_connection", "synthetic_unused_package"} {
+		call(t, s, "POST", "/api/v1/admin/plugins", M{"id": id, "label": "Демонстрационный сервис", "permissions": []string{pluginTaskWrite}}, 201)
+	}
+	policySQL(t, s, `UPDATE plugin_installations SET package_id='synthetic_package',is_template=(id='synthetic_package'),enabled=false WHERE id IN ('synthetic_package','synthetic_connection')`)
+	policySQL(t, s, `UPDATE plugin_installations SET package_id=id,is_template=true,enabled=false WHERE id='synthetic_unused_package'`)
+	policySQL(t, s, `UPDATE communication_sources SET enabled=false WHERE id IN (SELECT source_id FROM plugin_installations)`)
+	for _, enabled := range []bool{false, true} {
+		policySQL(t, s, `UPDATE plugin_installations SET enabled=$1 WHERE id='synthetic_connection'`, enabled)
+		policySQL(t, s, `UPDATE communication_sources SET enabled=$1 WHERE id=(SELECT source_id FROM plugin_installations WHERE id='synthetic_connection')`, enabled)
+		ragJob(t, s, func(q *request) {
+			page := q.chatCapabilities("plugins", 0, 20)
+			rows := map[string]M{}
+			for _, row := range workflowRecords(page["items"]) {
+				rows[str(row, "id")] = row
+			}
+			pkg, connection := rows["synthetic_package"], rows["synthetic_connection"]
+			if pkg["record_type"] != "package" || num(pkg, "connection_count") != 1 || boolean(pkg, "has_source") {
+				t.Fatal("package counted as a connection", pkg)
+			}
+			if _, exists := pkg["enabled"]; exists {
+				t.Fatal("template exposes meaningless enabled state", pkg)
+			}
+			if _, exists := pkg["configured"]; exists {
+				t.Fatal("template exposes connection setup state", pkg)
+			}
+			if connection["record_type"] != "connection" || boolean(connection, "enabled") != enabled || boolean(connection, "source_enabled") != enabled {
+				t.Fatal("connection state lost", connection)
+			}
+			want := 0.
+			if enabled {
+				want = 1
+			}
+			if num(pkg, "enabled_connection_count") != want || num(rows["synthetic_unused_package"], "connection_count") != 0 {
+				t.Fatal("wrong package connection totals", page)
+			}
+			sources := workflowRecords(q.chatCapabilities("sources", 0, 20)["items"])
+			if len(sources) != 1 || num(sources[0], "configured_count") != 1 || num(sources[0], "enabled_count") != want {
+				t.Fatal("source inventory includes template placeholders", sources)
+			}
+			// Counts describe the whole package even when the connection is on another page.
+			for offset := 0; offset < len(rows); offset++ {
+				item := workflowRecords(q.chatCapabilities("plugins", offset, 1)["items"])[0]
+				if item["id"] == "synthetic_package" && num(item, "connection_count") != 1 {
+					t.Fatal("pagination changed connection count", item)
+				}
+			}
+		})
+	}
 }

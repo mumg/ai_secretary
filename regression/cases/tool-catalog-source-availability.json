@@ -1,0 +1,15 @@
+{
+  "id": "tool-catalog-source-availability",
+  "kind": "tool_catalog_source_availability",
+  "status": "implemented",
+  "condition": "A synthetic installation has no configured Confluence source, or its last integration source has been disabled or removed.",
+  "reported_behavior": "The workflow model receives core.confluence.publish from the permanent human-editor palette even though there is no executable provider. Calendar catalog filtering also leaves discovery and scheduling helpers exposed without a calendar source.",
+  "expected_behavior": "LLM-facing tool and workflow catalogs exclude source-dependent capabilities without a configured enabled source. A package template or unfinished connection is insufficient. Re-enabling a source restores the capability. Loaded tool contracts and saved functions cannot reintroduce unavailable mandatory dependencies. Independent local tools and source-free plugins remain available.",
+  "remaining_validation": "The local read-only catalog inspection confirmed zero Confluence providers with the permanent publication component present; workflowPromptInput copied that catalog to the model. Executable regression checks added for model input, incomplete setup, enabled/disabled/deleted sources, loaded contracts, saved functions and standalone plugins. Tests and a new live LLM scenario have not been run; local installation is recorded below.",
+  "local_installation": {
+    "version": "0.8.62+dev.20261108200733",
+    "artifact": "AI-Secretary-0.8.62+dev.20261108200733-mac-universal.dmg",
+    "sha256": "fd0e901e83050fc964d76b95448b407e51903ecb72b68d523e0a965d854e0f3c",
+    "verification": "Universal ad-hoc build installed. Upgrade complete, API live/ready and all five services running. Source-availability implementation markers found in installed runtime, tool catalog responds, desktop window ready. Tests and live LLM validation were not run."
+  }
+}

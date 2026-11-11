@@ -56,6 +56,13 @@ func ragCodeFile(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
 	return ext != "" && strings.Contains(" .go .py .js .mjs .cjs .ts .tsx .jsx .java .kt .kts .swift .c .h .cpp .rs .sql .yaml .yml .toml .json .xml .html .css .sh .ps1 ", " "+ext+" ")
 }
+func ragStructuredFile(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ragCodeFile(path) && (ext == ".yaml" || ext == ".yml" || ext == ".json")
+}
+func ragFolderIndexedFile(path string, folder M) bool {
+	return ragIndexedFile(path, boolean(folder, "include_code")) || boolean(folder, "analyze_documents") && ragStructuredFile(path)
+}
 func ragTextFile(path string) bool { return ragDocTextFile(path) || ragCodeFile(path) }
 func ragDocumentFile(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
@@ -159,7 +166,7 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 			if strings.Contains(name, "-lock.") || strings.HasSuffix(name, ".log") {
 				return nil
 			}
-			if (!includeCode && ragCodeFile(path)) || (!ragIndexedFile(path, includeCode) && !ragHasReader(readers, path) && !previous[filepath.ToSlash(path)]) {
+			if (!includeCode && ragCodeFile(path) && !ragFolderIndexedFile(path, folder)) || (!ragFolderIndexedFile(path, folder) && !ragHasReader(readers, path) && !previous[filepath.ToSlash(path)]) {
 				return nil
 			}
 			// The file budget counts only indexable files: a folder with many
@@ -179,24 +186,38 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 				return nil
 			}
 			if info.Size() > 25<<20 {
+				q.ragMarkFileStale(id, path, "File exceeds extraction limit")
 				failures++
 				return nil
 			}
 			file, e := root.Open(path)
 			if e != nil {
+				q.ragMarkFileStale(id, path, "File cannot be read")
 				failures++
 				return nil
 			}
 			opened, e := file.Stat()
 			if e != nil || !os.SameFile(info, opened) {
+				q.ragMarkFileStale(id, path, "File changed while opening")
 				_ = file.Close()
 				failures++
 				return nil
 			}
 			data, e := io.ReadAll(io.LimitReader(file, (25<<20)+1))
+			after, statErr := file.Stat()
 			_ = file.Close()
 			if e != nil || len(data) > 25<<20 {
+				q.ragMarkFileStale(id, path, "File read is incomplete")
 				failures++
+				return nil
+			}
+			current, currentErr := root.Stat(path)
+			if statErr != nil || currentErr != nil || !os.SameFile(opened, current) ||
+				opened.Size() != after.Size() || !opened.ModTime().Equal(after.ModTime()) ||
+				after.Size() != current.Size() || !after.ModTime().Equal(current.ModTime()) {
+				q.ragMarkFileStale(id, path, "File changed while reading")
+				failures++
+				deferred = true
 				return nil
 			}
 			fileHash := ragDigest(string(data))
@@ -219,7 +240,7 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 				q.ragCancelFileRun(job)
 				q.exec("DELETE FROM rag_file_extractions WHERE id=$1", job["id"])
 			}
-			if !ragIndexedFile(path, includeCode) {
+			if !ragFolderIndexedFile(path, folder) {
 				failures++
 				q.ragMarkFileStale(id, path, "Доступный обработчик формата не найден")
 				return nil
@@ -232,6 +253,7 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 			}
 			text = bounded(text, 200000)
 			if strings.TrimSpace(text) == "" {
+				q.ragMarkFileStale(id, path, "File contains no readable text")
 				failures++
 				return nil
 			}
@@ -299,15 +321,16 @@ func (s *Server) ragFolderRoutes() {
 			}
 		}
 		includeCode := folderIncludeCode(m)
-		source := q.insert("communication_sources", M{"id": "folder-" + newID(), "label": m["label"], "source_type": "folder", "enabled": true, "settings": M{"root": root, "excludes": patterns, "include_code": includeCode}})
+		analyzeDocuments := folderAnalyzeDocuments(m, false)
+		source := q.insert("communication_sources", M{"id": "folder-" + newID(), "label": m["label"], "source_type": "folder", "enabled": true, "settings": M{"root": root, "excludes": patterns, "include_code": includeCode, "analyze_documents": analyzeDocuments}})
 		ids := []any{}
 		if project != nil {
 			ids = append(ids, project)
 		}
 		q.tags(str(source, "id"), ids)
 		q.status = 201
-		return q.ragReturning(`WITH changed AS (INSERT INTO rag_folders(label,root,project_id,excludes,include_code,source_id)
-          VALUES($1,$2,$3,$4,$5,$6) RETURNING *) SELECT * FROM changed`, m["label"], root, project, patterns, includeCode, source["id"])
+		return q.ragReturning(`WITH changed AS (INSERT INTO rag_folders(label,root,project_id,excludes,include_code,source_id,analyze_documents)
+          VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *) SELECT * FROM changed`, m["label"], root, project, patterns, includeCode, source["id"], analyzeDocuments)
 	})
 	s.route("PATCH /api/v1/rag/folders/{id}", true, func(q *request) any {
 		id := q.id("id")
@@ -336,13 +359,17 @@ func (s *Server) ragFolderRoutes() {
 		q.tags(str(old, "source_id"), ids)
 		sourceSettings := obj(q.get("communication_sources", old["source_id"]), "settings")
 		sourceSettings["include_code"] = includeCode
+		analyzeDocuments := folderAnalyzeDocuments(m, boolean(old, "analyze_documents"))
+		sourceSettings["analyze_documents"] = analyzeDocuments
+		q.ragFolderAnalysisChanged(id, old, project, analyzeDocuments)
 		q.update("communication_sources", old["source_id"], M{"enabled": enabled, "settings": sourceSettings})
-		return q.ragReturning(`WITH changed AS (UPDATE rag_folders SET project_id=$2,enabled=$3,include_code=$4,next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed`, id, project, enabled, includeCode)
+		return q.ragReturning(`WITH changed AS (UPDATE rag_folders SET project_id=$2,enabled=$3,include_code=$4,analyze_documents=$5,next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed`, id, project, enabled, includeCode, analyzeDocuments)
 	})
 	s.route("POST /api/v1/rag/folders/{id}/scan", true, func(q *request) any {
 		id := q.id("id")
 		q.one("SELECT id FROM rag_folders WHERE id=$1 FOR UPDATE", id)
 		q.exec("UPDATE rag_file_extractions SET attempts=0,retry_at=now() WHERE folder_id=$1 AND state='FAILED'", id)
+		q.exec("UPDATE rag_documents SET retry_at=now() WHERE folder_id=$1 AND state='FAILED'", id)
 		return q.ragReturning("WITH changed AS (UPDATE rag_folders SET next_scan_at=now() WHERE id=$1 RETURNING *) SELECT * FROM changed", id)
 	})
 	s.route("DELETE /api/v1/rag/folders/{id}", true, func(q *request) any {

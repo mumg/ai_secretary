@@ -310,7 +310,7 @@ func TestSkillMethodUpdateKeepsUnchangedAssetReferences(t *testing.T) {
 	})
 }
 
-func TestDynamicChatLoadsSkillAndResourceOnDemand(t *testing.T) {
+func TestDynamicChatLoadsRequestedSkillBeforePlanningAndResourceOnDemand(t *testing.T) {
 	s := testServer(t)
 	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-style"), "assets/theme.json": []byte(`{"accent":"112233"}`)}), "", 201)
 	var calls atomic.Int32
@@ -324,16 +324,17 @@ func TestDynamicChatLoadsSkillAndResourceOnDemand(t *testing.T) {
 		n := calls.Add(1)
 		switch n {
 		case 1:
-			if len(workflowRecords(input["active_skills"])) != 0 {
-				t.Error("Instructions eagerly loaded")
+			active := workflowRecords(input["active_skills"])
+			if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") || len(workflowRecords(input["skill_resources"])) != 0 {
+				t.Error("Explicit method was not prepared before planning or its resource was loaded eagerly")
 			}
-			return M{"understanding": M{"goal": "Read the synthetic skill theme", "completion_criteria": []string{"Theme read from skill resource"}, "scope": []string{"Read only"}}, "plan": []string{"Load skill", "Read theme"}, "current_step": "Load skill", "action": "call", "tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-style"}}
+			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "synthetic-style"}}}}
 		case 2:
 			active := workflowRecords(input["active_skills"])
 			if len(active) != 1 || !strings.Contains(str(active[0], "instructions"), "Synthetic style") {
 				t.Error("Read skill not activated", active)
 			}
-			observations := workflowRecords(input["observations"])
+			observations := workflowRecords(input["skill_preparation"])
 			if len(observations) != 1 {
 				t.Fatal("Missing skill result", observations)
 			}
@@ -343,13 +344,13 @@ func TestDynamicChatLoadsSkillAndResourceOnDemand(t *testing.T) {
 			}
 			for _, file := range workflowRecords(result["files"]) {
 				if file["path"] == "assets/theme.json" {
-					return M{"action": "call", "tool_id": "core.skills.read_file", "arguments": M{"file_id": file["id"]}}
+					return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": file["id"]}}}}
 				}
 			}
 			t.Fatal("Theme resource absent")
 		default:
-			obs := workflowRecords(input["observations"])
-			if len(obs) != 2 || !strings.Contains(str(obj(obs[1], "result"), "text"), "112233") {
+			obs := workflowRecords(input["skill_resources"])
+			if len(obs) != 1 || !strings.Contains(str(obj(obs[0], "result"), "text"), "112233") {
 				t.Error("Resource did not reach model", obs)
 			}
 			return M{"action": "answer", "answer": "112233", "completion": M{"status": "achieved", "basis": "Read theme from installed skill"}}
@@ -402,7 +403,7 @@ func TestSkillExamplePackageMatchesOfficeContract(t *testing.T) {
 	var theme M
 	check(json.Unmarshal(files["assets/theme.json"], &theme))
 	var catalog []pluginTool
-	check(json.Unmarshal(must(os.ReadFile("../../../plugins/microsoft_office/tools.json")), &catalog))
+	check(json.Unmarshal(must(os.ReadFile("../../../plugins/office/tools.json")), &catalog))
 	for _, tool := range catalog {
 		if tool.ID == "create_pptx" {
 			if !workflowValidateSchema(tool.InputSchema, M{"filename": "synthetic.pptx", "theme": theme, "slides": []M{{"title": "Example", "blocks": []M{}}}}) {
@@ -424,18 +425,24 @@ func TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t *testing.T) {
 		if boolean(input, "classification_only") {
 			return M{"category": "tools"}
 		}
-		obs := workflowRecords(input["observations"])
+		obs := workflowRecords(input["skill_preparation"])
 		if len(obs) == 0 {
-			return M{"action": "call", "tool_id": "core.skills.read", "arguments": M{"skill_id": "paged-style"}}
+			return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read", "arguments": M{"skill_id": "paged-style"}}}}
 		}
-		if len(obs) == 1 {
+		if obs[0]["tool_id"] == "core.skills.read" {
 			for _, f := range workflowRecords(obj(obs[0], "result")["files"]) {
 				if f["path"] == "references/style.md" {
 					fileID = str(f, "id")
 				}
 			}
 		} else {
-			result := obj(obs[len(obs)-1], "result")
+			metadata := obj(obs[len(obs)-1], "result")
+			result := M{}
+			for _, resource := range workflowRecords(input["skill_resources"]) {
+				if resource["file_id"] == metadata["id"] && num(resource, "offset") == num(metadata, "offset") {
+					result = obj(resource, "result")
+				}
+			}
 			page := str(result, "text")
 			if page == "" || result["stored_result_run_id"] != nil {
 				t.Fatal("bounded resource hidden from model", result)
@@ -452,7 +459,7 @@ func TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t *testing.T) {
 				return M{"action": "answer", "answer": "Оформление прочитано полностью.", "completion": M{"status": "achieved", "basis": "Все порции прочитаны без повторов"}}
 			}
 		}
-		return M{"action": "call", "tool_id": "core.skills.read_file", "arguments": M{"file_id": fileID, "offset": len([]rune(received)), "limit": 8000}}
+		return M{"action": "prepare_skills", "calls": []M{{"tool_id": "core.skills.read_file", "arguments": M{"file_id": fileID, "offset": len([]rune(received)), "limit": 8000}}}}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Прочитай правила $paged-style целиком"}, 202).(map[string]any))
 	s.processChat(context.Background())
@@ -470,15 +477,17 @@ func TestSkillOldResourcePageRetainsFileCursor(t *testing.T) {
 		rows = append(rows, M{"tool_id": "core.context.refresh", "result": M{}})
 	}
 	result := obj(chatModelObservations(rows)[0], "result")
-	if result["id"] != args["file_id"] || result["next_offset"] != 24000 || result["stored_result_run_id"] != nil || !strings.Contains(str(result, "instruction"), "file_id") {
-		t.Fatal("old skill page lost original cursor", result)
+	if result["id"] != args["file_id"] || num(result, "next_offset") != 24000 || num(result, "offset") != 8000 || result["text"] != nil {
+		t.Fatal("old skill page lost original cursor or repeated its body", result)
 	}
 	if str(obj(rows[0], "result"), "text") == "" {
 		t.Fatal("compaction mutated stored resource")
 	}
 }
 
-func TestSkillLargeInventoryRemainsAvailableToChat(t *testing.T) {
+// The path-to-ID inventory reaches the planner through active_skills; tool
+// observations must not repeat it on every decision.
+func TestSkillInventoryKeepsResourceIDsForStepModel(t *testing.T) {
 	files := []M{}
 	for i := 0; i < 100; i++ {
 		files = append(files, M{"id": newID(), "path": "assets/icons/" + strings.Repeat("icon", 12) + fmt.Sprint(i) + ".png", "media_type": "image/png", "sha256": strings.Repeat("a", 64)})
@@ -487,9 +496,11 @@ func TestSkillLargeInventoryRemainsAvailableToChat(t *testing.T) {
 	if len(workflowJSON(row["result"])) <= 8000 {
 		t.Fatal("fixture must exceed ordinary result budget")
 	}
+	// The step model passes resource file_id values to plugin tools directly,
+	// so the bounded path-to-ID inventory stays complete in its observation.
 	actual := obj(chatModelObservations([]M{row})[0], "result")
 	inventory := workflowRecords(actual["files"])
-	if len(inventory) != 100 || hash(inventory) != hash(files) || actual["stored_result_run_id"] != nil {
-		t.Fatal("skill path-to-ID inventory was hidden")
+	if actual["id"] != "synthetic-inventory" || len(inventory) != len(files) || inventory[99]["id"] != files[99]["id"] {
+		t.Fatal("skill inventory lost its identity or file IDs", actual)
 	}
 }

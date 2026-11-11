@@ -213,13 +213,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const detail = Array.isArray(body.detail)
         ? body.detail.map((x) => x.msg).join("; ")
         : body.detail;
-      throw new Error(
+      const error = new Error(
         response.status === 404
           ? tr("Запись не найдена. Возможно, она была удалена.")
           : response.status === 401 || response.status === 403
             ? tr("Нет доступа. Проверьте клиентский сертификат.")
             : detail || tr("Сервер вернул ошибку {0}", response.status),
       );
+      error.status=response.status;
+      throw error;
     }
     return response.status === 204 ? null : response.json();
   }
@@ -340,11 +342,6 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   let memoryProjectsLoaded = false;
   const memoryStatus = s => tr(({ACTIVE:"Действующие",REVIEW:"Требует проверки",PROPOSED:"Предложения",CANCELLED:"Отменённые",SUPERSEDED:"Заменённые"})[s] || s);
-  function chatScopeQuery() { return encodeURIComponent($("chat-project").value === "*" ? "all" : $("chat-project").value || "common"); }
-  function chatInScope(row) {
-    const project=$("chat-project").value;
-    return project==="*" ? Boolean(row.all_projects) : !row.all_projects && (project ? (row.tag_ids || []).length===1 && row.tag_ids[0]===project : !(row.tag_ids || []).length);
-  }
   async function loadMemoryProjects(force=false) {
     if(memoryProjectsLoaded && !force) return;
     const projects=await api("/admin/tags");
@@ -356,7 +353,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     }
     memoryProjectsLoaded=true;
   }
-  function knowledgePath(id) { const scope=state.chatScope || $("chat-project").value; return `/rag/documents/${id}?format=markdown&${scope==="*"?"all_projects=true":`project_ids=${encodeURIComponent(scope)}`}`; }
+  function knowledgePath(id) { const scope=state.chatScope || $("chat-project").value; return `/rag/documents/${id}?format=markdown&${(!scope||scope==="*")?"all_projects=true":`project_ids=${encodeURIComponent(scope)}`}`; }
   function knowledgeHTML(x) {
     return head(tr("База знаний"))+`<h2>${e(x.title)}</h2><p class="muted">${e(({analysis:tr("Результаты анализа"),thread:tr("Резюме переписки"),result:tr("Итоги встречи"),memory:tr("Память"),document:tr("Документ")})[x.metadata?.kind || x.kind] || x.metadata?.kind || x.kind)} · ${e(date(x.updated_at))}</p>${x.metadata?.truncated || x.has_more ? `<p>${tr("Показан фрагмент материала")}</p>`:""}${markdown(x.content)}${x.has_more?`<button data-knowledge-more>${tr("Показать ещё")}</button>`:""}${x.metadata?.source_kind ? openButton(x.metadata.source_kind,x.metadata.source_record_id,tr("Открыть оригинал")):""}`;
   }
@@ -377,7 +374,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   $("create-memory").onclick=()=>memoryEditor();
   for(const id of ["memory-project","memory-status","memory-kind"]) $(id).onchange=()=>{detailSerial++;detailController?.abort();state.selected=null;state.detail=null;state.detailKey="";view().rows=[];setDetail(`<p>${tr("Выберите запись слева.")}</p>`);void loadList();};
-  $("chat-project").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=null;state.chatScope=$("chat-project").value;state.chatRows=[];state.chatSessions=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
+  $("chat-project").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatScope=$("chat-project").value;restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
   $("detail").addEventListener("click",async ev=>{
     const button=ev.target.closest("button");if(!button)return;
     if(button.hasAttribute("data-knowledge-more")) {
@@ -400,7 +397,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       tags:
         badge(priorities[x.priority], x.priority.toLowerCase()) +
         badge(
-          label(x.status),
+          x.merged_into_id ? tr("Объединена") : label(x.status),
           x.status === "NEEDS_CONFIRMATION" ? "warning" : "",
         ) +
         (overdue ? badge(tr("Просрочена"), "error") : ""),
@@ -756,12 +753,17 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (!sources?.length) return "";
     return `<h3>${tr("Исходные сообщения")}</h3>${sources.map(source=>`<article class="source"><p class="muted">${e(source.author || tr("Автор не указан"))} · ${e(date(source.occurred_at))}</p><div class="text-body">${e(source.evidence)}</div>${openButton("event",source.event_id,tr("Открыть сообщение"))}</article>`).join("")}`;
   }
+  function taskSourcesHTML(sources) {
+    if(!sources?.length)return `<p class="muted">${tr("Исходное сообщение отсутствует.")}</p>`;
+    return sources.map(source=>`<article class="source task-source-card"><div class="eyebrow">${e(source.source_label||tr("Первоисточник"))}</div><h4>${e(source.subject||tr("Без темы"))}</h4><p class="muted">${e(source.author||tr("Автор не указан"))} · ${e(date(source.occurred_at))}</p><p><span class="muted">${source.summary_kind==='summary'?tr("Краткое описание"):tr("Фрагмент текста")}:</span> ${e(String(source.summary||'').replace(/\s+/g,' ').slice(0,420))}</p><div class="actions">${openButton(source.thread_id?'thread':'event',source.thread_id||source.id,source.thread_id?tr("Открыть переписку"):tr("Открыть сообщение"))}${source.thread_id?openButton('event',source.id,tr("Сообщение-основание")):''}</div></article>`).join('');
+  }
   function taskHTML(data) {
     const t = data.task;
+    if(t.merged_into_id)return head(tr("Задача"))+`<h2>${e(t.title)}</h2><div class="callout">${tr("Объединена с основной задачей")}</div>${openButton('task',t.merged_into_id,tr("Открыть основную задачу"))}${t.description?`<h3>${tr("Исходное описание")}</h3>${markdown(t.description)}`:''}<h3>${tr("Первоисточники")}</h3>${taskSourcesHTML(data.sources)}`;
     const rejectButton = `<button data-action="reject" title="${tr("Отказаться от задачи")}" aria-label="${tr("Отказаться от задачи")}">${tr("Отменить")}</button>`;
     return (
       head(tr("Задача")) +
-      `<h2>${e(t.title)}</h2><div class="actions"><button data-action="edit-task">${tr("Изменить задачу")}</button>${data.source?.analysis_action_available && !closed(t) ? `<button data-action="repeat-source-analysis" ${data.source.manual_analysis_result === "pending" ? "disabled" : ""}>${tr("Повторить анализ")}</button>` : ""}${!closed(t) ? `${t.status === "NEEDS_CONFIRMATION" ? `<button class="primary" data-action="confirm">${tr("Подтвердить")}</button>` : `<button class="primary" data-action="complete">${tr("✓ Завершить")}</button>`}${rejectButton}<button data-action="remind">${tr("◷ Напомнить")}</button>` : ""}${diagnosticAction("task", data)}</div>${data.source?.manual_analysis_result === "no_changes" ? `<p class="muted">${tr("Новых изменений нет")}</p>` : data.source?.manual_analysis_result === "pending" ? `<p class="muted">${tr("Анализ ожидается")}</p>` : ""}<div class="tags">${badge(priorities[t.priority], t.priority.toLowerCase())}${badge(label(t.status))}</div>${t.edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(t.edited_at)))}</p>` : ""}<div class="facts">${fact(tr("Срок"), e(t.due_at ? date(t.due_at) : tr("Без срока")))}${fact(tr("Статус"), e(label(t.status)))}${fact(tr("Приоритет"), e(priorities[t.priority]))}${fact(tr("Рейтинг"), e(t.ranking_score.toFixed(2)))}</div><h3>${tr("Что нужно сделать")}</h3>${t.description ? markdown(t.description) : `<p class="muted">${tr("Описание не указано.")}</p>`}${t.ranking_reasons.length ? `<h3>${tr("Почему задача в плане")}</h3><ul>${t.ranking_reasons.map((r) => `<li>${e(r)}</li>`).join("")}</ul>` : ""}${t.evidence ? `<h3>${tr("Основание назначения")}</h3><div class="callout text-body">${e(t.evidence)}</div>` : ""}<h3>${tr("Напоминания")}</h3>${t.reminders.length ? `<ul>${t.reminders.map((r) => `<li>${e(date(r.remind_at))} · ${r.sent_at ? tr("Отправлено") : r.enabled ? tr("Запланировано") : tr("Отключено")} ${!r.sent_at ? `<button class="link-button" data-remove-reminder="${e(r.id)}">${tr("Удалить")}</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">${tr("Напоминания не установлены.")}</p>`}${actionSourcesHTML(t.source_messages)}<h3>${tr("Первоисточник")}</h3>${sourceHTML(data.source)}`
+      `<h2>${e(t.title)}</h2><div class="actions"><button data-action="edit-task">${tr("Изменить задачу")}</button>${data.source?.analysis_action_available && !closed(t) ? `<button data-action="repeat-source-analysis" ${data.source.manual_analysis_result === "pending" ? "disabled" : ""}>${tr("Повторить анализ")}</button>` : ""}${!closed(t) ? `${t.status === "NEEDS_CONFIRMATION" ? `<button class="primary" data-action="confirm">${tr("Подтвердить")}</button>` : `<button class="primary" data-action="complete">${tr("✓ Завершить")}</button>`}${rejectButton}<button data-action="remind">${tr("◷ Напомнить")}</button>` : ""}${diagnosticAction("task", data)}</div>${data.source?.manual_analysis_result === "no_changes" ? `<p class="muted">${tr("Новых изменений нет")}</p>` : data.source?.manual_analysis_result === "pending" ? `<p class="muted">${tr("Анализ ожидается")}</p>` : ""}<div class="tags">${badge(priorities[t.priority], t.priority.toLowerCase())}${badge(label(t.status))}</div>${t.edited_at ? `<p class="muted">${tr("Последнее редактирование: {0}", e(date(t.edited_at)))}</p>` : ""}<div class="facts">${fact(tr("Срок"), e(t.due_at ? date(t.due_at) : tr("Без срока")))}${fact(tr("Статус"), e(label(t.status)))}${fact(tr("Приоритет"), e(priorities[t.priority]))}${fact(tr("Рейтинг"), e(t.ranking_score.toFixed(2)))}</div><h3>${tr("Что нужно сделать")}</h3>${t.description ? markdown(t.description) : `<p class="muted">${tr("Описание не указано.")}</p>`}${t.ranking_reasons.length ? `<h3>${tr("Почему задача в плане")}</h3><ul>${t.ranking_reasons.map((r) => `<li>${e(r)}</li>`).join("")}</ul>` : ""}${t.evidence ? `<h3>${tr("Основание назначения")}</h3><div class="callout text-body">${e(t.evidence)}</div>` : ""}<h3>${tr("Напоминания")}</h3>${t.reminders.length ? `<ul>${t.reminders.map((r) => `<li>${e(date(r.remind_at))} · ${r.sent_at ? tr("Отправлено") : r.enabled ? tr("Запланировано") : tr("Отключено")} ${!r.sent_at ? `<button class="link-button" data-remove-reminder="${e(r.id)}">${tr("Удалить")}</button>` : ""}</li>`).join("")}</ul>` : `<p class="muted">${tr("Напоминания не установлены.")}</p>`}<h3>${tr("Первоисточники")}</h3>${taskSourcesHTML(data.sources || (data.source?[{...data.source,summary:data.source.context_summary||data.source.body}]:[]))}${data.merged_tasks?.length?`<h3>${tr("Объединённые задачи")}</h3>${data.merged_tasks.map(x=>`<article class="source">${openButton('task',x.id,x.title)}</article>`).join('')}`:''}`
     );
   }
   function taskEditorHTML(data) {
@@ -896,6 +898,33 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       <progress class="queue-progress" max="${total || 1}" value="${Math.min(done, total)}" aria-label="${tr("Доля разобранных событий")}"></progress>
       <div class="queue-legend"><span>${tr("Исключено фильтрами:")} ${fmt(excluded)}</span><span>${tr("Отменено")}: ${fmt(n("events_cancelled"))}</span><span>${tr("Ожидают повтора:")} ${fmt(n("events_retry_waiting"))}</span><span>${tr("Дополнительная проверка задач:")} ${fmt(n("task_checks_pending"))}</span><span>${tr("Повтор тем переписок:")} ${fmt(n("topics_retry_waiting"))}</span></div>
       <p class="queue-note muted">${tr("Скорость за последние 15 минут: завершено")} ${fmt(n("events_completed_last_15m"))} ${tr("событий.")} ${n("events_rate_per_minute") ? tr("Неудачные попытки и исключённые события в скорость не входят.") : tr("За это время завершений не было; текущий анализ ещё может выполняться.")}</p>
+    </section>${indexingQueueHTML(metrics)}`;
+  }
+  function indexingQueueHTML(metrics) {
+    if (metrics?.rag_total == null) return "";
+    const n = key => Math.max(0, Number(metrics[key]) || 0);
+    const fmt = value => new Intl.NumberFormat(globalThis.SecretaryI18n?.locale || "ru-RU").format(value);
+    const total = n("rag_total"), ready = n("rag_ready");
+    const cards = [
+      [tr("Ожидают"), n("rag_pending"), "queue-waiting"],
+      [tr("В обработке"), n("rag_processing"), "queue-active"],
+      [tr("Проиндексировано"), ready, "queue-done"],
+      [tr("С ошибкой"), n("rag_failed"), "queue-errors"],
+    ];
+    return `<section class="queue-panel indexing-queue" aria-label="${tr("Индексация")}">
+      <div class="queue-heading"><h3>${tr("Индексация")}</h3><span class="tag ${state.statusLive ? "green" : "error"}" role="status">${state.statusLive ? tr("В реальном времени") : tr("Нет связи · данные устарели")}</span></div>
+      <p class="muted">${tr("Документы базы знаний · всего")} ${fmt(total)}</p>
+      <div class="queue-cards">${cards.map(([title, value, cls]) => `<div class="queue-card ${cls}"><span>${title}</span><strong class="numbers">${fmt(value)}</strong></div>`).join("")}</div>
+      <div class="queue-progress-label"><span>${total ? tr("Проиндексировано {0} из {1}", fmt(ready), fmt(total)) : tr("Очередь индексации пуста")}</span></div>
+      <progress class="queue-progress" max="${total || 1}" value="${Math.min(ready, total)}" aria-label="${tr("Доля проиндексированных документов")}"></progress>
+      <div class="queue-legend"><span>${tr("Ожидают повтора:")} ${fmt(n("rag_retry_waiting"))}</span><span>${tr("Ожидают актуального содержимого:")} ${fmt(n("rag_stale"))}</span></div>
+      <h4>${tr("Чтение файлов")}</h4>
+      <div class="queue-cards">${[
+        [tr("Ожидают чтения"), n("rag_files_pending")],
+        [tr("Читаются"), n("rag_files_processing")],
+        [tr("Ошибок чтения"), n("rag_files_failed")],
+      ].map(([title, value]) => `<div class="queue-card"><span>${title}</span><strong class="numbers">${fmt(value)}</strong></div>`).join("")}</div>
+      <p class="queue-note muted">${tr("Индексация включает анализ документов и обновление памяти, если они включены, и создание эмбеддингов. Чтение файлов учитывается отдельно.")}</p>
     </section>`;
   }
   function llmMetricsHTML(metrics) {
@@ -1024,7 +1053,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   }
   function renderWorkflowObjectActions() {
     const detail = $("detail"), title = detail.querySelector("h2");
-    if (!title || state.workflowActionKey !== selectionKey(state.selected) || !state.workflowActions.length || detail.querySelector("#result-edit-form,#task-edit-form")) return;
+    if (state.detail?.task?.merged_into_id || !title || state.workflowActionKey !== selectionKey(state.selected) || !state.workflowActions.length || detail.querySelector("#result-edit-form,#task-edit-form")) return;
     let toolbar = title.nextElementSibling;
     if (!toolbar?.classList.contains("actions")) {
       toolbar = document.createElement("div");toolbar.className = "actions";title.after(toolbar);
@@ -1044,7 +1073,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     if (['task','delegation','result','thread'].includes(state.selected?.kind)) {
       const selection={...state.selected}, title=$("detail").querySelector('h2')?.textContent || tr("Чат по объекту");
       const button=document.createElement('button');
-      button.type='button';button.className='object-chat-launch';button.dataset.objectChatLaunch='';
+      button.type='button';button.className='primary object-chat-launch';button.dataset.objectChatLaunch='';
       button.textContent=tr("Чат с AI");button.setAttribute('aria-label',tr("Чат с AI")+': '+title);
       const explain=['task','delegation'].includes(selection.kind)?document.createElement('button'):null;
       if(explain){explain.type='button';explain.dataset.assignmentExplain='';explain.textContent=tr("Почему назначено");explain.setAttribute('aria-label',tr("Почему назначено")+': '+title);}
@@ -1066,8 +1095,19 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       };
       button.onclick=()=>launch();if(explain)explain.onclick=()=>launch(true);
       $("detail").append(button);
-      if(explain)$("detail").append(explain);
+      if(explain){
+        const heading=$('detail').querySelector('h2');
+        let toolbar=heading?.nextElementSibling;
+        if(!toolbar?.classList.contains('actions')){toolbar=document.createElement('div');toolbar.className='actions';heading?.after(toolbar);}
+        toolbar.append(explain);
+      }
     } else window.SecretaryObjectChat?.attach($("detail"),state.selected);
+    const linkButton=$('detail').querySelector('[data-link-add]');
+    if(linkButton){
+      const heading=$('detail').querySelector('h2');let toolbar=heading?.nextElementSibling;
+      if(!toolbar?.classList.contains('actions')){toolbar=document.createElement('div');toolbar.className='actions';heading?.after(toolbar);}
+      if(state.detail?.task?.merged_into_id)linkButton.remove();else toolbar.prepend(linkButton);
+    }
     $("detail").scrollTop = preserve ? scroll : 0;
   }
   const diagnosticKinds = {
@@ -1141,6 +1181,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
           }
         }
       }
+      if (["task","delegation","thread","result","event"].includes(selected.kind)) data.context_links = await api(`/context-links?${new URLSearchParams({kind:selected.kind,id:selected.id})}`,{signal});
       if (
         serial !== detailSerial ||
         key !== selectionKey(state.selected) ||
@@ -1182,7 +1223,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
                     ? threadHTML(data)
                     : selected.kind === "event"
                       ? head(tr("Исходное сообщение")) + `<div class="actions">${data.analysis_state === "FAILED" ? `<button data-action="reanalyze-event" data-event-id="${e(data.id)}">${tr("Обработать заново")}</button>` : ""}${diagnosticAction("event", data)}</div>` + sourceHTML(data)
-                      : systemHTML(selected.id)),
+                      : systemHTML(selected.id)) + (window.SecretaryContextLinks?.html(selected.kind,selected.id,data.context_links) || ""),
           data.references,
           quiet,
         );
@@ -1343,7 +1384,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         try { update = JSON.parse(event.data); } catch { return; }
         if (update.type !== "chat_update" || update.id !== row.id) return;
         const current = state.chatRows.find(item => item.id === row.id);
-        if (!current) return;
+        if (!current || current.control_state === "CANCELLED") return;
         current.live = update;
         if (update.status) current.status = update.status;
         for (const key of ['control_state', 'work_state', 'created_at', 'updated_at', 'completed_at']) if (update[key] != null) current[key] = update[key];
@@ -1367,6 +1408,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       };
     }
   }
+  let chatSkills=null;
   const chatPreviews=window.SecretaryChatPreviews?.create({host:$("chat-previews"),timeline:$("chat-messages"),api,tr,isVisible:()=>state.chat&&!document.hidden,onError:message=>errorBox("chat-error",message)});
   const chatUnread=window.SecretaryChatUnread?.create({host:$("chat-messages"),scroller:$("chat-scroll"),api,
     isVisible:()=>state.chat&&(!window.SecretaryDesktopNotifications||document.hasFocus())&&!document.querySelector("dialog[open]"),
@@ -1380,8 +1422,57 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       }
       paintNewCounts(result.new_counts);
     }});
+  let chatSubmission = null;
+  const stoppingChatRequests = new Set();
+  function activeChatRequests() {
+    return state.chatRows.filter(row => !["COMPLETED", "FAILED", "CANCELLED"].includes(row.status));
+  }
+  function updateChatStop() {
+    const submitting = chatSubmission && chatSubmission.session === state.chatSession;
+    const active = activeChatRequests();
+    const stopping = (submitting && chatSubmission.stopped) || active.some(row => stoppingChatRequests.has(row.id));
+    $("chat-stop").disabled = !!stopping || (!submitting && !active.length);
+    $("chat-stop").textContent = tr(stopping ? "Останавливаю…" : "Стоп");
+  }
+  async function cancelChatRequest(row) {
+    if (stoppingChatRequests.has(row.id)) return;
+    stoppingChatRequests.add(row.id);
+    updateChatStop();
+    try {
+      const result = await api(`/chat/requests/${encodeURIComponent(row.id)}/control`, {method:"POST",body:JSON.stringify({action:"cancel"})});
+      const patch={status:result.status,control_state:result.control_state,work_state:"cancelled",error:tr("Выполнение отменено пользователем"),live:null};
+      Object.assign(row,patch);
+      const current=state.chatRows.find(item=>item.id===row.id);
+      if(current)Object.assign(current,patch);
+    } catch (error) {
+      // Completion may win the race; reload instead of misreporting cancellation.
+      if (error.status === 409) {
+        const fresh=await api(`/chat/requests/${encodeURIComponent(row.id)}`);
+        Object.assign(row,fresh);
+        const current=state.chatRows.find(item=>item.id===row.id);
+        if(current)Object.assign(current,fresh);
+      } else throw error;
+    } finally {
+      stoppingChatRequests.delete(row.id);
+      watchChatRows();
+      renderChat();
+    }
+  }
+  async function stopChat() {
+    if ($("chat-stop").disabled) return;
+    if (chatSubmission && chatSubmission.session === state.chatSession) chatSubmission.stopped = true;
+    const rows = activeChatRequests();
+    updateChatStop();
+    errorBox("chat-error", "");
+    const results = await Promise.allSettled(rows.map(cancelChatRequest));
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) errorBox("chat-error", tr("Не удалось остановить выполнение: {0}", failText(failed.reason)));
+    updateChatStop();
+  }
+  $("chat-stop").onclick = stopChat;
  function renderChat() {
  chatPreviews?.selectSession(state.chatSession);
+ chatSkills?.selectSession(state.chatSession);
     const scroller = $("chat-scroll"),
       atBottom =
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
@@ -1405,6 +1496,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       .forEach((el, i) => enhance(el, state.chatRows[i].references));
     chatPreviews?.render();
     const activeReply = [...state.chatRows].reverse().find(row => !["COMPLETED","FAILED"].includes(row.status));
+    updateChatStop();
     const statusRow = activeReply || state.chatRows.at(-1);
     $("chat-status").innerHTML = window.SecretaryObjectChat?.composerStatusHTML(statusRow) || "";
     $("chat-status").hidden = !statusRow;
@@ -1426,6 +1518,22 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   const chatFiles=window.SecretaryChatFiles.create({pane:$("chat-pane"),list:$("chat-files"),button:$("chat-attach"),input:$("chat-file-input"),
     getKey:()=>state.chatSession||"new:"+(state.chatScope||""),onError:message=>errorBox("chat-error",message),
     upload:(session,file)=>api(`/chat/sessions/${encodeURIComponent(session)}/files?filename=${encodeURIComponent(file.name)}`,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file})});
+  chatSkills=window.SecretaryChatSkills?.create({button:$("chat-skills"),api,tr,getSession:()=>state.chatSession,
+    ensureSession:async()=>{
+      if($("send").disabled)throw Error(tr("Дождитесь создания текущего чата."));
+      $("send").disabled=true;
+      try {
+        const revision=chatRevision,oldKey=state.chatSession||"new:"+(state.chatScope||"");
+        saveChatDraft();
+        const session=await api("/chat/sessions",{method:"POST",body:JSON.stringify(chatScopeBody())});
+        if(revision!==chatRevision)return null;
+        state.chatDrafts[session.id]=state.chatDrafts[oldKey]||"";
+        chatFiles.move(oldKey,session.id);
+        chatRevision++;closeChatStreams();state.chatSession=session.id;state.chatSessions=[session,...state.chatSessions.filter(item=>item.id!==session.id)];state.chatRows=[];
+        restoreChatDraft();saveLocation(true);renderChatSessions();renderChat();void loadChat();return session.id;
+      } finally {if(!chatSubmission)$("send").disabled=false;}
+    }});
+  $("chat-skills").addEventListener("chat-skills-error",event=>errorBox("chat-error",event.detail));
   function saveChatDraft(){state.chatDrafts[state.chatSession||"new:"+(state.chatScope||"")]=$("message").value;}
   function restoreChatDraft(){$("message").value=state.chatDrafts[state.chatSession||"new:"+(state.chatScope||"")]||"";chatFiles.render();}
   $("message").addEventListener("input",saveChatDraft);
@@ -1441,7 +1549,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     chatBusy=true;const revision=chatRevision;
     try {
       await loadMemoryProjects();if(revision!==chatRevision)return;
-      const sessions=await api(`/chat/sessions?limit=500&include_objects=true&scope=${chatScopeQuery()}`);
+      const sessions=await api('/chat/sessions?limit=500&include_objects=true');
       if(revision!==chatRevision)return;
       state.chatSessions=sessions;
       if(!sessions.some(session=>session.id===state.chatSession)) {
@@ -1454,7 +1562,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
       const session=state.chatSession;
       if(state.chatRowsSession!==session){state.chatRows=[];state.chatRowsSession=session;restoreChatDraft();}
       if(state.pendingChatDraft?.scope===$("chat-project").value){$("message").value=state.pendingChatDraft.value;state.pendingChatDraft=null;saveChatDraft();}
-      const rows=session ? (await api(`/chat/requests?limit=100&session_id=${encodeURIComponent(session)}&scope=${chatScopeQuery()}`)).filter(chatInScope) : [];
+      const rows=session ? await api(`/chat/requests?limit=100&session_id=${encodeURIComponent(session)}`) : [];
       if(revision!==chatRevision||session!==state.chatSession)return;
       const initial=!state.chatRows.length;
       const byId=new Map(state.chatRows.map(row=>[row.id,row]));rows.forEach(row=>byId.set(row.id,{...row,live:row.status==="COMPLETED"||row.status==="FAILED"?undefined:(byId.get(row.id)?.live||row.live)}));
@@ -2089,6 +2197,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     const query=draftQuery.trim()?draftQuery:(chatFiles.items().length?tr("Помоги с прикреплёнными файлами."):"");
     if (!query || $("send").disabled) return;
     let fileKey=state.chatSession||"new:"+(state.chatScope||"");
+    const submission={session:state.chatSession,stopped:false};
+    chatSubmission=submission;updateChatStop();
     chatFiles.setBusy(true);
     $("send").disabled = true;
     $("chat-quick-replies").replaceChildren();
@@ -2101,8 +2211,15 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         const created=await api("/chat/sessions",{method:"POST",body:JSON.stringify(scope)});session=created.id;
         if(revision===chatRevision){state.chatSession=session;state.chatSessions.unshift(created);chatFiles.move(fileKey,session);delete state.chatDrafts[fileKey];fileKey=session;state.chatDrafts[session]=$("message").value;renderChatSessions();saveLocation(true);}
       }
+      if(submission.session===null)submission.session=session;
+      updateChatStop();
+      if(submission.stopped)return;
       const file_ids=await chatFiles.collect(session,fileKey);
+      if(submission.stopped)return;
       const row=await api("/chat/requests",{method:"POST",body:JSON.stringify({query,history:[],session_id:session,...scope,...(file_ids.length?{file_ids}:{})})});
+      // Do not abort the POST: the server may already have accepted it. Cancel
+      // by the returned ID so a stop during submission cannot orphan a process.
+      if(submission.stopped)await cancelChatRequest(row);
       chatFiles.clear(fileKey);
       if(revision!==chatRevision||session!==state.chatSession)return;
       chatRevision++;
@@ -2119,7 +2236,8 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
         "chat",
       );
     } finally {
-      $("send").disabled = false;chatFiles.setBusy(false);
+      if(chatSubmission===submission)chatSubmission=null;
+      $("send").disabled = false;chatFiles.setBusy(false);updateChatStop();
     }
   };
   $("message").onkeydown = (ev) => {
@@ -2135,14 +2253,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     button.disabled = true;
     try {
       const rows = await api(
-        `/chat/requests?limit=100&session_id=${encodeURIComponent(state.chatSession||"")}&scope=${chatScopeQuery()}&before=${state.chatRows[0].id}`,
+        `/chat/requests?limit=100&session_id=${encodeURIComponent(state.chatSession||"")}&before=${state.chatRows[0].id}`,
       );
       if (revision !== chatRevision) return;
       const scroller = $("chat-scroll"),
         height = scroller.scrollHeight,
         top = scroller.scrollTop;
       state.chatRows = [
-        ...rows.filter(chatInScope).filter((r) => !state.chatRows.some((old) => old.id === r.id)),
+        ...rows.filter((r) => !state.chatRows.some((old) => old.id === r.id)),
         ...state.chatRows,
       ];
       renderChat();
@@ -2353,4 +2471,5 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   fromLocation();
   chrome();
   refresh();
+  window.SecretaryContextLinks?.init({api,refresh:async(primaryID)=>{state.detailKey="";if(primaryID){await selectRecord("task",primaryID);await loadList({quiet:true});}else await loadDetail();}});
 })();

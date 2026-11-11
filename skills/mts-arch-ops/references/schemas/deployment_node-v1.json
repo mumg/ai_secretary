@@ -1,0 +1,186 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/DeploymentNode",
+    "definitions": {
+        "DeploymentNode": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "Node's id"
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name of the deployment node"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "PaaS",
+                        "DBaaS",
+                        "IaaS-VM",
+                        "IaaS-K8s-Cluster",
+                        "IaaS-K8s-Namespace",
+                        "IaaS-Bare Metal",
+                        "K8s-Cluster",
+                        "K8s-Namespace",
+                        "Bare Metal",
+                        "End-User Device",
+                        "Stand",
+                        "Firewall",
+                        "WAF"
+                    ],
+                    "description": "Type of the deployment node"
+                },
+                "provider": {
+                    "type": "string",
+                    "enum": [
+                        "Ocean",
+                        "MTS-Cloud",
+                        "ВКИ",
+                        "Ext-Cloud",
+                        "Bare Metal Cloud",
+                        "Bare Metal Local"
+                    ],
+                    "description": "Infrastructure provider of the deployment node"
+                },
+                "location": {
+                    "type": "string",
+                    "enum": [
+                        "Москва-s1",
+                        "Москва-s2",
+                        "Москва-s3",
+                        "Москва-s4",
+                        "Москва-s5",
+                        "Москва-s6",
+                        "Москва-s7",
+                        "Москва-s8",
+                        "Санкт-Петербург-s1",
+                        "Санкт-Петербург-s2",
+                        "Санкт-Петербург-s3",
+                        "Краснодар-s1",
+                        "Краснодар-s2",
+                        "Краснодар-s3",
+                        "Краснодар-s4",
+                        "Краснодар-s5",
+                        "Нижний Новгород-s1",
+                        "Нижний Новгород-s2",
+                        "Нижний Новгород-s3",
+                        "Самара-s1",
+                        "Екатеринбург-s1",
+                        "Екатеринбург-s2",
+                        "Екатеринбург-s3",
+                        "Новосибирск-s1",
+                        "Новосибирск-s2",
+                        "Новосибирск-s3",
+                        "Владивосток-s1",
+                        "Владивосток-s2"
+                    ],
+                    "description": "Location Name"
+                },
+                "network_segment": {
+                    "type": "string",
+                    "enum": [
+                        "Inside",
+                        "Client",
+                        "Com-Sec",
+                        "DMZ-Internet"
+                    ],
+                    "description": "Network Segment"
+                },
+                "hostname": {
+                    "type": "string",
+                    "description": "Deployment Node host name(s)"
+                },
+                "ip":  {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "egress_ip": {
+                    "type": "string"
+                },
+                "ingress_ip": {
+                    "type": "string"
+                },
+                "kubectl_ip": {
+                    "type": "string"
+                },
+                "dn": {
+                    "type": "string"
+                },
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description":"List of deployed C4 containers"
+                },
+                "connections": {
+                    "$ref": "#/definitions/Connections"
+                },
+                "parentId": {
+                    "type": "string"
+                }
+                
+            },
+            "required": [
+                "id",
+                "name",
+                "type"
+            ],
+            "title": "Deployment Node"
+        },
+        "Connection": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "targetId": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "enum": [
+                        "TCP",
+                        "UDP",
+                        "HTTP",
+                        "HTTPS"
+                    ],
+                    "type": "string"
+                },
+                "flowId": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "flowId",
+                "port",
+                "protocol",
+                "targetId"
+            ],
+            "title": "Connection"
+        },
+        "Connections": {
+            "anyOf": [
+                {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Connection"
+                    }
+                },
+                {
+                    "$ref": "#/definitions/Connection"
+                },
+                {
+                    "type": "null"
+                }
+            ],
+            "title": "Connections",
+            "description":"List of connections between deployment node"
+        }
+    }
+}

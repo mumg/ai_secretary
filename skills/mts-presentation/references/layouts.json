@@ -11,7 +11,7 @@
         "blocks": [
           {
             "type": "image",
-            "asset_path": "assets/brand/mws-logo.png",
+            "file_id": "brand.mws-logo",
             "alt": "Логотип MWS; не заменять текстом",
             "x": 11.67,
             "y": 0.15,
@@ -50,7 +50,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/illustrations/cover.png",
+            "file_id": "illustration.cover",
             "alt": "Титульная композиция",
             "x": 6.6,
             "y": 2.7,
@@ -67,7 +67,7 @@
         "blocks": [
           {
             "type": "image",
-            "asset_path": "assets/brand/mws-logo.png",
+            "file_id": "brand.mws-logo",
             "alt": "Логотип MWS; не заменять текстом",
             "x": 12.25,
             "y": 0.16,
@@ -96,7 +96,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/illustrations/cloud-stack.png",
+            "file_id": "illustration.cloud-stack",
             "alt": "Облачная платформа",
             "x": 8.5,
             "y": 2.4,
@@ -113,7 +113,7 @@
         "blocks": [
           {
             "type": "image",
-            "asset_path": "assets/brand/mws-logo.png",
+            "file_id": "brand.mws-logo",
             "alt": "Логотип MWS; не заменять текстом",
             "x": 12.25,
             "y": 0.16,
@@ -143,7 +143,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/icons/target.png",
+            "file_id": "icon.target",
             "alt": "Цель",
             "x": 0.58,
             "y": 1.65,
@@ -183,7 +183,7 @@
         "blocks": [
           {
             "type": "image",
-            "asset_path": "assets/brand/mws-logo.png",
+            "file_id": "brand.mws-logo",
             "alt": "Логотип MWS; не заменять текстом",
             "x": 12.25,
             "y": 0.16,
@@ -267,7 +267,7 @@
         "blocks": [
           {
             "type": "image",
-            "asset_path": "assets/brand/mws-logo.png",
+            "file_id": "brand.mws-logo",
             "alt": "Логотип MWS; не заменять текстом",
             "x": 12.25,
             "y": 0.16,
@@ -297,7 +297,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/icons/target.png",
+            "file_id": "icon.target",
             "alt": "Цель",
             "x": 0.56,
             "y": 1.6,
@@ -326,7 +326,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/icons/layers-three.png",
+            "file_id": "icon.layers-three",
             "alt": "Три слоя",
             "x": 4.69,
             "y": 1.6,
@@ -355,7 +355,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/icons/check-circle.png",
+            "file_id": "icon.check-circle",
             "alt": "Результат",
             "x": 8.82,
             "y": 1.6,
@@ -392,7 +392,7 @@
         "blocks": [
           {
             "type": "image",
-            "asset_path": "assets/brand/mws-logo.png",
+            "file_id": "brand.mws-logo",
             "alt": "Логотип MWS; не заменять текстом",
             "x": 12.25,
             "y": 0.16,
@@ -422,7 +422,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/icons/stopwatch.png",
+            "file_id": "icon.stopwatch",
             "alt": "Сроки",
             "x": 0.56,
             "y": 1.65,
@@ -461,7 +461,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/icons/chart-growth.png",
+            "file_id": "icon.chart-growth",
             "alt": "Рост",
             "x": 4.69,
             "y": 1.65,
@@ -500,7 +500,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/icons/shield-check.png",
+            "file_id": "icon.shield-check",
             "alt": "Защита",
             "x": 8.82,
             "y": 1.65,
@@ -547,7 +547,7 @@
         "blocks": [
           {
             "type": "image",
-            "asset_path": "assets/brand/mws-logo.png",
+            "file_id": "brand.mws-logo",
             "alt": "Логотип MWS; не заменять текстом",
             "x": 12.25,
             "y": 0.16,
@@ -577,7 +577,7 @@
           },
           {
             "type": "image",
-            "asset_path": "assets/icons/check-circle.png",
+            "file_id": "icon.check-circle",
             "alt": "Результат",
             "x": 0.58,
             "y": 1.65,

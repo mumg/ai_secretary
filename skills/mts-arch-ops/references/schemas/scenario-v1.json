@@ -1,0 +1,149 @@
+{
+    "$schema": "http://json-schema.org/draft-06/schema#",
+    "$ref": "#/definitions/ScenarioSchema",
+    "definitions": {
+        "ScenarioSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "schema": {
+                    "type": "string",
+                    "description": "JSON-схема для валидации"
+                },
+                "scenarios": {
+                    "type": "array",
+                    "items": {
+                        "allOf": [
+                            {
+                                "$ref": "#/definitions/Scenario"
+                            }
+                        ],
+                        "oneOf": [
+                            {
+                                "required": [
+                                    "productId"
+                                ]
+                            },
+                            {
+                                "required": [
+                                    "systemId"
+                                ]
+                            }
+                        ]
+                    }
+                }
+            },
+            "required": [
+                "scenarios"
+            ],
+            "title": "ArchOps схема для описания сценариев использования (Use Cases)"
+        },
+        "Scenario": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/definitions/ScenarioId"
+                },
+                "productId": {
+                    "$ref": "product-v2.json#/definitions/ProductId",
+                    "description": "REQUEST:types=product;insert:elementId;label:name;description:Код продукта для сценария"
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Название сценария"
+                },
+                "desc": {
+                    "type": "string",
+                    "description": "Краткое описание сценария"
+                },
+                "roles": {
+                    "type": "array",
+                    "description": "Список ролей, участвующих в сценарии",
+                    "items": {
+                        "$ref": "role-v1.json#/definitions/RoleId"
+                    }
+                },
+                "applications": {
+                    "type": "array",
+                    "description": "Список ПО, участвующих в сценарии на уровне продукта/решения",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "applicationId": {
+                                "$ref": "systems-v1.json#/definitions/SystemId",
+                                "description": "REQUEST:types=system;insert:elementId;label:name;description:Application ID"
+                            },
+                            "dependencies": {
+                                "type": "array",
+                                "description": "Список зависимостей, участвующих в данном сценарии",
+                                "items": {
+                                    "$ref": "dependency-v1.json#/definitions/Dependency"
+                                }
+                            },
+                            "usedBy": {
+                                "type": "array",
+                                "description": "List of human roles, interacting with the Software System",
+                                "items": {
+                                    "$ref": "role_interaction-v1.json#/definitions/RoleInteraction"
+                                }
+                            }
+                        },
+                        "required": [
+                            "applicationId"
+                        ],
+                        "title": "Список ПО",
+                        "description": "список ПО, участвующих в сценарии на уровне продукта/решения"
+                    }
+                },
+                "externals": {
+                    "type": "array",
+                    "items": {
+                        "allOf" : [
+                            { "$ref": "externals-v1.json#/definitions/ExternalSystem"} 
+                        ]
+                       
+                    }
+                },
+                "containers": {
+                    "type": "array",
+                    "description": "Список C4 containers, участвующих в сценарии на уровне системы",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "containerId": {
+                                "$ref": "container-v1.json#/definitions/ContainerId",
+                                "description": "REQUEST:types=container;insert:elementId;label:name;description:ID контейнера"
+                            },
+                            "dependencies": {
+                                "type": "array",
+                                "description": "Список зависимостей, участвующих в данном сценарии",
+                                "items": {
+                                    "$ref": "dependency-v1.json#/definitions/Dependency"
+                                }
+                            }
+                        },
+                        "required": [
+                            "containerId"
+                        ],
+                        "title": "ContainerLink",
+                        "description": "Ссылка на Container, участвующий в сценарии на уровне системы"
+                    }
+                }
+            },
+            "required": [
+                "id",
+                "name"
+            ],
+            "title": "Scenario",
+            "description": " Сценарий использования (Use Case)"
+        },
+        "ScenarioId": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]*)+$",
+            "description": "ID сценария"
+        }
+    }
+}

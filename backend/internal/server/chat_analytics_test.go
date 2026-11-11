@@ -51,7 +51,7 @@ func TestChatAnalyticsFullCountsAndSenderFilters(t *testing.T) {
 			t.Fatal(result)
 		}
 		plan = analyticsPlan("emails", "count")
-		if answer := str(q.chatAnalyticsExecute(M{}, plan), "answer"); !strings.Contains(answer, "**58**") {
+		if answer := str(q.chatAnalyticsExecute(M{}, plan), "answer"); !strings.Contains(answer, "**59**") {
 			t.Fatal(answer)
 		}
 		if answer := str(q.chatAnalyticsExecute(m, plan), "answer"); !strings.Contains(answer, "**59**") {

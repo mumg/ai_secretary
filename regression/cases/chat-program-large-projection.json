@@ -1,0 +1,9 @@
+{
+  "id": "chat-program-large-projection",
+  "kind": "chat_program_large_projection",
+  "status": "retired",
+  "condition": "A synthetic research program returns more than 8000 bytes of selected facts and tool contracts in model_output.",
+  "reported_behavior": "The already executed program is rejected and its complete return is not saved.",
+  "expected_behavior": "Save the complete return, pass a bounded index with a pinned artifact path to the model, and allow enrichment without repeating effects.",
+  "retired_reason": "Script executor (Program Mode) removed: plan steps are executed by the model through batches of tool calls, so this failure class no longer exists."
+}
