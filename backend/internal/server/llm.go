@@ -285,7 +285,11 @@ type llmFailure struct {
 	thinkingUnsupported bool
 	unexpectedToolCall  bool
 	// Reasoning consumed the generation and no answer text followed.
-	reasoningOnly       bool
+	reasoningOnly bool
+	// The model produced nothing before the idle deadline for a chat input
+	// packed without a known server window: the prompt itself is too large
+	// to be processed in time, like a silent context overflow.
+	promptTimeout       bool
 	invalidChatSections bool
 	repetition          bool
 	invalidDecision     M // Parsed chat decision rejected before execution.
@@ -457,8 +461,10 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		}
 	}
 	// Remote windows remain server-owned. Learn a smaller packing target only
-	// after a real context refusal; every retry changes the assembled input.
-	for attempt := 0; chatManaged && !builtinLLMProvider(str(cfg, "provider")) && attempt < 4 && errors.As(err, &failure) && failure.contextLimit && failure.chatContextBudget > 4096; attempt++ {
+	// after a real context refusal, or after a prompt packed without a known
+	// window produced nothing before the idle deadline; every retry changes
+	// the assembled input.
+	for attempt := 0; chatManaged && !builtinLLMProvider(str(cfg, "provider")) && attempt < 4 && errors.As(err, &failure) && (failure.contextLimit || failure.promptTimeout) && failure.chatContextBudget > 4096; attempt++ {
 		next := max(4096, failure.chatContextBudget/2)
 		q.server.llmChatBudgets.Store(llmBudgetKey(cfg), M{"budget": next, "source": "provider_refusal", "known": false})
 		cfg = copyMap(cfg)
@@ -582,15 +588,18 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			if errors.Is(err, context.Canceled) {
 				detail = "Обработка отменена"
 			}
-			if safe != nil {
-				if safe.contextLimit {
-					safe.chatContextBudget = int(num(obj(obj(M{"user": user}, "user"), "context_window"), "context_tokens"))
-				}
-				safe.message = detail
-				err = safe
-			} else {
-				err = &llmFailure{message: detail, unavailable: true}
+			if safe == nil {
+				safe = &llmFailure{message: detail, unavailable: true}
 			}
+			window := obj(obj(M{"user": user}, "user"), "context_window")
+			if errors.Is(err, context.DeadlineExceeded) && measurement.outputBytes == 0 && reasoningChars == 0 && len(window) > 0 && !boolean(window, "server_limit_known") {
+				safe.promptTimeout = true
+			}
+			if safe.contextLimit || safe.promptTimeout {
+				safe.chatContextBudget = int(num(window, "context_tokens"))
+			}
+			safe.message = detail
+			err = safe
 			capture.save(outcome, detail, capturedOutput)
 			fields := []any{"schema", schema, "elapsed_seconds", time.Since(started).Seconds(), "reason", detail}
 			if providerDetail != "" {

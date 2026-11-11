@@ -397,3 +397,43 @@ func TestChatServerReadsMissingSourcesInsteadOfStalling(t *testing.T) {
 		t.Fatal("missing source was not delivered by the server", row["status"], row["control_state"], sawSource)
 	}
 }
+
+// A self-hosted server with an unknown window may neither refuse nor answer
+// an oversized prompt: it stays silent until the idle deadline. Such a silent
+// timeout repacks the input like a refusal instead of repeating it unchanged.
+func TestChatSilentPromptTimeoutRepacksUnknownWindow(t *testing.T) {
+	s := testServer(t)
+	const limit = 18000
+	calls, hangs := 0, 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body M
+		check(json.NewDecoder(r.Body).Decode(&body))
+		tokens, _ := llmInputEstimate(workflowRecords(body["messages"]), generationSchema("ChatIntent", M{}))
+		if tokens > limit {
+			hangs++
+			<-r.Context().Done()
+			return
+		}
+		writeJSON(w, 200, M{"message": M{"content": `{"category":"tools","continuation_request_id":null}`}, "done": true, "done_reason": "stop"})
+	}))
+	defer upstream.Close()
+	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": upstream.URL, "model": "synthetic-silent-model", "request_timeout_seconds": 10}}}, 200)
+	session := M(call(t, s, "POST", "/api/v1/chat/sessions", M{}, 201).(map[string]any))
+	text := "Создай документ.\n" + strings.Repeat("Исходные технические сведения.\n", 4500)
+	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"session_id": session["id"], "query": text}, 202).(map[string]any))
+	policyJob(t, s, func(q *request) {
+		q.workflowRun = M{"object_type": "chat", "object_id": turn["id"], "mode": "live"}
+		result, err := q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Prompt: "Определи категорию запроса", Schema: "ChatIntent", Input: M{"user_request": text, "classification_only": true}})
+		if err != nil || result["category"] != "tools" {
+			t.Fatal("silent timeout did not repack the context", err, calls, hangs)
+		}
+		if hangs == 0 || calls < 2 || calls > 5 {
+			t.Fatal("no bounded adaptive packing happened", calls, hangs)
+		}
+		old := hangs
+		if _, err = q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Prompt: "Определи категорию запроса", Schema: "ChatIntent", Input: M{"user_request": text, "classification_only": true}}); err != nil || hangs != old {
+			t.Fatal("learned model budget was not reused", err)
+		}
+	})
+}

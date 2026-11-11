@@ -425,6 +425,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDecisionToolsMatchPipelinePhase(t)
 				return
 			}
+			if tc.Kind == "chat_large_table_memory_cards" {
+				TestMemoryTableCardsFromExtractedSheet(t)
+				TestMemorySaveStoresTableRowsAsCards(t)
+				TestChatSilentPromptTimeoutRepacksUnknownWindow(t)
+				return
+			}
 			if tc.Kind == "chat_grammar_tool_id_order" {
 				TestGrammarSchemaListsDiscriminatorsFirst(t)
 				TestLLMTransmitsAuthoredSchemaOrder(t)
