@@ -63,6 +63,29 @@
     }[state] || '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
     return `<svg class="chat-status-icon${state === 'working' ? ' chat-hourglass' : ''}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
   }
+  // Compact stepper of the accepted execution plan: done, current and
+  // pending steps followed by the result flag. Titles stay in tooltips.
+  function planProgressHTML(progress, compact = false) {
+    const fmt = (text, ...args) => String(tr(text, ...args)).replace(/\{(\d+)\}/g, (match, index) => args[index] ?? match);
+    const steps = Array.isArray(progress?.steps) ? progress.steps : [];
+    if (!steps.length) return '';
+    const names = {done:tr('выполнен'), current:tr('выполняется'), pending:tr('ожидает'), failed:tr('ошибка')};
+    const icons = {
+      done:'<path d="m4.5 8.2 2.3 2.3 4.7-5"/>',
+      failed:'<path d="M8 4.5v4.2M8 11.2h.01"/>',
+      current:'<circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/>'
+    };
+    const node = (state, label, body) => `<li class="chat-plan-step" data-state="${esc(state)}" title="${esc(label)}" aria-label="${esc(label)}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${body || ''}</svg></li>`;
+    const items = steps.map((step, index) => node(names[step.state] ? step.state : 'pending', fmt('Шаг {0} из {1}: {2} — {3}', index + 1, steps.length, step.title || '', names[step.state] || names.pending), icons[step.state]));
+    const result = ['done', 'current', 'stopped'].includes(progress.result) ? progress.result : 'pending';
+    const resultName = {done:tr('цель достигнута'), current:tr('проверка результата'), stopped:tr('остановлено'), pending:tr('ожидает')}[result];
+    items.push(node(`result-${result}`, fmt('Итог: {0}', resultName), '<path d="M5.5 12.5v-9m0 .6h5.2l-1.2 2 1.2 2H5.5"/>'));
+    const current = steps.find(step => step.state === 'current' || step.state === 'failed');
+    const done = steps.filter(step => step.state === 'done').length;
+    const caption = current ? current.title : result === 'done' ? tr('Все шаги выполнены') : result === 'current' ? tr('Проверка результата') : '';
+    if (compact) return `<span class="chat-plan chat-plan-compact" role="group" aria-label="${esc(fmt('Ход плана: выполнено {0} из {1}', done, steps.length))}"><ol class="chat-plan-track">${items.join('')}</ol></span>`;
+    return `<div class="chat-plan" role="group" aria-label="${esc(fmt('Ход плана: выполнено {0} из {1}', done, steps.length))}"><ol class="chat-plan-track">${items.join('')}</ol><span class="chat-plan-count">${done}/${steps.length}</span>${caption ? `<span class="chat-plan-caption" title="${esc(caption)}">${esc(caption)}</span>` : ''}</div>`;
+  }
   function durationHTML(row) {
     if (!['COMPLETED','FAILED'].includes(row.status)) return '';
     const start=Date.parse(row.created_at || ''), end=Date.parse(row.completed_at || row.updated_at || '');
@@ -88,6 +111,8 @@
       .replace(/^[\p{L}]+/u, verb => operationVerbs[verb.toLocaleLowerCase('ru')] || verb)
     ).filter(Boolean).join('\n');
   }
+  // The stepper replaces the server's "preparing the step" label.
+  const stepLabel = /^(?:Готовлю шаг|Preparing the step|正在准备步骤)\s*[:：]\s*/u;
   function composerStatusHTML(row) {
     if (!row) return '';
     const live=row.live || {};
@@ -97,8 +122,10 @@
     const sources=Array.isArray(live.sources)?live.sources:[];
     const id=String(row.id || '');
     const details=history.length || sources.length ? `<details class="chat-progress-details" data-chat-progress-id="${esc(id)}"${expandedProgress.has(id)?' open':''}><summary>${esc(tr('Подробности'))}</summary><div class="chat-progress-detail-body"><div class="chat-progress-title">${esc(history.at(-1)||'')}</div>${history.slice(0,-1).map(text=>`<div>${esc(text)}</div>`).join('')}${sources.map(source=>`<div>${esc(source.key||'')} · ${esc(source.source_label||tr('База знаний'))} · ${esc(source.title||tr('Без названия'))}</div>`).join('')}</div></details>` : '';
-    const operation = message ? `<span class="chat-current-operation" title="${esc(message)}">${esc(message.split('\n')[0])}</span>` : '';
-    return `<div class="chat-status-line" data-request-id="${esc(id)}"><div role="status">${workStateHTML(row,true)}${operation}</div>${details}</div>`;
+    const plan = planProgressHTML(live.plan_progress || row.plan_progress, true);
+    const shown = plan ? message.replace(stepLabel, '') : message;
+    const operation = shown ? `<span class="chat-current-operation" title="${esc(shown)}">${esc(shown.split('\n')[0])}</span>` : '';
+    return `<div class="chat-status-line" data-request-id="${esc(id)}"><div role="status">${workStateHTML(row,true)}${plan}${operation}</div>${details}</div>`;
   }
   function tickElapsed() {
     if (document.hidden) return;
@@ -225,5 +252,5 @@
   }
   setInterval(() => { if (!document.hidden && current) void refresh(current); }, 3000);
   setInterval(tickElapsed, 1000);
-  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed, progressHTML, composerStatusHTML, durationHTML};
+  window.SecretaryObjectChat = {attach, dialogueHTML, suggestionsHTML, workStateHTML, tickElapsed, progressHTML, composerStatusHTML, durationHTML, planProgressHTML};
 })();

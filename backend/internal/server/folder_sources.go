@@ -45,6 +45,18 @@ func folderIncludeCode(settings M) bool {
 	return includeCode
 }
 
+func folderAnalyzeDocuments(settings M, fallback bool) bool {
+	value, ok := settings["analyze_documents"]
+	if !ok {
+		return fallback
+	}
+	flag, valid := value.(bool)
+	if !valid {
+		fail(422, "Invalid analyze_documents")
+	}
+	return flag
+}
+
 func (q *request) saveFolderSource(m, existing M) M {
 	if str(m, "source_type") != "folder" || (existing != nil && str(existing, "source_type") != "folder") {
 		fail(422, "Тип источника нельзя изменить")
@@ -87,6 +99,7 @@ func (q *request) saveFolderSource(m, existing M) M {
 		}
 	}
 	includeCode := folderIncludeCode(settings)
+	analyzeDocuments := folderAnalyzeDocuments(settings, boolean(folder, "analyze_documents"))
 	ids := []any{}
 	if value, ok := m["tag_ids"]; ok && value != nil {
 		var valid bool
@@ -100,21 +113,22 @@ func (q *request) saveFolderSource(m, existing M) M {
 		}
 	}
 	if len(ids) > 1 {
-		fail(422, "Выберите один проект для папки")
+		fail(422, "Выберите одно пространство для папки")
 	}
 	var parent any
 	if len(ids) == 1 {
 		parent = q.memoryProject(ids[0])
 	}
-	values := M{"id": m["id"], "label": m["label"], "source_type": "folder", "enabled": m["enabled"], "settings": M{"root": root, "excludes": patterns, "include_code": includeCode}}
+	values := M{"id": m["id"], "label": m["label"], "source_type": "folder", "enabled": m["enabled"], "settings": M{"root": root, "excludes": patterns, "include_code": includeCode, "analyze_documents": analyzeDocuments}}
 	var row M
 	if existing == nil {
 		row = q.insert("communication_sources", values)
-		q.exec("INSERT INTO rag_folders(label,root,project_id,excludes,include_code,source_id,enabled) VALUES($1,$2,$3,$4,$5,$6,$7)", m["label"], root, parent, patterns, includeCode, m["id"], m["enabled"])
+		q.exec("INSERT INTO rag_folders(label,root,project_id,excludes,include_code,source_id,enabled,analyze_documents) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", m["label"], root, parent, patterns, includeCode, m["id"], m["enabled"], analyzeDocuments)
 	} else {
 		delete(values, "id")
 		row = q.update("communication_sources", existing["id"], values)
-		q.exec("UPDATE rag_folders SET label=$2,project_id=$3,excludes=$4,include_code=$5,enabled=$6,next_scan_at=now() WHERE id=$1", folder["id"], m["label"], parent, patterns, includeCode, m["enabled"])
+		q.exec("UPDATE rag_folders SET label=$2,project_id=$3,excludes=$4,include_code=$5,enabled=$6,analyze_documents=$7,next_scan_at=now() WHERE id=$1", folder["id"], m["label"], parent, patterns, includeCode, m["enabled"], analyzeDocuments)
+		q.ragFolderAnalysisChanged(str(folder, "id"), folder, parent, analyzeDocuments)
 	}
 	q.tags(str(row, "id"), ids)
 	return q.sourceRead(row, false)
@@ -147,6 +161,7 @@ func (s *Server) folderSourceRoutes() {
 			fail(422, "Это не источник-папка")
 		}
 		q.exec("UPDATE rag_folders SET next_scan_at=now() WHERE source_id=$1", row["id"])
+		q.exec("UPDATE rag_documents SET retry_at=now() WHERE source_id=$1 AND state='FAILED'", row["id"])
 		return q.sourceRead(row, false)
 	})
 }

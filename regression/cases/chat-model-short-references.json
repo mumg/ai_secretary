@@ -1,0 +1,13 @@
+{
+  "id": "chat-model-short-references",
+  "kind": "chat_model_short_references",
+  "status": "implemented",
+  "condition": "A synthetic presentation uses a static logo and a generated working object. Copying long UUIDs into file_id caused mistyped and truncated identifiers during repeated inspection.",
+  "reported_behavior": "The model repeatedly submits a layout containing an invalid long file identifier and cannot reach preview.",
+  "expected_behavior": "Present stable short references for dynamic objects and direct named links for static skill resources. Resolve issued same-chat references before exact validation, preserve source text and URLs, reject foreign, unknown and disabled resources, and delete the registry with its chat.",
+  "checks": [
+    "TestChatModelReferencesRoundTripScopeAndStaticLinks",
+    "TestChatModelReferencesCrossActualLLMBoundary"
+  ],
+  "validation": "Scoped round-trip, static download, disabled-resource, persistence, JSON patch, exact response validation and streamed simulated LLM-to-reader checks passed. All 20 related registered regression cases and database upgrades, including revision 128, passed. Fresh real presentation run pending."
+}

@@ -17,7 +17,12 @@ func (q *request) chatSessionObjectTitle(session M) M {
 	}
 	table := map[string]string{"task": "tasks", "delegation": "delegations", "result": "meeting_results", "thread": "conversation_threads"}[str(session, "context_type")]
 	if table != "" && validUUID(str(session, "context_id")) {
-		rows := q.rows("SELECT title FROM "+table+" WHERE id=$1", session["context_id"])
+		query := "SELECT title FROM " + table + " WHERE id=$1"
+		if table == "tasks" {
+			// Merge flattens all absorbed members onto the current primary.
+			query = "SELECT coalesce(p.title,t.title) AS title FROM tasks t LEFT JOIN tasks p ON p.id=t.merged_into_id WHERE t.id=$1"
+		}
+		rows := q.rows(query, session["context_id"])
 		if len(rows) > 0 && str(rows[0], "title") != "" {
 			session["title"] = bounded(str(rows[0], "title"), 200)
 		}
@@ -26,6 +31,8 @@ func (q *request) chatSessionObjectTitle(session M) M {
 }
 
 func (q *request) deleteChatSession(id string) {
+	q.exec(`DELETE FROM wf_sessions WHERE id IN(SELECT 'chat-skill-selection:'||id::text FROM chat_requests WHERE session_id=$1)`, id)
+	q.exec(`DELETE FROM wf_sessions WHERE id IN(SELECT 'chat-tools-offered:'||id::text FROM chat_requests WHERE session_id=$1)`, id)
 	for _, run := range q.wfRows(`SELECT r.* FROM wf_runs r WHERE r.object_type='chat' AND r.object_id IN (SELECT id::text FROM chat_requests WHERE session_id=$1) AND r.parent_id IS NULL AND r.state NOT IN ('COMPLETED','FAILED','REJECTED','CANCELLED') ORDER BY r.created_at,r.id FOR UPDATE`, id) {
 		q.workflowCancel(run, true)
 	}
@@ -70,6 +77,7 @@ func (q *request) chatScopeSQL(scope string, args []any) (string, []any) {
 }
 
 func (s *Server) chatSessionRoutes() {
+	s.chatSkillRoutes()
 	s.chatExecutionRoutes()
 	s.chatUnreadRoutes()
 	s.route("POST /api/v1/chat/sessions/reset", true, func(q *request) any {

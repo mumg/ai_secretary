@@ -1,0 +1,14 @@
+{
+  "id": "address-book-shared-mailbox-ignore-list",
+  "kind": "address_book_shared_mailbox_ignore_list",
+  "status": "implemented",
+  "condition": "A synthetic notification mailbox has automatic name aliases from several unrelated authors, including a requested person's name. The mailbox address is also in the excluded-address list.",
+  "reported_behavior": "Address-book search returns the notification mailbox under another author's displayed name and treats its communication frequency as close-circle relevance. Excluded addresses remain in the results.",
+  "expected_behavior": "Conflicting automatic mailbox names do not identify people in address-book search, including through display_name. Manual names and explicit non-excluded addresses remain usable. Excluded addresses are removed before local limits and from external results, including cached results after settings changes. Stored source facts are retained.",
+  "checks": [
+    "TestAddressBookSharedMailboxNamesAreNotPeople",
+    "TestAddressBookExcludedLocalContactsBeforeLimit",
+    "TestAddressBookExcludedExternalContactsAfterCache"
+  ],
+  "validation": "All three focused checks failed before the fix. Twenty-four address-book, person-directory, close-circle and chat-discovery checks passed locally (15.100s). Focused checks passed again (2.519s), and all five selected registered cases passed (14.488s). Live installed-result verification is recorded separately in the local update report."
+}

@@ -156,7 +156,7 @@ func workflowComponent(id, label string, outputs ...string) M {
 		component["tool"] = true
 		component["idempotent"] = true
 		component["output_schema"] = toolResultSchema(id)
-		component["llm_instructions"] = "Используй для поиска адресатов по просьбе пользователя перед подготовкой письма. query — имя, логин или явно заданная почта, допускается =context.recipient_name. Результат в context.address_book: items содержат проверенные email и сведения источников, complete и truncated обозначают полноту. Если задан preferred_person_id и запрос соответствует имени и фамилии, приоритет у этой подтверждённой персоны ближнего круга. Явный email пользователя не заменяй. При нескольких равнозначных адресах, неполном ответе или сомнении запроси выбор через core.review. Не выдумывай email и не отправляй письмо только на основании имени."
+		component["llm_instructions"] = "Используй для поиска контактов и адресатов по поручению пользователя, в том числе перед подбором времени встречи или подготовкой письма. query — имя, логин или явно заданная почта, допускается =context.recipient_name. Исключённые адреса не возвращаются; автоматические имена авторов общего ящика с конфликтующими именами не считаются именами владельца ящика. Результат в context.address_book: items содержат проверенные email и сведения источников, complete и truncated обозначают полноту. Если задан preferred_person_id и запрос соответствует имени и фамилии, приоритет у этой подтверждённой персоны ближнего круга. Явный email пользователя не заменяй. При нескольких равнозначных адресах, неполном ответе или сомнении запроси выбор через core.review. Не выдумывай email и не отправляй письмо только на основании имени."
 		component["writes"] = []string{"context.address_book"}
 		obj(component, "parameters_schema")["required"] = []string{"query"}
 	}
@@ -175,8 +175,10 @@ func workflowBuiltinComponents() []M {
 	c = append(c, skillToolComponents()...)
 	c = append(c, memoryToolComponents()...)
 	c = append(c, archiveToolComponents()...)
+	c = append(c, knowledgeToolComponents()...)
+	c = append(c, contextLinkComponents()...)
 	c = append(c, chatContextToolComponents()...)
-	c = append(c, M{"id": "core.files.read_text", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Прочитать текст файла", "llm_instructions": "Читает PDF, TXT, Markdown и CSV из хранилища ядра. Для Office используй инструмент установленного плагина из read_tools. Следующую страницу читай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"file_id": M{"type": "string", "format": "uuid"}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 1, "maximum": 20000}}, "file_id"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
+	c = append(c, M{"id": "core.files.read_text", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Прочитать текст файла", "llm_instructions": "Читает PDF и UTF-8 текст TXT, Markdown, CSV, YAML, JSON из хранилища ядра. YAML/JSON возвращаются как текст, без исполнения тегов или валидации структуры. Для Office используй инструмент установленного плагина из read_tools. Следующую страницу читай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"file_id": M{"type": "string", "format": "uuid"}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 1, "maximum": 20000}}, "file_id"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
 
 	c = append(c, M{"id": "core.files.list", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Найти созданные файлы", "llm_instructions": "Показывает файлы, сохранённые ядром, и их file_id для вызовов обработки. Не сканирует источники или папки. Можно указать project_id. Следующую страницу запрашивай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"offset": M{"type": "integer", "minimum": 0, "maximum": 100000}, "project_id": M{"type": "string", "format": "uuid"}}), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
 	c = append(c, workflowSaveTool())
@@ -184,7 +186,7 @@ func workflowBuiltinComponents() []M {
 		c = append(c, workflowComponent("builtin.event."+stage.id, stage.name))
 	}
 
-	for _, step := range []struct{ id, name string }{{"builtin.chat.answer", "Поиск и подготовка ответа"}, {"builtin.chat.save", "Сохранение ответа"}, {"builtin.rag.lexical", "Разбиение и текстовый индекс"}, {"builtin.rag.embedding", "Поисковые векторы"}, {"builtin.focused_tasks", "Уточняющий анализ задач"}, {"builtin.thread.analyze", "Анализ тем переписки"}, {"builtin.thread.save", "Сохранение резюме переписки"}, {"builtin.context.analyze", "Подготовка контекста встречи"}, {"builtin.context.save", "Сохранение контекста встречи"}} {
+	for _, step := range []struct{ id, name string }{{"builtin.chat.answer", "Поиск и подготовка ответа"}, {"builtin.chat.save", "Сохранение ответа"}, {"builtin.rag.lexical", "Разбиение и текстовый индекс"}, {"builtin.rag.analyze", "Анализ документа и обновление памяти"}, {"builtin.rag.embedding", "Поисковые векторы"}, {"builtin.focused_tasks", "Уточняющий анализ задач"}, {"builtin.thread.analyze", "Анализ тем переписки"}, {"builtin.thread.save", "Сохранение резюме переписки"}, {"builtin.context.analyze", "Подготовка контекста встречи"}, {"builtin.context.save", "Сохранение контекста встречи"}} {
 		c = append(c, workflowComponent(step.id, step.name))
 	}
 	return c
@@ -270,6 +272,10 @@ func (q *request) workflowCatalog() []M {
 			}
 			c["id"] = str(p, "id") + ":" + str(c, "id")
 			c["plugin_id"], c["digest"] = p["id"], p["package_sha256"]
+			if inspection := qualifiedInspection(obj(c, "requires_inspection"), str(p, "id")); inspection != nil {
+				c["requires_inspection"] = inspection
+				c["llm_instructions"] = str(c, "llm_instructions") + " Ядро требует успешную инспекцию через " + str(inspection, "tool_id") + " для того же содержимого и версии перед запуском. Проверка схемы при сохранении её не заменяет."
+			}
 			c["package_id"], c["capability_id"] = p["package_id"], p["capability_id"]
 			c["source_label"], c["source_id"] = p["label"], p["source_id"]
 			c["hidden"] = p["package_id"] == "confluence_resources" && raw["id"] == "publish_page"
@@ -301,6 +307,9 @@ func (q *request) validateWorkflowDepth(g workflowGraph, depth int) {
 			fail(422, "Invalid or duplicate workflow node")
 		}
 		seen[n.ID] = true
+		if n.Type == "core.chat_program" {
+			fail(422, "Сохранённые программы чата больше не поддерживаются: шаги поручения выполняет модель. Пересоздайте функцию из инструментов каталога")
+		}
 		if catalog[n.Type] == nil {
 			fail(422, "Workflow component unavailable: "+n.Type)
 		}

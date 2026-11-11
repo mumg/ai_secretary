@@ -20,6 +20,13 @@ const cells = (xml, page = 0) =>
   new Map(engine.inspect(xml, { page }).cells.map((c) => [c.id, c]));
 const compressed = (xml) =>
   Buffer.from(deflateRaw(encodeURIComponent(xml))).toString("base64");
+test("Markdown skill guidance is not a drawio document and explains how to recover", async () => {
+  const guidance = '# Diagram guidance\nUse <font> labels.\nExample: <mxfile><diagram><mxGraphModel><root><object><UserObject>';
+  await assert.rejects(handlers(async request => engine.inspect(Buffer.from(request.arguments.data_base64, 'base64').toString()))
+    .inspect_drawio({file_id:'synthetic-guidance'}, {workspace:{read:async()=>Buffer.from(guidance)}}),
+    /Expected a draw\.io XML document.*core\.skills\.read_file/);
+  assert.equal(engine.inspect(simple).cells.length, 7);
+});
 test("AI edit automatically lays out only the edited page and preserves semantic changes", async () => {
   const xml = `<mxfile><diagram id="first">${simple}</diagram><diagram id="second">${simple}</diagram></mxfile>`;
   const result = await engine.editAndLayout(xml, { page: 1, operations: [{ op: "update", id: "b", label: "Учебный сервис обновлён" }] });
@@ -170,4 +177,17 @@ test("tool forwards source and lease to isolated editor and returns file transpo
   );
   assert.deepEqual(output.binary_output, { data_base64: "c291cmNl" });
   assert.equal(output.xml, undefined);
+});
+
+test("structured C4 nodes preserve escaped metadata and editable native objects", () => {
+ const {xml}=engine.create({nodes:[{id:"shop",label:"<b>Учебный магазин — BI_SAMPLE</b>",kind:"system",metadata:{c4Name:'Магазин "учебный"',product_id:"BI_SAMPLE",in_current_project:true,mts_affiliation:"unknown",basis:"Учебные требования",source:"synthetic",evidence_quote:"передаёт признак",alias:"shop",source_url:"https://example.test/?a=1&b=2"}}]});
+ assert.match(xml,/product_id="BI_SAMPLE"/);
+ assert.match(xml,/in_current_project="true"/);
+ assert.match(xml,/basis="Учебные требования"/);
+ assert.match(xml,/alias="shop"/);
+ assert.match(xml,/source_url="https:\/\/example\.test\/\?a=1&amp;b=2"/);
+ assert.match(xml,/evidence_quote="передаёт признак"/);
+ assert.match(xml,/c4Name="Магазин &quot;учебный&quot;"/);
+ assert.match(xml,/<object /);
+ assert.throws(()=>engine.create({nodes:[{id:"bad",label:"Учебный",metadata:{onclick:"x"}}]}),/Invalid node metadata/);
 });

@@ -1,0 +1,10 @@
+{
+  "id": "chat-batch-completed-effect-reuse",
+  "kind": "chat_batch_completed_effect_reuse",
+  "status": "implemented",
+  "condition": "A batch repeats an already completed effectful call with identical arguments, for example creating the same synthetic document again or re-running an inspection of the same layout revision.",
+  "reported_behavior": "The repeat is rejected as an invalid call with a generic prohibition. The whole batch counts as failed, the step stays current and the model receives an error instead of the result it already has; 5 of 14 rejected calls in 14 days were such repeats.",
+  "expected_behavior": "A completed identical effect is not started again; its prior result is reused in the batch and marked as completed earlier. Failed, uncertain or argument-changed runs are not masked by an older result and keep their own repeat rules; read-only tools are unaffected.",
+  "checks": ["TestChatBatchReusesCompletedEffectInsteadOfRejectingRepeat"],
+  "validation": "Local unit check. Full live chat run after installation is pending."
+}

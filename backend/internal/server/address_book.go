@@ -143,6 +143,10 @@ func safeAddressBookSearch(ctx context.Context, p addressBookProvider, query str
 
 func (q *request) externalAddressBookSearch(query string) ([]addressBookContact, []M, bool) {
 	providers := q.addressBookProviders()
+	excluded := map[string]bool{}
+	for _, email := range q.addressBookExcludedAddresses() {
+		excluded[email] = true
+	}
 	contacts, failures := []addressBookContact{}, []M{}
 	type answer struct {
 		Provider addressBookProvider
@@ -190,6 +194,9 @@ func (q *request) externalAddressBookSearch(query string) ([]addressBookContact,
 		}
 		workerProgress(q.Context)
 		for _, c := range a.Reply.Items {
+			if excluded[c.Email] {
+				continue
+			}
 			contacts = append(contacts, addressBookContact{addressBookContactData: c, ProviderID: a.Provider.ID, ProviderLabel: a.Provider.Label})
 		}
 	}
@@ -239,9 +246,33 @@ func (q *request) resolveDirectoryPerson(source string, p M) M {
 	return q.resolveLocalDirectoryPerson(source, p)
 }
 
+func (q *request) addressBookExcludedAddresses() []string {
+	addresses := []string{}
+	seen := map[string]bool{}
+	for _, value := range stringsArray(obj(q.settings(), "analysis_filters")["excluded_addresses"]) {
+		for _, email := range parseAddresses(value) {
+			if !seen[email] {
+				seen[email] = true
+				addresses = append(addresses, email)
+			}
+		}
+	}
+	return addresses
+}
+
 func (q *request) localAddressBookSearch(query string, limit int) []addressBookContact {
 	contacts := []addressBookContact{}
-	people := q.rows(`SELECT d.* FROM person_directory d WHERE NOT EXISTS(SELECT 1 FROM regexp_split_to_table(lower(trim($1)), '\s+') token WHERE strpos(lower(d.display_name||' '||d.primary_email),token)=0 AND NOT EXISTS(SELECT 1 FROM person_aliases a WHERE a.person_id=d.id AND strpos(lower(a.value),token)>0)) ORDER BY d.display_name,d.primary_email LIMIT $2`, query, limit)
+	// Automatic display_name is also source evidence: it cannot bypass the
+	// shared-mailbox guard applied to aliases. A manually locked name can.
+	displayEvidence := `(d.name_locked OR NOT EXISTS(SELECT 1 FROM person_aliases a WHERE a.person_id=d.id AND a.kind='name' AND NOT ` + directoryNameEvidence + `))`
+	people := q.rows(`SELECT d.* FROM person_directory d
+ WHERE NOT (d.primary_email=ANY($3::text[])) AND NOT EXISTS(
+  SELECT 1 FROM regexp_split_to_table(lower(trim($1)), '\s+') token
+  WHERE strpos(lower(d.primary_email),token)=0
+   AND NOT (strpos(lower(d.display_name),token)>0 AND `+displayEvidence+`)
+   AND NOT EXISTS(SELECT 1 FROM person_aliases a WHERE a.person_id=d.id
+    AND strpos(lower(a.value),token)>0 AND (a.kind<>'name' OR `+directoryNameEvidence+`)))
+ ORDER BY d.display_name,d.primary_email LIMIT $2`, query, limit, q.addressBookExcludedAddresses())
 	for _, p := range q.rankCircle(people) {
 		c := addressBookContact{addressBookContactData: addressBookContactData{Name: str(p, "display_name"), Email: str(p, "primary_email")}, PersonID: str(p, "id"), CloseCircle: boolean(p, "close_circle"), CloseCircleScore: num(p, "close_circle_score")}
 		for _, row := range q.rows(`SELECT contact_details FROM person_observations WHERE email=$1 AND contact_details<>'{}'::jsonb ORDER BY observed_at DESC LIMIT 20`, c.Email) {

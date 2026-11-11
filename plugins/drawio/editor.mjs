@@ -3,8 +3,31 @@ import * as engine from "./engine.mjs";
 const frame = document.getElementById("diagram"),
   status = document.getElementById("status");
 let layoutWorker, cancelLayout;
+let hostedToolbar = false;
+const nav = document.querySelector("nav");
+const toolbarIDs = ["download", "png", "layout", "pages", "cancel"];
+function publishToolbar() {
+  if (!hostedToolbar) return;
+  notify("toolbar", {
+    controls: toolbarIDs.map(id => {
+      const el = document.getElementById(id);
+      return {
+        id, type: el.tagName === "SELECT" ? "select" : "button",
+        label: el.getAttribute("aria-label") || el.textContent.trim(),
+        disabled: el.disabled, hidden: el.hidden, value: el.value,
+        ...(el.tagName === "SELECT"
+          ? { options: [...el.options].map(o => ({ value: o.value, label: o.textContent })) }
+          : { paths: [...el.querySelectorAll("svg path")].map(p => p.getAttribute("d")) }),
+      };
+    }),
+    status: status.textContent,
+  });
+}
+new MutationObserver(publishToolbar).observe(nav, {subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:["disabled", "hidden"]});
+document.getElementById("pages").addEventListener("change", publishToolbar);
 const pending = new Map();
 let session = null,
+  downloadFilename = "diagram.drawio",
   revision = 0,
   currentXML = "",
   savingXML = "",
@@ -216,20 +239,35 @@ window.addEventListener("message", async (event) => {
   if (m.type === "load" && !session) {
     session = m.session;
     revision = m.revision;
+    if (typeof m.filename === "string" && /^[^\\/:\x00-\x1f<>"|?*]{1,193}\.drawio$/i.test(m.filename)) {
+      downloadFilename = m.filename;
+    }
     try {
       await load(decode(m.data_base64));
       notify("ready");
+      hostedToolbar = m.features?.toolbar === true;
+      nav.hidden = hostedToolbar;
+      publishToolbar();
     } catch (error) {
       notify("error", { message: error.message });
     }
   }
   if (m.session !== session) return;
+  if (m.type === "toolbar-action" && hostedToolbar && toolbarIDs.includes(m.id)) {
+    const el = document.getElementById(m.id);
+    if (el.disabled || el.hidden) return;
+    if (el.tagName === "SELECT") {
+      if (![...el.options].some(o => o.value === m.value)) return;
+      el.value = m.value;
+      el.dispatchEvent(new Event("change"));
+    } else el.click();
+  }
   if (m.type === "saved") {
     revision = m.revision;
     const dirty = Boolean(m.dirty) || currentXML !== savingXML;
     status.textContent = dirty
       ? "Версия сохранена; новые изменения ещё не сохранены"
-      : "Сохранено";
+      : "";
     drawio("status", { message: status.textContent, modified: dirty });
     notify("changed", { dirty });
   }
@@ -246,7 +284,7 @@ window.addEventListener("message", async (event) => {
   if (m.type === "error") status.textContent = m.message || "Ошибка сохранения";
 });
 frame.src =
-  "drawio/index.html?embed=1&proto=json&spin=1&offline=1&local=1&sync=manual&noExitBtn=1&saveAndExit=0&libraries=1&ui=kennedy&lang=ru";
+  "drawio/index.html?embed=1&proto=json&spin=1&offline=1&local=1&sync=manual&noExitBtn=1&noFileMenu=1&saveAndExit=0&libraries=1&ui=kennedy&lang=ru";
 
 async function action(fn) {
   if (busy) return;
@@ -276,6 +314,17 @@ document.getElementById("layout").onclick = () =>
       result.reports.flatMap((r) => r.warnings).join(" ") ||
       "Раскладка применена. Можно отменить через Undo или сохранить.";
     notify("changed", { dirty: true });
+  });
+document.getElementById("download").onclick = () =>
+  action(async () => {
+    const doc = await hook("read");
+    engine.validate(doc.xml);
+    notify("download", {
+      filename: downloadFilename,
+      media_type: "application/vnd.jgraph.mxfile",
+      data_base64: encode(doc.xml),
+    });
+    status.textContent = "";
   });
 document.getElementById("png").onclick = () =>
   action(async () => {

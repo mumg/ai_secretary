@@ -923,6 +923,12 @@ func TestJiraPluginPackageMatchesServerContract(t *testing.T) {
 		len(manifest.SourceCapabilities[1].AuthFlows) != 0 {
 		t.Fatal("Jira package must use manual credentials")
 	}
+	for _, capability := range manifest.SourceCapabilities {
+		if len(capability.Tools) != 12 || !slices.Contains(capability.Permissions, pluginNotificationsWrite) {
+			t.Fatal("Jira management tools and notifications must survive package validation", capability.ID)
+		}
+	}
+
 }
 
 func TestGitLabPluginPackageMatchesServerContract(t *testing.T) {

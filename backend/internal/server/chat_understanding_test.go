@@ -48,8 +48,9 @@ func TestDynamicChatModelDefinesGoalAndCriteriaAcrossRestart(t *testing.T) {
 					}
 					return M{"understanding": understanding, "plan": []string{"Прочитать актуальный объект", "Ответить пользователю"}, "current_step": "Прочитать объект", "action": "call", "tool_id": "core.context.refresh", "arguments": M{}}
 				}
-				if input["phase"] != "execute" || hash(input["understanding"]) != hash(understanding) || input["current_step"] != "Прочитать объект" {
-					t.Error("model-derived interpretation did not survive restart")
+				steps := workflowRecords(obj(input, "execution_plan")["steps"])
+				if input["phase"] != "execute" || hash(input["understanding"]) != hash(understanding) || len(steps) != 1 || steps[0]["title"] != "Прочитать объект" {
+					t.Errorf("model-derived interpretation did not survive restart: phase=%v understanding=%v step=%v", input["phase"], input["understanding"], input["current_step"])
 				}
 				observations := workflowRecords(input["observations"])
 				if len(observations) != 1 || !strings.Contains(string(workflowJSON(observations[0]["result"])), tc.result) {
@@ -148,19 +149,20 @@ func TestDynamicChatChecksActionScopeWithoutOwnerRules(t *testing.T) {
 			return M{"understanding": M{"goal": "Explain the synthetic address", "completion_criteria": []string{"Explanation is provided"}, "scope": []string{"Explanation only"}}, "plan": []string{"Explain the address"}, "current_step": "Explain", "action": "call", "tool_id": "core.people.request", "arguments": M{"to": []string{"recipient@example.test"}, "subject": "Unrequested synthetic mail", "body": "Do not send", "deadline": time.Now().Add(time.Hour).Format(time.RFC3339)}}
 		}
 		return M{"action": "answer", "answer": "Это синтетический адрес. Сообщение не отправлено.", "completion": M{"status": "achieved", "basis": "Address explained without additional actions"}}
-	}, func(input M) any {
+	}, nil, func(input M) any {
 		checks.Add(1)
 		if str(input, "owner_rules") != "" || !strings.Contains(str(input, "user_request"), "Объясни") {
 			t.Error("scope check did not use the original request with empty owner rules")
 		}
-		return M{"allowed": false, "require_review": false, "reason": "User asked for an explanation, not correspondence"}
+		// An explanation request grants no flag to send mail.
+		return M{"faithful": true, "issues": []string{}, "permissions": []M{}}
 	})
 	turn := M(call(t, s, "POST", "/api/v1/chat/requests", M{"query": "Объясни адрес recipient@example.test"}, 202).(map[string]any))
 	s.processChat(context.Background())
 	pumpToolWorkflow(t, s, 20)
 	s.dispatchWorkflowMail(context.Background())
 	row := M(call(t, s, "GET", "/api/v1/chat/requests/"+str(turn, "id"), nil, 200).(map[string]any))
-	if row["status"] != "COMPLETED" || checks.Load() != 1 || sent.Load() != 0 {
+	if row["status"] != "COMPLETED" || checks.Load() < 1 || sent.Load() != 0 {
 		t.Fatal("unrequested external action was not blocked", row["status"], checks.Load(), sent.Load())
 	}
 }

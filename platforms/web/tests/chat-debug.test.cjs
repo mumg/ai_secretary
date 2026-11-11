@@ -135,3 +135,78 @@ test('live reasoning appears before the answer and stays separate, including a v
   d.querySelector('#debug-clear').click();
   assert.equal(d.querySelector('.debug-call'), null);
 });
+
+test('request and tool filters act independently and keep hidden data flowing', t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), { url: 'http://localhost/app/chat-debug', runScripts: 'outside-only' });
+  const w = dom.window, d = w.document;
+  t.after(() => w.close());
+  let stream;
+  w.EventSource = class {
+    constructor() { stream = this; }
+    close() {}
+    message(value) { this.onmessage({ data: JSON.stringify(value) }); }
+  };
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  const showRequests = d.getElementById('debug-show-requests'), showTools = d.getElementById('debug-show-tools');
+  assert.equal(showRequests.checked, true, 'requests filter is on by default');
+  assert.equal(showTools.checked, true, 'tools filter is on by default');
+  assert.equal(d.getElementById('debug-show-scripts'), null, 'the removed script filter is gone');
+  const send = (id, event, extra = {}) => stream.message({ type: 'llm_debug', event, call: { id, ...extra } });
+  send('plain', 'delta', { text: '{"action":"batch","calls":[]}' });
+  send('tool', 'tool_result', { status: 'COMPLETED', tool_id: 'synthetic:read', result: { ok: true } });
+  const plain = d.querySelector('[data-call-id="plain"]'), tool = d.querySelector('[data-call-id="tool"]');
+  assert.equal(plain.querySelector('.debug-execution'), null, 'a model answer is not rendered as code');
+  assert.equal(tool.querySelector('.debug-exchange'), null, 'tool execution is not an LLM call');
+  showRequests.checked = false; showRequests.dispatchEvent(new w.Event('change'));
+  assert.equal(plain.hidden, true);
+  assert.equal(tool.hidden, false, 'a tools-only view keeps tool results');
+  showTools.checked = false; showTools.dispatchEvent(new w.Event('change'));
+  assert.equal(tool.hidden, true, 'both filters off hide everything');
+  send('plain', 'delta', { text: ' tail' });
+  assert.equal(plain.querySelector('.debug-response').textContent, '{"action":"batch","calls":[]} tail', 'hidden calls keep receiving data');
+  showRequests.checked = true; showRequests.dispatchEvent(new w.Event('change'));
+  assert.equal(plain.hidden, false, 're-enabling requests restores the hidden call');
+  assert.equal(tool.hidden, true, 'requests only: tool results stay hidden');
+  showTools.checked = true; showTools.dispatchEvent(new w.Event('change'));
+  assert.equal(tool.hidden, false);
+});
+
+test('tool results and rejected decisions have outcome colors, render as text and follow the tools filter', t => {
+  const dom = new JSDOM(fs.readFileSync(path.join(root, 'chat-debug.html'), 'utf8'), {url: 'http://localhost/app/chat-debug', runScripts: 'outside-only'});
+  const w = dom.window, d = w.document, scrolls = [];
+  t.after(() => w.close());
+  w.HTMLElement.prototype.scrollIntoView = function() { scrolls.push(this); };
+  let stream;
+  w.EventSource = class { constructor() { stream = this; } close() {} };
+  w.eval(fs.readFileSync(path.join(root, 'assets/chat-debug.js'), 'utf8'));
+  const send = (id, event, extra) => stream.onmessage({data: JSON.stringify({type: 'llm_debug', event, call: {id, request_id: 'synthetic', ...extra}})});
+  const result = {xml: '<script>unsafe()</script>', rows: [1, null]};
+  send('tool', 'tool_result', {status: 'COMPLETED', tool_id: 'synthetic:read', execution_step_id: 'research', result});
+  const tool = d.querySelector('[data-call-id="tool"]');
+  assert.equal(tool.dataset.outcome, 'success');
+  assert.deepEqual(JSON.parse(tool.querySelector('.debug-execution-data').textContent), result);
+  assert.equal(tool.querySelector('script'), null, 'results must be rendered as text');
+  assert.match(tool.querySelector('.debug-meta').textContent, /synthetic.*research/);
+  assert.equal(scrolls.at(-1), tool.querySelector('.debug-execution-data'));
+  send('tool', 'tool_result', {status: 'FAILED', tool_id: 'synthetic:read', errors: [{error: 'Synthetic tool failure'}], result: false});
+  assert.equal(d.querySelectorAll('.debug-call').length, 1, 'same run updates the existing entry');
+  assert.equal(tool.dataset.outcome, 'error');
+  assert.match(tool.textContent, /Synthetic tool failure/);
+  send('rejected', 'decision_rejected', {status: 'REJECTED', error: {message: 'Synthetic rejection'}, decision: {action: 'batch', calls: []}});
+  const rejected = d.querySelector('[data-call-id="rejected"]');
+  assert.match(rejected.querySelector('h2').textContent, /до исполнения/);
+  assert.equal(rejected.dataset.outcome, 'error');
+  assert.match(rejected.textContent, /Synthetic rejection/);
+  const tools = d.getElementById('debug-show-tools');
+  tools.checked = false; tools.dispatchEvent(new w.Event('change'));
+  assert.ok([...d.querySelectorAll('.debug-call')].every(article => article.hidden));
+  tools.checked = true; tools.dispatchEvent(new w.Event('change'));
+  assert.ok([...d.querySelectorAll('.debug-call')].every(article => !article.hidden));
+  const css = fs.readFileSync(path.join(root, 'assets/chat-debug.css'), 'utf8');
+  assert.match(css, /data-outcome="success"[^}]+background:[^}]+#22a55a/);
+  assert.match(css, /data-outcome="error"[^}]+background:[^}]+#e5484d/);
+  send('model', 'finished', {status: 'FAILED', error: 'Synthetic model error'});
+  assert.equal(d.querySelector('[data-call-id="model"]').dataset.outcome, 'error');
+  d.getElementById('debug-clear').click();
+  assert.equal(d.querySelector('.debug-call'), null);
+});

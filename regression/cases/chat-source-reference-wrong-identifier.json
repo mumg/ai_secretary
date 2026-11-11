@@ -1,0 +1,13 @@
+{
+  "id": "chat-source-reference-wrong-identifier",
+  "kind": "chat_source_reference_wrong_identifier",
+  "status": "implemented",
+  "condition": "A synthetic chat has an attachment, a completed file-reading workflow and a saved working object. The model passes a file_id, then a run_id, as source_id to the private source reader.",
+  "reported_behavior": "core.chat_context.read_source starts and fails with the generic source-not-found message. The model repeats it with unrelated UUID types, despite the existing file and tool result.",
+  "expected_behavior": "The source reader accepts canonical search items[].source_id only. Preflight and direct execution distinguish current-chat file, workflow-run and working-object identifiers and point to their actual readers and argument names. Unknown or foreign IDs get the same current-chat search guidance, with no cross-chat disclosure. Valid canonical sources retain scope and version behavior.",
+  "checks": [
+    "TestChatContextSourceIDsAreNotFileOrRunIDs",
+    "TestChatContextSourceReferencesRemainScoped"
+  ],
+  "validation": "The reported live chat used a file UUID and then the reading-run UUID as source_id. The focused test reproduced all three wrong-identifier cases before the fix: each started a workflow and direct execution returned only source-not-found. Local checks and installed verification are pending."
+}

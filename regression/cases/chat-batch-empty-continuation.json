@@ -1,0 +1,14 @@
+{
+  "id": "chat-batch-empty-continuation",
+  "kind": "chat_batch_empty_continuation",
+  "status": "implemented",
+  "condition": "A synthetic task searches a tool contract and reads a catalog in consecutive batches. The results are available, and the planner submits an empty batch whose terminal action requests planning the final verification.",
+  "reported_behavior": "The core rejects the terminal planning request as an empty batch. The model repeats the same request three times and pauses, even though the tools succeeded. A prose claim of verification in the planning instruction does not correspond to an actual verification call.",
+  "expected_behavior": "Fresh results can be consumed by one empty terminal planning handoff, with original result references retained. The next generated batch must execute calls or verify explicitly listed achievements; it cannot endlessly hand off the same unchanged instruction. The runtime enforces the same restriction. Claims of verification in prose do not replace actual checks. Initial empty planning requests and empty requests after only rejected calls are unavailable in the generation schema, using the same predicate as the executor.",
+  "validation": "A fresh real-LLM run exposed an initial empty plan_next_batch accepted by the schema but rejected by the executor. The focused test failed before the fix for initial and rejected-call states. The corrected predicate passed targeted checks and all seven selected registered cases (23.895s), preserving the legitimate one-time handoff after fresh results. A new fresh real-LLM run is pending.",
+  "checks": [
+    "TestChatBatchEmptyContinuationConsumesNewResultsOnce",
+    "TestChatBatchContinuationPlansOnlyAfterResults",
+    "TestChatBatchSchemaRejectsEmptyContinuationWithoutFreshResults"
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "secretary-drawio-plugin",
-  "version": "1.0.1",
+  "version": "1.0.11",
   "private": true,
   "type": "module",
   "description": "Local draw.io editor, AI tools and C4 layout for AI Secretary",

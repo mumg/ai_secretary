@@ -9,6 +9,8 @@ type analysisDefinition struct {
 }
 
 var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
+	"document_skill_selection":          {Label: "Выбор навыка для документа"},
+	"document_knowledge":                {Label: "Знания из документа"},
 	"code_review":                       {Label: "Ревью изменений кода"},
 	"workflow_edit":                     {Label: "Редактирование процесса по промпту"},
 	"chat_conversation":                 {Label: "Разговор с AI"},
@@ -24,6 +26,9 @@ var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
 	"meeting_topic_match":               {Label: "Сопоставление встречи", Retry: RetryEvent},
 	"chat_analytics":                    {Label: "Аналитический запрос к архиву"},
 	"chat_intent":                       {Label: "Определение категории запроса чата"},
+	"chat_program_plan":                 {Label: "Оценка достижения цели и планирование"},
+	"chat_program_step":                 {Label: "Выполнение шага плана чата"},
+	"chat_program_final":                {Label: "Итоговая оценка плана чата"},
 	"chat_tools":                        {Label: "Выбор и выполнение инструментов"},
 	"chat_address_book":                 {Label: "Поиск адресатов в адресной книге"},
 	"archive_reference_selection":       {Label: "Выбор источников архива"},

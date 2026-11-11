@@ -19,7 +19,7 @@ STATUS_METRICS = [{'key': 'source_events', 'label': 'Записей', 'format': 
  {'key': 'source_tasks', 'label': 'Задач', 'format': 'integer', 'summary': False},
  {'key': 'source_meeting_results', 'label': 'Итогов встреч', 'format': 'integer', 'summary': False}]
 
-VERSION = "1.2.26"
+VERSION = "1.2.27"
 
 
 def build(output: Path) -> None:
@@ -146,8 +146,8 @@ def build(output: Path) -> None:
     for legacy in publication["settings_fields"]:
         if legacy["id"].startswith("publish_"):
             source["settings_fields"].append(dict({key:value for key,value in legacy.items() if key != "options"}, hidden=True, required=False))
-    source["settings_fields"].append({"id":"tracking_scopes","label":"Страницы, разделы и проекты","multiline":True,"catalog_handler":"catalog.mjs","catalog_search":True})
-    source["configuration_steps"].append({"id":"tracking","label":"Страницы, разделы и проекты","fields":["tracking_scopes"]})
+    source["settings_fields"].append({"id":"tracking_scopes","label":"Страницы, разделы и пространства","multiline":True,"catalog_handler":"catalog.mjs","catalog_search":True})
+    source["configuration_steps"].append({"id":"tracking","label":"Страницы, разделы и пространства","fields":["tracking_scopes"]})
     manifest["permissions"]=["resources.read","documents.write","documents.extract","workflow.execute"]
     manifest["source_capabilities"]=[source]
     source["tools"] = [{

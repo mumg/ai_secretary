@@ -59,13 +59,13 @@ test('packaged MTS plugin includes the shared formatter and pinned rules without
  t.after(()=>fs.rm(temporary,{recursive:true,force:true}));
  const archive=path.join(temporary,'mts.secretary-plugin'),unpacked=path.join(temporary,'unpacked');
  execFileSync('python3',[path.join(root,'plugins/mts_link/build_plugin.py'),'--output',archive]);
- execFileSync('python3',['-c',`import zipfile,json,hashlib,sys
+ execFileSync('python3',['-c',`import zipfile,json,hashlib,sys,runpy
 with zipfile.ZipFile(sys.argv[1]) as archive:
  manifest=json.loads(archive.read('manifest.json'))
- assert manifest['version']=='1.2.19'
+ assert manifest['version']==runpy.run_path(sys.argv[3])['VERSION']
  for name,digest in manifest['sha256'].items():
   assert hashlib.sha256(archive.read(name)).hexdigest()==digest
- archive.extractall(sys.argv[2])`,archive,unpacked]);
+ archive.extractall(sys.argv[2])`,archive,unpacked,path.join(root,'plugins/mts_link/build_plugin.py')]);
  const module=await import(pathToFileURL(path.join(unpacked,'chat.mjs')));
  for(const [person,expected] of cases.filter(([person])=>person.grammaticalGender==null)){
   assert.equal(module.personalChatTitle(person),'Чат с '+expected);

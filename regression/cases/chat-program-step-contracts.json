@@ -1,0 +1,14 @@
+{
+  "id": "chat-program-step-contracts",
+  "kind": "chat_program_step_contracts",
+  "status": "implemented",
+  "condition": "A synthetic architecture step needs a diagram preview while many unrelated Jira skill dependencies occupy the short tool catalog.",
+  "reported_behavior": "The planner sees Jira contracts instead of draw.io, saves source only in memory and guesses preview arguments without the file contract.",
+  "expected_behavior": "Prioritize contracts matching the accepted current step; use the actual program analysis route for context budget and keep discovered contracts across programs and skill reactivation. On the first domain step, preserve each selected method first required read-only entry contract before generic lexical matches; expose connected dependency tool_ids for discovery. Later step priorities stay intact.",
+  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation.",
+  "checks": [
+    "TestProgramStepContractsOutrankUnrelatedSkillDependencies",
+    "TestProgramInitialMethodReaderSurvivesGenericMatches",
+    "TestProgramPreviewSelectionRetainsRequestedFormat"
+  ]
+}

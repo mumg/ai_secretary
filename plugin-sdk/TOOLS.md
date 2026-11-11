@@ -14,6 +14,13 @@ configuration wizard or authentication flow. Server migration 0103 allows a null
 Installation enables these tools, and disabling the package removes them from
 the catalog. See [requirements](../requirements/plugins/tool-packages.md).
 
+The optional root `runtime_files` array lists exact, SHA-256-covered package
+members needed at execution time, for example `["dist/renderer.wasm", "dist/font.ttf"]`.
+The binary supervisor passes separate Node read permissions for these files.
+Resolve them relative to the bundled entrypoint, not the host working directory.
+The contract and restrictions are described under
+[package runtime resources](../requirements/plugins/tool-packages.md#ресурсы-исполнения-пакета).
+
 A package or source capability can declare `tools` (up to 64). Each declaration
 uses `tools.schema.json` and needs the existing `workflow.execute` permission.
 IDs must be unique across `tools` and `workflow_components` in that scope.
@@ -23,7 +30,24 @@ A configured source publishes each tool as `<plugin_instance_id>:<tool_id>`.
 `input_schema` and `output_schema` describe JSON objects. `instructions` explain
 when to use the tool, required evidence, ambiguity, error recovery, and effects.
 `examples` contain an `arguments` object validated against `input_schema`.
+
+`requires_inspection: {tool_id, data_fields}` optionally names a companion
+read-only, idempotent tool returning `ok: boolean`. Before dispatch, the host
+requires a completed positive inspection for the same named input fields,
+package digest and context ID/revision. `tool_id` is local to the package or
+source capability; all `data_fields` must exist in both input schemas. Keep
+presentation-specific fields and inspector names in the plugin declaration.
+Apply `context_patch` through the inspector, then call the consumer with its
+returned revision. See the [behavioral contract](../requirements/tool-catalog.md#предварительная-инспекция-результата).
 `side_effects` and `idempotent` are execution properties, not authorization.
+Authorization is a chat context flag: `requires_permission` names the flag a
+tool needs (`send_mail`, `calendar_write`, `task_write`, `memory_write`,
+`app_admin`, `external_write`) or `none`. The flag is set only by the goal
+review from the user's own words; the host checks it before every call and
+refuses the call, naming the tool and flag, when it is missing. Without the
+field a binary file tool needs none and any other effect needs
+`external_write`. Requirements:
+[ai_chat_rework.md](../requirements/ai_chat_rework.md).
 
 A tool is automatically a workflow component with the same ID and version.
 Its arguments are node parameters, its result is `context.tool_result`, and it
@@ -128,7 +152,7 @@ A repeated write for the same step returns the existing receipt. Check
 to recreate files. Paths are never accepted; temporary files and project
 folders are owned by the host, outside the read-only plugin sandbox.
 
-See [file requirements](../requirements/plugins/microsoft-office.md) and
+See [file requirements](../requirements/plugins/office.md) and
 [the OpenAPI contract](../backend/internal/contracts/plugin-openapi.json).
 
 ## Declaring file readers
@@ -222,3 +246,28 @@ content validation can still fail; that failure must not be reported as a
 created file or image. A real export remains an explicit tool call when needed.
 
 Workspace ownership and reference-aware cleanup: [requirements](../requirements/plugins/file-workspaces.md).
+
+A read-only tool with a context-reference input can declare
+`context_patch_output: "automatic_patch"`. That declared output property must
+be an array of JSON Patch operations. The host applies it to the leased working
+record, validates the resulting input, and returns its actual `context_ref`.
+Return the normalized document and an explanation of automatic adjustments as
+ordinary declared output fields so the model can inspect and save inline results.
+Behavior, retries and conflicts: [catalog requirements](../requirements/tool-catalog.md#предварительная-инспекция-результата).
+
+### Explicit file inputs and connector notifications
+
+A `files.read` tool may read a host file explicitly passed in its leased
+operation's `file_id` parameters. `files:read` still requires `step_id` and
+`lease_token`; other files remain subject to normal ownership and grants.
+The inline input limit is 16 MiB. No local paths or storage credentials are exposed.
+
+A source capability with `notifications.write` can use the signed transport
+resource `notificationsPublish` (`notifications:publish`). Send `stream_key`,
+`external_id`, `title`, `body`, and an HTTPS `source_url`. The server creates a
+completed, unread chat notification without starting an LLM or workflow. Repeating
+an external ID with the same content returns the original receipt; changed content
+with that ID returns 409. Deleting the chat preserves receipts. Use stable source
+change IDs and plain text; treat external content as untrusted data.
+
+Behavioral requirements: [Jira notifications](../requirements/plugins/jira.md).

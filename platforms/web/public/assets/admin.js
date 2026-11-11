@@ -538,15 +538,15 @@ function pluginSettingsMarkup(plugin) {
         const inheritedProjects = sourcesState.find(source => source.id === plugin.source_id)?.tags || [];
         const inheritedLabel = inheritedProjects.length ? inheritedProjects.map(project => project.path || project.name).join(", ") : tr("Общее пространство");
         const projectLabel = row => legacy ? inheritedLabel : mapping[row] === "root" ? tr("Общее пространство") :
-          (tagsState.find(project => project.id === mapping[row])?.path || tagsState.find(project => project.id === mapping[row])?.name || tr("Проект недоступен"));
-        const header = mapped ? `<thead><tr><th>${escapeText(tr(objectLabel))}</th><th>${tr(chatMapping ? "Проект" : "Проект приложения")}</th></tr></thead>` : "";
+          (tagsState.find(project => project.id === mapping[row])?.path || tagsState.find(project => project.id === mapping[row])?.name || tr("Пространство недоступно"));
+        const header = mapped ? `<thead><tr><th>${escapeText(tr(objectLabel))}</th><th>${tr(chatMapping ? "Пространство" : "Пространство приложения")}</th></tr></thead>` : "";
         const body = rows.map(row => `<tr><td>${escapeText(catalog?.labels?.get(row) || (chatMapping ? tr("Название чата недоступно") : row))}</td>${mapped ? `<td>${escapeText(projectLabel(row))}</td>` : ""}</tr>`).join("");
         return `<div class="plugin-status-summary"><strong>${escapeText(tr(field.label))}</strong>${loading ? `<p>${tr("Загрузка списка…")}</p>` :
           `<table>${header}<tbody>${body || `<tr><td colspan="${mapped ? 2 : 1}">${tr("Список пуст")}</td></tr>`}</tbody></table>`}</div>`;
       }
       if(field.id === "tracking_scopes") {
         let rows=[];try{rows=JSON.parse(value || "[]");}catch{}
-        return `<div class="plugin-status-summary plugin-tracking-summary"><table aria-label="${escapeAttr(tr(field.label))}"><thead><tr><th>${tr("Тип")}</th><th>Confluence</th><th>${tr("Проект")}</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${tr(row.type==='space'?'Раздел':'Страница')}</td><td>${escapeText(row.name||row.id)}</td><td>${row.project_id==='root'?tr("Общее пространство"):escapeText(tagsState.find(project=>project.id===row.project_id)?.path || tagsState.find(project=>project.id===row.project_id)?.name || tr("Проект недоступен"))}</td></tr>`).join('')}</tbody></table></div>`;
+        return `<div class="plugin-status-summary plugin-tracking-summary"><table aria-label="${escapeAttr(tr(field.label))}"><thead><tr><th>${tr("Тип")}</th><th>Confluence</th><th>${tr("Пространство")}</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${tr(row.type==='space'?'Раздел':'Страница')}</td><td>${escapeText(row.name||row.id)}</td><td>${row.project_id==='root'?tr("Общее пространство"):escapeText(tagsState.find(project=>project.id===row.project_id)?.path || tagsState.find(project=>project.id===row.project_id)?.name || tr("Пространство недоступно"))}</td></tr>`).join('')}</tbody></table></div>`;
       }
       return value ? `<p>${escapeText(field.label)}: <strong>${escapeText(field.options?.find(option => option.value === value)?.label || value)}</strong></p>` : "";
     }).join("")}
@@ -881,7 +881,7 @@ function setSourceDialogMode() {
   $("pluginSourceLabel").required = isPlugin;
   $("folderSourceHint").hidden = !isFolder;
   $("pluginSourceHint").textContent = tr(selected?.plugin.id === "confluence_resources"
-    ? "Один вход для чтения ссылок, индексации страниц и разделов и публикации в Confluence. Области данных и проекты выбираются в мастере."
+    ? "Один вход для чтения ссылок, индексации страниц и разделов и публикации в Confluence. Области данных и пространства выбираются в мастере."
     : "Адрес, авторизация и данные настраиваются в следующем мастере.");
   $("credentialLabel").textContent = $("sourceType").value === "mts_link" ? "Access token" : tr("Пароль или токен");
   $("sourceSubmit").textContent = tr(isFolder ? "Выбрать папки" : isPlugin ? "Продолжить" : "Сохранить подключение");
@@ -915,40 +915,161 @@ function projectDescendant(id, ancestor) {
   return false;
 }
 function projectParentOptions(current = "", excluded = "") {
-  return `<option value="">${tr("Общее пространство")}</option>` + tagsState.filter(p=>!excluded || !projectDescendant(p.id,excluded)).map(p=>`<option value="${escapeAttr(p.id)}" ${p.id===current?'selected':''}>${escapeText(p.path || p.name)}</option>`).join("");
+  return `<option value="">${tr("Верхний уровень")}</option>` + tagsState.filter(p=>!excluded || !projectDescendant(p.id,excluded)).map(p=>`<option value="${escapeAttr(p.id)}" ${p.id===current?'selected':''}>${escapeText(p.path || p.name)}</option>`).join("");
 }
 function renderTags() {
-  const list = $("tagList"), parent=$("newTagParent"), selected=parent.value;
-  parent.innerHTML=projectParentOptions(selected);
-  if (!tagsState.length) { list.innerHTML=`<div class="empty">${tr("Справочник пуст. Добавьте первый проект.")}</div>`; return; }
+  const list = $("tagList");
+  if (!tagsState.length) { list.innerHTML=`<div class="empty">${tr("Справочник пуст. Добавьте первое пространство.")}</div>`; return; }
   list.innerHTML=tagsState.filter(tag=>![...collapsedProjects].some(id=>id!==tag.id && projectDescendant(tag.id,id))).map(tag=>{
     const children=tagsState.some(p=>p.parent_id===tag.id);
-    return `<article class="tag-row project-tree-row" data-tag-id="${tag.id}" style="margin-inline-start:${Math.min(Number(tag.depth)||0,12)*16}px">
-      <div class="project-heading">${children?`<button data-tag-action="toggle" data-id="${tag.id}" aria-expanded="${!collapsedProjects.has(tag.id)}" aria-label="${tr("Подпроекты")}">${collapsedProjects.has(tag.id)?'▸':'▾'}</button>`:''}<span>${escapeText(tag.path || tag.name)}</span></div>
-      <label>${tr("Название проекта")}<input class="tag-name" maxlength="100" value="${escapeAttr(tag.name)}"></label>
-      <label>${tr("Родительский проект")}<select class="tag-parent">${projectParentOptions(tag.parent_id,tag.id)}</select></label>
-      <span class="tag-usage">${tr("Источников:")} ${tag.source_count}</span>
-      <div class="card-actions"><button data-tag-action="child" data-id="${tag.id}">${tr("Добавить подпроект")}</button><button data-tag-action="save" data-id="${tag.id}">${tr("Сохранить")}</button><button class="danger" data-tag-action="delete" data-id="${tag.id}">${tr("Удалить")}</button></div>
+    return `<article class="tag-row project-tree-row" data-tag-id="${tag.id}" data-space-drop="${tag.id}" style="margin-inline-start:${Math.min(Number(tag.depth)||0,12)*12}px">
+      <button type="button" class="space-icon-button space-drag-handle" draggable="true" data-space-drag="${tag.id}" data-tag-action="move" data-id="${tag.id}" aria-label="${escapeAttr(tr("Переместить пространство «{0}»",tag.path || tag.name))}" title="${tr("Перетащить или выбрать новое место")}">⠿</button>
+      ${children?`<button class="space-icon-button" data-tag-action="toggle" data-id="${tag.id}" aria-expanded="${!collapsedProjects.has(tag.id)}" aria-label="${tr("Вложенные пространства")}">${collapsedProjects.has(tag.id)?'▸':'▾'}</button>`:'<span class="space-tree-spacer" aria-hidden="true"></span>'}
+      <input class="tag-name" maxlength="100" value="${escapeAttr(tag.name)}" title="${escapeAttr(tag.path || tag.name)}" aria-label="${escapeAttr(tr("Название пространства «{0}»",tag.name))}">
+      ${tag.source_count?`<span class="tag-usage" title="${tr("Источников:")}">${tag.source_count}</span>`:''}
+      <div class="card-actions"><button class="space-icon-button" data-tag-action="child" data-id="${tag.id}" title="${tr("Добавить вложенное пространство")}" aria-label="${tr("Добавить вложенное пространство")}">+</button><button class="space-icon-button" data-tag-action="save" data-id="${tag.id}" title="${tr("Сохранить")}" aria-label="${tr("Сохранить")}" disabled>💾</button><button class="space-icon-button danger" data-tag-action="delete" data-id="${tag.id}" title="${tr("Удалить")}" aria-label="${tr("Удалить")}">−</button></div>
     </article>`;
   }).join("");
 }
 
 async function loadTags() {
-  try { tagsState = await request("/tags"); renderTags(); renderSources(); } catch (error) { toast(error.message, true); }
+  try { tagsState = await request("/tags"); renderTags(); renderSources(); return true; }
+  catch (error) { toast(error.message, true); return false; }
 }
 
+let spaceMovePending = false;
+let spaceCreatePending = false;
+let movingSpaceId = "";
+let draggedSpaceId = "";
+function spaceEditsPending() {
+  return [...$("tagList").querySelectorAll(".tag-row")].some(row => {
+    const space = tagsState.find(item => item.id === row.dataset.tagId);
+    return space && row.querySelector(".tag-name").value !== space.name;
+  });
+}
+function canMoveSpace(id, parent) {
+  const space = tagsState.find(item => item.id === id);
+  return !spaceMovePending && space && (space.parent_id || "") !== parent &&
+    (!parent || tagsState.some(item => item.id === parent)) && !projectDescendant(parent, id);
+}
+function openSpaceMove(space) {
+  if (spaceMovePending) return;
+  if (spaceEditsPending()) return toast(tr("Сначала сохраните изменения пространств."), true);
+  movingSpaceId = space.id;
+  $("spaceMoveName").textContent = space.path || space.name;
+  $("spaceMoveParent").innerHTML = projectParentOptions(space.parent_id, space.id);
+  $("spaceMoveError").hidden = true;
+  $("spaceMoveDialog").showModal();
+  $("spaceMoveParent").focus();
+}
+async function moveSpace(id, parent) {
+  if (!canMoveSpace(id, parent)) return false;
+  if (spaceEditsPending()) throw Error(tr("Сначала сохраните изменения пространств."));
+  const space = tagsState.find(item => item.id === id);
+  spaceMovePending = true;
+  $("spaceMoveSave").disabled = $("spaceMoveParent").disabled = $("spaceMoveCancel").disabled = true;
+  try {
+    await request(`/tags/${id}`, {method: "PUT", body: JSON.stringify({name: space.name, parent_id: parent || null})});
+    const seen = new Set();
+    for (let ancestor = parent; ancestor && !seen.has(ancestor); ancestor = tagsState.find(item => item.id === ancestor)?.parent_id) {
+      seen.add(ancestor); collapsedProjects.delete(ancestor);
+    }
+    const [refreshed] = await Promise.all([loadTags(), loadSources()]);
+    document.dispatchEvent(new CustomEvent("secretary:widget-saved", {detail: {id: "tags"}}));
+    if (refreshed) toast(tr("Пространство перемещено"));
+    return true;
+  } finally {
+    spaceMovePending = false;
+    $("spaceMoveSave").disabled = $("spaceMoveParent").disabled = $("spaceMoveCancel").disabled = false;
+  }
+}
+async function submitSpaceMove(event) {
+  event.preventDefault();
+  if (spaceMovePending) return;
+  $("spaceMoveError").hidden = true;
+  try {
+    await moveSpace(movingSpaceId, $("spaceMoveParent").value);
+    $("spaceMoveDialog").close();
+  } catch (error) {
+    $("spaceMoveError").textContent = tr(error.message);
+    $("spaceMoveError").hidden = false;
+  }
+}
+function clearSpaceDrop() {
+  $("tags").querySelectorAll(".space-drop-active").forEach(node => node.classList.remove("space-drop-active"));
+}
+function startSpaceDrag(event) {
+  const handle = event.target.closest("[data-space-drag]");
+  if (!handle || spaceMovePending || spaceEditsPending() || !event.dataTransfer) {
+    event.preventDefault();
+    if (handle && spaceEditsPending()) toast(tr("Сначала сохраните изменения пространств."), true);
+    return;
+  }
+  draggedSpaceId = handle.dataset.spaceDrag;
+  event.dataTransfer.setData("application/x-secretary-space", draggedSpaceId);
+  event.dataTransfer.effectAllowed = "move";
+  $("tags").classList.add("space-dragging");
+}
+function endSpaceDrag() {
+  draggedSpaceId = "";
+  clearSpaceDrop();
+  $("tags").classList.remove("space-dragging");
+}
+function overSpaceDrop(event) {
+  clearSpaceDrop();
+  const target = event.target.closest("[data-space-drop]");
+  if (!target || !canMoveSpace(draggedSpaceId, target.dataset.spaceDrop)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+  target.classList.add("space-drop-active");
+}
+async function dropSpace(event) {
+  const target = event.target.closest("[data-space-drop]"), id = draggedSpaceId;
+  endSpaceDrag();
+  if (!target || !canMoveSpace(id, target.dataset.spaceDrop)) return;
+  event.preventDefault();
+  try { await moveSpace(id, target.dataset.spaceDrop); }
+  catch (error) { toast(tr(error.message), true); }
+}
+
+function openSpaceCreate(parent = null) {
+  if (spaceCreatePending || spaceMovePending) return;
+  if (spaceEditsPending()) return toast(tr("Сначала сохраните изменения пространств."), true);
+  $("newTagParent").value = parent?.id || "";
+  $("newTagName").value = "";
+  $("spaceCreateContext").textContent = parent ? tr("Внутри «{0}»", parent.path || parent.name) : tr("Верхний уровень");
+  $("spaceCreateError").hidden = true;
+  $("spaceCreateDialog").showModal();
+  $("newTagName").focus();
+}
 async function createTag(event) {
   event.preventDefault();
+  if (spaceCreatePending) return;
   const input = $("newTagName");
   const name = input.value.trim();
   if (!name) return;
+  const submit = $("tagCreateForm").querySelector('[type="submit"]');
+  spaceCreatePending = true;
+  submit.disabled = $("spaceCreateCancel").disabled = true;
+  $("spaceCreateError").hidden = true;
   try {
     await request("/tags", { method: "POST", body: JSON.stringify({ name, parent_id: $("newTagParent").value || null }) });
+    const seen = new Set();
+    for (let ancestor = $("newTagParent").value; ancestor && !seen.has(ancestor); ancestor = tagsState.find(item => item.id === ancestor)?.parent_id) {
+      seen.add(ancestor); collapsedProjects.delete(ancestor);
+    }
     input.value = "";
-    toast(tr("Проект добавлен"));
+    $("spaceCreateDialog").close();
+    toast(tr("Пространство добавлено"));
     await loadTags();
     document.dispatchEvent(new CustomEvent("secretary:widget-saved", { detail: { id: "tags" } }));
-  } catch (error) { toast(error.message, true); }
+  } catch (error) {
+    $("spaceCreateError").textContent = tr(error.message);
+    $("spaceCreateError").hidden = false;
+  } finally {
+    spaceCreatePending = false;
+    submit.disabled = $("spaceCreateCancel").disabled = false;
+  }
 }
 
 async function tagAction(event) {
@@ -956,21 +1077,26 @@ async function tagAction(event) {
   if (!button) return;
   const tag = tagsState.find((item) => item.id === button.dataset.id);
   if (!tag) return;
+  if (spaceMovePending) return;
+  if (button.dataset.tagAction === "move") {
+    openSpaceMove(tag); return;
+  }
   if (button.dataset.tagAction === "toggle") {
+    if (spaceEditsPending()) return toast(tr("Сначала сохраните изменения пространств."), true);
     if (collapsedProjects.has(tag.id)) collapsedProjects.delete(tag.id); else collapsedProjects.add(tag.id);
     renderTags(); return;
   }
   if (button.dataset.tagAction === "child") {
-    $("newTagParent").value=tag.id; $("newTagName").focus(); return;
+    openSpaceCreate(tag); return;
   }
   if (button.dataset.tagAction === "delete") {
     const suffix = tag.source_count
-      ? tr(" Он будет снят с {0} источник(ов).", tag.source_count)
+      ? tr(" Оно будет снято с {0} источник(ов).", tag.source_count)
       : "";
-    if (!confirm(tr("Удалить проект «{0}»?{1}", tag.name, suffix))) return;
+    if (!confirm(tr("Удалить пространство «{0}»?{1}", tag.name, suffix))) return;
     try {
       await request(`/tags/${tag.id}`, { method: "DELETE" });
-      toast(tr("Проект удалён"));
+      toast(tr("Пространство удалено"));
       await Promise.all([loadTags(), loadSources()]);
       document.dispatchEvent(new CustomEvent("secretary:widget-saved", { detail: { id: "tags" } }));
     } catch (error) { toast(error.message, true); }
@@ -978,11 +1104,11 @@ async function tagAction(event) {
   }
   const row = button.closest(".tag-row");
   const name = row.querySelector(".tag-name").value.trim();
-  if (!name) return toast(tr("Название проекта не может быть пустым"), true);
+  if (!name) return toast(tr("Название пространства не может быть пустым"), true);
   button.disabled = true;
   try {
-    await request(`/tags/${tag.id}`, { method: "PUT", body: JSON.stringify({ name, parent_id: row.querySelector(".tag-parent").value || null }) });
-    toast(tr("Проект сохранён"));
+    await request(`/tags/${tag.id}`, { method: "PUT", body: JSON.stringify({ name }) });
+    toast(tr("Пространство сохранено"));
     document.dispatchEvent(new CustomEvent("secretary:widget-saved", { detail: { id: "tags" } }));
     await Promise.all([loadTags(), loadSources()]);
   } catch (error) { toast(error.message, true); }
@@ -993,7 +1119,7 @@ function renderSourceTagPicker(selectedTags = []) {
   const selected = new Set(selectedTags.map((tag) => tag.id));
   const picker = $("sourceTagPicker");
   if (!tagsState.length) {
-    picker.innerHTML = `<p class="hint">${tr("Справочник пуст. Сначала добавьте проект во вкладке «Проекты».")}</p>`;
+    picker.innerHTML = `<p class="hint">${tr("Справочник пуст. Сначала добавьте пространство во вкладке «Пространства».")}</p>`;
     return;
   }
   picker.innerHTML = tagsState.map((tag) => `
@@ -1490,7 +1616,31 @@ $("sourceLinkExample").addEventListener("click", () => {
 $("sourceList").addEventListener("click", sourceAction);
 $("sourceList").addEventListener("click", pluginAction);
 $("tagCreateForm").addEventListener("submit", createTag);
+$("newSpaceButton").addEventListener("click", () => openSpaceCreate());
+$("spaceCreateCancel").addEventListener("click", () => $("spaceCreateDialog").close());
+$("spaceCreateDialog").addEventListener("cancel", event => { if (spaceCreatePending) event.preventDefault(); });
 $("tagList").addEventListener("click", tagAction);
+$("tagList").addEventListener("input", event => {
+  const row = event.target.closest(".tag-row");
+  if (!row || !event.target.matches(".tag-name")) return;
+  const tag = tagsState.find(item => item.id === row.dataset.tagId);
+  row.querySelector('[data-tag-action="save"]').disabled = event.target.value === tag?.name;
+});
+$("tagList").addEventListener("keydown", event => {
+  if (event.key !== "Enter" || !event.target.matches(".tag-name")) return;
+  event.preventDefault();
+  event.target.closest(".tag-row").querySelector('[data-tag-action="save"]').click();
+});
+$("spaceMoveForm").addEventListener("submit", submitSpaceMove);
+$("spaceMoveCancel").addEventListener("click", () => $("spaceMoveDialog").close());
+$("spaceMoveDialog").addEventListener("cancel", event => { if (spaceMovePending) event.preventDefault(); });
+$("tags").addEventListener("dragstart", startSpaceDrag);
+$("tags").addEventListener("dragover", overSpaceDrop);
+$("tags").addEventListener("dragleave", event => {
+  if (!event.currentTarget.contains(event.relatedTarget)) clearSpaceDrop();
+});
+$("tags").addEventListener("drop", dropSpace);
+$("tags").addEventListener("dragend", endSpaceDrag);
 registerModelContextTools();
 
 request("/settings").then(populateSettings).catch((error) => toast(error.message, true));

@@ -13,16 +13,18 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-PLUGINS = ("jira", "confluence", "mts_link", "gitlab", "microsoft_office", "plantuml", "mermaid", "drawio")
+PLUGINS = ("jira", "confluence", "mts_link", "gitlab", "office", "plantuml", "mermaid", "drawio")
 
 
 def build(destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     # Reused build directories must not ship the retired executable alongside its skill.
     (destination / "mr_workflow.secretary-plugin").unlink(missing_ok=True)
+    # The Office package keeps its installed ID but has a new distribution name.
+    (destination / "microsoft_office.secretary-plugin").unlink(missing_ok=True)
     metadata = []
     for name in PLUGINS:
-        if name in {"microsoft_office", "plantuml", "mermaid", "drawio"}:
+        if name in {"office", "plantuml", "mermaid", "drawio"}:
             # Always bundle the current source and locked dependencies, never a
             # stale locally built Node.js runtime.
             npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
@@ -39,7 +41,7 @@ def build(destination: Path) -> None:
             raise ValueError(f"Invalid bundled plugin size: {name}")
         with zipfile.ZipFile(package) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            expected_id = {"mts_link": "mts_link_meetings", "microsoft_office": "microsoft_office", "plantuml": "plantuml", "mermaid": "mermaid", "drawio": "drawio"}.get(name, f"{name}_resources")
+            expected_id = {"mts_link": "mts_link_meetings", "office": "microsoft_office", "plantuml": "plantuml", "mermaid": "mermaid", "drawio": "drawio"}.get(name, f"{name}_resources")
             if manifest["id"] != expected_id:
                 raise ValueError(f"Unexpected bundled plugin ID: {name}")
             for file, expected in manifest["sha256"].items():

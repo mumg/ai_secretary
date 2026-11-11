@@ -1,0 +1,20 @@
+{
+  "id": "chat-program-research-only-final",
+  "kind": "chat_program_research_only_final",
+  "status": "implemented",
+  "condition": "A synthetic architecture request requires source research, a saved draw.io file and a preview. The first batch reads two source records and saves research, but omits continue_execution. Its assertions cover only those reads.",
+  "reported_behavior": "The host marks the batch verified and enters an answer-only final contract. The model reports completion.status=blocked because file creation and preview remain, and asks the user to continue the work. The request is marked completed despite successful research and available next actions.",
+  "expected_behavior": "Batch verification does not mean the entire goal is achieved. Final assessment can return action=continue with remaining work. Legacy answer/blocked from a successful batch also returns to planning, retaining the goal, memory references and completed-call ledger. The next batch uses the saved source and displays the preview without repeating prior work. Repeated incomplete final assessments are bounded and pause rather than falsely complete the request.",
+  "validation": "Synthetic integration checks added for explicit continuation, legacy blocked final and deterministic blocked final, including worker restart, saved source reuse and exactly one save/preview. A bounded-recovery check is registered too. Tests have not been run; live LLM verification remains unperformed.",
+  "local_installation": {
+    "version": "0.8.62+dev.20261108193630",
+    "artifact": "AI-Secretary-0.8.62+dev.20261108193630-mac-universal.dmg",
+    "sha256": "235dbf165c7a905ef460428f54dfec430848ddc5e221091e3a82a243d52d7bbb",
+    "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and database, embedding, parser, API and worker running. New execution-plan and result-log implementation markers present in installed runtime; desktop window ready. Tests and a new live LLM scenario were not run."
+  },
+  "remaining_validation": "Executable coverage now checks replacement plans and executable first steps returned directly by the final assessment, worker restart and single source-save/preview execution. Legacy deterministic_answer does not bypass final LLM assessment. Compatibility recovery limits remain covered. Test binary compiles, but tests have not been executed; local installation is recorded below.",
+  "checks": [
+    "TestChatExecutionPipelineReplansInFinalResponseAfterRestart",
+    "TestChatFailedBatchKeepsStepCurrent"
+  ]
+}

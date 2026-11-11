@@ -1,0 +1,14 @@
+{
+  "id": "chat-undeclared-inspection",
+  "kind": "chat_undeclared_inspection",
+  "status": "implemented",
+  "condition": "A synthetic plugin provides a preview but declares no inspection dependency.",
+  "reported_behavior": "The model extrapolates a general inspection rule and searches for a nonexistent inspector. A real Word probe received both Word and unrelated compact PowerPoint contracts and repeatedly selected the latter with Word arguments.",
+  "expected_behavior": "Expose inspection_required=false and allow preview without inventing or requiring an inspector. Context-reference sibling expansion is scoped to the primary context-capable plugin. A schema mismatch may identify only a unique compatible declared sibling, without executing it.",
+  "checks": [
+    "TestUndeclaredInspectionIsNotInventedForPlugin",
+    "TestChatDiscoveryDoesNotPromoteAnotherDocumentFamily",
+    "TestToolArgumentsIdentifyOnlyUniqueDeclaredSibling"
+  ],
+  "validation": "Initial real probe searched no invented inspector, but paused on a mismatched PowerPoint call. A separate selection probe repeated during applicability. Follow-up focused checks and a fresh real probe after installation are required."
+}

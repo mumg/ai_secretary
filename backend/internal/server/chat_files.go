@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-var chatInputTypes = map[string]string{".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv"}
+var chatInputTypes = map[string]string{".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv", ".yaml": "application/yaml", ".yml": "application/yaml", ".json": "application/json"}
 
 func slicesContainsFile(files []M, id string) bool {
 	for _, file := range files {
@@ -43,7 +43,7 @@ func (q *request) chatFileMetadata(file M) M {
 			readers = append(readers, str(reader, "id"))
 		}
 	}
-	if slices.Contains([]string{".pdf", ".txt", ".md", ".csv"}, strings.ToLower(filepath.Ext(str(file, "filename")))) {
+	if chatInputTypes[strings.ToLower(filepath.Ext(str(file, "filename")))] != "" {
 		readers = append(readers, "core.files.read_text")
 	}
 	result["read_tools"] = readers
@@ -119,7 +119,7 @@ func (s *Server) chatFileRoutes() {
 func (q *request) hostFileReadText(parameters M) M {
 	file := q.one("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", str(parameters, "file_id"))
 	ext := strings.ToLower(filepath.Ext(str(file, "filename")))
-	if !slices.Contains([]string{".pdf", ".txt", ".md", ".csv"}, ext) {
+	if chatInputTypes[ext] == "" {
 		fail(422, "Use the file reader declared by the installed plugin")
 	}
 	if ext != ".pdf" {

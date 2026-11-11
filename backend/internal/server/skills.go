@@ -85,37 +85,43 @@ func (q *request) skillSearch(query string, limit int) []M {
 	if limit < 1 || limit > 20 {
 		limit = 10
 	}
-	type candidate struct {
-		record M
-		score  int
+	if strings.TrimSpace(query) == "" {
+		return q.rows("SELECT id,description,digest FROM installed_skills WHERE enabled ORDER BY id LIMIT $1", limit)
 	}
-	matches := []candidate{}
-	words := toolWords(query)
-	for _, skill := range q.rows("SELECT id,description,digest FROM installed_skills WHERE enabled ORDER BY id") {
-		score := 0
-		hay := strings.ToLower(str(skill, "id") + " " + str(skill, "description"))
-		for _, word := range words {
-			if strings.Contains(hay, word) {
-				score++
-			}
-		}
-		if strings.Contains(strings.ToLower(query), str(skill, "id")) {
-			score += 10
-		}
-		if score > 0 || len(words) == 0 {
-			matches = append(matches, candidate{skill, score})
+	words := []string{}
+	for _, word := range toolWords(query) {
+		if !toolStopWord(word) {
+			words = append(words, word)
 		}
 	}
-	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
-	result := []M{}
-	for _, item := range matches {
-		if len(result) >= limit {
-			break
+	// Stem the query and descriptions in the database's UTF-8 dictionaries.
+	// Russian stop words must not survive through the English dictionary.
+	rows := q.rows(`WITH terms AS (
+ SELECT DISTINCT unnest(tsvector_to_array(to_tsvector(
+ CASE WHEN term ~ '[А-Яа-яЁё]' THEN 'russian'::regconfig ELSE 'english'::regconfig END,term))) AS lexeme
+ FROM unnest($1::text[]) term
+ ) SELECT s.id,s.description,s.digest,(SELECT count(*) FROM terms q WHERE q.lexeme=ANY(tsvector_to_array(
+ to_tsvector('russian',s.id||' '||s.description)||to_tsvector('english',s.id||' '||s.description)))) AS match_score
+ FROM installed_skills s WHERE s.enabled ORDER BY s.id`, words)
+	matches := []M{}
+	for _, row := range rows {
+		if skillExplicitlyNamed(query, str(row, "id")) {
+			row["match_score"] = num(row, "match_score") + 10
 		}
-		result = append(result, item.record)
+		if num(row, "match_score") > 0 {
+			matches = append(matches, row)
+		}
 	}
-	return result
+	sort.SliceStable(matches, func(i, j int) bool { return num(matches[i], "match_score") > num(matches[j], "match_score") })
+	if len(matches) > limit {
+		matches = matches[:limit]
+	}
+	for _, row := range matches {
+		delete(row, "match_score")
+	}
+	return matches
 }
+
 func (q *request) skillRead(id string) M {
 	skill := q.skillRecord(id, true)
 	result := q.skillPublic(skill)
@@ -141,6 +147,7 @@ func (q *request) skillReadFile(id string, offset, limit int) M {
 		file["usage"] = "Передайте id как file_id в поддерживающий этот формат инструмент плагина"
 		return file
 	}
+	file["usage"] = "Это текстовый ресурс: используй text как содержимое. Передавай id в файловый инструмент только при совпадении формата ресурса с контрактом инструмента; Markdown-инструкция не является диаграммой или документом-шаблоном."
 	runes := []rune(string(data))
 	if offset > len(runes) {
 		offset = len(runes)
@@ -253,6 +260,18 @@ func (q *request) previewSkillPackage(p skillPackage) M {
 
 func (s *Server) skillRoutes() {
 	s.skillCatalogRoutes()
+	s.route("GET /api/v1/skills/{skill}/files/{path...}", true, func(q *request) any {
+		name := q.r.PathValue("path")
+		if !skillPackagePath(name) {
+			fail(422, "Некорректный путь ресурса")
+		}
+		rows := q.rows(`SELECT f.path,f.media_type,encode(f.content,'base64') AS bytes FROM skill_files f JOIN installed_skills s ON s.id=f.skill_id WHERE s.enabled AND s.id=$1 AND f.path=$2`, q.r.PathValue("skill"), name)
+		if len(rows) == 0 {
+			fail(404, "Ресурс навыка недоступен")
+		}
+		file := rows[0]
+		return pluginFileDownload{must(base64.StdEncoding.DecodeString(str(file, "bytes"))), path.Base(name), str(file, "media_type")}
+	})
 	s.route("GET /api/v1/admin/skills", true, func(q *request) any {
 		items := []M{}
 		for _, skill := range q.rows("SELECT * FROM installed_skills ORDER BY id") {

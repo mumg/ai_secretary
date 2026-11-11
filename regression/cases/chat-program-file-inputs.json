@@ -1,0 +1,12 @@
+{
+  "id": "chat-program-file-inputs",
+  "kind": "chat_program_file_inputs",
+  "status": "implemented",
+  "condition": "A synthetic diagram task starts with only research data and no file.",
+  "reported_behavior": "The model selects a file-editing tool and passes a working-memory ID as file_id.",
+  "expected_behavior": "Expose actual file metadata separately in input.files, hide existing-file mutations until an input is present, preserve create/preview chaining, and never promote a memory ID to a file. When a saved file exists, generation guidance leads with the actual file input and direct selection example rather than a memory-artifact read example.",
+  "remaining_validation": "Executable checks compiled; regression suite not executed. A related live C1 architecture scenario completed successfully in a fresh chat, and its saved source and preview were rechecked after full application installation.",
+  "checks": [
+    "TestTemporaryFileDestinationIgnoresProjectHint"
+  ]
+}

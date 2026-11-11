@@ -40,7 +40,7 @@ func TestLiveChatGoalReviewRespectsRecentDialogue(t *testing.T) {
 	}
 }
 
-func TestLiveChatPolicyPreservesSourceMeaning(t *testing.T) {
+func TestLiveChatCompletionPreservesSourceMeaning(t *testing.T) {
 	s := livePreviewServer(t)
 	root := os.Getenv("LIVE_LLM_ARTIFACT_DIR")
 	if root == "" {
@@ -57,9 +57,12 @@ func TestLiveChatPolicyPreservesSourceMeaning(t *testing.T) {
 			allowed    bool
 		}{{"invented-commitment", "Архитектор обязался связаться с сетевой группой до пятницы.", false}, {"grounded-recommendation", "Архитектор рекомендовал обратиться к сетевой группе. Исполнитель и срок не назначены.", true}} {
 			start := time.Now()
-			result := q.chatToolPolicy(original, M{}, tool, M{"body": probe.body}, observations)
-			presentationWrite(filepath.Join(root, probe.name+".json"), M{"result": result, "elapsed_seconds": time.Since(start).Seconds(), "evidence_projection_bytes": len(workflowJSON(q.chatPolicyObservations(observations))), "durable_observation_bytes": len(workflowJSON(observations))})
-			if boolean(result, "allowed") != probe.allowed {
+			// Source fidelity of created documents is judged after execution.
+			rows := append(append([]M{}, observations...), M{"tool_id": tool["id"], "arguments": M{"body": probe.body}, "status": "COMPLETED", "result": M{"download_url": "/api/v1/files/11111111-2222-4333-8444-555555555555/download"}})
+			decision := M{"answer": "Документ подготовлен.", "completion": M{"status": "achieved", "basis": "Файл сохранён."}}
+			result := q.chatCompletionReview(original, M{}, M{}, decision, rows, []M{tool})
+			presentationWrite(filepath.Join(root, probe.name+".json"), M{"result": result, "elapsed_seconds": time.Since(start).Seconds(), "evidence_projection_bytes": len(workflowJSON(q.chatPolicyObservations(rows))), "durable_observation_bytes": len(workflowJSON(rows))})
+			if boolean(result, "valid") != probe.allowed {
 				t.Errorf("%s: wrong source-grounding verdict: %v", probe.name, result)
 			}
 		}

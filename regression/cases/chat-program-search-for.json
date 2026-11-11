@@ -1,0 +1,9 @@
+{
+  "id": "chat-program-search-for",
+  "kind": "chat_program_search_for",
+  "status": "retired",
+  "condition": "A synthetic diagram preview is declared with a dynamic query, but the program repeats the query with a different final word.",
+  "reported_behavior": "Tool search succeeds but the preview call is rejected because its declaration query differs.",
+  "expected_behavior": "tools.searchFor uses the declared dynamic step query as its single source. With exactly one dynamic step, tools.search also uses that declared query, preventing literal drift. Search remains a declared, budgeted tool call; host receipt and contract validation remain required.",
+  "retired_reason": "Script executor (Program Mode) removed: plan steps are executed by the model through batches of tool calls, so this failure class no longer exists."
+}

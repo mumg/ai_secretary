@@ -1,0 +1,10 @@
+{
+  "id": "chat-failed-task-continuation",
+  "kind": "chat_failed_task_continuation",
+  "status": "implemented",
+  "condition": "A synthetic task reads a method and a paginated guide, accepts a plan and then fails before saving its first working document. A new request says continue and explicitly selects the failed task.",
+  "reported_behavior": "The next agent has skills=[], loses method resources and task progress, confuses a message request_id with a working-context id and manually corrupts an artifact UUID while trying to recover.",
+  "expected_behavior": "Restore the selected task method and versioned resource references, supply the prior plan and failure as context, preserve valid artifact pointers and call evidence, and make typed message readers available without technical user hints. Keep current preferences, version checks, session boundaries and action authorization in force.",
+  "validation": "All six continuation checks passed with -race in an isolated UTF8 PostgreSQL database with en_US.UTF-8 locale and verified Cyrillic lowercase (10.134s), including checkpoint restoration, repeated continuation, method lifecycle, session isolation, typed readers and the autonomous mock workflow without user hints.",
+  "remaining_validation": "Local build 0.8.62+dev.20261109094040 installed, server readiness and installed artifact digest verified. The previous chat is excluded from context, so live method restoration and a clean autonomous continuation with the real model remain unverified."
+}

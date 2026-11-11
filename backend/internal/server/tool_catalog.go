@@ -16,19 +16,24 @@ import (
 // Published tools are also workflow components. There is one contract and one
 // durable executor; the catalog never grants permission to an unavailable source.
 type pluginTool struct {
-	PreviewFormat     string `json:"preview_format,omitempty"`
-	PreviewExportTool string `json:"preview_export_tool,omitempty"`
-	BinaryOutput      bool   `json:"binary_output,omitempty"`
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	Description       string `json:"description"`
-	Instructions      string `json:"instructions"`
-	Version           int    `json:"version"`
-	InputSchema       M      `json:"input_schema"`
-	OutputSchema      M      `json:"output_schema"`
-	Examples          []M    `json:"examples,omitempty"`
-	SideEffects       bool   `json:"side_effects"`
-	Idempotent        bool   `json:"idempotent"`
+	ContextPatchOutput string                `json:"context_patch_output,omitempty"`
+	RequiresInspection *pluginToolInspection `json:"requires_inspection,omitempty"`
+	PreviewFormat      string                `json:"preview_format,omitempty"`
+	PreviewExportTool  string                `json:"preview_export_tool,omitempty"`
+	BinaryOutput       bool                  `json:"binary_output,omitempty"`
+	ID                 string                `json:"id"`
+	Name               string                `json:"name"`
+	Description        string                `json:"description"`
+	Instructions       string                `json:"instructions"`
+	Version            int                   `json:"version"`
+	InputSchema        M                     `json:"input_schema"`
+	OutputSchema       M                     `json:"output_schema"`
+	Examples           []M                   `json:"examples,omitempty"`
+	SideEffects        bool                  `json:"side_effects"`
+	Idempotent         bool                  `json:"idempotent"`
+	// Chat context flag required to run the tool; "none" for an effect that
+	// needs no user permission. Absent means the host default.
+	RequiresPermission string `json:"requires_permission,omitempty"`
 }
 
 func (t *pluginTool) UnmarshalJSON(raw []byte) error {
@@ -56,10 +61,39 @@ func validPluginTools(items []pluginTool, components []workflowPluginComponent, 
 		seen[c.ID] = true
 	}
 	for _, t := range items {
+		if field := t.ContextPatchOutput; field != "" {
+			if !pluginMetricName.MatchString(field) || t.SideEffects || !t.Idempotent || t.BinaryOutput || t.PreviewFormat != "" || str(obj(obj(t.OutputSchema, "properties"), field), "type") != "array" || obj(t.InputSchema, "properties")["context_id"] == nil || obj(t.InputSchema, "properties")["context_revision"] == nil {
+				return false
+			}
+		}
+		if rule := t.RequiresInspection; rule != nil {
+			if !pluginMetricName.MatchString(rule.ToolID) || rule.ToolID == t.ID || len(rule.DataFields) == 0 || len(rule.DataFields) > 32 {
+				return false
+			}
+			var inspector *pluginTool
+			for i := range items {
+				if items[i].ID == rule.ToolID {
+					inspector = &items[i]
+				}
+			}
+			if inspector == nil || inspector.RequiresInspection != nil || inspector.SideEffects || !inspector.Idempotent || inspector.BinaryOutput || inspector.PreviewFormat != "" || str(obj(obj(inspector.OutputSchema, "properties"), "ok"), "type") != "boolean" {
+				return false
+			}
+			seenFields := map[string]bool{}
+			for _, field := range rule.DataFields {
+				if field == "" || seenFields[field] || obj(t.InputSchema, "properties")[field] == nil || obj(inspector.InputSchema, "properties")[field] == nil {
+					return false
+				}
+				seenFields[field] = true
+			}
+		}
 		if (t.PreviewFormat != "" && (t.PreviewFormat != "slides" && t.PreviewFormat != "pages" || t.BinaryOutput || !t.SideEffects || !t.Idempotent || t.PreviewExportTool != "" && !pluginMetricName.MatchString(t.PreviewExportTool) || t.PreviewFormat == "slides" && t.PreviewExportTool == "")) || (t.PreviewFormat == "" && t.PreviewExportTool != "") {
 			return false
 		}
 		if t.BinaryOutput && (!t.SideEffects || !t.Idempotent) {
+			return false
+		}
+		if t.RequiresPermission != "" && t.RequiresPermission != chatPermissionNone && !chatPermissionKnown(t.RequiresPermission) {
 			return false
 		}
 		if !pluginMetricName.MatchString(t.ID) || seen[t.ID] || clean(t.Name) == "" || len(t.Name) > 500 || clean(t.Instructions) == "" || len(t.Instructions) > 16000 || len(t.Description) > 4000 || t.Version < 1 || t.Version > 1000 || len(workflowJSON(t.Examples)) > 16384 {
@@ -89,8 +123,15 @@ func pluginToolComponents(manifest M) []M {
 		readers[str(reader, "tool_id")] = reader
 	}
 	for _, raw := range workflowRecords(manifest["tools"]) {
-		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"], "binary_output": raw["binary_output"], "preview_format": raw["preview_format"], "preview_export_tool": raw["preview_export_tool"], "file_transport": manifest["file_transport"]})
+		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"], "binary_output": raw["binary_output"], "preview_format": raw["preview_format"], "preview_export_tool": raw["preview_export_tool"], "file_transport": manifest["file_transport"], "requires_permission": raw["requires_permission"]})
 		item := items[len(items)-1]
+		if field := str(raw, "context_patch_output"); field != "" {
+			item["context_patch_output"] = field
+			item["llm_instructions"] = str(item, "llm_instructions") + " Автоматические подстройки из объявленного context_patch_output ядро сохраняет в той же рабочей записи с проверкой версии. Используй фактическую context_ref из результата; не применяй те же автоматические правки повторно. Для вызова без context_id сохрани возвращённый нормализованный объект перед следующим действием."
+		}
+		if inspection := obj(raw, "requires_inspection"); len(inspection) > 0 {
+			item["requires_inspection"] = inspection
+		}
 		if str(raw, "preview_format") != "" {
 			// The plugin declares its own metadata schema. The persisted result
 			// is the host-owned artifact descriptor, not that raw metadata.
@@ -98,7 +139,7 @@ func pluginToolComponents(manifest M) []M {
 		}
 		item["parameters_schema"] = chatContextComponentSchema(item)
 		if item["file_transport"] == "binary" && obj(obj(item, "parameters_schema"), "properties")["context_id"] != nil && obj(obj(item, "parameters_schema"), "properties")["context_patch"] != nil {
-			item["llm_instructions"] = str(item, "llm_instructions") + " Для точечной правки с немедленным выполнением передай context_id, context_revision и context_patch — массив операций JSON Patch (op/path/value, from для move/copy). Ядро проверит и сохранит новую версию и выполнит этот инструмент без промежуточного обращения к модели. Не делай отдельный save перед таким вызовом. context_patch изменяет рабочую запись; нужны указания пользователя на правку. Ошибка в изменениях или схеме не изменяет запись."
+			item["llm_instructions"] = str(item, "llm_instructions") + " Для точечной правки с немедленным выполнением передай context_id, context_revision и context_patch — массив операций JSON Patch (op/path/value, from для move/copy). Ядро проверит и сохранит новую версию и выполнит этот инструмент без промежуточного обращения к модели. Результат содержит context_ref с фактическими id и revision записи; после context_patch используй именно эту новую revision в следующем вызове. Не вычисляй и не угадывай версию. Не делай отдельный save перед таким вызовом. context_patch изменяет рабочую запись; нужны указания пользователя на правку. Ошибка в изменениях или схеме не изменяет запись."
 		}
 		if reader := readers[str(raw, "id")]; reader != nil {
 			items[len(items)-1]["file_reader"] = reader
@@ -108,15 +149,21 @@ func pluginToolComponents(manifest M) []M {
 }
 func (q *request) toolCatalog() []M {
 	items := []M{}
-	hasCalendars := len(q.calendarSources()) > 0
-	for _, c := range q.workflowCatalog() {
-		if !hasCalendars && (c["id"] == "core.calendar.availability" || c["id"] == "core.calendar.event_create") {
-			continue
-		}
+	for _, c := range q.workflowAvailableCatalog() {
 		if !boolean(c, "tool") {
 			continue
 		}
 		items = append(items, M{"id": c["id"], "name": c["name"], "description": c["description"], "instructions": c["llm_instructions"], "version": c["version"], "input_schema": c["parameters_schema"], "output_schema": c["output_schema"], "examples": c["examples"], "side_effects": boolean(c, "side_effects"), "idempotent": boolean(c, "idempotent"), "source_id": c["source_id"], "source_label": c["source_label"]})
+		items[len(items)-1]["output_schema"] = toolCatalogResultSchema(c)
+		items[len(items)-1]["requires_permission"] = chatToolPermission(c)
+		items[len(items)-1]["inspection_required"] = len(obj(c, "requires_inspection")) > 0
+		items[len(items)-1]["supports_context_reference"] = toolAcceptsContextReference(c)
+		if field := str(c, "context_patch_output"); field != "" {
+			items[len(items)-1]["context_patch_output"] = field
+		}
+		if inspection := obj(c, "requires_inspection"); len(inspection) > 0 {
+			items[len(items)-1]["requires_inspection"] = inspection
+		}
 		if str(c, "preview_format") != "" {
 			items[len(items)-1]["preview_format"] = c["preview_format"]
 			items[len(items)-1]["preview_export_tool"] = c["preview_export_tool"]
@@ -140,6 +187,42 @@ func toolStopWord(word string) bool {
 
 func toolWords(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+func toolLexicalScore(query string, item M) float64 {
+	words := toolWords(query)
+	phrase := " " + strings.Join(words, " ") + " "
+	mentions := func(value string) bool {
+		needle := strings.Join(toolWords(value), " ")
+		return needle != "" && strings.Contains(phrase, " "+needle+" ")
+	}
+	id := str(item, "id")
+	owner, local, plugin := strings.Cut(id, ":")
+	score := 0.0
+	if mentions(id) {
+		score += 100
+	}
+	if plugin && mentions(local) {
+		score += 80
+	}
+	if plugin && (mentions(owner) || mentions(str(item, "source_label"))) {
+		score += 24
+	}
+	name := strings.ToLower(id + " " + str(item, "name"))
+	hay := strings.ToLower(str(item, "description") + " " + str(item, "instructions"))
+	seen := stringSet{}
+	for _, word := range words {
+		if seen[word] || toolStopWord(word) {
+			continue
+		}
+		seen[word] = true
+		if strings.Contains(name, word) {
+			score += 4
+		} else if strings.Contains(hay, word) {
+			score += 1
+		}
+	}
+	return score
 }
 func toolCosine(a, b []float32) float64 {
 	if len(a) == 0 || len(a) != len(b) {
@@ -166,27 +249,17 @@ func (q *request) searchTools(query string, limit int) M {
 		fail(422, "Tool search query too long")
 	}
 	scores := make([]float64, len(items))
-	texts := make([]string, len(items))
+	exact := false
 	for i, item := range items {
-		texts[i] = str(item, "id") + " " + str(item, "name") + " " + str(item, "description") + " " + str(item, "instructions")
-		hay := strings.ToLower(texts[i])
-		if strings.EqualFold(strings.TrimSpace(query), str(item, "id")) {
-			scores[i] += 100
-		}
-		for _, word := range toolWords(query) {
-			if toolStopWord(word) {
-				continue
-			}
-			if strings.Contains(hay, word) {
-				scores[i] += 1
-			}
-		}
+		scores[i] = toolLexicalScore(query, item)
+		_, local, plugin := strings.Cut(str(item, "id"), ":")
+		exact = exact || strings.EqualFold(strings.TrimSpace(query), str(item, "id")) || plugin && strings.EqualFold(strings.TrimSpace(query), local)
 	}
 	mode := "lexical"
 	// Cache only public tool definitions, never queries or contact/calendar data.
 	ctx, cancel := context.WithTimeout(withEmbeddingTrace(q.ragContext(), "tool_catalog_search", ""), 4*time.Second)
 	defer cancel()
-	if len(items) > 0 {
+	if len(items) > 0 && !exact {
 		if profile, err := ragCurrentProfile(ctx); err == nil {
 
 			// Interactive discovery uses completed background work. Building tool

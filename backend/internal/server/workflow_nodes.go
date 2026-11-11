@@ -76,6 +76,9 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 	if n.Type == "builtin.chat.answer" {
 		return q.workflowChatAnswer(n, env, step, run)
 	}
+	if n.Type == "core.chat_program" {
+		fail(422, "Сохранённые программы чата больше не поддерживаются: шаги поручения выполняет модель. Пересоздайте функцию из инструментов каталога")
+	}
 	if n.Type == "core.workflow.save" {
 		return q.workflowSaveFunction(n, env, step, run)
 	}
@@ -146,11 +149,15 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowChatContextTool(n, env, step, run)
 	case "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget", "core.memory.clear":
 		return q.workflowMemoryTool(n, env, step, run)
+	case "core.knowledge.list", "core.knowledge.read", "core.knowledge.diagnose", "core.knowledge.ignore", "core.knowledge.reanalyze":
+		return q.workflowKnowledgeTool(n, env)
+	case "core.links.search", "core.links.list", "core.links.create", "core.links.remove":
+		return q.workflowContextLinks(n, env)
 	case "core.archive.search":
 		return q.workflowArchiveSearch(n, env)
 	case "core.skills.activate":
 		return q.workflowActivateSkill(n, env)
-	case "core.skills.search", "core.skills.read", "core.skills.read_file":
+	case "core.skills.search", "core.skills.read", "core.skills.read_file", "core.skills.preview", "core.skills.save":
 		return q.workflowSkillTool(n, env)
 	case "core.assignments.explain", "core.application.capabilities", "core.tools.search", "core.people.request", "core.people.wait", "core.execution.interrupt_wait", "core.execution.wait", "core.context.refresh", "core.execution.result", "core.system.diagnose", "core.local_models.diagnose", "core.local_models.restart":
 		return q.workflowExecutionTool(n, env, step, run)
@@ -434,6 +441,9 @@ func (q *request) workflowPluginNode(n workflowNode, env, step, run M, component
 			fail(422, "Рабочий контекст не соответствует инструменту: "+problem)
 		}
 	}
+	if problem := q.workflowToolInspectionProblem(component, p, contextRef, env, run, mutation != nil); problem != "" {
+		fail(422, problem)
+	}
 	if str(component, "preview_format") != "" {
 		if str(run, "object_type") != "chat" || run["mode"] != "live" {
 			fail(422, "Предпросмотр доступен в AI-чате")
@@ -454,14 +464,25 @@ func (q *request) workflowPluginNode(n workflowNode, env, step, run M, component
 		return "WAITING_PLUGIN", []int{}
 	}
 	q.wfExec(`UPDATE wf_steps SET operation=$2 WHERE id=$1`, step["id"], workflowJSON(M{"plugin_id": component["plugin_id"], "component": component["id"], "digest": component["digest"], "parameters": p, "mode": run["mode"], "side_effects": sideEffects, "idempotent": component["idempotent"]}))
-	if str(component, "preview_format") != "" || contextRef != nil {
+	if str(component, "preview_format") != "" || contextRef != nil || str(component, "context_patch_output") != "" {
 		op := obj(q.wfOne("SELECT operation FROM wf_steps WHERE id=$1", step["id"]), "operation")
+		if field := str(component, "context_patch_output"); field != "" {
+			op["context_patch_output"] = field
+		}
 		if str(component, "preview_format") != "" {
 			op["preview_action"] = "render"
 			op["preview_format"] = component["preview_format"]
 		}
 		if contextRef != nil {
 			op["context_ref"] = contextRef
+			if str(component, "context_patch_output") != "" {
+				row := q.chatContextRecord(str(contextRef, "id"), q.previewSession(obj(env, "original")), false)
+				keys := []string{}
+				for key := range obj(row, "value") {
+					keys = append(keys, key)
+				}
+				op["context_source_keys"] = keys
+			}
 		}
 		q.wfExec("UPDATE wf_steps SET operation=$2 WHERE id=$1", step["id"], workflowJSON(op))
 	}

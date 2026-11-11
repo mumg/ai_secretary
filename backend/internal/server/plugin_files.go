@@ -182,7 +182,10 @@ func (q *request) saveToolFileStream(plugin M, body M, input io.Reader, size int
 			fail(403, "Project folder is not granted to this plugin")
 		}
 		q.memoryProject(project)
-	} else if destination != "temporary" || project != "" {
+	} else if destination == "temporary" {
+		// Explicit temporary output never inherits or uses a project hint.
+		project = ""
+	} else {
 		fail(422, "Invalid file destination")
 	}
 	if operation != nil {
@@ -347,6 +350,20 @@ func (s *Server) pluginFileRoutes() {
 				}
 				return result
 			case "read":
+				// Connectors may read a host file explicitly passed to this leased
+				// operation, using the same bounded input resolution as processors.
+				if workflowHasFileID(obj(obj(step, "operation"), "parameters"), str(b, "file_id")) {
+					inputs, problem := q.pluginBinaryInputs(p, step)
+					if problem != "" {
+						if strings.HasPrefix(problem, "Input file is unavailable") {
+							fail(404, problem)
+						}
+						fail(422, problem)
+					}
+					if input := inputs[str(b, "file_id")]; input != nil {
+						return input
+					}
+				}
 				if input := q.pluginSkillFileInput(step, str(b, "file_id")); input != nil {
 					return input
 				}
@@ -365,4 +382,31 @@ func (s *Server) pluginFileRoutes() {
 			}
 		})
 	}
+}
+
+// Explicit argument binding does not grant connectors file browsing or paths.
+func workflowHasFileID(value any, id string) bool {
+	if !validUUID(id) {
+		return false
+	}
+	switch v := value.(type) {
+	case M:
+		for k, x := range v {
+			if k == "file_id" && x == id {
+				return true
+			}
+			if workflowHasFileID(x, id) {
+				return true
+			}
+		}
+	case map[string]any:
+		return workflowHasFileID(M(v), id)
+	case []any:
+		for _, x := range v {
+			if workflowHasFileID(x, id) {
+				return true
+			}
+		}
+	}
+	return false
 }

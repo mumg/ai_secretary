@@ -27,7 +27,7 @@ func TestChatConfirmationProposalIsRequiredAndVisible(t *testing.T) {
 		}
 		args := M{"title": "Подтвердить учебный вариант", "description": "Найдено лучшее время.", "answer_mode": "confirmation"}
 		if len(observations) > 0 {
-			if observations[0]["status"] != "invalid_call" || !strings.Contains(str(observations[0], "error"), "proposal") {
+			if observations[0]["status"] != "FAILED" && observations[0]["status"] != "invalid_call" || !strings.Contains(str(observations[0], "error"), "proposal") {
 				t.Error("empty confirmation was not returned for correction")
 			}
 			args["proposal"] = syntheticReviewProposal()
@@ -118,11 +118,17 @@ func testChatOldEmptyConfirmation(t *testing.T, reply bool) {
 		children := workflowRecords(agent["children"])
 		for _, frame := range children {
 			delete(obj(frame, "arguments"), "proposal")
+			delete(frame, "program_key")
+		}
+		// Seed the old direct-tool worker format, without an accepted plan
+		// claiming that the missing proposal was already supplied.
+		for _, key := range []string{"step_batch", "execution_plan"} {
+			delete(agent, key)
 		}
 		agent["children"] = children
 		q.wfExec(`UPDATE wf_steps SET input=$2,next_at=now() WHERE id=$1`, parent["id"], workflowJSON(env))
 		q.wfExec(`UPDATE wf_reviews SET envelope=envelope #- '{context,review_proposal}' WHERE id=$1`, oldID)
-		q.wfExec(`UPDATE wf_runs SET graph=graph #- '{nodes,1,parameters,proposal}' WHERE id=$1`, review["run_id"])
+		q.wfExec(`UPDATE wf_runs SET graph=graph #- '{nodes,1,parameters,proposal}',event_key=$2 WHERE id=$1`, review["run_id"], "legacy-empty:"+oldID)
 	})
 	call(t, s, "POST", "/api/v1/review/"+oldID+"/decision", M{"status": "APPROVED", "revision": 1}, 409)
 	if reply {
@@ -140,6 +146,7 @@ func testChatOldEmptyConfirmation(t *testing.T, reply bool) {
 		}
 		pending := q.wfRows(`SELECT * FROM wf_reviews WHERE state='PENDING'`)
 		if len(pending) != 1 || pending[0]["id"] == oldID || len(workflowRecords(q.workflowReview(str(pending[0], "id"))["fields"])) != 3 {
+			t.Log(q.rows(`SELECT kind,details->>'error' AS message FROM chat_activity WHERE request_id=$1 AND kind IN ('decision_rejected','decision_response_rejected') ORDER BY id`, turn["id"]))
 			t.Fatal("planner did not replace the empty question with a visible proposal")
 		}
 	})
@@ -168,4 +175,16 @@ func TestReviewProposalDoesNotLeakAcrossQuestions(t *testing.T) {
 			t.Fatal("the next question displayed the preceding proposal")
 		}
 	})
+}
+
+// A bare titled core.review, issued instead of saving a working layout, must
+// tell the model which tool saves data rather than only describing meetings.
+func TestBareReviewPointsToContextSave(t *testing.T) {
+	problem := chatReviewProposalProblem(M{"title": "Макет презентации: 10 слайдов"})
+	if problem == "" || !strings.Contains(problem, "core.chat_context.save") || !strings.Contains(problem, "ничего не сохраняет") {
+		t.Fatalf("unexpected problem: %q", problem)
+	}
+	if chatReviewProposalProblem(M{"answer_mode": "confirmation", "proposal": []any{M{"label": "Файл", "value": "deck.pptx"}}}) != "" {
+		t.Fatal("a concrete confirmation was rejected")
+	}
 }

@@ -53,7 +53,7 @@ Full messages retain line breaks and indentation. The model can read long source
 
 Long conversations automatically retain a compact checkpoint of older facts, constraints and decisions with references to their messages. Recent turns and corrections remain separate. Checkpoints survive restart, and original messages remain fully accessible; no manual memory command is needed.
 
-**New chat** starts an independent conversation in the selected space or project. Select a conversation above the messages and ask follow-up questions: the server retains and uses only that chat’s history. **Delete chat** removes its questions, answers and pending jobs. Existing history is preserved in conversations for the corresponding project scopes. Conversations survive app restarts.
+**New chat** starts an independent conversation in the selected space. Select a conversation above the messages and ask follow-up questions: the server retains and uses only that chat’s history. **Delete chat** removes its questions, answers and pending jobs. Existing history is preserved in conversations for the corresponding space scopes. Conversations survive app restarts.
 
 ## Status and notifications
 
@@ -61,19 +61,19 @@ Long conversations automatically retain a compact checkpoint of older facts, con
 
 Under **Settings → Notifications**, choose immediate delivery, 15-minute digests, or important events only. Quiet hours delay notifications; daily digests and overdue reminders have separate controls. History imported when a source is first connected does not produce a flood of notifications. Mobile notifications also require Android or iOS permission.
 
-## Connections and projects
+## Connections and spaces
 
-**Connect** opens one type picker for mail, meetings, local folders, and plugin sources. For Confluence, one wizard configures the address, sign-in, pages/spaces, and projects. The same connection supports indexing, linked resources, and publishing; no separate data provider is needed.
+**Connect** opens one type picker for mail, meetings, local folders, and plugin sources. For Confluence, one wizard configures the address, sign-in, Confluence pages/spaces, and application spaces. The same connection supports indexing, linked resources, and publishing; no separate data provider is needed.
 
 Under **Settings → Connections**, add, verify, pause, edit, or remove a source. Mail sources need a server address, credentials, and secure-connection settings. MTS Link supports SSO; manually entered access tokens have a limited lifetime. **Task and assignment creation depth**, measured in days, prevents older imported events from generating new assignments while keeping them available as context.
 
-You can configure meeting-link extraction rules and test a URL in the source form. **Tags** group sources. Removing a source removes its active component status; previously imported archive records may remain according to installation settings.
+You can configure meeting-link extraction rules and test a URL in the source form. **Spaces** group sources. Removing a source removes its active component status; previously imported archive records may remain according to installation settings.
 
 On the **Plugins** tab, upload or remove a package. On the **Sources** tab, select **Connect source** and choose a type provided by the package. Each connection gets its own card for credentials, sign-in and activation. One package can serve multiple independently configured sources. Removing a package removes all its sources and saved credentials from settings. Imported-data retention depends on the plugin: GitLab removes its cards and analysis history with the source.
 
 For GitLab, create a source, enter the HTTPS URL and a PAT with `read_api` access, then select projects, groups, or both from the catalogs. A group includes projects in its subgroups; overlaps are processed once. Source details show names instead of IDs. Set the initial history depth in days and polling interval in seconds. The plugin creates one card per directly assigned issue or merge request, analyzes it with the configured LLM, and displays the result in the card. **Repeat analysis** checks for new issue comments or MR commits. Removing a project or group deletes cards and analysis history that are no longer in the selected scope.
 
-The **Microsoft Office** plugin is installed as a separate package and adds DOCX, XLSX and PPTX reading and creation tools to AI Chat. After configuring the source, open **Files and folders**, grant project folders and select the default save location. You can also upload documents and PNG/JPEG assets, download results and delete files there. Temporary files remain until you delete them; changing the default folder does not move existing files. Excel formulas are saved without recalculation. Plugins start when work is queued or synchronization is due and stop after completing work; their tool catalog remains available while idle.
+The **Microsoft Office** plugin is installed as a separate package and adds DOCX, XLSX and PPTX reading and creation tools to AI Chat. After configuring the source, open **Files and folders**, grant space folders and select the default save location. You can also upload documents and PNG/JPEG assets, download results and delete files there. Temporary files remain until you delete them; changing the default folder does not move existing files. Excel formulas are saved without recalculation. Plugins start when work is queued or synchronization is due and stop after completing work; their tool catalog remains available while idle.
 
 ## Attachments and SSO sign-in
 
@@ -122,17 +122,17 @@ The installed version appears at the bottom of the app and settings pages. Updat
 
 ## Memory and knowledge base
 
-In the web interface, Memory is next to Conversations. Select personal memory or a project, then search and filter entries by type and status. Generated summaries initially need review. Open an entry, inspect its evidence and save it as active when appropriate. You can add, edit or forget entries without deleting their original messages.
+In the web interface, Memory is next to Conversations. Select personal memory or a space, then search and filter entries by type and status. Generated summaries initially need review. Open an entry, inspect its evidence and save it as active when appropriate. You can add, edit or forget entries without deleting their original messages.
 
-Automatic email analysis, task extraction and assignment analysis use active common memory and memory from the source's assigned projects, including subprojects. Unconfirmed, expired and stale entries are excluded. An earlier decision provides context for the email; it does not create a new task or assignment by itself.
+Automatic email analysis, task extraction and assignment analysis use active common memory and memory from the source's assigned spaces, including nested spaces. Unconfirmed, expired and stale entries are excluded. An earlier decision provides context for the email; it does not create a new task or assignment by itself.
 
-In Settings → Projects, create roots and nested projects of any depth, or move a branch by changing its parent. Search and memory include all descendants of the selected project. Full paths distinguish duplicate names in separate branches. Move children before deleting their parent; linked folders and memory must also be handled explicitly first.
+In Settings → Spaces, create roots and nested spaces of any depth. Each space occupies one indented row. Use + to add a child, 💾 to save its name and − to delete it; the top + creates a root. Drag a space by its handle onto another space, or activate the handle to open the move dialog. The Top level option and drop zone move a branch to the root. Descendants, sources and memory stay attached; save pending edits before moving. Search and memory include all descendants of the selected space. Full paths distinguish duplicate names in separate branches. Move children before deleting their parent; linked folders and memory must also be handled explicitly first.
 
-Select the common space, a project with its descendants or All projects in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех проектов: …” saves personal memory for all projects. Switching projects does not include the other project's chat history.
+Select the common space, a space with its descendants or All spaces in chat. The explicit command “Запомни: …” saves an entry in the selected scope; “Запомни для всех пространств: …” saves personal memory for all spaces. Switching spaces does not include the other space's chat history.
 
 You can ask the chat to save a rule for later, retrieve saved information or delete a specific memory entry. For example: “Find the pilot rule and delete only that entry.” Include the relevant code or phrase when asking about a specific fact in a large entry.
 
-In Settings → Connections, choose Connect and select Local folders and select one or more directories on the server. Each selected folder becomes a separate source, including its nested files. Choose a project and exclusion patterns or leave the common space. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. macOS, Windows and Docker/Linux provide semantic search automatically using the bundled model. Chat reports when only keyword search is available during a model outage.
+In Settings → Connections, choose Connect and select Local folders and select one or more directories on the server. Each selected folder becomes a separate source, including its nested files. Choose a space and exclusion patterns or leave the common space. Disconnecting deletes its index, not its files. Synchronization is periodic and its status is shown on the folder card. A folder on another computer must first be made accessible to the server. macOS, Windows and Docker/Linux provide semantic search automatically using the bundled model. Chat reports when only keyword search is available during a model outage.
 
 EmbeddingGemma 2 and its engine are bundled with the macOS and Windows apps and the Linux Docker stack. They work without internet access or a separate installation. Android and iOS use the connected server’s model. PostgreSQL includes pgvector and activates it automatically; standard PostgreSQL vector search remains available without the extension. Settings → Knowledge base → Built-in embeddings shows model status and revision and offers update checks and downloads. A failed update retains the working model; a successful update rebuilds the search index automatically. Internet requests only check and download the model; documents remain local. The engine updates with the application.
 

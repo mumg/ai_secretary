@@ -164,6 +164,9 @@ func TestEveryBundledPluginInstallsFromManifest(t *testing.T) {
 			t.Fatal(err)
 		}
 		fileName := id + ".secretary-plugin"
+		if id == "microsoft_office" {
+			fileName = "office.secretary-plugin"
+		}
 		if err := os.WriteFile(filepath.Join(dir, fileName), data.Bytes(), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -193,9 +196,9 @@ func TestEveryBundledPluginInstallsFromManifest(t *testing.T) {
 	if err := installBundledPluginPackages(server.URL, dir, server.Client()); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range names {
-		if !uploaded[id+".secretary-plugin"] {
-			t.Errorf("Bundled plugin omitted: %s", id)
+	for _, item := range manifest {
+		if !uploaded[item["file"]] {
+			t.Errorf("Bundled plugin omitted: %s", item["id"])
 		}
 	}
 	if len(uploaded) != len(names) {

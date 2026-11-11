@@ -274,6 +274,11 @@ func (h *systemDiagnosticHost) Check(ctx context.Context, d selfdiag.Definition)
 				o.Metrics["schema_revision"] = revision
 			}
 			for metric, sql := range queries {
+				// Metrics on relations younger than the installed revision
+				// are skipped: their SQL cannot even be planned there.
+				if min := support.QueryMinRevision(d.ID, metric); min > 0 && revision < min {
+					continue
+				}
 				var count int64
 				resolvedSQL, resolvedArgs := q.sourceQuery(sql, nil)
 				if err := q.db.QueryRow(ctx, resolvedSQL, resolvedArgs...).Scan(&count); err != nil {

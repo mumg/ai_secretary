@@ -224,9 +224,9 @@ func (p *chatSections) ended() bool {
 	return p.done || p.lineStart && p.kind != "" && strings.TrimSuffix(p.pending, "\r") == p.prefix+"END"
 }
 
-func (p *chatSections) finish() (M, error) {
+func (p *chatSections) finish(resolvers ...func(M) (M, error)) (M, error) {
 	if p.legacy {
-		return parseLLMContent(p.pending, "ChatIntent")
+		return parseLLMContent(p.pending, "ChatIntent", resolvers...)
 	}
 	if !p.ended() {
 		return nil, fmt.Errorf("chat response ended without its END marker")
@@ -234,7 +234,7 @@ func (p *chatSections) finish() (M, error) {
 	intent := M{"category": "conversation", "continuation_request_id": nil}
 	if p.hasIntent {
 		var err error
-		intent, err = parseLLMContent(p.intent.String(), "ChatIntent")
+		intent, err = parseLLMContent(p.intent.String(), "ChatIntent", resolvers...)
 		if err != nil {
 			return nil, err
 		}

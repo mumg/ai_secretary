@@ -339,7 +339,7 @@ export function createSignedTransport({ baseUrl, pluginId, secret, fetchImpl = g
   if (typeof fetchImpl !== 'function' || !Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 5) {
     throw new TypeError('invalid transport options');
   }
-  const routes = {conversations: 'conversations:batch', tasks: 'tasks:batch', meetings: 'meetings:batch',
+  const routes = {notificationsPublish: 'notifications:publish', conversations: 'conversations:batch', tasks: 'tasks:batch', meetings: 'meetings:batch',
     taskList: 'tasks:list', taskState: 'tasks:state', taskDelete: 'tasks:delete',
     taskAnalysisResult: 'tasks:analysis-result', documentExtract: 'documents:extract', documentSync: 'documents:sync', status: 'status',
     filesList: 'files:list', filesRead: 'files:read', filesWrite: 'files:write',

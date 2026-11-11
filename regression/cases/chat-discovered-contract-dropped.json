@@ -1,0 +1,14 @@
+{
+  "id": "chat-discovered-contract-dropped",
+  "kind": "chat_discovered_contract_dropped",
+  "status": "implemented",
+  "condition": "A synthetic visual document task has a large creator, inspector and preview contract. The current plan step still ranks creator and inspector highest, while the latest explicit tool search finds preview first.",
+  "reported_behavior": "The available-tool allowance is consumed by the creator and its inspector. The found preview is absent from the actual model input and generated tool-ID grammar. The model repeatedly sends display arguments to the inspector, despite knowing that a preview capability exists. Layout warnings are present but are not the cause of the missing preview contract.",
+  "expected_behavior": "The first available contract returned by the latest explicit search is prioritized after generic step and skill ranking. It stays callable and is protected by the existing preferred-tool mechanism during context fitting. Required inspectors remain included. The current catalog supplies the schema; removed or stale snapshots are not reintroduced. Sibling preview and reader contracts remain callable through compact context-reference contracts if full schemas consume the allowance.",
+  "checks": [
+    "TestChatDiscoveryKeepsSearchedToolCallableBehindLargeSchemas",
+    "TestProgramStepContractsOutrankUnrelatedSkillDependencies",
+    "TestChatDiscoveryKeepsSiblingContextContracts"
+  ],
+  "validation": "Fresh real-model run 8 found preview repeatedly but never received it in tools. Live debug captured two model requests containing only creator and inspector among document tools, even immediately after a preview search. A focused test reproduced the missing callable contract and failed before the fix. Local verification and a fresh full run are pending."
+}

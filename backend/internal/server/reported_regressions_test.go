@@ -76,8 +76,417 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if err := json.Unmarshal(content, &tc); err != nil {
 				t.Fatal(err)
 			}
+			if tc.Status == "retired" {
+				t.Skip("Retired: the reported failure belonged to the removed script executor; plan steps are now executed by the model")
+			}
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
+			}
+			if tc.Kind == "chat_context_direct_reading" {
+				TestChatContextPreparationCoreContractsAlwaysKnown(t)
+				TestChatContextPreparationReadersSurviveCatalogReduction(t)
+				TestChatContextPreparationUsesScopedReadHandlers(t)
+				return
+			}
+			if tc.Kind == "task_merge_explicit_primary" {
+				TestTaskMergePreservesAllContextAndExplicitPrimary(t)
+				return
+			}
+			if tc.Kind == "chat_context_skill_selection" {
+				TestSkillContextMatchRequiresAllConditions(t)
+				TestChatContextSkillActivationAndWithdrawal(t)
+				return
+			}
+			if tc.Kind == "chat_skill_review_scope" {
+				TestChatReviewsReceiveTheActiveMethod(t)
+				return
+			}
+			if tc.Kind == "chat_merged_task_context" {
+				TestChatResolvesMergedTaskContext(t)
+				TestMergedChatRelatedContextKeepsSpaceScope(t)
+				return
+			}
+			if tc.Kind == "context_links_conversations" || tc.Kind == "context_links_automatic_disabled" {
+				TestContextSearchUsesWholeConversations(t)
+				TestContextLinksManualCreationAndRemoval(t)
+				return
+			}
+			if tc.Kind == "chat_drawio_guidance_input" {
+				TestChatInvalidToolInputDoesNotRepeatAfterCatalogSearch(t)
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Markdown skill guidance", "../../../plugins/drawio/engine.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("drawio guidance regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_tool_preparation_overhead" {
+				TestDynamicChatNoProgressPausesAcrossRestart(t)
+				TestChatContextSkillActivationAndWithdrawal(t)
+				TestChatDiscoveryKeepsNamedPackageAndFileTools(t)
+				TestChatDiscoveryRetainsSmallLoadedContractsBeyondEight(t)
+				TestChatGoalReviewReusesOnlyUnchangedEvidence(t)
+				TestToolSearchIndexesIncrementallyAndReusesContractVectors(t)
+				return
+			}
+			if tc.Kind == "chat_program_research_only_final" {
+				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
+				TestChatFailedBatchKeepsStepCurrent(t)
+				return
+			}
+			if tc.Kind == "chat_execution_plan_enrichment" {
+				TestChatExecutionPlanEnrichmentAndOrdering(t)
+				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
+				TestChatExecutionPlanFailedCallKeepsPriorWrites(t)
+				TestChatExecutionPlanFinalEnrichmentDoesNotConsumeRetries(t)
+				TestChatExecutionPlanFinalWire(t)
+				return
+			}
+			if tc.Kind == "chat_initial_goal_assessment" {
+				TestChatInitialGoalAssessmentContract(t)
+				TestChatInitialPlanGuardsBatch(t)
+				TestChatInitialAssessmentEnrichesThenPlansAndExecutes(t)
+				TestChatInitialAssessmentCanFinishWithoutPlan(t)
+				return
+			}
+			if tc.Kind == "chat_openai_unsupported_unique_items" {
+				TestOpenAIUniqueItemsIsValidatedLocally(t)
+				TestOpenAIProgramEnvelopeTransport(t)
+				TestEmptyProviderCompletionIsNotSchemaError(t)
+				return
+			}
+			if tc.Kind == "chat_resolved_rejections_and_prompt_modules" {
+				TestAcceptedDecisionResolvesEarlierRejections(t)
+				TestChatPromptModulesMatchExactlyOneRule(t)
+				TestChatPromptSendsOnlyRelevantScenarioRules(t)
+				return
+			}
+			if tc.Kind == "chat_model_outage_and_context_priority" {
+				TestChatModelWaitBacksOffOnlyForConsecutiveOutages(t)
+				TestChatPlannerOutageKeepsTaskInsteadOfFailing(t)
+				TestPlannerResponseRecoversWrappedJSONAndExplainsBrokenJSON(t)
+				TestChatContextShortensRequestOnlyAfterOptionalTools(t)
+				return
+			}
+			if tc.Kind == "chat_openai_single_system_message" {
+				TestOpenAIProgramEnvelopeTransport(t)
+				return
+			}
+			if tc.Kind == "chat_openai_root_schema" {
+				TestOpenAIProgramSchemaEnvelope(t)
+				TestOpenAIProgramEnvelopeTransport(t)
+				return
+			}
+			if tc.Kind == "chat_program_display_step" {
+				TestBatchDecisionWithoutDisplayStep(t)
+				TestChatInitialPlanGuardsBatch(t)
+				return
+			}
+			if tc.Kind == "chat_program_nested_jira_result" {
+				TestJiraReadContractDescribesNestedIssue(t)
+				return
+			}
+			if tc.Kind == "chat_program_file_inputs" {
+				TestTemporaryFileDestinationIgnoresProjectHint(t)
+				return
+			}
+			if tc.Kind == "chat_program_step_contracts" {
+				TestProgramStepContractsOutrankUnrelatedSkillDependencies(t)
+				TestProgramInitialMethodReaderSurvivesGenericMatches(t)
+				TestProgramPreviewSelectionRetainsRequestedFormat(t)
+				return
+			}
+			if tc.Kind == "chat_skill_style_guide_reading" {
+				TestPresentationDeclaresMandatoryStyleReading(t)
+				TestChatRequiredSkillResourcesLoadedBeforePlanning(t)
+				return
+			}
+			if tc.Kind == "chat_reply_replans_before_resume" {
+				TestChatUserInputReplansBeforeResumingBatch(t)
+				TestChatFilesAndReviewAnswersRequireNewPlan(t)
+				return
+			}
+			if tc.Kind == "chat_required_skill_resources" {
+				TestChatRequiredSkillResourcesLoadedBeforePlanning(t)
+				return
+			}
+			if tc.Kind == "jira_epic_reference" {
+				cmd := exec.CommandContext(t.Context(), "node", "--test", "--test-name-pattern=epic reference normalizes", "../../../plugins/jira/management.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("epic reference: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_failed_task_continuation" {
+				TestContinuationRestoresMethodBeforeWorkingArtifact(t)
+				TestRepeatedContinuationRetainsOriginalSourceAndPlan(t)
+				TestContinuationRespectsSelectionAndMethodLifecycle(t)
+				TestContinuationProvidesSourceReadersWithoutDiscovery(t)
+				TestContinuationMessageIdCannotMasqueradeAsArtifact(t)
+				TestContinuationUsesInheritedMethodWithoutUserHints(t)
+				return
+			}
+			if tc.Kind == "chat_program_autonomous_tool_repair" {
+				TestChatSchemaDiagnosticSelectsActualBlockType(t)
+				TestChatExecutionPlanFailedCallKeepsPriorWrites(t)
+				return
+			}
+			if tc.Kind == "chat_program_invalid_response_recovery" {
+				TestChatStepPlanningAcceptsPresentationFields(t)
+				TestPlannerResponseRecoversWrappedJSONAndExplainsBrokenJSON(t)
+				return
+			}
+			if tc.Kind == "chat_program_correction_output_limit" {
+				TestLLMCorrectionsPreserveProviderOutputDefaults(t)
+				return
+			}
+			if tc.Kind == "chat_policy_invented_tool_argument" {
+				TestChatInternalSaveNeedsNoPermissionOrPolicyArgument(t)
+				TestChatToolPermissionDefaults(t)
+				TestChatPermissionsComeOnlyFromUserWords(t)
+				TestChatPermissionProblemChecksTheChatContextFlag(t)
+				TestChatGoalReviewContractListsEveryPermissionFlag(t)
+				return
+			}
+			if tc.Kind == "chat_program_static_repair" {
+				TestLLMRepeatedRenamedResourceCatalog(t)
+				TestChatSkillPreparationAfterRejectedSkillCall(t)
+				return
+			}
+			if tc.Kind == "chat_presentation_theme_content_and_stale_error" {
+				TestChatReplanKeepsCompletedPrefix(t)
+				TestChatResolvedRuntimeErrorsLeaveCurrentContext(t)
+				TestChatContextPreservationRejectsLostContent(t)
+				TestChatContextValidatesBeforeSaving(t)
+				TestChatContextGuardedSaveIsAtomicAndScoped(t)
+				return
+			}
+			if tc.Kind == "chat_program_false_achieved" {
+				TestChatExecutionPipelineReplansInFinalResponseAfterRestart(t)
+				TestChatFailedBatchKeepsStepCurrent(t)
+				return
+			}
+			if tc.Kind == "chat_skill_preparation" {
+				TestChatSkillPreparationWireAndBatchGuards(t)
+				TestChatSkillPreparationBeforeCodeAndBetweenBatches(t)
+				TestChatSkillPreparationRejectsWritesAndInvalidatesResources(t)
+				TestChatSkillPreparationAfterRejectedSkillCall(t)
+				return
+			}
+			if tc.Kind == "chat_skill_core_functions" {
+				TestChatSkillPreparationCoreContractsAlwaysKnown(t)
+				TestChatSkillPreparationAfterMistakenToolSearch(t)
+				TestChatContextPreparationCoreContractsAlwaysKnown(t)
+				TestChatContextPreparationReadersSurviveCatalogReduction(t)
+				return
+			}
+			if tc.Kind == "chat_read_completion_loop" {
+				TestChatExecutionSchemaPinsCurrentStep(t)
+				TestChatReadOnlyPlanFinishesAfterRejectedBlockedAnswer(t)
+				TestChatVerifiedGoalCanFinishAfterSuccessfulPreview(t)
+				TestChatBatchFinishIsPlannedBeforeExecution(t)
+				TestChatBatchReviewChecksOnlyListedAchievements(t)
+				TestChatBatchContinuationPlansOnlyAfterResults(t)
+				TestChatBatchSuccessDoesNotOfferForcedBlockedAnswer(t)
+				TestChatBatchUpgradeReusesCompletedLegacyCall(t)
+				TestChatBatchRestoresAssessmentWithoutInventingStepCompletion(t)
+				TestChatBatchPartialAchievementStillRequiresRemainingWork(t)
+				return
+			}
+			if tc.Kind == "chat_batch_empty_continuation" {
+				TestChatBatchSchemaRejectsEmptyContinuationWithoutFreshResults(t)
+				TestChatBatchEmptyContinuationConsumesNewResultsOnce(t)
+				TestChatBatchContinuationPlansOnlyAfterResults(t)
+				return
+			}
+			if tc.Kind == "chat_calendar_availability_reference" {
+				TestChatCalendarRejectsContactIDBeforeDispatch(t)
+				TestChatCalendarReferencesRequireFreshSnapshots(t)
+				TestChatCalendarToolSchemaExposesPrerequisite(t)
+				TestChatCalendarAvailabilityUsesToolsWithoutInvitations(t)
+				TestDynamicChatToolTimezoneNeedsNoModelConversion(t)
+				return
+			}
+			if tc.Kind == "address_book_shared_mailbox_ignore_list" {
+				TestAddressBookSharedMailboxNamesAreNotPeople(t)
+				TestAddressBookExcludedLocalContactsBeforeLimit(t)
+				TestAddressBookExcludedExternalContactsAfterCache(t)
+				return
+			}
+			if tc.Kind == "chat_presentation_inspection_bypassed" {
+				TestChatInspectionRequiredBeforeRender(t)
+				TestChatInspectionTracksRevisionAndResolvedData(t)
+				TestChatInspectionRejectsNegativeAndForeignEvidence(t)
+				TestChatBatchCannotDeferVerificationIndefinitely(t)
+				TestChatBatchContinuationReachesRequiredCheckpoint(t)
+				TestChatBatchCheckpointRequiresTheAcceptedExpectation(t)
+				TestChatBatchVerifierSeesActualSavedNotes(t)
+				TestChatScalarSavePointsToPatch(t)
+				TestPluginInspectionContractIsValidated(t)
+				TestOfficeInspectionDeclarationMatchesSchemas(t)
+				ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=inspection", "../../../plugins/office/presentation-preview.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("Office inspection regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "chat_review_repetition_before_preview" {
+				TestLLMReviewRepetitionRetriesOnlyOnce(t)
+				TestLLMRepetitiveStreamStopsBeforeSuccess(t)
+				return
+			}
+			if tc.Kind == "chat_step_generation_repetition" {
+				TestStepRepetitionRecoversOnceWithoutExecutingActions(t)
+				TestRecoveryTemplateControlExcludesHostedOpenAI(t)
+				return
+			}
+			if tc.Kind == "chat_plugin_input_resource_typo" {
+				TestUnavailablePluginInputNamesPathAndOnlyCurrentSkillCandidate(t)
+				TestSkillResourcesThroughToolsAndLeases(t)
+				return
+			}
+			if tc.Kind == "chat_model_short_references" {
+				TestChatModelReferencesRoundTripScopeAndStaticLinks(t)
+				TestChatModelReferencesCrossActualLLMBoundary(t)
+				return
+			}
+			if tc.Kind == "chat_plugin_patch_missing_revision" {
+				TestChatInspectionPatchReturnsActualContextRevision(t)
+				TestChatInspectionNegativeResultStillReturnsCommittedRevision(t)
+				TestChatContextPatchAndPluginShareCommittedVersion(t)
+				return
+			}
+			if tc.Kind == "chat_context_index_reuse" {
+				TestChatBatchVerifiedResultCanReuseContextIndex(t)
+				return
+			}
+			if tc.Kind == "chat_discovered_contract_dropped" {
+				TestChatDiscoveryKeepsSearchedToolCallableBehindLargeSchemas(t)
+				TestProgramStepContractsOutrankUnrelatedSkillDependencies(t)
+				TestChatDiscoveryKeepsSiblingContextContracts(t)
+				return
+			}
+			if tc.Kind == "chat_required_skill_preparation" {
+				TestSkillSearchMatchesInflectionsWithoutStopWordNoise(t)
+				TestApplicableSkillRoutesTextTaskBeforeConversationAnswer(t)
+				TestApplicableSkillIsLoadedAndCannotBeSkippedAtCompletion(t)
+				TestLLMSkillSelectionRepetitionRetriesOnlyOnce(t)
+				return
+			}
+			if tc.Kind == "chat_inspection_normalization" {
+				TestInspectionAutomaticPatchIsSavedAndAuthorizesItsActualRevision(t)
+				TestInspectionConcurrentNormalizationDoesNotOverwriteEdits(t)
+				TestLargeInspectionKeepsActualRevisionAndControlFacts(t)
+				TestCompletionReviewReceivesCurrentSavedBodies(t)
+				return
+			}
+			if tc.Kind == "chat_undeclared_inspection" {
+				TestUndeclaredInspectionIsNotInventedForPlugin(t)
+				TestChatDiscoveryDoesNotPromoteAnotherDocumentFamily(t)
+				TestToolArgumentsIdentifyOnlyUniqueDeclaredSibling(t)
+				return
+			}
+			if tc.Kind == "chat_source_reference_wrong_identifier" {
+				TestChatContextSourceIDsAreNotFileOrRunIDs(t)
+				TestChatContextSourceReferencesRemainScoped(t)
+				return
+			}
+			if tc.Kind == "chat_tool_argument_pairing" {
+				TestChatBatchSchemaPairsToolWithItsArguments(t)
+				TestChatToolArgumentBoundaryRemainsASuperset(t)
+				TestChatToolBoundaryDescribesArrayItems(t)
+				TestChatToolBoundaryAvoidsPatternLengthGrammarConflict(t)
+				TestChatToolBoundaryPreservesPatternSearchSemantics(t)
+				return
+			}
+			if tc.Kind == "chat_batch_grammar_alternatives" {
+				TestChatToolBoundaryExpandsRequiredOnlyAlternatives(t)
+				TestChatToolBoundaryMergesSingleRequiredFragment(t)
+				TestChatToolBoundaryKeepsTypedAlternatives(t)
+				TestChatBatchSchemaPairsToolWithItsArguments(t)
+				return
+			}
+			if tc.Kind == "chat_openai_strict_schema" {
+				TestOpenAIStrictSchemaClosesObjectsAndEncodesFreeForm(t)
+				TestOpenAIStrictDecoderRestoresOriginalContract(t)
+				TestOpenAIStrictAlternativesKeepExactFieldSets(t)
+				TestOpenAIStrictCoversEveryDecisionSchema(t)
+				TestOpenAIStrictOnlyForHostedOpenAI(t)
+				TestChatToolBoundaryPreservesPatternSearchSemantics(t)
+				return
+			}
+			if tc.Kind == "chat_skill_context_budget" {
+				TestSkillAssetsAreAddressedByCodes(t)
+				TestSkillArgumentDefaultsFillOnlyMissingFields(t)
+				TestReviewsGetSkillResourceSummaries(t)
+				TestDecisionToolsMatchPipelinePhase(t)
+				return
+			}
+			if tc.Kind == "chat_large_table_memory_cards" {
+				TestMemoryTableCardsFromExtractedSheet(t)
+				TestMemorySaveStoresTableRowsAsCards(t)
+				TestChatSilentPromptTimeoutRepacksUnknownWindow(t)
+				return
+			}
+			if tc.Kind == "chat_grammar_tool_id_order" {
+				TestGrammarSchemaListsDiscriminatorsFirst(t)
+				TestLLMTransmitsAuthoredSchemaOrder(t)
+				TestBareReviewPointsToContextSave(t)
+				return
+			}
+			if tc.Kind == "chat_reasoning_only_response" {
+				TestOpenAICompatibleReasoningOnlyStreamRetriesWithoutThinking(t)
+				TestOllamaPlannerRecoversUnexpectedNativeCalls(t)
+				return
+			}
+			if tc.Kind == "chat_batch_completed_effect_reuse" {
+				TestChatBatchReusesCompletedEffectInsteadOfRejectingRepeat(t)
+				return
+			}
+			if tc.Kind == "chat_batch_catalog_evidence" {
+				TestBatchVerificationSeesOnlyActuallyOfferedCurrentContracts(t)
+				return
+			}
+			if tc.Kind == "chat_batch_checkpoint_answer_bypass" {
+				TestChatBatchMandatoryVerificationDoesNotOfferBlocked(t)
+				TestChatBatchMandatoryVerificationRejectsAnswerAtDispatch(t)
+				TestChatBatchContinuationReachesRequiredCheckpoint(t)
+				return
+			}
+			if tc.Kind == "chat_goal_narrowed_at_preview" {
+				TestChatDeliveryKeepsWholeGoalAcrossRestart(t)
+				TestDynamicChatCorrectionRevisesModelUnderstanding(t)
+				TestDynamicChatRejectsExpandedGoalBeforeExecuting(t)
+				TestDynamicChatChecksActionScopeWithoutOwnerRules(t)
+				TestChatGoalReviewDeferredUntilFirstExternalAction(t)
+				return
+			}
+			if tc.Kind == "editor_response_truncated" {
+				ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "../../../regression/checks/editor-runtime-output.test.cjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("editor transport regression: %v\n%s", err, output)
+				}
+				return
+			}
+			if tc.Kind == "llm_versioned_api" {
+				TestVersionedCompatibleAPIEndpoints(t)
+				return
+			}
+			if tc.Kind == "document_evidence_references" {
+				TestKnowledgeEvidenceSourceReferences(t)
+				TestKnowledgeEvidenceUnicodeColumns(t)
+				TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory(t)
+				return
+			}
+			if tc.Kind == "folder_knowledge_repeated_resource" {
+				TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t)
+				TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory(t)
+				return
 			}
 			if tc.Kind == "chat_discovery_latency" {
 				TestReadyChatDiscoveryResumesAfterClaimRollbackWithoutNotify(t)
@@ -227,7 +636,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Kind == "confluence_pptx_ole_extraction" {
 				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 				defer cancel()
-				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Confluence PPTX extraction", filepath.Join("..", "..", "..", "plugins", "microsoft_office", "engine.test.mjs"))
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Confluence PPTX extraction", filepath.Join("..", "..", "..", "plugins", "office", "engine.test.mjs"))
 				if output, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("Confluence Office extraction regression: %v\n%s", err, output)
 				}
@@ -250,8 +659,6 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_checkpoint_context_overload" {
-				TestChatPolicyDirectVerdictHonorsExplicitReasoning(t)
-				TestPolicyKeepsUserEvidenceWithoutSkillResourceBodies(t)
 				TestDocumentReviewsRetainPrimarySourceDespiteLossySummary(t)
 				return
 			}
@@ -262,8 +669,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "chat_latest_saved_state_hidden" {
-				TestChatModelRetainsLatestConfirmedPatchAndMarksOldReads(t)
-				TestChatSavedPatchesShareTokenBudgetAndLargeWritesStayReferenced(t)
+				TestChatModelSeesSavedRevisionsWithoutBodies(t)
 				return
 			}
 			if tc.Kind == "presentation_text_font_metrics" {
@@ -447,7 +853,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 					args = []string{"--test", filepath.Join("..", "..", "..", "platforms", "macos", "tests", "generated-files.test.cjs")}
 				} else {
 					TestDocumentReviewsRetainPrimarySourceDespiteLossySummary(t)
-					args = []string{"--test", "--test-name-pattern=PPTX explicit layout", filepath.Join("..", "..", "..", "plugins", "microsoft_office", "engine.test.mjs")}
+					args = []string{"--test", "--test-name-pattern=PPTX explicit layout", filepath.Join("..", "..", "..", "plugins", "office", "engine.test.mjs")}
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
@@ -567,7 +973,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				return
 			}
 			if tc.Kind == "skill_resource_read_loop" {
-				TestSkillLargeInventoryRemainsAvailableToChat(t)
+				TestSkillInventoryKeepsResourceIDsForStepModel(t)
 				TestSkillUnicodeResourcePagesReachChatWithoutReadLoop(t)
 				TestSkillOldResourcePageRetainsFileCursor(t)
 				return
@@ -851,6 +1257,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			}
 			if tc.Kind == "confluence_permanent_workflow_palette" {
 				TestWorkflowConfluencePermanentPaletteAndConnection(t)
+				return
+			}
+			if tc.Kind == "tool_catalog_source_availability" {
+				TestWorkflowConfluencePermanentPaletteAndConnection(t)
+				TestToolCatalogRequiresConnectedSources(t)
+				TestToolCatalogStandaloneAndFunctionDependencies(t)
 				return
 			}
 			if tc.Kind == "meeting_result_workflow_action_visibility" {
@@ -1186,12 +1598,25 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				t.Run("migration_and_removed_creation", TestLegacyConnectionsBecomeIndependentSources)
 				return
 			}
+			if tc.Kind == "chat_plugin_package_connection" {
+				TestChatCapabilitiesSeparatePackagesFromConnections(t)
+				return
+			}
 			if tc.Kind == "plugin_role_monitoring" {
 				t.Run("roles", TestPluginMonitoringSeparatesWorkflowAndSource)
 				t.Run("source_count", TestAdminSourceCountMatchesVisibleSources)
 				t.Run("authorization", TestSourceAuthorizationCheckDoesNotImportData)
 				t.Run("poll_interval", TestPluginStatusUsesConfiguredPollingInterval)
 				t.Run("on_demand", TestOnDemandSourceNeverExpiresFromInactivity)
+				return
+			}
+			if tc.Kind == "knowledge_folder_scope" {
+				TestKnowledgeDiagnosticsFindFolderAndExplainScope(t)
+				return
+			}
+			if tc.Kind == "folder_knowledge_diagnostics" {
+				TestKnowledgeDiagnosticsPreserveRejectedCardIgnoreAndChatGuidance(t)
+				TestKnowledgeDiagnosticMissingSnapshotIsExplicit(t)
 				return
 			}
 			if tc.Kind == "folder_source_monitoring" {
@@ -1292,6 +1717,15 @@ func TestReportedProcessingRegressions(t *testing.T) {
 						t.Fatalf("direct assignment created %d delegations, want %d", got, *tc.ExpectedNewDelegations+1)
 					}
 				})
+				return
+			}
+			if tc.Kind == "jira_assignment_metadata_body" {
+				ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=Jira assignment metadata", "../../../plugins/jira/plugin.test.mjs")
+				if output, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("Jira task metadata regression: %v\n%s", err, output)
+				}
 				return
 			}
 			if tc.Kind == "jira_assignment_status_filter" {

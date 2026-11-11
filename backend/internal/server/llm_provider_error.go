@@ -80,6 +80,8 @@ func llmProviderError(body io.Reader) (diagnostic string, message string) {
 		return "request_rejected", ""
 	case strings.Contains(lower, "failed to parse grammar"):
 		return "unsupported_response_schema", "модель не смогла обработать грамматику структурированного ответа"
+	case strings.Contains(lower, "invalid schema") && (strings.Contains(lower, "response_format") || strings.Contains(lower, "json_schema")):
+		return "invalid_response_schema", "API отклонил формат схемы структурированного ответа"
 	case strings.Contains(lower, "response_format") || strings.Contains(lower, "json_schema") || strings.Contains(lower, "json schema"):
 		return "unsupported_response_schema", "модель не поддерживает схему структурированного ответа"
 	case contextRefusalText.MatchString(lower):

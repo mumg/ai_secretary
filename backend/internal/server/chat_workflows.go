@@ -94,8 +94,11 @@ func (q *request) chatManageWorkflow(m M, publish func(chatUpdate)) M {
 	}
 	// Plan from user-authored conversation before archive retrieval. Archive
 	// candidates never participate in authorization for configuration changes.
+	if q.chatHasSelectedSkills(m) || len(q.chatTaskSkillIDs(m)) > 0 {
+		return M{"tool_agent": true}
+	}
 	publish(chatUpdate{Stage: "intent", Message: "Определяю способ выполнения: " + bounded(str(m, "query"), 180)})
-	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", chatSections: true, Prompt: chatIntentPrompt, Input: M{"object_context": q.chatModelObjectContext(m["object_context"]), "working_context": q.chatContextIndex(m), "classification_only": true, "application_info": q.chatApplicationInfo(), "tool_catalog": toolCatalogSummary(q.toolCatalog()), "available_skills": q.skillSearch(str(m, "query"), 8), "user_request": m["query"], "history": fitChatHistory(m["history"])}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+	intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", chatSections: true, Prompt: chatIntentPrompt, Input: M{"object_context": q.chatModelObjectContext(m["object_context"]), "working_context": q.chatContextIndex(m), "classification_only": true, "application_info": q.chatApplicationInfo(), "tool_catalog": toolCatalogSummary(q.toolCatalog()), "available_skills": q.chatSkillCandidates(m, str(m, "query"), 8), "user_request": m["query"], "history": fitChatHistory(m["history"])}, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 		publish(chatUpdate{Stage: "answer", Message: q.contactText("Модель формирует ответ", "The model is composing a response", "模型正在生成回答"), Answer: text})
 	}, Interrupted: func(messages []M) {
 		if q.Context.Err() != nil {

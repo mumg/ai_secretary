@@ -45,11 +45,11 @@ export async function listChannels(socket) {
 
 export function selectedChatProjects(value) {
   let parsed;
-  try { parsed = JSON.parse(value || '{}'); } catch { throw new Error('Некорректные проекты чатов МТС Линк'); }
+  try { parsed = JSON.parse(value || '{}'); } catch { throw new Error('Некорректные пространства чатов МТС Линк'); }
   if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object' || Object.keys(parsed).length > 50 ||
       Object.entries(parsed).some(([id, project]) => !chatID(id) || typeof project !== 'string' ||
         project !== 'root' && !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(project)))
-    throw new Error('Выберите проекты не более чем для 50 чатов МТС Линк');
+    throw new Error('Выберите пространства не более чем для 50 чатов МТС Линк');
   return parsed;
 }
 

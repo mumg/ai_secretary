@@ -1,0 +1,10 @@
+{
+  "id": "chat-skill-context-budget",
+  "kind": "chat_skill_context_budget",
+  "status": "implemented",
+  "condition": "A synthetic branded presentation task runs with a skill that ships about 70 images, icons and fonts, several reference texts and three large document tool contracts.",
+  "reported_behavior": "Every model request repeated the full file inventory with long links, sizes and media types (about 13 thousand characters), reviews received every read reference text, and planning received complete argument schemas of tools it cannot call. A local model copied the inventory into its reasoning and ran out of context; a tool without a granted permission was offered and its call was rejected.",
+  "expected_behavior": "Catalogued skill resources are passed as short codes resolved by the server; shared theme fonts come from skill-declared defaults; reviews get full text only of mandatory resources; planning gets capability summaries; a tool whose permission the goal review did not grant is not callable. None of this adds a model request.",
+  "checks": ["TestSkillAssetsAreAddressedByCodes", "TestSkillArgumentDefaultsFillOnlyMissingFields", "TestReviewsGetSkillResourceSummaries", "TestDecisionToolsMatchPipelinePhase"],
+  "validation": "Local unit checks. Full live chat run after installation is pending."
+}

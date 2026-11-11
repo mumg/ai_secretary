@@ -5,11 +5,11 @@ import "golang.org/x/text/cases"
 // Recursive SQL has no application depth cap. UNION deduplicates overlapping roots.
 func (q *request) projectSubtree(ids []string) []string {
 	if len(ids) > 50 {
-		fail(422, "Too many projects")
+		fail(422, "Слишком много пространств")
 	}
 	for _, id := range ids {
 		if id == "" {
-			fail(422, "Unknown project")
+			fail(422, "Пространство не найдено")
 		}
 		q.memoryProject(id)
 	}
@@ -25,6 +25,21 @@ func (q *request) projectSubtree(ids []string) []string {
 		result = append(result, str(row, "id"))
 	}
 	return result
+}
+
+// The unnamed chat space is the root of the tree. Keep this read policy
+// separate from raw all_projects: session identity and memory write targets
+// must not change when an existing root conversation is continued.
+func chatReadsAllProjects(original M) bool {
+	return boolean(original, "all_projects") || len(stringsArray(original["tag_ids"])) == 0
+}
+
+// Describe the same expanded read scope used by archive, knowledge and memory.
+// all_projects takes precedence over project_ids; these are not write targets.
+func chatSearchScope(original M, projects any) M {
+	selected := stringsArray(original["tag_ids"])
+	return M{"all_projects": chatReadsAllProjects(original), "selected_project_ids": selected,
+		"project_ids": projects, "includes_descendants": true, "includes_common": true}
 }
 
 func (q *request) projectRows() []M {
@@ -69,12 +84,12 @@ func (s *Server) projectRoutes() {
       UNION SELECT t.id,t.parent_id FROM tags t JOIN ancestors a ON t.id=a.parent_id)
       SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=$2) AS cycle`, parent, id)
 				if boolean(row, "cycle") {
-					fail(422, "Проект нельзя поместить в себя или свой подпроект")
+					fail(422, "Пространство нельзя поместить в себя или своё вложенное пространство")
 				}
 			}
 			normalized := cases.Fold().String(str(m, "name"))
 			if len(q.rows("SELECT id FROM tags WHERE parent_id IS NOT DISTINCT FROM $1::uuid AND normalized_name=$2 AND id<>$3", parent, normalized, id)) > 0 {
-				fail(409, "Проект с таким названием уже существует в этой ветке")
+				fail(409, "Пространство с таким названием уже существует в этой ветке")
 			}
 			if method == "POST" {
 				q.exec("INSERT INTO tags(id,name,normalized_name,parent_id) VALUES($1,$2,$3,$4)", id, m["name"], normalized, parent)
@@ -95,10 +110,10 @@ func (s *Server) projectRoutes() {
 		id := q.id("id")
 		q.get("tags", id)
 		if len(q.rows("SELECT id FROM tags WHERE parent_id=$1", id)) > 0 {
-			fail(409, "Сначала перенесите или удалите подпроекты")
+			fail(409, "Сначала перенесите или удалите вложенные пространства")
 		}
 		if len(q.rows("SELECT id FROM memory_entries WHERE project_id=$1 UNION ALL SELECT id FROM rag_folders WHERE project_id=$1 UNION ALL SELECT project_id AS id FROM communication_thread_projects WHERE project_id=$1", id)) > 0 {
-			fail(409, "Сначала перенесите источники-папки и удалите память проекта")
+			fail(409, "Сначала перенесите источники-папки и удалите память пространства")
 		}
 		q.exec("DELETE FROM tags WHERE id=$1", id)
 		q.status = 204

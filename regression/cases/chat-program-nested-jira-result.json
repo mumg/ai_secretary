@@ -1,0 +1,19 @@
+{
+  "id": "chat-program-nested-jira-result",
+  "kind": "chat_program_nested_jira_result",
+  "status": "implemented",
+  "condition": "A synthetic request asks to research a task, create a diagram and show it. The accepted plan starts with research. jira_issue_get returns {ok:true,issue:{key:'DEMO-42',custom_fields:[{id:'customfield_1',name:'Activity type',value:'Architecture'}]}}. Memory reads wrap this result in value or value.result according to the saved path.",
+  "reported_behavior": "The generated script reads custom_fields at the result root and treats its values as strings. It falsely asserts that an existing field is missing. Two corrections read the saved data but preserve the same shape error; the final correction redeclares the built-in assert and fails compilation. The correction budget is exhausted and the request pauses before diagram creation.",
+  "expected_behavior": "The model receives enough result structure to navigate issue.custom_fields as an array of named field objects, including memory-wrapper paths. Corrections use the actual stored data shape, retain completed calls and do not redeclare built-in runtime bindings. Research can finish before diagram creation and preview proceed.",
+  "diagnosis": "Before this fix, the Jira read tool output schema documented only ok and error, leaving the successful issue object unspecified. Observed paused execution used one Jira read followed by two memory reads; the requested field was present. Schema/API transport failures did not recur in this request. Program observations exposed scalar metadata and references, omitting the nested result structure needed to correct the accessor.",
+  "remaining_validation": "Executable checks cover the Jira success/error contract, bounded structure-only metadata, memory wrapper paths, recovery across restart without another source read, and reserved runtime bindings. Go tests compile but have not been executed. The paused user request was not resumed.",
+  "local_installation": {
+    "version": "0.8.62+dev.20261108210444",
+    "artifact": "AI-Secretary-0.8.62+dev.20261108210444-mac-universal.dmg",
+    "sha256": "cdc2fdc66c2cd06caee3e14e81b28130c3eae4591e491480a62377a99308b22a",
+    "verification": "Universal ad-hoc build installed. Upgrade complete; API live/ready and all five services running. Installed server hash matches the built payload; desktop server-ready and window-ready. Live tool catalog exposes Jira read contract version 2 with issue.custom_fields array and string field values. Tests were not run; the paused chat was not resumed."
+  },
+  "checks": [
+    "TestJiraReadContractDescribesNestedIssue"
+  ]
+}

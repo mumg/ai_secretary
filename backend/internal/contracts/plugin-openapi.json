@@ -315,7 +315,8 @@
                         "documents.write",
                         "address_book.search",
                         "files.read",
-                        "files.write"
+                        "files.write",
+                        "notifications.write"
                       ]
                     }
                   }
@@ -4657,6 +4658,79 @@
           }
         }
       }
+    },
+    "/api/v1/plugins/{plugin}/notifications:publish": {
+      "post": {
+        "summary": "Publish an idempotent source notification to a chat",
+        "description": "Requires notifications.write. Creates a completed source message without invoking an LLM. Stable external_id receipts are isolated by plugin, including after chat deletion.",
+        "operationId": "plugin_notifications_publish",
+        "parameters": [
+          {
+            "name": "plugin",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "stream_key",
+                  "external_id",
+                  "title",
+                  "body",
+                  "source_url"
+                ],
+                "properties": {
+                  "stream_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "external_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32000
+                  },
+                  "source_url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted or duplicate; request_id may be null for a deleted notification"
+          },
+          "409": {
+            "description": "Same external_id with different content"
+          },
+          "403": {
+            "description": "Disabled source or missing permission"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4898,7 +4972,8 @@
                 "documents.write",
                 "address_book.search",
                 "files.read",
-                "files.write"
+                "files.write",
+                "notifications.write"
               ]
             }
           },

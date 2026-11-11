@@ -5,10 +5,15 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 var (
@@ -32,12 +37,32 @@ func workflowSchemaProblem(definition, value M) string {
 		return bounded(err.Error(), 600)
 	}
 	problems := []string{}
+	printer := message.NewPrinter(language.English)
 	var collect func(*jsonschema.ValidationError)
 	collect = func(e *jsonschema.ValidationError) {
 		if len(e.Causes) == 0 {
 			path := "/" + strings.Join(e.InstanceLocation, "/")
-			problems = append(problems, fmt.Sprintf("%s: %v", path, e.ErrorKind))
+			problems = append(problems, fmt.Sprintf("%s%s: %s", path, workflowSchemaActualType(value, e.InstanceLocation), e.ErrorKind.LocalizedString(printer)))
 			return
+		}
+		// A discriminated union describes different block types, not multiple
+		// faults in the same block. Report the matching type's actual failure.
+		switch e.ErrorKind.(type) {
+		case *kind.AnyOf, *kind.OneOf:
+			matching := []*jsonschema.ValidationError{}
+			for _, cause := range e.Causes {
+				if !workflowSchemaDiscriminatorMismatch(cause, e.InstanceLocation) {
+					matching = append(matching, cause)
+				}
+			}
+			if len(matching) == 0 {
+				problems = append(problems, "/"+strings.Join(e.InstanceLocation, "/")+workflowSchemaActualType(value, e.InstanceLocation)+": discriminator does not match any allowed variant; use the type from input_schema")
+				return
+			}
+			if len(matching) == 1 {
+				collect(matching[0])
+				return
+			}
 		}
 		for _, cause := range e.Causes {
 			collect(cause)
@@ -51,6 +76,68 @@ func workflowSchemaProblem(definition, value M) string {
 		problems = append(problems[:6], fmt.Sprintf("ещё %d", len(problems)-6))
 	}
 	return bounded(strings.Join(problems, "; "), 900)
+}
+
+func workflowSchemaDiscriminatorMismatch(e *jsonschema.ValidationError, location []string) bool {
+	_, constant := e.ErrorKind.(*kind.Const)
+	_, enum := e.ErrorKind.(*kind.Enum)
+	if (constant || enum) && len(e.InstanceLocation) == len(location)+1 && slices.Equal(e.InstanceLocation[:len(location)], location) {
+		switch e.InstanceLocation[len(location)] {
+		case "type", "kind", "action":
+			return true
+		}
+	}
+	for _, cause := range e.Causes {
+		if workflowSchemaDiscriminatorMismatch(cause, location) {
+			return true
+		}
+	}
+	return false
+}
+
+// Show the actual discriminator, never document text or unrelated values.
+func workflowSchemaActualType(value M, location []string) string {
+	var current any = value
+	actual := ""
+	for depth := 0; depth <= len(location); depth++ {
+		if row, ok := current.(M); ok {
+			if name, ok := row["type"].(string); ok {
+				actual = bounded(name, 60)
+			}
+		}
+		if row, ok := current.(map[string]any); ok {
+			if name, ok := row["type"].(string); ok {
+				actual = bounded(name, 60)
+			}
+		}
+		if depth == len(location) {
+			break
+		}
+		switch node := current.(type) {
+		case M:
+			current = node[location[depth]]
+		case map[string]any:
+			current = node[location[depth]]
+		case []any:
+			i, err := strconv.Atoi(location[depth])
+			if err != nil || i < 0 || i >= len(node) {
+				return ""
+			}
+			current = node[i]
+		case []M:
+			i, err := strconv.Atoi(location[depth])
+			if err != nil || i < 0 || i >= len(node) {
+				return ""
+			}
+			current = node[i]
+		default:
+			return ""
+		}
+	}
+	if actual != "" {
+		return fmt.Sprintf(" (type=%q)", actual)
+	}
+	return ""
 }
 
 // The goal review guards authority and task scope. A standalone read-only

@@ -193,7 +193,7 @@ func (q *request) retrieveArchive(m M) ([]M, []M) {
 		args := []any{projects}
 		add := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 		where := []string{"(cardinality(communication_projects(e.source_id,e.thread_external_id))=0 OR communication_projects(e.source_id,e.thread_external_id) && $1::text[])"}
-		if boolean(m, "all_projects") {
+		if chatReadsAllProjects(m) {
 			where = []string{"cardinality($1::text[])>=0"}
 		}
 		table, date := "e", "e.occurred_at"
@@ -304,6 +304,17 @@ func (q *request) retrieveArchive(m M) ([]M, []M) {
 		if intent.scope != "tasks" {
 			tasks = append(tasks, retrieve(true, true)...)
 		}
+	}
+	scope := []any{chatReadsAllProjects(m), projects}
+	for _, event := range events {
+		event["related_context"] = q.relatedEventContext(event, scope)
+	}
+	for _, task := range tasks {
+		kind := "task"
+		if task["record_kind"] == "delegation" {
+			kind = "delegation"
+		}
+		task["related_context"] = q.relatedContext(kind, str(task, "id"), scope)
 	}
 	return events, tasks
 }

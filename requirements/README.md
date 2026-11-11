@@ -17,10 +17,12 @@
 | Назначение одной LLM по типу запроса | [llm-model-assignment.md](llm-model-assignment.md) |
 | Автозапуск и корректное завершение macOS | [macos-startup.md](macos-startup.md) |
 | Актуальные релизы GitHub и удаление предыдущих поставок | [github-release-retention.md](github-release-retention.md) |
+| Подготовка краткой истории изменений выпуска | [changelog.md](changelog.md) |
 | Уведомления о завершении и непрочитанных результатах AI-чата | [chat-unread-results.md](chat-unread-results.md) |
 | Запись и повторное использование знаний в AI-чате | [chat-memory-tools.md](chat-memory-tools.md) |
 | Состояние задачи, автокомпактификация, токенный бюджет и чтение исходников AI-чата | [chat-context-management.md](chat-context-management.md) |
 | Рабочие данные, решения и смысловой поиск внутри AI-чата | [chat-context-memory.md](chat-context-memory.md) |
+| Короткие идентификаторы модели и прямые ссылки статических ресурсов | [chat-model-references.md](chat-model-references.md) |
 | Предпросмотр по запросу и сборка из диалога | [chat-previews.md](chat-previews.md) |
 | Вложения AI-чата: скрепка, drag-and-drop и локальная передача | [chat-files.md](chat-files.md) |
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
@@ -29,17 +31,21 @@
 | Адресная книга Exchange и плагинов | [address-book.md](address-book.md) |
 | Склонение имён и фамилий для заголовков | [person-name-formatting.md](person-name-formatting.md) |
 | Чат объектов и динамические процессы AI | [dynamic-object-chat.md](dynamic-object-chat.md) |
+| Оценка цели, план, донасыщение и исполнение шагов поручений AI-чата моделью | [ai_chat_rework.md](ai_chat_rework.md) |
 | Автоматизация исходящей почты и правило сохранения в черновики | [outgoing-mail-automation.md](outgoing-mail-automation.md) |
 | Очерёдность цепочек после первичного backfill | [message-processing-order.md](message-processing-order.md) |
 | Управление очередями обработки из AI-чата | [processing-queue-tools.md](processing-queue-tools.md) |
 | Аналитические вопросы AI-чата | [chat-analytics.md](chat-analytics.md) |
 | Внешние навыки, активация в процессах, ревью MR, ресурсы оформления и инструменты плагинов | [skills.md](skills.md) |
 | Подключение каталогов навыков, прокси и проверка совместимости | [skill-catalogs.md](skill-catalogs.md) |
+| Создание и улучшение навыков через AI-чат | [skill-creator.md](skill-creator.md) |
 | Универсальное чтение репозиториев и автоматический выбор источника | [repository-tools.md](repository-tools.md) |
 | Навык презентаций MWS и фирменные ресурсы | [mts-presentation-skill.md](mts-presentation-skill.md) |
 | Заполнение ADR по шаблону и классификации МТС | [mts-arch-adr-skill.md](mts-arch-adr-skill.md) |
 | Архитектурные схемы C4 МТС в Mermaid и draw.io | [mts-arch-c4-skill.md](mts-arch-c4-skill.md) |
-| RAG, проекты и память | [RAG.md](RAG.md) |
+| Создание, анализ и индексация YAML-моделей TechGov/ArchOps | [mts-arch-ops-skill.md](mts-arch-ops-skill.md) |
+| Автоматический подбор навыков и обновление памяти из папок | [folder-knowledge-analysis.md](folder-knowledge-analysis.md) |
+| RAG, пространства и память | [RAG.md](RAG.md) |
 | Выбор и выполнение инструментов чтения файлов для RAG | [rag-file-tools.md](rag-file-tools.md) |
 | Доступ AI-агентов через MCP | [MCP.md](MCP.md) |
 | Подключение внешних MCP-серверов и инструменты LLM-чата | [external-mcp.md](external-mcp.md) |
@@ -74,11 +80,13 @@
 | Событийный конвейер, workflow, редактор n8n, симуляция, пакетные процессы, базовая обработка объектов, опциональные вызовы, JS, отправка писем и изменение графа по промпту | [workflow.md](workflow.md) |
 | Формат переноса workflow, проверка плагинов и сопоставление источников | [workflow-transfer.md](workflow-transfer.md) |
 | Рабочие папки плагинов, транспорт 2 ГиБ, владение и очистка файлов | [plugins/file-workspaces.md](plugins/file-workspaces.md) |
-| Плагин Microsoft Office, файлы и папки проектов | [plugins/microsoft-office.md](plugins/microsoft-office.md) |
+| Плагин Office, файлы и папки пространств | [plugins/office.md](plugins/office.md) |
 | Локальная отрисовка PlantUML в AI-чате | [plugins/plantuml.md](plugins/plantuml.md) |
 | Полный Mermaid и C4 в AI-чате | [plugins/mermaid.md](plugins/mermaid.md) |
 | draw.io: создание и редактирование в AI-чате, PNG, презентации и автолейаут C4 | [plugins/drawio.md](plugins/drawio.md) |
 | Общие редакторы файлов и фоновый браузерный рендеринг плагинов | [plugins/editors-and-rendering.md](plugins/editors-and-rendering.md) |
+| Связи задач, переписок и итогов; инструменты AI-чата | [context-links.md](context-links.md) |
+| Jira: управление задачами, история, комментарии, вложения, переходы и подписки | [plugins/jira.md](plugins/jira.md) |
 | Плагин GitLab | [plugins/gitlab.md](plugins/gitlab.md) |
 | МТС Линк | [MTS_LINK.md](MTS_LINK.md), [OpenAPI](mts-link.openapi.yaml) |
 | Совместимость с локальной Ollama | [OLLAMA.md](OLLAMA.md) |
