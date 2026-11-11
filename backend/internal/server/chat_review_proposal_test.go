@@ -176,3 +176,15 @@ func TestReviewProposalDoesNotLeakAcrossQuestions(t *testing.T) {
 		}
 	})
 }
+
+// A bare titled core.review, issued instead of saving a working layout, must
+// tell the model which tool saves data rather than only describing meetings.
+func TestBareReviewPointsToContextSave(t *testing.T) {
+	problem := chatReviewProposalProblem(M{"title": "Макет презентации: 10 слайдов"})
+	if problem == "" || !strings.Contains(problem, "core.chat_context.save") || !strings.Contains(problem, "ничего не сохраняет") {
+		t.Fatalf("unexpected problem: %q", problem)
+	}
+	if chatReviewProposalProblem(M{"answer_mode": "confirmation", "proposal": []any{M{"label": "Файл", "value": "deck.pptx"}}}) != "" {
+		t.Fatal("a concrete confirmation was rejected")
+	}
+}

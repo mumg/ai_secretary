@@ -425,6 +425,12 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDecisionToolsMatchPipelinePhase(t)
 				return
 			}
+			if tc.Kind == "chat_grammar_tool_id_order" {
+				TestGrammarSchemaListsDiscriminatorsFirst(t)
+				TestLLMTransmitsAuthoredSchemaOrder(t)
+				TestBareReviewPointsToContextSave(t)
+				return
+			}
 			if tc.Kind == "chat_reasoning_only_response" {
 				TestOpenAICompatibleReasoningOnlyStreamRetriesWithoutThinking(t)
 				TestOllamaPlannerRecoversUnexpectedNativeCalls(t)
