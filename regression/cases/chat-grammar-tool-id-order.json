@@ -1,0 +1,10 @@
+{
+  "id": "chat-grammar-tool-id-order",
+  "kind": "chat_grammar_tool_id_order",
+  "status": "implemented",
+  "condition": "A self-hosted grammar-constrained model executes the step 'save the content of all slides' of a synthetic ten-slide presentation task. Its reasoning plans a core.chat_context.save call with the full layout value.",
+  "reported_behavior": "The batch call schema listed 'arguments' before 'tool_id' (alphabetical map order), so the host grammar made the model write arguments first. The model closed the arguments after a long title; only the core.review variant accepted such arguments, so the call went out as core.review with a bare title. The server rejected it with a meeting-oriented confirmation error three times and paused the chat as stalled.",
+  "expected_behavior": "Discriminator fields (const or single-value enum, such as tool_id and action) come first in every properties object on the wire while other fields keep their authored order, so the model commits to the tool before writing its arguments. A bare core.review is rejected with an explanation that core.review only asks the user and that working data is saved by core.chat_context.save.",
+  "checks": ["TestGrammarSchemaListsDiscriminatorsFirst", "TestLLMTransmitsAuthoredSchemaOrder", "TestBareReviewPointsToContextSave"],
+  "validation": "Local unit checks; live chat rerun after installation."
+}

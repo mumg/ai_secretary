@@ -662,6 +662,10 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 		} else if !openAICompatible(str(cfg, "provider")) {
 			wireSchema = ollamaGrammarSchema(wireSchema)
 		}
+		wireSchema = grammarPropertyOrder(wireSchema)
+		if strictSchema != nil {
+			strictSchema = wireSchema
+		}
 	}
 	effectiveConfig, budgetErr := q.budgetLLM(ctx, cfg, messages, wireSchema, outputTokens)
 	if budgetErr != nil {
