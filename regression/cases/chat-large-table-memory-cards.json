@@ -1,0 +1,10 @@
+{
+  "id": "chat-large-table-memory-cards",
+  "kind": "chat_large_table_memory_cards",
+  "status": "implemented",
+  "condition": "A user attaches a synthetic XLSX catalog of about 570 rows (name, description, code, status, hierarchy number, record id) and asks to turn it into competence cards and remember them for semantic search. The chat model is a self-hosted server with an unknown context window.",
+  "reported_behavior": "The model read the sheet page by page with read_xlsx, guessed 100-row pages while the default page was 40 rows, left gaps and re-read ranges. Every page carried null formula/format fields per cell. The batch review then received all pages (120-350 thousand tokens); the server produced nothing within the 300-second idle deadline, the same oversized review was repeated three times and the request failed with 'Превышено время ожидания ответа модели'.",
+  "expected_behavior": "The sheet is extracted once with extract_text and saved by core.memory.save with source_run_id and records=table_rows: the core stores one memory card per data row without the model reading the rows. A silent timeout of a prompt packed for an unknown window repacks the input with a smaller learned budget instead of repeating it. read_xlsx pages state their size, total rows and next row and omit empty cell fields.",
+  "checks": ["TestMemoryTableCardsFromExtractedSheet", "TestMemorySaveStoresTableRowsAsCards", "TestChatSilentPromptTimeoutRepacksUnknownWindow"],
+  "validation": "Local checks; live rerun with the synthetic-equivalent attachment saved 571 cards and completed."
+}

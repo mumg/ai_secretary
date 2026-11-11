@@ -126,11 +126,18 @@ export async function readXlsx(bytes,args={}) {
     const cells=[];
     for(let c=startColumn;c<=Math.min(selected.columnCount,startColumn+columns-1);c++) {
       const cell=selected.getCell(r,c);const value=cell.value;
-      if(value!==null) cells.push({address:cell.address,value:value?.formula||value?.sharedFormula?null:value,formula:cell.formula||null,cached_result:cell.result??null,number_format:cell.numFmt||null});
+      if(value===null) continue;
+      // Only fields that carry information: a large sheet otherwise spends
+      // most of its page on repeated null formula/format markers.
+      const formula=cell.formula||null,item={address:cell.address,value:value?.formula||value?.sharedFormula?null:value};
+      if(formula) {item.formula=formula;item.cached_result=cell.result??null;}
+      if(cell.numFmt) item.number_format=cell.numFmt;
+      cells.push(item);
     }
     rows.push({row:r,cells});
   }
-  return {format:'xlsx',sheets,sheet:selected.name,rows,next_row:start+count<=selected.rowCount?start+count:null,formulas_recalculated:false,images:images(files)};
+  const next=start+count<=selected.rowCount?start+count:null;
+  return {format:'xlsx',sheets,sheet:selected.name,rows,start_row:start,row_count:count,rows_total:selected.rowCount,next_row:next,formulas_recalculated:false,images:images(files)};
 }
 function pptxSlides(files) {
   const presentation=xml(files,'ppt/presentation.xml')['p:presentation'];
