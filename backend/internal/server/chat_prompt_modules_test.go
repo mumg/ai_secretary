@@ -72,3 +72,14 @@ func TestChatTableRequestStaysInChatAnswer(t *testing.T) {
 		t.Fatal("completion review accepts a file link instead of the requested table")
 	}
 }
+
+// A request to analyze indexed documents again is an application change the
+// user can grant explicitly; the review sees it in the permission catalog.
+func TestChatPermissionCatalogNamesKnowledgeReanalysis(t *testing.T) {
+	for _, permission := range chatPermissionCatalog() {
+		if permission["flag"] == "app_admin" && strings.Contains(str(permission, "grants"), "повторно проанализировать документы или папки базы знаний") {
+			return
+		}
+	}
+	t.Fatal("app_admin does not name knowledge reanalysis")
+}
