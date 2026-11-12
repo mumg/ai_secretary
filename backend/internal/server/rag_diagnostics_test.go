@@ -26,7 +26,7 @@ func TestKnowledgeDiagnosticsPreserveRejectedCardIgnoreAndChatGuidance(t *testin
 			}
 			quote = str(input, "content")
 		}
-		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Демонстрация", "notes": []M{{"key": "log", "title": "Хранение журнала", "content": "Сервис хранит журнал.", "evidence": knowledgeTestEvidence(input, quote)}}, "limitations": []string{}}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Демонстрация", "notes": []M{{"object_id": "", "aspects": []string{}, "key": "log", "title": "Хранение журнала", "content": "Сервис хранит журнал.", "evidence": knowledgeTestEvidence(input, quote)}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) || !s.processRAG(context.Background()) {
 		t.Fatal("pipeline did not run")

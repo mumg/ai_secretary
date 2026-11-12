@@ -439,6 +439,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatTableRequestStaysInChatAnswer(t)
 				return
 			}
+			if tc.Kind == "chat_product_summary_from_interpretations" {
+				TestFolderKnowledgeAspectsAndObjectListing(t)
+				return
+			}
 			if tc.Kind == "folder_knowledge_ownership_chain" {
 				TestFolderKnowledgeLinksOwnersAcrossFilesInAnyOrder(t)
 				TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t)

@@ -1,6 +1,9 @@
 package server
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -101,6 +104,96 @@ func TestKnowledgeReanalyzeFolderKeepsMemoryUntilReplaced(t *testing.T) {
 		q.workflowKnowledgeTool(workflowNode{Type: "core.knowledge.reanalyze_folder", Parameters: M{"folder_id": doc["folder_id"]}}, again)
 		if num(obj(obj(again, "context"), "tool_result"), "queued") != 0 {
 			t.Fatal("A document already waiting was queued twice")
+		}
+	})
+}
+
+func TestFolderKnowledgeAspectsAndObjectListing(t *testing.T) {
+	var embeddings atomic.Int64
+	encoder := syntheticConceptEmbeddings(t, &embeddings)
+	t.Setenv("RAG_EMBEDDING_MANAGED_URL", "")
+	t.Setenv("RAG_EMBEDDING_URL", encoder.URL+"/v1/embeddings")
+	s := testServer(t)
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": []byte(`---
+name: synthetic-architecture
+description: Synthetic architecture models
+metadata:
+  secretary:
+    knowledge_aspects:
+      - id: tech_stack
+        title: Технологический стек
+        description: Technologies with versions
+---
+# Synthetic architecture
+Describe objects, links and aspects.
+`)}), "", 201)
+	root := t.TempDir()
+	check(os.MkdirAll(filepath.Join(root, "systems"), 0700))
+	check(os.WriteFile(filepath.Join(root, "p1.yaml"), []byte("id: P1\ntech: Java 17\n"), 0600))
+	check(os.WriteFile(filepath.Join(root, "p2.yaml"), []byte("id: P2\ntech: Go 1.22\n"), 0600))
+	check(os.WriteFile(filepath.Join(root, "systems", "a-sub.yaml"), []byte("id: S1.sub\nowner: S1\ntech: PostgreSQL 15.4\n"), 0600))
+	check(os.WriteFile(filepath.Join(root, "systems", "b-sys.yaml"), []byte("id: S1\nowner: P1\ntech: Kafka 3.5.0\n"), 0600))
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_aspects", "label": "Synthetic aspects", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	var dictionary atomic.Value
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{"synthetic-architecture"}, "reason": "Synthetic"}
+		}
+		dictionary.Store(len(workflowRecords(input["aspects"])))
+		objects, references := knowledgeTestLinks(input)
+		id := str(objects[0], "id")
+		tech := ""
+		for _, line := range strings.Split(str(input, "content"), "\n") {
+			if strings.HasPrefix(line, "tech: ") {
+				tech = line
+			}
+		}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран файл", "objects": objects, "references": references, "limitations": []string{},
+			"notes": []M{{"key": id + ".stack", "title": "Технологии " + id, "content": tech, "object_id": id, "aspects": []string{"tech_stack", "invented"}, "evidence": knowledgeTestEvidence(input, tech)}}}
+	})
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	for i := 0; i < 40 && s.processRAG(context.Background()); i++ {
+	}
+	if got, _ := dictionary.Load().(int); got != 1 {
+		t.Fatal("Analysis did not receive the skill's aspect dictionary", got)
+	}
+	ragJob(t, s, func(q *request) {
+		tool := func(id string, parameters M) M {
+			env := M{"original": M{"tag_ids": []any{}}, "context": M{}}
+			if id == "core.knowledge.objects" {
+				q.workflowKnowledgeObjects(workflowNode{Type: id, Parameters: parameters}, env)
+			} else {
+				q.workflowMemoryTool(workflowNode{Type: id, Parameters: parameters}, env, M{}, M{})
+			}
+			return obj(obj(env, "context"), "tool_result")
+		}
+		products := tool("core.knowledge.objects", M{"level": "продукт"})
+		if num(products, "total") != 2 || num(obj(products, "levels"), "система") != 2 {
+			t.Fatal("Objects of a level are not listed from the analysis", products)
+		}
+		tree := tool("core.knowledge.objects", M{"within": "P1", "aspect": "tech_stack"})
+		texts := []string{}
+		for _, item := range workflowRecords(tree["items"]) {
+			for _, card := range workflowRecords(item["cards"]) {
+				texts = append(texts, str(card, "text"))
+			}
+		}
+		all := strings.Join(texts, "\n")
+		if num(tree, "total") != 3 || !strings.Contains(all, "PostgreSQL 15.4") || !strings.Contains(all, "Kafka 3.5.0") || strings.Contains(all, "Go 1.22") {
+			t.Fatal("Subtree cards of an aspect were not returned", tree)
+		}
+		if !strings.Contains(all, "Аспект: Технологический стек; объект: S1.sub (система), входит в S1 → P1") {
+			t.Fatal("Card does not start with its interpretation and owners", all)
+		}
+		search := tool("core.memory.search", M{"within": "P1", "aspect": "tech_stack"})
+		if num(search, "total") != 3 || len(workflowRecords(workflowRecords(search["items"])[0]["cards"])) != 1 {
+			t.Fatal("Memory search does not filter by aspect and subtree", search)
+		}
+		doc := q.one("SELECT metadata FROM rag_documents WHERE title='p2.yaml'")
+		if !strings.Contains(strings.Join(stringsArray(obj(obj(doc, "metadata"), "knowledge_analysis")["rejected_links"]), " "), `аспект "invented"`) {
+			t.Fatal("An aspect outside the skill's dictionary was kept", obj(doc, "metadata"))
 		}
 	})
 }

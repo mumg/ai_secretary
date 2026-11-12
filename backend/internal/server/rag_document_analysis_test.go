@@ -24,7 +24,7 @@ func TestFolderKnowledgeCommitsBeforeEmbeddingFailure(t *testing.T) {
 		if input["skills"] != nil {
 			return M{"skill_ids": []string{}, "reason": "Обычный документ"}
 		}
-		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Разобран регламент", "notes": []M{{"key": "rule", "title": "Регламент", "content": input["content"], "evidence": knowledgeTestEvidence(input, str(input, "content"))}}, "limitations": []string{}}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Разобран регламент", "notes": []M{{"object_id": "", "aspects": []string{}, "key": "rule", "title": "Регламент", "content": input["content"], "evidence": knowledgeTestEvidence(input, str(input, "content"))}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) || !s.processRAG(context.Background()) {
 		t.Fatal("Document pipeline did not run")
@@ -68,7 +68,7 @@ func TestFolderKnowledgeSelectsSkillsAndUpdatesSourceOwnedMemory(t *testing.T) {
 			source := obj(loaded[0], "evidence_source")
 			evidence = append(evidence, M{"source_id": source["source_id"], "version": source["version"], "start_line": 1, "end_line": 1, "start_column": 0, "end_column": 0})
 		}
-		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Разобран документ", "notes": []M{{"key": "source-fact", "title": "Демонстрационный факт", "content": input["content"], "evidence": evidence}}, "limitations": []string{"Покрытие: текущий файл"}}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Разобран документ", "notes": []M{{"object_id": "", "aspects": []string{}, "key": "source-fact", "title": "Демонстрационный факт", "content": input["content"], "evidence": evidence}}, "limitations": []string{"Покрытие: текущий файл"}}
 	})
 	scan := func() {
 		ragJob(t, s, func(q *request) { q.exec("UPDATE rag_folders SET next_scan_at=now() WHERE id=$1", folderID) })
@@ -179,7 +179,7 @@ func TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t *testing.T) {
 		if len(stringsArray(obj(input, "resource_read_status")["already_loaded_ids"])) != 1 {
 			t.Error("Model was not informed that the resource is already available")
 		}
-		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Architecture analyzed", "notes": []M{{"key": "system", "title": "Synthetic system", "content": content, "evidence": knowledgeTestEvidence(input, content)}}, "limitations": []string{}}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Architecture analyzed", "notes": []M{{"object_id": "", "aspects": []string{}, "key": "system", "title": "Synthetic system", "content": content, "evidence": knowledgeTestEvidence(input, content)}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) {
 		t.Fatal("Folder was not scanned")
@@ -213,7 +213,7 @@ func TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory(t *testing.T) {
 			}
 			quote = content
 		}
-		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Rules analyzed", "notes": []M{{"key": "rule", "title": "Правило", "content": "Хранить журнал изменений.", "evidence": knowledgeTestEvidence(input, quote)}}, "limitations": []string{}}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Rules analyzed", "notes": []M{{"object_id": "", "aspects": []string{}, "key": "rule", "title": "Правило", "content": "Хранить журнал изменений.", "evidence": knowledgeTestEvidence(input, quote)}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) {
 		t.Fatal("Folder was not scanned")
@@ -239,7 +239,7 @@ func TestFolderKnowledgeRequiresLiteralEvidenceAndExplicitStructuredOptIn(t *tes
 			t.Fatal("Analysis enabled unrelated code/noise", name)
 		}
 	}
-	_, issues := resolveKnowledgeEvidence(M{"notes": []M{{"key": "a", "title": "Факт", "content": "Неизвестное утверждение", "evidence": []string{"Придуманная цитата"}}}}, map[string]M{"document": knowledgeEvidenceSource("document", "v1", "source.txt", "Известный текст")})
+	_, issues := resolveKnowledgeEvidence(M{"notes": []M{{"object_id": "", "aspects": []string{}, "key": "a", "title": "Факт", "content": "Неизвестное утверждение", "evidence": []string{"Придуманная цитата"}}}}, map[string]M{"document": knowledgeEvidenceSource("document", "v1", "source.txt", "Известный текст")})
 	if len(issues) == 0 {
 		t.Fatal("Generated quote accepted instead of a source reference")
 	}
@@ -289,7 +289,7 @@ func TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t *testing.T) {
 			}
 			objects = append(objects, M{"id": "DEMO.invented", "name": "", "level": "контейнер", "start_line": 1, "end_line": 1})
 			return M{"action": "finish", "resource_ids": []string{}, "summary": "Набор адаптеров", "objects": objects, "references": []M{},
-				"notes": []M{{"key": "overview", "title": "Обзор", "content": "Набор адаптеров", "evidence": knowledgeTestEvidence(input, "containers:")}}, "limitations": []string{}}
+				"notes": []M{{"object_id": "", "aspects": []string{}, "key": "overview", "title": "Обзор", "content": "Набор адаптеров", "evidence": knowledgeTestEvidence(input, "containers:")}}, "limitations": []string{}}
 		}
 		if len(stringsArray(focus["covered_note_keys"])) == 0 {
 			t.Error("Later passes do not see already saved cards")
@@ -299,7 +299,7 @@ func TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t *testing.T) {
 			if id == dropped && focus["reason"] == nil {
 				continue // the model forgets one object; the repair pass asks again
 			}
-			notes = append(notes, M{"key": id, "title": "Контейнер " + id, "content": id + " использует Go", "evidence": knowledgeTestEvidence(input, "  - id: "+id)})
+			notes = append(notes, M{"object_id": "", "aspects": []string{}, "key": id, "title": "Контейнер " + id, "content": id + " использует Go", "evidence": knowledgeTestEvidence(input, "  - id: "+id)})
 		}
 		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобрана часть модели", "notes": notes, "objects": []M{}, "references": []M{}, "limitations": []string{}}
 	})
@@ -344,6 +344,8 @@ func knowledgeTestLinks(input M) ([]M, []M) {
 			objects = append(objects, M{"id": value, "name": "Объект " + value, "level": map[bool]string{true: "продукт", false: "система"}[strings.HasPrefix(value, "P")], "start_line": i + 1, "end_line": i + 1})
 		case "owner":
 			references = append(references, M{"from": current, "to": value, "relation": "part_of", "kind": "owner", "start_line": i + 1, "end_line": i + 1})
+		case "tech":
+			continue
 		case "uses":
 			references = append(references, M{"from": current, "to": value, "relation": "related", "kind": "uses", "start_line": i + 1, "end_line": i + 1})
 		}
@@ -378,7 +380,7 @@ func TestFolderKnowledgeLinksOwnersAcrossFilesInAnyOrder(t *testing.T) {
 		objects, references := knowledgeTestLinks(input)
 		first := strings.Split(str(input, "content"), "\n")[0]
 		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран файл", "objects": objects, "references": references,
-			"notes": []M{{"key": first, "title": "Карточка " + first, "content": first, "evidence": knowledgeTestEvidence(input, first)}}, "limitations": []string{}}
+			"notes": []M{{"object_id": "", "aspects": []string{}, "key": first, "title": "Карточка " + first, "content": first, "evidence": knowledgeTestEvidence(input, first)}}, "limitations": []string{}}
 	})
 	drain := func() {
 		for i := 0; i < 40 && s.processRAG(context.Background()); i++ {
