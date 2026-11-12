@@ -14,10 +14,10 @@ func TestLLMRepetitionGuard(t *testing.T) {
 	if !repeatingLLMOutput(strings.Repeat(strings.Repeat("Repeated synthetic phrase. ", 24), 8)) {
 		t.Fatal("long generation loop was not stopped")
 	}
-	if !repeatingLLMOutput(`{"faithful": true, "permissions": [{"flag": "app_admin", "quote": "Разрешаю"`+strings.Repeat("\t", 4096)) {
+	if !repeatingLLMOutput(`{"faithful": true, "permissions": [{"flag": "app_admin", "quote": "Разрешаю"` + strings.Repeat("\t", 4096)) {
 		t.Fatal("a started JSON answer stuck on whitespace was not stopped")
 	}
-	if repeatingLLMOutput(`{"faithful": true,`+strings.Repeat("\n", 64)+`"issues": []}`) {
+	if repeatingLLMOutput(`{"faithful": true,` + strings.Repeat("\n", 64) + `"issues": []}`) {
 		t.Fatal("ordinary JSON indentation was treated as a loop")
 	}
 	if repeatingLLMOutput(strings.Repeat(" ", 8192)) {

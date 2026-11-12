@@ -439,6 +439,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatTableRequestStaysInChatAnswer(t)
 				return
 			}
+			if tc.Kind == "folder_knowledge_answer_overflow" {
+				TestFolderKnowledgeOverflowContinuesInPortions(t)
+				return
+			}
 			if tc.Kind == "llm_whitespace_runaway" {
 				TestLLMRepetitionGuard(t)
 				TestLLMReviewRepetitionRetriesOnlyOnce(t)

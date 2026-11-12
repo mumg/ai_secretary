@@ -154,6 +154,11 @@ func (q *request) workflowRAGAnalyze(env M) {
 				Input: input}))
 			if result["action"] == "finish" {
 				resolved, issues := resolveKnowledgeEvidence(result, evidenceSources)
+				if kept, ok := knowledgeOverflowOnly(resolved, issues); ok {
+					// Too many cards for one answer is not an error of the
+					// document: the uncovered objects are asked for in portions.
+					resolved, issues = kept, nil
+				}
 				if len(issues) > 0 {
 					validationFailures++
 					failure := knowledgeEvidenceFailure(doc, resolved, issues)
@@ -368,9 +373,13 @@ func (q *request) ragSaveDocumentKnowledge(doc, folder M, notes []M, status M) {
 				if evidence["source_id"] != "document" {
 					label = "Справочник " + str(evidence, "path")
 				}
-				fmt.Fprintf(&text, "%s, строки %d–%d, колонки %d–%d (0 — целая строка; версия %s)", label, int(num(evidence, "start_line")), int(num(evidence, "end_line")), int(num(evidence, "start_column")), int(num(evidence, "end_column")), str(evidence, "version"))
 				if quotes {
+					fmt.Fprintf(&text, "%s, строки %d–%d, колонки %d–%d (0 — целая строка; версия %s)", label, int(num(evidence, "start_line")), int(num(evidence, "end_line")), int(num(evidence, "start_column")), int(num(evidence, "end_column")), str(evidence, "version"))
 					fmt.Fprintf(&text, ":\n%s", str(evidence, "quote"))
+				} else {
+					// The record's own version identifies the document; line
+					// references stay short so a large model keeps every card.
+					fmt.Fprintf(&text, "%s, строки %d–%d", label, int(num(evidence, "start_line")), int(num(evidence, "end_line")))
 				}
 				text.WriteString("\n")
 			}

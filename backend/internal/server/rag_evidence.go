@@ -112,13 +112,15 @@ func resolveKnowledgeEvidence(result M, sources map[string]M) ([]M, []M) {
 			totalCharacters += len([]rune(str(detail, "quote")+str(detail, "path")+str(detail, "version"))) + 128
 		}
 		if totalCharacters > 40000 {
-			add(-1, "Resolved evidence and cards exceed 40000 characters; use fewer or smaller ranges")
+			add(-1, knowledgeOverflowReason)
 		}
 		note["evidence"], note["evidence_details"] = quotes, details
 		notes = append(notes, note)
 	}
 	if len(notes) > 64 {
-		issues = append(issues, M{"note": -1, "evidence": -1, "reason": "Too many document knowledge notes"})
+		for i := 64; i < len(notes); i++ {
+			issues = append(issues, M{"note": i, "evidence": -1, "reason": knowledgeOverflowReason})
+		}
 	}
 	return notes, issues
 }
@@ -151,4 +153,28 @@ func knowledgeEvidenceFailure(doc M, notes, issues []M) *documentKnowledgeFailur
 	snapshot := rejectedKnowledgeDiagnostic(doc, M{}, message)
 	snapshot["cards"], snapshot["cards_truncated"], snapshot["issues"] = cards, len(rejected) > len(cards), issues
 	return &documentKnowledgeFailure{message: message, diagnostic: snapshot}
+}
+
+const knowledgeOverflowReason = "Resolved evidence and cards exceed 40000 characters; use fewer or smaller ranges"
+
+// knowledgeOverflowOnly reports a response whose only problem is its size:
+// the cards that fit are valid and the rest belong to later portions.
+func knowledgeOverflowOnly(notes, issues []M) ([]M, bool) {
+	if len(issues) == 0 {
+		return notes, false
+	}
+	over := map[int]bool{}
+	for _, issue := range issues {
+		if issue["reason"] != knowledgeOverflowReason || num(issue, "note") < 0 {
+			return nil, false
+		}
+		over[int(num(issue, "note"))] = true
+	}
+	kept := []M{}
+	for i, note := range notes {
+		if !over[i] {
+			kept = append(kept, note)
+		}
+	}
+	return kept, len(kept) > 0
 }
