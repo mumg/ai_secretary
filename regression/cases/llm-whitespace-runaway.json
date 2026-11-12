@@ -1,0 +1,13 @@
+{
+  "id": "llm-whitespace-runaway",
+  "kind": "llm_whitespace_runaway",
+  "status": "implemented",
+  "condition": "A chat asks to reanalyze a connected folder; the goal review runs on a grammar-constrained OpenAI-compatible model.",
+  "reported_behavior": "The goal review wrote the granted permission with its quote and then emitted only tab characters (about 257 thousand) until the token limit; the request failed as truncated and automatic retries were stopped, so the requested reanalysis never started.",
+  "expected_behavior": "A started answer that only keeps adding whitespace is stopped as a loop after 4096 characters and retried once by the decision recovery path; ordinary JSON indentation and a whitespace-only prefix are not treated as loops.",
+  "checks": [
+    "TestLLMRepetitionGuard",
+    "TestLLMReviewRepetitionRetriesOnlyOnce"
+  ],
+  "validation": "Local checks."
+}

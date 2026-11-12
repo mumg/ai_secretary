@@ -11,6 +11,11 @@ func repeatingLLMOutput(text string) bool {
 	if repeatingResourceBindings(text) {
 		return true
 	}
+	// A started answer that only adds whitespace (a grammar-constrained model
+	// stuck between JSON tokens) never ends on its own; stop it like a loop.
+	if trimmed := strings.TrimRight(text, " \t\r\n"); trimmed != "" && len(text)-len(trimmed) >= 4096 {
+		return true
+	}
 	const repeats = 8
 	if len(text) < 4096 || len(strings.TrimSpace(text[len(text)-512:])) < 32 {
 		return false
