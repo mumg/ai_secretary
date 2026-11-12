@@ -17,6 +17,8 @@ import (
 
 var skillChecksumPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
+var bundledSkillIDs = []string{"merge-request-review", "mts-presentation", "mts-arch-c4", "mts-arch-adr", "mts-arch-ops", "skill-creator"}
+
 // Skills have content digests rather than release numbers. Replace only known
 // curated predecessors. Local edits are preserved; the API retains the disabled
 // state when replacing the content of a known predecessor.
@@ -34,12 +36,12 @@ func installBundledSkillPackages(baseURL, directory string, client *http.Client)
 		SHA256   string   `json:"sha256"`
 		Replaces []string `json:"replaces"`
 	}
-	if len(raw) > 16<<10 || json.Unmarshal(raw, &packages) != nil || len(packages) < 1 || len(packages) > 2 {
+	if len(raw) > 16<<10 || json.Unmarshal(raw, &packages) != nil || len(packages) < 1 || len(packages) > len(bundledSkillIDs) {
 		return fmt.Errorf("invalid bundled skill manifest")
 	}
 	seen := map[string]bool{}
 	for _, item := range packages {
-		if (item.ID != "merge-request-review" && item.ID != "mts-presentation" && item.ID != "mts-arch-c4" && item.ID != "mts-arch-adr" && item.ID != "mts-arch-ops" && item.ID != "skill-creator") || item.File != item.ID+".zip" || !skillChecksumPattern.MatchString(item.SHA256) || seen[item.ID] {
+		if !slices.Contains(bundledSkillIDs, item.ID) || item.File != item.ID+".zip" || !skillChecksumPattern.MatchString(item.SHA256) || seen[item.ID] {
 			return fmt.Errorf("invalid bundled skill identity")
 		}
 		seen[item.ID] = true
