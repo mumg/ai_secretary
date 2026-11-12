@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -205,6 +206,43 @@ func TestChatCanForgetSelectedMemoryThroughToolWorkflow(t *testing.T) {
 		}
 		if len(q.rows("SELECT id FROM memory_entries WHERE id=$1", entry["id"])) != 0 || len(q.rows("SELECT id FROM memory_entries WHERE id=$1", other["id"])) != 1 {
 			t.Error("Chat deleted the wrong memory")
+		}
+	})
+}
+
+func TestMemorySearchMatchesAllWordsAndPagesThroughMany(t *testing.T) {
+	s := testServer(t)
+	for i := 1; i <= 23; i++ {
+		call(t, s, "POST", "/api/v1/memory", M{"title": fmt.Sprintf("Карточка DEMO_%02d", i), "content": fmt.Sprintf("Технологический стек продукта DEMO_%02d: Go 1.%d, PostgreSQL.", i, i), "kind": "summary"}, 201)
+	}
+	call(t, s, "POST", "/api/v1/memory", M{"title": "Посторонняя запись", "content": "Регламент хранения журналов.", "kind": "summary"}, 201)
+	space := M(call(t, s, "POST", "/api/v1/admin/tags", M{"name": "Демонстрационное пространство"}, 201).(map[string]any))
+	ragJob(t, s, func(q *request) {
+		search := func(query string, offset int) M {
+			env := M{"original": M{"tag_ids": []any{}}, "context": M{}}
+			q.workflowMemoryTool(workflowNode{Type: "core.memory.search", Parameters: M{"query": query, "offset": offset}}, env, M{}, M{})
+			return obj(obj(env, "context"), "tool_result")
+		}
+		// Words in another order and other endings still match.
+		first := search("стеки продуктов PostgreSQL", 0)
+		if num(first, "total") != 23 || len(workflowRecords(first["items"])) != memorySearchPage || num(first, "next_offset") != memorySearchPage {
+			t.Fatal("Word search did not find every card or page correctly", first["total"], len(workflowRecords(first["items"])), first["next_offset"])
+		}
+		rest := search("стеки продуктов PostgreSQL", memorySearchPage)
+		if len(workflowRecords(rest["items"])) != 3 || rest["next_offset"] != nil {
+			t.Fatal("Last page incomplete", rest)
+		}
+		if exact := search("DEMO_07", 0); num(exact, "total") != 1 {
+			t.Fatal("Identifier search is not exact", exact["total"])
+		}
+		q.exec("UPDATE memory_entries SET project_id=$1 WHERE title='Карточка DEMO_01'", space["id"])
+		env := M{"original": M{"tag_ids": []any{}}, "context": M{}}
+		q.workflowMemoryTool(workflowNode{Type: "core.memory.search", Parameters: M{"query": "DEMO_01", "scope": "common"}}, env, M{}, M{})
+		if common := obj(obj(env, "context"), "tool_result"); num(common, "total") != 0 || num(common, "outside_common_total") != 1 {
+			t.Fatal("Matches outside common memory were not pointed out", common)
+		}
+		if none := search("стек регламент", 0); num(none, "total") != 0 {
+			t.Fatal("A card must contain every word", none["total"])
 		}
 	})
 }

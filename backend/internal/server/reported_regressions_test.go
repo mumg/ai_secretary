@@ -433,6 +433,7 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t)
 				TestKnowledgeFindersBringResearchTool(t)
 				TestKnowledgeListCarriesOnlyAnalysisOutcome(t)
+				TestMemorySearchMatchesAllWordsAndPagesThroughMany(t)
 				return
 			}
 			if tc.Kind == "chat_large_table_memory_cards" {

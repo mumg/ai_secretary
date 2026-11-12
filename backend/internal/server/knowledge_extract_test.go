@@ -40,14 +40,14 @@ func TestKnowledgeExtractResearchesOneDocumentPartByPart(t *testing.T) {
 			if n+1 > last {
 				continue // the version line belongs to the next part
 			}
-			items = append(items, M{"values": []M{{"field": "technology", "value": name}, {"field": "version", "value": version}}, "start_line": n, "end_line": n + 1})
+			items = append(items, M{"values": []M{{"field": "product", "value": "Демонстрационный продукт"}, {"field": "technology", "value": name}, {"field": "version", "value": version}}, "start_line": n, "end_line": n + 1})
 		}
 		return M{"status": "found", "items": items, "notes": ""}
 	})
 	ragJob(t, s, func(q *request) {
 		doc := q.ragPutDocument("file", "extract-demo", "knowledge_extract_demo", str(obj(created, "folder"), "id"), "DEMO_1-prod-ARCHOPS.yaml", yaml.String(), M{"path": "DEMO_1-prod-ARCHOPS.yaml", "truncated": false})
 		env := M{"original": M{"tag_ids": []any{}}, "context": M{}}
-		q.workflowKnowledgeExtract(workflowNode{Type: "core.knowledge.extract", Parameters: M{"id": doc["id"], "version": doc["version"], "task": "Перечисли технологии продукта и их версии", "fields": []string{"technology", "version"}}}, env)
+		q.workflowKnowledgeExtract(workflowNode{Type: "core.knowledge.extract", Parameters: M{"id": doc["id"], "version": str(doc, "version")[:40], "task": "Перечисли технологии продукта и их версии", "fields": []string{"technology", "version"}}}, env)
 		result := obj(obj(env, "context"), "tool_result")
 		parts := int(num(result, "parts"))
 		if parts < 2 || calls.Load() != int64(parts) || boolean(result, "incomplete") {
@@ -63,10 +63,13 @@ func TestKnowledgeExtractResearchesOneDocumentPartByPart(t *testing.T) {
 		for _, item := range items {
 			if !boolean(item, "verified") {
 				unverified++
-				if obj(item, "values")["technology"] != "Технология 007" {
-					t.Fatal("A literal record was not verified", item)
+				if obj(item, "values")["technology"] != "Технология 007" || strings.Join(stringsArray(item["unverified_fields"]), ",") != "version" {
+					t.Fatal("A literal record was not verified, or the invented field was not named", item)
 				}
 			}
+		}
+		if !boolean(result, "version_changed") {
+			t.Fatal("A mistyped version was not reported")
 		}
 		if unverified != 1 || num(result, "unverified") != 1 {
 			t.Fatal("An invented value was not flagged", unverified)
