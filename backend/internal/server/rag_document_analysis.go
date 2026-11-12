@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const folderKnowledgeRevision = "folder-knowledge-v3"
+const folderKnowledgeRevision = "folder-knowledge-v4"
 
 const folderSkillSelectionPrompt = `Выбери методику анализа документа для поисковой базы знаний и долговременной памяти.
 Выбирай по содержимому, а не только расширению, имени файла или папки. Каталог навыков содержит допустимые ID.
@@ -31,7 +31,11 @@ user_guidance — рекомендации пользователя к повт�
 В текущем запросе один файл: не объявляй отсутствующие в нём ссылки ошибками всего репозитория. Укажи неполное покрытие, если вывод требует других файлов.
 Для схем/конфигов различай описание формата и конкретную модель. Если полезных знаний нет, notes=[] и объясни причину в summary.
 Каждый элемент модели с собственным ID (система, контейнер, интерфейс, продукт и т. п.) отрази в карточках с этим ID и его технологиями, версиями и связями; не опускай элементы ради краткости и не заменяй их перечень словами «и другие».
-focus означает один проход разбора большого документа. В нём верни карточки только для элементов focus.element_ids, каждый ID упомяни в key, title или content; небольшие связанные элементы можно объединить, сохранив каждый ID. Обзор всего документа дай только при focus.pass=1. Не повторяй карточки с ключами из focus.covered_note_keys: они уже сохранены. Остальные элементы разбираются в других проходах; не отмечай их в limitations как отсутствующие.
+objects — все объекты, которые определяет текущий документ (элементы с собственным ID: например продукт, система, контейнер, интерфейс, база данных, пронумерованный раздел): id дословно из текста, name, level — уровень или тип объекта в терминах методики, start_line/end_line — строки, где объект определён и записан его ID. Ссылки и технологии без собственного ID и названия объектами не являются, если методика не говорит иное.
+references — ссылки объектов этого документа: from — id объекта из objects; to — ID цели дословно из текста; relation=part_of, если объект принадлежит цели (входит в её состав: владелец, родитель, система для контейнера), relation=related для остальных связей (зависимость, вызов, использование интерфейса, упоминание внешнего объекта); kind — поле или вид связи в исходнике; start_line/end_line — строки, где записан ID цели. Вложенный объект входит в объемлющий: верни part_of на объект-родитель этого же документа. Какие поля означают принадлежность, а какие связь, определяет методика навыка; без навыка — явный смысл текста. Без явного ID цели ссылку не возвращай. Принадлежность цели к другим объектам выводит сервер; не выдумывай её.
+linked_objects — уже проиндексированные объекты других файлов, на которые ссылается этот документ, с их цепочками принадлежности. Используй их как контекст: в карточке объекта назови его прямого владельца и цепочку до верхнего уровня (например, система и продукт). Сведения о них не подтверждаются строками текущего документа: не делай их основанием карточки и не переписывай их описание.
+objects и references возвращай в ответе без focus. Если объектов больше 12, в этом ответе верни обзорную карточку документа и полные objects и references: карточки объектов сервер запросит порциями через focus.
+focus означает отдельный проход разбора большого документа. В нём верни карточки только для объектов focus.element_ids, каждый ID упомяни в key, title или content; небольшие связанные объекты можно объединить, сохранив каждый ID. Обзор документа уже дан; objects и references верни пустыми. Не повторяй карточки с ключами из focus.covered_note_keys: они уже сохранены. Остальные объекты разбираются в других проходах; не отмечай их в limitations как отсутствующие.
 Не называй LLM-разбор запуском валидатора. Не включай файловый путь или ссылку вместо содержания карточки: происхождение сервер привязывает отдельно.
 Суммарный текст карточек и цитат — не более 40000 символов. Ответ строго по схеме; при action=read notes пуст. Не заявляй, что память сохранена: это происходит после ответа.`
 
@@ -68,9 +72,16 @@ func (q *request) workflowRAGAnalyze(env M) {
 		fail(422, "Incomplete document cannot replace automatic memory")
 	}
 	prior := obj(obj(current, "metadata"), "knowledge_analysis")
-	if prior["version"] == doc["version"] && prior["method"] == folderKnowledgeRevision {
+	refresh := obj(obj(current, "metadata"), "knowledge_refresh")
+	if prior["version"] == doc["version"] && prior["method"] == folderKnowledgeRevision && refresh["pending"] != true {
 		c["knowledge_analysis"] = prior
 		return
+	}
+	project := folder["project_id"]
+	path := str(obj(current, "metadata"), "path")
+	deferred := obj(obj(current, "metadata"), "knowledge_deferred")
+	if deferred["version"] != doc["version"] {
+		deferred = M{}
 	}
 	catalog := q.rows("SELECT id,description,digest FROM installed_skills WHERE enabled ORDER BY id")
 	selectionInput := M{"title": doc["title"], "content": doc["content"], "skills": catalog}
@@ -106,6 +117,24 @@ func (q *request) workflowRAGAnalyze(env M) {
 		"selected_skills": skills, "selection_reason": selection["reason"], "inventory": inventory, "resources": []M{}}
 	if guidance := obj(obj(current, "metadata"), "knowledge_guidance"); guidance["version"] == doc["version"] {
 		input["user_guidance"] = guidance["instructions"]
+	}
+	// Links known from an earlier analysis of this file give the model its
+	// owners' context before the first answer.
+	earlier := workflowRecords(deferred["references"])
+	if len(earlier) == 0 {
+		earlier = workflowRecords(prior["references"])
+	}
+	linkedObjects := func(targets []string) []M {
+		linked := []M{}
+		for _, found := range q.knowledgeSpaceObjects(project, doc["id"], targets) {
+			linked = append(linked, M{"object": pick(obj(found, "object"), "id", "name", "level", "chain"), "document": found["document"]})
+		}
+		return linked
+	}
+	if targets := knowledgeExternalTargets(nil, earlier); len(targets) > 0 {
+		if linked := linkedObjects(targets); len(linked) > 0 {
+			input["linked_objects"] = linked
+		}
 	}
 	documentSource := knowledgeEvidenceSource("document", str(doc, "version"), str(doc, "title"), str(doc, "content"))
 	input["document_source"] = pick(documentSource, "source_id", "version", "numbered_text", "line_count")
@@ -193,27 +222,51 @@ func (q *request) workflowRAGAnalyze(env M) {
 			}
 		}
 	}
-	elements := documentKnowledgeElements(str(doc, "title"), str(doc, "content"))
-	portions := knowledgeElementPortions(elements)
+	// The first answer names the document's objects and their links; the
+	// skill, not the server, knows which fields they come from.
+	first, firstNotes := analyzePass()
+	merge(first, firstNotes)
+	objects, references, rejected := knowledgeLinks(first, str(doc, "content"))
+	external := q.knowledgeSpaceObjects(project, doc["id"], knowledgeExternalTargets(objects, references))
+	unresolved := knowledgeUnresolvedOwners(objects, references, external)
+	// An owner defined later in the same level (for example a system file
+	// sorted after its subsystems) is awaited once, not guessed.
+	if len(unresolved) > 0 && deferred["released"] == nil && path != "" && q.knowledgeLevelPending(project, doc["id"], knowledgeDepth(path)) {
+		q.exec(`UPDATE rag_documents SET metadata=jsonb_set(metadata,'{knowledge_deferred}',$2::jsonb) WHERE id=$1 AND version=$3`, doc["id"],
+			workflowJSON(M{"version": doc["version"], "owners": unresolved, "references": references, "at": q.now()}), doc["version"])
+		c["knowledge_analysis"] = M{"deferred": true, "version": doc["version"], "owners": unresolved}
+		return
+	}
+	knowledgeChains(objects, references, external)
+	if len(external) > 0 && input["linked_objects"] == nil {
+		input["linked_objects"] = linkedObjects(knowledgeExternalTargets(objects, references))
+	}
+	elements := []string{}
+	for _, object := range objects {
+		elements = append(elements, str(object, "id"))
+	}
+	passes := 1
 	runPortions := func(portions [][]string, repair bool) {
 		for i, portion := range portions {
-			if len(portions) > 1 || repair {
-				covered := []string{}
-				for _, note := range notes {
-					covered = append(covered, str(note, "key"))
-				}
-				focus := M{"pass": i + 1, "passes": len(portions), "element_ids": portion, "covered_note_keys": covered}
-				if repair {
-					focus["pass"] = len(portions) + 1 + i // never the first, overview pass
-					focus["reason"] = "Предыдущие проходы не отразили эти элементы ни в одной карточке."
-				}
-				input["focus"] = focus
+			covered := []string{}
+			for _, note := range notes {
+				covered = append(covered, str(note, "key"))
 			}
+			passes++
+			focus := M{"pass": passes, "element_ids": portion, "covered_note_keys": covered}
+			if repair {
+				focus["reason"] = "Предыдущие проходы не отразили эти объекты ни в одной карточке."
+			} else {
+				focus["portion"], focus["portions"] = i+1, len(portions)
+			}
+			input["focus"] = focus
 			merge(analyzePass())
 		}
 		delete(input, "focus")
 	}
-	runPortions(portions, false)
+	if missing := knowledgeUncoveredElements(elements, notes); len(missing) > 0 {
+		runPortions(knowledgeElementPortions(missing), false)
+	}
 	if missing := knowledgeUncoveredElements(elements, notes); len(missing) > 0 {
 		runPortions(knowledgeElementPortions(missing), true)
 	}
@@ -236,7 +289,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 	if hash(obj(obj(latest, "metadata"), "knowledge_guidance")) != hash(obj(obj(current, "metadata"), "knowledge_guidance")) {
 		fail(409, "Document analysis guidance changed during processing")
 	}
-	if completed := obj(obj(latest, "metadata"), "knowledge_analysis"); completed["version"] == doc["version"] && completed["method"] == folderKnowledgeRevision {
+	if completed := obj(obj(latest, "metadata"), "knowledge_analysis"); completed["version"] == doc["version"] && completed["method"] == folderKnowledgeRevision && obj(obj(latest, "metadata"), "knowledge_refresh")["pending"] != true {
 		c["knowledge_analysis"] = completed
 		return
 	}
@@ -247,18 +300,38 @@ func (q *request) workflowRAGAnalyze(env M) {
 	}
 	status := M{"method": folderKnowledgeRevision, "version": doc["version"], "skill_ids": ids, "skill_digests": selected,
 		"reason": selection["reason"], "summary": result["summary"], "limitations": result["limitations"], "notes": len(notes), "coverage": "current_file_only",
-		"elements": len(elements), "passes": len(portions)}
+		"elements": len(elements), "passes": passes, "objects": objects, "references": references}
 	if len(missing) > 0 {
 		status["uncovered_elements"] = missing
 	}
+	if len(rejected) > 0 {
+		status["rejected_links"] = rejected
+	}
+	parentContext := []M{}
+	for _, target := range knowledgeExternalTargets(objects, references) {
+		if found := external[target]; found != nil {
+			parentContext = append(parentContext, M{"id": target, "document_id": found["document_id"], "digest": knowledgeObjectDigest(obj(found, "object"))})
+		}
+	}
+	status["parent_context"] = parentContext
 	provenance := []M{}
 	for _, note := range notes {
 		provenance = append(provenance, M{"key": note["key"], "evidence": note["evidence_details"]})
 	}
 	status["evidence"] = provenance
 	q.ragSaveDocumentKnowledge(latest, latestFolder, notes, status)
-	q.exec("UPDATE rag_documents SET metadata=jsonb_set(metadata,'{knowledge_analysis}',$2::jsonb) WHERE id=$1", doc["id"], workflowJSON(status))
+	q.exec(`UPDATE rag_documents SET metadata=jsonb_set(metadata-'knowledge_deferred','{knowledge_analysis}',$2::jsonb)||
+ CASE WHEN metadata ? 'knowledge_refresh' THEN jsonb_build_object('knowledge_refresh',(metadata->'knowledge_refresh')||'{"pending":false}'::jsonb) ELSE '{}'::jsonb END WHERE id=$1`, doc["id"], workflowJSON(status))
 	c["knowledge_analysis"] = status
+	// Owners that appeared, changed or vanished requeue only the files that
+	// used them as context.
+	removed := []string{}
+	for _, object := range workflowRecords(prior["objects"]) {
+		if !slices.Contains(elements, str(object, "id")) {
+			removed = append(removed, str(object, "id"))
+		}
+	}
+	q.knowledgeRefreshDependents(project, doc["id"], objects, removed)
 }
 
 func (q *request) ragSaveDocumentKnowledge(doc, folder M, notes []M, status M) {
@@ -281,7 +354,8 @@ func (q *request) ragSaveDocumentKnowledge(doc, folder M, notes []M, status M) {
 		status["memory_status"] = "no_knowledge"
 		return
 	}
-	render := func(quotes bool) string {
+	objects, references := workflowRecords(status["objects"]), workflowRecords(status["references"])
+	render := func(quotes, related bool) string {
 		var text strings.Builder
 		for _, note := range notes {
 			fmt.Fprintf(&text, "%s [%s]\n%s\nОснования:\n", str(note, "title"), str(note, "key"), str(note, "content"))
@@ -302,17 +376,23 @@ func (q *request) ragSaveDocumentKnowledge(doc, folder M, notes []M, status M) {
 			}
 			text.WriteString("\n")
 		}
+		text.WriteString(knowledgeLinksBlock(objects, references, related))
 		if gaps := stringsArray(status["limitations"]); len(gaps) > 0 {
 			fmt.Fprintf(&text, "Ограничения анализа:\n%s\n", strings.Join(gaps, "\n"))
 		}
 		return text.String()
 	}
-	content := render(true)
+	content := render(true, true)
 	if len([]rune(content)) > 50000 {
 		// Verified quotes stay in the analysis status and in the source; a
 		// large model keeps every card with line references only.
-		content = render(false)
+		content = render(false, true)
 		status["evidence_quotes"] = "line_references_only"
+	}
+	if len([]rune(content)) > 50000 {
+		// Ownership chains stay searchable; other links remain in the status.
+		content = render(false, false)
+		status["links_in_memory"] = "ownership_only"
 	}
 	if len([]rune(content)) > 50000 {
 		fail(422, "Document knowledge is too large; reduce cards without truncating evidence")

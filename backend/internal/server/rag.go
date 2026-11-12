@@ -281,12 +281,13 @@ func (s *Server) processRAG(ctx context.Context) bool {
 		embeddingContext := q.ragContext()
 		profile, _ := ragCurrentProfile(embeddingContext)
 		q.ragReconcile()
-		rows := q.rows(`SELECT * FROM rag_documents WHERE
+		q.knowledgeReleaseDeferred()
+		rows := q.rows(`SELECT * FROM rag_documents d WHERE
           (state='PENDING' OR (state='FAILED' AND retry_at<=now()) OR (state='READY' AND $1<>'' AND profile<>$1))
           AND metadata->>'stale' IS DISTINCT FROM 'true'
           AND (source_id IS NULL OR EXISTS(SELECT 1 FROM communication_sources s WHERE s.id=source_id AND s.enabled))
           AND (folder_id IS NULL OR EXISTS(SELECT 1 FROM rag_folders f WHERE f.id=folder_id AND f.enabled))
-          ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED`, profile)
+          ORDER BY folder_id IS NOT NULL,`+knowledgeDepthSQL+`,coalesce(metadata->>'path',''),updated_at LIMIT 1 FOR UPDATE SKIP LOCKED`, profile)
 		if len(rows) == 0 {
 			return false
 		}

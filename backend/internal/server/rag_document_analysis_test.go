@@ -24,7 +24,7 @@ func TestFolderKnowledgeCommitsBeforeEmbeddingFailure(t *testing.T) {
 		if input["skills"] != nil {
 			return M{"skill_ids": []string{}, "reason": "Обычный документ"}
 		}
-		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран регламент", "notes": []M{{"key": "rule", "title": "Регламент", "content": input["content"], "evidence": knowledgeTestEvidence(input, str(input, "content"))}}, "limitations": []string{}}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Разобран регламент", "notes": []M{{"key": "rule", "title": "Регламент", "content": input["content"], "evidence": knowledgeTestEvidence(input, str(input, "content"))}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) || !s.processRAG(context.Background()) {
 		t.Fatal("Document pipeline did not run")
@@ -61,14 +61,14 @@ func TestFolderKnowledgeSelectsSkillsAndUpdatesSourceOwnedMemory(t *testing.T) {
 		}
 		inventory := workflowRecords(input["inventory"])
 		if len(inventory) > 0 && len(workflowRecords(input["resources"])) == 0 {
-			return M{"action": "read", "resource_ids": []string{str(inventory[0], "id")}, "summary": "", "notes": []M{}, "limitations": []string{}}
+			return M{"objects": []M{}, "references": []M{}, "action": "read", "resource_ids": []string{str(inventory[0], "id")}, "summary": "", "notes": []M{}, "limitations": []string{}}
 		}
 		evidence := knowledgeTestEvidence(input, str(input, "content"))
 		if loaded := workflowRecords(input["resources"]); len(loaded) > 0 {
 			source := obj(loaded[0], "evidence_source")
 			evidence = append(evidence, M{"source_id": source["source_id"], "version": source["version"], "start_line": 1, "end_line": 1, "start_column": 0, "end_column": 0})
 		}
-		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран документ", "notes": []M{{"key": "source-fact", "title": "Демонстрационный факт", "content": input["content"], "evidence": evidence}}, "limitations": []string{"Покрытие: текущий файл"}}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Разобран документ", "notes": []M{{"key": "source-fact", "title": "Демонстрационный факт", "content": input["content"], "evidence": evidence}}, "limitations": []string{"Покрытие: текущий файл"}}
 	})
 	scan := func() {
 		ragJob(t, s, func(q *request) { q.exec("UPDATE rag_folders SET next_scan_at=now() WHERE id=$1", folderID) })
@@ -170,7 +170,7 @@ func TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t *testing.T) {
 		turn := turns.Add(1)
 		if turn <= 2 {
 			// A duplicate in one response, followed by a repeated read next turn.
-			return M{"action": "read", "resource_ids": []string{id, id}, "summary": "", "notes": []M{}, "limitations": []string{}}
+			return M{"objects": []M{}, "references": []M{}, "action": "read", "resource_ids": []string{id, id}, "summary": "", "notes": []M{}, "limitations": []string{}}
 		}
 		loaded := workflowRecords(input["resources"])
 		if len(loaded) != 1 || str(loaded[0], "id") != id || str(loaded[0], "text") == "" {
@@ -179,7 +179,7 @@ func TestFolderKnowledgeRepeatedResourceReadsStillSaveMemory(t *testing.T) {
 		if len(stringsArray(obj(input, "resource_read_status")["already_loaded_ids"])) != 1 {
 			t.Error("Model was not informed that the resource is already available")
 		}
-		return M{"action": "finish", "resource_ids": []string{}, "summary": "Architecture analyzed", "notes": []M{{"key": "system", "title": "Synthetic system", "content": content, "evidence": knowledgeTestEvidence(input, content)}}, "limitations": []string{}}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Architecture analyzed", "notes": []M{{"key": "system", "title": "Synthetic system", "content": content, "evidence": knowledgeTestEvidence(input, content)}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) {
 		t.Fatal("Folder was not scanned")
@@ -213,7 +213,7 @@ func TestFolderKnowledgeRepairsEvidenceBeforeSavingMemory(t *testing.T) {
 			}
 			quote = content
 		}
-		return M{"action": "finish", "resource_ids": []string{}, "summary": "Rules analyzed", "notes": []M{{"key": "rule", "title": "Правило", "content": "Хранить журнал изменений.", "evidence": knowledgeTestEvidence(input, quote)}}, "limitations": []string{}}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Rules analyzed", "notes": []M{{"key": "rule", "title": "Правило", "content": "Хранить журнал изменений.", "evidence": knowledgeTestEvidence(input, quote)}}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) {
 		t.Fatal("Folder was not scanned")
@@ -258,31 +258,6 @@ func knowledgeTestEvidence(input M, quote string) []M {
 	return []M{{"source_id": "document", "version": source["version"], "start_line": start, "end_line": end, "start_column": 0, "end_column": 0}}
 }
 
-func TestDocumentKnowledgeElementsSkipTechnologyAndReferences(t *testing.T) {
-	model := `system:
-  - id: DEMO.core   # main
-    name: "core"
-    tech:
-      - id: '0d407c21-921c-45de-87c1-3d3c80ea8ac8'
-        name: 'GitLab'
-    dependencies:
-      - id: DEMO.db
-        desc: storage
-  - id: "DEMO.db"
-    kind: db
-    name: database
-  - id: ''
-    name: 'S3'
-`
-	got := strings.Join(documentKnowledgeElements("model-ARCHOPS.yaml", model), ",")
-	if got != "DEMO.core,DEMO.db" {
-		t.Fatal("unexpected elements", got)
-	}
-	if documentKnowledgeElements("notes.md", model) != nil {
-		t.Fatal("non-YAML documents have no element list")
-	}
-}
-
 func TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t *testing.T) {
 	s := testServer(t)
 	root := t.TempDir()
@@ -296,31 +271,37 @@ func TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t *testing.T) {
 	}
 	check(os.WriteFile(filepath.Join(root, "demo-sys-ARCHOPS.yaml"), []byte(yaml.String()), 0600))
 	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_portions", "label": "Synthetic architecture", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
-	var passes atomic.Int64
+	var calls atomic.Int64
 	dropped := "DEMO.adapter07"
 	chatWorkflowModel(t, s, func(input M) any {
 		if input["skills"] != nil {
 			return M{"skill_ids": []string{}, "reason": "Architecture model"}
 		}
-		passes.Add(1)
+		calls.Add(1)
 		focus := obj(input, "focus")
-		if focus == nil {
-			t.Error("A large model was analyzed without a focus")
-			return M{"action": "finish", "resource_ids": []string{}, "summary": "", "notes": []M{}, "limitations": []string{}}
+		if len(focus) == 0 {
+			// The first answer lists the objects; the server, not a format
+			// rule, then asks for their cards in portions.
+			objects := []M{}
+			for _, id := range ids {
+				line := knowledgeTestEvidence(input, "  - id: "+id)[0]
+				objects = append(objects, M{"id": id, "name": strings.TrimPrefix(id, "DEMO."), "level": "контейнер", "start_line": line["start_line"], "end_line": line["end_line"]})
+			}
+			objects = append(objects, M{"id": "DEMO.invented", "name": "", "level": "контейнер", "start_line": 1, "end_line": 1})
+			return M{"action": "finish", "resource_ids": []string{}, "summary": "Набор адаптеров", "objects": objects, "references": []M{},
+				"notes": []M{{"key": "overview", "title": "Обзор", "content": "Набор адаптеров", "evidence": knowledgeTestEvidence(input, "containers:")}}, "limitations": []string{}}
 		}
-		notes := []M{}
-		if num(focus, "pass") == 1 {
-			notes = append(notes, M{"key": "overview", "title": "Обзор", "content": "Набор адаптеров", "evidence": knowledgeTestEvidence(input, "containers:")})
-		} else if len(stringsArray(focus["covered_note_keys"])) == 0 {
+		if len(stringsArray(focus["covered_note_keys"])) == 0 {
 			t.Error("Later passes do not see already saved cards")
 		}
+		notes := []M{}
 		for _, id := range stringsArray(focus["element_ids"]) {
 			if id == dropped && focus["reason"] == nil {
-				continue // the model forgets one element; the repair pass asks again
+				continue // the model forgets one object; the repair pass asks again
 			}
 			notes = append(notes, M{"key": id, "title": "Контейнер " + id, "content": id + " использует Go", "evidence": knowledgeTestEvidence(input, "  - id: "+id)})
 		}
-		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобрана часть модели", "notes": notes, "limitations": []string{}}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобрана часть модели", "notes": notes, "objects": []M{}, "references": []M{}, "limitations": []string{}}
 	})
 	if !s.processRAGFolder(context.Background()) {
 		t.Fatal("Folder was not scanned")
@@ -330,15 +311,136 @@ func TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t *testing.T) {
 		q.workflowRAGAnalyze(M{"original": doc, "context": M{}})
 		doc = q.one("SELECT * FROM rag_documents WHERE id=$1", doc["id"])
 		analysis := obj(obj(doc, "metadata"), "knowledge_analysis")
-		// 23 elements: three portions of up to ten, then one repair pass.
-		if passes.Load() != 4 || num(analysis, "passes") != 3 || num(analysis, "elements") != 23 || analysis["uncovered_elements"] != nil {
-			t.Fatal("Large model was not analyzed in covered portions", passes.Load(), analysis)
+		// Overview with 23 objects, three portions of up to ten, one repair pass.
+		if calls.Load() != 5 || num(analysis, "passes") != 5 || num(analysis, "elements") != 23 || analysis["uncovered_elements"] != nil {
+			t.Fatal("Large model was not analyzed in covered portions", calls.Load(), analysis)
+		}
+		if len(stringsArray(analysis["rejected_links"])) != 1 {
+			t.Fatal("An object without its ID in the cited lines was accepted", analysis["rejected_links"])
 		}
 		content := str(q.one("SELECT content FROM memory_entries WHERE origin_document_id=$1", doc["id"]), "content")
 		for _, id := range ids {
-			if !strings.Contains(content, id) {
-				t.Fatal("Element missing from memory", id)
+			if !strings.Contains(content, "Контейнер "+id) {
+				t.Fatal("Element card missing from memory", id)
 			}
 		}
 	})
+}
+
+// knowledgeTestLinks reads the synthetic "id:/owner:/uses:" lines the way a
+// skill would describe them to the model.
+func knowledgeTestLinks(input M) ([]M, []M) {
+	objects, references := []M{}, []M{}
+	current := ""
+	for i, line := range strings.Split(str(input, "content"), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		value = strings.TrimSpace(value)
+		if !ok || value == "" {
+			continue
+		}
+		switch key {
+		case "id":
+			current = value
+			objects = append(objects, M{"id": value, "name": "Объект " + value, "level": map[bool]string{true: "продукт", false: "система"}[strings.HasPrefix(value, "P")], "start_line": i + 1, "end_line": i + 1})
+		case "owner":
+			references = append(references, M{"from": current, "to": value, "relation": "part_of", "kind": "owner", "start_line": i + 1, "end_line": i + 1})
+		case "uses":
+			references = append(references, M{"from": current, "to": value, "relation": "related", "kind": "uses", "start_line": i + 1, "end_line": i + 1})
+		}
+	}
+	return objects, references
+}
+
+func TestFolderKnowledgeLinksOwnersAcrossFilesInAnyOrder(t *testing.T) {
+	var embeddings atomic.Int64
+	encoder := syntheticConceptEmbeddings(t, &embeddings)
+	t.Setenv("RAG_EMBEDDING_MANAGED_URL", "")
+	t.Setenv("RAG_EMBEDDING_URL", encoder.URL+"/v1/embeddings")
+	s := testServer(t)
+	root := t.TempDir()
+	check(os.MkdirAll(filepath.Join(root, "systems"), 0700))
+	check(os.WriteFile(filepath.Join(root, "product.yaml"), []byte("id: P1\nname: Demo product\n"), 0600))
+	// The subsystem file sorts before the system that links it to the product.
+	check(os.WriteFile(filepath.Join(root, "systems", "a-sub.yaml"), []byte("id: S1.sub\nowner: S1\nuses: X9\n"), 0600))
+	check(os.WriteFile(filepath.Join(root, "systems", "b-sys.yaml"), []byte("id: S1\nowner: P1\n"), 0600))
+	created := M(call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_links", "label": "Synthetic links", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201).(map[string]any))
+	folderID := str(obj(created, "folder"), "id")
+	order := []string{}
+	var linked atomic.Value
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{}, "reason": "Synthetic"}
+		}
+		order = append(order, str(input, "title"))
+		if str(input, "title") == "systems/a-sub.yaml" && input["linked_objects"] != nil {
+			linked.Store(fmt.Sprint(input["linked_objects"]))
+		}
+		objects, references := knowledgeTestLinks(input)
+		first := strings.Split(str(input, "content"), "\n")[0]
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран файл", "objects": objects, "references": references,
+			"notes": []M{{"key": first, "title": "Карточка " + first, "content": first, "evidence": knowledgeTestEvidence(input, first)}}, "limitations": []string{}}
+	})
+	drain := func() {
+		for i := 0; i < 40 && s.processRAG(context.Background()); i++ {
+		}
+	}
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	drain()
+	memory := func(title string) string {
+		var content string
+		ragJob(t, s, func(q *request) {
+			content = str(q.one("SELECT m.content FROM memory_entries m JOIN rag_documents d ON d.id=m.origin_document_id WHERE d.title=$1", title), "content")
+		})
+		return content
+	}
+	// Level order puts the product first; the subsystem waits once for the
+	// system of its own level and is analyzed again after it.
+	if strings.Join(order, ",") != "product.yaml,systems/a-sub.yaml,systems/b-sys.yaml,systems/a-sub.yaml" {
+		t.Fatal("Unexpected analysis order", order)
+	}
+	sub := memory("systems/a-sub.yaml")
+	if !strings.Contains(sub, "S1.sub «Объект S1.sub» (система); входит в: S1 «Объект S1» (система) → P1 «Объект P1» (продукт); связан с: X9") {
+		t.Fatal("Subsystem record has no ownership chain to the product", sub)
+	}
+	if v, _ := linked.Load().(string); !strings.Contains(v, "S1") {
+		t.Fatal("Second analysis did not get the owner as context", v)
+	}
+	ragJob(t, s, func(q *request) {
+		if n := num(q.one("SELECT count(*) AS n FROM memory_entries WHERE content LIKE '%P1%'"), "n"); n != 3 {
+			t.Fatal("Search by the product ID does not find every part of it", n)
+		}
+		for _, doc := range q.rows("SELECT state,metadata FROM rag_documents WHERE folder_id=$1", folderID) {
+			if doc["state"] != "READY" || obj(doc, "metadata")["knowledge_deferred"] != nil || obj(obj(doc, "metadata"), "knowledge_refresh")["pending"] == true {
+				t.Fatal("Document left waiting", doc)
+			}
+		}
+	})
+	// Moving the system to another product refreshes only its dependents.
+	order = nil
+	check(os.WriteFile(filepath.Join(root, "product2.yaml"), []byte("id: P2\nname: Other product\n"), 0600))
+	check(os.WriteFile(filepath.Join(root, "systems", "b-sys.yaml"), []byte("id: S1\nowner: P2\n"), 0600))
+	ragJob(t, s, func(q *request) { q.exec("UPDATE rag_folders SET next_scan_at=now() WHERE id=$1", folderID) })
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not rescanned")
+	}
+	drain()
+	if strings.Join(order, ",") != "product2.yaml,systems/b-sys.yaml,systems/a-sub.yaml" {
+		t.Fatal("Owner change did not requeue exactly its dependents", order)
+	}
+	if sub := memory("systems/a-sub.yaml"); !strings.Contains(sub, "→ P2 «Объект P2» (продукт)") {
+		t.Fatal("Dependent record kept the old chain", sub)
+	}
+	// Deleting the owner marks the chain unresolved instead of keeping it.
+	order = nil
+	check(os.Remove(filepath.Join(root, "systems", "b-sys.yaml")))
+	ragJob(t, s, func(q *request) { q.exec("UPDATE rag_folders SET next_scan_at=now() WHERE id=$1", folderID) })
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not rescanned")
+	}
+	drain()
+	if sub := memory("systems/a-sub.yaml"); !strings.Contains(sub, "входит в: S1 — не найден") {
+		t.Fatal("Deleted owner still appears resolved", order, sub)
+	}
 }

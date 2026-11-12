@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -202,7 +203,7 @@ func (q *request) workflowMemoryTool(n workflowNode, env, step, run M) (string, 
 			where += " AND m.project_id IS NULL"
 		}
 		if n.Type == "core.memory.read" {
-			rows := q.rows(`SELECT m.* FROM memory_entries m WHERE `+where+` AND m.id::text=$3`, projects, chatReadsAllProjects(original), str(args, "id"))
+			rows := q.rows(`SELECT m.*,`+memorySourceColumns+` FROM memory_entries m WHERE `+where+` AND m.id::text=$3`, projects, chatReadsAllProjects(original), str(args, "id"))
 			if len(rows) != 1 {
 				fail(404, "Действующая запись памяти в выбранной области не найдена")
 			}
@@ -212,6 +213,8 @@ func (q *request) workflowMemoryTool(n workflowNode, env, step, run M) (string, 
 			for _, key := range []string{"id", "title", "kind", "project_id", "revision"} {
 				result[key] = rows[0][key]
 			}
+			memorySourceFields(result, rows[0])
+			memorySourceInstruction(result, []M{rows[0]})
 		} else {
 			query := strings.TrimSpace(str(args, "query"))
 			if query == "" || len([]rune(query)) > 200 {
@@ -227,7 +230,7 @@ func (q *request) workflowMemoryTool(n workflowNode, env, step, run M) (string, 
 			}
 			match := ` AND NOT EXISTS(SELECT 1 FROM unnest($3::text[]) w WHERE strpos(lower(m.title||' '||m.content),w)=0)`
 			total := num(q.one(`SELECT count(*) AS n FROM memory_entries m WHERE `+where+match, projects, chatReadsAllProjects(original), words), "n")
-			rows := q.rows(`SELECT m.* FROM memory_entries m WHERE `+where+match+` ORDER BY (strpos(lower(m.title||' '||m.content),lower($4))>0) DESC,m.updated_at DESC,m.id LIMIT $5 OFFSET $6`,
+			rows := q.rows(`SELECT m.*,`+memorySourceColumns+` FROM memory_entries m WHERE `+where+match+` ORDER BY (strpos(lower(m.title||' '||m.content),lower($4))>0) DESC,m.updated_at DESC,m.id LIMIT $5 OFFSET $6`,
 				projects, chatReadsAllProjects(original), words, query, memorySearchPage+1, offset)
 			items := []M{}
 			more := len(rows) > memorySearchPage
@@ -236,6 +239,7 @@ func (q *request) workflowMemoryTool(n workflowNode, env, step, run M) (string, 
 			}
 			for _, row := range rows {
 				item := pick(row, "id", "title", "kind", "project_id", "revision")
+				memorySourceFields(item, row)
 				snippet := M{}
 				for _, needle := range append([]string{query}, words...) {
 					if snippet = executionResultPage(M{"text": row["content"]}, M{"query": needle, "limit": 400}); str(snippet, "text") != "" {
@@ -249,6 +253,7 @@ func (q *request) workflowMemoryTool(n workflowNode, env, step, run M) (string, 
 				items = append(items, item)
 			}
 			result = M{"items": items, "total": int(total), "next_offset": nil, "match": "all_words"}
+			memorySourceInstruction(result, rows)
 			if args["scope"] == "common" && total == 0 {
 				// scope=common is easily chosen for "all knowledge" and hides
 				// every space; say what the chat's own scope would find.
@@ -303,4 +308,38 @@ func memorySearchWords(query string) []string {
 		}
 	}
 	return words
+}
+
+// Records generated from folder files name their space and the skill whose
+// method produced them: the skill explains how the knowledge is structured
+// and linked even when the question does not mention its format.
+const memorySourceColumns = `(SELECT t.name FROM tags t WHERE t.id=m.project_id) AS space_name,
+ (SELECT d.metadata->'knowledge_analysis'->'skill_ids' FROM rag_documents d WHERE d.id=m.origin_document_id AND d.metadata->'knowledge_analysis'->>'version'=m.origin_version) AS source_skills`
+
+func memorySourceFields(item, row M) {
+	if name := str(row, "space_name"); name != "" {
+		item["space"] = name
+	}
+	if skills := stringsArray(row["source_skills"]); len(skills) > 0 {
+		item["source_skills"] = skills
+	}
+}
+
+func memorySourceInstruction(result M, rows []M) {
+	skills := []string{}
+	for _, row := range rows {
+		for _, id := range stringsArray(row["source_skills"]) {
+			if !slices.Contains(skills, id) {
+				skills = append(skills, id)
+			}
+		}
+	}
+	if len(skills) == 0 {
+		return
+	}
+	note := "Записи созданы автоматическим анализом файлов по методике " + strings.Join(skills, ", ") + ": её правила описывают уровни, связи объектов и сведение данных по ним. Если методика не активна, прочитай её через core.skills.read перед сводкой. Блок «Объекты документа и связи» записи содержит цепочку принадлежности: ищи части объекта по его ID."
+	if instruction := str(result, "instruction"); instruction != "" {
+		note = instruction + " " + note
+	}
+	result["instruction"] = note
 }

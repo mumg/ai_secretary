@@ -1,0 +1,16 @@
+{
+  "id": "folder-knowledge-ownership-chain",
+  "kind": "folder_knowledge_ownership_chain",
+  "status": "implemented",
+  "condition": "A connected folder holds a synthetic product manifest at its root and, in one subdirectory, a system file that links the system to the product and several subsystem files that name only their parent system; the subsystem files sort before the system file. The folder is indexed with an architecture skill, then the user asks in the AI chat to collect the technology stacks of the products into a table.",
+  "reported_behavior": "Each file was analyzed alone in alphabetical order, so subsystem cards named neither their parent system nor the product, although the parent link was in the file. The chat did not select the architecture skill because the question did not mention YAML, searched memory by the topic phrase, found only the three cards containing the word 'stack' out of sixteen with technologies, and listed two subsystems as separate products while the product row missed most of its stack.",
+  "expected_behavior": "The analysis returns the objects of each file and their links (part_of or related) as the skill defines them; the server checks the target IDs against the cited lines, analyzes folder documents by level, defers once a file whose owner is not yet indexed while files of its level are pending, renders the resolved ownership chain into the memory record and requeues only dependent files when an owner appears, changes or is deleted. The chat offers skills that produced the knowledge in its scope, memory results name the space and source skill, and summaries by product search each product ID and fold subsystems into their product row.",
+  "checks": [
+    "TestFolderKnowledgeLinksOwnersAcrossFilesInAnyOrder",
+    "TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions",
+    "TestChatOffersSkillThatProducedScopeKnowledge",
+    "TestMemorySearchNamesSpaceAndSourceSkill",
+    "TestKnowledgeReanalyzeFolderKeepsMemoryUntilReplaced"
+  ],
+  "validation": "Local checks."
+}

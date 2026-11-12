@@ -20,6 +20,9 @@ func knowledgeToolComponents() []M {
 		{"id": "core.knowledge.reanalyze", "name": "Повторить анализ с рекомендациями пользователя", "version": 1, "builtin": true, "tool": true, "idempotent": false, "side_effects": true,
 			"llm_instructions":  "Только по явной просьбе пользователя сохраняет его рекомендации и ставит документ подключённой папки на повторный анализ. Для документа с ошибкой id/version/diagnostic_key возьми из core.knowledge.diagnose. Уже проиндексированный документ (например, с неполными карточками или прежней методикой) переанализируется по id/version из core.knowledge.list без diagnostic_key. Не ослабляет проверку цитат и не изменяет исходный файл. Результат означает постановку в очередь, не успешную индексацию.",
 			"parameters_schema": toolObject(correction, "id", "version", "instructions"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"},
+		{"id": "core.knowledge.reanalyze_folder", "name": "Повторить анализ документов папки", "version": 1, "builtin": true, "tool": true, "idempotent": false, "side_effects": true,
+			"llm_instructions":  "Только по явной просьбе пользователя заново проанализировать документы подключённой папки (например, после обновления методики или навыка, чтобы карточки получили связи и цепочки принадлежности). folder_id возьми из core.knowledge.list (документы папки) или source_matches. По умолчанию ставит в очередь документы, проанализированные прежней методикой; all=true — все документы папки. Анализ идёт по уровням папки, текущая память документа сохраняется до успешной замены. Результат означает постановку в очередь, не завершённый анализ; прогресс виден в core.knowledge.list.",
+			"parameters_schema": toolObject(M{"folder_id": filters["folder_id"], "all": M{"type": "boolean"}}, "folder_id"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"},
 		{"id": "core.knowledge.list", "name": "Материалы базы знаний", "version": 1, "builtin": true, "tool": true, "idempotent": true, "side_effects": false,
 			"llm_instructions":  "«Общее пространство» — корень дерева и включает все пространства. Перечисляет проиндексированные файлы и материалы источников в выбранном пространстве, всех его подчинённых пространствах и общей области, включая папки. Позволяет найти все части многофайлового документа. query — подстрока имени/пути документа или названия папки/источника, не смысловой поиск. source_id — ID либо точное название источника. source_matches сообщает, в каком пространстве найдена указанная папка, и её счётчики; это не доступ к содержимому другого пространства. Пустой items не доказывает отсутствия источника. Для поиска по содержанию используй core.archive.search. Читай страницы до next_offset=null; для полного текста передай id/version в core.knowledge.read. Возвращается только видимая область, не произвольный диск.",
 			"parameters_schema": toolObject(filters), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"},
@@ -38,6 +41,32 @@ func (q *request) workflowKnowledgeTool(n workflowNode, env M) (string, []int) {
 	where, params := q.ragScope(stringsArray(original["tag_ids"]), chatReadsAllProjects(original))
 	where += " AND cardinality($1::text[])>=0 AND d.kind<>'memory'"
 	var result M
+	if n.Type == "core.knowledge.reanalyze_folder" {
+		folderID := str(args, "folder_id")
+		if !validUUID(folderID) {
+			fail(422, "Укажите идентификатор папки")
+		}
+		if len(q.rows("SELECT d.id FROM rag_documents d WHERE "+where+" AND d.folder_id::text=$2 LIMIT 1", append(params, folderID)...)) == 0 {
+			fail(404, "Документы папки недоступны в области чата")
+		}
+		folder := q.one("SELECT analyze_documents,enabled FROM rag_folders WHERE id=$1", folderID)
+		if !boolean(folder, "analyze_documents") || !boolean(folder, "enabled") {
+			fail(422, "Для повторного анализа включите папку и анализ документов")
+		}
+		all, _ := args["all"].(bool)
+		// Memory stays until each document's new analysis replaces it; chunks
+		// and embeddings are kept.
+		queued := stringsArray(q.one(`SELECT coalesce(array_agg(id::text),ARRAY[]::text[]) AS ids FROM rag_documents
+ WHERE folder_id::text=$1 AND kind='file' AND state IN ('READY','FAILED') AND metadata->>'stale' IS DISTINCT FROM 'true'
+ AND ($2 OR coalesce(metadata->'knowledge_analysis'->>'method','')<>$3)`, folderID, all, folderKnowledgeRevision)["ids"])
+		q.exec(`UPDATE rag_documents SET state='PENDING',error=NULL,retry_at=NULL,attempts=0,
+ metadata=(metadata-'knowledge_deferred')||jsonb_build_object('knowledge_refresh',jsonb_build_object('pending',true,'version',version,'at',now()::text,'count',0))
+ WHERE id::text=ANY($1::text[])`, queued)
+		result = M{"folder_id": folderID, "queued": len(queued), "method": folderKnowledgeRevision, "completed": false,
+			"instruction": "Документы поставлены в очередь анализа по уровням папки; это не завершённый анализ. Прогресс и отложенные документы показывает core.knowledge.list."}
+		obj(env, "context")["tool_result"] = result
+		return "COMPLETED", []int{0}
+	}
 	if n.Type == "core.knowledge.read" || (n.Type == "core.knowledge.diagnose" && str(args, "id") != "") || n.Type == "core.knowledge.ignore" || n.Type == "core.knowledge.reanalyze" {
 		if !validUUID(str(args, "id")) {
 			fail(422, "Invalid knowledge document ID")
@@ -148,4 +177,9 @@ func (q *request) workflowKnowledgeTool(n workflowNode, env M) (string, []int) {
 const knowledgeListAnalysis = `jsonb_strip_nulls(jsonb_build_object(
  'method',d.metadata->'knowledge_analysis'->'method','memory_status',d.metadata->'knowledge_analysis'->'memory_status',
  'notes',d.metadata->'knowledge_analysis'->'notes','elements',d.metadata->'knowledge_analysis'->'elements',
- 'uncovered_elements',jsonb_array_length(coalesce(d.metadata->'knowledge_analysis'->'uncovered_elements','[]'::jsonb))))`
+ 'uncovered_elements',jsonb_array_length(coalesce(d.metadata->'knowledge_analysis'->'uncovered_elements','[]'::jsonb)),
+ 'skill_ids',d.metadata->'knowledge_analysis'->'skill_ids',
+ 'objects',(SELECT jsonb_agg(o->'id') FROM jsonb_array_elements(coalesce(d.metadata->'knowledge_analysis'->'objects','[]'::jsonb)) WITH ORDINALITY x(o,n) WHERE n<=5),
+ 'objects_total',jsonb_array_length(coalesce(d.metadata->'knowledge_analysis'->'objects','[]'::jsonb)),
+ 'deferred',CASE WHEN d.metadata->'knowledge_deferred'->>'version'=d.version THEN true END,
+ 'refresh_pending',CASE WHEN d.metadata->'knowledge_refresh'->>'pending'='true' THEN true END))`
