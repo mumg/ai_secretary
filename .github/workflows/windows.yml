@@ -13,6 +13,10 @@ on:
         description: 'Использовать резервный GitHub-hosted Windows вместо собственного узла'
         type: boolean
         default: false
+      skip_tests:
+        description: 'Пропустить тесты по явному решению оператора; проверки артефактов сохраняются'
+        type: boolean
+        default: false
       artifact_run_id:
         description: 'ID прежнего запуска с обоими проверенными EXE для возобновления публикации (0 — новая сборка)'
         type: number
@@ -107,14 +111,19 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-      - name: Install Electron tooling and test SSO isolation
+      - name: Install Electron tooling
         shell: pwsh
         run: |
           npm ci --prefix platforms/macos --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'Electron dependencies failed' }
+      - name: Test Electron and SSO isolation
+        if: ${{ !inputs.skip_tests }}
+        shell: pwsh
+        run: |
           npm test --prefix platforms/macos
           if ($LASTEXITCODE -ne 0) { throw 'Electron/SSO tests failed' }
       - name: Go document parser tests on Windows
+        if: ${{ !inputs.skip_tests }}
         working-directory: document-parser
         shell: pwsh
         run: |
@@ -123,6 +132,7 @@ jobs:
           go test ./...
           if ($LASTEXITCODE -ne 0) { throw 'Go parser tests failed' }
       - name: Go setup helper tests
+        if: ${{ !inputs.skip_tests }}
         working-directory: platforms/windows
         shell: pwsh
         run: |
@@ -131,11 +141,13 @@ jobs:
           go test ./...
           if ($LASTEXITCODE -ne 0) { throw 'Setup helper tests failed' }
       - name: Build tooling tests
+        if: ${{ !inputs.skip_tests }}
         shell: pwsh
         run: |
           python -m unittest discover -s platforms/windows/tests -v
           if ($LASTEXITCODE -ne 0) { throw 'Installer tests failed' }
       - name: Test Unicode shortcut inspection
+        if: ${{ !inputs.skip_tests }}
         shell: pwsh
         run: ./platforms/windows/tests/test-shortcuts.ps1
       - uses: actions/cache@v4
