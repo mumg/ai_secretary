@@ -439,6 +439,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatTableRequestStaysInChatAnswer(t)
 				return
 			}
+			if tc.Kind == "llm_whitespace_runaway" {
+				TestLLMRepetitionGuard(t)
+				TestLLMReviewRepetitionRetriesOnlyOnce(t)
+				return
+			}
 			if tc.Kind == "chat_product_summary_from_interpretations" {
 				TestFolderKnowledgeAspectsAndObjectListing(t)
 				return
