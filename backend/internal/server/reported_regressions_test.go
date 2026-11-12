@@ -429,11 +429,18 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestArchiveKnowledgeRecordsOmitIndexingMetadata(t)
 				TestKnowledgeExtractResearchesOneDocumentPartByPart(t)
 				TestKnowledgeExtractPartsKeepLineBoundaries(t)
-				TestDocumentKnowledgeElementsSkipTechnologyAndReferences(t)
 				TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t)
 				TestKnowledgeFindersBringResearchTool(t)
 				TestKnowledgeListCarriesOnlyAnalysisOutcome(t)
 				TestMemorySearchMatchesAllWordsAndPagesThroughMany(t)
+				return
+			}
+			if tc.Kind == "folder_knowledge_ownership_chain" {
+				TestFolderKnowledgeLinksOwnersAcrossFilesInAnyOrder(t)
+				TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t)
+				TestChatOffersSkillThatProducedScopeKnowledge(t)
+				TestMemorySearchNamesSpaceAndSourceSkill(t)
+				TestKnowledgeReanalyzeFolderKeepsMemoryUntilReplaced(t)
 				return
 			}
 			if tc.Kind == "chat_large_table_memory_cards" {
