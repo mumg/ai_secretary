@@ -34,6 +34,7 @@ var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
 	"archive_reference_selection":       {Label: "Выбор источников архива"},
 	"context_reference_selection":       {Label: "Отбор контекста чата"},
 	"archive_answer":                    {Label: "Ответ по архиву"},
+	"knowledge_source_extract":          {Label: "Исследование документа в чате"},
 	"task_formalization":                {Label: "Задача из заметки"},
 	"due_date_resolution":               {Label: "Определение срока"},
 	"diagnostic_redaction":              {Label: "Обезличивание обращения"},

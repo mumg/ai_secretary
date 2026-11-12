@@ -1382,7 +1382,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 		seenChunks[chunkID] = true
 		key := fmt.Sprintf("E%d", len(references)+1)
 		references = append(references, M{"key": key, "kind": "knowledge", "id": row["id"], "title": row["title"], "source_label": "База знаний", "occurred_at": nil, "snippet": bounded(str(row, "content"), 1000), "source_url": nil})
-		records = append(records, M{"reference_id": key, "kind": row["source_kind"], "title": row["title"], "body": row["content"], "version": row["version"], "occurred_at": obj(row, "metadata")["occurred_at"], "provenance": row["metadata"], "project_ids": row["project_ids"], "source_warning": row["source_warning"], "synced_at": row["synced_at"]})
+		records = append(records, M{"reference_id": key, "kind": row["source_kind"], "title": row["title"], "body": row["content"], "version": row["version"], "occurred_at": obj(row, "metadata")["occurred_at"], "provenance": knowledgeRecordProvenance(obj(row, "metadata")), "project_ids": row["project_ids"], "source_warning": row["source_warning"], "synced_at": row["synced_at"]})
 		return true
 	}
 	for _, row := range rag["items"].([]M) {
@@ -1752,6 +1752,15 @@ func (q *request) llmTokenMeasure(cfg M) func(any) int {
 		content, _ := llmUserContent(v)
 		return max(llmTokenSize(v), int(math.Ceil(float64(len(content))*ratio)))
 	}
+}
+
+// knowledgeRecordProvenance keeps the source identity of a retrieved document.
+// Indexing metadata (the skill's reason, summary, limitations and evidence map)
+// often outweighs the document itself: fitRecords cannot shorten it, so it
+// pushed the source text down to its first lines, and the indexer's own
+// limitations were read as facts about the source.
+func knowledgeRecordProvenance(metadata M) M {
+	return pick(metadata, "kind", "source_kind", "path", "url", "occurred_at", "modified_at", "external_updated_at", "truncated", "memory_kind")
 }
 
 // fitRecords keeps records within a budget of model tokens.

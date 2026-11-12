@@ -53,7 +53,30 @@ func chatStepTools(catalog, loaded []M, step, understanding M, query string) []M
 		selected = append(selected, match.tool)
 	}
 	fallback := chatMergeTools(chatRelevantTools(catalog, query, 8), loaded, len(catalog))
-	return chatMergeTools(selected, fallback, len(catalog))
+	return chatToolCompanions(catalog, chatMergeTools(selected, fallback, len(catalog)))
+}
+
+// Some tools only make sense together. Finding knowledge documents without
+// the per-document research step left a summary over many documents to
+// paging through search excerpts, so the research tool follows its finders.
+var chatCompanionTools = map[string][]string{
+	"core.knowledge.list": {"core.knowledge.extract"},
+	"core.archive.search": {"core.knowledge.extract"},
+	"core.knowledge.read": {"core.knowledge.extract"},
+}
+
+func chatToolCompanions(catalog, tools []M) []M {
+	out := tools
+	for _, tool := range tools {
+		for _, id := range chatCompanionTools[str(tool, "id")] {
+			if chatCatalogTool(out, id) == nil {
+				if companion := chatCatalogTool(catalog, id); companion != nil {
+					out = append(out, companion)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // Match only plugin-owned URL rules and executable read-only contracts. This

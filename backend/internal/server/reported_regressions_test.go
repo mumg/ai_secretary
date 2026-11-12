@@ -425,6 +425,16 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestDecisionToolsMatchPipelinePhase(t)
 				return
 			}
+			if tc.Kind == "chat_knowledge_research_per_document" {
+				TestArchiveKnowledgeRecordsOmitIndexingMetadata(t)
+				TestKnowledgeExtractResearchesOneDocumentPartByPart(t)
+				TestKnowledgeExtractPartsKeepLineBoundaries(t)
+				TestDocumentKnowledgeElementsSkipTechnologyAndReferences(t)
+				TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t)
+				TestKnowledgeFindersBringResearchTool(t)
+				TestKnowledgeListCarriesOnlyAnalysisOutcome(t)
+				return
+			}
 			if tc.Kind == "chat_large_table_memory_cards" {
 				TestMemoryTableCardsFromExtractedSheet(t)
 				TestMemorySaveStoresTableRowsAsCards(t)

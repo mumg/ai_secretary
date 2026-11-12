@@ -18,8 +18,8 @@ func knowledgeToolComponents() []M {
 			"llm_instructions":  "Только по просьбе пользователя скрывает или возвращает замечание в диагностике RAG. Возьми id/version/diagnostic_key из core.knowledge.diagnose. ignored=false возвращает замечание. Не исправляет документ, не подтверждает карточку и не меняет состояние индексации.",
 			"parameters_schema": toolObject(M{"id": read["id"], "version": read["version"], "diagnostic_key": correction["diagnostic_key"], "ignored": M{"type": "boolean"}}, "id", "version", "diagnostic_key", "ignored"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"},
 		{"id": "core.knowledge.reanalyze", "name": "Повторить анализ с рекомендациями пользователя", "version": 1, "builtin": true, "tool": true, "idempotent": false, "side_effects": true,
-			"llm_instructions":  "Только по явной просьбе пользователя сохраняет его рекомендации и ставит документ с ошибкой на повторный анализ. id/version/diagnostic_key возьми из core.knowledge.diagnose. Не ослабляет проверку цитат и не изменяет исходный файл. Результат означает постановку в очередь, не успешную индексацию.",
-			"parameters_schema": toolObject(correction, "id", "version", "diagnostic_key", "instructions"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"},
+			"llm_instructions":  "Только по явной просьбе пользователя сохраняет его рекомендации и ставит документ подключённой папки на повторный анализ. Для документа с ошибкой id/version/diagnostic_key возьми из core.knowledge.diagnose. Уже проиндексированный документ (например, с неполными карточками или прежней методикой) переанализируется по id/version из core.knowledge.list без diagnostic_key. Не ослабляет проверку цитат и не изменяет исходный файл. Результат означает постановку в очередь, не успешную индексацию.",
+			"parameters_schema": toolObject(correction, "id", "version", "instructions"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"},
 		{"id": "core.knowledge.list", "name": "Материалы базы знаний", "version": 1, "builtin": true, "tool": true, "idempotent": true, "side_effects": false,
 			"llm_instructions":  "«Общее пространство» — корень дерева и включает все пространства. Перечисляет проиндексированные файлы и материалы источников в выбранном пространстве, всех его подчинённых пространствах и общей области, включая папки. Позволяет найти все части многофайлового документа. query — подстрока имени/пути документа или названия папки/источника, не смысловой поиск. source_id — ID либо точное название источника. source_matches сообщает, в каком пространстве найдена указанная папка, и её счётчики; это не доступ к содержимому другого пространства. Пустой items не доказывает отсутствия источника. Для поиска по содержанию используй core.archive.search. Читай страницы до next_offset=null; для полного текста передай id/version в core.knowledge.read. Возвращается только видимая область, не произвольный диск.",
 			"parameters_schema": toolObject(filters), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"},
@@ -72,7 +72,11 @@ func (q *request) workflowKnowledgeTool(n workflowNode, env M) (string, []int) {
 				result = M{"id": doc["id"], "ignored": ignored, "document_state": doc["state"]}
 			} else if n.Type == "core.knowledge.reanalyze" {
 				doc = q.one("SELECT * FROM rag_documents WHERE id=$1 FOR UPDATE", doc["id"])
-				q.requireDocumentDiagnostic(doc, str(args, "version"), str(args, "diagnostic_key"))
+				if doc["state"] == "FAILED" || str(args, "diagnostic_key") != "" {
+					q.requireDocumentDiagnostic(doc, str(args, "version"), str(args, "diagnostic_key"))
+				} else if doc["state"] != "READY" || doc["version"] != args["version"] {
+					fail(409, "Документ ещё обрабатывается или изменился. Перечитайте список материалов.")
+				}
 				if !boolean(q.one("SELECT analyze_documents FROM rag_folders WHERE id=$1", doc["folder_id"]), "analyze_documents") {
 					fail(422, "Для повторного анализа с рекомендациями включите анализ документов у папки")
 				}
@@ -126,7 +130,7 @@ func (q *request) workflowKnowledgeTool(n workflowNode, env M) (string, []int) {
 			return "COMPLETED", []int{0}
 		}
 		rows := q.rows(`SELECT d.id,d.title,d.kind,d.version,d.source_id,d.folder_id,d.updated_at,d.state,d.error,
- d.metadata->>'path' AS path,d.metadata->'knowledge_analysis' AS analysis,d.metadata->'truncated' AS source_truncated
+ d.metadata->>'path' AS path,`+knowledgeListAnalysis+` AS analysis,d.metadata->'truncated' AS source_truncated
  FROM rag_documents d WHERE `+where+knowledgeDocumentFilter+` ORDER BY d.title,d.id LIMIT 51 OFFSET $5`, append(params, str(args, "source_id"), str(args, "folder_id"), query, offset)...)
 		result = q.knowledgePageScope(args, original, params[0])
 		result["items"], result["next_offset"], result["has_more"] = rows, nil, len(rows) > 50
@@ -137,3 +141,11 @@ func (q *request) workflowKnowledgeTool(n workflowNode, env M) (string, []int) {
 	obj(env, "context")["tool_result"] = result
 	return "COMPLETED", []int{0}
 }
+
+// A listing page carries only the outcome of document analysis. The full
+// record (skill reason, summary, limitations, evidence map) is 1-2 KB per
+// document; fifty of them per page flooded later model requests.
+const knowledgeListAnalysis = `jsonb_strip_nulls(jsonb_build_object(
+ 'method',d.metadata->'knowledge_analysis'->'method','memory_status',d.metadata->'knowledge_analysis'->'memory_status',
+ 'notes',d.metadata->'knowledge_analysis'->'notes','elements',d.metadata->'knowledge_analysis'->'elements',
+ 'uncovered_elements',jsonb_array_length(coalesce(d.metadata->'knowledge_analysis'->'uncovered_elements','[]'::jsonb))))`
