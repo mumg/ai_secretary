@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -255,4 +256,89 @@ func knowledgeTestEvidence(input M, quote string) []M {
 		end = start + strings.Count(quote, "\n")
 	}
 	return []M{{"source_id": "document", "version": source["version"], "start_line": start, "end_line": end, "start_column": 0, "end_column": 0}}
+}
+
+func TestDocumentKnowledgeElementsSkipTechnologyAndReferences(t *testing.T) {
+	model := `system:
+  - id: DEMO.core   # main
+    name: "core"
+    tech:
+      - id: '0d407c21-921c-45de-87c1-3d3c80ea8ac8'
+        name: 'GitLab'
+    dependencies:
+      - id: DEMO.db
+        desc: storage
+  - id: "DEMO.db"
+    kind: db
+    name: database
+  - id: ''
+    name: 'S3'
+`
+	got := strings.Join(documentKnowledgeElements("model-ARCHOPS.yaml", model), ",")
+	if got != "DEMO.core,DEMO.db" {
+		t.Fatal("unexpected elements", got)
+	}
+	if documentKnowledgeElements("notes.md", model) != nil {
+		t.Fatal("non-YAML documents have no element list")
+	}
+}
+
+func TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t *testing.T) {
+	s := testServer(t)
+	root := t.TempDir()
+	var yaml strings.Builder
+	yaml.WriteString("containers:\n")
+	ids := []string{}
+	for i := 1; i <= 23; i++ {
+		id := fmt.Sprintf("DEMO.adapter%02d", i)
+		ids = append(ids, id)
+		fmt.Fprintf(&yaml, "  - id: %s\n    name: adapter-%02d\n    tech:\n      - name: Go\n        version: \"1.%d\"\n", id, i, i)
+	}
+	check(os.WriteFile(filepath.Join(root, "demo-sys-ARCHOPS.yaml"), []byte(yaml.String()), 0600))
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_portions", "label": "Synthetic architecture", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	var passes atomic.Int64
+	dropped := "DEMO.adapter07"
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{}, "reason": "Architecture model"}
+		}
+		passes.Add(1)
+		focus := obj(input, "focus")
+		if focus == nil {
+			t.Error("A large model was analyzed without a focus")
+			return M{"action": "finish", "resource_ids": []string{}, "summary": "", "notes": []M{}, "limitations": []string{}}
+		}
+		notes := []M{}
+		if num(focus, "pass") == 1 {
+			notes = append(notes, M{"key": "overview", "title": "Обзор", "content": "Набор адаптеров", "evidence": knowledgeTestEvidence(input, "containers:")})
+		} else if len(stringsArray(focus["covered_note_keys"])) == 0 {
+			t.Error("Later passes do not see already saved cards")
+		}
+		for _, id := range stringsArray(focus["element_ids"]) {
+			if id == dropped && focus["reason"] == nil {
+				continue // the model forgets one element; the repair pass asks again
+			}
+			notes = append(notes, M{"key": id, "title": "Контейнер " + id, "content": id + " использует Go", "evidence": knowledgeTestEvidence(input, "  - id: "+id)})
+		}
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобрана часть модели", "notes": notes, "limitations": []string{}}
+	})
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE source_id='knowledge_portions'")
+		q.workflowRAGAnalyze(M{"original": doc, "context": M{}})
+		doc = q.one("SELECT * FROM rag_documents WHERE id=$1", doc["id"])
+		analysis := obj(obj(doc, "metadata"), "knowledge_analysis")
+		// 23 elements: three portions of up to ten, then one repair pass.
+		if passes.Load() != 4 || num(analysis, "passes") != 3 || num(analysis, "elements") != 23 || analysis["uncovered_elements"] != nil {
+			t.Fatal("Large model was not analyzed in covered portions", passes.Load(), analysis)
+		}
+		content := str(q.one("SELECT content FROM memory_entries WHERE origin_document_id=$1", doc["id"]), "content")
+		for _, id := range ids {
+			if !strings.Contains(content, id) {
+				t.Fatal("Element missing from memory", id)
+			}
+		}
+	})
 }
