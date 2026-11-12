@@ -435,6 +435,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestMemorySearchMatchesAllWordsAndPagesThroughMany(t)
 				return
 			}
+			if tc.Kind == "chat_table_format_in_chat" {
+				TestChatTableRequestStaysInChatAnswer(t)
+				return
+			}
 			if tc.Kind == "folder_knowledge_ownership_chain" {
 				TestFolderKnowledgeLinksOwnersAcrossFilesInAnyOrder(t)
 				TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions(t)

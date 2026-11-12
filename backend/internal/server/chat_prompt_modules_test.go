@@ -57,3 +57,18 @@ func TestChatPromptSendsOnlyRelevantScenarioRules(t *testing.T) {
 		}
 	}
 }
+
+// A table asked for in chat stays in the answer: planning, the goal review
+// and the completion review all treat an unrequested file as a changed result.
+func TestChatTableRequestStaysInChatAnswer(t *testing.T) {
+	planning := chatPipelinePrompt("planning", M{"user_request": "Собери сведения по вымышленным продуктам и сведи в таблицу"})
+	if !strings.Contains(planning, "Markdown-таблицу в тексте ответа") || !strings.Contains(planning, "Файл создавай, только если пользователь его назвал") {
+		t.Fatal("planning does not keep a requested table in the chat answer")
+	}
+	if !strings.Contains(chatGoalReviewPrompt, "понимание с созданием файла вместо ответа в чате — faithful=false") {
+		t.Fatal("goal review accepts an unrequested file format")
+	}
+	if !strings.Contains(chatCompletionReviewPrompt, "ссылка на созданный файл их не заменяет") {
+		t.Fatal("completion review accepts a file link instead of the requested table")
+	}
+}
