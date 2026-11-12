@@ -36,7 +36,7 @@ func resolveKnowledgeEvidence(result M, sources map[string]M) ([]M, []M) {
 		return notes, []M{{"note": -1, "evidence": -1, "reason": "Invalid knowledge notes structure"}}
 	}
 	for i, raw := range rawNotes {
-		note := pick(raw, "key", "title", "content")
+		note := pick(raw, "key", "title", "content", "object_id", "aspects")
 		details, quotes := []M{}, []string{}
 		add := func(index int, reason string) {
 			issues = append(issues, M{"note": i, "evidence": index, "reason": reason})

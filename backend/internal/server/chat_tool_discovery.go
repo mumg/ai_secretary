@@ -60,9 +60,11 @@ func chatStepTools(catalog, loaded []M, step, understanding M, query string) []M
 // the per-document research step left a summary over many documents to
 // paging through search excerpts, so the research tool follows its finders.
 var chatCompanionTools = map[string][]string{
-	"core.knowledge.list": {"core.knowledge.extract"},
-	"core.archive.search": {"core.knowledge.extract"},
-	"core.knowledge.read": {"core.knowledge.extract"},
+	"core.knowledge.list":    {"core.knowledge.extract", "core.knowledge.objects"},
+	"core.archive.search":    {"core.knowledge.extract", "core.knowledge.objects"},
+	"core.knowledge.read":    {"core.knowledge.extract"},
+	"core.memory.search":     {"core.knowledge.objects"},
+	"core.knowledge.objects": {"core.knowledge.extract", "core.memory.read"},
 }
 
 func chatToolCompanions(catalog, tools []M) []M {

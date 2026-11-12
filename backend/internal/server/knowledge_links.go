@@ -324,3 +324,171 @@ func knowledgeObjectIDs(rows []M) []string {
 	}
 	return ids
 }
+
+// A skill declares the interpretations (aspects) of its domain in SKILL.md:
+// metadata.secretary.knowledge_aspects. The server keeps the ids it finds
+// there and nothing else about their meaning.
+const knowledgeAspectLimit = 24
+
+func knowledgeSkillAspects(skill M) []M {
+	aspects := []M{}
+	for _, item := range workflowRecords(obj(obj(obj(skill, "metadata"), "metadata"), "secretary")["knowledge_aspects"]) {
+		id := strings.TrimSpace(str(item, "id"))
+		if id == "" || len(id) > 64 || len(aspects) >= knowledgeAspectLimit {
+			continue
+		}
+		aspects = append(aspects, M{"id": id, "title": bounded(strings.TrimSpace(str(item, "title")), 100), "description": bounded(strings.TrimSpace(str(item, "description")), 500)})
+	}
+	return aspects
+}
+
+func knowledgeAspectTitles(aspects []M) M {
+	titles := M{}
+	for _, aspect := range aspects {
+		title := str(aspect, "title")
+		if title == "" {
+			title = str(aspect, "id")
+		}
+		titles[str(aspect, "id")] = title
+	}
+	return titles
+}
+
+// knowledgeCardInterpretation keeps the object and aspects of each card only
+// when they belong to this document and to the skills' dictionaries.
+func knowledgeCardInterpretation(notes, objects, aspects []M) ([]M, []string) {
+	known, dictionary := stringSet{}, stringSet{}
+	for _, object := range objects {
+		known[str(object, "id")] = true
+	}
+	for _, aspect := range aspects {
+		dictionary[str(aspect, "id")] = true
+	}
+	cards, rejected := []M{}, []string{}
+	for _, note := range notes {
+		object := strings.TrimSpace(str(note, "object_id"))
+		if object != "" && !known[object] {
+			rejected = append(rejected, fmt.Sprintf("карточка %s: объект %q не входит в объекты документа", str(note, "key"), object))
+			object = ""
+		}
+		kept := []string{}
+		for _, aspect := range stringsArray(note["aspects"]) {
+			aspect = strings.TrimSpace(aspect)
+			if !dictionary[aspect] {
+				rejected = append(rejected, fmt.Sprintf("карточка %s: аспект %q не задан методикой", str(note, "key"), aspect))
+				continue
+			}
+			if !slices.Contains(kept, aspect) {
+				kept = append(kept, aspect)
+			}
+		}
+		note["object_id"], note["aspects"] = object, kept
+		card := M{"key": note["key"], "title": note["title"], "aspects": kept}
+		if object != "" {
+			card["object_id"] = object
+		}
+		cards = append(cards, card)
+	}
+	return cards, rejected
+}
+
+// knowledgeCardHeader is the first line of a card in the memory record: its
+// interpretation and object, so search finds the card by them rather than by
+// the model's wording.
+func knowledgeCardHeader(note M, objects []M, status M) string {
+	titles := obj(status, "aspect_titles")
+	parts := []string{}
+	names := []string{}
+	for _, aspect := range stringsArray(note["aspects"]) {
+		if title := str(titles, aspect); title != "" {
+			names = append(names, title)
+		} else {
+			names = append(names, aspect)
+		}
+	}
+	if len(names) > 0 {
+		parts = append(parts, "Аспект: "+strings.Join(names, ", "))
+	}
+	if id := str(note, "object_id"); id != "" {
+		label := id
+		for _, object := range objects {
+			if object["id"] == id {
+				label = knowledgeObjectLabel(pick(object, "id", "level"))
+				if chain := workflowRecords(object["chain"]); len(chain) > 0 {
+					owners := []string{}
+					for _, link := range chain {
+						owners = append(owners, str(link, "id"))
+					}
+					label += ", входит в " + strings.Join(owners, " → ")
+				}
+			}
+		}
+		parts = append(parts, "объект: "+label)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "; ") + "\n"
+}
+
+// knowledgeCardText returns one card of a memory record: its title line,
+// interpretation header and content, without the evidence block.
+func knowledgeCardText(content string, card M) string {
+	head := str(card, "title") + " [" + str(card, "key") + "]\n"
+	start := strings.Index(content, head)
+	if start < 0 {
+		return ""
+	}
+	text := content[start:]
+	if end := strings.Index(text, "\nОснования:"); end >= 0 {
+		text = text[:end]
+	}
+	return strings.TrimSpace(text)
+}
+
+// knowledgeSubtree lists objects of a document that are the given object or
+// belong to it by their ownership chain.
+func knowledgeSubtree(objects []M, within string) stringSet {
+	ids := stringSet{}
+	for _, object := range objects {
+		if object["id"] == within {
+			ids[within] = true
+			continue
+		}
+		for _, link := range workflowRecords(object["chain"]) {
+			if link["id"] == within {
+				ids[str(object, "id")] = true
+			}
+		}
+	}
+	return ids
+}
+
+// knowledgeMatchingCards selects cards by aspect and by object subtree and
+// returns their text within a character budget.
+func knowledgeMatchingCards(content string, cards, objects []M, aspect, within string, budget int) []M {
+	subtree := stringSet{}
+	if within != "" {
+		subtree = knowledgeSubtree(objects, within)
+	}
+	out, used := []M{}, 0
+	for _, card := range cards {
+		if aspect != "" && !slices.Contains(stringsArray(card["aspects"]), aspect) {
+			continue
+		}
+		if within != "" && !subtree[str(card, "object_id")] {
+			continue
+		}
+		text := knowledgeCardText(content, card)
+		if text == "" {
+			continue
+		}
+		if used+len([]rune(text)) > budget {
+			out = append(out, M{"key": card["key"], "object_id": card["object_id"], "truncated": true})
+			continue
+		}
+		used += len([]rune(text))
+		out = append(out, M{"key": card["key"], "object_id": card["object_id"], "aspects": card["aspects"], "text": text})
+	}
+	return out
+}

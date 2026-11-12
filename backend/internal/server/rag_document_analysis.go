@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const folderKnowledgeRevision = "folder-knowledge-v4"
+const folderKnowledgeRevision = "folder-knowledge-v5"
 
 const folderSkillSelectionPrompt = `Выбери методику анализа документа для поисковой базы знаний и долговременной памяти.
 Выбирай по содержимому, а не только расширению, имени файла или папки. Каталог навыков содержит допустимые ID.
@@ -34,6 +34,7 @@ user_guidance — рекомендации пользователя к повт�
 objects — все объекты, которые определяет текущий документ (элементы с собственным ID: например продукт, система, контейнер, интерфейс, база данных, пронумерованный раздел): id дословно из текста, name, level — уровень или тип объекта в терминах методики, start_line/end_line — строки, где объект определён и записан его ID. Ссылки и технологии без собственного ID и названия объектами не являются, если методика не говорит иное.
 references — ссылки объектов этого документа: from — id объекта из objects; to — ID цели дословно из текста; relation=part_of, если объект принадлежит цели (входит в её состав: владелец, родитель, система для контейнера), relation=related для остальных связей (зависимость, вызов, использование интерфейса, упоминание внешнего объекта); kind — поле или вид связи в исходнике; start_line/end_line — строки, где записан ID цели. Вложенный объект входит в объемлющий: верни part_of на объект-родитель этого же документа. Какие поля означают принадлежность, а какие связь, определяет методика навыка; без навыка — явный смысл текста. Без явного ID цели ссылку не возвращай. Принадлежность цели к другим объектам выводит сервер; не выдумывай её.
 linked_objects — уже проиндексированные объекты других файлов, на которые ссылается этот документ, с их цепочками принадлежности. Используй их как контекст: в карточке объекта назови его прямого владельца и цепочку до верхнего уровня (например, система и продукт). Сведения о них не подтверждаются строками текущего документа: не делай их основанием карточки и не переписывай их описание.
+aspects — словарь трактовок выбранных методик (id, title, description). Для каждой карточки укажи object_id — id объекта из objects, которому она посвящена (пустая строка для обзора документа), и aspects — id подходящих аспектов из словаря (пустой список, если словаря нет или ни один не подходит). Одна карточка — один объект и по возможности один аспект; пиши её по шаблону аспекта из правил методики, с полными значениями из источника без сокращений.
 objects и references возвращай в ответе без focus. Если объектов больше 12, в этом ответе верни обзорную карточку документа и полные objects и references: карточки объектов сервер запросит порциями через focus.
 focus означает отдельный проход разбора большого документа. В нём верни карточки только для объектов focus.element_ids, каждый ID упомяни в key, title или content; небольшие связанные объекты можно объединить, сохранив каждый ID. Обзор документа уже дан; objects и references верни пустыми. Не повторяй карточки с ключами из focus.covered_note_keys: они уже сохранены. Остальные объекты разбираются в других проходах; не отмечай их в limitations как отсутствующие.
 Не называй LLM-разбор запуском валидатора. Не включай файловый путь или ссылку вместо содержания карточки: происхождение сервер привязывает отдельно.
@@ -95,7 +96,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 	for _, skill := range catalog {
 		allowed[str(skill, "id")] = skill
 	}
-	skills, inventory := []M{}, []M{}
+	skills, inventory, aspects := []M{}, []M{}, []M{}
 	resources := map[string]M{}
 	selected := map[string]string{}
 	for _, id := range ids {
@@ -104,6 +105,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 		}
 		skill := q.skillRecord(id, true)
 		selected[id] = str(skill, "digest")
+		aspects = append(aspects, knowledgeSkillAspects(skill)...)
 		skills = append(skills, pick(skill, "id", "description", "digest", "instructions"))
 		for _, file := range q.rows("SELECT id,path,media_type,size_bytes FROM skill_files WHERE skill_id=$1 ORDER BY path", id) {
 			if skillTextFile(str(file, "path"), str(file, "media_type")) {
@@ -114,7 +116,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 		}
 	}
 	input := M{"title": doc["title"], "content": doc["content"], "source_version": doc["version"], "coverage": "current_file_only",
-		"selected_skills": skills, "selection_reason": selection["reason"], "inventory": inventory, "resources": []M{}}
+		"selected_skills": skills, "selection_reason": selection["reason"], "inventory": inventory, "resources": []M{}, "aspects": aspects}
 	if guidance := obj(obj(current, "metadata"), "knowledge_guidance"); guidance["version"] == doc["version"] {
 		input["user_guidance"] = guidance["instructions"]
 	}
@@ -271,6 +273,8 @@ func (q *request) workflowRAGAnalyze(env M) {
 		runPortions(knowledgeElementPortions(missing), true)
 	}
 	missing := knowledgeUncoveredElements(elements, notes)
+	cards, cardRejections := knowledgeCardInterpretation(notes, objects, aspects)
+	rejected = append(rejected, cardRejections...)
 	if len(missing) > 0 {
 		listed := missing
 		if len(listed) > 50 {
@@ -300,7 +304,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 	}
 	status := M{"method": folderKnowledgeRevision, "version": doc["version"], "skill_ids": ids, "skill_digests": selected,
 		"reason": selection["reason"], "summary": result["summary"], "limitations": result["limitations"], "notes": len(notes), "coverage": "current_file_only",
-		"elements": len(elements), "passes": passes, "objects": objects, "references": references}
+		"elements": len(elements), "passes": passes, "objects": objects, "references": references, "cards": cards, "aspect_titles": knowledgeAspectTitles(aspects)}
 	if len(missing) > 0 {
 		status["uncovered_elements"] = missing
 	}
@@ -358,7 +362,7 @@ func (q *request) ragSaveDocumentKnowledge(doc, folder M, notes []M, status M) {
 	render := func(quotes, related bool) string {
 		var text strings.Builder
 		for _, note := range notes {
-			fmt.Fprintf(&text, "%s [%s]\n%s\nОснования:\n", str(note, "title"), str(note, "key"), str(note, "content"))
+			fmt.Fprintf(&text, "%s [%s]\n%s%s\nОснования:\n", str(note, "title"), str(note, "key"), knowledgeCardHeader(note, objects, status), str(note, "content"))
 			for _, evidence := range workflowRecords(note["evidence_details"]) {
 				label := "Текущий документ"
 				if evidence["source_id"] != "document" {

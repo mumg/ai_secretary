@@ -151,6 +151,8 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowMemoryTool(n, env, step, run)
 	case "core.knowledge.list", "core.knowledge.read", "core.knowledge.diagnose", "core.knowledge.ignore", "core.knowledge.reanalyze", "core.knowledge.reanalyze_folder":
 		return q.workflowKnowledgeTool(n, env)
+	case "core.knowledge.objects":
+		return q.workflowKnowledgeObjects(n, env)
 	case "core.knowledge.extract":
 		return q.workflowKnowledgeExtract(n, env)
 	case "core.links.search", "core.links.list", "core.links.create", "core.links.remove":
