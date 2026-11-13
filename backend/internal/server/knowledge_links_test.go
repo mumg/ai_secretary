@@ -211,6 +211,9 @@ func TestKnowledgeLinksDeriveNestingFromLineRanges(t *testing.T) {
 		{"from": "DEMO.api", "to": "DEMO", "relation": "part_of", "kind": "systemId", "start_line": 3, "end_line": 3},
 		{"from": "DEMO.web", "to": "DEMO", "relation": "part_of", "kind": "systemId", "start_line": 11, "end_line": 11},
 	}}
+	if !strings.Contains(folderKnowledgePrompt, "весь блок определения объекта") {
+		t.Fatal("the prompt asks only for the ID lines of an object, so nesting cannot be derived")
+	}
 	objects, references, rejected := knowledgeLinks(result, content)
 	if len(rejected) != 0 {
 		t.Fatal("valid objects rejected", rejected)
