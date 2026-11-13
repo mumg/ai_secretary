@@ -492,3 +492,19 @@ func knowledgeMatchingCards(content string, cards, objects []M, aspect, within s
 	}
 	return out
 }
+
+const knowledgeResourceLimit = 8
+
+// knowledgeSkillResources are the skill files a skill declares as needed for
+// every indexed document (metadata.secretary.knowledge_resources). They are
+// read before the first answer; the model may still request other files.
+func knowledgeSkillResources(skill M) []string {
+	paths := []string{}
+	for _, item := range stringsArray(obj(obj(obj(skill, "metadata"), "metadata"), "secretary")["knowledge_resources"]) {
+		item = strings.TrimSpace(item)
+		if item != "" && skillPackagePath(item) && !slices.Contains(paths, item) && len(paths) < knowledgeResourceLimit {
+			paths = append(paths, item)
+		}
+	}
+	return paths
+}

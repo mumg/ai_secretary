@@ -1149,9 +1149,20 @@ var llmInputVolatileKeys = []string{
 	"task_context", "understanding", "plan", "active_skills", "working_context", "current_previews",
 	"observations", "user_decisions", "user_updates", "new_messages", "dialogue", "control_state", "active", "reviews", "active_waits",
 	"current_step", "phase", "execution_progress", "execution_timeline", "context_window", "automation_rules", "timezone", "now", "current_datetime",
+	// Per-pass fields of a document analysis follow the document itself.
+	"linked_objects", "focus", "validation_feedback", "remaining_read_turns", "resource_read_status",
 }
 
+// Skill material shared by every document of a scan precedes the document, so
+// the model server reuses it as a cached prefix from file to file.
+var llmInputStableKeys = []string{"skills", "selected_skills", "inventory", "aspects", "resources"}
+
 func llmInputKeyRank(key string) int {
+	for i, candidate := range llmInputStableKeys {
+		if candidate == key {
+			return i - len(llmInputStableKeys)
+		}
+	}
 	for i, candidate := range llmInputVolatileKeys {
 		if candidate == key {
 			return i + 1

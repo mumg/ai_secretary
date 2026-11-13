@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 )
 
@@ -96,7 +97,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 	for _, skill := range catalog {
 		allowed[str(skill, "id")] = skill
 	}
-	skills, inventory, aspects := []M{}, []M{}, []M{}
+	skills, inventory, aspects, preload := []M{}, []M{}, []M{}, []string{}
 	resources := map[string]M{}
 	selected := map[string]string{}
 	for _, id := range ids {
@@ -106,12 +107,16 @@ func (q *request) workflowRAGAnalyze(env M) {
 		skill := q.skillRecord(id, true)
 		selected[id] = str(skill, "digest")
 		aspects = append(aspects, knowledgeSkillAspects(skill)...)
+		declared := knowledgeSkillResources(skill)
 		skills = append(skills, pick(skill, "id", "description", "digest", "instructions"))
 		for _, file := range q.rows("SELECT id,path,media_type,size_bytes FROM skill_files WHERE skill_id=$1 ORDER BY path", id) {
 			if skillTextFile(str(file, "path"), str(file, "media_type")) {
 				file["skill_id"] = id
 				inventory = append(inventory, file)
 				resources[str(file, "id")] = file
+				if slices.Contains(declared, str(file, "path")) {
+					preload = append(preload, str(file, "id"))
+				}
 			}
 		}
 	}
@@ -146,6 +151,31 @@ func (q *request) workflowRAGAnalyze(env M) {
 	// One model response covers one portion of a large document. A single
 	// answer for a whole file silently dropped elements (15 of 25 containers
 	// of one system) while still reporting a complete analysis.
+	loadResource := func(id string) {
+		file := q.one("SELECT encode(content,'base64') AS bytes FROM skill_files WHERE id=$1", id)
+		data := must(base64.StdEncoding.DecodeString(str(file, "bytes")))
+		resourceBytes += len(data)
+		if resourceBytes > 512<<10 {
+			fail(422, "Document skill resources exceed analysis budget")
+		}
+		read[id] = true
+		evidenceSource := knowledgeEvidenceSource(id, ragDigest(string(data)), str(resources[id], "path"), string(data))
+		evidenceSources[id] = evidenceSource
+		loadedResources := append(workflowRecords(input["resources"]), M{"id": id, "path": resources[id]["path"], "skill_id": resources[id]["skill_id"], "text": string(data), "evidence_source": pick(evidenceSource, "source_id", "version", "numbered_text", "line_count")})
+		// A fixed order keeps the skill material an identical prompt prefix
+		// for every file, whatever order the resources were read in.
+		sort.SliceStable(loadedResources, func(i, j int) bool {
+			return str(loadedResources[i], "skill_id")+"/"+str(loadedResources[i], "path") < str(loadedResources[j], "skill_id")+"/"+str(loadedResources[j], "path")
+		})
+		input["resources"] = loadedResources
+	}
+	// Resources the skill declares for indexing are read before the first
+	// answer instead of costing every file a separate "read" turn.
+	for _, id := range preload {
+		if !read[id] {
+			loadResource(id)
+		}
+	}
 	droppedCards := []M{}
 	analyzePass := func() (M, []M) {
 		validationFailures, unknownReads := 0, 0
@@ -204,17 +234,8 @@ func (q *request) workflowRAGAnalyze(env M) {
 					alreadyLoaded = append(alreadyLoaded, id)
 					continue
 				}
-				file := q.one("SELECT encode(content,'base64') AS bytes FROM skill_files WHERE id=$1", id)
-				data := must(base64.StdEncoding.DecodeString(str(file, "bytes")))
-				resourceBytes += len(data)
-				if resourceBytes > 512<<10 {
-					fail(422, "Document skill resources exceed analysis budget")
-				}
-				read[id] = true
+				loadResource(id)
 				loaded = append(loaded, id)
-				evidenceSource := knowledgeEvidenceSource(id, ragDigest(string(data)), str(resources[id], "path"), string(data))
-				evidenceSources[id] = evidenceSource
-				input["resources"] = append(workflowRecords(input["resources"]), M{"id": id, "path": resources[id]["path"], "skill_id": resources[id]["skill_id"], "text": string(data), "evidence_source": pick(evidenceSource, "source_id", "version", "numbered_text", "line_count")})
 			}
 			status := M{"loaded_ids": loaded, "already_loaded_ids": alreadyLoaded}
 			if len(unknown) > 0 {
