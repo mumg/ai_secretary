@@ -1,0 +1,12 @@
+{
+  "id": "folder-knowledge-unknown-resource",
+  "kind": "folder_knowledge_unknown_resource",
+  "status": "implemented",
+  "condition": "A container file is analyzed with a skill that lists its reference files by ID in the inventory.",
+  "reported_behavior": "The model asked to read a skill resource by an ID that is not in the inventory; the document failed at once with 'Unknown document skill resource' and was not retried.",
+  "expected_behavior": "Unknown resource IDs are returned to the model in resource_read_status with a reminder to use inventory IDs, and the analysis continues; only repeated unknown requests reject the document.",
+  "checks": [
+    "TestFolderKnowledgeUnknownResourceIsReportedToModel"
+  ],
+  "validation": "Local checks."
+}

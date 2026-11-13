@@ -447,6 +447,10 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestFolderKnowledgeDropsUnrepairedCardAndContinuesInPortion(t)
 				return
 			}
+			if tc.Kind == "folder_knowledge_unknown_resource" {
+				TestFolderKnowledgeUnknownResourceIsReportedToModel(t)
+				return
+			}
 			if tc.Kind == "chat_queued_work_not_awaited" {
 				TestChatQueuedBackgroundWorkIsNotAwaited(t)
 				return

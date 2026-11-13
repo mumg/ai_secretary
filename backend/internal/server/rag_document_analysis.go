@@ -148,7 +148,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 	// of one system) while still reporting a complete analysis.
 	droppedCards := []M{}
 	analyzePass := func() (M, []M) {
-		validationFailures := 0
+		validationFailures, unknownReads := 0, 0
 		for turn := 0; turn < 12; turn++ {
 			input["remaining_read_turns"] = 11 - turn
 			result := must(q.analysisValue(AnalysisRequest{Purpose: "document_knowledge", Schema: "DocumentKnowledge", Prompt: folderKnowledgePrompt,
@@ -186,10 +186,15 @@ func (q *request) workflowRAGAnalyze(env M) {
 				fail(422, "Invalid document skill resource request")
 			}
 			batch := map[string]bool{}
-			loaded, alreadyLoaded := []string{}, []string{}
+			loaded, alreadyLoaded, unknown := []string{}, []string{}, []string{}
 			for _, id := range requested {
 				if resources[id] == nil {
-					fail(422, "Unknown document skill resource")
+					// A mistyped or invented ID is reported to the model with
+					// the inventory; it does not reject the document.
+					if !slices.Contains(unknown, id) && len(unknown) < 16 {
+						unknown = append(unknown, bounded(id, 200))
+					}
+					continue
 				}
 				if batch[id] {
 					continue
@@ -211,7 +216,16 @@ func (q *request) workflowRAGAnalyze(env M) {
 				evidenceSources[id] = evidenceSource
 				input["resources"] = append(workflowRecords(input["resources"]), M{"id": id, "path": resources[id]["path"], "skill_id": resources[id]["skill_id"], "text": string(data), "evidence_source": pick(evidenceSource, "source_id", "version", "numbered_text", "line_count")})
 			}
-			input["resource_read_status"] = M{"loaded_ids": loaded, "already_loaded_ids": alreadyLoaded}
+			status := M{"loaded_ids": loaded, "already_loaded_ids": alreadyLoaded}
+			if len(unknown) > 0 {
+				unknownReads++
+				if unknownReads > 2 {
+					fail(422, "Unknown document skill resource")
+				}
+				status["unknown_ids"] = unknown
+				status["error"] = "Таких resource_ids нет в inventory; используй id из inventory."
+			}
+			input["resource_read_status"] = status
 		}
 		fail(422, "Document analysis did not finish")
 		return nil, nil

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -547,6 +548,41 @@ func TestFolderKnowledgeDropsUnrepairedCardAndContinuesInPortion(t *testing.T) {
 		}
 		if !strings.Contains(strings.Join(stringsArray(analysis["limitations"]), "\n"), "Отклонены карточки") {
 			t.Fatal("Dropped card is not reported", analysis["limitations"])
+		}
+	})
+}
+
+// A container file failed because the model asked for a resource ID that is
+// not in the inventory; the model now sees the unknown IDs and continues.
+func TestFolderKnowledgeUnknownResourceIsReportedToModel(t *testing.T) {
+	s := testServer(t)
+	root := t.TempDir()
+	const content = "systems: SYNTHETIC_B"
+	check(os.WriteFile(filepath.Join(root, "model.yaml"), []byte(content), 0600))
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": skillMarkdown("synthetic-architecture"), "references/rules.md": []byte("Preserve source IDs.")}), "", 201)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_unknown_resource", "label": "Synthetic architecture", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	var turns atomic.Int64
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{"synthetic-architecture"}, "reason": "Architecture document"}
+		}
+		if turns.Add(1) == 1 {
+			return M{"objects": []M{}, "references": []M{}, "action": "read", "resource_ids": []string{"references/rules.md"}, "summary": "", "notes": []M{}, "limitations": []string{}}
+		}
+		if !slices.Contains(stringsArray(obj(input, "resource_read_status")["unknown_ids"]), "references/rules.md") {
+			t.Error("Model was not told that the requested resource ID is unknown")
+		}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Architecture analyzed", "notes": []M{{"object_id": "", "aspects": []string{}, "key": "system", "title": "Synthetic system", "content": content, "evidence": knowledgeTestEvidence(input, content)}}, "limitations": []string{}}
+	})
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE source_id='knowledge_unknown_resource'")
+		q.workflowRAGAnalyze(M{"original": doc, "context": M{}})
+		analysis := obj(obj(q.one("SELECT metadata FROM rag_documents WHERE id=$1", doc["id"]), "metadata"), "knowledge_analysis")
+		if analysis["memory_status"] != "saved" || turns.Load() != 2 {
+			t.Fatal("Unknown resource ID rejected the document", analysis, turns.Load())
 		}
 	})
 }
