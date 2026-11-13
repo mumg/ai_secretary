@@ -3,12 +3,33 @@ name: mts-arch-ops
 description: >-
   Создание, анализ и индексация архитектурных моделей YAML TechGov/ArchOps в памяти Секретаря по схемам ecosystem-archrepo. Используй для создания манифестов *-ARCHOPS.yaml, объяснения архитектуры, проверки связей, сравнения версий, сохранения архитектурных знаний и последующего поиска по памяти, а также для вопросов, перечней, сводок и сравнений по уже проиндексированной архитектуре (продукты, системы, контейнеры, технологические стеки, владельцы, интеграции), даже если формат YAML в вопросе не назван. Не применяй к произвольным YAML-конфигам Kubernetes/CI или YAML-метаданным ADR.
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
   secretary:
     knowledge_resources:
       - references/folders.md
       - references/metamodel.md
       - references/memory.md
+    knowledge_levels:
+      - id: product
+        title: продукт
+      - id: system
+        title: система
+      - id: subsystem
+        title: подсистема
+      - id: container
+        title: контейнер
+      - id: database
+        title: база данных
+      - id: interface
+        title: интерфейс
+      - id: external_system
+        title: внешняя система
+      - id: deployment_node
+        title: узел размещения
+      - id: role
+        title: роль
+      - id: scenario
+        title: сценарий
     knowledge_aspects:
       - id: tech_stack
         title: Технологический стек

@@ -197,3 +197,39 @@ Describe objects, links and aspects.
 		}
 	})
 }
+
+// Interfaces and databases written inside a container stayed without owners
+// when the model did not name the nesting as a link.
+func TestKnowledgeLinksDeriveNestingFromLineRanges(t *testing.T) {
+	content := "containers:\n  - id: DEMO.api\n    systemId: DEMO\n    interfaces:\n      - id: DEMO.api.INT1\n        name: Menu\n    databases:\n      - id: DEMO.db\n        name: Store\n  - id: DEMO.web\n    systemId: DEMO\n"
+	result := M{"objects": []M{
+		{"id": "DEMO.api", "name": "api", "level": "container", "start_line": 2, "end_line": 9},
+		{"id": "DEMO.api.INT1", "name": "Menu", "level": "Интерфейс", "start_line": 5, "end_line": 6},
+		{"id": "DEMO.db", "name": "Store", "level": "база данных", "start_line": 8, "end_line": 9},
+		{"id": "DEMO.web", "name": "web", "level": "контейнер", "start_line": 10, "end_line": 11},
+	}, "references": []M{
+		{"from": "DEMO.api", "to": "DEMO", "relation": "part_of", "kind": "systemId", "start_line": 3, "end_line": 3},
+		{"from": "DEMO.web", "to": "DEMO", "relation": "part_of", "kind": "systemId", "start_line": 11, "end_line": 11},
+	}}
+	objects, references, rejected := knowledgeLinks(result, content)
+	if len(rejected) != 0 {
+		t.Fatal("valid objects rejected", rejected)
+	}
+	owners := map[string]string{}
+	for _, reference := range references {
+		if reference["relation"] == knowledgePartOf {
+			owners[str(reference, "from")] = str(reference, "to")
+		}
+	}
+	if owners["DEMO.api.INT1"] != "DEMO.api" || owners["DEMO.db"] != "DEMO.api" || owners["DEMO.api"] != "DEMO" || owners["DEMO.web"] != "DEMO" || len(owners) != 4 {
+		t.Fatal("nested objects did not get their enclosing owner", owners)
+	}
+	knowledgeNormalizeLevels(objects, []M{{"id": "container", "title": "контейнер"}, {"id": "interface", "title": "интерфейс"}})
+	levels := map[string]string{}
+	for _, object := range objects {
+		levels[str(object, "id")] = str(object, "level")
+	}
+	if levels["DEMO.api"] != "контейнер" || levels["DEMO.api.INT1"] != "интерфейс" || levels["DEMO.db"] != "база данных" {
+		t.Fatal("levels were not normalized to the skill vocabulary", levels)
+	}
+}

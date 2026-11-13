@@ -688,3 +688,36 @@ func TestFolderKnowledgeInputKeepsSkillMaterialAsSharedPrefix(t *testing.T) {
 		t.Fatal("skill catalog follows the document in skill selection", selection)
 	}
 }
+
+// A container file referred to its system as "systemId: sys1" while the system
+// is "Sys1"; the unique case-insensitive match is the owner.
+func TestFolderKnowledgeResolvesOwnerIDInAnotherCase(t *testing.T) {
+	s := testServer(t)
+	root := t.TempDir()
+	check(os.MkdirAll(filepath.Join(root, "systems", "containers"), 0700))
+	check(os.WriteFile(filepath.Join(root, "product.yaml"), []byte("id: P1\nname: Demo product\n"), 0600))
+	check(os.WriteFile(filepath.Join(root, "systems", "sys.yaml"), []byte("id: Sys1\nowner: P1\n"), 0600))
+	check(os.WriteFile(filepath.Join(root, "systems", "containers", "c.yaml"), []byte("id: C1\nowner: sys1\n"), 0600))
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_case", "label": "Synthetic case", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{}, "reason": "Synthetic"}
+		}
+		objects, references := knowledgeTestLinks(input)
+		first := strings.Split(str(input, "content"), "\n")[0]
+		return M{"action": "finish", "resource_ids": []string{}, "summary": "Разобран файл", "objects": objects, "references": references,
+			"notes": []M{{"object_id": "", "aspects": []string{}, "key": first, "title": "Карточка " + first, "content": first, "evidence": knowledgeTestEvidence(input, first)}}, "limitations": []string{}}
+	})
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	for i := 0; i < 40 && s.processRAG(context.Background()); i++ {
+	}
+	ragJob(t, s, func(q *request) {
+		analysis := obj(obj(q.one("SELECT metadata FROM rag_documents WHERE title='systems/containers/c.yaml'"), "metadata"), "knowledge_analysis")
+		chain := workflowRecords(workflowRecords(analysis["objects"])[0]["chain"])
+		if len(chain) != 2 || chain[0]["id"] != "Sys1" || chain[0]["referenced_as"] != "sys1" || chain[1]["id"] != "P1" {
+			t.Fatal("owner spelled in another case was not resolved", chain)
+		}
+	})
+}

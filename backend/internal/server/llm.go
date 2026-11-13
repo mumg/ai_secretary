@@ -1155,7 +1155,7 @@ var llmInputVolatileKeys = []string{
 
 // Skill material shared by every document of a scan precedes the document, so
 // the model server reuses it as a cached prefix from file to file.
-var llmInputStableKeys = []string{"skills", "selected_skills", "inventory", "aspects", "resources"}
+var llmInputStableKeys = []string{"skills", "selected_skills", "inventory", "levels", "aspects", "resources"}
 
 func llmInputKeyRank(key string) int {
 	for i, candidate := range llmInputStableKeys {

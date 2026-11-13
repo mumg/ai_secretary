@@ -43,6 +43,7 @@ func knowledgeLinks(result M, content string) ([]M, []M, []string) {
 		return strings.Contains(knowledgeExtractNormalized(strings.Join(lines[start-1:end], "\n")), knowledgeExtractNormalized(id))
 	}
 	objects, known, rejected := []M{}, stringSet{}, []string{}
+	spans := map[string][2]int{}
 	for _, item := range workflowRecords(result["objects"]) {
 		id := strings.TrimSpace(str(item, "id"))
 		if known[id] {
@@ -53,6 +54,7 @@ func knowledgeLinks(result M, content string) ([]M, []M, []string) {
 			continue
 		}
 		known[id] = true
+		spans[id] = [2]int{int(num(item, "start_line")), int(num(item, "end_line"))}
 		objects = append(objects, M{"id": id, "name": strings.TrimSpace(str(item, "name")), "level": strings.TrimSpace(str(item, "level")),
 			"lines": fmt.Sprintf("%d-%d", int(num(item, "start_line")), int(num(item, "end_line")))})
 	}
@@ -84,7 +86,64 @@ func knowledgeLinks(result M, content string) ([]M, []M, []string) {
 		}
 		references = append(references, reference)
 	}
+	// An object written inside another object's lines belongs to it, whatever
+	// the format: the model did not always name nesting as a part_of link
+	// (interfaces and databases inside a container stayed without owners).
+	owned := stringSet{}
+	for _, reference := range references {
+		if reference["relation"] == knowledgePartOf {
+			owned[str(reference, "from")] = true
+		}
+	}
+	for _, object := range objects {
+		id := str(object, "id")
+		if owned[id] {
+			continue
+		}
+		span, parent, size := spans[id], "", len(lines)+1
+		for _, other := range objects {
+			candidate := spans[str(other, "id")]
+			if other["id"] == id || candidate[0] > span[0] || span[1] > candidate[1] || candidate == span || candidate[1]-candidate[0] >= size {
+				continue
+			}
+			parent, size = str(other, "id"), candidate[1]-candidate[0]
+		}
+		if parent != "" {
+			references = append(references, M{"from": id, "to": parent, "relation": knowledgePartOf, "kind": "nesting", "derived": "line_range"})
+		}
+	}
 	return objects, references, rejected
+}
+
+// knowledgeSkillLevels is the level vocabulary a skill declares
+// (metadata.secretary.knowledge_levels: id and title). Object levels are
+// stored by title so that listing by level does not depend on the language
+// or spelling the model chose for one file.
+func knowledgeSkillLevels(skill M) []M {
+	levels := []M{}
+	for _, item := range workflowRecords(obj(obj(obj(skill, "metadata"), "metadata"), "secretary")["knowledge_levels"]) {
+		id, title := strings.TrimSpace(str(item, "id")), strings.TrimSpace(str(item, "title"))
+		if id == "" || len(id) > 64 || len(levels) >= knowledgeAspectLimit {
+			continue
+		}
+		if title == "" {
+			title = id
+		}
+		levels = append(levels, M{"id": id, "title": bounded(title, 100)})
+	}
+	return levels
+}
+
+func knowledgeNormalizeLevels(objects, levels []M) {
+	for _, object := range objects {
+		level := strings.ToLower(strings.TrimSpace(str(object, "level")))
+		for _, known := range levels {
+			if level == strings.ToLower(str(known, "id")) || level == strings.ToLower(str(known, "title")) {
+				object["level"] = known["title"]
+				break
+			}
+		}
+	}
 }
 
 // knowledgeSpaceObjects finds objects by exact ID in the current analyses of
@@ -94,13 +153,35 @@ func (q *request) knowledgeSpaceObjects(project any, exclude any, ids []string) 
 	if len(ids) == 0 {
 		return found
 	}
+	lowered := []string{}
+	for _, id := range ids {
+		lowered = append(lowered, strings.ToLower(id))
+	}
+	exact, folded := map[string]M{}, map[string][]M{}
 	for _, row := range q.rows(`SELECT d.id AS document_id,d.title,o AS object FROM rag_documents d
  CROSS JOIN LATERAL jsonb_array_elements(coalesce(d.metadata->'knowledge_analysis'->'objects','[]'::jsonb)) o
  WHERE `+knowledgeSpaceSQL+` AND d.id<>$2 AND d.metadata->'knowledge_analysis'->>'version'=d.version
- AND d.metadata->>'stale' IS DISTINCT FROM 'true' AND o->>'id'=ANY($3::text[]) ORDER BY d.metadata->>'path',d.id`, project, exclude, ids) {
+ AND d.metadata->>'stale' IS DISTINCT FROM 'true' AND lower(o->>'id')=ANY($3::text[]) ORDER BY d.metadata->>'path',d.id`, project, exclude, lowered) {
 		object := obj(row, "object")
-		if id := str(object, "id"); found[id] == nil {
-			found[id] = M{"document_id": row["document_id"], "document": row["title"], "object": object}
+		id := str(object, "id")
+		entry := M{"document_id": row["document_id"], "document": row["title"], "object": object}
+		if exact[id] == nil {
+			exact[id] = entry
+			folded[strings.ToLower(id)] = append(folded[strings.ToLower(id)], entry)
+		}
+	}
+	for _, id := range ids {
+		if entry := exact[id]; entry != nil {
+			found[id] = entry
+		} else if candidates := folded[strings.ToLower(id)]; len(candidates) == 1 {
+			// Source files sometimes spell an owner's ID in another case
+			// (systemId: demo for system Demo); a unique match is that owner.
+			entry := M{}
+			for key, value := range candidates[0] {
+				entry[key] = value
+			}
+			entry["case_mismatch"] = true
+			found[id] = entry
 		}
 	}
 	return found
@@ -139,7 +220,11 @@ func knowledgeChains(objects, references []M, external map[string]M) {
 				break
 			}
 			owner := obj(found, "object")
-			chain = append(chain, M{"id": parent, "name": owner["name"], "level": owner["level"], "document": found["document"]})
+			link := M{"id": owner["id"], "name": owner["name"], "level": owner["level"], "document": found["document"]}
+			if boolean(found, "case_mismatch") {
+				link["referenced_as"] = parent
+			}
+			chain = append(chain, link)
 			for _, link := range workflowRecords(owner["chain"]) {
 				if visited[str(link, "id")] || len(chain) >= knowledgeChainLimit {
 					break
@@ -272,10 +357,13 @@ func (q *request) knowledgeReleaseDeferred() {
 // analysis.
 func (q *request) knowledgeRefreshDependents(project, source any, objects []M, removed []string) {
 	current := map[string]string{}
-	ids := append([]string{}, removed...)
+	ids := []string{}
+	for _, id := range removed {
+		ids = append(ids, strings.ToLower(id))
+	}
 	for _, object := range objects {
-		current[str(object, "id")] = knowledgeObjectDigest(object)
-		ids = append(ids, str(object, "id"))
+		current[strings.ToLower(str(object, "id"))] = knowledgeObjectDigest(object)
+		ids = append(ids, strings.ToLower(str(object, "id")))
 	}
 	if len(ids) == 0 {
 		return
@@ -284,15 +372,15 @@ func (q *request) knowledgeRefreshDependents(project, source any, objects []M, r
 	for _, row := range q.rows(`SELECT d.id,d.version,d.metadata->'knowledge_analysis' AS analysis,d.metadata->'knowledge_refresh' AS refresh FROM rag_documents d
  WHERE `+knowledgeSpaceSQL+` AND d.id IS DISTINCT FROM $2::uuid AND d.metadata->'knowledge_analysis'->>'version'=d.version
  AND d.metadata->>'stale' IS DISTINCT FROM 'true'
- AND EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(d.metadata->'knowledge_analysis'->'references','[]'::jsonb)) r WHERE r->>'relation'='part_of' AND r->>'to'=ANY($3::text[]))`, project, source, ids) {
+ AND EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(d.metadata->'knowledge_analysis'->'references','[]'::jsonb)) r WHERE r->>'relation'='part_of' AND lower(r->>'to')=ANY($3::text[]))`, project, source, ids) {
 		analysis := obj(row, "analysis")
 		used := M{}
 		for _, item := range workflowRecords(analysis["parent_context"]) {
-			used[str(item, "id")] = item["digest"]
+			used[strings.ToLower(str(item, "id"))] = item["digest"]
 		}
 		stale := false
 		for _, reference := range workflowRecords(analysis["references"]) {
-			to := str(reference, "to")
+			to := strings.ToLower(str(reference, "to"))
 			if reference["relation"] != knowledgePartOf || !slices.Contains(ids, to) {
 				continue
 			}
