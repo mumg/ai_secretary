@@ -586,3 +586,33 @@ func TestFolderKnowledgeUnknownResourceIsReportedToModel(t *testing.T) {
 		}
 	})
 }
+
+// A container file was rejected because the model miscopied the 64-character
+// document version in every reference; the server owns the version.
+func TestFolderKnowledgeIgnoresMiscopiedSourceVersion(t *testing.T) {
+	s := testServer(t)
+	root := t.TempDir()
+	const content = "systems: SYNTHETIC_C"
+	check(os.WriteFile(filepath.Join(root, "model.yaml"), []byte(content), 0600))
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_version_copy", "label": "Synthetic", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{}, "reason": "Synthetic"}
+		}
+		evidence := knowledgeTestEvidence(input, content)
+		evidence[0]["version"] = "0000" + str(evidence[0], "version")[4:]
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Analyzed", "notes": []M{{"object_id": "", "aspects": []string{}, "key": "system", "title": "Synthetic system", "content": content, "evidence": evidence}}, "limitations": []string{}}
+	})
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE source_id='knowledge_version_copy'")
+		q.workflowRAGAnalyze(M{"original": doc, "context": M{}})
+		analysis := obj(obj(q.one("SELECT metadata FROM rag_documents WHERE id=$1", doc["id"]), "metadata"), "knowledge_analysis")
+		evidence := workflowRecords(workflowRecords(analysis["evidence"])[0]["evidence"])
+		if analysis["memory_status"] != "saved" || evidence[0]["version"] != doc["version"] {
+			t.Fatal("Miscopied source version rejected the document or was stored", analysis["memory_status"], evidence)
+		}
+	})
+}

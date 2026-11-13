@@ -1,0 +1,13 @@
+{
+  "id": "folder-knowledge-miscopied-version",
+  "kind": "folder_knowledge_miscopied_version",
+  "status": "implemented",
+  "condition": "A small container file is analyzed; every card cites the current document by line numbers.",
+  "reported_behavior": "The model miscopied the 64-character document version in every reference; all cards were rejected as 'Source version does not match' and the document failed.",
+  "expected_behavior": "One analysis reads one version of each source, so the server stores the version it read; a miscopied version does not reject the cards. Line ranges and source IDs are still verified.",
+  "checks": [
+    "TestFolderKnowledgeIgnoresMiscopiedSourceVersion",
+    "TestKnowledgeEvidenceSourceReferences"
+  ],
+  "validation": "Local checks."
+}

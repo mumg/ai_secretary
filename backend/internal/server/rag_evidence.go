@@ -61,11 +61,14 @@ func resolveKnowledgeEvidence(result M, sources map[string]M) ([]M, []M) {
 			source := sources[str(ref, "source_id")]
 			start, end := int(num(ref, "start_line")), int(num(ref, "end_line"))
 			reason := ""
+			// One analysis reads one version of each source, so the version is
+			// the server's; a miscopied 64-character digest is not an error.
+			if source != nil {
+				detail["version"] = source["version"]
+			}
 			switch {
 			case source == nil:
 				reason = "Source was not read in this analysis"
-			case str(ref, "version") == "" || ref["version"] != source["version"]:
-				reason = "Source version does not match"
 			case num(ref, "start_line") != float64(start) || num(ref, "end_line") != float64(end) || start < 1 || end < start || end > int(num(source, "line_count")):
 				reason = "Invalid source line range"
 			default:
