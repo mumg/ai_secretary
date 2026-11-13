@@ -1,0 +1,12 @@
+{
+  "id": "folder-knowledge-unrepaired-card",
+  "kind": "folder_knowledge_unrepaired_card",
+  "status": "implemented",
+  "condition": "A system file with about thirty objects is analyzed; two of its cards cite a whole multi-line section longer than 4000 characters.",
+  "reported_behavior": "Every correction attempt repeated the oversized ranges; after two corrections the whole document was rejected with 'evidence reference is invalid' and kept the old memory, although all other cards were valid.",
+  "expected_behavior": "After the correction attempts the valid cards are kept, the cards without a valid reference are dropped and listed in the analysis limitations and rejected_cards, and their objects are asked for again in a focused portion. A malformed answer or an answer without any valid card still rejects the document.",
+  "checks": [
+    "TestFolderKnowledgeDropsUnrepairedCardAndContinuesInPortion"
+  ],
+  "validation": "Local checks."
+}

@@ -146,6 +146,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 	// One model response covers one portion of a large document. A single
 	// answer for a whole file silently dropped elements (15 of 25 containers
 	// of one system) while still reporting a complete analysis.
+	droppedCards := []M{}
 	analyzePass := func() (M, []M) {
 		validationFailures := 0
 		for turn := 0; turn < 12; turn++ {
@@ -163,7 +164,13 @@ func (q *request) workflowRAGAnalyze(env M) {
 					validationFailures++
 					failure := knowledgeEvidenceFailure(doc, resolved, issues)
 					if validationFailures > 2 || turn == 11 {
-						panic(failure)
+						kept, dropped, ok := knowledgeValidCards(resolved, issues)
+						if !ok || (len(kept) == 0 && input["focus"] == nil) {
+							panic(failure)
+						}
+						droppedCards = append(droppedCards, dropped...)
+						delete(input, "validation_feedback")
+						return result, kept
 					}
 					input["validation_feedback"] = M{"error": failure.message, "issues": issues, "previous_result": result}
 					continue
@@ -287,6 +294,16 @@ func (q *request) workflowRAGAnalyze(env M) {
 		}
 		limitations = append(limitations, fmt.Sprintf("В карточках не отражены элементы документа (%d): %s.", len(missing), strings.Join(listed, ", ")))
 	}
+	if len(notes) == 0 && len(droppedCards) > 0 {
+		fail(422, "Document knowledge evidence reference is invalid")
+	}
+	if len(droppedCards) > 0 {
+		keys := []string{}
+		for _, card := range droppedCards {
+			keys = append(keys, str(card, "key"))
+		}
+		limitations = append(limitations, fmt.Sprintf("Отклонены карточки с недействительными ссылками на источник (%d): %s.", len(keys), strings.Join(keys, ", ")))
+	}
 	result["limitations"] = limitations
 	// Recheck under locks after the LLM call: neither old files nor moved folders
 	// may publish results into an obsolete space.
@@ -315,6 +332,9 @@ func (q *request) workflowRAGAnalyze(env M) {
 	}
 	if len(rejected) > 0 {
 		status["rejected_links"] = rejected
+	}
+	if len(droppedCards) > 0 {
+		status["rejected_cards"] = droppedCards
 	}
 	parentContext := []M{}
 	for _, target := range knowledgeExternalTargets(objects, references) {

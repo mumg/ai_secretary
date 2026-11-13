@@ -499,3 +499,54 @@ func knowledgeTestProse(words int) string {
 	}
 	return text.String()
 }
+
+// A card citing a whole section (more than 4000 characters) used to reject the
+// analysis of the entire file after the repair attempts.
+func TestFolderKnowledgeDropsUnrepairedCardAndContinuesInPortion(t *testing.T) {
+	s := testServer(t)
+	root := t.TempDir()
+	long := "description: " + knowledgeTestProse(600)
+	check(os.WriteFile(filepath.Join(root, "demo-sys.yaml"), []byte("id: DEMO.a\nid: DEMO.b\n"+long+"\nid: DEMO.c\n"), 0600))
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_unrepaired", "label": "Synthetic unrepaired", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	var first, focused atomic.Int64
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{}, "reason": "Synthetic"}
+		}
+		card := func(id string, evidence []M) M {
+			return M{"object_id": id, "aspects": []string{}, "key": id, "title": "Объект " + id, "content": "Описание " + id, "evidence": evidence}
+		}
+		if focus := obj(input, "focus"); len(focus) > 0 {
+			focused.Add(1)
+			notes := []M{}
+			for _, id := range stringsArray(focus["element_ids"]) {
+				notes = append(notes, card(id, knowledgeTestEvidence(input, "id: "+id)))
+			}
+			return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Порция", "notes": notes, "limitations": []string{}}
+		}
+		first.Add(1)
+		objects := []M{}
+		for i, id := range []string{"DEMO.a", "DEMO.b", "DEMO.c"} {
+			objects = append(objects, M{"id": id, "name": id, "level": "контейнер", "start_line": []int{1, 2, 4}[i], "end_line": []int{1, 3, 4}[i]})
+		}
+		// The model keeps citing the whole section of DEMO.b despite feedback.
+		section := knowledgeTestEvidence(input, "id: DEMO.b\n"+long)
+		notes := []M{card("DEMO.a", knowledgeTestEvidence(input, "id: DEMO.a")), card("DEMO.b", section), card("DEMO.c", knowledgeTestEvidence(input, "id: DEMO.c"))}
+		return M{"objects": objects, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Три объекта", "notes": notes, "limitations": []string{}}
+	})
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE source_id='knowledge_unrepaired'")
+		q.workflowRAGAnalyze(M{"original": doc, "context": M{}})
+		analysis := obj(obj(q.one("SELECT metadata FROM rag_documents WHERE id=$1", doc["id"]), "metadata"), "knowledge_analysis")
+		rejected := workflowRecords(analysis["rejected_cards"])
+		if analysis["memory_status"] != "saved" || num(analysis, "notes") != 3 || analysis["uncovered_elements"] != nil || first.Load() != 3 || focused.Load() != 1 || len(rejected) != 1 || rejected[0]["key"] != "DEMO.b" {
+			t.Fatal("Unrepaired card rejected the whole document", first.Load(), focused.Load(), analysis["notes"], analysis["uncovered_elements"], analysis["memory_status"], rejected)
+		}
+		if !strings.Contains(strings.Join(stringsArray(analysis["limitations"]), "\n"), "Отклонены карточки") {
+			t.Fatal("Dropped card is not reported", analysis["limitations"])
+		}
+	})
+}

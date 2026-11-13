@@ -83,3 +83,15 @@ func TestChatPermissionCatalogNamesKnowledgeReanalysis(t *testing.T) {
 	}
 	t.Fatal("app_admin does not name knowledge reanalysis")
 }
+
+// A reanalysis chat promised "documents analyzed" and polled the list until the
+// repetition guard paused it; queued background work completes after the answer.
+func TestChatQueuedBackgroundWorkIsNotAwaited(t *testing.T) {
+	planning := chatPipelinePrompt("planning", M{"user_request": "Повторно проанализируй документы вымышленной папки"})
+	if !strings.Contains(planning, "не обещай в нём завершения фоновой обработки, не жди её и не опрашивай статус повторно") {
+		t.Fatal("planning waits for queued background work")
+	}
+	if !strings.Contains(chatBatchVerificationPrompt, "требует исправить ожидаемый результат шага, а не повторных опросов статуса") {
+		t.Fatal("verification does not redirect a queued result to a corrected step")
+	}
+}

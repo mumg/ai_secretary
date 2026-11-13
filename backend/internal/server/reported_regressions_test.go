@@ -443,6 +443,14 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestFolderKnowledgeOverflowContinuesInPortions(t)
 				return
 			}
+			if tc.Kind == "folder_knowledge_unrepaired_card" {
+				TestFolderKnowledgeDropsUnrepairedCardAndContinuesInPortion(t)
+				return
+			}
+			if tc.Kind == "chat_queued_work_not_awaited" {
+				TestChatQueuedBackgroundWorkIsNotAwaited(t)
+				return
+			}
 			if tc.Kind == "llm_whitespace_runaway" {
 				TestLLMRepetitionGuard(t)
 				TestLLMReviewRepetitionRetriesOnlyOnce(t)
