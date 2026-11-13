@@ -63,7 +63,7 @@ func (q *request) workflowKnowledgeTool(n workflowNode, env M) (string, []int) {
  metadata=(metadata-'knowledge_deferred')||jsonb_build_object('knowledge_refresh',jsonb_build_object('pending',true,'version',version,'at',now()::text,'count',0))
  WHERE id::text=ANY($1::text[])`, queued)
 		result = M{"folder_id": folderID, "queued": len(queued), "method": folderKnowledgeRevision, "completed": false,
-			"instruction": "Документы поставлены в очередь анализа по уровням папки; это не завершённый анализ. Прогресс и отложенные документы показывает core.knowledge.list."}
+			"instruction": "Документы поставлены в очередь анализа по уровням папки; это не завершённый анализ. Анализ продолжится после ответа: сообщи пользователю о постановке в очередь и о том, что прогресс и отложенные документы показывает core.knowledge.list; не жди завершения в этом поручении."}
 		obj(env, "context")["tool_result"] = result
 		return "COMPLETED", []int{0}
 	}

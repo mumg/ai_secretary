@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -177,4 +178,30 @@ func knowledgeOverflowOnly(notes, issues []M) ([]M, bool) {
 		}
 	}
 	return kept, len(kept) > 0
+}
+
+// knowledgeValidCards keeps the cards without issues once the model failed to
+// repair its references. One card citing a whole section must not discard the
+// analysis of a document: the dropped cards are reported and their objects are
+// asked for again in portions. A malformed answer is never partially accepted.
+func knowledgeValidCards(notes, issues []M) ([]M, []M, bool) {
+	reasons := map[int][]string{}
+	for _, issue := range issues {
+		index := int(num(issue, "note"))
+		if index < 0 || index >= len(notes) {
+			return nil, nil, false
+		}
+		if reason := str(issue, "reason"); !slices.Contains(reasons[index], reason) {
+			reasons[index] = append(reasons[index], reason)
+		}
+	}
+	kept, dropped := []M{}, []M{}
+	for i, note := range notes {
+		if len(reasons[i]) == 0 {
+			kept = append(kept, note)
+			continue
+		}
+		dropped = append(dropped, M{"key": note["key"], "title": note["title"], "object_id": note["object_id"], "reasons": reasons[i]})
+	}
+	return kept, dropped, true
 }
