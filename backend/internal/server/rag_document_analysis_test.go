@@ -616,3 +616,75 @@ func TestFolderKnowledgeIgnoresMiscopiedSourceVersion(t *testing.T) {
 		}
 	})
 }
+
+// Every file of a scan used to spend one model call asking for the same skill
+// references; resources the skill declares for indexing are read up front.
+func TestFolderKnowledgePreloadsDeclaredSkillResources(t *testing.T) {
+	s := testServer(t)
+	root := t.TempDir()
+	const content = "systems: SYNTHETIC_D"
+	check(os.WriteFile(filepath.Join(root, "model.yaml"), []byte(content), 0600))
+	markdown := "---\nname: synthetic-indexing\ndescription: Synthetic architecture indexing\nmetadata:\n  secretary:\n    knowledge_resources:\n      - references/rules.md\n      - references/missing.md\n---\n# Synthetic indexing\nFollow references/rules.md.\n"
+	installSkill(t, s, skillArchive(t, map[string][]byte{"SKILL.md": []byte(markdown), "references/rules.md": []byte("Preserve source IDs."), "references/other.md": []byte("Other notes.")}), "", 201)
+	call(t, s, "POST", "/api/v1/admin/sources", M{"id": "knowledge_preload", "label": "Synthetic", "source_type": "folder", "settings": M{"root": root, "analyze_documents": true}}, 201)
+	var turns atomic.Int64
+	chatWorkflowModel(t, s, func(input M) any {
+		if input["skills"] != nil {
+			return M{"skill_ids": []string{"synthetic-indexing"}, "reason": "Architecture document"}
+		}
+		turns.Add(1)
+		loaded := workflowRecords(input["resources"])
+		if len(loaded) != 1 || loaded[0]["path"] != "references/rules.md" || loaded[0]["text"] != "Preserve source IDs." {
+			t.Error("Declared resource was not read before the first answer", loaded)
+		}
+		return M{"objects": []M{}, "references": []M{}, "action": "finish", "resource_ids": []string{}, "summary": "Analyzed", "notes": []M{{"object_id": "", "aspects": []string{}, "key": "system", "title": "Synthetic system", "content": content, "evidence": knowledgeTestEvidence(input, content)}}, "limitations": []string{}}
+	})
+	if !s.processRAGFolder(context.Background()) {
+		t.Fatal("Folder was not scanned")
+	}
+	ragJob(t, s, func(q *request) {
+		doc := q.one("SELECT * FROM rag_documents WHERE source_id='knowledge_preload'")
+		q.workflowRAGAnalyze(M{"original": doc, "context": M{}})
+		analysis := obj(obj(q.one("SELECT metadata FROM rag_documents WHERE id=$1", doc["id"]), "metadata"), "knowledge_analysis")
+		if analysis["memory_status"] != "saved" || turns.Load() != 1 {
+			t.Fatal("Preloaded resources still cost a read turn", analysis["memory_status"], turns.Load())
+		}
+	})
+}
+
+// The skill material is the same for every file of a scan; it must precede the
+// file so the model server reuses it as a cached prompt prefix.
+func TestFolderKnowledgeInputKeepsSkillMaterialAsSharedPrefix(t *testing.T) {
+	skill := []M{{"id": "synthetic-indexing", "instructions": strings.Repeat("Правило. ", 50)}}
+	resources := []M{{"id": "r1", "path": "references/rules.md", "text": strings.Repeat("Справочник. ", 50)}}
+	analysis := func(content string, focus M) string {
+		input := M{"title": content, "content": content, "source_version": content, "coverage": "current_file_only", "selected_skills": skill,
+			"inventory": []M{{"id": "r1", "path": "references/rules.md"}}, "resources": resources, "aspects": []M{{"id": "tech_stack"}},
+			"document_source": M{"numbered_text": "1\t" + content}, "remaining_read_turns": 11}
+		if focus != nil {
+			input["focus"], input["remaining_read_turns"] = focus, 10
+		}
+		text, err := llmUserContent(input)
+		check(err)
+		return text
+	}
+	shared := func(a, b string) string {
+		n := 0
+		for n < min(len(a), len(b)) && a[n] == b[n] {
+			n++
+		}
+		return a[:n]
+	}
+	first, second := analysis("id: DEMO.first", nil), analysis("id: DEMO.second", nil)
+	if prefix := shared(first, second); !strings.Contains(prefix, "Справочник.") || !strings.Contains(prefix, "Правило.") || strings.Contains(prefix, "DEMO.first") {
+		t.Fatal("skill material is not a prefix shared by different files", prefix)
+	}
+	if prefix := shared(first, analysis("id: DEMO.first", M{"element_ids": []string{"DEMO.a"}})); !strings.Contains(prefix, `"numbered_text"`) {
+		t.Fatal("a later pass of the same file does not reuse the document prefix", prefix)
+	}
+	selection, err := llmUserContent(M{"title": "model.yaml", "content": "id: DEMO.first", "skills": []M{{"id": "synthetic-indexing"}}})
+	check(err)
+	if strings.Index(selection, `"skills"`) > strings.Index(selection, `"content"`) {
+		t.Fatal("skill catalog follows the document in skill selection", selection)
+	}
+}

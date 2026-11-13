@@ -447,6 +447,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestFolderKnowledgeDropsUnrepairedCardAndContinuesInPortion(t)
 				return
 			}
+			if tc.Kind == "folder_knowledge_shared_skill_prefix" {
+				TestFolderKnowledgePreloadsDeclaredSkillResources(t)
+				TestFolderKnowledgeInputKeepsSkillMaterialAsSharedPrefix(t)
+				return
+			}
 			if tc.Kind == "folder_knowledge_miscopied_version" {
 				TestFolderKnowledgeIgnoresMiscopiedSourceVersion(t)
 				TestKnowledgeEvidenceSourceReferences(t)

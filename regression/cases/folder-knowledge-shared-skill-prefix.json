@@ -1,0 +1,13 @@
+{
+  "id": "folder-knowledge-shared-skill-prefix",
+  "kind": "folder_knowledge_shared_skill_prefix",
+  "status": "implemented",
+  "condition": "A folder of many small files of one format is analyzed with the same skill; each request carries about 90 KB of skill instructions and references and a few KB of the file.",
+  "reported_behavior": "Every file spent a separate model call asking for the same skill references, and the request put the file text before the skill material, so the model server recomputed the whole skill material for every file and even for every pass of one file.",
+  "expected_behavior": "Resources the skill declares for indexing are read before the first answer; the skill catalog, instructions, inventory, aspects and resources (in a fixed order) precede the document, and per-pass fields follow it, so consecutive files share a cached prompt prefix. The model may still request other resources.",
+  "checks": [
+    "TestFolderKnowledgePreloadsDeclaredSkillResources",
+    "TestFolderKnowledgeInputKeepsSkillMaterialAsSharedPrefix"
+  ],
+  "validation": "Local checks."
+}
