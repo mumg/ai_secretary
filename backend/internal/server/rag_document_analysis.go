@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const folderKnowledgeRevision = "folder-knowledge-v5"
+const folderKnowledgeRevision = "folder-knowledge-v6"
 
 const folderSkillSelectionPrompt = `Выбери методику анализа документа для поисковой базы знаний и долговременной памяти.
 Выбирай по содержимому, а не только расширению, имени файла или папки. Каталог навыков содержит допустимые ID.
@@ -32,7 +32,7 @@ user_guidance — рекомендации пользователя к повт�
 В текущем запросе один файл: не объявляй отсутствующие в нём ссылки ошибками всего репозитория. Укажи неполное покрытие, если вывод требует других файлов.
 Для схем/конфигов различай описание формата и конкретную модель. Если полезных знаний нет, notes=[] и объясни причину в summary.
 Каждый элемент модели с собственным ID (система, контейнер, интерфейс, продукт и т. п.) отрази в карточках с этим ID и его технологиями, версиями и связями; не опускай элементы ради краткости и не заменяй их перечень словами «и другие».
-objects — все объекты, которые определяет текущий документ (элементы с собственным ID: например продукт, система, контейнер, интерфейс, база данных, пронумерованный раздел): id дословно из текста, name, level — уровень или тип объекта в терминах методики, start_line/end_line — строки, где объект определён и записан его ID. Ссылки и технологии без собственного ID и названия объектами не являются, если методика не говорит иное.
+objects — все объекты, которые определяет текущий документ (элементы с собственным ID: например продукт, система, контейнер, интерфейс, база данных, пронумерованный раздел): id дословно из текста, name, level — уровень или тип объекта в терминах методики (если передан словарь levels — title подходящего уровня), start_line/end_line — строки, где объект определён и записан его ID. Ссылки и технологии без собственного ID и названия объектами не являются, если методика не говорит иное.
 references — ссылки объектов этого документа: from — id объекта из objects; to — ID цели дословно из текста; relation=part_of, если объект принадлежит цели (входит в её состав: владелец, родитель, система для контейнера), relation=related для остальных связей (зависимость, вызов, использование интерфейса, упоминание внешнего объекта); kind — поле или вид связи в исходнике; start_line/end_line — строки, где записан ID цели. Вложенный объект входит в объемлющий: верни part_of на объект-родитель этого же документа. Какие поля означают принадлежность, а какие связь, определяет методика навыка; без навыка — явный смысл текста. Без явного ID цели ссылку не возвращай. Принадлежность цели к другим объектам выводит сервер; не выдумывай её.
 linked_objects — уже проиндексированные объекты других файлов, на которые ссылается этот документ, с их цепочками принадлежности. Используй их как контекст: в карточке объекта назови его прямого владельца и цепочку до верхнего уровня (например, система и продукт). Сведения о них не подтверждаются строками текущего документа: не делай их основанием карточки и не переписывай их описание.
 aspects — словарь трактовок выбранных методик (id, title, description). Для каждой карточки укажи object_id — id объекта из objects, которому она посвящена (пустая строка для обзора документа), и aspects — id подходящих аспектов из словаря (пустой список, если словаря нет или ни один не подходит). Одна карточка — один объект и по возможности один аспект; пиши её по шаблону аспекта из правил методики, с полными значениями из источника без сокращений.
@@ -97,7 +97,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 	for _, skill := range catalog {
 		allowed[str(skill, "id")] = skill
 	}
-	skills, inventory, aspects, preload := []M{}, []M{}, []M{}, []string{}
+	skills, inventory, aspects, levels, preload := []M{}, []M{}, []M{}, []M{}, []string{}
 	resources := map[string]M{}
 	selected := map[string]string{}
 	for _, id := range ids {
@@ -107,6 +107,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 		skill := q.skillRecord(id, true)
 		selected[id] = str(skill, "digest")
 		aspects = append(aspects, knowledgeSkillAspects(skill)...)
+		levels = append(levels, knowledgeSkillLevels(skill)...)
 		declared := knowledgeSkillResources(skill)
 		skills = append(skills, pick(skill, "id", "description", "digest", "instructions"))
 		for _, file := range q.rows("SELECT id,path,media_type,size_bytes FROM skill_files WHERE skill_id=$1 ORDER BY path", id) {
@@ -122,6 +123,9 @@ func (q *request) workflowRAGAnalyze(env M) {
 	}
 	input := M{"title": doc["title"], "content": doc["content"], "source_version": doc["version"], "coverage": "current_file_only",
 		"selected_skills": skills, "selection_reason": selection["reason"], "inventory": inventory, "resources": []M{}, "aspects": aspects}
+	if len(levels) > 0 {
+		input["levels"] = levels
+	}
 	if guidance := obj(obj(current, "metadata"), "knowledge_guidance"); guidance["version"] == doc["version"] {
 		input["user_guidance"] = guidance["instructions"]
 	}
@@ -276,6 +280,7 @@ func (q *request) workflowRAGAnalyze(env M) {
 	first, firstNotes := analyzePass()
 	merge(first, firstNotes)
 	objects, references, rejected := knowledgeLinks(first, str(doc, "content"))
+	knowledgeNormalizeLevels(objects, levels)
 	external := q.knowledgeSpaceObjects(project, doc["id"], knowledgeExternalTargets(objects, references))
 	unresolved := knowledgeUnresolvedOwners(objects, references, external)
 	// An owner defined later in the same level (for example a system file
