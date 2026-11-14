@@ -1,0 +1,26 @@
+{
+  "live": {
+    "tags": "live_llm",
+    "run": "^TestLiveHeadless(VerificationEvidence|Chat)$"
+  },
+  "regressions": {
+    "tags": "regression",
+    "run": "^TestReportedProcessingRegressions$"
+  },
+  "drawio": {
+    "tags": "live_llm",
+    "run": "^TestLiveHeadlessDrawioPreview$"
+  },
+  "renderer": {
+    "tags": "live_llm",
+    "run": "^TestHeadlessDrawioRenderer$"
+  },
+  "preview-repair": {
+    "tags": "live_llm",
+    "run": "^TestLiveHeadlessDrawioPreviewPageRepair$"
+  },
+  "replay": {
+    "tags": "live_llm",
+    "run": "^TestLiveHeadlessDrawioStepReplay$"
+  }
+}

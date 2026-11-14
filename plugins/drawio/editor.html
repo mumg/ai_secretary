@@ -10,6 +10,12 @@
     <nav>
       <button id="download" type="button" title="Скачать draw.io" aria-label="Скачать draw.io"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 2H5v20h14V8l-6-6Zm0 0v6h6M12 11v7m-3-3 3 3 3-3"/></svg></button>
       <button id="layout" type="button" title="Автоматическая раскладка" aria-label="Автоматическая раскладка"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 2h8v5H8zM2 17h8v5H2zM14 17h8v5h-8zM12 7v5M6 17v-5h12v5"/></svg></button
+      ><select id="algorithm" aria-label="Вид раскладки">
+        <option value="auto">Определить автоматически</option>
+        <option value="c1">C1 — системный контекст</option>
+        <option value="c2">C2 — контейнеры</option>
+        <option value="columns">Колонки</option>
+        <option value="ring">Кольцо</option></select
       ><select id="pages" aria-label="Область раскладки">
         <option value="current">Текущая страница</option>
         <option value="all">Все страницы</option></select

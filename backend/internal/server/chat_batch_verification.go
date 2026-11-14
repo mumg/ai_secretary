@@ -97,7 +97,7 @@ func (q *request) chatRestoreBatchAssessment(agent, original M) {
 
 func (q *request) chatVerifyBatchAchievements(agent, original, batch M) ([]M, bool) {
 	achievements := chatBatchAchievements(obj(batch, "finish")["achievements"])
-	result := must(q.analysisValue(AnalysisRequest{Purpose: "chat_program_final", Schema: "ChatBatchAchievementReview", Prompt: chatBatchVerificationPrompt, Reasoning: true, Input: q.chatTimeInput(M{
+	result := must(q.analysisValue(AnalysisRequest{Purpose: "chat_program_final", Schema: "ChatBatchAchievementReview", Prompt: chatBatchVerificationPrompt, Reasoning: false, Input: q.chatTimeInput(M{
 		"batch_achievement_review": true,
 		"achievements_to_verify":   achievements,
 		"user_request":             original["query"],

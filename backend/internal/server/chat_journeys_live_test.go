@@ -103,6 +103,9 @@ func journeyParser(t *testing.T, s *Server) {
 	address := listener.Addr().String()
 	listener.Close()
 	binary := filepath.Join("..", "..", "..", "dist", "macos", "payload", "bin", "document-parser")
+	if configured := os.Getenv("LIVE_DOCUMENT_PARSER"); configured != "" {
+		binary = configured
+	}
 	logFile, err := os.CreateTemp(t.TempDir(), "parser-*.log")
 	if err != nil {
 		t.Fatal(err)

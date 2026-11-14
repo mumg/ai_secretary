@@ -15,6 +15,7 @@
 | Область | Документ |
 | --- | --- |
 | Назначение одной LLM по типу запроса | [llm-model-assignment.md](llm-model-assignment.md) |
+| Headless-стенд, концепции и регрессии с настоящей LLM | [llm-headless-lab.md](llm-headless-lab.md) |
 | Автозапуск и корректное завершение macOS | [macos-startup.md](macos-startup.md) |
 | Актуальные релизы GitHub и удаление предыдущих поставок | [github-release-retention.md](github-release-retention.md) |
 | Подготовка краткой истории изменений выпуска | [changelog.md](changelog.md) |
@@ -74,6 +75,7 @@
 | Watchdog обработчиков и очереди | [worker-watchdog.md](worker-watchdog.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
+| Обязательные требования к разработке плагинов, контрактам и приёмке | [plugins/authoring.md](plugins/authoring.md) |
 | Инструментальные плагины без источника и подключения | [plugins/tool-packages.md](plugins/tool-packages.md) |
 | Раздел «Подключения», плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
 | Асинхронные подтверждения и редактирование контекста в Review | [review.md](review.md) |

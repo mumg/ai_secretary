@@ -34,8 +34,8 @@ test("AI edit automatically lays out only the edited page and preserves semantic
   assert.deepEqual(engine.inspect(result.xml, { page: 0 }), engine.inspect(xml, { page: 0 }));
   const edited = cells(result.xml, 1);
   assert.equal(edited.get("b").label, "Учебный сервис обновлён");
-  assert.ok(edited.get("a").geometry.y < edited.get("b").geometry.y);
-  assert.ok(edited.get("b").geometry.y < edited.get("c").geometry.y);
+  assert.ok(edited.get("a").geometry.x < edited.get("b").geometry.x);
+  assert.ok(edited.get("b").geometry.x < edited.get("c").geometry.x);
 });
 test("AI edit returns no intermediate source when automatic layout fails", async () => {
   let input;
@@ -45,14 +45,14 @@ test("AI edit returns no intermediate source when automatic layout fails", async
   assert.equal(cells(input).get("a").label, "Новое имя");
   assert.equal(cells(simple).get("a").label, "Учебный a");
 });
-test("ordinary graph without C4 metadata gets directed layers and deterministic routes", () => {
+test("ordinary graph without C4 metadata gets directed columns and deterministic routes", () => {
   const first = engine.layout(simple),
     second = engine.layout(simple);
   assert.equal(first.xml, second.xml);
   const c = cells(first.xml);
-  assert.ok(c.get("a").geometry.y < c.get("b").geometry.y);
-  assert.ok(c.get("b").geometry.y < c.get("c").geometry.y);
-  assert.equal(first.reports[0].clearance_violations, 0);
+  assert.ok(c.get("a").geometry.x < c.get("b").geometry.x);
+  assert.ok(c.get("b").geometry.x < c.get("c").geometry.x);
+  assert.equal(first.reports[0].check.edgeHits.length, 0);
   assert.equal(first.reports[0].diagonal_segments, 0);
   for (const id of ["a", "b", "c"]) assert.equal(c.get(id).style, "rounded=1;");
   const repeated = cells(engine.layout(first.xml).xml).get("ab").style;
@@ -74,7 +74,8 @@ test("cycles and self loops survive with finite metrics", () => {
     c = cells(result.xml);
   assert.equal(result.reports[0].edges, 3);
   assert.equal(c.get("aa").source, "a");
-  assert.ok(c.get("aa").geometry.points.length > 2);
+  assert.deepEqual(c.get("aa").geometry, cells(xml).get("aa").geometry);
+  assert.ok(result.reports[0].skippedEdges.some((e) => e.id === "aa" && e.reason === "петля"));
   assert.equal(result.reports[0].diagonal_segments, 0);
   for (const n of Object.values(result.reports[0].after))
     assert.ok(Number.isFinite(n));

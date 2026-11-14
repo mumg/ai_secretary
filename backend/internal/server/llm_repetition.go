@@ -16,15 +16,30 @@ func repeatingLLMOutput(text string) bool {
 	if trimmed := strings.TrimRight(text, " \t\r\n"); trimmed != "" && len(text)-len(trimmed) >= 4096 {
 		return true
 	}
-	const repeats = 8
-	if len(text) < 4096 || len(strings.TrimSpace(text[len(text)-512:])) < 32 {
+	const repeats, minPeriod, anchorSize = 8, 512, 128
+	// Bound diagnostic work, not the generated answer. Find candidate periods
+	// from matching suffixes instead of trying every length up to a 4 KiB cap.
+	const window = 512 << 10
+	if len(text) > window {
+		text = text[len(text)-window:]
+	}
+	if len(text) < repeats*minPeriod || len(strings.TrimSpace(text[len(text)-512:])) < 32 {
 		return false
 	}
-	for width := 512; width <= min(4096, len(text)/repeats); width++ {
-		tail := text[len(text)-width:]
+	end := len(text)
+	anchor := text[end-anchorSize:]
+	base := end - end/repeats - anchorSize
+	search := text[base : end-minPeriod]
+	for {
+		match := strings.LastIndex(search, anchor)
+		if match < 0 {
+			break
+		}
+		width := end - anchorSize - base - match
+		tail := text[end-width:]
 		repeated := true
 		for n := 2; n <= repeats; n++ {
-			if text[len(text)-n*width:len(text)-(n-1)*width] != tail {
+			if text[end-n*width:end-(n-1)*width] != tail {
 				repeated = false
 				break
 			}
@@ -32,6 +47,8 @@ func repeatingLLMOutput(text string) bool {
 		if repeated {
 			return true
 		}
+		// Search earlier occurrences only; this also widens the candidate period.
+		search = search[:match+anchorSize-1]
 	}
 	return false
 }

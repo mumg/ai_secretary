@@ -27,7 +27,7 @@ export function parseXml(xml: string): XmlDocument {
 export function serializeXml(node: any): string {
   return new XMLSerializer().serializeToString(node);
 }
-function inflate(raw: string): string {
+export function inflatePage(raw: string): string {
   if (!/^[A-Za-z0-9+/=\s]+$/.test(raw)) throw Error("Invalid compressed page");
   const bytes = Uint8Array.from(atob(raw.trim()), (c) => c.charCodeAt(0));
   const stream = new Inflate({ raw: true, to: "string", chunkSize: 16384 });
@@ -74,7 +74,7 @@ export function parseMxXml(xml: string) {
     const model = models[0];
     const compressed = !model;
     const modelDoc =
-      model || parseXml(inflate(el.textContent || "")).documentElement;
+      model || parseXml(inflatePage(el.textContent || "")).documentElement;
     if (modelDoc.tagName !== "mxGraphModel") throw Error("Invalid page model");
     total += new TextEncoder().encode(serializeXml(modelDoc)).length;
     if (total > MAX_XML) throw Error("Uncompressed document exceeds limit");
@@ -82,15 +82,16 @@ export function parseMxXml(xml: string) {
   });
   return { doc, diagrams };
 }
+export function compressPage(xml: string): string {
+  const bytes = deflateRaw(new TextEncoder().encode(encodeURIComponent(xml)));
+  let raw = "";
+  for (const byte of bytes) raw += String.fromCharCode(byte);
+  return btoa(raw);
+}
 export function saveMxXml(parsed: ReturnType<typeof parseMxXml>): string {
   for (const d of parsed.diagrams)
     if (d.compressed) {
-      const bytes = deflateRaw(
-        new TextEncoder().encode(encodeURIComponent(serializeXml(d.modelDoc))),
-      );
-      let raw = "";
-      for (const byte of bytes) raw += String.fromCharCode(byte);
-      d.el.textContent = btoa(raw);
+      d.el.textContent = compressPage(serializeXml(d.modelDoc));
     }
   return serializeXml(parsed.doc);
 }

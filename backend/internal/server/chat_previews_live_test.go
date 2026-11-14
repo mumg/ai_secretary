@@ -6,7 +6,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http/httptest"
@@ -17,9 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/mumg/ai_secretary/backend/internal/config"
+	"github.com/mumg/ai_secretary/backend/internal/llmlabprofile"
 )
 
 // Explicitly opt in. Read only the selected connection configuration from the
@@ -27,55 +24,42 @@ import (
 // disposable UTF8 schema and temporary directory. Credentials never enter logs.
 func liveConnectionServer(t *testing.T) *Server {
 	t.Helper()
-	root := os.Getenv("LIVE_SECRETARY_DATA_DIR")
-	if root == "" {
-		t.Skip("set LIVE_SECRETARY_DATA_DIR to opt into connected-model tests")
-	}
-	var ports struct {
-		DatabasePort int `json:"databasePort"`
-	}
-	check(json.Unmarshal(must(os.ReadFile(filepath.Join(root, "connection.json"))), &ports))
-	cfg := must(pgxpool.ParseConfig(fmt.Sprintf("postgres://improver@127.0.0.1:%d/improver?sslmode=disable", ports.DatabasePort)))
-	cfg.ConnConfig.Password = strings.TrimSpace(string(must(os.ReadFile(filepath.Join(root, "secrets/database-password")))))
-	source := must(pgxpool.NewWithConfig(t.Context(), cfg))
-	defer source.Close()
-	tx := must(source.BeginTx(t.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly}))
-	defer tx.Rollback(context.Background())
-	var profile, settings []byte
-	check(tx.QueryRow(t.Context(), `SELECT row_to_json(c) FROM llm_connections c WHERE enabled AND id::text=(SELECT payload->>'llm_default_connection_id' FROM system_settings WHERE id=1)`).Scan(&profile))
-	check(tx.QueryRow(t.Context(), "SELECT payload FROM system_settings WHERE id=1").Scan(&settings))
-	var connection, payload M
-	check(json.Unmarshal(profile, &connection))
-	check(json.Unmarshal(settings, &payload))
-	secretConfig := config.Config{MasterKeyFile: filepath.Join(root, "secrets/master-key")}
-	key := ""
-	if encrypted := str(connection, "api_key_encrypted"); encrypted != "" {
-		key = must(secretConfig.Decrypt(encrypted))
+	var profile llmlabprofile.Profile
+	if path := os.Getenv("LIVE_LLM_CONFIG_FILE"); path != "" {
+		profile = must(llmlabprofile.Read(path))
+	} else if root := os.Getenv("LIVE_SECRETARY_DATA_DIR"); root != "" {
+		profile = must(llmlabprofile.FromInstalled(t.Context(), root))
+	} else {
+		t.Skip("set LIVE_LLM_CONFIG_FILE to opt into connected-model tests")
 	}
 	s := testServer(t)
 	s.Config.DataDir = t.TempDir()
 	node := must(exec.LookPath("node"))
 	t.Setenv("SECRETARY_PLUGIN_NODE", node)
 	policyJob(t, s, func(q *request) {
-		llm := obj(payload, "llm")
+		llm := M(profile.Defaults)
 		delete(llm, "api_key")
 		delete(llm, "prompt_correction")
 		q.exec("INSERT INTO system_settings(id,payload) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload", workflowJSON(M{"llm": llm, "ai_instructions": "", "llm_api_key_encrypted": ""}))
 	})
-	row := M(call(t, s, "POST", "/api/v1/admin/llm/connections", M{"label": "Synthetic live test", "provider": connection["provider"], "base_url": connection["base_url"], "model": connection["model"], "api_key": key, "settings": connection["settings"], "enabled": true}, 201).(map[string]any))
+	row := M(call(t, s, "POST", "/api/v1/admin/llm/connections", M{"label": "Synthetic live test", "provider": profile.Provider, "base_url": profile.BaseURL, "model": profile.Model, "api_key": profile.APIKey, "settings": profile.Settings, "enabled": true}, 201).(map[string]any))
 	policyJob(t, s, func(q *request) { q.selectDefaultLLMConnection(str(row, "id"), false) })
-	t.Logf("Connected model: %s; installed app data stays read-only", str(connection, "model"))
+	t.Logf("Connected model: %s; isolated test data", profile.Model)
 	return s
 }
 
 func livePreviewServer(t *testing.T) *Server {
+	return livePackageServer(t, "office")
+}
+
+func livePackageServer(t *testing.T, name string) *Server {
 	t.Helper()
 	s := liveConnectionServer(t)
-	archive := filepath.Join(t.TempDir(), "office.secretary-plugin")
-	if out, err := exec.CommandContext(t.Context(), "npm", "run", "build", "--prefix", "../../../plugins/office").CombinedOutput(); err != nil {
-		t.Fatal("Cannot build current Office processor", err, string(out))
+	archive := filepath.Join(t.TempDir(), name+".secretary-plugin")
+	if out, err := exec.CommandContext(t.Context(), "npm", "run", "build", "--prefix", "../../../plugins/"+name).CombinedOutput(); err != nil {
+		t.Fatal("Cannot build current plugin", err, string(out))
 	}
-	if out, err := exec.Command("python3", "../../../plugins/office/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), "python3", "../../../plugins/"+name+"/build_plugin.py", "--output", archive).CombinedOutput(); err != nil {
 		t.Fatal("Cannot package test plugin", err, string(out))
 	}
 	uploadSourcePluginPackage(t, s, must(os.ReadFile(archive)), 201)
