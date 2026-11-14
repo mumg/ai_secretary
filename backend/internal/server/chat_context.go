@@ -39,6 +39,11 @@ func chatContextToolComponents() []M {
 	}{"core.chat_context.read_source", "Прочитать источник контекста чата", "Читает исходный текст найденного фрагмента только текущего чата. source_id берётся только из items[].source_id результата core.chat_context.search; file_id, run_id и id рабочего объекта здесь не подходят. Для файла используй его read_tools, для результата запуска — core.execution.result, для рабочего объекта — core.chat_context.read. offset/next_offset — позиции Unicode, query позволяет найти точную фразу. Сохраняй автора и версию. Для рабочего объекта используй metadata.context_id и core.chat_context.read с path.", toolObject(M{"source_id": sourceID, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 100, "maximum": 16000}, "query": M{"type": "string", "maxLength": 200}}, "source_id"), false})
 	out := []M{}
 	for _, d := range defs {
+		if d.id == "core.chat_context.save" {
+			d.instruction += "\n" + chatContextSaveValueInstruction
+			obj(obj(d.schema, "properties"), "value")["description"] = "Сохраняемый объект: свободные рабочие данные либо готовые аргументы плагина. Не оборачивай содержимое ещё одним value."
+			obj(obj(d.schema, "properties"), "validate_tool_id")["description"] = "Только для готовых аргументов плагина в value; укажи его точный ID из доступных инструментов. Для смысловой модели/плана/заметок опусти поле. Не используй core.chat_context.save."
+		}
 		out = append(out, M{"id": d.id, "name": d.name, "llm_instructions": d.instruction, "version": 1, "builtin": true, "tool": true, "parameters_schema": d.schema, "output_schema": M{"type": "object"}, "context_schema": M{"type": "object"}, "side_effects": d.write, "idempotent": true, "outputs": []string{"Далее"}, "writes": []string{"context.tool_result"}, "icon": "/admin/assets/workflow-icons/core.review.svg"})
 	}
 	return append(out, chatDecisionTool())

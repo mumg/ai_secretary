@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+func TestGrammarFileHeaderDoesNotCloseTheDocumentBodyEarly(t *testing.T) {
+	raw := json.RawMessage(`{"type":"object","properties":{"arguments":{"type":"object","properties":{"auto_layout":{"type":"boolean"},"destination":{"type":"string"},"edges":{"type":"array"},"filename":{"type":"string"},"layout_options":{"type":"object"},"nodes":{"type":"array"},"project_id":{"type":"string"},"title":{"type":"string"},"xml":{"type":"string"}}}}}`)
+	ordered := string(grammarPropertyOrder(raw))
+	previous := -1
+	for _, name := range []string{"filename", "title", "destination", "project_id", "auto_layout", "layout_options", "nodes", "edges", "xml"} {
+		position := strings.Index(ordered, `"`+name+`":`)
+		if position <= previous {
+			t.Fatalf("filename/title closed nodes and edges before document generation: %s", ordered)
+		}
+		previous = position
+	}
+}
+
 // A grammar host writes fields in schema order; the tool ID must be chosen
 // before its arguments, otherwise early-closed arguments select another tool.
 func TestGrammarSchemaListsDiscriminatorsFirst(t *testing.T) {

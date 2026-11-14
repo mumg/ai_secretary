@@ -1,16 +1,16 @@
-# C4 layout engine
+# c4-autolayout 1.2.0
 
-Imported from the user-provided `drawio-c4-layout` 0.1.0 work package
-(package metadata declares MIT).
-Archive SHA-256: `80313b8040f8e2490b700ea0767cfdb760e2e48694d7cb1192545c8bce3006ab`.
-Only the algorithm sources are included. Original business diagrams, reports,
-debugging scripts and fixture names are not distributed.
+Vendored from the user-provided `c4-autolayout` package (2026-11-13), replacing
+`drawio-c4-layout` 0.1.0. Only library sources and API types are imported;
+business diagrams, output files and external sample collections are excluded.
 
-The integration supplies bounded XML parsing, page selection, per-page metrics,
-compressed-page serialization and input validation. No simplified SVG renderer
-is used. See [product requirements](../../../requirements/plugins/drawio.md).
+The supplied package declares `UNLICENSED`; it is internal user-provided source,
+not a third-party MIT dependency. `upstream.json` records the original SHA-256
+of every imported file for reproducible updates.
 
-Local adaptations: topological SCC bands for non-C4 graphs, self-loop routes,
-UserObject support, atomic tables, connected text nodes, finite empty-graph
-metrics, replacement of routing pins and corrected nested waypoint origins.
-Environment-based tracing and the diagnostic SVG renderer were removed.
+Local adaptation: `drawio.js` delegates compressed-page encoding to the bounded
+Pako codec in `../document/xml.ts`, shared by Node and browser workers. Native
+Node modules and Buffer are not needed. Algorithm files are unchanged.
+
+The host adapter is `../autolayout.mjs`; document validation and editing remain
+plugin-owned. See [product requirements](../../../requirements/plugins/drawio.md).

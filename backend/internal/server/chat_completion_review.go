@@ -77,7 +77,7 @@ func (q *request) chatCompletionReview(original, current, agent, decision M, obs
 	if len(criteria) == 0 {
 		criteria = []string{str(original, "query")}
 	}
-	return must(q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: "ChatCompletionReview", Prompt: prompt + "\nДля achieved проверяй только перечисленные achievements_to_verify: они заданы при планировании. Не придумывай дополнительные достижения из текста навыков или источников. Итоговое сообщение в этом чате выдаст ядро после проверки: для критерия итогового ответа проверь содержание proposed_decision.answer, не требуй, чтобы этот же ответ уже был выдан. Это не заменяет фактическую отправку писем, создание событий или показ предпросмотра, если они запрошены. Для blocked отдельно проверь фактическую причину препятствия. Учитывай новые ответы пользователя из user_review_answers.", Reasoning: true, Input: q.chatTimeInput(M{
+	return must(q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: "ChatCompletionReview", Prompt: prompt + "\nДля achieved проверяй только перечисленные achievements_to_verify: они заданы при планировании. Не придумывай дополнительные достижения из текста навыков или источников. Итоговое сообщение в этом чате выдаст ядро после проверки: для критерия итогового ответа проверь содержание proposed_decision.answer, не требуй, чтобы этот же ответ уже был выдан. Это не заменяет фактическую отправку писем, создание событий или показ предпросмотра, если они запрошены. Для blocked отдельно проверь фактическую причину препятствия. Учитывай новые ответы пользователя из user_review_answers.", Reasoning: false, Input: q.chatTimeInput(M{
 		"completion_review":      true,
 		"achievements_to_verify": chatBatchAchievements(criteria),
 		"review_mode":            mode,

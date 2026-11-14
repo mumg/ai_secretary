@@ -44,6 +44,7 @@ type AnalysisRequest struct {
 	Stream          AnalysisStream
 	// Reasoning asks the model for its reasoning channel by default for this
 	// call; an explicit "thinking" setting of the request type overrides it.
+	// Internal chat-verification schemas always use a non-reasoning verdict.
 	Reasoning bool
 	Scope     *AnalysisScope
 	Retry     AnalysisRetry

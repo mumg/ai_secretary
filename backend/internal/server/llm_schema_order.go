@@ -14,8 +14,10 @@ import (
 // matched only core.review and were sent under its ID. Discriminator fields
 // (a property with a const or a single enum value) are therefore listed
 // first in every properties object, so the model commits to the tool, action
-// or variant before writing its content. Other fields keep their authored
-// order and the schema itself is unchanged.
+// or variant before writing its content. Document identity/metadata precede
+// bodies: alphabetical edges/nodes before filename/title forced a model that
+// started with the header into the remaining XML field instead of nodes.
+// Other fields keep their authored order; validation semantics are unchanged.
 func grammarPropertyOrder(raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 {
 		return raw
@@ -98,7 +100,14 @@ func writeGrammarOrdered(out *bytes.Buffer, value any, properties bool) error {
 		keys := append([]string(nil), x.keys...)
 		if properties {
 			sort.SliceStable(keys, func(i, j int) bool {
-				return grammarDiscriminator(x.values[keys[i]]) && !grammarDiscriminator(x.values[keys[j]])
+				a, b := grammarDiscriminator(x.values[keys[i]]), grammarDiscriminator(x.values[keys[j]])
+				if a != b {
+					return a
+				}
+				if _, file := x.values["filename"]; file {
+					return grammarDocumentFieldRank(keys[i]) < grammarDocumentFieldRank(keys[j])
+				}
+				return false
 			})
 		}
 		out.WriteByte('{')
@@ -132,6 +141,30 @@ func writeGrammarOrdered(out *bytes.Buffer, value any, properties bool) error {
 		return writeGrammarScalar(out, x)
 	}
 	return nil
+}
+
+func grammarDocumentFieldRank(name string) int {
+	switch name {
+	case "filename":
+		return 0
+	case "title":
+		return 1
+	case "destination":
+		return 2
+	case "project_id":
+		return 3
+	case "auto_layout":
+		return 4
+	case "layout_options":
+		return 5
+	case "nodes":
+		return 7
+	case "edges":
+		return 8
+	case "xml":
+		return 9
+	}
+	return 6
 }
 
 // Scalars are written as the source spelled them: no HTML escaping.

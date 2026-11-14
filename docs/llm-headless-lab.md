@@ -1,0 +1,137 @@
+# Локальная лаборатория LLM
+
+Требования: [headless-стенд](../requirements/llm-headless-lab.md).
+Запускать из основного рабочего дерева в `devel`. Поддерживаются macOS и Linux.
+Python 3.10+, Go из `backend/go.mod`, Node.js 24 и PostgreSQL 17 с `pg_trgm`
+нужны локально. CLI сначала ищет уже загруженные инструменты в
+`dist/macos/toolchain`, затем PATH. Альтернативные пути задаются через
+`LLM_LAB_GO`, `LLM_LAB_NODE`, `LLM_LAB_PG_CTL`.
+
+Однократно импортировать выбранное подключение из работающего приложения:
+
+```sh
+python3 scripts/llm_lab.py import-profile \
+  --source-data-dir "$HOME/Library/Application Support/AI Secretary"
+```
+
+Создаётся `~/.config/ai-secretary-llm-lab/model.json` с правами 600.
+Импорт не перезаписывает существующий профиль. Можно самостоятельно создать
+такой приватный файл, передав `--profile /private/path/model.json` в `start`:
+
+```json
+{
+  "provider": "openai_compatible",
+  "base_url": "http://127.0.0.1:11434/v1",
+  "model": "example-model",
+  "api_key": "",
+  "settings": {},
+  "defaults": {}
+}
+```
+
+Профиль содержит ключ подключения, поэтому хранится вне checkout. Стенд не
+подключает почту, календари и источники установленного приложения.
+
+```sh
+python3 scripts/llm_lab.py start
+python3 scripts/llm_lab.py status
+python3 scripts/llm_lab.py chat 'В учебном наборе 17 и 26 деталей. Сколько всего?'
+python3 scripts/llm_lab.py chat 'Измени формулировку ответа' --session SESSION_ID
+python3 scripts/llm_lab.py test --suite live
+python3 scripts/llm_lab.py test --suite regressions
+python3 scripts/llm_lab.py test --suite renderer
+python3 scripts/llm_lab.py test --suite preview-repair
+python3 scripts/llm_lab.py test --suite drawio
+python3 scripts/llm_lab.py stop
+```
+
+`status` доступен и во время прогона. Отменить опыт, не останавливая стенд:
+`python3 scripts/llm_lab.py cancel REQUEST_ID`.
+
+`start` собирает native сервер и document-parser, запускает собственный
+PostgreSQL, применяет миграции и запускает API/worker. Адрес и модель выводятся
+при старте. Корень по умолчанию — `dist/llm-lab`; `--state-dir dist/другое-имя`
+перед подкомандой позволяет завести другой стенд. Изменённый Go-код применяется
+через `stop` и `start`; веб-ресурсы берутся прямо из рабочего дерева.
+Для Linux с другой доступной UTF-8-локалью: `start --locale C.UTF-8`.
+Базы и артефакты сохраняются между перезапусками. Для чистого эксперимента
+выбрать новый `--state-dir`. Изменяющие команды одного стенда выполняются
+последовательно; статус и отмена доступны во время работы.
+
+Проверка плагина из исходников, например draw.io:
+
+```sh
+npm --prefix plugins/drawio run build
+python3 plugins/drawio/build_plugin.py --output dist/drawio.secretary-plugin
+python3 scripts/llm_lab.py plugin dist/drawio.secretary-plugin
+python3 scripts/llm_lab.py chat 'Создай учебную C4 Context диаграмму магазина в draw.io и покажи предпросмотр'
+```
+
+Рендерер использует отдельный скрытый браузерный worker
+`platforms/macos/editor-worker.cjs`. Если установлен npm-пакет Electron в
+`platforms/macos/node_modules`, CLI находит его автоматически; иначе указать
+`SECRETARY_EDITOR_RUNTIME` (исполняемый Electron) и
+`SECRETARY_EDITOR_RUNTIME_ENTRY` (абсолютный путь к `editor-worker.cjs`).
+Полная сборка и запуск приложения не требуются. На Linux для этого worker
+нужна графическая сессия или Xvfb. Чат и проверки без визуальных плагинов
+работают без браузерного runtime.
+
+Наборы заданы в [regression/live/suites.json](../regression/live/suites.json).
+`live` проверяет штатный чат и семантическую проверку наличия предпросмотра
+с реальной моделью; проверяет отключение рассуждений в фактическом запросе
+review. `regressions` запускает `TestReportedProcessingRegressions` без
+сетевых вызовов к LLM. Изолированная тестовая БД общая для запуска, схемы
+создаются и удаляются каждым тестом штатным `testServer`.
+`renderer` создаёт и показывает настоящую диаграмму через плагин и скрытый
+браузер без участия модели. `drawio` проверяет тот же путь от пользовательской
+просьбы с настоящей LLM и проверяет наличие файла и корректного PNG в БД.
+Это отдельный более длительный сценарий: на текущей модели он может выявить
+ошибку планирования; неуспех сохраняется как неуспех, а не как одобрение.
+
+`preview-repair` продолжает только сбойный шаг показа draw.io. Уже созданный
+обезличенный C4 Context с шестью узлами и пятью связями импортируется в отдельную
+тестовую БД; модель получает прежний отказ `page: {"const":"all"}` и штатный
+промпт выполнения. Проверка требует единственного вызова `preview_drawio` для
+того же файла, проверяет полный контракт, настоящий PNG и заключение проверки
+результата. Новое создание диаграммы и перепланирование считаются ошибкой.
+Приложение не запускается и не обновляется.
+
+Для существующих или новых тестов с тегом `live_llm`:
+
+```sh
+python3 scripts/llm_lab.py test --suite live --run '^TestLiveChatFoundTimeAppearsInAnswerOrConcreteProposal$'
+```
+
+Чтобы отладить вызов, на котором уже произошёл сбой, извлечь `call.request`
+из события `request` сохранённого `debug.sse` в приватный JSON, затем:
+
+```sh
+python3 scripts/llm_lab.py test --suite replay --request dist/llm-lab/replay/request.json
+```
+
+Replay начинает с исполняемого шага сохранённого плана, передаёт прежний промпт
+и контекст в текущий транспорт LLM, проверяет полную схему решения и запускает
+выбранные локальные инструменты. Следующий батч получает фактические результаты
+плагина. Создание диаграммы повторно после сохранения считается ошибкой теста.
+Проверка заканчивается настоящим PNG и review исходного ожидаемого результата.
+Определение намерения и построение плана с начала не запускаются.
+
+Добавлять новые реальные сценарии как `*_live_test.go`: создавать сервер через
+`liveConnectionServer(t)`, подключать `liveLLMWireTrace(t,s)`, сохранять
+результаты через `journeyArtifact` и проверять факты. Для файлового сценария
+можно использовать `livePreviewServer` и `journeyParser`; парсер берётся
+из `LIVE_DOCUMENT_PARSER`, а не из установленного приложения. Для готовых
+файлов journey-набора запустить `scripts/chat_eval_fixtures.py --output`
+с каталогом fixtures выбранного прогона (нужны python-docx, openpyxl, reportlab).
+
+Каждый прогон сохраняет свой каталог в `dist/llm-lab/artifacts/`: `summary.json`,
+структурированный `go-test.jsonl`, фактические запросы/ответы в `wire/`, результаты
+сценариев. CLI чата сохраняет `debug.sse`, `request.json`, `execution.json`;
+запрос debug подписывается до начала генерации. Логи процессов — в `logs/`.
+Трассы могут содержать весь учебный промпт и ответ модели; не публиковать их
+без просмотра. Ключ модели и пароль БД в консоль и трассы не выводятся.
+
+При ошибке запуска CLI останавливает свои сервисы. Если процесс был аварийно
+убит, сначала выполнить `stop`, затем `start`. Остановка проверяет сохранённую
+идентичность процесса, чтобы не завершить посторонний процесс с повторно
+использованным PID.

@@ -231,7 +231,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 		delete(agent, "discovery_batch")
 		found := boolean(batch, "new_tools")
 		if !found {
-			agent["last_problem"] = q.contactText("Поиск не обнаружил новых инструментов.", "Tool search found no new capabilities.", "工具搜索未发现新功能。")
+			agent["last_problem"] = q.chatToolSearchNoNewProblem()
 		}
 		q.chatAgentProgress(original["id"], step["id"], agent, found, live)
 		if q.one(`SELECT control_state FROM chat_requests WHERE id=$1`, original["id"])["control_state"] == "PAUSED" {
@@ -359,7 +359,7 @@ func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, 
 	var decision M
 	{
 		var decisionErr error
-		decision, decisionErr = q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: schema, Prompt: prompt, Reasoning: true, Input: decisionInput, Stream: AnalysisStream{Live: true, Progress: func(text string) {
+		decision, decisionErr = q.analysisValue(AnalysisRequest{Purpose: purpose, Schema: schema, Prompt: prompt, Reasoning: !chatVerificationSchema(schema), Input: decisionInput, Stream: AnalysisStream{Live: true, Progress: func(text string) {
 			if progress := chatPublicDecisionProgress(text); progress != "" && progress != lastPublicProgress {
 				lastPublicProgress = progress
 				savePublicProgress(progress)
@@ -643,6 +643,11 @@ func (q *request) chatStartTool(call, env, step, run M, observations []M, key st
 	}
 	if id == "core.review" {
 		if problem := chatReviewProposalProblem(args); problem != "" {
+			return nil, problem
+		}
+	}
+	if id == "core.chat_context.save" {
+		if problem := chatContextValidationTargetProblem(args); problem != "" {
 			return nil, problem
 		}
 	}

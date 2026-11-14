@@ -1,5 +1,10 @@
 # Tool catalog integration
 
+Before implementing a tool, follow the mandatory
+[plugin authoring and acceptance requirements](../requirements/plugins/authoring.md).
+The requirements distinguish handler output, resource transport and the
+host-generated result; these are separate contracts.
+
 Packages can provide [embedded editors and browser rendering](EDITORS.md).
 
 Skills can discover these tools and supply style resources: [skill integration](SKILLS.md).
@@ -11,7 +16,7 @@ A tool-only package declares `kind: "tools"`, `source_mode: "on_demand"` and
 root-level `tools`/`file_readers`. It has no source connection, source capabilities,
 configuration wizard or authentication flow. Server migration 0103 allows a null
 `source_id`; the plugin identity still owns execution leases and file grants.
-Installation enables these tools, and disabling the package removes them from
+Installation enables these tools, and uninstalling the package removes them from
 the catalog. See [requirements](../requirements/plugins/tool-packages.md).
 
 The optional root `runtime_files` array lists exact, SHA-256-covered package

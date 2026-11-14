@@ -123,7 +123,7 @@ func (q *request) chatGoalReview(original, current, understanding M, context []M
 		q.chatApplyPermissions(agent, result, original, current, understanding)
 		return result
 	}
-	result := must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: chatGoalReviewPrompt + "\nuser_review_answers — подтверждённые ответы пользователя на вопросы в чате; учти их при сверке понимания и новых данных.", Reasoning: true, Input: q.chatTimeInput(input)}))
+	result := must(q.analysisValue(AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: chatGoalReviewPrompt + "\nuser_review_answers — подтверждённые ответы пользователя на вопросы в чате; учти их при сверке понимания и новых данных.", Reasoning: false, Input: q.chatTimeInput(input)}))
 	if boolean(result, "faithful") {
 		agent["goal_review_cache"] = M{"key": key, "result": workflowClone(result)}
 		q.chatApplyPermissions(agent, result, original, current, understanding)

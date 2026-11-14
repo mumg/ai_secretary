@@ -338,6 +338,30 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestLLMRepetitiveStreamStopsBeforeSuccess(t)
 				return
 			}
+			if tc.Kind == "chat_context_save_validation_target" {
+				TestChatContextSaveGenerationDistinguishesDataAndToolArguments(t)
+				TestChatContextSaveTargetSchemaPreservesPartialUpdates(t)
+				TestChatContextSaveTargetSchemaRejectsReferenceValues(t)
+				TestChatContextSaveRejectsSelfValidationBeforeWriting(t)
+				TestChatContextSaveValidatesMergedPartialRecord(t)
+				TestChatContextValidatesBeforeSaving(t)
+				return
+			}
+			if tc.Kind == "llm_compatible_drawio_grammar" {
+				TestLLMCompatibleGrammarPreventsDrawioCycle(t)
+				TestCompatibleGrammarDoesNotRewriteLiteralPayloads(t)
+				TestGrammarFileHeaderDoesNotCloseTheDocumentBodyEarly(t)
+				return
+			}
+			if tc.Kind == "llm_single_response_long_cycle" {
+				TestLLMLongSingleResponseCycle(t)
+				TestLLMRepetitionPreservesLargeDistinctRows(t)
+				TestLLMJSONStreamPreservesNestedStringsAndWhitespace(t)
+				TestLLMSingleDecisionStreamRejectsSimulatedConversation(t)
+				TestLLMDecisionStreamKeepsLegacyWrappedJSON(t)
+				TestLLMVerificationDisablesThinking(t)
+				return
+			}
 			if tc.Kind == "chat_step_generation_repetition" {
 				TestStepRepetitionRecoversOnceWithoutExecutingActions(t)
 				TestRecoveryTemplateControlExcludesHostedOpenAI(t)
@@ -400,6 +424,11 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatToolBoundaryDescribesArrayItems(t)
 				TestChatToolBoundaryAvoidsPatternLengthGrammarConflict(t)
 				TestChatToolBoundaryPreservesPatternSearchSemantics(t)
+				return
+			}
+			if tc.Kind == "chat_tool_scalar_union" {
+				TestChatDrawioPreviewGenerationPreservesPageUnion(t)
+				TestChatToolFieldUnionsStayShallowAndGrammarCompatible(t)
 				return
 			}
 			if tc.Kind == "chat_batch_grammar_alternatives" {

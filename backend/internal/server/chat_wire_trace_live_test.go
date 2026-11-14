@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -25,6 +26,7 @@ func liveLLMWireTrace(t *testing.T, s *Server) {
 	if directory == "" {
 		return
 	}
+	directory = filepath.Join(directory, strings.ReplaceAll(t.Name(), "/", "_"))
 	check(os.MkdirAll(directory, 0700))
 	var cfg M
 	policyJob(t, s, func(q *request) { cfg = q.llmRoute("chat_tools") })

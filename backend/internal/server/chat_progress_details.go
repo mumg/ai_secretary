@@ -18,6 +18,9 @@ func (q *request) chatDecisionProgress(original, agent M, phase string) string {
 		}
 	}
 	if problem := str(agent, "last_problem"); problem != "" {
+		if problem == q.chatToolSearchNoNewProblem() {
+			return q.contactText("Поиск завершён. Готовлю следующий шаг: ", "Search complete. Preparing the next step: ", "搜索完成。正在准备下一步：") + bounded(str(agent, "current_step"), 240)
+		}
 		return q.contactText("Исправляю выполнение: ", "Correcting execution: ", "正在修正执行：") + bounded(problem, 400)
 	}
 	goal := bounded(str(obj(agent, "understanding"), "goal"), 220)

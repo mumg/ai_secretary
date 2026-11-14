@@ -1,28 +1,8 @@
-import { parseMxXml, parseXml, serializeXml, saveMxXml } from "./layout/xml.ts";
-import { parseDiagramModel } from "./layout/model.ts";
-import { buildLayoutGraph } from "./layout/graph.ts";
-import {
-  computeLayout,
-  routeEdges,
-  DEFAULT_OPTIONS,
-} from "./layout/layout/index.ts";
-import { applyLayout, syncGraphCoords } from "./layout/write.ts";
-import { computeMetrics, metricsFromPaths } from "./layout/metrics.ts";
+import { parseMxXml, parseXml, serializeXml, saveMxXml } from "./document/xml.ts";
+import { parseDiagramModel } from "./document/model.ts";
+import { layoutDocument, layoutOptions, defaults } from "./autolayout.mjs";
+export { defaults };
 
-export const defaults = DEFAULT_OPTIONS;
-const limits = {
-  seed: [0, 2147483647],
-  nodeGap: [20, 500],
-  bandGap: [30, 1000],
-  edgeSpacing: [8, 100],
-  boundaryPadding: [20, 300],
-  titleStrip: [20, 150],
-  multiStart: [1, 12],
-  maxRowWidth: [400, 12000],
-  rowGap: [20, 500],
-  busThreshold: [2, 30],
-  clearance: [8, 50],
-};
 const idOK = (value) =>
   typeof value === "string" && /^[\w:.-]{1,120}$/.test(value);
 const escape = (value) =>
@@ -37,19 +17,7 @@ const escape = (value) =>
         "'": "&apos;",
       })[c],
   );
-export function options(value = {}) {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw Error("Invalid layout options");
-  for (const [key, n] of Object.entries(value))
-    if (
-      !limits[key] ||
-      !Number.isInteger(n) ||
-      n < limits[key][0] ||
-      n > limits[key][1]
-    )
-      throw Error(`Invalid layout option: ${key}`);
-  return { ...DEFAULT_OPTIONS, ...value };
-}
+export const options = layoutOptions;
 export function validate(xml) {
   const parsed = parseMxXml(xml);
   const pageIDs = new Set();
@@ -197,111 +165,12 @@ export function inspect(xml, { page = 0, offset = 0, limit = 100 } = {}) {
     })),
   };
 }
-function clearance(graph, paths) {
-  let violations = 0,
-    diagonals = 0;
-  for (const e of graph.edges) {
-    const pts = paths.get(e.id) || [];
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1],
-        b = pts[i];
-      if (Math.abs(a.x - b.x) > 0.1 && Math.abs(a.y - b.y) > 0.1) diagonals++;
-      for (const n of graph.nodes.values()) {
-        if (n.id === e.sourceId || n.id === e.targetId || n.kind === "boundary")
-          continue;
-        const pad = 8 - 0.1,
-          left = n.x - pad,
-          right = n.x + n.w + pad,
-          top = n.y - pad,
-          bottom = n.y + n.h + pad;
-        if (
-          Math.abs(a.x - b.x) <= 0.1
-            ? a.x > left &&
-              a.x < right &&
-              Math.max(a.y, b.y) > top &&
-              Math.min(a.y, b.y) < bottom
-            : a.y > top &&
-              a.y < bottom &&
-              Math.max(a.x, b.x) > left &&
-              Math.min(a.x, b.x) < right
-        )
-          violations++;
-      }
-    }
-  }
-  return { clearance_violations: violations, diagonal_segments: diagonals };
-}
 export function layout(xml, { page = "all", layout_options = {} } = {}) {
-  const parsed = validate(xml),
-    full = options(layout_options),
-    reports = [];
-  for (const index of select(parsed, page)) {
-    const d = parsed.diagrams[index],
-      model = parseDiagramModel(d.modelDoc),
-      graph = buildLayoutGraph(model);
-    if (graph.nodes.size > 500 || graph.edges.length > 800)
-      throw Error("Layout limit: 500 nodes and 800 edges per page");
-    const before = computeMetrics(graph),
-      positions = computeLayout(graph, full);
-    syncGraphCoords(graph, positions);
-    const loops = graph.edges.filter((e) => e.sourceId === e.targetId);
-    const { paths, busGroups, labelPos } = routeEdges(
-      { ...graph, edges: graph.edges.filter((e) => e.sourceId !== e.targetId) },
-      positions,
-      full,
-    );
-    for (const [i, edge] of loops.entries()) {
-      const n = graph.nodes.get(edge.sourceId),
-        gap = full.nodeGap + i * full.edgeSpacing;
-      paths.set(edge.id, [
-        { x: n.x + n.w, y: n.y + n.h * 0.35 },
-        { x: n.x + n.w + gap, y: n.y + n.h * 0.35 },
-        { x: n.x + n.w + gap, y: n.y + n.h + gap },
-        { x: n.x + n.w * 0.65, y: n.y + n.h + gap },
-        { x: n.x + n.w * 0.65, y: n.y + n.h },
-      ]);
-    }
-    applyLayout(model, graph, positions, paths, labelPos);
-    const after = metricsFromPaths(graph, paths, busGroups),
-      check = clearance(graph, paths);
-    const floating = model.cells.filter(
-      (c) => c.isEdge && (!c.source || !c.target),
-    ).length;
-    reports.push({
-      page: index,
-      id: d.el.getAttribute("id"),
-      nodes: graph.nodes.size,
-      edges: graph.edges.length,
-      buses: busGroups.size,
-      before,
-      after,
-      ...check,
-      warnings: [
-        ...(check.clearance_violations
-          ? [
-              "Some routes have less than 8 px clearance. Review the preview before accepting.",
-            ]
-          : []),
-        ...(check.diagonal_segments ? ["Some routes are not orthogonal."] : []),
-        ...(floating
-          ? [`${floating} floating edges retained without rerouting.`]
-          : []),
-        ...(graph.excluded.length
-          ? [
-              `${graph.excluded.length} annotations or composite parts retained with their owners.`,
-            ]
-          : []),
-        ...(after.crossings
-          ? [`${after.crossings} route crossings remain.`]
-          : []),
-        ...(loops.length ? ["Self-loop routes require visual review."] : []),
-        ...(after.maxBundle > 3 ? ["Some non-bus routes overlap."] : []),
-      ],
-    });
-  }
-  const result = saveMxXml(parsed);
-  validate(result);
-  return { xml: result, reports };
+  const parsed = validate(xml);
+  const indexes = select(parsed, page);
+  const result = layoutDocument(xml, indexes, layout_options);
+  validate(result.xml);
+  return result;
 }
 const styles = {
   person:
