@@ -123,8 +123,10 @@ func (q *request) chatRequestRead(row M) M {
 	row["messages"] = q.chatPublicDialogue(row["id"])
 	row["suggestions"] = q.chatSuggestions(row["id"])
 	if live := q.rows(`SELECT stage,message,sources,steps,partial_answer FROM chat_request_live WHERE request_id=$1`, row["id"]); len(live) > 0 {
+		q.chatPublicFailureFields(live[0])
 		row["live"] = live[0]
 	}
+	q.chatPublicFailureFields(row)
 	row["work_state"] = q.chatWorkState(row)
 	row["plan_progress"] = q.chatRequestPlanProgress(row["id"], str(row, "status"))
 	return project("ChatRequestRead", row)

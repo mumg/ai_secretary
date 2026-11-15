@@ -1,0 +1,9 @@
+{
+  "id": "chat-artifact-technical-failure",
+  "kind": "chat_artifact_technical_failure",
+  "status": "implemented",
+  "condition": "A fictional presentation preparation fails a tool quality check. A previous executor saved its failure envelope, including a full tool result and schema paths, as the chat answer.",
+  "reported_behavior": "Reopening the conversation shows a long technical JSON dump in the ordinary chat instead of an understandable failure message.",
+  "expected_behavior": "Return a short failure message from history, individual request and live update APIs. Preserve original diagnostic evidence internally, legitimate JSON answers and user quotations.",
+  "checks": ["TestChatHistoricalArtifactFailureHidesTechnicalDetails", "TestChatPublicFailurePreservesRequestedContent"]
+}

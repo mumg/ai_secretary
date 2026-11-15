@@ -7,6 +7,17 @@ host-generated result; these are separate contracts.
 
 Packages can provide [embedded editors and browser rendering](EDITORS.md).
 
+Tools participating in the system artifact executor declare optional
+`artifact_io` metadata, validated by [tools.schema.json](tools.schema.json).
+It describes `operation`, `input_kind`, `input_media_types`, the file ID
+`input_parameter` (file input), `output_kind`, `output_media_type`, and
+`updates_input`. Optional `result_schema` validates the actual handler result
+before the executor advances. A failed result validation enters the ordinary
+repair path with the saved inputs and diagnostics. Semantic discovery ranks candidates before these compatibility
+checks. Handler arguments and transport retain their existing schemas.
+Behavior and compatibility requirements are in
+[tool packages](../requirements/plugins/tool-packages.md#описание-операций-над-артефактами).
+
 Skills can discover these tools and supply style resources: [skill integration](SKILLS.md).
 
 Behavioral requirements: [tool catalog](../requirements/tool-catalog.md),

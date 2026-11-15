@@ -295,3 +295,16 @@ test('inspection returns a canonical presentation and every automatic adjustment
  assert.equal(repeated.ok,true);
  assert.deepEqual(repeated.automatic_patch,[],'normalization must not create an endless context revision loop');
 });
+
+test('bold heading height advice preserves the requested size with actual MTS fonts',async()=>{
+ const fonts=await Promise.all(['Regular','Bold'].map(name=>readFile(new URL(`../../skills/mts-presentation/assets/fonts/MTSSans-${name}.ttf`,import.meta.url))));
+ const load=async id=>({bytes:fonts[id==='regular'?0:1]});
+ const input={theme:{font:'MTS Sans',min_font_size:18,fonts:[{file_id:'regular'},{file_id:'bold'}]},slides:[{id:'neutral',blocks:[{type:'text',text:'Архитектура корпоративной ИТ-платформы 2027',x:.6,y:.8,w:9.6,h:1.5,font_size:48,bold:true}]}]};
+ const result=await inspectPresentation(input,load);
+ const advice=result.warnings.find(item=>item.requested_font_size===48);
+ assert.ok(advice?.suggested_h);
+ input.slides[0].blocks[0].h=advice.suggested_h;
+ const fixed=await inspectPresentation(input,load);
+ assert.equal(fixed.presentation.slides[0].blocks[0].font_size,48,'following the suggested height must preserve the requested bold font');
+ assert.equal(fixed.automatic_adjustments.some(item=>item.kind==='font_size'),false);
+});

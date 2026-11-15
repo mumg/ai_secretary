@@ -26,7 +26,7 @@ export function handlers() {
    if(!args.filename?.toLowerCase().endsWith('.'+format))throw new ToolInputError(`/filename: a file name ending with .${format} is required`);
    const report={};
    const output=io.save(await create(args,io.read,report));
-   return {...output,format,...(format==='xlsx'?{formulas_recalculated:false}:{}),...(report.font_adjustments?{font_adjustments:report.font_adjustments}:{})};
+   return {...output,format,...(format==='xlsx'?{formulas_recalculated:false}:{}),...(format==='pptx'&&args.theme?.font?{viewing_requirements:[`Для просмотра PPTX с заданным оформлением нужен установленный шрифт ${args.theme.font}. Шрифты в PPTX не встроены.`]}:{}),...(report.font_adjustments?{font_adjustments:report.font_adjustments}:{})};
   });
  result.preview_pptx=wrap(async(args,io)=>({preview_output:await renderPresentationPreview(args,io.read)}));
  result.inspect_pptx=wrap(async(args,io)=>inspectPresentation(args,io.read));

@@ -26,7 +26,11 @@ func (s *Server) processingPausedOn(ctx context.Context, db store.DB) (bool, err
 }
 
 func (q *request) interactiveAnalysis(call AnalysisRequest) bool {
-	// Queued chat requests also run in the worker process.
+	// Queued chat requests also run in the worker process. Their interactive
+	// ownership survives adding a new internal analysis purpose.
+	if str(q.workflowRun, "object_type") == "chat" {
+		return true
+	}
 	switch call.Purpose {
 	case "chat_conversation", "chat_intent", "chat_analytics", "chat_address_book", "chat_tools", "chat_program_plan", "chat_program_step", "chat_program_final", "context_reference_selection", "archive_reference_selection", "archive_answer", "workflow_edit", "knowledge_source_extract":
 		return true

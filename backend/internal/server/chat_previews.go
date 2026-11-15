@@ -174,7 +174,11 @@ func (q *request) pluginPreviewOutput(plugin, step, run, body M) M {
 		fail(422, "В разговоре уже 100 предпросмотров")
 	}
 	contextRef := workflowClone(obj(op, "context_ref"))
-	if fileID := str(parameters, "file_id"); validUUID(fileID) {
+	sourceFileID := str(parameters, "source_file_id")
+	if sourceFileID == "" {
+		sourceFileID = str(parameters, "file_id")
+	}
+	if fileID := sourceFileID; validUUID(fileID) {
 		if files := q.rows("SELECT * FROM plugin_files WHERE id=$1 AND deleted_at IS NULL", fileID); len(files) > 0 {
 			if editor := q.editorDescriptor(files[0]); editor != nil {
 				if contextRef == nil {
@@ -199,7 +203,11 @@ func (q *request) pluginPreviewOutput(plugin, step, run, body M) M {
 	q.exec(`INSERT INTO chat_previews(id,session_id,request_id,operation_id,plugin_id,package_digest,title,context_ref,render_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, session, obj(obj(step, "input"), "original")["id"], step["id"], plugin["id"], plugin["package_sha256"], title, workflowJSON(contextRef), renderHash)
 	row := q.one("SELECT * FROM chat_previews WHERE id=$1", id)
 	for i, page := range pages {
-		saved := q.saveToolFile(plugin, M{"filename": fmt.Sprintf("preview-%s-%d.png", id, positions[i]+1), "destination": "temporary"}, images[i], nil, true)
+		storageOwner := plugin
+		if boolean(plugin, "builtin") {
+			storageOwner = M{}
+		}
+		saved := q.saveToolFile(storageOwner, M{"filename": fmt.Sprintf("preview-%s-%d.png", id, positions[i]+1), "destination": "temporary"}, images[i], nil, true)
 		q.referenceChatFile(str(saved, "id"), step["id"])
 		q.exec(`INSERT INTO chat_preview_pages(preview_id,page_key,position,title,notes,image_file_id) VALUES($1,$2,$3,$4,$5,$6)`, id, page["key"], positions[i], str(page, "title"), str(page, "notes"), saved["id"])
 	}

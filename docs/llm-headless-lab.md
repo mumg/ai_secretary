@@ -41,12 +41,26 @@ python3 scripts/llm_lab.py test --suite live
 python3 scripts/llm_lab.py test --suite regressions
 python3 scripts/llm_lab.py test --suite renderer
 python3 scripts/llm_lab.py test --suite preview-repair
+python3 scripts/llm_lab.py test --suite protocol-ab
+python3 scripts/llm_lab.py test --suite event-chain --timeout 50m
+python3 scripts/llm_lab.py test --suite artifact-pipeline --timeout 25m
 python3 scripts/llm_lab.py test --suite drawio
 python3 scripts/llm_lab.py stop
 ```
 
 `status` доступен и во время прогона. Отменить опыт, не останавливая стенд:
 `python3 scripts/llm_lab.py cancel REQUEST_ID`.
+
+`artifact-pipeline` — отдельный прототип исполнителя, а не штатный chat agent:
+реальные LLM-планирование и генерация raw XML, смысловой поиск системой,
+сохранение XML до вызова draw.io, экспорт PNG и отдельный показ готового PNG.
+Нужен настроенный настоящий embedding-сервис через `RAG_EMBEDDING_URL`,
+`RAG_EMBEDDING_MANAGED_URL` и `RAG_EMBEDDING_KEY_FILE` для локального сервиса.
+Пустой/частичный индекс и лексический fallback не засчитываются.
+Прогон добавляет только в тестовую БД пакет `lab_png_preview` версии 0.0.1;
+он использует обычные SDK, workspace и preview transport. Контракты draw.io
+не меняются. Совместимость типов пока задаёт явный адаптер стенда.
+Методика и результаты: [артефактный конвейер](diagnostics/llm-artifact-pipeline.md).
 
 `start` собирает native сервер и document-parser, запускает собственный
 PostgreSQL, применяет миграции и запускает API/worker. Адрес и модель выводятся
@@ -96,6 +110,20 @@ review. `regressions` запускает `TestReportedProcessingRegressions` б�
 результата. Новое создание диаграммы и перепланирование считаются ошибкой.
 Приложение не запускается и не обновляется.
 
+`protocol-ab` — экспериментальное сравнение действующей JSON-схемы решения
+и нативных вызовов функций на одном checkpoint конвертации C4 в draw.io.
+Запускает по три сессии на вариант, использует общий диспетчер, реальный
+плагин и PNG, сохраняет метрики всех попыток. Это отдельный opt-in набор,
+он не меняет транспорт установленного приложения. Методика и ограничения:
+[описание эксперимента](diagnostics/llm-protocol-ab.md).
+
+`event-chain` запускает полную двухходовую цепочку с реальным планированием:
+Mermaid C4 Context → перевод в draw.io → PNG в чате. Сравниваются штатные
+снимки и экспериментальная история событий при одинаковом JSON-протоколе.
+По умолчанию — одна пилотная пара; `LLM_CHAIN_REPETITIONS=3` включает три пары.
+Методика, калибровка и ограничения:
+[полная цепочка](diagnostics/llm-event-history-chain.md).
+
 Для существующих или новых тестов с тегом `live_llm`:
 
 ```sh
@@ -135,3 +163,32 @@ Replay начинает с исполняемого шага сохранённ�
 убит, сначала выполнить `stop`, затем `start`. Остановка проверяет сохранённую
 идентичность процесса, чтобы не завершить посторонний процесс с повторно
 использованным PID.
+
+
+Для продолжения презентационной цепочки с сохранённого JSON-снимка используйте
+`LIVE_ARTIFACT_CHECKPOINT=/absolute/path/checkpoint.json` и
+`python3 scripts/llm_lab.py test --suite artifact-application --run '^TestLiveArtifactPresentationResume$' --timeout 30m`.
+Снимок имеет форму `{"value": {…}}`; файловые ресурсы при переносе в новую
+изолированную установку адресуются кодами пакета навыка. Проверка загружает
+снимок, выполняет инспекцию, адресное исправление реальной LLM, сборку и показ;
+содержание не генерируется заново. Отдельная индексация каталога реальным
+encoder предшествует поиску инструментов.
+
+Не запускайте независимые серверные наборы одновременно в разных схемах одной
+БД: уведомления PostgreSQL и advisory-семафор могут влиять на проверки
+бездействия и загрузки. Для параллельного исполнения нужны отдельные UTF8-БД
+с проверкой `lower('Таблица')`, а не только разные схемы.
+
+
+Для проверки автоматического исправления технической компоновки:
+
+```sh
+python3 scripts/llm_lab.py test --suite artifact-presentation-repair --timeout 20m
+```
+
+Набор загружает обезличенный проблемный макет из fixture, исходный запрос
+содержит только содержание презентации и просьбу показать её. Реальные
+инспекция и LLM-правка должны сохранить смысл, заметки и ID слайдов, затем
+создать PPTX и два PNG. Начальная генерация содержания и технические подсказки
+пользователя отсутствуют. Путь к encoder и его ключ задаются штатной конфигурацией
+headless-окружения; секреты не включаются в fixture.

@@ -1,0 +1,10 @@
+{
+  "id": "chat-artifact-internal-layout-repair",
+  "kind": "chat_artifact_internal_layout_repair",
+  "status": "implemented",
+  "condition": "A fictional presentation has a saved layout that triggers automatic font reduction and requires moving adjacent blocks. The user requested content and a presentation, without technical layout instructions.",
+  "reported_behavior": "The executor can accept a model-declared formatting blocker or repeat inspection of an unchanged invalid value, leaving the user to specify font sizes or geometry.",
+  "expected_behavior": "The model repairs the saved artifact using structured diagnostics and prior attempts, or replans its layout internally. Reject unchanged validation retries and no-op patches, preserve source content and notes, and repeat inspection before assembly and display. Confirmed denied access remains an external blocker.",
+  "checks": ["TestArtifactRepairKeepsFormattingWorkInternal", "TestArtifactRepairRetainsOriginalDiagnosticAndAttemptHistory", "TestArtifactRepairRechecksChangedValueBeforeAssemblyAndShow"],
+  "live_suite": "artifact-presentation-repair"
+}
