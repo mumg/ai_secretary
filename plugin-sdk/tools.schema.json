@@ -135,6 +135,69 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9_]*$",
       "description": "Explicit opt-in for a read-only idempotent context tool: the named result field contains automatic JSON Patch operations to commit to its current working record. The host validates and saves them atomically, returning the actual context_ref. Omit when no normalization is declared."
+    },
+    "artifact_io": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "input_kind",
+        "input_media_types",
+        "output_kind",
+        "output_media_type",
+        "updates_input"
+      ],
+      "properties": {
+        "operation": {
+          "enum": [
+            "create",
+            "transform",
+            "render",
+            "show",
+            "inspect",
+            "edit"
+          ]
+        },
+        "input_kind": {
+          "enum": [
+            "file",
+            "value"
+          ]
+        },
+        "input_media_types": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          }
+        },
+        "input_parameter": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "output_kind": {
+          "enum": [
+            "file",
+            "preview",
+            "inspection"
+          ]
+        },
+        "output_media_type": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "updates_input": {
+          "type": "boolean"
+        },
+        "result_schema": {
+          "type": "object"
+        }
+      }
     }
   }
 }

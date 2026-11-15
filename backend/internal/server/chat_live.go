@@ -156,6 +156,7 @@ func (s *Server) chatLiveRoute() {
 				started = true
 			}
 			q := &request{Context: ctx, db: s.Pool, server: s}
+			q.chatPublicFailureFields(row)
 			data, e := json.Marshal(M{"messages": q.chatPublicDialogue(id), "suggestions": q.chatSuggestions(id), "type": "chat_update", "id": id, "status": status, "control_state": row["control_state"], "work_state": q.chatWorkState(row), "created_at": row["created_at"], "updated_at": row["updated_at"], "completed_at": row["completed_at"],
 				"stage": row["stage"], "message": row["message"], "sources": row["sources"], "steps": row["steps"],
 				"partial_answer": row["partial_answer"], "answer": row["answer"], "plan_progress": q.chatRequestPlanProgress(id, status),

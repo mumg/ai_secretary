@@ -16,6 +16,7 @@
 | --- | --- |
 | Назначение одной LLM по типу запроса | [llm-model-assignment.md](llm-model-assignment.md) |
 | Headless-стенд, концепции и регрессии с настоящей LLM | [llm-headless-lab.md](llm-headless-lab.md) |
+| Исполнение планов с артефактами, ревизиями и загрузкой контекста | [artifact-execution-pipeline.md](artifact-execution-pipeline.md) |
 | Автозапуск и корректное завершение macOS | [macos-startup.md](macos-startup.md) |
 | Актуальные релизы GitHub и удаление предыдущих поставок | [github-release-retention.md](github-release-retention.md) |
 | Подготовка краткой истории изменений выпуска | [changelog.md](changelog.md) |

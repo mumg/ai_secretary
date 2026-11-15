@@ -482,7 +482,20 @@
       ]
     },
     "side_effects": false,
-    "idempotent": true
+    "idempotent": true,
+    "artifact_io": {
+      "operation": "inspect",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "inspection",
+      "output_media_type": "application/json",
+      "updates_input": false,
+      "input_parameter": "file_id"
+    }
   },
   {
     "id": "edit_drawio",
@@ -884,7 +897,20 @@
     },
     "side_effects": true,
     "idempotent": true,
-    "binary_output": true
+    "binary_output": true,
+    "artifact_io": {
+      "operation": "edit",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "file",
+      "output_media_type": "application/vnd.jgraph.mxfile",
+      "updates_input": true,
+      "input_parameter": "file_id"
+    }
   },
   {
     "id": "layout_drawio",
@@ -1113,7 +1139,20 @@
     },
     "side_effects": true,
     "idempotent": true,
-    "binary_output": true
+    "binary_output": true,
+    "artifact_io": {
+      "operation": "transform",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "file",
+      "output_media_type": "application/vnd.jgraph.mxfile",
+      "updates_input": true,
+      "input_parameter": "file_id"
+    }
   },
   {
     "id": "preview_drawio",
@@ -1164,7 +1203,20 @@
     },
     "side_effects": true,
     "idempotent": true,
-    "preview_format": "pages"
+    "preview_format": "pages",
+    "artifact_io": {
+      "operation": "show",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "preview",
+      "output_media_type": "image/png",
+      "updates_input": false,
+      "input_parameter": "file_id"
+    }
   },
   {
     "id": "export_png",
@@ -1225,6 +1277,19 @@
     },
     "side_effects": true,
     "idempotent": true,
-    "binary_output": true
+    "binary_output": true,
+    "artifact_io": {
+      "operation": "render",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "file",
+      "output_media_type": "image/png",
+      "updates_input": false,
+      "input_parameter": "file_id"
+    }
   }
 ]

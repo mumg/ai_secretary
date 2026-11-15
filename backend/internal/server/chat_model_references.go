@@ -106,7 +106,8 @@ func chatWalkReferences(value any, key string, replace func(string, string) (str
 }
 
 func (q *request) chatModelReferenceSet(call AnalysisRequest, values ...any) *chatModelReferences {
-	if !chatPurpose(call.Purpose) || q.workflowRun["object_type"] != "chat" || !validUUID(str(q.workflowRun, "object_id")) {
+	artifactPurpose := call.Purpose == "artifact_plan" || call.Purpose == "artifact_generate"
+	if (!chatPurpose(call.Purpose) && !artifactPurpose) || q.workflowRun["object_type"] != "chat" || !validUUID(str(q.workflowRun, "object_id")) {
 		return nil
 	}
 	rows := q.rows(`SELECT session_id FROM chat_requests WHERE id=$1`, q.workflowRun["object_id"])

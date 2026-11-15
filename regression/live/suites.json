@@ -19,8 +19,36 @@
     "tags": "live_llm",
     "run": "^TestLiveHeadlessDrawioPreviewPageRepair$"
   },
+  "protocol-ab": {
+    "tags": "live_llm",
+    "run": "^TestLiveLLMProtocolDrawioAB$"
+  },
+  "event-chain": {
+    "tags": "live_llm",
+    "run": "^TestLiveLLMEventHistoryChain$"
+  },
+  "artifact-application": {
+    "tags": "live_llm",
+    "run": "^TestLiveArtifactApplicationJourneys$"
+  },
+  "artifact-pipeline": {
+    "tags": "live_llm",
+    "run": "^TestLiveLLMArtifactXMLPipeline$"
+  },
+  "artifact-layout-repair": {
+    "tags": "live_llm",
+    "run": "^TestLiveLLMArtifactXMLLayoutRepair$"
+  },
   "replay": {
     "tags": "live_llm",
     "run": "^TestLiveHeadlessDrawioStepReplay$"
+  },
+  "artifact-unit": {
+    "tags": "",
+    "run": "^Test(Artifact|CoreFilePreview|PausedProcessingAdmitsArtifact)"
+  },
+  "artifact-presentation-repair": {
+    "tags": "live_llm",
+    "run": "^TestLiveArtifactPresentationRepairsLayoutWithoutUserGuidance$"
   }
 }

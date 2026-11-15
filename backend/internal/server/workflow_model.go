@@ -265,6 +265,7 @@ func (q *request) workflowSeed() {
 }
 func (q *request) workflowCatalog() []M {
 	items := workflowBuiltinComponents()
+	items = append(items, artifactPreviewComponent())
 	items = append(items, q.workflowFunctionComponents()...)
 	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.permissions,p.source_id,coalesce(s.label,p.package_manifest->>'label',p.id) AS label FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id WHERE ((p.source_id IS NULL AND p.package_manifest->>'kind'='tools') OR (s.enabled AND NOT s.configuration_deleted)) AND (package_manifest->'workflow_components' IS NOT NULL OR package_manifest->'tools' IS NOT NULL) AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT p.is_adapter`) {
 		for _, raw := range pluginToolComponents(obj(p, "package_manifest")) {

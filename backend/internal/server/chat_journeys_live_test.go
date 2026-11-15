@@ -40,6 +40,11 @@ func journeyArtifact(t *testing.T, name string, value any) {
 
 func journeyTurn(t *testing.T, s *Server, session, query string, files ...M) M {
 	t.Helper()
+	return journeyTurnWithin(t, s, session, query, 12*time.Minute, files...)
+}
+
+func journeyTurnWithin(t *testing.T, s *Server, session, query string, budget time.Duration, files ...M) M {
+	t.Helper()
 	start := time.Now()
 	ids := []any{}
 	for _, file := range files {
@@ -56,7 +61,7 @@ func journeyTurn(t *testing.T, s *Server, session, query string, files ...M) M {
 	}()
 	t.Logf("LIVE USER: %s", bounded(query, 450))
 	s.processChat(t.Context())
-	for time.Since(start) < 12*time.Minute {
+	for time.Since(start) < budget {
 		policySQL(t, s, "UPDATE wf_steps SET next_at=now() WHERE state IN ('WAITING_TIME','WAITING_CHILDREN')")
 		worked := s.processWorkflowStep(t.Context(), "")
 		policyJob(t, s, func(q *request) { row = q.get("chat_requests", id) })
@@ -73,7 +78,7 @@ func journeyTurn(t *testing.T, s *Server, session, query string, files ...M) M {
 		}
 	}
 	call(t, s, "POST", "/api/v1/chat/requests/"+id+"/control", M{"action": "cancel"}, 200)
-	t.Fatal("Connected-model journey exceeded 12 minutes")
+	t.Fatalf("Connected-model journey exceeded %s", budget)
 	return row
 }
 

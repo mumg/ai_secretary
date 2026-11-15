@@ -49,6 +49,9 @@ func (q *request) chatDialogueView(id any, public bool) []M {
 			}
 			text = prefix + text
 		}
+		if public && role == "assistant" {
+			text = q.chatPublicFailureText(text)
+		}
 		message := M{"id": row["id"], "role": role, "content": text, "created_at": row["created_at"]}
 		if public && (row["kind"] == "decision" || row["kind"] == "tool" || row["kind"] == "result") {
 			message["is_operation"] = true

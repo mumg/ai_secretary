@@ -41,6 +41,10 @@ func (q *request) deleteChatSession(id string) {
 	owned := `WITH RECURSIVE owned AS (SELECT id FROM wf_runs WHERE object_type='chat' AND object_id IN (SELECT id::text FROM chat_requests WHERE session_id=$1) UNION SELECT r.id FROM wf_runs r JOIN owned o ON r.parent_id=o.id)`
 	q.exec(owned+" DELETE FROM wf_sessions WHERE run_id IN(SELECT id FROM owned)", id)
 	q.exec(owned+" DELETE FROM wf_runs WHERE id IN(SELECT id FROM owned)", id)
+	// Revision snapshots reference requests and working values. Release preview
+	// bindings and revisions before their session cascades those parent rows.
+	q.exec(`DELETE FROM chat_artifact_previews p USING chat_artifacts a WHERE a.session_id=$1 AND (p.artifact_id=a.id OR p.image_artifact_id=a.id)`, id)
+	q.exec("DELETE FROM chat_artifacts WHERE session_id=$1", id)
 	q.exec("DELETE FROM chat_sessions WHERE id=$1", id)
 	q.server.chatCompactionChecked.Delete(id)
 }

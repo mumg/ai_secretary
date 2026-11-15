@@ -53,7 +53,7 @@ export function fitPreviewText(text,{w,h,font_size=20,bold=false,min_font_size=8
 // Height that keeps the requested size for text the fitter had to shrink.
 function requiredHeight(text,box,padding,size,bullets,measure){
  try{
-  const fit=fitPreviewText(text,{w:box.w-2*padding,h:100,font_size:size,min_font_size:size},bullets,measure);
+  const fit=fitPreviewText(text,{w:box.w-2*padding,h:100,font_size:size,min_font_size:size,bold:box.bold===true},bullets,measure);
   const h=Math.ceil(((fit.lines.length*size*1.22+(bullets?12:0)+1)/72+2*padding)*100)/100;
   return {suggested_h:h,fits_canvas:box.y+h<=7.5};
  }catch{return {};}

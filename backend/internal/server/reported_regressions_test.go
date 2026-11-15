@@ -668,6 +668,21 @@ func TestReportedProcessingRegressions(t *testing.T) {
 				TestChatPublicPlannerProgressSurvivesFailedDecision(t)
 				return
 			}
+			if tc.Kind == "chat_artifact_technical_failure" {
+				TestChatHistoricalArtifactFailureHidesTechnicalDetails(t)
+				TestChatPublicFailurePreservesRequestedContent(t)
+				return
+			}
+			if tc.Kind == "chat_artifact_internal_layout_repair" {
+				TestArtifactRepairKeepsFormattingWorkInternal(t)
+				TestArtifactRepairRetainsOriginalDiagnosticAndAttemptHistory(t)
+				TestArtifactRepairRechecksChangedValueBeforeAssemblyAndShow(t)
+				return
+			}
+			if tc.Kind == "chat_delete_artifact_revisions" {
+				TestChatDeleteSessionWithArtifactRevisionsAndPreviews(t)
+				return
+			}
 			if tc.Kind == "chat_confirmations_not_in_review" {
 				TestChatReviewsStayInChat(t)
 				TestReviewContainsOnlyExplicitWorkflowConfirmations(t)

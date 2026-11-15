@@ -34,11 +34,32 @@ const chatToolPrompt = `Выполняй поручение пользовате
 func (q *request) workflowChatAnswer(n workflowNode, env, step, run M) (string, []int) {
 	original, c := obj(env, "original"), obj(env, "context")
 	q.workflowActiveSkills(env) // Workflow-activated methods must remain enabled and unchanged.
+	if len(obj(c, "artifact_pipeline")) > 0 {
+		return q.workflowChatArtifact(n, env, step, run)
+	}
+	if len(obj(c, "tool_agent")) == 0 && !boolean(c, "artifact_route_checked") && q.artifactPipelineAvailable() {
+		ids := q.chatTaskSkillIDs(original)
+		for _, pin := range workflowRecords(c["skills"]) {
+			ids = append(ids, str(pin, "id"))
+		}
+		c["artifact_route_checked"] = true
+		if len(ids) > 0 {
+			intent := must(q.analysisValue(AnalysisRequest{Purpose: "chat_intent", Schema: "ChatIntent", Prompt: "Определи, требуется ли создать, показать, оформить или изменить файл/диаграмму/презентацию в текущем чате. Для такого поручения верни category=artifacts. Для обсуждения, объяснения, поиска и остальных действий category=tools. Навык сам не разрешает создание: опирайся на просьбу пользователя. Не исполняй действия.", Input: M{"user_request": original["query"], "active_skill_ids": ids, "artifacts": q.artifactIndex(original)}}))
+			if intent["category"] == "artifacts" {
+				c["artifact_pipeline"] = M{"phase": "prepare", "skill_ids": ids}
+				return q.workflowChatArtifact(n, env, step, run)
+			}
+		}
+	}
 	live := &chatLiveWriter{server: q.server, ctx: q.Context, id: original["id"]}
 	agent := obj(c, "tool_agent")
 	if len(agent) == 0 {
 		if len(workflowRecords(c["skills"])) == 0 && len(obj(original, "object_context")) == 0 && len(workflowRecords(original["attachments"])) == 0 && !q.chatHasSelectedSkills(original) {
 			answer := q.archiveAnswer(original, nil, live.publish)
+			if boolean(answer, "artifact_pipeline") {
+				c["artifact_pipeline"] = M{"phase": "prepare", "skill_ids": answer["artifact_skill_ids"]}
+				return q.workflowChatArtifact(n, env, step, run)
+			}
 			if !boolean(answer, "tool_agent") {
 				c["chat_answer"] = answer
 				return "COMPLETED", []int{0}

@@ -16,6 +16,7 @@ import (
 // Published tools are also workflow components. There is one contract and one
 // durable executor; the catalog never grants permission to an unavailable source.
 type pluginTool struct {
+	ArtifactIO         *artifactIO           `json:"artifact_io,omitempty"`
 	ContextPatchOutput string                `json:"context_patch_output,omitempty"`
 	RequiresInspection *pluginToolInspection `json:"requires_inspection,omitempty"`
 	PreviewFormat      string                `json:"preview_format,omitempty"`
@@ -61,6 +62,9 @@ func validPluginTools(items []pluginTool, components []workflowPluginComponent, 
 		seen[c.ID] = true
 	}
 	for _, t := range items {
+		if !validArtifactIO(t.ArtifactIO, t.InputSchema, t.BinaryOutput, t.PreviewFormat) {
+			return false
+		}
 		if field := t.ContextPatchOutput; field != "" {
 			if !pluginMetricName.MatchString(field) || t.SideEffects || !t.Idempotent || t.BinaryOutput || t.PreviewFormat != "" || str(obj(obj(t.OutputSchema, "properties"), field), "type") != "array" || obj(t.InputSchema, "properties")["context_id"] == nil || obj(t.InputSchema, "properties")["context_revision"] == nil {
 				return false
@@ -125,6 +129,9 @@ func pluginToolComponents(manifest M) []M {
 	for _, raw := range workflowRecords(manifest["tools"]) {
 		items = append(items, M{"id": raw["id"], "name": raw["name"], "description": raw["description"], "llm_instructions": raw["instructions"], "version": raw["version"], "parameters_schema": raw["input_schema"], "context_schema": M{"type": "object", "required": []string{"tool_result"}, "properties": M{"tool_result": raw["output_schema"]}}, "output_schema": raw["output_schema"], "outputs": []string{"Далее"}, "reads": []string{"context"}, "writes": []string{"context.tool_result"}, "tool": true, "examples": raw["examples"], "side_effects": raw["side_effects"], "idempotent": raw["idempotent"], "binary_output": raw["binary_output"], "preview_format": raw["preview_format"], "preview_export_tool": raw["preview_export_tool"], "file_transport": manifest["file_transport"], "requires_permission": raw["requires_permission"]})
 		item := items[len(items)-1]
+		if descriptor := obj(raw, "artifact_io"); len(descriptor) > 0 {
+			item["artifact_io"] = descriptor
+		}
 		if field := str(raw, "context_patch_output"); field != "" {
 			item["context_patch_output"] = field
 			item["llm_instructions"] = str(item, "llm_instructions") + " Автоматические подстройки из объявленного context_patch_output ядро сохраняет в той же рабочей записи с проверкой версии. Используй фактическую context_ref из результата; не применяй те же автоматические правки повторно. Для вызова без context_id сохрани возвращённый нормализованный объект перед следующим действием."
@@ -156,6 +163,9 @@ func (q *request) toolCatalog() []M {
 		items = append(items, M{"id": c["id"], "name": c["name"], "description": c["description"], "instructions": c["llm_instructions"], "version": c["version"], "input_schema": c["parameters_schema"], "output_schema": c["output_schema"], "examples": c["examples"], "side_effects": boolean(c, "side_effects"), "idempotent": boolean(c, "idempotent"), "source_id": c["source_id"], "source_label": c["source_label"]})
 		items[len(items)-1]["output_schema"] = toolCatalogResultSchema(c)
 		items[len(items)-1]["requires_permission"] = chatToolPermission(c)
+		if descriptor := obj(c, "artifact_io"); len(descriptor) > 0 {
+			items[len(items)-1]["artifact_io"] = descriptor
+		}
 		items[len(items)-1]["inspection_required"] = len(obj(c, "requires_inspection")) > 0
 		items[len(items)-1]["supports_context_reference"] = toolAcceptsContextReference(c)
 		if field := str(c, "context_patch_output"); field != "" {
@@ -241,7 +251,15 @@ func toolCosine(a, b []float32) float64 {
 	return dot / math.Sqrt(aa*bb)
 }
 func (q *request) searchTools(query string, limit int) M {
-	items := q.toolCatalog()
+	return q.searchToolsWithin(query, limit, 4*time.Second, 2*time.Second)
+}
+
+// Artifact jobs already run in the background and can wait for a real encoder;
+// the interactive catalog retains its short response budget.
+func (q *request) searchToolsWithin(query string, limit int, budget, embeddingBudget time.Duration) M {
+	return q.searchCatalogWithin(query, limit, q.toolCatalog(), budget, embeddingBudget)
+}
+func (q *request) searchCatalogWithin(query string, limit int, items []M, budget, embeddingBudget time.Duration) M {
 	if limit < 1 || limit > 12 {
 		limit = 8
 	}
@@ -257,7 +275,7 @@ func (q *request) searchTools(query string, limit int) M {
 	}
 	mode := "lexical"
 	// Cache only public tool definitions, never queries or contact/calendar data.
-	ctx, cancel := context.WithTimeout(withEmbeddingTrace(q.ragContext(), "tool_catalog_search", ""), 4*time.Second)
+	ctx, cancel := context.WithTimeout(withEmbeddingTrace(q.ragContext(), "tool_catalog_search", ""), budget)
 	defer cancel()
 	if len(items) > 0 && !exact {
 		if profile, err := ragCurrentProfile(ctx); err == nil {
@@ -266,7 +284,7 @@ func (q *request) searchTools(query string, limit int) M {
 			// vectors here spends its short response budget before search starts.
 			vectors, missing := q.toolEmbeddingIndex(ctx, profile, items, 0)
 			if missing < len(items) {
-				if v, e := ragEmbedProfileTimeout(ctx, []string{query}, true, profile, 2*time.Second); e == nil && len(v) == 1 {
+				if v, e := ragEmbedProfileTimeout(ctx, []string{query}, true, profile, embeddingBudget); e == nil && len(v) == 1 {
 					indexed := 0
 					for i := range items {
 						if len(vectors[i]) > 0 {
@@ -304,12 +322,23 @@ func (s *Server) toolCatalogRoutes() {
 
 // Index individual contracts incrementally. A large plugin catalog must not
 // restart an all-or-nothing embedding batch on every interactive search.
+// Discovery encodes meaning; the complete schema is checked separately. Long
+// JSON schemas drown the purpose in boilerplate and can exceed encoder latency.
+func toolEmbeddingText(item M) string {
+	description := str(item, "name") + ". " + str(item, "description")
+	io := obj(item, "artifact_io")
+	if len(io) > 0 {
+		description += ". " + str(io, "operation") + " " + strings.Join(stringsArray(io["input_media_types"]), " ") + " -> " + str(io, "output_media_type")
+	}
+	return bounded(description, 1200) + ". " + bounded(str(item, "instructions"), 1200)
+}
+
 func (q *request) toolEmbeddingIndex(ctx context.Context, profile string, items []M, maxNew int) ([][]float32, int) {
 	vectors := make([][]float32, len(items))
 	keys := make([]string, len(items))
 	positions := map[string]int{}
 	for i, item := range items {
-		keys[i] = "tool-vector:" + hash([]any{profile, item})
+		keys[i] = "tool-vector:" + hash([]any{"semantic-tool-v2", profile, item})
 		positions[keys[i]] = i
 	}
 	for _, row := range q.wfRows(`SELECT id,view FROM wf_sessions WHERE id=ANY($1::text[])`, keys) {
@@ -326,7 +355,7 @@ func (q *request) toolEmbeddingIndex(ctx context.Context, profile string, items 
 			continue
 		}
 		maxNew--
-		text := str(item, "name") + " " + str(item, "description") + " " + str(item, "instructions") + " " + string(workflowJSON(item["input_schema"]))
+		text := toolEmbeddingText(item)
 		// A real local encoder may need several seconds per contract. Reuse the
 		// normal per-input embedding deadline; the caller still bounds the batch.
 		batch, err := ragEmbedProfile(withEmbeddingTrace(ctx, "tool_catalog_index", ""), []string{bounded(text, 16000)}, false, profile)

@@ -98,6 +98,12 @@ var chatToolIDProperty = regexp.MustCompile(`"tool_id"\s*:\s*\{[^{}]*\}`)
 // shallow argument boundary; the executor validates the complete selected
 // contract before use. Independent ID/argument unions would mix tool shapes.
 func generationSchema(name string, user any) json.RawMessage {
+	if name == "ChatArtifactData" {
+		input := obj(M{"input": user}, "input")
+		if schema := obj(input, "value_schema"); len(schema) > 0 {
+			return workflowJSON(toolObject(M{"value": schema}, "value"))
+		}
+	}
 	base := llmWireSchemas[name]
 	if name == "ChatSkillSelection" {
 		var schema M

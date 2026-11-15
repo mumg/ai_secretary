@@ -9,6 +9,8 @@ type analysisDefinition struct {
 }
 
 var builtinAnalysisDefinitions = map[AnalysisPurpose]analysisDefinition{
+	"artifact_plan":                     {Label: "План подготовки артефакта"},
+	"artifact_generate":                 {Label: "Создание содержимого артефакта"},
 	"document_skill_selection":          {Label: "Выбор навыка для документа"},
 	"document_knowledge":                {Label: "Знания из документа"},
 	"code_review":                       {Label: "Ревью изменений кода"},

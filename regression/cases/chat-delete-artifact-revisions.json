@@ -1,0 +1,9 @@
+{
+  "id": "chat-delete-artifact-revisions",
+  "kind": "chat_delete_artifact_revisions",
+  "status": "implemented",
+  "condition": "A fictional conversation owns a working document, immutable artifact revisions, preview bindings and completed tool execution. A separate conversation owns an independent artifact.",
+  "reported_behavior": "Deleting the first conversation returns 422 Invalid data because an artifact revision still references a chat request removed by the session cascade.",
+  "expected_behavior": "Delete the conversation and its artifact state in dependency order. Keep the other conversation and artifact accessible, and list all existing conversations before and after deletion.",
+  "checks": ["TestChatDeleteSessionWithArtifactRevisionsAndPreviews"]
+}

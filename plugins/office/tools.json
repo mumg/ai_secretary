@@ -1004,6 +1004,16 @@
         "style",
         "title"
       ]
+    },
+    "artifact_io": {
+      "operation": "create",
+      "input_kind": "value",
+      "input_media_types": [
+        "application/json"
+      ],
+      "output_kind": "file",
+      "output_media_type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "updates_input": false
     }
   },
   {
@@ -1576,6 +1586,16 @@
         "style",
         "title"
       ]
+    },
+    "artifact_io": {
+      "operation": "show",
+      "input_kind": "value",
+      "input_media_types": [
+        "application/json"
+      ],
+      "output_kind": "preview",
+      "output_media_type": "image/png",
+      "updates_input": false
     }
   },
   {
@@ -2163,6 +2183,76 @@
     },
     "side_effects": false,
     "idempotent": true,
-    "context_patch_output": "automatic_patch"
+    "context_patch_output": "automatic_patch",
+    "artifact_io": {
+      "operation": "inspect",
+      "input_kind": "value",
+      "input_media_types": [
+        "application/json"
+      ],
+      "output_kind": "inspection",
+      "output_media_type": "application/json",
+      "updates_input": false,
+      "result_schema": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        },
+        "allOf": [
+          {
+            "not": {
+              "required": [
+                "automatic_adjustments"
+              ],
+              "properties": {
+                "automatic_adjustments": {
+                  "type": "array",
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "kind"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "const": "font_size"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "not": {
+              "required": [
+                "warnings"
+              ],
+              "properties": {
+                "warnings": {
+                  "type": "array",
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "message"
+                    ],
+                    "properties": {
+                      "message": {
+                        "type": "string",
+                        "pattern": "blocks overlap"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
   }
 ]

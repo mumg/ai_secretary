@@ -134,6 +134,8 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowSendMail(n, env, step, run)
 	case "core.confluence.publish":
 		return q.workflowConfluencePublish(n, env, step, run)
+	case "core.files.preview":
+		return q.workflowArtifactPreview(n, env, step, run)
 	case "core.files.list", "core.files.read_text":
 		parameters := workflowNodeParameters(n)
 		for key, value := range parameters {
