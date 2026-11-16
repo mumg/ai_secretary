@@ -1,0 +1,12 @@
+{
+  "id": "folder-knowledge-answer-overflow",
+  "kind": "folder_knowledge_answer_overflow",
+  "status": "implemented",
+  "condition": "A system file with about twenty containers and databases is analyzed with a skill that asks for one card per object and aspect.",
+  "reported_behavior": "The first answer contained more than 40 cards; resolved cards and quotes exceeded the 40000-character limit of one answer, every correction attempt overflowed again, and after two corrections the whole document was rejected with 'evidence reference is invalid', leaving the old memory without aspects or ownership chains.",
+  "expected_behavior": "When the only problem of an answer is its size, the cards that fit are kept and the objects left without cards are asked for in focused portions; the document is rejected only for real evidence errors. Memory records without quotes use short line references so a large model keeps every card.",
+  "checks": [
+    "TestFolderKnowledgeOverflowContinuesInPortions"
+  ],
+  "validation": "Local checks."
+}

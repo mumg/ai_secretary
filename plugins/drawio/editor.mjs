@@ -5,7 +5,7 @@ const frame = document.getElementById("diagram"),
 let layoutWorker, cancelLayout;
 let hostedToolbar = false;
 const nav = document.querySelector("nav");
-const toolbarIDs = ["download", "png", "layout", "pages", "cancel"];
+const toolbarIDs = ["download", "png", "layout", "algorithm", "pages", "cancel"];
 function publishToolbar() {
   if (!hostedToolbar) return;
   notify("toolbar", {
@@ -307,6 +307,7 @@ document.getElementById("layout").onclick = () =>
     const doc = await hook("read");
     const result = await autoLayout(doc.xml, {
       page: document.getElementById("pages").value === "all" ? "all" : doc.page,
+      layout_options: { algorithm: document.getElementById("algorithm").value },
     });
     await hook("apply", { xml: result.xml });
     currentXML = result.xml;

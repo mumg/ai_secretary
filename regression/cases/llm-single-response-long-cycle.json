@@ -1,0 +1,24 @@
+{
+  "id": "llm-single-response-long-cycle",
+  "kind": "llm_single_response_long_cycle",
+  "status": "implemented",
+  "initial_condition": "Модель планирует следующий вызов инструмента для вымышленной учебной диаграммы. В одном непрерывном ответе она повторяет блок из команды инструмента, выдуманного подтверждения результата, итогового JSON и обычного текста. Период длиннее 4096 байт UTF-8; сетевые данные продолжают поступать.",
+  "reported_behavior": "Один вызов ChatStepPlan долго остаётся активным, повторяя один и тот же цикл. В тексте модель утверждает, что файл создан и показан, хотя журнал выполнения подтверждает только поиск инструмента. Генерация не прерывается существующим детектором повторов.",
+  "expected_behavior": "Распознавать длинный точный повтор внутри одного потока до принятия решения и исполнения инструментов. Не считать выдуманные результаты наблюдениями, сохранять фактически выполненные шаги и использовать ограниченное восстановление. Не заменять защиту от повторов общим лимитом длительности или размера корректных ответов.",
+  "observed_technical_properties": {
+    "stream_call_count": 1,
+    "repeated_block_bytes": 6571,
+    "existing_detector_max_period_bytes": 4096,
+    "timeout_policy": "inactivity, reset by arriving bytes"
+  },
+  "automated_checks": [
+    "TestLLMLongSingleResponseCycle",
+    "TestLLMRepetitionPreservesLargeDistinctRows",
+    "TestLLMSingleDecisionStreamRejectsSimulatedConversation",
+    "TestLLMJSONStreamPreservesNestedStringsAndWhitespace",
+    "TestLLMDecisionStreamKeepsLegacyWrappedJSON",
+    "TestLLMVerificationDisablesThinking"
+  ],
+  "automated_live_checks": ["TestLiveHeadlessVerificationEvidence", "TestLiveHeadlessDrawioPreview"],
+  "verification": "Адресные проверки воспроизвели пропуск длинного периода, включённые рассуждения проверок и отсутствие досрочного обрыва. Затем прямое тестирование проблемного запроса выявило несовместимую транспортную грамматику и порядок полей документа (случай llm-drawio-wire-grammar-cycle). После их исправления replay того же шага с настоящей моделью создал и показал диаграмму; проверены подписи трёх узлов и двух связей, PNG и review. Начальные этапы чата не повторялись, приложение не переустанавливалось."
+}

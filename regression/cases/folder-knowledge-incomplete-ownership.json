@@ -1,0 +1,13 @@
+{
+  "id": "folder-knowledge-incomplete-ownership",
+  "kind": "folder_knowledge_incomplete_ownership",
+  "status": "implemented",
+  "condition": "Architecture folders are indexed: interfaces and databases are written inside container entries, one container file refers to its system with an ID in another letter case, and the model sometimes names levels in English.",
+  "reported_behavior": "Most nested interfaces and some databases had no owner chain because the model did not name the nesting as a link; a container whose systemId differed from the system ID only in case stayed unresolved; two objects had levels 'product' and 'system' while all others used Russian titles, so listing products by level missed them.",
+  "expected_behavior": "An object written inside another object's lines belongs to the nearest enclosing object when no owner link is named; an owner ID is resolved case-insensitively when exactly one object of the space matches; object levels are stored by the title from the skill's level vocabulary.",
+  "checks": [
+    "TestKnowledgeLinksDeriveNestingFromLineRanges",
+    "TestFolderKnowledgeResolvesOwnerIDInAnotherCase"
+  ],
+  "validation": "Local checks."
+}

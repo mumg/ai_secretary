@@ -69,9 +69,24 @@ func genericTokenCount(text string) int {
 // Include roles, all messages, attachments/context already assembled by the
 // caller, and structured generation schema. Reserve 25% plus template overhead.
 func llmInputEstimate(messages []M, schema json.RawMessage) (int, int) {
-	encoded, _ := json.Marshal(messages)
-	size := len(encoded) + len(schema)
-	pieces := genericTokenCount(string(encoded)) + genericTokenCount(string(schema))
+	size := len(schema)
+	pieces := genericTokenCount(string(schema))
+	for _, message := range messages {
+		metadata := copyMap(message)
+		delete(metadata, "content")
+		encoded, _ := json.Marshal(metadata)
+		size += len(encoded)
+		pieces += genericTokenCount(string(encoded))
+		if content, ok := message["content"].(string); ok {
+			// Transport JSON escapes disappear before prompt tokenization.
+			size += len(content)
+			pieces += genericTokenCount(content)
+		} else if message["content"] != nil {
+			encoded, _ = json.Marshal(message["content"])
+			size += len(encoded)
+			pieces += genericTokenCount(string(encoded))
+		}
+	}
 	return (pieces*5+3)/4 + 512, size
 }
 

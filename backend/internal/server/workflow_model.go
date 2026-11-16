@@ -176,6 +176,8 @@ func workflowBuiltinComponents() []M {
 	c = append(c, memoryToolComponents()...)
 	c = append(c, archiveToolComponents()...)
 	c = append(c, knowledgeToolComponents()...)
+	c = append(c, knowledgeExtractComponent())
+	c = append(c, knowledgeObjectsComponent())
 	c = append(c, contextLinkComponents()...)
 	c = append(c, chatContextToolComponents()...)
 	c = append(c, M{"id": "core.files.read_text", "icon": "/admin/assets/workflow-icons/core.review.svg", "name": "Прочитать текст файла", "llm_instructions": "Читает PDF и UTF-8 текст TXT, Markdown, CSV, YAML, JSON из хранилища ядра. YAML/JSON возвращаются как текст, без исполнения тегов или валидации структуры. Для Office используй инструмент установленного плагина из read_tools. Следующую страницу читай через next_offset.", "version": 1, "parameters_schema": toolObject(M{"file_id": M{"type": "string", "format": "uuid"}, "offset": M{"type": "integer", "minimum": 0}, "limit": M{"type": "integer", "minimum": 1, "maximum": 20000}}, "file_id"), "output_schema": M{"type": "object"}, "outputs": []string{"Далее"}, "reads": []string{}, "writes": []string{"context.tool_result"}, "tool": true, "builtin": true, "idempotent": true, "side_effects": false})
@@ -263,6 +265,8 @@ func (q *request) workflowSeed() {
 }
 func (q *request) workflowCatalog() []M {
 	items := workflowBuiltinComponents()
+	items = append(items, artifactPreviewComponent())
+	items = append(items, artifactFallbackComponents()...)
 	items = append(items, q.workflowFunctionComponents()...)
 	for _, p := range q.workflowProviderRows(`SELECT p.id,p.package_id,p.capability_id,p.package_sha256,p.package_manifest,p.permissions,p.source_id,coalesce(s.label,p.package_manifest->>'label',p.id) AS label FROM plugin_installations p LEFT JOIN communication_sources s ON s.id=p.source_id WHERE ((p.source_id IS NULL AND p.package_manifest->>'kind'='tools') OR (s.enabled AND NOT s.configuration_deleted)) AND (package_manifest->'workflow_components' IS NOT NULL OR package_manifest->'tools' IS NOT NULL) AND p.enabled AND permissions ? 'workflow.execute' AND NOT is_template AND NOT p.is_adapter`) {
 		for _, raw := range pluginToolComponents(obj(p, "package_manifest")) {

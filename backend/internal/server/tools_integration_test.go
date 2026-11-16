@@ -569,3 +569,41 @@ func TestToolCatalogSlowEmbeddingMakesProgress(t *testing.T) {
 		t.Fatal("retry gap was measured from start instead of completion")
 	}
 }
+
+func TestBackgroundToolSearchWaitsForSlowSemanticEncoder(t *testing.T) {
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := must(io.ReadAll(r.Body))
+		if strings.Contains(string(body), "task: search result") {
+			select {
+			case <-time.After(2300 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		vector := make([]float32, ragDimensions)
+		vector[0] = 1
+		writeJSON(w, 200, M{"data": []M{{"index": 0, "embedding": vector}}})
+	}))
+	defer remote.Close()
+	t.Setenv("RAG_EMBEDDING_URL", remote.URL)
+	s := testServer(t)
+	policyJob(t, s, func(q *request) {
+		profile := must(ragCurrentProfile(q.ragContext()))
+		_, remaining := q.toolEmbeddingIndex(q.ragContext(), profile, q.toolCatalog(), 100)
+		if remaining != 0 {
+			t.Fatal("index incomplete", remaining)
+		}
+		result := q.searchToolsWithin("Найти действие для документа", 3, 8*time.Second, 6*time.Second)
+		if result["mode"] != "hybrid" {
+			t.Fatal("background search lost semantics after the interactive inference deadline", result["mode"])
+		}
+	})
+}
+
+func TestToolEmbeddingTextKeepsPurposeWithoutLargeSchema(t *testing.T) {
+	item := M{"name": "Рендер диаграммы", "description": "Преобразует сохранённый XML в изображение PNG", "instructions": strings.Repeat("Инструкция ", 5000), "input_schema": M{"description": strings.Repeat("SCHEMA_ONLY ", 20000)}, "artifact_io": M{"operation": "render", "input_media_types": []string{"application/xml"}, "output_media_type": "image/png"}}
+	text := toolEmbeddingText(item)
+	if len([]rune(text)) > 2500 || !strings.Contains(text, "Рендер диаграммы") || !strings.Contains(text, "image/png") || strings.Contains(text, "SCHEMA_ONLY") {
+		t.Fatal("semantic text lost its purpose or includes unbounded schema boilerplate")
+	}
+}

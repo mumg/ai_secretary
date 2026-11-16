@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -36,7 +37,7 @@ func resolveKnowledgeEvidence(result M, sources map[string]M) ([]M, []M) {
 		return notes, []M{{"note": -1, "evidence": -1, "reason": "Invalid knowledge notes structure"}}
 	}
 	for i, raw := range rawNotes {
-		note := pick(raw, "key", "title", "content")
+		note := pick(raw, "key", "title", "content", "object_id", "aspects")
 		details, quotes := []M{}, []string{}
 		add := func(index int, reason string) {
 			issues = append(issues, M{"note": i, "evidence": index, "reason": reason})
@@ -60,11 +61,14 @@ func resolveKnowledgeEvidence(result M, sources map[string]M) ([]M, []M) {
 			source := sources[str(ref, "source_id")]
 			start, end := int(num(ref, "start_line")), int(num(ref, "end_line"))
 			reason := ""
+			// One analysis reads one version of each source, so the version is
+			// the server's; a miscopied 64-character digest is not an error.
+			if source != nil {
+				detail["version"] = source["version"]
+			}
 			switch {
 			case source == nil:
 				reason = "Source was not read in this analysis"
-			case str(ref, "version") == "" || ref["version"] != source["version"]:
-				reason = "Source version does not match"
 			case num(ref, "start_line") != float64(start) || num(ref, "end_line") != float64(end) || start < 1 || end < start || end > int(num(source, "line_count")):
 				reason = "Invalid source line range"
 			default:
@@ -112,13 +116,15 @@ func resolveKnowledgeEvidence(result M, sources map[string]M) ([]M, []M) {
 			totalCharacters += len([]rune(str(detail, "quote")+str(detail, "path")+str(detail, "version"))) + 128
 		}
 		if totalCharacters > 40000 {
-			add(-1, "Resolved evidence and cards exceed 40000 characters; use fewer or smaller ranges")
+			add(-1, knowledgeOverflowReason)
 		}
 		note["evidence"], note["evidence_details"] = quotes, details
 		notes = append(notes, note)
 	}
 	if len(notes) > 64 {
-		issues = append(issues, M{"note": -1, "evidence": -1, "reason": "Too many document knowledge notes"})
+		for i := 64; i < len(notes); i++ {
+			issues = append(issues, M{"note": i, "evidence": -1, "reason": knowledgeOverflowReason})
+		}
 	}
 	return notes, issues
 }
@@ -151,4 +157,54 @@ func knowledgeEvidenceFailure(doc M, notes, issues []M) *documentKnowledgeFailur
 	snapshot := rejectedKnowledgeDiagnostic(doc, M{}, message)
 	snapshot["cards"], snapshot["cards_truncated"], snapshot["issues"] = cards, len(rejected) > len(cards), issues
 	return &documentKnowledgeFailure{message: message, diagnostic: snapshot}
+}
+
+const knowledgeOverflowReason = "Resolved evidence and cards exceed 40000 characters; use fewer or smaller ranges"
+
+// knowledgeOverflowOnly reports a response whose only problem is its size:
+// the cards that fit are valid and the rest belong to later portions.
+func knowledgeOverflowOnly(notes, issues []M) ([]M, bool) {
+	if len(issues) == 0 {
+		return notes, false
+	}
+	over := map[int]bool{}
+	for _, issue := range issues {
+		if issue["reason"] != knowledgeOverflowReason || num(issue, "note") < 0 {
+			return nil, false
+		}
+		over[int(num(issue, "note"))] = true
+	}
+	kept := []M{}
+	for i, note := range notes {
+		if !over[i] {
+			kept = append(kept, note)
+		}
+	}
+	return kept, len(kept) > 0
+}
+
+// knowledgeValidCards keeps the cards without issues once the model failed to
+// repair its references. One card citing a whole section must not discard the
+// analysis of a document: the dropped cards are reported and their objects are
+// asked for again in portions. A malformed answer is never partially accepted.
+func knowledgeValidCards(notes, issues []M) ([]M, []M, bool) {
+	reasons := map[int][]string{}
+	for _, issue := range issues {
+		index := int(num(issue, "note"))
+		if index < 0 || index >= len(notes) {
+			return nil, nil, false
+		}
+		if reason := str(issue, "reason"); !slices.Contains(reasons[index], reason) {
+			reasons[index] = append(reasons[index], reason)
+		}
+	}
+	kept, dropped := []M{}, []M{}
+	for i, note := range notes {
+		if len(reasons[i]) == 0 {
+			kept = append(kept, note)
+			continue
+		}
+		dropped = append(dropped, M{"key": note["key"], "title": note["title"], "object_id": note["object_id"], "reasons": reasons[i]})
+	}
+	return kept, dropped, true
 }

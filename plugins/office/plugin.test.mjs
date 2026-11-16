@@ -95,3 +95,9 @@ test('source extraction stops polling when cancelled',async()=>{
  await assert.rejects(transport({filename:'sample.docx',data_base64:'Ynl0ZXM='},{signal:controller.signal}),/Cancelled/);
  assert.equal(calls,1);
 });
+
+test('PPTX reports the actual font requirement as plugin-owned output',async()=>{
+ const result=await handlers().create_pptx({filename:'neutral.pptx',theme:{font:'MTS Sans'},slides:[{id:'neutral',blocks:[]}]});
+ assert.ok(result.viewing_requirements.some(value=>value.includes('MTS Sans')&&value.includes('не встроены')));
+ assert.ok(result.binary_output);
+});

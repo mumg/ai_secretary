@@ -23,7 +23,9 @@ func (q *request) chatAgentProgress(id, stepID any, agent M, progressed bool, li
 	q.exec(`UPDATE chat_requests SET control_state='PAUSED',updated_at=now() WHERE id=$1`, id)
 	message := q.contactText("Выполнение приостановлено: AI повторяет шаги без продвижения. Напишите уточнение или попросите продолжить в чате.", "Execution paused: AI is repeating steps without progress. Clarify or ask to continue in the chat.", "执行已暂停：AI 重复步骤但未取得进展。请在聊天中补充说明或要求继续。")
 	reason := bounded(str(agent, "last_problem"), 2000)
-	if reason != "" {
+	if feedback := obj(agent, "completion_feedback"); len(feedback) > 0 && feedback["valid"] == false {
+		message += "\n\n" + q.contactText("Не удалось подтвердить итог по источникам. Найденные материалы и рабочие результаты сохранены.", "The result could not be verified against its sources. Found materials and working results were saved.", "未能根据来源确认最终结果。已保留找到的资料和工作结果。")
+	} else if reason != "" {
 		message += "\n\n" + q.contactText("Причина: ", "Reason: ", "原因：") + reason
 	}
 	q.chatActivity(id, toString(stepID)+":stalled:"+fmt.Sprint(agent["turn"]), "assistant", message, M{"reason": reason})

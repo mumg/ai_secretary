@@ -57,3 +57,41 @@ func TestChatPromptSendsOnlyRelevantScenarioRules(t *testing.T) {
 		}
 	}
 }
+
+// A table asked for in chat stays in the answer: planning, the goal review
+// and the completion review all treat an unrequested file as a changed result.
+func TestChatTableRequestStaysInChatAnswer(t *testing.T) {
+	planning := chatPipelinePrompt("planning", M{"user_request": "Собери сведения по вымышленным продуктам и сведи в таблицу"})
+	if !strings.Contains(planning, "Markdown-таблицу в тексте ответа") || !strings.Contains(planning, "Файл создавай, только если пользователь его назвал") {
+		t.Fatal("planning does not keep a requested table in the chat answer")
+	}
+	if !strings.Contains(chatGoalReviewPrompt, "понимание с созданием файла вместо ответа в чате — faithful=false") {
+		t.Fatal("goal review accepts an unrequested file format")
+	}
+	if !strings.Contains(chatCompletionReviewPrompt, "ссылка на созданный файл их не заменяет") {
+		t.Fatal("completion review accepts a file link instead of the requested table")
+	}
+}
+
+// A request to analyze indexed documents again is an application change the
+// user can grant explicitly; the review sees it in the permission catalog.
+func TestChatPermissionCatalogNamesKnowledgeReanalysis(t *testing.T) {
+	for _, permission := range chatPermissionCatalog() {
+		if permission["flag"] == "app_admin" && strings.Contains(str(permission, "grants"), "повторно проанализировать документы или папки базы знаний") {
+			return
+		}
+	}
+	t.Fatal("app_admin does not name knowledge reanalysis")
+}
+
+// A reanalysis chat promised "documents analyzed" and polled the list until the
+// repetition guard paused it; queued background work completes after the answer.
+func TestChatQueuedBackgroundWorkIsNotAwaited(t *testing.T) {
+	planning := chatPipelinePrompt("planning", M{"user_request": "Повторно проанализируй документы вымышленной папки"})
+	if !strings.Contains(planning, "не обещай в нём завершения фоновой обработки, не жди её и не опрашивай статус повторно") {
+		t.Fatal("planning waits for queued background work")
+	}
+	if !strings.Contains(chatBatchVerificationPrompt, "требует исправить ожидаемый результат шага, а не повторных опросов статуса") {
+		t.Fatal("verification does not redirect a queued result to a corrected step")
+	}
+}

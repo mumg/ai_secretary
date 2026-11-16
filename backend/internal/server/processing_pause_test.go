@@ -112,3 +112,30 @@ func TestProcessingPauseReleasesWaitingSlotForChat(t *testing.T) {
 		t.Fatal("resume did not release background analysis")
 	}
 }
+
+func TestPausedProcessingAdmitsArtifactWorkOwnedByChat(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "PUT", "/api/v1/system/processing/pause", M{"paused": true}, 200)
+	for _, purpose := range []AnalysisPurpose{"artifact_plan", "artifact_generate"} {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		_, err := s.job(ctx, func(q *request) bool {
+			q.workflowRun = M{"object_type": "chat"}
+			slot, e := q.acquireAnalysisSlot(ctx, M{"max_parallel_requests": 1}, AnalysisRequest{Purpose: purpose})
+			if e != nil {
+				panic(e)
+			}
+			check(slot.Rollback(ctx))
+			q.workflowRun = M{"object_type": "event"}
+			allowed, e := q.llmAdmissionAllowed(s.Pool, AnalysisRequest{Purpose: purpose}, M{})
+			check(e)
+			if allowed || !q.processingPaused() {
+				t.Fatal("background pause was bypassed or changed")
+			}
+			return true
+		})
+		cancel()
+		if err != nil {
+			t.Fatal("chat artifact operation was blocked by background pause", purpose, err)
+		}
+	}
+}

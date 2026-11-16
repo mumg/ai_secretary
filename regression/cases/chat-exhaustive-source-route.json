@@ -1,0 +1,16 @@
+{
+  "id": "chat-exhaustive-source-route",
+  "kind": "chat_exhaustive_source_route",
+  "status": "implemented",
+  "condition": "A business user requests the complete technology and version list for every service of one fictional product. A source contains two services and eighteen technology entries, including one unknown version.",
+  "reported_behavior": "The single-product request is treated as a point archive question. The answer stops after the beginning of a ranked text fragment and says that the source is truncated instead of obtaining the remaining data.",
+  "expected_behavior": "Classify source completeness separately from the count of named products. Exhaustive requests enter planned source collection and completion verification; ordinary point facts retain the short search path. Read the complete required source set, preserve service ownership and mark unknown versions.",
+  "checks": [
+    "TestChatExhaustiveSourceIntentCannotUseSnippetOnlyAnswer",
+    "TestChatSelectedSkillRouteKeepsCompleteSourceScope",
+    "TestChatAutomaticSkillRouteKeepsCompleteSourceScope"
+  ],
+  "live_checks": [
+    "TestLiveChatMemoryCoverageFromRequest"
+  ]
+}

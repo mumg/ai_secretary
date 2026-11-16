@@ -1,0 +1,15 @@
+{
+  "id": "chat-knowledge-source-continuation",
+  "kind": "chat_knowledge_source_continuation",
+  "status": "implemented",
+  "condition": "A fictional technology-table request spans more than one page of analyzed objects and includes source levels stored by both skill ID and title.",
+  "reported_behavior": "The model rereads serialized result JSON instead of advancing the source enumeration. Large metadata crowds out card facts, and an ID/title mismatch excludes an available product.",
+  "expected_behavior": "Expose unchanged facet-card texts with an explicit scoped next-page call, address metadata separately, normalize levels using the source skill dictionary, and stop budget compaction once enough evidence fits.",
+  "checks": [
+    "TestChatKnowledgeFacetViewKeepsFactsAndSourceContinuation",
+    "TestKnowledgeObjectNextPageKeepsScopeAndAspect",
+    "TestKnowledgeObjectListingUsesSourceLevelDictionary",
+    "TestChatContextStopsCompactingWhenEvidenceFits",
+    "TestKnowledgeObjectReferenceCannotEraseKnownOwnership"
+  ]
+}

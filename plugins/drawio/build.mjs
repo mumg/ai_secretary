@@ -48,4 +48,6 @@ for (const name of ["@xmldom/xmldom", "pako"]) {
   );
 }
 notices.push(await readFile("../../plugin-sdk/LICENSE", "utf8"));
+notices.push("drawio-c4-layout@0.1.0 document helpers: MIT per package metadata. See document-ORIGIN.md.");
+notices.push("c4-autolayout@1.2.0: user-provided internal source (UNLICENSED). See layout-ORIGIN.md.");
 await writeFile("dist/THIRD_PARTY_NOTICES.txt", notices.join("\n\n"));

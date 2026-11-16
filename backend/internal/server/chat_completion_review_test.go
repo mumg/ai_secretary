@@ -249,3 +249,27 @@ func TestDynamicChatCatalogLookupCanCompleteWithSearchEvidence(t *testing.T) {
 		t.Fatal("generic verification imposed an unrelated data-reading workflow", row["status"], calls.Load(), reviews.Load())
 	}
 }
+
+func TestChatCompletionReviewUsesSourcesInsteadOfPriorBatchVerdicts(t *testing.T) {
+	s := testServer(t)
+	turn := chatContextFixture(t, s, "", "Покажи учебные технологии таблицей.", false)
+	reviews := 0
+	chatWorkflowModel(t, s, func(M) any { return M{"action": "answer", "answer": "Учебный ответ"} }, nil, nil, func(input M) any {
+		reviews++
+		if input["batch_verification"] != nil || input["verified_batch_checkpoint"] != nil {
+			t.Error("an independent final review received a prior model verdict as evidence")
+		}
+		if !strings.Contains(string(workflowJSON(input["observations"])), "DemoRuntime 3.2") || (!strings.Contains(str(obj(input, "proposed_decision"), "answer"), "DemoRuntime") || !strings.Contains(str(obj(input, "proposed_decision"), "answer"), "3.2")) {
+			t.Error("the fresh source or proposed table disappeared")
+		}
+		return M{"valid": true, "issues": []string{}}
+	})
+	artifactTestJob(t, s, func(q *request) {
+		agent := M{"batch_verification": M{"verified": false, "checks": []M{{"evidence": "Прежняя таблица ещё не показана"}}}, "verified_batch_checkpoint": M{"verified": true, "checks": []M{{"evidence": "Прежний пересказ значений"}}}}
+		before := hash(agent)
+		result := q.chatCompletionReview(turn, turn, agent, M{"answer": "| Технология | Версия |\n|---|---|\n| DemoRuntime | 3.2 |", "completion": M{"status": "achieved"}}, []M{{"tool_id": "core.context.refresh", "status": "COMPLETED", "result": M{"text": "DemoRuntime 3.2"}}}, q.toolCatalog())
+		if !boolean(result, "valid") || reviews != 1 || hash(agent) != before {
+			t.Fatal("fresh verification changed durable batch history")
+		}
+	})
+}

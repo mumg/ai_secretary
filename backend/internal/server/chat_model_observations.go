@@ -48,6 +48,13 @@ func chatModelObservations(rows []M, window ...int) []M {
 	out := []M{}
 	for i, row := range rows {
 		v := workflowClone(row)
+		if row["tool_id"] == "core.knowledge.objects" && str(obj(row, "arguments"), "aspect") != "" {
+			// Facet pages are bounded source records, like memory search. Keep
+			// their requested facts in executor inputs too; a generic per-result
+			// digest would erase them before the total context budget is fitted.
+			out = append(out, chatKnowledgeFacetObservation(v))
+			continue
+		}
 		if row["tool_id"] == "core.chat_context.save" || row["tool_id"] == "core.chat_context.patch" {
 			args := obj(v, "arguments")
 			if retained[i] {
@@ -118,6 +125,7 @@ func chatModelObservations(rows []M, window ...int) []M {
 					obj(v, "result")["instruction"] = "Прочитай материал заново через core.knowledge.read с исходными id/version или продолжи с next_offset."
 				}
 				if row["tool_id"] == "core.memory.read" {
+					v["result"] = pick(obj(row, "result"), "id", "revision", "card_key", "object_id", "offset", "end_offset", "total", "next_offset", "text_complete", "source_truncated", "query", "match_found")
 					obj(v, "result")["instruction"] = "Текст старой страницы памяти скрыт. Для продолжения используй исходный id записи и next_offset через core.memory.read."
 				}
 				if row["tool_id"] == "core.chat_context.read_message" {
@@ -143,13 +151,20 @@ func chatModelObservations(rows []M, window ...int) []M {
 // compaction. Losing a committed revision makes an old source look current.
 func chatResultControlFacts(result M) M {
 	control := M{}
-	for _, key := range []string{"id", "revision", "ok", "status", "state", "total_errors", "total_warnings", "slides_count"} {
+	for _, key := range []string{"id", "revision", "ok", "status", "state", "total_errors", "total_warnings", "slides_count", "total", "offset", "next_offset", "has_more"} {
 		switch value := result[key].(type) {
 		case string:
 			control[key] = bounded(value, 160)
 		case bool, int, int64, float64:
 			control[key] = value
+		case nil:
+			if _, present := result[key]; present {
+				control[key] = nil
+			}
 		}
+	}
+	if next := obj(result, "next_page"); next["tool_id"] == "core.knowledge.objects" {
+		control["next_page"] = workflowClone(next)
 	}
 	if ref := obj(result, "context_ref"); validUUID(str(ref, "id")) && num(ref, "revision") > 0 {
 		control["context_ref"] = pick(ref, "id", "revision", "previous_revision")

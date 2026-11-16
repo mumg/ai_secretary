@@ -230,7 +230,8 @@ func TestChatDecisionCallsRequestReasoningAndFallBackWhenUnsupported(t *testing.
 	}))
 	defer model.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "ollama", "base_url": model.URL, "model": "synthetic-model"}}}, 200)
-	review := AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: chatGoalReviewPrompt, Reasoning: true, Input: M{"goal_review": true, "user_request": "Synthetic"}}
+	// Verification deliberately disables reasoning; exercise the planning transport here.
+	review := AnalysisRequest{Purpose: "chat_tools", Prompt: "Return a synthetic planning answer.", Reasoning: true, Input: M{"user_request": "Synthetic"}}
 	policyJob(t, s, func(q *request) {
 		if !boolean(q.llmThinkingConfig(review, q.llmRoute("chat_tools")), "thinking_effective") {
 			t.Fatal("decision call does not request reasoning by default")
@@ -277,7 +278,8 @@ func TestCompatibleServerRejectingReasoningEffortKeepsTemplateSwitch(t *testing.
 	}))
 	defer model.Close()
 	call(t, s, "PUT", "/api/v1/admin/settings", M{"settings": M{"llm": M{"provider": "openai_compatible", "base_url": model.URL, "model": "synthetic-compatible"}}}, 200)
-	review := AnalysisRequest{Purpose: "chat_tools", Schema: "ChatGoalReview", Prompt: chatGoalReviewPrompt, Reasoning: true, Input: M{"goal_review": true, "user_request": "Synthetic"}}
+	// Verification deliberately disables reasoning; exercise the planning transport here.
+	review := AnalysisRequest{Purpose: "chat_tools", Prompt: "Return a synthetic planning answer.", Reasoning: true, Input: M{"user_request": "Synthetic"}}
 	for i := 0; i < 2; i++ {
 		if _, err := s.job(context.Background(), func(q *request) bool { must(q.analysisValue(review)); return true }); err != nil {
 			t.Fatal("rejected reasoning_effort was not retried without it", err)

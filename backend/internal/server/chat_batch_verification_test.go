@@ -263,8 +263,11 @@ func TestChatBatchPartialAchievementStillRequiresRemainingWork(t *testing.T) {
 		if len(workflowRecords(input["achievements_to_verify"])) != 2 {
 			t.Error("whole-goal review lost the original explicitly listed criteria")
 		}
-		if !boolean(obj(input, "verified_batch_checkpoint"), "verified") {
-			t.Error("whole-goal review lost the actual batch verification evidence")
+		if input["verified_batch_checkpoint"] != nil || input["batch_verification"] != nil {
+			t.Error("independent whole-goal review received a previous model verdict")
+		}
+		if !sections["plugins"] {
+			t.Error("whole-goal review lost the completed source observation")
 		}
 		valid := sections["plugins"] && sections["sources"]
 		issues := []string{}

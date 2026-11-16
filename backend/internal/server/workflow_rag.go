@@ -6,6 +6,16 @@ func (q *request) workflowRAGLexical(env M) {
 	if current["version"] != doc["version"] {
 		fail(409, "Document changed before indexing")
 	}
+	metadata := obj(current, "metadata")
+	// A file queued again only for knowledge analysis keeps its chunks and
+	// their embeddings.
+	if obj(metadata, "knowledge_refresh")["pending"] == true || obj(metadata, "knowledge_deferred")["released"] == true {
+		existing := q.one("SELECT count(*) FILTER (WHERE version=$2) AS current,count(*) AS total FROM rag_chunks WHERE document_id=$1", doc["id"], doc["version"])
+		if num(existing, "current") > 0 && num(existing, "current") == num(existing, "total") {
+			c["index"] = M{"chunks": int(num(existing, "current")), "lexical_ready": true, "version": doc["version"]}
+			return
+		}
+	}
 	chunks := ragSplit(str(doc, "content"))
 	q.exec("DELETE FROM rag_chunks WHERE document_id=$1", doc["id"])
 	for i, chunk := range chunks {

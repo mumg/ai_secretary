@@ -1,5 +1,7 @@
 package server
 
+import "strings"
+
 // Keep evidence of the contracts actually sent after context packing. This is
 // capability evidence only; it never proves that a tool action was performed.
 func (q *request) chatRecordOfferedTools(requestID string, input M) {
@@ -22,7 +24,7 @@ func (q *request) chatRecordOfferedTools(requestID string, input M) {
 	q.wfExec(`INSERT INTO wf_sessions(id,view) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET view=excluded.view,updated_at=now()`, "chat-tools-offered:"+requestID, workflowJSON(view))
 }
 
-func (q *request) chatOfferedToolsEvidence(original, agent M) []M {
+func (q *request) chatOfferedToolsEvidence(original, agent M, claims ...string) []M {
 	items := []M{}
 	rows := q.wfRows(`SELECT view FROM wf_sessions WHERE id=$1`, "chat-tools-offered:"+str(original, "id"))
 	if len(rows) == 0 {
@@ -40,6 +42,11 @@ func (q *request) chatOfferedToolsEvidence(original, agent M) []M {
 		}
 		item := pick(entry, "tool_id", "input_schema_digest", "instructions_available", "input_schema_available", "context_reference_only")
 		item["name"], item["inspection_required"] = current["name"], current["inspection_required"]
+		if strings.Contains(strings.Join(claims, " "), str(entry, "tool_id")) && boolean(entry, "input_schema_available") && hash(current["input_schema"]) == str(entry, "input_schema_digest") {
+			// A digest identifies a declaration but cannot prove its fields.
+			// Supply only named, unchanged schemas from the actual offer.
+			item["input_schema"] = workflowClone(obj(current, "input_schema"))
+		}
 		items = append(items, item)
 	}
 	return items

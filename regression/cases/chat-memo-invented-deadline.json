@@ -1,0 +1,9 @@
+{
+  "id": "chat-memo-invented-deadline",
+  "kind": "chat_memo_invented_deadline",
+  "status": "implemented",
+  "condition": "A business user asks for a short text memo with three topics: check dates, agree a budget, name an owner. No execution deadline is provided.",
+  "reported_behavior": "The generated memo adds an unrequested execution deadline at the end of the current work week. File generation, preview and clipboard checks all pass despite the semantic error.",
+  "expected_behavior": "Review the actual saved prose against the request before delivery. Reject new unconfirmed deadlines or obligations, preserve the source for internal correction and recheck the changed revision. An unverified generated draft is not an authoritative baseline.",
+  "checks": ["TestArtifactTextRejectsInventedDeadlineAndRechecksRevision"]
+}

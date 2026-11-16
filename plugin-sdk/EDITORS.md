@@ -1,5 +1,8 @@
 # Embedded editors
 
+Mandatory authoring and acceptance rules:
+[plugin requirements](../requirements/plugins/authoring.md).
+
 Behavioral contract: [requirements](../requirements/plugins/editors-and-rendering.md).
 
 Tool packages with `file_transport: "binary"` can declare `editors`:
@@ -68,7 +71,7 @@ The tool returns results through existing binary/preview output, never a local p
 atomically creates a new immutable file and advances the document head. A stale
 input fails with 409. Interactive save uses revision and package digest, and can
 create an independent copy. Links to older revisions open the current editor;
-downloads retain their immutable bytes. Disabling a plugin stops its editor,
+downloads retain their immutable bytes. Removing a plugin stops its editor,
 but keeps source files downloadable.
 
 Desktop packages run `editor-worker.cjs` through their bundled Electron executable.

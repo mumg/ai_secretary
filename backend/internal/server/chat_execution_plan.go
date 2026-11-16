@@ -91,6 +91,11 @@ func (q *request) chatExecutionPlanCommit(state, agent, original M) {
 		return
 	}
 	previous := obj(agent, "execution_plan")
+	if previous["revision"] == state["revision"] && len(obj(agent, "replan_request")) == 0 {
+		// An unchanged acknowledgement must not erase a verified checkpoint
+		// or turn its goal assessment back into execution of the same plan.
+		return
+	}
 	if previous["revision"] != state["revision"] {
 		kind, title := "execution_plan_created", "План выполнения принят"
 		if len(previous) > 0 {
@@ -147,4 +152,24 @@ func (q *request) chatExecutionPlanAccept(decision, agent, original, current M) 
 	delete(agent, "decision_error")
 	chatResolveRejectedDecisions(agent)
 	return ""
+}
+
+// Retire only an old, empty verification envelope for a core-rendered text
+// reply. There are no dispatched or reused calls to settle or effects to infer.
+func chatRetireLegacyReplyBatch(agent M) bool {
+	batch := obj(agent, "step_batch")
+	state := obj(agent, "execution_plan")
+	step := chatExecutionPlanCurrent(state)
+	if len(batch) == 0 || batch["step_id"] != step["id"] || batch["plan_revision"] != state["revision"] || obj(batch, "finish")["action"] != "verify" || len(stringsArray(batch["run_ids"])) > 0 || len(workflowRecords(batch["reused_reads"])) > 0 || num(batch, "invalid_calls") > 0 {
+		return false
+	}
+	probe := workflowClone(agent)
+	delete(probe, "step_batch")
+	if !chatLegacyMarkdownReplyAssessment(probe) {
+		return false
+	}
+	history := append(workflowRecords(agent["retired_reply_batches"]), workflowClone(batch))
+	agent["retired_reply_batches"] = history[max(0, len(history)-3):]
+	delete(agent, "step_batch")
+	return true
 }

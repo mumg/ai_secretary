@@ -1,0 +1,13 @@
+{
+  "id": "outgoing-self-commitment-missed",
+  "status": "implemented",
+  "condition": "The fictional mailbox owner writes an outgoing message: «Никита, учебный отчёт по поставкам я подготовлю сам. Тебе ничего делать не нужно.» The owner is the confirmed sender, and the recipient is a different known person.",
+  "reported_behavior": "Two complete real-Qwen3.8:27b runs disagree: one creates the owner personal task, the other creates no task. In the failing run, assignment_signals.user_is_author and eligible were true; both initial analysis and focused task extraction finished, but the focused response was empty. Neither run creates a delegation to the recipient.",
+  "expected_behavior": "Extract the concrete commitment as one personal task for the confirmed sender, with the exact commitment as evidence and no invented due date. Do not delegate the work to the recipient whom the sender explicitly releases from action.",
+  "verification": "TestFocusedOutgoingCommitmentPersistsPersonalTask verifies persisted results and evidence guards locally. Real-LLM end-to-end verification: TestLiveDelegationExtraction/self_promise and TestLiveDelegationLifecycle; see docs/diagnostics/delegation-extraction-live-2026-11-16.md.",
+  "kind": "outgoing_self_commitment",
+  "checks": [
+    "TestFocusedOutgoingCommitmentPersistsPersonalTask",
+    "TestLiveDelegationExtraction/self_promise"
+  ]
+}

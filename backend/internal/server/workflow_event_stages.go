@@ -131,7 +131,11 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 		mailing := obj(analysis, "mailing")
 		isMailing := event["event_type"] == "email" && boolean(mailing, "detected") && num(mailing, "confidence") >= 0.8
 		candidates, _ := analysis["tasks"].([]any)
-		if !isMailing && event["event_type"] == "email" && boolean(assignment, "eligible") && len(candidates) == 0 && q.initialAssignmentAllowed(event) && needsFocusedTaskCheck(str(event, "subject"), str(event, "analysis_delta")) {
+		completions := workflowRecords(analysis["completion_candidates"])
+		ownOutgoing := event["direction"] == "OUTGOING" && boolean(assignment, "user_is_author")
+		checkNew := len(candidates) == 0 && q.initialAssignmentAllowed(event) && (ownOutgoing || needsFocusedTaskCheck(str(event, "subject"), str(event, "analysis_delta")))
+		checkCompleted := ownOutgoing && len(tasks) > 0 && len(completions) == 0
+		if !isMailing && event["event_type"] == "email" && boolean(assignment, "eligible") && (checkNew || checkCompleted) {
 			analysis["task_extraction"] = M{"status": "PENDING", "attempts": 0, "next_at": now}
 		}
 		if !isMailing && event["event_type"] != "external_task" && boolean(assignment, "eligible") {
@@ -143,20 +147,8 @@ func (q *request) workflowEventStage(stage string, env M) bool {
 				q.taskCandidate(event, candidate, assignment, addresses, names, llm, contextRows...)
 			}
 		}
-		if event["direction"] == "OUTGOING" && !isMailing {
-			if completions, ok := analysis["completion_candidates"].([]any); ok {
-				for _, value := range completions {
-					c, ok := value.(map[string]any)
-					if !ok || num(c, "confidence") < num(llm, "possible_completion_confidence") {
-						continue
-					}
-					for _, t := range tasks {
-						if t["id"] == c["task_id"] {
-							q.updateTask(t["id"], M{"status": "POSSIBLY_COMPLETED", "evidence": c["evidence"]})
-						}
-					}
-				}
-			}
+		if !isMailing {
+			q.applyTaskCompletions(event, analysis, assignment, tasks, llm)
 		}
 
 		c["is_mailing"] = isMailing

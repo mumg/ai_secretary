@@ -1,6 +1,27 @@
 # Tool catalog integration
 
+Before implementing a tool, follow the mandatory
+[plugin authoring and acceptance requirements](../requirements/plugins/authoring.md).
+The requirements distinguish handler output, resource transport and the
+host-generated result; these are separate contracts.
+
 Packages can provide [embedded editors and browser rendering](EDITORS.md).
+
+Tools participating in the system artifact executor declare optional
+`artifact_io` metadata, validated by [tools.schema.json](tools.schema.json).
+It describes `operation`, `input_kind`, `input_media_types`, the file ID
+`input_parameter` (file ID or source text input), `output_kind`, `output_media_type`, and
+`updates_input`. `input_kind: "text"` binds the saved file's complete UTF-8
+source to the declared string parameter; existing `file` and `value` bindings
+retain their contracts. Optional `output_readable` and `output_language` declare
+file outputs suitable for a literal text preview. `input_readable` restricts a
+fallback consumer to such declared formats. Compatible graphical rendering takes
+priority over text preview and download. Optional `result_schema` validates the actual handler result
+before the executor advances. A failed result validation enters the ordinary
+repair path with the saved inputs and diagnostics. Semantic discovery ranks candidates before these compatibility
+checks. Handler arguments and transport retain their existing schemas.
+Behavior and compatibility requirements are in
+[tool packages](../requirements/plugins/tool-packages.md#описание-операций-над-артефактами).
 
 Skills can discover these tools and supply style resources: [skill integration](SKILLS.md).
 
@@ -11,7 +32,7 @@ A tool-only package declares `kind: "tools"`, `source_mode: "on_demand"` and
 root-level `tools`/`file_readers`. It has no source connection, source capabilities,
 configuration wizard or authentication flow. Server migration 0103 allows a null
 `source_id`; the plugin identity still owns execution leases and file grants.
-Installation enables these tools, and disabling the package removes them from
+Installation enables these tools, and uninstalling the package removes them from
 the catalog. See [requirements](../requirements/plugins/tool-packages.md).
 
 The optional root `runtime_files` array lists exact, SHA-256-covered package
