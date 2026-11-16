@@ -11,7 +11,8 @@ func chatToolSummary(tool M) M {
 }
 
 // chatDecisionTools sizes the offered contracts to the pipeline phase without
-// another model request. Planning cannot call tools, so it gets summaries.
+// another model request. Planning and assessment cannot call subject tools,
+// so both get summaries. Scoped preparation readers have separate contracts.
 // During execution a tool whose permission flag the goal review has already
 // decided not to set is listed but not callable; before that review every
 // contract stays complete because flags are set at the first effectful batch.
@@ -21,7 +22,7 @@ func chatDecisionTools(tools []M, pipeline string, agent, current M) []M {
 	out := make([]M, 0, len(tools))
 	for _, tool := range tools {
 		switch {
-		case pipeline == "planning":
+		case pipeline == "planning" || pipeline == "assessment":
 			tool = chatToolSummary(tool)
 		case decided && boolean(tool, "side_effects"):
 			if problem, _ := chatPermissionProblem(agent, current, tool); problem != "" {

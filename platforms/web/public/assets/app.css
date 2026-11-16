@@ -1390,6 +1390,9 @@ dialog select {
 .chat-preview figure img {display:block;width:100%;aspect-ratio:16 / 9;max-height:60vh;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px;}
 .chat-preview figcaption {margin-top:8px;color:var(--muted);}
 .preview-notes {white-space:pre-wrap;overflow-wrap:anywhere;}
+.preview-text-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;}
+.preview-source {white-space:pre;overflow:auto;max-height:60vh;padding:16px;border:1px solid var(--line);border-radius:8px;tab-size:2;}
+.preview-file-download a {overflow-wrap:anywhere;}
 
 .question.markdown, .chat-dialogue-message.markdown, .object-chat-answer.markdown {
   white-space: normal;

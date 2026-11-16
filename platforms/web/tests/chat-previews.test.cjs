@@ -1,5 +1,44 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {JSDOM}=require('jsdom');
+
+test('readable fallback escapes the full source and copies its exact text',async t=>{
+ const dom=new JSDOM('<div id="host"></div>',{url:'http://localhost',runScripts:'outside-only'});t.after(()=>dom.window.close());
+ const w=dom.window,host=w.document.querySelector('div'),text='flowchart LR\n A[<script>alert(1)</script>] --> B[Учебный текст]\n';let copied;
+ Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async value=>{copied=value;}}});
+ w.eval(fs.readFileSync(path.join(__dirname,'../public/assets/chat-previews.js'),'utf8'));
+ const item={preview_id:'text-preview',format:'text',language:'mermaid',text_url:'/api/v1/chat/sessions/s/previews/p/text',source_file:{id:'f',filename:'sample.mmd',download_url:'/api/v1/files/f/download'},pages:[]};
+ const c=w.SecretaryChatPreviews.create({host,api:async url=>url.endsWith('/text')?{text}:{items:[item]}});t.after(()=>c.destroy());
+ await c.refresh('s');await new Promise(r=>setImmediate(r));
+ assert.equal(host.querySelector('pre code').textContent,text);assert.equal(host.querySelector('script'),null);assert.equal(host.querySelector('img'),null);
+ host.querySelector('[data-preview-copy]').click();await new Promise(r=>setImmediate(r));
+ assert.equal(copied,text);assert.match(host.querySelector('[data-preview-copy]').textContent,/Скопировано/);
+ assert.equal(host.querySelector('[download="sample.mmd"]').getAttribute('href'),'/api/v1/files/f/download');
+});
+
+test('download fallback offers the saved file without claiming a raster preview',async t=>{
+ const f=fixture(t);f.data={preview_id:'file-preview',format:'download',source_file:{id:'f',filename:'sample.drawio',download_url:'/api/v1/files/f/download'},pages:[]};
+ await f.controller.refresh('s');assert.match(f.host.querySelector('.preview-file-download').textContent,/Скачать файл.*sample.drawio/);
+ assert.equal(f.host.querySelector('img'),null);assert.equal(f.host.querySelector('pre'),null);assert.equal(f.host.querySelector('[data-preview-copy]'),null);assert.equal(f.calls.length,1);
+});
+
+test('late text response cannot appear after switching conversations',async t=>{
+ const dom=new JSDOM('<div id="host"></div>',{url:'http://localhost',runScripts:'outside-only'});t.after(()=>dom.window.close());
+ const w=dom.window,host=w.document.querySelector('div');let resolve;
+ w.eval(fs.readFileSync(path.join(__dirname,'../public/assets/chat-previews.js'),'utf8'));
+ const c=w.SecretaryChatPreviews.create({host,api:async url=>url.endsWith('/text')?new Promise(r=>resolve=r):{items:[{preview_id:'p',format:'text',text_url:'/api/v1/chat/sessions/a/previews/p/text',pages:[]}]}});t.after(()=>c.destroy());
+ await c.refresh('a');c.selectSession('b');resolve({text:'Содержимое другого учебного чата'});await new Promise(r=>setImmediate(r));
+ assert.equal(host.hidden,true);assert.doesNotMatch(host.textContent,/Содержимое другого/);
+});
+
+test('clipboard failure stays retryable and reports a safe message',async t=>{
+ const dom=new JSDOM('<div id="host"></div>',{url:'http://localhost',runScripts:'outside-only'});t.after(()=>dom.window.close());
+ const w=dom.window,host=w.document.querySelector('div'),errors=[];
+ Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async()=>{throw Error('private clipboard diagnostic');}}});
+ w.eval(fs.readFileSync(path.join(__dirname,'../public/assets/chat-previews.js'),'utf8'));
+ const c=w.SecretaryChatPreviews.create({host,onError:e=>errors.push(e),api:async url=>url.endsWith('/text')?{text:'Учебный текст'}:{items:[{preview_id:'p',format:'text',text_url:'/api/v1/chat/sessions/a/previews/p/text',pages:[]}]}});t.after(()=>c.destroy());
+ await c.refresh('a');await new Promise(r=>setImmediate(r));host.querySelector('[data-preview-copy]').click();await new Promise(r=>setImmediate(r));
+ assert.deepEqual(errors,['Не удалось скопировать текст']);assert.equal(host.querySelector('[data-preview-copy]').disabled,false);
+});
 function fixture(t){
  const dom=new JSDOM('<div id="host"></div>',{url:'http://localhost/app/',runScripts:'outside-only'});t.after(()=>dom.window.close());
  const w=dom.window,host=w.document.getElementById('host'),calls=[],errors=[];
@@ -93,4 +132,18 @@ test('one-page preview has no page picker and fifty pages use only two navigatio
  f.host.querySelector('[data-preview-step="-1"]').click();await f.controller.refresh();
  assert.equal(f.host.querySelector('img').getAttribute('src'),'/page/49');assert.equal(f.host.querySelector('.preview-page-count').textContent,'49 / 50');
  f.data={...f.data,pages:[f.data.pages[0]]};await f.controller.refresh();assert.equal(f.host.querySelector('.preview-pages'),null);assert.equal(f.host.querySelector('img').getAttribute('src'),'/page/1');
+});
+
+test('text loading failure hides transport diagnostics',async t=>{
+ const dom=new JSDOM('<div id="host"></div>',{runScripts:'outside-only'});t.after(()=>dom.window.close());
+ const w=dom.window,host=w.document.querySelector('div');
+ w.eval(fs.readFileSync(path.join(__dirname,'../public/assets/chat-previews.js'),'utf8'));
+ const c=w.SecretaryChatPreviews.create({host,api:async url=>{
+  if(url.endsWith('/text'))throw Error('SQL 42703 secret diagnostic');
+  return {items:[{preview_id:'p',format:'text',text_url:'/api/v1/chat/sessions/s/previews/p/text',pages:[]}]};
+ }});t.after(()=>c.destroy());
+ await c.refresh('s');await new Promise(r=>setImmediate(r));
+ assert.equal(host.querySelector('[role="alert"]').textContent,'Не удалось загрузить текст');
+ assert.doesNotMatch(host.textContent,/SQL|secret|42703/);
+ assert.equal(host.querySelector('[data-preview-copy]').disabled,true);
 });

@@ -1,0 +1,14 @@
+{
+  "id": "chat-rejected-read-batch-replay",
+  "kind": "chat_rejected_read_batch_replay",
+  "status": "implemented",
+  "condition": "A user asks for a technology table. The current step repeatedly lists objects with identical arguments after verification reports that technology values are missing.",
+  "reported_behavior": "The executor starts the same successful read-only calls again after negative batch verification. Each restart is counted as progress and no technology table is shown.",
+  "expected_behavior": "Reject an unchanged batch of completed subject reads before starting any calls, preserve prior results and failed-check feedback, and let the model choose the missing content or different arguments. Source refresh after intervening effects and scoped context rereads must remain possible.",
+  "checks": [
+    "TestChatRejectedReadBatchCannotRestartIdenticalCalls",
+    "TestChatRejectedReadBatchAllowsCorrectionsAndFreshReads",
+    "TestGrammarToolArgumentsKeepFiltersAfterScope"
+  ],
+  "cause": "The grammar closes optional fields that precede the first emitted argument; the model starts with the scope selector and cannot add the earlier aspect filter. Repeated identical reads are then counted as progress."
+}

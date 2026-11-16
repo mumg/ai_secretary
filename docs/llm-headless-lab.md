@@ -1,5 +1,31 @@
 # Локальная лаборатория LLM
 
+Для деловой приёмки чата используются наборы `user-journeys`,
+`business-acceptance`, `memory-coverage` и `artifact-application` из
+`regression/live/suites.json`. Методика и матрица сценариев находятся в
+[требованиях](../requirements/llm-headless-lab.md), результаты текущего прогона —
+в [отчёте приёмки](diagnostics/chat-business-acceptance-2026-11-15.md).
+В пользовательских репликах нет команд исправления инструментов или планов.
+Технические checkpoint-тесты учитываются отдельно.
+
+Проверка настоящего веб-интерфейса:
+`node platforms/web/tests/chat-business-browser.cjs dist/llm-lab-business-ui/state.json`.
+Сначала этот отдельный стенд запускается через `llm_lab.py --state-dir
+dist/llm-lab-business-ui start`. Нужен установленный Chrome/Chromium; допустим
+`CHROME_BIN`. Проверка принимает только состояние стенда под `dist/` текущего
+рабочего дерева. Она открывает UI, создаёт разговор, отправляет обычную просьбу
+о текстовой памятке, ждёт завершения, копирует и вставляет исходник в поле
+ввода без отправки, снова открывает сохранённый результат и проверяет узкий
+экран. API не подменяется. JSON-отчёт и скриншоты сохраняются в `artifacts/`
+этого стенда. Это отдельный явный прогон с настоящей LLM, а не часть обычных
+frontend-unit тестов.
+
+Файлы для `user-journeys` генерируются `scripts/chat_eval_fixtures.py --output
+dist/llm-lab/fixtures`; путь передаётся через `LIVE_CHAT_EVAL_FIXTURES`.
+Без этой переменной сохранена прежняя схема `LIVE_LLM_ARTIFACT_DIR/fixtures`.
+Набор также содержит отдельные технические проверки больших источников;
+для деловой приёмки выбираются сценарии с обычными пользовательскими репликами.
+
 Требования: [headless-стенд](../requirements/llm-headless-lab.md).
 Запускать из основного рабочего дерева в `devel`. Поддерживаются macOS и Linux.
 Python 3.10+, Go из `backend/go.mod`, Node.js 24 и PostgreSQL 17 с `pg_trgm`
@@ -91,6 +117,9 @@ python3 scripts/llm_lab.py chat 'Создай учебную C4 Context диаг
 работают без браузерного runtime.
 
 Наборы заданы в [regression/live/suites.json](../regression/live/suites.json).
+`source-pagination` проверяет реальной LLM синтетический журнал чтения: полная
+цепочка страниц принимается, а пропущенная середина отклоняется. Это отдельная
+проверка решения review, не приёмка пользовательского запроса целиком.
 `live` проверяет штатный чат и семантическую проверку наличия предпросмотра
 с реальной моделью; проверяет отключение рассуждений в фактическом запросе
 review. `regressions` запускает `TestReportedProcessingRegressions` без

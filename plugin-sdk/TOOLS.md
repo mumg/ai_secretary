@@ -10,8 +10,13 @@ Packages can provide [embedded editors and browser rendering](EDITORS.md).
 Tools participating in the system artifact executor declare optional
 `artifact_io` metadata, validated by [tools.schema.json](tools.schema.json).
 It describes `operation`, `input_kind`, `input_media_types`, the file ID
-`input_parameter` (file input), `output_kind`, `output_media_type`, and
-`updates_input`. Optional `result_schema` validates the actual handler result
+`input_parameter` (file ID or source text input), `output_kind`, `output_media_type`, and
+`updates_input`. `input_kind: "text"` binds the saved file's complete UTF-8
+source to the declared string parameter; existing `file` and `value` bindings
+retain their contracts. Optional `output_readable` and `output_language` declare
+file outputs suitable for a literal text preview. `input_readable` restricts a
+fallback consumer to such declared formats. Compatible graphical rendering takes
+priority over text preview and download. Optional `result_schema` validates the actual handler result
 before the executor advances. A failed result validation enters the ordinary
 repair path with the saved inputs and diagnostics. Semantic discovery ranks candidates before these compatibility
 checks. Handler arguments and transport retain their existing schemas.

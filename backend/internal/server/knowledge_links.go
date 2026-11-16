@@ -572,11 +572,11 @@ func knowledgeMatchingCards(content string, cards, objects []M, aspect, within s
 			continue
 		}
 		if used+len([]rune(text)) > budget {
-			out = append(out, M{"key": card["key"], "object_id": card["object_id"], "truncated": true})
+			out = append(out, M{"key": card["key"], "object_id": card["object_id"], "aspects": card["aspects"], "truncated": true, "offset": 0, "next_offset": 0, "total_chars": len([]rune(text))})
 			continue
 		}
 		used += len([]rune(text))
-		out = append(out, M{"key": card["key"], "object_id": card["object_id"], "aspects": card["aspects"], "text": text})
+		out = append(out, M{"key": card["key"], "object_id": card["object_id"], "aspects": card["aspects"], "text": text, "truncated": false, "offset": 0, "next_offset": nil, "total_chars": len([]rune(text))})
 	}
 	return out
 }

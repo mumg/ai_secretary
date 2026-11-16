@@ -116,6 +116,16 @@ func TestReviewsGetSkillResourceSummaries(t *testing.T) {
 		if str(obj(summary[0], "result"), "text") != "Synthetic guide text" {
 			t.Error("a mandatory resource keeps its text in reviews", summary[0])
 		}
+		before := hash(refs)
+		named := q.chatSkillResourceEvidence(refs, active, "Проверено содержание extra.md")
+		if str(obj(named[1], "result"), "text") != "Synthetic extra text" || hash(refs) != before {
+			t.Error("a named resource claim lost its actual immutable evidence")
+		}
+		unrelated := q.chatSkillResourceEvidence(refs, active, "Проверены данные источника")
+		if obj(unrelated[1], "result")["text"] != nil {
+			t.Error("unrelated optional resources should stay compact")
+		}
+
 		if extra := obj(summary[1], "result"); extra["text"] != nil || extra["path"] != "references/extra.md" || summary[1]["status"] != "loaded" {
 			t.Error("reviews must get only the summary of other resources", summary[1])
 		}
@@ -127,9 +137,11 @@ func TestDecisionToolsMatchPipelinePhase(t *testing.T) {
 	reader := M{"id": "core.chat_context.read", "name": "Read", "description": "Synthetic reader", "input_schema": toolObject(M{"id": M{"type": "string"}}, "id"), "instructions": "Reader instructions"}
 	tools := []M{memory, reader}
 	current := M{"user_updates": []any{}}
-	for _, tool := range chatDecisionTools(tools, "planning", M{}, current) {
-		if tool["input_schema"] != nil || tool["instructions"] != nil || tool["contract"] != "summary" || str(tool, "description") == "" {
-			t.Error("planning must get capability summaries", tool)
+	for _, phase := range []string{"planning", "assessment"} {
+		for _, tool := range chatDecisionTools(tools, phase, M{}, current) {
+			if tool["input_schema"] != nil || tool["instructions"] != nil || tool["contract"] != "summary" || str(tool, "description") == "" {
+				t.Error("planning must get capability summaries", tool)
+			}
 		}
 	}
 	undecided := chatDecisionTools(tools, "execution", M{}, current)

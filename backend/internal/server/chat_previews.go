@@ -58,6 +58,15 @@ func (q *request) previewPublic(row M) M {
 			out["source_file"] = q.pluginFileMetadata(files[0])
 		}
 	}
+	if mode := str(obj(row, "context_ref"), "presentation"); mode == "text" || mode == "download" {
+		out["preview_id"], out["format"], out["status"], out["pages"] = row["id"], mode, mode, []M{}
+		out["language"] = obj(row, "context_ref")["language"]
+		out["instruction"] = "Исходный файл предоставлен в текущем чате. Это не подтверждение графического рендера."
+		if mode == "text" {
+			out["text_url"] = fmt.Sprintf("/api/v1/chat/sessions/%s/previews/%s/text", str(row, "session_id"), str(row, "id"))
+		}
+		return out
+	}
 	out["instruction"] = "Запрошенные страницы отрендерены и показаны в AI-чате. Если пользователь просил показать их, запрос выполнен: заверши ответ. Не читай и не сохраняй макет снова без новых правок пользователя."
 	out["preview_id"] = row["id"]
 	out["pages"] = []M{}
@@ -222,6 +231,9 @@ func (q *request) chatPreviewContext(original M) []M {
 	out := []M{}
 	for _, row := range q.rows(`SELECT id,session_id,title,context_ref,created_at FROM chat_previews WHERE session_id=(SELECT session_id FROM chat_requests WHERE id=$1) ORDER BY created_at DESC LIMIT 5`, original["id"]) {
 		row["source"] = M{"reader": "core.chat_context.read_preview", "preview_id": row["id"]}
+		if mode := str(obj(row, "context_ref"), "presentation"); mode == "text" || mode == "download" {
+			row["format"], row["status"] = mode, mode
+		}
 		row["pages"] = q.rows("SELECT page_key,position,title,image_file_id AS file_id FROM chat_preview_pages WHERE preview_id=$1 ORDER BY position LIMIT 10", row["id"])
 		if display := q.previewPublic(row); display["display_revision"] != nil {
 			row["current_source_file"] = display["source_file"]
@@ -280,5 +292,12 @@ func (s *Server) chatPreviewRoutes() {
 			fail(422, "Предпросмотр повреждён")
 		}
 		return previewImageResponse{data}
+	})
+	s.route("GET "+base+"/{preview}/text", false, func(q *request) any {
+		session := q.id("session")
+		q.chatSession(session)
+		row := q.one("SELECT * FROM chat_previews WHERE id=$1 AND session_id=$2 AND context_ref->>'presentation'='text'", q.id("preview"), session)
+		file := q.one(`SELECT f.* FROM plugin_files f JOIN chat_session_files c ON c.file_id=f.id WHERE c.session_id=$1 AND f.id=$2 AND f.deleted_at IS NULL`, session, obj(row, "context_ref")["file_id"])
+		return M{"text": q.artifactFileText(file), "language": obj(row, "context_ref")["language"]}
 	})
 }

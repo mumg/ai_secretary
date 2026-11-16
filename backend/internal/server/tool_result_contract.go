@@ -18,6 +18,14 @@ func toolAcceptsContextReference(component M) bool {
 // Validate raw constraints in pluginBinaryOutput; they must not reject metadata
 // added by the host (e.g. additionalProperties:false or raw-only alternatives).
 func toolCatalogResultSchema(component M) M {
+	if format := str(component, "preview_format"); format == "text" || format == "download" {
+		properties := M{"id": M{"type": "string", "format": "uuid"}, "preview_id": M{"type": "string", "format": "uuid"}, "status": M{"const": format}, "format": M{"const": format}, "pages": M{"type": "array", "maxItems": 0}, "source_file": M{"type": "object", "required": []string{"id", "filename", "download_url"}}, "text_url": M{"type": "string"}, "language": M{"type": "string"}}
+		required := []string{"id", "preview_id", "status", "format", "pages", "source_file"}
+		if format == "text" {
+			required = append(required, "text_url")
+		}
+		return M{"type": "object", "required": required, "properties": properties}
+	}
 	if str(component, "preview_format") != "" {
 		previewRef := toolContextReferenceSchema()
 		// Inline and file-backed previews also use context_ref, without a

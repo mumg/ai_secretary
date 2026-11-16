@@ -41,27 +41,59 @@ func (q *request) workflowKnowledgeObjects(n workflowNode, env M) (string, []int
 	rows := q.rows(`SELECT d.id AS document_id,d.title,d.metadata->>'path' AS path,o AS object,
  (SELECT t.name FROM rag_folders f JOIN tags t ON t.id=f.project_id WHERE f.id=d.folder_id) AS space,
  d.metadata->'knowledge_analysis'->'cards' AS cards,
+ d.metadata->'knowledge_analysis'->'skill_ids' AS skill_ids,
  (SELECT m.content FROM memory_entries m WHERE m.origin_document_id=d.id AND m.origin_version=d.version AND m.status='ACTIVE' LIMIT 1) AS memory
  FROM rag_documents d CROSS JOIN LATERAL jsonb_array_elements(coalesce(d.metadata->'knowledge_analysis'->'objects','[]'::jsonb)) o
  WHERE `+where+` AND cardinality($1::text[])>=0 AND d.kind='file' AND d.metadata->'knowledge_analysis'->>'version'=d.version
  ORDER BY o->>'id',d.metadata->>'path'`, params...)
 	levels := M{}
+	skillIDs, seenSkills := []string{}, map[string]bool{}
+	for _, row := range rows {
+		for _, id := range stringsArray(row["skill_ids"]) {
+			if !seenSkills[id] {
+				seenSkills[id] = true
+				skillIDs = append(skillIDs, id)
+			}
+		}
+	}
+	vocabularies := map[string][]M{}
+	if len(skillIDs) > 0 {
+		for _, skill := range q.rows("SELECT id,metadata FROM installed_skills WHERE id=ANY($1::text[])", skillIDs) {
+			vocabularies[str(skill, "id")] = knowledgeSkillLevels(skill)
+		}
+	}
 	byID := map[string]M{}
 	order := []string{}
 	for _, row := range rows {
 		object := obj(row, "object")
+		vocabulary := []M{}
+		for _, id := range stringsArray(row["skill_ids"]) {
+			vocabulary = append(vocabulary, vocabularies[id]...)
+		}
+		knowledgeNormalizeLevels([]M{object}, vocabulary)
 		id := str(object, "id")
 		item := byID[id]
 		if item == nil {
 			item = M{"id": id, "name": object["name"], "level": object["level"], "documents": []M{}}
-			if chain := workflowRecords(object["chain"]); len(chain) > 0 {
-				item["chain"] = chain
+			for _, known := range vocabulary {
+				if strings.EqualFold(str(object, "level"), str(known, "title")) {
+					item["level_id"] = known["id"]
+					break
+				}
 			}
 			if space := str(row, "space"); space != "" {
 				item["space"] = space
 			}
 			byID[id] = item
 			order = append(order, id)
+		}
+		// A document can mention an object without its ownership. Such an
+		// earlier reference must not hide the chain from its definition.
+		if len(workflowRecords(item["chain"])) == 0 {
+			if chain := workflowRecords(object["chain"]); len(chain) > 0 {
+				knowledgeNormalizeLevels(chain, vocabulary)
+				item["chain"] = chain
+			}
 		}
 		item["documents"] = append(workflowRecords(item["documents"]), M{"id": row["document_id"], "title": row["title"]})
 		if aspect != "" {
@@ -79,7 +111,7 @@ func (q *request) workflowKnowledgeObjects(n workflowNode, env M) (string, []int
 	for _, id := range order {
 		item := byID[id]
 		levels[str(item, "level")] = int(num(levels, str(item, "level"))) + 1
-		if level != "" && !strings.EqualFold(str(item, "level"), level) {
+		if level != "" && !strings.EqualFold(str(item, "level"), level) && !strings.EqualFold(str(item, "level_id"), level) {
 			continue
 		}
 		if within != "" && id != within && !knowledgeSubtree([]M{{"id": id, "chain": item["chain"]}}, within)[id] {
@@ -100,6 +132,7 @@ func (q *request) workflowKnowledgeObjects(n workflowNode, env M) (string, []int
 		"instruction": "Перечень построен по анализу документов, а не по ранжированному поиску. Читай страницы до next_offset=null. Объекты без анализа текущей методикой (прежние или не проанализированные документы) в перечень не входят; их видно в core.knowledge.list."}
 	if offset+knowledgeObjectsPage < total {
 		result["next_offset"] = offset + knowledgeObjectsPage
+		result["next_page"] = knowledgeObjectsNextPage(args, result)
 	}
 	obj(env, "context")["tool_result"] = result
 	return "COMPLETED", []int{0}

@@ -80,6 +80,26 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 	}
 	window := M{"context_tokens": contextTokens, "output_tokens_reserved": reserve, "input_tokens_before": measure(), "reader": "core.chat_context.read_message"}
 	user["context_window"] = window
+	if coverage := chatKnowledgeSourceCoverage(workflowRecords(user["observations"])); len(coverage) > 0 {
+		user["source_coverage"] = coverage
+	}
+	chatIndexPriorBatchRationale(user)
+	if str(user, "pipeline_phase") == "assessment" || boolean(user, "completion_review") || boolean(user, "batch_achievement_review") {
+		rows := workflowRecords(user["observations"])
+		for _, row := range rows {
+			chatCompactKnowledgeFacetCards(row)
+		}
+		if len(rows) > 0 {
+			user["observations"] = rows
+			chatIndexFacetInstructions(user, rows)
+			chatIndexFacetReadbacks(user, rows)
+		}
+	}
+	chatClosedSourcePageView(user)
+	if rows := workflowRecords(user["observations"]); len(rows) > 1 {
+		chatDeduplicateObservationBodies(rows)
+		user["observations"] = rows
+	}
 	// Conversation history is an index into sources, not an ever-growing
 	// document pasted into every planning call. Message indexes stay stable.
 	for _, key := range []string{"history", "referenced_context", "dialogue"} {
@@ -127,30 +147,20 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 		// Addressable material goes first: stored results, optional tool
 		// contracts and the source object can be read again by reference. Keep
 		// the newest observation intact, especially a freshly read source page.
-		rows := workflowRecords(user["observations"])
-		for i := 0; i < len(rows)-1; i++ {
-			row := rows[i]
-			if llmTokenSize(row["result"]) > max(1, share/max(1, len(rows))) && validUUID(str(row, "run_id")) {
-				sourceRun := str(row, "run_id")
-				if row["tool_id"] == "core.execution.result" {
-					sourceRun = str(obj(row, "arguments"), "run_id")
-				}
-				if row["tool_id"] == "core.chat_context.read_message" {
-					page := pick(obj(row, "result"), "request_id", "field", "sha256", "offset", "next_offset", "total_chars", "has_more")
-					page["stored"], page["reader"] = true, "core.chat_context.read_message"
-					row["result"] = page
-				} else {
-					result := chatResultControlFacts(obj(row, "result"))
-					result["stored"], result["reader"], result["run_id"] = true, "core.execution.result", sourceRun
-					result["instruction"] = "Результат сохранён; context_ref и счётчики остаются фактическими. Детали читайте по исходному run_id."
-					row["result"] = result
-				}
+		// Preparation reads are newest-first, unlike workflow observations.
+		// Their bodies used to bypass this budget entirely.
+		preparation := workflowRecords(user["context_preparation"])
+		for i := len(preparation) - 1; i > 0 && measure() > limit; i-- {
+			row := preparation[i]
+			if boolean(row, "context_compacted") || !chatPlannerContextRead(str(row, "tool_id")) {
+				continue
+			}
+			if llmTokenSize(row["result"]) > max(1, share/max(1, len(preparation))) {
+				row["result"] = chatPreparationContextIndex(row)
 				row["context_compacted"] = true
+				user["context_preparation"] = preparation
 				changed = true
 			}
-		}
-		if len(rows) > 0 {
-			user["observations"] = rows
 		}
 		if measure() > limit {
 			tools := workflowRecords(user["tools"])
@@ -163,6 +173,88 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 				}
 			}
 		}
+		if measure() > limit && len(obj(user, "batch_verification")) > 0 && hash(user["batch_verification"]) == hash(user["verified_batch_checkpoint"]) {
+			user["batch_verification"] = M{"same_as": "/verified_batch_checkpoint"}
+			changed = true
+		}
+		if measure() > limit && len(workflowRecords(user["active_skills"])) > 0 && len(workflowRecords(user["available_skills"])) > 0 {
+			user["available_skills"] = []M{}
+			user["available_skills_reader"] = M{"tool_id": "core.skills.list", "arguments": M{}}
+			changed = true
+		}
+		if measure() > limit {
+			index := workflowRecords(user["working_context"])
+			for i, entry := range index {
+				if entry["overview"] != nil || entry["summary"] != nil {
+					index[i] = pick(entry, "id", "revision", "kind", "title", "updated_at")
+					changed = true
+				}
+			}
+			if len(index) > 0 {
+				user["working_context"] = index
+				user["working_context_reader"] = M{"tool_id": "core.chat_context.list", "arguments": M{}}
+			}
+		}
+		// A completed step's prose is a model claim, not primary evidence.
+		// Its immutable artifact keeps the full result available by revision.
+		plan := obj(user, "execution_plan")
+		completedRows := workflowRecords(plan["completed"])
+		if len(completedRows) > 0 {
+			plan["completed"] = completedRows
+			user["execution_plan"] = plan
+		}
+		for _, completed := range completedRows {
+			if measure() <= limit {
+				break
+			}
+			reader := obj(obj(completed, "artifact"), "reader")
+			if str(reader, "tool_id") != "" && llmTokenSize(completed["result"]) > 256 {
+				delete(completed, "result")
+				completed["result_content_included"] = false
+				changed = true
+			}
+		}
+		rows := workflowRecords(user["observations"])
+		if len(rows) > 0 {
+			user["observations"] = rows
+		}
+		// Keep requested facet facts ahead of addressable intermediate material.
+		// If they still cannot fit, retain their readers under the same budget.
+		for priority := 0; priority < 3 && measure() > limit; priority++ {
+			if priority == 2 {
+				changed = chatIndexFacetInstructions(user, rows) || changed
+			}
+			for i := 0; i < len(rows)-1 && measure() > limit; i++ {
+				row := rows[i]
+				facet := row["tool_id"] == "core.knowledge.objects" && str(obj(row, "arguments"), "aspect") != "" && len(workflowRecords(obj(row, "result")["items"])) > 0
+				if boolean(row, "context_compacted") || facet != (priority > 0) {
+					continue
+				}
+				if priority == 1 {
+					changed = chatCompactKnowledgeFacetCards(row) || changed
+					continue
+				}
+				if llmTokenSize(row["result"]) > max(1, share/max(1, len(rows))) && validUUID(str(row, "run_id")) {
+					sourceRun := str(row, "run_id")
+					if row["tool_id"] == "core.execution.result" {
+						sourceRun = str(obj(row, "arguments"), "run_id")
+					}
+					if row["tool_id"] == "core.chat_context.read_message" {
+						page := pick(obj(row, "result"), "request_id", "field", "sha256", "offset", "next_offset", "total_chars", "has_more")
+						page["stored"], page["reader"] = true, "core.chat_context.read_message"
+						row["result"] = page
+					} else {
+						result := chatResultControlFacts(obj(row, "result"))
+						result["stored"], result["reader"], result["run_id"] = true, "core.execution.result", sourceRun
+						result["instruction"] = "Результат сохранён; context_ref и счётчики остаются фактическими. Детали читайте по исходному run_id."
+						row["result"] = result
+					}
+					row["context_compacted"] = true
+					changed = true
+				}
+			}
+		}
+
 		// Large source-object content is also addressable via core.context.refresh.
 		if measure() > limit && len(obj(user, "object_context")) > 0 {
 			object := obj(user, "object_context")
@@ -221,7 +313,7 @@ func packChatInput(input M, system string, schema json.RawMessage, contextTokens
 	window["input_tokens_estimated"] = measure()
 	window["compacted"] = num(window, "input_tokens_before") > num(window, "input_tokens_estimated")
 	if measure() > limit {
-		return nil, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Контекст AI-чата не помещается в окно модели: оценка входа %d токенов, резерв ответа %d, окно %d. Обязательная цель и служебные инструкции не обрезаны.", measure(), reserve, contextTokens)}
+		return nil, &llmFailure{terminal: true, contextLimit: true, message: fmt.Sprintf("Не удалось собрать контекст AI-чата в текущем бюджете: оценка входа %d токенов, резерв ответа %d, бюджет %d. Исходная цель и сохранённые результаты не изменены.", measure(), reserve, contextTokens)}
 	}
 	return user, nil
 }
@@ -261,6 +353,14 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 	if len(input) == 0 {
 		return call.Input, call.Prompt, nil
 	}
+	if chatPipelineSchemaPhase(call.Schema, input) == "assessment" || call.Schema == "ChatBatchAchievementReview" || call.Schema == "ChatCompletionReview" {
+		if tools, present := input["tools"]; present {
+			// Also normalize envelopes saved before phase-specific contracts.
+			// Do this before fitting evidence: unused execution details must not
+			// evict the facts the assessor is supposed to verify.
+			input["tools"] = chatDecisionTools(workflowRecords(tools), "assessment", M{}, row)
+		}
+	}
 	input["request_source"] = chatMessageSource(row, "query")
 	chatModelExecutionTimeline(input, row)
 	updates := workflowRecords(workflowClone(M{"updates": row["user_updates"]})["updates"])
@@ -290,16 +390,28 @@ func (q *request) chatLLMInput(call AnalysisRequest, cfg M, outputTokens int) (a
 	}
 	if _, present := input["skill_resource_refs"]; present {
 		review := call.Schema == "ChatBatchAchievementReview" || call.Schema == "ChatCompletionReview"
-		input["skill_resources"] = q.chatSkillResourceContext(input["skill_resource_refs"], workflowRecords(input["active_skills"]), review)
+		if review {
+			claims := string(workflowJSON(pick(input, "achievements_to_verify", "proposed_decision", "execution_step")))
+			input["skill_resources"] = q.chatSkillResourceEvidence(input["skill_resource_refs"], workflowRecords(input["active_skills"]), claims)
+		} else {
+			input["skill_resources"] = q.chatSkillResourceContext(input["skill_resource_refs"], workflowRecords(input["active_skills"]))
+		}
 	}
 
 	if boolean(input, "classification_only") {
 		input["previous_tasks"] = q.chatPriorTasks(row)
 	}
 	system := call.Prompt + "\n" + chatContextWindowInstruction + "\n" + chatConversationMemoryInstruction
+	if len(chatKnowledgeSourceCoverage(workflowRecords(input["observations"]))) > 0 {
+		system += "\n" + chatSourceCoverageInstruction
+	}
 	var schema json.RawMessage
 	if call.Schema != "" {
 		schema = generationSchema(call.Schema, input)
+		if !openAIStrictHost(cfg) {
+			// Count the actual grammar alternatives, not just the source schema.
+			schema = grammarPropertyOrder(ollamaGrammarSchema(schema))
+		}
 	}
 	target := sharedLLMContext(cfg)
 	source := "runner_configuration"
