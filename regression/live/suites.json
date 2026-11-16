@@ -78,5 +78,9 @@
   "source-pagination": {
     "tags": "live_llm",
     "run": "^TestLive(SourceEnumerationPaginationReview|TechnologyInventoryIntent)$"
+  },
+  "delegation-extraction": {
+    "tags": "live_llm",
+    "run": "^TestLiveDelegation(Extraction|Lifecycle)$"
   }
 }

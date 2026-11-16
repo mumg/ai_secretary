@@ -105,6 +105,22 @@ func generationSchema(name string, user any) json.RawMessage {
 		}
 	}
 	base := llmWireSchemas[name]
+	if name == "OutgoingTaskActions" {
+		var schema M
+		check(json.Unmarshal(base, &schema))
+		input := obj(M{"input": user}, "input")
+		ids := []string{}
+		for _, task := range workflowRecords(input["active_tasks_in_thread"]) {
+			ids = append(ids, str(task, "id"))
+		}
+		completions := obj(obj(schema, "properties"), "completion_candidates")
+		if len(ids) == 0 {
+			completions["maxItems"] = 0
+		} else {
+			obj(obj(obj(obj(schema, "$defs"), "CompletionCandidate"), "properties"), "task_id")["enum"] = ids
+		}
+		return workflowJSON(schema)
+	}
 	if name == "ChatSkillSelection" {
 		var schema M
 		check(json.Unmarshal(base, &schema))

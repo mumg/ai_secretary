@@ -82,6 +82,19 @@ func TestReportedProcessingRegressions(t *testing.T) {
 			if tc.Status == "pending" {
 				t.Skip("Awaiting the documented live validation; this case is not counted as a passed regression")
 			}
+			if tc.Kind == "incoming_missing_deadline" {
+				TestFocusedIncomingTaskKeepsAbsentDeadline(t)
+				return
+			}
+			if tc.Kind == "mail_action_completion" {
+				TestFocusedTaskCompletionUsesCurrentOutgoingEvidence(t)
+				TestOutgoingTaskActionsConstrainCompletionReferences(t)
+				return
+			}
+			if tc.Kind == "outgoing_self_commitment" {
+				TestFocusedOutgoingCommitmentPersistsPersonalTask(t)
+				return
+			}
 			if tc.Kind == "chat_context_direct_reading" {
 				TestChatContextPreparationCoreContractsAlwaysKnown(t)
 				TestChatContextPreparationReadersSurviveCatalogReduction(t)
