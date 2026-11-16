@@ -1,0 +1,18 @@
+{
+  "id": "chat-knowledge-research-per-document",
+  "kind": "chat_knowledge_research_per_document",
+  "status": "implemented",
+  "condition": "A folder of synthetic YAML architecture models (several product manifests listing technologies with versions, and system manifests with up to 25 named containers) is indexed with an architecture skill. The user asks in the AI chat to collect detailed technology stacks of all products into a table.",
+  "reported_behavior": "The request was answered in one pass over about 100 retrieved records. Each record carried the indexer's metadata (skill reason, summary, limitations), larger than the manifest itself, which the packer cannot shorten, so manifest bodies were cut to their first lines ('tech:'). The answer claimed one product's stack was not disclosed, presented the indexer's limitation 'technologies not specified' of another file as a fact about a product that has 23 technologies, and omitted two products. Independently, indexing of a 25-container system manifest saved cards for only 10 containers without noting the gap. On a rerun the planner searched memory with multi-word phrases that matched nothing (the search required the exact phrase), paged a one-word search only twice at five results per page, missed two products and still claimed that the search was complete.",
+  "expected_behavior": "Archive answer records keep only source identity (kind, path, dates, truncation), not indexing metadata. A summary over many documents is routed to a planned execution that lists the documents and researches each one with core.knowledge.extract: one bounded model request per document (or part) with its full text and the task, returning records whose values are checked against the cited lines. Indexing lists the document's objects in the first answer; a document with more than 12 objects runs in portions of 10, checks that every element ID appears in some card, asks once more for missing ones and lists any still missing in the limitations. The research tool is offered whenever knowledge finders are offered to a step, and archive search results point to it. Knowledge listings carry only the analysis outcome (method, memory status, counts), not the full indexing record. Memory search matches all query words in any order (Russian endings ignored), reports the total and returns up to 20 records per page; summaries enumerate all sources before researching them and state the coverage.",
+  "checks": [
+    "TestArchiveKnowledgeRecordsOmitIndexingMetadata",
+    "TestKnowledgeExtractResearchesOneDocumentPartByPart",
+    "TestKnowledgeExtractPartsKeepLineBoundaries",
+    "TestFolderKnowledgeAnalyzesLargeModelInCoveredPortions",
+    "TestKnowledgeFindersBringResearchTool",
+    "TestKnowledgeListCarriesOnlyAnalysisOutcome",
+    "TestMemorySearchMatchesAllWordsAndPagesThroughMany"
+  ],
+  "validation": "Local checks."
+}

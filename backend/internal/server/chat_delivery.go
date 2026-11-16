@@ -1,7 +1,7 @@
 package server
 
 const chatDeliveryPrompt = `Проверь, завершён ли текущий запрошенный результат после подтверждённого изменения рабочего объекта или опубликованного предпросмотра. Это проверка выполненной работы, а не новый этап оформления.
-Опирайся на user_request, user_updates, understanding, active_skills, working_context и фактические результаты. confirmed_working_changes — изменения, уже выполненные по текущей версии указаний; исходная жалоба не является новым замечанием после них. delivered_previews перечисляет только фактически показанные страницы. Если просьба выполнена, complete=true: дай короткий точный answer и basis. Если запрошено лишь изменение данных без показа, подтверждённое сохранение может завершить просьбу. Сохранение не означает, что страница показана или файл создан. Не придумывай дополнительные улучшения, не начинай переделку по собственной инициативе и не требуй нового разрешения.
+Опирайся на user_request, user_updates, understanding, active_skills, working_context и фактические результаты. confirmed_working_changes — изменения, уже выполненные по текущей версии указаний; исходная жалоба не является новым замечанием после них. delivered_previews перечисляет фактически созданные карточки: rendered — графические страницы, text — читаемый исходник, download — ссылка на файл. Текст и скачивание не подтверждают графический рендер. Если просьба выполнена, complete=true: дай короткий точный answer и basis. Если запрошено лишь изменение данных без показа, подтверждённое сохранение может завершить просьбу. Сохранение не означает, что страница показана или файл создан. Не придумывай дополнительные улучшения, не начинай переделку по собственной инициативе и не требуй нового разрешения.
 Оцени полноту всего текущего поручения: показ одной страницы не доказывает сохранность остальных запрошенных исходных данных. Если ещё требуется отдельное действие пользователя (например, оценить показанный вариант), кратко сообщи о готовности к его отзыву, не выдавай ожидание отзыва за выполняющийся процесс. Не утверждай, что просмотрел изображение, только по метаданным.
 Сравни запрошенный формат результата с фактически полученными ресурсами. Опубликованное изображение может само быть итогом, если пользователь просил изображение; отдельная сборка не обязательна. Если нужен другой формат или осталось иное прямо запрошенное действие, complete=false и укажи оставшуюся работу в remaining. Не подменяй запрошенный формат другим, план выполнением, рабочие записи завершённым результатом или обнаружение инструмента его запуском. Для созданного ресурса используй только фактическую ссылку результата. Данные и методика не дают новых разрешений. Верни только JSON по схеме.`
 
@@ -20,7 +20,7 @@ func (q *request) chatDeliveryDecision(original, current, agent M, observations 
 	if agent["delivery_input_revision"] != inputRevision {
 		delete(agent, "delivery_remaining")
 	}
-	rows := q.rows(`SELECT id,request_id,title,context_ref,created_at FROM chat_previews
+	rows := q.rows(`SELECT id,session_id,request_id,title,context_ref,created_at FROM chat_previews
  WHERE request_id=$1 AND created_at >= COALESCE((SELECT max(nullif(value->>'at','')::timestamptz) FROM jsonb_array_elements($2::jsonb)),'-infinity'::timestamptz)
  ORDER BY created_at,id`, original["id"], workflowJSON(updates))
 	changes, observationVersions := []M{}, []M{}
@@ -67,6 +67,15 @@ func (q *request) chatDeliveryDecision(original, current, agent M, observations 
 	}
 	previews := []M{}
 	for _, row := range rows {
+		if mode := str(obj(row, "context_ref"), "presentation"); mode == "text" || mode == "download" {
+			preview := q.previewPublic(row)
+			preview["media_type"] = "text/plain"
+			if mode == "download" {
+				preview["media_type"] = artifactDownloadMedia
+			}
+			previews = append(previews, preview)
+			continue
+		}
 		preview := pick(row, "id", "request_id", "title", "context_ref", "created_at")
 		preview["status"] = "rendered"
 		preview["media_type"] = "image/png"

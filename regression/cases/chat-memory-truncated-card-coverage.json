@@ -1,0 +1,16 @@
+{
+  "id": "chat-memory-truncated-card-coverage",
+  "kind": "chat_memory_truncated_card_coverage",
+  "status": "implemented",
+  "condition": "A fictional product has two components. One memory entry contains technology cards for both components, and the second card exceeds the search text budget. Entry pagination ends on this page.",
+  "reported_behavior": "The chat claims complete coverage from a result whose entry next_offset is null although a card is truncated. Rejected final answers are retried without reading the missing card until the conversation pauses.",
+  "expected_behavior": "Distinguish entry pagination from card text completeness. Expose a scoped card reader with Unicode pagination. A completion rejection returns to a phase that can read missing evidence and replan while retaining completed work. Technologies and versions must come from actual card content.",
+  "checks": [
+    "TestChatRejectedCoverageAllowsSourceReadsWithSavedEvidence",
+    "TestMemorySearchSeparatesEntryPaginationFromOmittedCardText",
+    "TestMemoryCardReaderReassemblesRequestedCardWithUnicodeCursors",
+    "TestChatCoverageRepairReadsCardAfterRestartAndClearsPendingRepair",
+    "TestMemoryCardQueryReportsActualTextCoverageAndMiss",
+    "TestMemoryCardCoverageMetadataSurvivesOldObservationCompaction"
+  ]
+}

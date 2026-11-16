@@ -1579,13 +1579,14 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
   $("chat-session").onchange=()=>{saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=$("chat-session").value||null;state.chatRows=[];restoreChatDraft();saveLocation(true);renderChat();void loadChat();};
   $("chat-new").onclick=async()=>{
     const button=$("chat-new");if(button.disabled)return;button.disabled=true;
+    $("message").readOnly=true;$("send").disabled=true;
     const revision=chatRevision;
     try {
       const session=await api("/chat/sessions",{method:"POST",body:JSON.stringify(chatScopeBody())});
       if(revision!==chatRevision)return;
       saveChatDraft();chatRevision++;closeChatStreams();state.chatSession=session.id;state.chatSessions.unshift(session);state.chatRows=[];restoreChatDraft();
       saveLocation(true);renderChatSessions();renderChat();$("message").focus();void loadChat();
-    }catch(error){errorBox("chat-error",failText(error),"chat");}finally{button.disabled=false;}
+    }catch(error){errorBox("chat-error",failText(error),"chat");}finally{button.disabled=false;$("message").readOnly=false;$("send").disabled=Boolean(chatSubmission);}
   };
   $("chat-delete").onclick=async()=>{
     const id=state.chatSession;if(!id||!confirm(tr("Удалить этот чат вместе со всей историей?")))return;
@@ -2195,7 +2196,7 @@ var tr = globalThis.SecretaryI18n?.t || ((s, ...a) => s.replace(/\{(\d+)\}/g, (m
     ev.preventDefault();
     const draftQuery=$("message").value;
     const query=draftQuery.trim()?draftQuery:(chatFiles.items().length?tr("Помоги с прикреплёнными файлами."):"");
-    if (!query || $("send").disabled) return;
+    if (!query || $("send").disabled || $("message").readOnly) return;
     let fileKey=state.chatSession||"new:"+(state.chatScope||"");
     const submission={session:state.chatSession,stopped:false};
     chatSubmission=submission;updateChatStop();

@@ -1,0 +1,18 @@
+{
+  "name": "c4-autolayout",
+  "version": "1.2.0",
+  "license": "UNLICENSED",
+  "files": {
+    "src/check.js": "937908eaf9e61d4401d58ac86f05aa054f6b258ba3e9f2074cfa15bc3883ea03",
+    "src/drawio.js": "61e86d062b94d632254d9dbc8960505f034b224dceed5cbf44adec86c6ec65b0",
+    "src/index.js": "92255d125fcae4b5cf50f2eeafa0b70573887904073b358a74710ad5cc598cd3",
+    "src/layout/c1.js": "e3b2d1e13ecce391c26b5b86958fc64b5564692ab77de4f5a18ce75dba4d08cf",
+    "src/layout/c2.js": "0da08ccccf82f8fc2067afbc8a9bebd22bafd96489939d53802abddca4371d86",
+    "src/layout/columns.js": "cbb6e333ad602ec926216a236e907ea8039fa98995d917a52c25552d5980e0b7",
+    "src/layout/ring.js": "bf8a9d51cb79eed707c995c6c1633a67af03618948cc218b575d7f7eabc5d233",
+    "src/layout/tracks.js": "d07f0de9e6cd767ded39333b660e645d951b112a90d982111fa04b744c74c0be",
+    "src/verify.js": "c0bd475a0162cd01f21cd983f0531b298a658abdcb831ab3d93ce075532a069d",
+    "src/xml.js": "126d38ce4378943523339e26f0e698fde9f9745677d3ff4edda418552701db4f",
+    "index.d.ts": "a29d6645a13df052b927df7a83cfbf96599f960337483650307052a7ce6a6e94"
+  }
+}

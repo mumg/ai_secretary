@@ -41,31 +41,7 @@ func chatToolArgumentBoundary(schema M) M {
 		fields := M{}
 		for key, value := range obj(M{"properties": properties}, "properties") {
 			field := obj(M{"field": value}, "field")
-			shallow := M{}
-			for _, constraint := range []string{"type", "enum", "const", "format", "pattern", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"} {
-				if value, exists := field[constraint]; exists {
-					shallow[constraint] = value
-				}
-			}
-			if shallow["type"] == "array" {
-				// Explicit generic items keep the array shape without
-				// duplicating the complete document body in this grammar.
-				shallow["items"] = M{}
-			}
-			if shallow["pattern"] != nil {
-				// JSON Schema pattern searches within the string. Hosted
-				// grammars often require a full match; preserve search semantics
-				// explicitly so a suffix does not force a bare file extension.
-				if pattern, ok := shallow["pattern"].(string); ok {
-					shallow["pattern"] = chatSearchPattern(pattern)
-				}
-				// Some hosted grammar compilers silently return no choices
-				// when a pattern and length bounds share a string schema.
-				// Exact length limits remain checked before tool dispatch.
-				delete(shallow, "minLength")
-				delete(shallow, "maxLength")
-			}
-			fields[key] = shallow
+			fields[key] = chatToolFieldBoundary(field)
 		}
 		out["properties"] = fields
 	}
@@ -85,6 +61,51 @@ func chatToolArgumentBoundary(schema M) M {
 		}
 	}
 	return chatGrammarObjectVariants(out)
+}
+
+// Preserve scalar alternatives at the argument boundary. Dropping a field's
+// oneOf/anyOf erased page: integer | "all" into {}, letting a model emit the
+// schema fragment {"const":"all"} as its value. Object bodies and array items
+// still stay shallow; their complete contracts are enforced at dispatch.
+func chatToolFieldBoundary(field M) M {
+	out := M{}
+	for _, constraint := range []string{"type", "enum", "const", "format", "pattern", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"} {
+		if value, exists := field[constraint]; exists {
+			out[constraint] = value
+		}
+	}
+	if out["type"] == "array" {
+		out["items"] = M{}
+	}
+	if pattern, ok := out["pattern"].(string); ok {
+		out["pattern"] = chatSearchPattern(pattern)
+		// Pattern/length combinations break some hosted grammar compilers.
+		delete(out, "minLength")
+		delete(out, "maxLength")
+	}
+	for _, key := range []string{"anyOf", "oneOf", "allOf"} {
+		if branches, exists := field[key]; exists {
+			variants := []M{}
+			for _, branch := range workflowRecords(branches) {
+				variants = append(variants, chatToolFieldBoundary(branch))
+			}
+			if key == "oneOf" {
+				// Shallow object alternatives may overlap after relaxation.
+				// Keep a plain union where possible: compatible grammar hosts
+				// can silently ignore allOf:[{anyOf:...}] on a scalar field.
+				if out["anyOf"] == nil {
+					out["anyOf"] = variants
+				} else {
+					out["allOf"] = append(workflowRecords(out["allOf"]), M{"anyOf": variants})
+				}
+			} else if key == "allOf" {
+				out[key] = append(workflowRecords(out[key]), variants...)
+			} else {
+				out[key] = variants
+			}
+		}
+	}
+	return out
 }
 
 // chatGrammarFragment reports a composition branch that only adds object
@@ -185,11 +206,80 @@ func chatBatchCallSchema(tools []M) M {
 		}
 		variants = append(variants, toolObject(M{
 			"tool_id":        M{"type": "string", "const": id},
-			"arguments":      chatToolArgumentBoundary(obj(tool, "input_schema")),
+			"arguments":      chatBatchArgumentSchema(tool, tools),
 			"require_review": M{"type": "boolean"},
 		}, "tool_id", "arguments"))
 	}
 	return M{"anyOf": variants}
+}
+
+// A free-form working record is not an invocation of its own save tool.
+// When preparing tool arguments, bind the validation target to the value
+// contract, rather than letting the model choose an unrelated arbitrary ID.
+func chatBatchArgumentSchema(tool M, tools []M) M {
+	base := chatToolArgumentBoundary(obj(tool, "input_schema"))
+	if tool["id"] != "core.chat_context.save" {
+		return base
+	}
+	data := workflowClone(base)
+	delete(obj(data, "properties"), "validate_tool_id")
+	variants := []M{data}
+	for _, target := range tools {
+		id := str(target, "id")
+		if id == "" || id == "core.chat_context.save" || len(obj(target, "input_schema")) == 0 {
+			continue
+		}
+		value := chatSavedToolValueSchema(obj(target, "input_schema"))
+		if len(value) == 0 {
+			continue
+		}
+		prepared := workflowClone(base)
+		fields := obj(prepared, "properties")
+		fields["validate_tool_id"] = M{"type": "string", "const": id}
+		fields["value"] = value
+		fields["path"] = M{"type": "string", "const": ""}
+		prepared["required"] = append(stringsArray(prepared["required"]), "validate_tool_id")
+		variants = append(variants, prepared)
+		// A sub-object update is checked against the complete prospective
+		// record at runtime; its fragment need not contain all tool fields.
+		partial := workflowClone(prepared)
+		obj(partial, "properties")["value"] = M{"type": "object"}
+		obj(partial, "properties")["path"] = M{"type": "string", "minLength": 1, "maxLength": 200}
+		partial["required"] = []string{"id", "revision", "path", "value", "validate_tool_id"}
+		variants = append(variants, partial)
+	}
+	return M{"anyOf": variants}
+}
+
+// Stored value is inline content, never a reference to another record.
+func chatSavedToolValueSchema(schema M) M {
+	boundary := chatToolArgumentBoundary(schema)
+	var inline func(M) M
+	inline = func(value M) M {
+		if branches := workflowRecords(value["anyOf"]); len(branches) > 0 {
+			kept := []M{}
+			for _, branch := range branches {
+				if item := inline(branch); len(item) > 0 {
+					kept = append(kept, item)
+				}
+			}
+			if len(kept) == 1 {
+				return kept[0]
+			}
+			if len(kept) == 0 {
+				return nil
+			}
+			return M{"anyOf": kept}
+		}
+		for _, key := range []string{"context_id", "context_revision", "context_patch"} {
+			if slices.Contains(stringsArray(value["required"]), key) {
+				return nil
+			}
+			delete(obj(value, "properties"), key)
+		}
+		return value
+	}
+	return inline(boundary)
 }
 
 func chatBatchFinishSchema() M {

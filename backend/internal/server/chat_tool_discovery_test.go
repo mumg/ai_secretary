@@ -241,3 +241,14 @@ func TestProgramInitialMethodReaderSurvivesGenericMatches(t *testing.T) {
 		}
 	})
 }
+
+func TestKnowledgeFindersBringResearchTool(t *testing.T) {
+	catalog := []M{{"id": "core.knowledge.list"}, {"id": "core.knowledge.extract"}, {"id": "core.memory.search"}}
+	tools := chatToolCompanions(catalog, []M{{"id": "core.knowledge.list"}, {"id": "core.memory.search"}})
+	if chatCatalogTool(tools, "core.knowledge.extract") == nil || len(tools) != 3 {
+		t.Fatal("Research tool not offered with knowledge finders", tools)
+	}
+	if again := chatToolCompanions(catalog, tools); len(again) != 3 {
+		t.Fatal("Companion duplicated", again)
+	}
+}

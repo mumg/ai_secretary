@@ -48,6 +48,8 @@ def build(output: Path):
     resources['drawio/styles/grapheditor.css']+=b'\n@font-face{font-family:Arial;src:url(../../assets/Arimo.ttf)}\n@font-face{font-family:Helvetica;src:url(../../assets/Arimo.ttf)}\n'
     if len(resources)>4096 or sum(map(len,resources.values()))>96<<20:raise ValueError('Editor resources exceed host limits')
     files={'dist/editor.zip':archive(resources),'dist/plugin.cjs':(HERE/'dist/plugin.cjs').read_bytes(),'tools.json':(HERE/'tools.json').read_bytes(),'THIRD_PARTY_NOTICES.txt':(HERE/'dist/THIRD_PARTY_NOTICES.txt').read_bytes(),'drawio-LICENSE.txt':(HERE/'assets/drawio-LICENSE.txt').read_bytes(),'layout-ORIGIN.md':(HERE/'layout/ORIGIN.md').read_bytes()}
+    files['document-ORIGIN.md']=(HERE/'document/ORIGIN.md').read_bytes()
+    files['layout-upstream.json']=(HERE/'layout/upstream.json').read_bytes()
     files['assets/icon.png']=resources['drawio/images/drawlogo256.png']
     manifest={'id':'drawio','label':'draw.io','version':json.loads((HERE/'package.json').read_text())['version'],'kind':'tools','source_mode':'on_demand','file_transport':'binary','workspace_files':True,'api_version':'0.1.0','runtime':'nodejs','entrypoint':'dist/plugin.cjs','icon':'assets/icon.png','permissions':['workflow.execute'],'tools':json.loads(files['tools.json']),
         'file_readers':[{'tool_id':'inspect_drawio','extensions':['.drawio'],'mime_types':['application/vnd.jgraph.mxfile'],'max_file_bytes':2<<20}],

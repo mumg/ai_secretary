@@ -205,3 +205,16 @@ func TestLLMMeetingPreservesServerContext(t *testing.T) {
 		t.Fatal("meeting context default, metadata cache or explicit override not applied", err, calls, probes)
 	}
 }
+
+func TestLLMInputEstimateCountsPromptInsteadOfTransportEscapes(t *testing.T) {
+	body := strings.Repeat("{\"technology\":\"DemoRuntime\",\"version\":\"3.2\",\"note\":\"Учебные данные\\n\"}\n", 100)
+	schema := json.RawMessage(`{"type":"object","properties":{"answer":{"type":"string"}}}`)
+	tokens, size := llmInputEstimate([]M{{"role": "user", "content": body}}, schema)
+	// The model receives the content string. JSON transport escaping of that
+	// string does not add quotes, slashes or Unicode escapes to the prompt.
+	metadata := `{"role":"user"}`
+	pieces := genericTokenCount(body) + genericTokenCount(metadata) + genericTokenCount(string(schema))
+	if tokens != (pieces*5+3)/4+512 || size != len(body)+len(metadata)+len(schema) {
+		t.Fatal("transport escaping inflated the model-visible budget", tokens, size)
+	}
+}

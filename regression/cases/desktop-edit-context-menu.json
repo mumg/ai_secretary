@@ -1,0 +1,9 @@
+{
+  "id": "desktop-edit-context-menu",
+  "kind": "desktop_edit_context_menu",
+  "status": "implemented",
+  "condition": "A business user right-clicks a fictional chat reply, selected preview source or composer field in the full desktop app.",
+  "reported_behavior": "No Copy/Paste editing menu appears even though keyboard editing shortcuts may work.",
+  "expected_behavior": "Register a native context menu for every desktop window. Offer editing commands according to the actual field capabilities and clicked frame; selected noneditable text supports copy, without writable actions. Include the module in desktop packages.",
+  "checks": ["desktop right click opens editing menu for composer and selection", "editing menu respects permissions and the clicked frame", "secondary windows get their own context-menu handler", "all full desktop packages include the editing module"]
+}

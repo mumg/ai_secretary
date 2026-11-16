@@ -1,0 +1,86 @@
+{
+  "live": {
+    "tags": "live_llm",
+    "run": "^TestLiveHeadless(VerificationEvidence|Chat)$"
+  },
+  "regressions": {
+    "tags": "regression",
+    "run": "^TestReportedProcessingRegressions$"
+  },
+  "drawio": {
+    "tags": "live_llm",
+    "run": "^TestLiveHeadlessDrawioPreview$"
+  },
+  "renderer": {
+    "tags": "live_llm",
+    "run": "^TestHeadlessDrawioRenderer$"
+  },
+  "preview-repair": {
+    "tags": "live_llm",
+    "run": "^TestLiveHeadlessDrawioPreviewPageRepair$"
+  },
+  "protocol-ab": {
+    "tags": "live_llm",
+    "run": "^TestLiveLLMProtocolDrawioAB$"
+  },
+  "event-chain": {
+    "tags": "live_llm",
+    "run": "^TestLiveLLMEventHistoryChain$"
+  },
+  "artifact-application": {
+    "tags": "live_llm",
+    "run": "^TestLiveArtifactApplicationJourneys$"
+  },
+  "artifact-pipeline": {
+    "tags": "live_llm",
+    "run": "^TestLiveLLMArtifactXMLPipeline$"
+  },
+  "artifact-layout-repair": {
+    "tags": "live_llm",
+    "run": "^TestLiveLLMArtifactXMLLayoutRepair$"
+  },
+  "replay": {
+    "tags": "live_llm",
+    "run": "^TestLiveHeadlessDrawioStepReplay$"
+  },
+  "artifact-unit": {
+    "tags": "",
+    "run": "^Test(Artifact|CoreFilePreview|PausedProcessingAdmitsArtifact)"
+  },
+  "artifact-presentation-repair": {
+    "tags": "live_llm",
+    "run": "^TestLiveArtifactPresentationRepairsLayoutWithoutUserGuidance$"
+  },
+  "artifact-delivery": {
+    "tags": "live_llm",
+    "run": "^TestLiveArtifactDeliveryFallbacks$"
+  },
+  "artifact-delivery-create": {
+    "tags": "live_llm",
+    "run": "^TestLiveArtifactDeliveryCreation$"
+  },
+  "memory-coverage": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatMemoryCoverage(Repair|FromRequest)$"
+  },
+  "user-journeys": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatUserJourneys$"
+  },
+  "business-acceptance": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatBusinessAcceptance$"
+  },
+  "context-budget": {
+    "tags": "live_llm",
+    "run": "^TestLiveChatContextPreparationBudgetReplay$"
+  },
+  "source-pagination": {
+    "tags": "live_llm",
+    "run": "^TestLive(SourceEnumerationPaginationReview|TechnologyInventoryIntent)$"
+  },
+  "delegation-extraction": {
+    "tags": "live_llm",
+    "run": "^TestLiveDelegation(Extraction|Lifecycle)$"
+  }
+}

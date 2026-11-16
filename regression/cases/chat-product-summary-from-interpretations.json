@@ -1,0 +1,12 @@
+{
+  "id": "chat-product-summary-from-interpretations",
+  "kind": "chat_product_summary_from_interpretations",
+  "status": "implemented",
+  "condition": "Several product folders are indexed with an architecture skill; one product has a dozen subsystem files whose records name the product in their ownership chain. The user asks in the AI chat for a table of technologies by product.",
+  "reported_behavior": "The planner built the product list from the first page of a text search for the ID prefix; that page was filled by the records of the product with many subsystems, so two of six products were missing. Values were taken from 400-character search snippets instead of full cards: several technologies were missing, versions were shortened, and one version did not exist in the sources. The answer claimed that subsystem stacks were included although they were not read.",
+  "expected_behavior": "Each analysis card carries an object and an aspect from the skill's dictionary (for example technology stack) and starts with that interpretation in memory. core.knowledge.objects lists the objects of a level from the analysis with totals and pages, and returns the cards of an aspect in an object's subtree; core.memory.search filters by aspect and subtree and returns the matching cards. Summaries by product use this list and these cards rather than ranked search pages and snippets.",
+  "checks": [
+    "TestFolderKnowledgeAspectsAndObjectListing"
+  ],
+  "validation": "Local checks."
+}

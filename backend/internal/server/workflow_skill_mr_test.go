@@ -231,6 +231,9 @@ func TestWorkflowActivatedSkillReachesChatAgent(t *testing.T) {
 		if len(active) != 1 || active[0]["id"] != "synthetic-method" {
 			t.Error("Chat agent lost workflow method", active)
 		}
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
 		return M{"action": "answer", "summary": "Synthetic method applied", "answer": "Synthetic method result"}
 	})
 	policyJob(t, s, func(q *request) {

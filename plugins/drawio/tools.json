@@ -2,9 +2,9 @@
   {
     "id": "create_drawio",
     "name": "Создать draw.io",
-    "version": 5,
+    "version": 6,
     "description": "Создание редактируемой диаграммы или импорт XML.",
-    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Передай nodes и edges с устойчивыми ID или xml mxfile. Для любой диаграммы можешь явно включить auto_layout; C4-атрибуты необязательны. Для показа вызови preview_drawio с сохранённым file_id. Для презентации отдельно экспортируй PNG и передай его file_id инструменту Office. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента. Для новой C4 предпочитай nodes/edges: XML сформирует инструмент один раз. C4-атрибуты передавай в node.metadata, оформление в node.style, видимую HTML-подпись в node.label.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Передай nodes и edges с устойчивыми ID или xml mxfile. Для любой диаграммы можешь явно включить auto_layout; C4-атрибуты необязательны. Для показа вызови preview_drawio с сохранённым file_id. Для презентации отдельно экспортируй PNG и передай его file_id инструменту Office. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента. Для новой C4 предпочитай nodes/edges: XML сформирует инструмент один раз. C4-атрибуты передавай в node.metadata, оформление в node.style, видимую HTML-подпись в node.label. Движок c4-autolayout 1.2.0: layout_options.algorithm=auto (по умолчанию) выбирает c1 для системного контекста, c2 для контейнеров с границей системы, columns для обычных графов. Явно доступны c1, c2, columns и ring (кольцо не применяется к C1). C1: роли сверху, внешние слева, МТС справа; C2: пользователи сверху, внутри UI → сервисы → БД, внешние системы по контуру. autolayout=\"off\" на слое защищает страницу; force=true отменяет защиту только по явной просьбе. Проверь reports.check и warnings: исключённые связи и коллизии не означают идеальный результат.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -239,60 +239,172 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "algorithm": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "columns",
+                "c1",
+                "c2",
+                "ring"
+              ]
+            },
+            "vgap": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "lane": {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 100
+            },
+            "minGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1500
+            },
+            "groupPad": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 300
+            },
+            "groupLabel": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 200
+            },
+            "columnsCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "maxColumns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "boundaryPad": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 300
+            },
+            "boundaryLabel": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 200
+            },
+            "userGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1000
+            },
+            "personGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1000
+            },
+            "sweeps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "center": {
+              "type": "string",
+              "pattern": "^[\\w:.-]{1,120}$"
+            },
+            "system": {
+              "type": "string",
+              "pattern": "^[\\w:.-]{1,120}$"
+            },
+            "avoidFixed": {
+              "type": "string",
+              "enum": [
+                "below",
+                "right",
+                "none"
+              ]
+            },
+            "force": {
+              "type": "boolean",
+              "description": "Явно разрешить раскладку страниц с autolayout=\"off\" на слое."
+            },
             "seed": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 2147483647
+              "maximum": 2147483647,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "nodeGap": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 500
+              "maximum": 500,
+              "deprecated": true,
+              "description": "Совместимость: используйте vgap."
             },
             "bandGap": {
               "type": "integer",
               "minimum": 30,
-              "maximum": 1000
+              "maximum": 1000,
+              "deprecated": true,
+              "description": "Совместимость: используйте minGap."
             },
             "edgeSpacing": {
               "type": "integer",
               "minimum": 8,
-              "maximum": 100
+              "maximum": 100,
+              "deprecated": true,
+              "description": "Совместимость: используйте lane."
             },
             "boundaryPadding": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 300
+              "maximum": 300,
+              "deprecated": true,
+              "description": "Совместимость: используйте groupPad / boundaryPad."
             },
             "titleStrip": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 150
+              "maximum": 150,
+              "deprecated": true,
+              "description": "Совместимость: используйте groupLabel / boundaryLabel."
             },
             "multiStart": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 12
+              "maximum": 12,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "maxRowWidth": {
               "type": "integer",
               "minimum": 400,
-              "maximum": 12000
+              "maximum": 12000,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "rowGap": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 500
+              "maximum": 500,
+              "deprecated": true,
+              "description": "Совместимость: используйте vgap."
             },
             "busThreshold": {
               "type": "integer",
               "minimum": 2,
-              "maximum": 30
+              "maximum": 30,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "clearance": {
               "type": "integer",
               "minimum": 8,
-              "maximum": 50
+              "maximum": 50,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             }
           },
           "required": []
@@ -370,14 +482,27 @@
       ]
     },
     "side_effects": false,
-    "idempotent": true
+    "idempotent": true,
+    "artifact_io": {
+      "operation": "inspect",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "inspection",
+      "output_media_type": "application/json",
+      "updates_input": false,
+      "input_parameter": "file_id"
+    }
   },
   {
     "id": "edit_drawio",
     "name": "Изменить draw.io",
-    "version": 5,
+    "version": 6,
     "description": "Изменение диаграммы с обязательной автоматической C4-раскладкой изменённой страницы.",
-    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Используй add_node/add_edge/update/remove по ID. В update передавай только изменяемые поля. При удалении узла явно удали связанные рёбра и детей в том же вызове. Не вызывай автолейаут без просьбы пользователя. После каждой правки автоматически выполняется C4-раскладка изменённой страницы, в том числе для диаграмм без C4-атрибутов. Отдельный вызов layout_drawio не нужен. Результат сохраняется только после успешной раскладки; используй возвращённый id сохранённого файла как входной file_id для предпросмотра и экспорта. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Используй add_node/add_edge/update/remove по ID. В update передавай только изменяемые поля. При удалении узла явно удали связанные рёбра и детей в том же вызове. Не вызывай автолейаут без просьбы пользователя. После каждой правки автоматически выполняется C4-раскладка изменённой страницы, в том числе для диаграмм без C4-атрибутов. Отдельный вызов layout_drawio не нужен. Результат сохраняется только после успешной раскладки; используй возвращённый id сохранённого файла как входной file_id для предпросмотра и экспорта. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента. Движок c4-autolayout 1.2.0: layout_options.algorithm=auto (по умолчанию) выбирает c1 для системного контекста, c2 для контейнеров с границей системы, columns для обычных графов. Явно доступны c1, c2, columns и ring (кольцо не применяется к C1). C1: роли сверху, внешние слева, МТС справа; C2: пользователи сверху, внутри UI → сервисы → БД, внешние системы по контуру. autolayout=\"off\" на слое защищает страницу; force=true отменяет защиту только по явной просьбе. Проверь reports.check и warnings: исключённые связи и коллизии не означают идеальный результат.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -590,60 +715,172 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "algorithm": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "columns",
+                "c1",
+                "c2",
+                "ring"
+              ]
+            },
+            "vgap": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "lane": {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 100
+            },
+            "minGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1500
+            },
+            "groupPad": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 300
+            },
+            "groupLabel": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 200
+            },
+            "columnsCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "maxColumns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "boundaryPad": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 300
+            },
+            "boundaryLabel": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 200
+            },
+            "userGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1000
+            },
+            "personGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1000
+            },
+            "sweeps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "center": {
+              "type": "string",
+              "pattern": "^[\\w:.-]{1,120}$"
+            },
+            "system": {
+              "type": "string",
+              "pattern": "^[\\w:.-]{1,120}$"
+            },
+            "avoidFixed": {
+              "type": "string",
+              "enum": [
+                "below",
+                "right",
+                "none"
+              ]
+            },
+            "force": {
+              "type": "boolean",
+              "description": "Явно разрешить раскладку страниц с autolayout=\"off\" на слое."
+            },
             "seed": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 2147483647
+              "maximum": 2147483647,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "nodeGap": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 500
+              "maximum": 500,
+              "deprecated": true,
+              "description": "Совместимость: используйте vgap."
             },
             "bandGap": {
               "type": "integer",
               "minimum": 30,
-              "maximum": 1000
+              "maximum": 1000,
+              "deprecated": true,
+              "description": "Совместимость: используйте minGap."
             },
             "edgeSpacing": {
               "type": "integer",
               "minimum": 8,
-              "maximum": 100
+              "maximum": 100,
+              "deprecated": true,
+              "description": "Совместимость: используйте lane."
             },
             "boundaryPadding": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 300
+              "maximum": 300,
+              "deprecated": true,
+              "description": "Совместимость: используйте groupPad / boundaryPad."
             },
             "titleStrip": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 150
+              "maximum": 150,
+              "deprecated": true,
+              "description": "Совместимость: используйте groupLabel / boundaryLabel."
             },
             "multiStart": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 12
+              "maximum": 12,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "maxRowWidth": {
               "type": "integer",
               "minimum": 400,
-              "maximum": 12000
+              "maximum": 12000,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "rowGap": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 500
+              "maximum": 500,
+              "deprecated": true,
+              "description": "Совместимость: используйте vgap."
             },
             "busThreshold": {
               "type": "integer",
               "minimum": 2,
-              "maximum": 30
+              "maximum": 30,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "clearance": {
               "type": "integer",
               "minimum": 8,
-              "maximum": 50
+              "maximum": 50,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             }
           },
           "required": []
@@ -660,14 +897,27 @@
     },
     "side_effects": true,
     "idempotent": true,
-    "binary_output": true
+    "binary_output": true,
+    "artifact_io": {
+      "operation": "edit",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "file",
+      "output_media_type": "application/vnd.jgraph.mxfile",
+      "updates_input": true,
+      "input_parameter": "file_id"
+    }
   },
   {
     "id": "layout_drawio",
     "name": "Автораскладка draw.io",
-    "version": 2,
-    "description": "Семантические полосы, ортогональные маршруты, жгуты и метрики.",
-    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Применяй к любой диаграмме draw.io по просьбе пользователя о раскладке. C4-разметка необязательна: для обычных графов полосы определяются по связям, циклы сохраняются. page=all обрабатывает все страницы, целое число — одну. Сохраняет ID и подписи; меняет геометрию и служебные стили маршрутов. Покажи результат через preview_drawio, сообщи предупреждения из reports. Не обещай минимум площади или отсутствие пересечений на любом графе. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента.",
+    "version": 3,
+    "description": "Автораскладка c4-autolayout: C1, C2, колонки или кольцо с проверкой семантики и коллизий.",
+    "instructions": "Все страницы индексируются с нуля. Исходник .drawio сохраняется отдельно от PNG. Работает локально. Файл передавай по file_id; не используй пути и внешние URL. После правки используй новый file_id; устаревший исходник нельзя перезаписать. Ошибку не объявляй успешным результатом. Применяй к любой диаграмме draw.io по просьбе пользователя о раскладке. C4-разметка необязательна: для обычных графов колонки определяются по связям, циклы сохраняются. page=all обрабатывает все страницы, целое число — одну. Сохраняет ID и подписи; меняет геометрию и служебные стили маршрутов. Покажи результат через preview_drawio, сообщи предупреждения из reports. Не обещай минимум площади или отсутствие пересечений на любом графе. file_id должен ссылаться на настоящую диаграмму .drawio или .xml. Markdown-инструкции и справочники (.md) читай через core.skills.read_file; их file_id нельзя использовать как исходник диаграммы. Успех сохранения: status=\"saved\", идентификатор файла в id, имя в filename, ссылка в download_url. Полей ok и file_id в результате нет. Используй result.id для следующего инструмента. Движок c4-autolayout 1.2.0: layout_options.algorithm=auto (по умолчанию) выбирает c1 для системного контекста, c2 для контейнеров с границей системы, columns для обычных графов. Явно доступны c1, c2, columns и ring (кольцо не применяется к C1). C1: роли сверху, внешние слева, МТС справа; C2: пользователи сверху, внутри UI → сервисы → БД, внешние системы по контуру. autolayout=\"off\" на слое защищает страницу; force=true отменяет защиту только по явной просьбе. Проверь reports.check и warnings: исключённые связи и коллизии не означают идеальный результат.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -708,60 +958,172 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "algorithm": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "columns",
+                "c1",
+                "c2",
+                "ring"
+              ]
+            },
+            "vgap": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 1000
+            },
+            "lane": {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 100
+            },
+            "minGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1500
+            },
+            "groupPad": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 300
+            },
+            "groupLabel": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 200
+            },
+            "columnsCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "maxColumns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "boundaryPad": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 300
+            },
+            "boundaryLabel": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 200
+            },
+            "userGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1000
+            },
+            "personGap": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 1000
+            },
+            "sweeps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "center": {
+              "type": "string",
+              "pattern": "^[\\w:.-]{1,120}$"
+            },
+            "system": {
+              "type": "string",
+              "pattern": "^[\\w:.-]{1,120}$"
+            },
+            "avoidFixed": {
+              "type": "string",
+              "enum": [
+                "below",
+                "right",
+                "none"
+              ]
+            },
+            "force": {
+              "type": "boolean",
+              "description": "Явно разрешить раскладку страниц с autolayout=\"off\" на слое."
+            },
             "seed": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 2147483647
+              "maximum": 2147483647,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "nodeGap": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 500
+              "maximum": 500,
+              "deprecated": true,
+              "description": "Совместимость: используйте vgap."
             },
             "bandGap": {
               "type": "integer",
               "minimum": 30,
-              "maximum": 1000
+              "maximum": 1000,
+              "deprecated": true,
+              "description": "Совместимость: используйте minGap."
             },
             "edgeSpacing": {
               "type": "integer",
               "minimum": 8,
-              "maximum": 100
+              "maximum": 100,
+              "deprecated": true,
+              "description": "Совместимость: используйте lane."
             },
             "boundaryPadding": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 300
+              "maximum": 300,
+              "deprecated": true,
+              "description": "Совместимость: используйте groupPad / boundaryPad."
             },
             "titleStrip": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 150
+              "maximum": 150,
+              "deprecated": true,
+              "description": "Совместимость: используйте groupLabel / boundaryLabel."
             },
             "multiStart": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 12
+              "maximum": 12,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "maxRowWidth": {
               "type": "integer",
               "minimum": 400,
-              "maximum": 12000
+              "maximum": 12000,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "rowGap": {
               "type": "integer",
               "minimum": 20,
-              "maximum": 500
+              "maximum": 500,
+              "deprecated": true,
+              "description": "Совместимость: используйте vgap."
             },
             "busThreshold": {
               "type": "integer",
               "minimum": 2,
-              "maximum": 30
+              "maximum": 30,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             },
             "clearance": {
               "type": "integer",
               "minimum": 8,
-              "maximum": 50
+              "maximum": 50,
+              "deprecated": true,
+              "description": "Параметр прежнего движка; не влияет на новую раскладку, отмечается в предупреждениях."
             }
           },
           "required": []
@@ -777,7 +1139,20 @@
     },
     "side_effects": true,
     "idempotent": true,
-    "binary_output": true
+    "binary_output": true,
+    "artifact_io": {
+      "operation": "transform",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "file",
+      "output_media_type": "application/vnd.jgraph.mxfile",
+      "updates_input": true,
+      "input_parameter": "file_id"
+    }
   },
   {
     "id": "preview_drawio",
@@ -828,7 +1203,20 @@
     },
     "side_effects": true,
     "idempotent": true,
-    "preview_format": "pages"
+    "preview_format": "pages",
+    "artifact_io": {
+      "operation": "show",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "preview",
+      "output_media_type": "image/png",
+      "updates_input": false,
+      "input_parameter": "file_id"
+    }
   },
   {
     "id": "export_png",
@@ -889,6 +1277,19 @@
     },
     "side_effects": true,
     "idempotent": true,
-    "binary_output": true
+    "binary_output": true,
+    "artifact_io": {
+      "operation": "render",
+      "input_kind": "file",
+      "input_media_types": [
+        "application/vnd.jgraph.mxfile",
+        "application/xml",
+        "text/xml"
+      ],
+      "output_kind": "file",
+      "output_media_type": "image/png",
+      "updates_input": false,
+      "input_parameter": "file_id"
+    }
   }
 ]

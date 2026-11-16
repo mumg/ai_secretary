@@ -1,0 +1,11 @@
+{
+  "id": "llm-drawio-wire-grammar-cycle",
+  "kind": "llm_compatible_drawio_grammar",
+  "status": "implemented",
+  "initial_condition": "Текущий шаг принятого плана создаёт учебную диаграмму draw.io. В JSON Schema транспорта передаётся regex имени файла с отрицательным классом и верхняя граница XML-строки 2097152. Подключение модели использует совместимый API.",
+  "reported_behavior": "В одном обращении модель продолжает вывод после JSON, выдаёт повреждённый батч и зацикливается. Защита останавливает поток, но повтор запроса не позволяет создать и показать диаграмму.",
+  "expected_behavior": "Адаптировать неподдерживаемые ограничения только в транспортной грамматике совместимых серверов, сохранив типы, ID инструментов и связь с аргументами. Проверять полную исходную схему перед исполнением. Продолжать сохранённый шаг без повторного определения намерения и планирования с начала.",
+  "automated_checks": ["TestLLMCompatibleGrammarPreventsDrawioCycle", "TestCompatibleGrammarDoesNotRewriteLiteralPayloads", "TestGrammarFileHeaderDoesNotCloseTheDocumentBodyEarly"],
+  "automated_live_check": "TestLiveHeadlessDrawioStepReplay",
+  "verification": "Точный HTTP-запрос воспроизвёл сбой. Минимальные сравнительные пробы выявили несовместимую regex-грамматику; одно отключение рассуждений не помогло. После адаптации грамматики и порядка полей продолжение сохранённого шага создаёт и показывает диаграмму. Подробности: docs/diagnostics/drawio-llm-replay.md; приватные запросы и ответы сохраняются только в dist/."
+}

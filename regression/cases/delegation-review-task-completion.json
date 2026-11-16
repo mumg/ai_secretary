@@ -1,0 +1,41 @@
+{
+  "id": "delegation-review-task-completion",
+  "status": "implemented",
+  "condition": "A fictional owner delegates a report, the assignee explicitly transfers it to a known colleague, and the new assignee submits the result with an explicit request to accept it. The owner then replies that the result has been checked and accepted.",
+  "reported_behavior": "Real Qwen3.8:27b creates the personal review task and completes the delegation after acceptance, but leaves the personal review task NEW. The active task and its ID were present in the message-analysis input; completion_candidates was omitted from the response.",
+  "expected_behavior": "Preserve one delegation and its correct assignee through transfer and acceptance. Create one personal review task for the explicit request to accept the result. The outgoing statement that this review has been performed marks that task POSSIBLY_COMPLETED for user confirmation, rather than leaving it NEW or completing it automatically.",
+  "events": [
+    {
+      "direction": "OUTGOING",
+      "author": "owner@example.test",
+      "body": "Никита, подготовь учебный отчёт по поставкам. Результат пришли таблицей задержек и причин."
+    },
+    {
+      "direction": "INCOMING",
+      "author": "nikita@example.test",
+      "body": "Обсудил учебный отчёт по поставкам с Верой Примеровой. Сам продолжаю подготовку таблицы."
+    },
+    {
+      "direction": "INCOMING",
+      "author": "nikita@example.test",
+      "body": "Передал подготовку учебного отчёта по поставкам Вере Примеровой, она теперь отвечает за результат."
+    },
+    {
+      "direction": "INCOMING",
+      "author": "vera@example.test",
+      "body": "Учебный отчёт по поставкам готов, таблицу задержек и причин направила. Прошу принять результат."
+    },
+    {
+      "direction": "OUTGOING",
+      "author": "owner@example.test",
+      "body": "Результат проверил и принимаю. Поручение по подготовке учебного отчёта по поставкам выполнено."
+    }
+  ],
+  "verification": "TestFocusedTaskCompletionUsesCurrentOutgoingEvidence verifies persisted results and evidence guards locally. Real-LLM end-to-end verification: TestLiveDelegationExtraction/self_promise and TestLiveDelegationLifecycle; see docs/diagnostics/delegation-extraction-live-2026-11-16.md.",
+  "kind": "mail_action_completion",
+  "checks": [
+    "TestFocusedTaskCompletionUsesCurrentOutgoingEvidence",
+    "TestOutgoingTaskActionsConstrainCompletionReferences",
+    "TestLiveDelegationLifecycle"
+  ]
+}

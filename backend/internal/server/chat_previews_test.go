@@ -71,6 +71,12 @@ func previewRun(t *testing.T, s *Server, turn M, tool string, args M) string {
 	policyJob(t, s, func(q *request) {
 		q.workflowSeed()
 		g := workflowLinear([]string{"core.trigger", tool, "core.finish"})
+		for _, component := range q.workflowCatalog() {
+			if str(component, "id") == tool {
+				g.Nodes[1].TypeVersion = int(num(component, "version"))
+				break
+			}
+		}
 		g.Nodes[0].Parameters = M{"object_type": "chat"}
 		g.Nodes[1].Parameters = args
 		env := M{"date": time.Now().Format(time.RFC3339), "source": M{"kind": "synthetic"}, "sender": nil, "participants": []any{}, "title": "Synthetic preview", "original": M{"id": turn["id"]}, "context": M{}}

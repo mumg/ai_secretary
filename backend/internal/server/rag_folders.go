@@ -264,7 +264,10 @@ func (s *Server) processRAGFolder(ctx context.Context) bool {
 			q.exec("UPDATE rag_folders SET error='Обход не завершён; удаление не выполнялось' WHERE id=$1", id)
 			return true
 		}
+		gone := q.rows("SELECT metadata FROM rag_documents WHERE folder_id=$1 AND NOT(origin_id=ANY($2::text[])) AND metadata->'knowledge_analysis'->>'version'=version", id, seen)
 		q.exec("DELETE FROM rag_documents WHERE folder_id=$1 AND NOT(origin_id=ANY($2::text[]))", id, seen)
+		// Files that used a deleted file's objects as owners are analyzed again.
+		q.knowledgeRefreshDependents(folder["project_id"], nil, nil, knowledgeObjectIDs(gone))
 		for _, job := range q.rows("SELECT "+ragFileJobColumns+" FROM rag_file_extractions WHERE folder_id=$1 AND NOT($1::text||':'||path=ANY($2::text[])) FOR UPDATE", id, seen) {
 			q.ragCancelFileRun(job)
 			q.exec("DELETE FROM rag_file_extractions WHERE id=$1", job["id"])

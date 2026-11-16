@@ -15,15 +15,18 @@
 | Область | Документ |
 | --- | --- |
 | Назначение одной LLM по типу запроса | [llm-model-assignment.md](llm-model-assignment.md) |
+| Headless-стенд, концепции и регрессии с настоящей LLM | [llm-headless-lab.md](llm-headless-lab.md) |
+| Исполнение планов с артефактами, ревизиями и резервным показом | [artifact-execution-pipeline.md](artifact-execution-pipeline.md) |
 | Автозапуск и корректное завершение macOS | [macos-startup.md](macos-startup.md) |
+| Контекстное меню копирования, вставки и редактирования настольного приложения | [desktop-text-editing.md](desktop-text-editing.md) |
 | Актуальные релизы GitHub и удаление предыдущих поставок | [github-release-retention.md](github-release-retention.md) |
 | Подготовка краткой истории изменений выпуска | [changelog.md](changelog.md) |
 | Уведомления о завершении и непрочитанных результатах AI-чата | [chat-unread-results.md](chat-unread-results.md) |
-| Запись и повторное использование знаний в AI-чате | [chat-memory-tools.md](chat-memory-tools.md) |
+| Запись, полное чтение карточек и повторное использование знаний в AI-чате | [chat-memory-tools.md](chat-memory-tools.md) |
 | Состояние задачи, автокомпактификация, токенный бюджет и чтение исходников AI-чата | [chat-context-management.md](chat-context-management.md) |
 | Рабочие данные, решения и смысловой поиск внутри AI-чата | [chat-context-memory.md](chat-context-memory.md) |
 | Короткие идентификаторы модели и прямые ссылки статических ресурсов | [chat-model-references.md](chat-model-references.md) |
-| Предпросмотр по запросу и сборка из диалога | [chat-previews.md](chat-previews.md) |
+| Графический и текстовый предпросмотр, скачивание и сборка из диалога | [chat-previews.md](chat-previews.md) |
 | Вложения AI-чата: скрепка, drag-and-drop и локальная передача | [chat-files.md](chat-files.md) |
 | Продукт и основные сценарии | [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Веб-интерфейс | [WEB_UI_REQUIREMENTS.md](WEB_UI_REQUIREMENTS.md) |
@@ -74,6 +77,7 @@
 | Watchdog обработчиков и очереди | [worker-watchdog.md](worker-watchdog.md) |
 | Состояния компонентов | [COMPONENT_STATUS_API.md](COMPONENT_STATUS_API.md) |
 | Внешние источники задач | [EXTERNAL_TASK_API.md](EXTERNAL_TASK_API.md) |
+| Обязательные требования к разработке плагинов, контрактам и приёмке | [plugins/authoring.md](plugins/authoring.md) |
 | Инструментальные плагины без источника и подключения | [plugins/tool-packages.md](plugins/tool-packages.md) |
 | Раздел «Подключения», плагины и самостоятельные источники | [plugins/adapters-and-sources.md](plugins/adapters-and-sources.md) |
 | Асинхронные подтверждения и редактирование контекста в Review | [review.md](review.md) |

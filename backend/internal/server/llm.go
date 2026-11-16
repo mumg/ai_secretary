@@ -98,7 +98,29 @@ var chatToolIDProperty = regexp.MustCompile(`"tool_id"\s*:\s*\{[^{}]*\}`)
 // shallow argument boundary; the executor validates the complete selected
 // contract before use. Independent ID/argument unions would mix tool shapes.
 func generationSchema(name string, user any) json.RawMessage {
+	if name == "ChatArtifactData" {
+		input := obj(M{"input": user}, "input")
+		if schema := obj(input, "value_schema"); len(schema) > 0 {
+			return workflowJSON(toolObject(M{"value": schema}, "value"))
+		}
+	}
 	base := llmWireSchemas[name]
+	if name == "OutgoingTaskActions" {
+		var schema M
+		check(json.Unmarshal(base, &schema))
+		input := obj(M{"input": user}, "input")
+		ids := []string{}
+		for _, task := range workflowRecords(input["active_tasks_in_thread"]) {
+			ids = append(ids, str(task, "id"))
+		}
+		completions := obj(obj(schema, "properties"), "completion_candidates")
+		if len(ids) == 0 {
+			completions["maxItems"] = 0
+		} else {
+			obj(obj(obj(obj(schema, "$defs"), "CompletionCandidate"), "properties"), "task_id")["enum"] = ids
+		}
+		return workflowJSON(schema)
+	}
 	if name == "ChatSkillSelection" {
 		var schema M
 		check(json.Unmarshal(base, &schema))
@@ -289,10 +311,11 @@ type llmFailure struct {
 	// The model produced nothing before the idle deadline for a chat input
 	// packed without a known server window: the prompt itself is too large
 	// to be processed in time, like a silent context overflow.
-	promptTimeout       bool
-	invalidChatSections bool
-	repetition          bool
-	invalidDecision     M // Parsed chat decision rejected before execution.
+	promptTimeout         bool
+	invalidChatSections   bool
+	invalidDecisionStream bool
+	repetition            bool
+	invalidDecision       M // Parsed chat decision rejected before execution.
 }
 
 func (e *llmFailure) Error() string { return e.message }
@@ -320,11 +343,15 @@ func (q *request) runLLMRouteSnapshot(call AnalysisRequest) (AnalysisResponse, e
 
 // llmThinkingConfig resolves the reasoning mode of one call: an explicit
 // request-type or connection setting wins, otherwise the call's own default.
-// Models that refused reasoning are not asked again in this process.
+// Internal verification returns a verdict without reasoning, independently of
+// the planner setting. Models that refused reasoning are not asked again.
 func (q *request) llmThinkingConfig(call AnalysisRequest, cfg M) M {
 	thinking := call.Reasoning
 	if value, ok := cfg["thinking"]; ok && value != nil {
 		thinking = num(cfg, "thinking") == 1
+	}
+	if chatVerificationSchema(call.Schema) {
+		thinking = false
 	}
 	// 0: send reasoning_effort and the template switch; 1: template switch
 	// only; 2: no reasoning fields (the server refused both).
@@ -433,7 +460,7 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		attemptCall.Prompt += "\nПредыдущая попытка нарушила протокол секций. Начни ответ сразу с точного разделителя MESSAGE или INTENT, выданного ниже для этой новой попытки. Не добавляй вступление, Markdown-ограждение или текст до разделителя. Заверши точным END. Для действий сначала верни служебную секцию INTENT; публичное обещание не заменяет её."
 		answer, err = q.attemptLLM(attemptCall, cfg, tokens)
 	}
-	if llmDecisionRecoverySchema(call.Schema) && errors.As(err, &failure) && failure.repetition {
+	if llmDecisionRecoverySchema(call.Schema) && errors.As(err, &failure) && (failure.repetition || failure.invalidDecisionStream) {
 		// A malformed generated decision has executed nothing. Retry the same
 		// evidence and schema once, without continuing the repetitive draft.
 		// A second failure remains an error; it can never imply approval.
@@ -443,7 +470,7 @@ func (q *request) configuredLLM(call AnalysisRequest, cfg M) (M, error) {
 		if chatStepResponseSchema(call.Schema) {
 			attemptCall.Prompt += "\n" + llmStepRepetitionRecoveryPrompt
 		} else {
-			attemptCall.Prompt += "\nПредыдущая попытка зациклилась вместо вердикта. Верни только JSON по той же схеме, начиная сразу с {. Не выводи анализ, вступление или пересказ исходного материала. Проверь только заданные критерии и верни фактический положительный, отрицательный или неизвестный результат; ошибка предыдущей попытки не означает одобрение."
+			attemptCall.Prompt += "\nПредыдущая попытка нарушила формат или зациклилась вместо вердикта. Верни только JSON: ровно один объект по той же схеме, начиная сразу с {. Не выводи анализ, вступление или пересказ исходного материала. Проверь только заданные критерии и верни фактический положительный, отрицательный или неизвестный результат; ошибка предыдущей попытки не означает одобрение."
 		}
 		chunks = nil
 		draft.Reset()
@@ -668,7 +695,10 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 					messages = append([]M{{"role": "system", "content": instruction}}, messages...)
 				}
 			}
-		} else if !openAICompatible(str(cfg, "provider")) {
+		}
+		// Ollama/llama.cpp-based hosts also expose an OpenAI-compatible
+		// endpoint. The URL protocol does not change their grammar compiler.
+		if !openAIStrictHost(cfg) {
 			wireSchema = ollamaGrammarSchema(wireSchema)
 		}
 		wireSchema = grammarPropertyOrder(wireSchema)
@@ -880,6 +910,8 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	var content string
 	nativeToolCall := false
 	streamResponse := !strings.Contains(response.Header.Get("Content-Type"), "application/json")
+	checkDecisionStream := llmDecisionRecoverySchema(schema) && sections == nil
+	var decisionStream llmJSONStream
 	if streamResponse {
 		scanner := bufio.NewScanner(response.Body)
 		scanner.Buffer(make([]byte, 64<<10), 2<<20)
@@ -942,6 +974,11 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 			}
 			measurement.generated.WriteString(thinking)
 			measurement.generated.WriteString(delta)
+			measurement.outputBytes += len(delta)
+			if checkDecisionStream && !decisionStream.feed(delta) {
+				capturedOutput = answer.String() + delta
+				return nil, llmDecisionStreamFailure(schema, capturedOutput)
+			}
 			if measurement.generated.Len()-checkedBytes >= 256 {
 				checkedBytes = measurement.generated.Len()
 				if repeatingLLMOutput(measurement.generated.String()) {
@@ -949,7 +986,6 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 				}
 			}
 			publishTokens(&measurement.llmTokenCount)
-			measurement.outputBytes += len(delta)
 			answer.WriteString(delta)
 			if sections != nil {
 				if e = sections.feed(delta); e != nil {
@@ -1059,6 +1095,9 @@ func (q *request) attemptLLM(call AnalysisRequest, cfg M, outputTokens int) (ans
 	if strings.TrimSpace(content) == "" {
 		return nil, &llmFailure{message: "Провайдер завершил запрос без текста ответа", providerError: true, terminal: true, reasoningOnly: reasoningChars > 0}
 	}
+	if checkDecisionStream && ((!streamResponse && !decisionStream.feed(content)) || !decisionStream.complete && !decisionStream.wrapped) {
+		return nil, llmDecisionStreamFailure(schema, content)
+	}
 	if repeatingLLMOutput(content) {
 		return nil, llmRepetitionFailure(schema, content)
 	}
@@ -1149,9 +1188,20 @@ var llmInputVolatileKeys = []string{
 	"task_context", "understanding", "plan", "active_skills", "working_context", "current_previews",
 	"observations", "user_decisions", "user_updates", "new_messages", "dialogue", "control_state", "active", "reviews", "active_waits",
 	"current_step", "phase", "execution_progress", "execution_timeline", "context_window", "automation_rules", "timezone", "now", "current_datetime",
+	// Per-pass fields of a document analysis follow the document itself.
+	"linked_objects", "focus", "validation_feedback", "remaining_read_turns", "resource_read_status",
 }
 
+// Skill material shared by every document of a scan precedes the document, so
+// the model server reuses it as a cached prefix from file to file.
+var llmInputStableKeys = []string{"skills", "selected_skills", "inventory", "levels", "aspects", "resources"}
+
 func llmInputKeyRank(key string) int {
+	for i, candidate := range llmInputStableKeys {
+		if candidate == key {
+			return i - len(llmInputStableKeys)
+		}
+	}
 	for i, candidate := range llmInputVolatileKeys {
 		if candidate == key {
 			return i + 1
@@ -1382,7 +1432,7 @@ func (q *request) archiveAnswer(m M, emit func(string), updates ...func(chatUpda
 		seenChunks[chunkID] = true
 		key := fmt.Sprintf("E%d", len(references)+1)
 		references = append(references, M{"key": key, "kind": "knowledge", "id": row["id"], "title": row["title"], "source_label": "База знаний", "occurred_at": nil, "snippet": bounded(str(row, "content"), 1000), "source_url": nil})
-		records = append(records, M{"reference_id": key, "kind": row["source_kind"], "title": row["title"], "body": row["content"], "version": row["version"], "occurred_at": obj(row, "metadata")["occurred_at"], "provenance": row["metadata"], "project_ids": row["project_ids"], "source_warning": row["source_warning"], "synced_at": row["synced_at"]})
+		records = append(records, M{"reference_id": key, "kind": row["source_kind"], "title": row["title"], "body": row["content"], "version": row["version"], "occurred_at": obj(row, "metadata")["occurred_at"], "provenance": knowledgeRecordProvenance(obj(row, "metadata")), "project_ids": row["project_ids"], "source_warning": row["source_warning"], "synced_at": row["synced_at"]})
 		return true
 	}
 	for _, row := range rag["items"].([]M) {
@@ -1752,6 +1802,15 @@ func (q *request) llmTokenMeasure(cfg M) func(any) int {
 		content, _ := llmUserContent(v)
 		return max(llmTokenSize(v), int(math.Ceil(float64(len(content))*ratio)))
 	}
+}
+
+// knowledgeRecordProvenance keeps the source identity of a retrieved document.
+// Indexing metadata (the skill's reason, summary, limitations and evidence map)
+// often outweighs the document itself: fitRecords cannot shorten it, so it
+// pushed the source text down to its first lines, and the indexer's own
+// limitations were read as facts about the source.
+func knowledgeRecordProvenance(metadata M) M {
+	return pick(metadata, "kind", "source_kind", "path", "url", "occurred_at", "modified_at", "external_updated_at", "truncated", "memory_kind")
 }
 
 // fitRecords keeps records within a budget of model tokens.

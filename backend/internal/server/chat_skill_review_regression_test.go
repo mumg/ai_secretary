@@ -24,6 +24,9 @@ func TestChatReviewsReceiveTheActiveMethod(t *testing.T) {
 	}
 	chatWorkflowModel(t, s, func(input M) any {
 		assertMethod(input)
+		if boolean(input, "classification_only") {
+			return M{"category": "tools"}
+		}
 		return M{"understanding": M{"goal": "Передать результат на проверку по текущей методике", "completion_criteria": []string{"Два артефакта переданы", "Назначен инициатор", "Статус На проверке"}, "scope": []string{"Текущая синтетическая задача"}}, "plan": []string{"Проверить исходные данные", "Передать результат"}, "current_step": "Прочитать объект", "action": "call", "tool_id": "core.context.refresh", "arguments": M{}}
 	}, nil, func(input M) any {
 		goalSeen = true

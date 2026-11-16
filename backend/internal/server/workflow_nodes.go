@@ -134,6 +134,10 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowSendMail(n, env, step, run)
 	case "core.confluence.publish":
 		return q.workflowConfluencePublish(n, env, step, run)
+	case "core.files.preview":
+		return q.workflowArtifactPreview(n, env, step, run)
+	case "core.files.text_preview", "core.files.download_link":
+		return q.workflowArtifactFilePresentation(n, env, step, run)
 	case "core.files.list", "core.files.read_text":
 		parameters := workflowNodeParameters(n)
 		for key, value := range parameters {
@@ -149,8 +153,12 @@ func (q *request) workflowExecuteNodeBody(n workflowNode, env, step, run M) (str
 		return q.workflowChatContextTool(n, env, step, run)
 	case "core.memory.save", "core.memory.search", "core.memory.read", "core.memory.forget", "core.memory.clear":
 		return q.workflowMemoryTool(n, env, step, run)
-	case "core.knowledge.list", "core.knowledge.read", "core.knowledge.diagnose", "core.knowledge.ignore", "core.knowledge.reanalyze":
+	case "core.knowledge.list", "core.knowledge.read", "core.knowledge.diagnose", "core.knowledge.ignore", "core.knowledge.reanalyze", "core.knowledge.reanalyze_folder":
 		return q.workflowKnowledgeTool(n, env)
+	case "core.knowledge.objects":
+		return q.workflowKnowledgeObjects(n, env)
+	case "core.knowledge.extract":
+		return q.workflowKnowledgeExtract(n, env)
 	case "core.links.search", "core.links.list", "core.links.create", "core.links.remove":
 		return q.workflowContextLinks(n, env)
 	case "core.archive.search":

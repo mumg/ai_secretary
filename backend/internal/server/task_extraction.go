@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 )
 
@@ -78,9 +79,14 @@ func (q *request) completeTaskExtraction(event M) {
 	llm := obj(settings, "llm")
 	analysis := obj(event, "analysis_result")
 	payload := context.Payload
-	payload["current_analysis_summary"] = bounded(str(analysis, "summary"), 1200)
-	prompt := q.mailMemoryPrompt(event, payload, "task_extraction", str(obj(llmDefinitions, "prompts"), "extract_tasks")) + "\n\n" + directoryPromptPolicy
-	response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: "task_extraction", Prompt: prompt, Schema: "TaskExtractionResult", Input: compactLLMInput(payload)}))
+	schema, promptName := "TaskExtractionResult", "extract_tasks"
+	if event["direction"] == "OUTGOING" && boolean(assignment, "user_is_author") {
+		schema, promptName = "OutgoingTaskActions", "outgoing_task_actions"
+	} else {
+		payload["current_analysis_summary"] = bounded(str(analysis, "summary"), 1200)
+	}
+	prompt := q.mailMemoryPrompt(event, payload, "task_extraction", str(obj(llmDefinitions, "prompts"), promptName)) + "\n\n" + directoryPromptPolicy
+	response := must(q.analyze(AnalysisRequest{Scope: &AnalysisScope{ID: event["id"], Key: "0"}, Purpose: "task_extraction", Prompt: prompt, Schema: schema, Input: compactLLMInput(payload)}))
 	focused := response.Value
 	llm = response.Model.settings(llm)
 	if candidates, ok := focused["tasks"].([]any); ok {
@@ -92,7 +98,40 @@ func (q *request) completeTaskExtraction(event M) {
 			q.taskCandidate(event, candidate, assignment, addresses, names, llm, contextRows...)
 		}
 	}
+	q.applyTaskCompletions(event, focused, assignment, context.Tasks, llm)
 	analysis["task_extraction"] = M{"status": "COMPLETED", "attempts": num(obj(analysis, "task_extraction"), "attempts"), "completed_at": q.now()}
 	q.update("communication_events", event["id"], M{"analysis_result": analysis})
 	q.rebuildPlan()
+}
+
+// Only current, attributable evidence may suggest completion. The model chooses
+// the matching action; this boundary validates identity, scope and provenance.
+func (q *request) applyTaskCompletions(event, result, assignment M, tasks []M, llm M) {
+	if event["direction"] != "OUTGOING" || !boolean(assignment, "user_is_author") {
+		return
+	}
+	_, addresses := q.identity()
+	author := setOf(parseAddresses(str(event, "author")))
+	if len(author) > 0 && !author.overlaps(setOf(addresses)) {
+		return
+	}
+	body := currentEmailText(event, str(event, "body"))
+	normalize := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	body = normalize(body)
+	for _, candidate := range workflowRecords(result["completion_candidates"]) {
+		evidence := normalize(str(candidate, "evidence"))
+		if evidence == "" || !strings.Contains(body, evidence) || num(candidate, "confidence") < num(llm, "possible_completion_confidence") {
+			continue
+		}
+		for _, task := range tasks {
+			if str(task, "id") != str(candidate, "task_id") {
+				continue
+			}
+			current := q.get("tasks", task["id"])
+			if current["status"] == "COMPLETED" || current["status"] == "CANCELLED" || current["status"] == "POSSIBLY_COMPLETED" {
+				continue
+			}
+			q.updateTask(task["id"], M{"status": "POSSIBLY_COMPLETED", "evidence": candidate["evidence"]})
+		}
+	}
 }

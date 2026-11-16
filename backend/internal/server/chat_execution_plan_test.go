@@ -282,3 +282,80 @@ func TestChatExecutionPlanFinalEnrichmentDoesNotConsumeRetries(t *testing.T) {
 		t.Fatal("skill enrichment consumed final retries or caused replanning", row["status"], row["error"], batches, finals)
 	}
 }
+
+func TestChatUnchangedPlanKeepsVerifiedAssessment(t *testing.T) {
+	s := testServer(t)
+	turn := chatContextFixture(t, s, "", "Подготовь учебную таблицу.", false)
+	policyJob(t, s, func(q *request) {
+		state := M{"steps": syntheticExecutionSteps(), "cursor": 1, "revision": "synthetic-plan", "generation": 1}
+		agent := M{"execution_plan": state, "batch_assessment_ready": true, "batch_verification": M{"verified": true}, "verified_batch_checkpoint": M{"verified": true}}
+		q.chatExecutionPlanCommit(workflowClone(state), agent, turn)
+		if !boolean(agent, "batch_assessment_ready") || obj(agent, "batch_verification")["verified"] != true {
+			t.Fatal("re-accepting an identical plan reset its verified assessment")
+		}
+		agent["replan_request"] = M{"reason": "Изменились требования пользователя"}
+		q.chatExecutionPlanCommit(workflowClone(state), agent, turn)
+		if agent["batch_assessment_ready"] != nil || agent["replan_request"] != nil {
+			t.Fatal("a real user revision did not reset old assessment")
+		}
+	})
+}
+
+func TestChatLegacyMarkdownReplyIsAssessment(t *testing.T) {
+	steps := []M{{"id": "collect", "title": "Прочитать учебные данные", "expected_result": "Источники прочитаны"}, {"id": "table", "title": "Составить и показать таблицу технологий", "expected_result": "В чате показана Markdown-таблица с колонками: Продукт, Технологии, Источник"}}
+	base := M{"execution_plan": M{"steps": steps, "cursor": 1, "completed": []M{{"step_id": "collect"}}, "revision": "synthetic-plan"}, "verified_batch_checkpoint": M{"verified": true, "execution_step_id": "collect"}}
+	if chatPipelinePhase(base) != "assessment" {
+		t.Fatal("a legacy chat-text step required publishing the answer before assessment")
+	}
+	for _, variant := range []string{"file", "pending", "called", "mandatory", "more_steps", "unverified"} {
+		agent := workflowClone(base)
+		switch variant {
+		case "file":
+			items := workflowRecords(obj(agent, "execution_plan")["steps"])
+			items[1]["expected_result"] = "Создан файл PPTX и в чате показана Markdown-таблица"
+			obj(agent, "execution_plan")["steps"] = items
+		case "pending":
+			agent["step_batch"] = M{"step_id": "table"}
+		case "called":
+			agent["observations"] = []M{{"tool_id": "synthetic:write", "execution_step_id": "table", "status": "COMPLETED"}}
+		case "mandatory":
+			agent["batch_checkpoint"] = M{"step_id": "table", "plan_revision": "synthetic-plan", "continuations": chatBatchContinuationLimit}
+		case "more_steps":
+			obj(agent, "execution_plan")["steps"] = append(steps, M{"id": "send", "title": "Отправить файл", "expected_result": "Файл отправлен"})
+		case "unverified":
+			delete(agent, "verified_batch_checkpoint")
+		}
+		if chatPipelinePhase(agent) != "execution" {
+			t.Fatalf("legacy reply classification skipped required work: %s", variant)
+		}
+	}
+}
+
+func TestChatLegacyEmptyReplyBatchRetiresWithoutVerificationClaim(t *testing.T) {
+	base := M{"execution_plan": M{"steps": []M{{"id": "collect", "title": "Прочитать данные", "expected_result": "Данные прочитаны"}, {"id": "table", "title": "Показать таблицу", "expected_result": "В чате показана Markdown-таблица"}}, "cursor": 1, "completed": []M{{"step_id": "collect"}}, "revision": "synthetic-plan"}, "verified_batch_checkpoint": M{"verified": true, "execution_step_id": "collect"}, "step_batch": M{"step_id": "table", "plan_revision": "synthetic-plan", "finish": M{"action": "verify"}, "run_ids": []string{}, "result": "Непроверенный черновик таблицы"}}
+	agent := workflowClone(base)
+	if !chatRetireLegacyReplyBatch(agent) || chatPipelinePhase(agent) != "assessment" || agent["batch_assessment_ready"] != nil || obj(agent, "verified_batch_checkpoint")["execution_step_id"] != "collect" {
+		t.Fatal("an empty reply envelope was executed or falsely marked verified")
+	}
+	if str(workflowRecords(agent["retired_reply_batches"])[0], "result") != "Непроверенный черновик таблицы" || chatRetireLegacyReplyBatch(agent) {
+		t.Fatal("the old draft was lost or retired twice")
+	}
+	for _, kind := range []string{"run", "reused", "invalid", "revision"} {
+		candidate := workflowClone(base)
+		batch := obj(candidate, "step_batch")
+		switch kind {
+		case "run":
+			batch["run_ids"] = []string{newID()}
+		case "reused":
+			batch["reused_reads"] = []M{{"tool_id": "synthetic:read"}}
+		case "invalid":
+			batch["invalid_calls"] = 1
+		case "revision":
+			batch["plan_revision"] = "different-plan"
+		}
+		before := hash(candidate)
+		if chatRetireLegacyReplyBatch(candidate) || hash(candidate) != before {
+			t.Fatalf("retired real work or a mismatched envelope: %s", kind)
+		}
+	}
+}
