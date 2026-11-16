@@ -1,0 +1,13 @@
+{
+  "id": "incoming-task-invented-workday-deadline",
+  "kind": "incoming_missing_deadline",
+  "status": "implemented",
+  "condition": "A fictional colleague asks the mailbox owner to prepare a neutral report and send a table. No day, date or relative deadline is mentioned. Workday settings and current_datetime are present in the model context.",
+  "reported_behavior": "Real Qwen3.8:27b created the correct personal task but assigned today at 17:00, treating the end-of-workday rule for an explicitly mentioned day as a default deadline.",
+  "expected_behavior": "Create one personal task with exact source evidence and due_at=null. Current time, importance and working hours do not imply a deadline. Explicit dates and relative deadlines remain supported.",
+  "verification": "TestFocusedIncomingTaskKeepsAbsentDeadline validates persistence without an application default. TestLiveDelegationExtraction/incoming_for_owner validates the real model; direct replay of the saved failing request passed three times after the instruction was clarified. See docs/diagnostics/delegation-extraction-live-2026-11-16.md.",
+  "checks": [
+    "TestFocusedIncomingTaskKeepsAbsentDeadline",
+    "TestLiveDelegationExtraction/incoming_for_owner"
+  ]
+}

@@ -1098,6 +1098,23 @@ LLM остаётся отдельной проверкой качества мо
 (`TestProcessingProgressIncludesTerminalErrors`). Завершение попыток, успешные
 результаты, исключения и ошибки учитываются раздельно.
 
+Выделение собственного обязательства и выполнение личной задачи принятия результата:
+`cases/outgoing-self-commitment-missed.json` и
+`cases/delegation-review-task-completion.json`. Добавлен отдельный контракт фоновой
+проверки исходящих писем: новые обязательства и выполнение известных задач
+проверяются независимо. Локальные исполняемые проверки:
+`TestFocusedOutgoingCommitmentPersistsPersonalTask`,
+`TestFocusedTaskCompletionUsesCurrentOutgoingEvidence`,
+`TestOutgoingTaskActionsConstrainCompletionReferences`.
+Реальная модель проверяется набором `delegation-extraction`; результаты и пределы
+проверки — в [отчёте](../docs/diagnostics/delegation-extraction-live-2026-11-16.md).
+
+Отсутствие срока во входящем поручении:
+`cases/incoming-task-invented-workday-deadline.json`.
+`TestFocusedIncomingTaskKeepsAbsentDeadline` проверяет сохранение задачи без срока;
+`TestLiveDelegationExtraction/incoming_for_owner` проверяет решение настоящей модели.
+Рабочий график и дата анализа не считаются заданным сроком.
+
 Ожидают решения:
 
 - Отсутствующие резюме групп МТС Линк:
